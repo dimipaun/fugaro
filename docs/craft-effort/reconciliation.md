@@ -1,0 +1,63 @@
+# Effort per craft: reconciliation
+
+Checked against `main` at f86d46d3d9, 2026-12-20. Where this document and [spec.md](spec.md) disagree, this one wins.
+
+## Assumptions
+
+- A1. "Effort" is Claude Code's reasoning effort, the closed set `config.Efforts` (low, medium, high, xhigh, max), delivered as `CLAUDE_CODE_EFFORT_LEVEL` by `agent.EffortVars`. No new mechanism.
+- A2. The review craft ↔ level map is the one `craft.stageCraft` already holds: `review_first` → review (l1), `review` and `triage` → senior-review (l2), `adversarial` → security-review (l3), `plan`/`implement`/`fix` → coder, `merge_judge` → merge-judge.
+- A3. Only effort leaves the levels. `agent.levels.lN.model`, `none` and `focus`, and the task's `review_levels` model, `none` and `focus`, stay as they are.
+
+## What the repository already has
+
+| Spec concept | Already in the repository |
+| --- | --- |
+| A craft's settings | `config.Craft` (`internal/config/craft.go`): `model`, `access` only |
+| Per-field inheritance | `config.CraftParent` and `craft.Resolve` (`internal/craft/resolve.go`): review and merge-judge follow the coder, security-review follows senior-review; each half resolves on its own, narrowest layer first |
+| Effort today | `config.LevelSetting.Effort`, resolved in `config.Levels` (`internal/config/levels.go`), set in `agent.levels.lN.effort` (repo), `defaults.agent.levels.lN.effort` (project layer) and the task's `review_levels` (`fugaro run --review-levels`) |
+| Effort into a stage | `(*run).applyStageEffort` runs for every stage (`internal/runner/runner.go`, `checkpoint_stage.go`); only `reviewEffort` answers anything, for review stages |
+| Provider refusal | `levels.go` refuses an effort on a provider-served level (D725); `agent.EffortVars` sends none for a provider stage |
+| Layer rule | `agent.levels.*.effort` is tighten-only by rank (`config.tightenRule`, `nodeRank` in `internal/config/tighten.go`) |
+| Engines | `config.Engine` crafts reuse `config.Craft`; `ValidateEngines` refuses an engine craft with `access` or with no `model` (`internal/config/engines_validate.go`); `fugaro engines set --craft CRAFT=MODEL` (`internal/cli/engines_set.go`) |
+| Recorded effort | `runstore.ReviewSummary.Effort` per review round, read by `ee/ab.ReviewerRun` and `ee/report` |
+| Project-only keys | `config.LiftedKeys` (`internal/config/lifted.go`): a repo's value is dropped, with a note naming the project key |
+
+## Findings
+
+- **F1 (Exists).** The delivery path is done: `applyStageEffort` already runs on every stage and `EffortVars` already drops a provider stage's effort. The change is where `reviewEffort` reads the value (the stage's craft instead of its level) and that it answers non-review stages too. The comment on `EffortVars` saying "Nothing calls it yet" is stale.
+- **F2 (Gap).** The spec retires `agent.levels.lN.effort` but is silent on the task's `review_levels.effort`, which `fugaro run --review-levels` writes. → D4611.
+- **F3 (Rule).** Level effort is a repository key, tighten-only (`tighten.go`), and `fugaro models use` says a level's effort "still lives" in the repository; a craft's model is lifted (D3237, `LiftedKeys`). The spec does not say which a craft's effort follows. → D4612.
+- **F4 (Gap).** `ValidateEngines` refuses an engine craft with no model, so an engine that changes only effort cannot be written. → D4613.
+- **F5 (Gap).** `fugaro update` rewrites the local and published project layer, never a repository's committed `fugaro.yaml`. → D4614, D4619.
+- **F6 (Gap).** The spec says layer merge treats craft effort "as agent.levels.*.effort is treated today" (tighten-only), which D4612 replaces; precedence against an engine's effort is unstated. → D4615.
+- **F7 (Gap).** The spec says validation refuses effort "on a craft whose resolved model is a provider's", but an inherited effort (review following an Opus coder's `high`, while review's own model is a provider's) is not written on that craft. → D4616.
+- **F8 (Gap).** The record holds effort for review rounds only; the coder and judge have nowhere to say it. → D4617.
+- **F9 (Rule).** Removing `review_levels.effort` from the task removes a field of a wire format other binaries read: CLAUDE.md "A field never changes meaning" bumps the task format's version (`schemas/task.schema.json` `version: const 1`, `task.Spec.Version`). → D4611.
+- **F10 (Rule).** grade-engines (approved, 0/18, being built on a local branch, in 0.45.0) writes `engines_set.go`, `init_policy_migrate.go`, `schemas/project-layer.schema.json` and `internal/runner/*`. This plan starts after grade-engines lands. → plan, "Global constraints".
+- **F11 (Exists).** A/B reports key reviewers by model × effort from `ReviewSummary.Effort`; that field keeps its meaning. A coder pair's effort stays out of A/B (out of scope).
+
+## Decisions
+
+| # | Question | Answer |
+| --- | --- | --- |
+| D4610 | Do review-level efforts in config stay beside craft effort? | Owner, 2026-12-20 (spec): retire `agent.levels.lN.effort` and `defaults.agent.levels.lN.effort`; effort lives only on crafts. |
+| D4611 | The task's `review_levels.effort` (F2, F9) | Owner, 2026-12-20: **retire it too** — not the recommendation (keep as a per-run override). `--review-levels` loses the `effort` key and refuses it with a line naming the craft key; the task format goes to version 2; a runner reads a version-1 task and ignores its level effort with one log line, so a task queued under the previous release still runs. |
+| D4612 | Where a craft's effort may be set (F3) | Owner, 2026-12-20: **project only, lifted** — not the recommendation (project and repo, repo tighten-only). `agent.crafts.*.effort` and `agent.levels.l1–l3.effort` join `LiftedKeys`; the tighten rule's effort branch goes. Repositories lose the effort knob they have today. |
+| D4613 | An engine craft with effort and no model (F4) | Owner, 2026-12-20: allowed. The craft keeps the model it would otherwise resolve; `ValidateEngines` refuses only a craft with neither. |
+| D4614 | A repo's `fugaro.yaml` still carrying `agent.levels.*.effort` (F5) | Owner, 2026-12-20: lifted — dropped, with the lifted note naming the craft key. Amended: the first answer, "read as the craft's, warn", conflicted with D4612 and the owner chose this when asked. |
+| D4615 | Precedence (F6) | Resolution: effort is a third half of a craft in `craft.Resolve`, answered apart from model and access, narrowest project document first, inheriting through `CraftParent`; an engine's effort beats the layers' as an engine's model does (D4125). |
+| D4616 | Provider-served crafts (F7) | Resolution: a write refuses an effort on a craft (or engine craft) whose own model is provider-served, with the D725 sentence; an inherited effort that lands on a provider stage is dropped by `EffortVars`, as today, and recorded as empty. |
+| D4617 | Where the record says it (F8) | Resolution: the run record gains `stage_efforts` (stage → effort that reached it, empty omitted); `ReviewSummary.Effort` keeps its meaning. |
+| D4618 | The writers | Resolution: `fugaro engines set --effort CRAFT=EFFORT` (repeatable, beside `--craft`); `fugaro models use agent.crafts.<craft>.effort <value>` at `--layer project`; `fugaro craft ls` shows each craft's effort and where it came from, and `schemas/craft-ls.schema.json` gains the field. |
+| D4619 | Migration in `update` (F5) | Resolution: update's policy stage moves `defaults.agent.levels.lN.effort` from the local layer file and from the published node into `defaults.agent.crafts.<craft>.effort` (l1 → review, l2 → senior-review, l3 → security-review) in place, one line each; a craft that already has an effort keeps it and the line says the level's was dropped. Idempotent; nothing a run in flight holds changes. |
+
+Check **1460** (owner): on a sandbox at the release, `fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high`, run one task on it, and `fugaro runs show <id> --json` shows `stage_efforts.implement: high`.
+
+## Open tensions and items
+
+None. The D4611/D4612 pair both depart from the recommendation and are consistent with each other.
+
+## UNVERIFIED
+
+- U1. How a runner checks the task's `version` today (whether it refuses an unknown one). Settles the D4611 reader rule; the plan's T1 reads it first.
+- U2. That every review stage's `ReviewSummary.Effort` is written from `reviewEffort` alone (no second source). The runner task's verification covers it.
