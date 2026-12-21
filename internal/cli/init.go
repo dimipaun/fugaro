@@ -901,6 +901,10 @@ type initRun struct {
 	installLabel     string
 	historyNoted     bool
 	coordinatorNoted bool
+	// profileReads is what the converge read about the profile jobs' images.
+	profileReads profileJobReads
+	// leftoversDone is whether the failed-create leftovers were looked for.
+	leftoversDone bool
 	// declined is the Firebase stage's one line when its no-flag arm found that
 	// this run may neither adopt nor create the installation's budget database
 	// (R2): the stage changed nothing, says why in this line, and the rest of
@@ -4957,6 +4961,7 @@ func (r *initRun) refinedJobs(ctx context.Context, c *infra.Clients, lc *localcf
 	if spec, err = r.historyJob(ctx, c, lc, spec); err != nil {
 		return spec, err
 	}
+	spec = r.skipUnbuiltProfileJobs(ctx, c, lc, spec)
 	if spec, err = r.coordinatorJob(ctx, c, lc, spec); err != nil {
 		return spec, err
 	}

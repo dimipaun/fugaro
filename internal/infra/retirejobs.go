@@ -191,6 +191,19 @@ func projectJobKey(segs []string) (instance, key string, ok bool) {
 	return "", "", false
 }
 
+// ProfileJobsInState is the name of every profile job the state holds a row of,
+// declared or not.
+func ProfileJobsInState(addrs []string) []string {
+	var out []string
+	for _, a := range addrs {
+		if instance, key, ok := projectJobKey(addressSegments(a)); ok && instance == ProfileJobAxis {
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // ProfileJobAddress is whether addr is an address under the job model's own
 // module instance (module.profile_job["…"], J2b) rather than under one of the
 // two project axes: the one question a reader asks of an address's family, and
@@ -250,6 +263,9 @@ type LiveProjectJob struct {
 	// Ready is whether Cloud Run reports the job deployed: its terminal
 	// condition is Ready and succeeded.
 	Ready bool
+	// Failed is whether Cloud Run reports the job's creation failed: the only
+	// state a leftover of a failed create is told by.
+	Failed bool
 }
 
 // LiveProjectJobs is every job of the installation's region wearing the
@@ -333,8 +349,9 @@ func listJobs(ctx context.Context, c *Clients, gcpProject, region string, keep f
 				// delete and the executions read both want the short one.
 				Name: lastSegment(j.Name), Region: region, Labels: maps.Clone(j.Labels),
 				Profile: j.Labels[gcp.LabelProfile], Provider: j.Labels[labelProvider], Account: j.Labels[labelAccount],
-				Entry: j.Labels[gcp.LabelEntry],
-				Ready: j.TerminalCondition != nil && j.TerminalCondition.Type == "Ready" && j.TerminalCondition.State == "CONDITION_SUCCEEDED",
+				Entry:  j.Labels[gcp.LabelEntry],
+				Ready:  j.TerminalCondition != nil && j.TerminalCondition.Type == "Ready" && j.TerminalCondition.State == "CONDITION_SUCCEEDED",
+				Failed: j.TerminalCondition != nil && j.TerminalCondition.Type == "Ready" && j.TerminalCondition.State == "CONDITION_FAILED",
 			})
 		}
 		return nil
@@ -477,6 +494,31 @@ func JobInFlight(ctx context.Context, c *Clients, gcpProject, region, job string
 		return true, true, ""
 	case err != nil && !notFound(err):
 		return false, false, fmt.Sprintf("%v. Ask it by hand with `gcloud run jobs executions list --project %s --region %s --job %s`", err, gcpProject, region, job)
+	}
+	return false, true, ""
+}
+
+// JobHasExecutions is whether job has any execution at all, finished or not,
+// and answered=false for a question that could not be read. A job a create
+// failed on has never been run; one with a past execution is not that job.
+func JobHasExecutions(ctx context.Context, c *Clients, gcpProject, region, job string) (has, answered bool, warning string) {
+	if c == nil || c.Run == nil {
+		return false, false, fmt.Sprintf("whether job %s has executions could not be read (%v)", job, errNoRunClient)
+	}
+	parent := "projects/" + gcpProject + "/locations/" + region + "/jobs/" + job
+	err := c.Run.Projects.Locations.Jobs.Executions.List(parent).Pages(ctx, func(p *run.GoogleCloudRunV2ListExecutionsResponse) error {
+		for _, e := range p.Executions {
+			if e != nil {
+				return errExecutionRunning
+			}
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errExecutionRunning):
+		return true, true, ""
+	case err != nil && !notFound(err):
+		return false, false, err.Error()
 	}
 	return false, true, ""
 }

@@ -48,6 +48,9 @@ type Run struct {
 	// pins the degradation of a refused label read (infra.Orphans) and the
 	// delete's own 403.
 	FailListWith, FailDeleteWith int
+	// FailExecutionsListWith, when non-zero, makes executions.list answer that
+	// HTTP status.
+	FailExecutionsListWith int
 	// FailPolicyOf, when set, makes jobs:getIamPolicy of the jobs it names
 	// answer that HTTP status: one job's policy unreadable while the others
 	// read, which is what doctor's launch-route-jobs check degrades on. Set it
@@ -813,6 +816,10 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	case r.Method == http.MethodGet && strings.HasSuffix(p, "/jobs"):
 		f.listJobs(w, r, strings.TrimSuffix(p, "/jobs"))
 	case r.Method == http.MethodGet && strings.HasSuffix(p, "/executions"):
+		if f.FailExecutionsListWith != 0 {
+			writeError(w, f.FailExecutionsListWith, http.StatusText(f.FailExecutionsListWith), "injected failure")
+			return
+		}
 		f.list(w, r, strings.TrimSuffix(p, "/executions"))
 	case r.Method == http.MethodPatch && isJobPath(p):
 		f.patchJob(w, r, p, body)

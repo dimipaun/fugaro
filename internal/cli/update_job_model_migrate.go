@@ -247,6 +247,9 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 	}
 	if o.noBuild {
 		for _, en := range fresh {
+			if !r.nameUnbuiltOnce(en.Name) {
+				continue
+			}
 			r.warn(fmt.Sprintf("the entry %s is not built: run %s image build %s", en.Name, selfCommand(), en.Name))
 		}
 		return

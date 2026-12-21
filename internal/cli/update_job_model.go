@@ -45,7 +45,7 @@ func (e *initEngine) jobModelSwitch(ctx context.Context) bool {
 	case err != nil:
 		e.r.warn(fmt.Sprintf("reading the catalog build records failed (%s); whether every mapped image is built is not checked",
 			oneLineCLI(err.Error())))
-	case entry != "":
+	case entry != "" && e.r.nameUnbuiltOnce(entry):
 		e.r.warn(fmt.Sprintf("the image of %s is not built yet: run %s image build %s",
 			pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry)))
 	}

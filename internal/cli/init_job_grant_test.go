@@ -29,7 +29,7 @@ func TestInitRemovesTheOrchestratorsHandGrant(t *testing.T) {
 		t.Fatal("the installation declares no profile job")
 	}
 	job := names[0]
-	r.run.SetJob(job, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard", gcp.LabelEntry: "base"}, "image")
+	readyProfileJob(r.run, job)
 	r.run.SetJobPolicy(job, gcpfake.Binding{Role: role, Members: []string{orch, svc}})
 
 	out, errOut, err := executeStdin(t, "", "update")
@@ -71,7 +71,7 @@ func TestInitKeepsTheOrchestratorsHandGrantUntilTheServiceMoves(t *testing.T) {
 		t.Fatal("the installation declares no profile job")
 	}
 	job := names[0]
-	r.run.SetJob(job, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard", gcp.LabelEntry: "base"}, "image")
+	readyProfileJob(r.run, job)
 	const warn = "the orchestrator's job grant stays: the credentials service is not on this release yet"
 
 	release := Version
@@ -105,4 +105,11 @@ func TestInitKeepsTheOrchestratorsHandGrantUntilTheServiceMoves(t *testing.T) {
 	if err != nil || strings.Contains(out+errOut, "hand-made job grant") || strings.Contains(out+errOut, warn) {
 		t.Errorf("the repeat run is not silent (err %v):\n%s%s", err, out, errOut)
 	}
+}
+
+// readyProfileJob is a deployed profile job: Cloud Run reports it Ready, so the
+// update leaves it alone (a not-Ready one with no state row is a failed create's
+// leftover).
+func readyProfileJob(f *gcpfake.Run, job string) {
+	f.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"base"},"terminalCondition":{"type":"Ready","state":"CONDITION_SUCCEEDED"}}`)
 }
