@@ -41,6 +41,7 @@ func TestChainWireNames(t *testing.T) {
 		{"the source header", HeaderSource, "X-Fugaro-Source"},
 		{"the fallback header", HeaderFallback, "X-Fugaro-Fallback"},
 		{"the served model's header", HeaderModel, "X-Fugaro-Model"},
+		{"the person identity header", HeaderPersonIdentity, "X-Fugaro-Person-Identity"},
 		{"the fallback's yes", FallbackYes, "1"},
 		{"the fallback's no", FallbackNo, "0"},
 	} {
