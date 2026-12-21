@@ -8,7 +8,12 @@
 // This file is the service's front door: nothing else in the package may act
 // on a call before Authenticator.Verify has admitted it. It is
 // SECURITY-SENSITIVE and is reviewed as such; three properties are the whole
-// of it, and a test pins each:
+// of it, and a test pins each. The routes whose caller is a launcher (the
+// slip, ticket, pause-resume, pause-cancel and launch routes) are answered
+// ahead of Verify and admit the roster's people and service accounts and the
+// orchestrator by their own entry points (VerifyLauncher,
+// VerifyServiceAccountLauncher, VerifyOrchestrator); the three properties are
+// the run routes':
 //
 //   - the caller is an installation job service account, not merely an
 //     identity that Cloud Run IAM let in: its ID token's signature is checked
@@ -1368,6 +1373,22 @@ func (a *Authenticator) VerifyOrchestrator(ctx context.Context, tok string) (str
 // person turned off is a project's decision, and an installation that names no
 // orchestrator has no decision to make.
 func (a *Authenticator) OrchestratorInstalled() bool { return len(a.orchestratorAccounts) > 0 }
+
+// HoldsVerifierOrCoordinator reports whether address is a verifier's or the
+// coordinator's. The ticket route admits a roster service account that is also
+// one, where IAM on the job is a second fence; the launch route refuses it,
+// because there admission alone launches.
+func (a *Authenticator) HoldsVerifierOrCoordinator(address string) bool {
+	folded, ok := foldEmail(address)
+	if !ok {
+		return false
+	}
+	if _, isVerifier := a.verifierAccounts[folded]; isVerifier {
+		return true
+	}
+	coordinator, ok := foldEmail(a.cfg.CoordinatorAccount)
+	return ok && folded == coordinator
+}
 
 // VerifyBuildCaller admits the caller of the build route (buildtoken.go), or
 // refuses it with ErrUnverifiedJob (the caller is not one of the installation's
