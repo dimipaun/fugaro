@@ -1961,7 +1961,7 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 // so the grant reads those two objects and nothing else under fugaro/.
 func CredentialsConfigCondition(bucket string) string {
 	pre := `resource.name == "projects/_/buckets/` + bucket + `/objects/fugaro/`
-	return pre + `project-layer.yaml" || ` + pre + `project-config.yaml"`
+	return pre + `project-repos.yaml" || ` + pre + `project-config.yaml"`
 }
 
 // CredentialsSkillsCondition is the one expression of the account's read of

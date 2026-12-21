@@ -6109,7 +6109,7 @@ func TestCredentialsServiceConfigReadIsTwoObjectsReadOnly(t *testing.T) {
 		t.Fatal("credentials.tf no longer declares the local credentials_config_condition")
 	}
 	pre := `resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/`
-	want := pre + `project-layer.yaml\" || ` + pre + `project-config.yaml\"`
+	want := pre + `project-repos.yaml\" || ` + pre + `project-config.yaml\"`
 	// Go's builder is what the cover check compares a plan against: the two must be one string.
 	hcl := strings.NewReplacer(`\"`, `"`, "${var.runs_bucket}", "B").Replace(m[1])
 	if got := tf.CredentialsConfigCondition("B"); got != hcl {

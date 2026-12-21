@@ -152,7 +152,7 @@ func TestMirrorGitHubCommitsThePublishedBytes(t *testing.T) {
 	}
 	entries, _ := gh.tree["tree"].([]any)
 	e, _ := entries[0].(map[string]any)
-	if len(entries) != 1 || e["path"] != "ops/cfg/layer.yaml" || e["mode"] != "100644" || e["type"] != "blob" || gh.tree["base_tree"] != "tree0" {
+	if len(entries) != 1 || e["path"] != "ops/cfg/repos.yaml" || e["mode"] != "100644" || e["type"] != "blob" || gh.tree["base_tree"] != "tree0" {
 		t.Errorf("the tree = %v", gh.tree)
 	}
 	if ps, _ := gh.commit["parents"].([]any); len(ps) != 1 || ps[0] != ghMirrorHead || gh.commit["message"] != "config: layer 7" {
@@ -184,7 +184,7 @@ func TestMirrorGitHubAppendsToItsBranch(t *testing.T) {
 		t.Errorf("the branch moved by %v, want a fast-forward only", gh.patched)
 	}
 	// The branch already holds these bytes: nothing is written.
-	gh.files[ghMirrorCommit+"/d/layer.yaml"] = []byte("version: 3\n")
+	gh.files[ghMirrorCommit+"/d/repos.yaml"] = []byte("version: 3\n")
 	if resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount)); resp.StatusCode != 200 {
 		t.Fatalf("repeat answered %d: %s", resp.StatusCode, body)
 	}
