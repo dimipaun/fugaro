@@ -1,0 +1,216 @@
+package cli
+
+//fugaro:labels launch
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gocloud.dev/blob"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
+)
+
+const routeRun = "20261220-120000-abcd"
+
+// routeFake stands in for the launch route: a probe is admitted, and a launch
+// is answered by launch.
+type routeFake struct {
+	mu    sync.Mutex
+	reqs  []identitywire.LaunchRequest
+	probe func() (int, []byte)
+	start func() (int, []byte)
+}
+
+func jsonBody(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func serveRoute(t *testing.T, start func() (int, []byte)) *routeFake {
+	t.Helper()
+	r := &routeFake{start: start, probe: func() (int, []byte) {
+		return http.StatusOK, jsonBody(identitywire.LaunchResponse{Admitted: true})
+	}}
+	prev, prevAsk := launchRouteCall, launchAskTicket
+	launchRouteCall = func(_ context.Context, _ *launchIssuer, req identitywire.LaunchRequest, _ time.Duration) (int, []byte, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.reqs = append(r.reqs, req)
+		if req.Probe {
+			s, b := r.probe()
+			return s, b, nil
+		}
+		s, b := r.start()
+		return s, b, nil
+	}
+	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		t.Error("a launch the route serves asked for the ticket itself")
+		return identitywire.TicketResponse{}, errLaunchTicketNotServed
+	}
+	t.Cleanup(func() { launchRouteCall, launchAskTicket = prev, prevAsk })
+	return r
+}
+
+func okStart() (int, []byte) {
+	return http.StatusOK, jsonBody(identitywire.LaunchResponse{
+		Execution: "projects/proj-1234/locations/us-east5/jobs/j/executions/e1", Job: "j", LogURL: "https://logs.example/e1"})
+}
+
+func routeLaunch(t *testing.T, f *cloudFixture) error {
+	t.Helper()
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", routeRun, "do the thing")
+	return err
+}
+
+func claimHeld(t *testing.T, f *cloudFixture) bool {
+	t.Helper()
+	b, _ := blob.OpenBucket(context.Background(), f.bucket)
+	defer b.Close()
+	c, err := runstore.Open(b, appSlug, routeRun).ReadClaim(context.Background())
+	return err == nil && c != nil
+}
+
+func TestLaunchThroughTheRoute(t *testing.T) {
+	f := newCloudFixture(t)
+	r := serveRoute(t, okStart)
+	if err := routeLaunch(t, f); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions started by the CLI itself, want the service to start the run", n)
+	}
+	b, _ := blob.OpenBucket(context.Background(), f.bucket)
+	defer b.Close()
+	l, err := runstore.Open(b, appSlug, routeRun).ReadLaunch(context.Background())
+	if err != nil || l.Execution == "" || l.Job != "j" {
+		t.Fatalf("launch.json = %+v, %v: want the service's execution recorded", l, err)
+	}
+	if len(r.reqs) != 2 || !r.reqs[0].Probe || r.reqs[1].Probe {
+		t.Fatalf("requests = %+v, want a probe, then one launch", r.reqs)
+	}
+}
+
+func TestLaunchSendsTheCheckedFields(t *testing.T) {
+	f := newCloudFixture(t)
+	r := serveRoute(t, okStart)
+	if err := routeLaunch(t, f); err != nil {
+		t.Fatal(err)
+	}
+	req := r.reqs[1]
+	if req.Slug != appSlug || req.Run != routeRun || req.Profile == "" || req.TimeoutSeconds <= 0 {
+		t.Fatalf("request = %+v, want slug, run, profile and a positive timeout", req)
+	}
+	if req.Resumes != "" || req.Attempt != "" {
+		t.Fatalf("a person's launch sent resumes or attempt: %+v", req)
+	}
+	// The slip ids come from the env the grant calls built, as handles only.
+	got := (&cloudEnv{}).routeLaunchRequest(appSlug, &task.Spec{RunID: routeRun}, &launchProjectJob{Profile: "p", Entry: "e"}, time.Minute, []string{"redis"},
+		[]string{envSlip + "=slip-1", creds.PersonSlipEnv + "=slip-2", "OTHER=x"})
+	if got.Slip != "slip-1" || got.PersonSlip != "slip-2" || got.Entry != "e" || len(got.Services) != 1 {
+		t.Fatalf("request = %+v", got)
+	}
+	if strings.Contains(string(jsonBody(got)), "OTHER") {
+		t.Fatal("an env entry that is no slip went into the request")
+	}
+}
+
+func TestLaunchRefusalReasonsAreFixed(t *testing.T) {
+	for _, typ := range []string{identitywire.LaunchNotAdmitted, identitywire.LaunchNoScope, identitywire.LaunchBadAsk,
+		identitywire.LaunchNoTitle, identitywire.LaunchLaunched, identitywire.LaunchNotDeployed, identitywire.LaunchRejected} {
+		reason, _ := identitywire.LaunchReason(typ)
+		_, kind, got := readRouteAnswer(http.StatusForbidden, jsonBody(credsvc.WireError{Error: typ, Message: "SERVICE-TEXT"}))
+		if kind != lrRefused || got != typ {
+			t.Fatalf("%s: kind %d, %q", typ, kind, got)
+		}
+		line := routeRefusalErr(got).Error()
+		if line != identitywire.LaunchRefusalMessage(reason) || len(line) > 140 || strings.Contains(line, "SERVICE-TEXT") {
+			t.Errorf("%s: line %q (%d)", typ, line, len(line))
+		}
+	}
+	forbidden := jsonBody(credsvc.WireError{Error: identitywire.LaunchRejected, Message: identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden)})
+	_, _, got := readRouteAnswer(http.StatusForbidden, forbidden)
+	if line := routeRefusalErr(got).Error(); line != identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden) || len(line) > 140 {
+		t.Errorf("403 line %q", line)
+	}
+}
+
+func TestLaunchRefusalIsFinal(t *testing.T) {
+	f := newCloudFixture(t)
+	r := serveRoute(t, func() (int, []byte) {
+		return http.StatusForbidden, jsonBody(credsvc.WireError{Error: identitywire.LaunchNoScope})
+	})
+	err := routeLaunch(t, f)
+	reason, _ := identitywire.LaunchReason(identitywire.LaunchNoScope)
+	if err == nil || !strings.Contains(err.Error(), identitywire.LaunchRefusalMessage(reason)) {
+		t.Fatalf("err = %v, want the fixed refusal line", err)
+	}
+	if len(r.reqs) != 2 || len(f.run.Executions()) != 0 {
+		t.Fatalf("%d requests, %d executions: a refusal is one launch POST and nothing started", len(r.reqs), len(f.run.Executions()))
+	}
+	if claimHeld(t, f) {
+		t.Fatal("the claim was kept after a refusal")
+	}
+}
+
+func TestLaunchUnknownKeepsTheClaim(t *testing.T) {
+	f := newCloudFixture(t)
+	serveRoute(t, func() (int, []byte) { return http.StatusBadGateway, []byte("<html>") })
+	err := routeLaunch(t, f)
+	if err == nil || !strings.Contains(err.Error(), "--retry") {
+		t.Fatalf("err = %v, want unknown pointing at --retry", err)
+	}
+	if !claimHeld(t, f) {
+		t.Fatal("the claim was dropped on an unknown outcome")
+	}
+}
+
+func TestLaunchAgainstAServiceBehindUsesTheDirectPath(t *testing.T) {
+	f := newCloudFixture(t)
+	serveTickets(t)
+	serveRoute(t, nil)
+	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
+		return http.StatusNotFound, nil, nil
+	}
+	launchAskTicket = func(_ context.Context, i *launchIssuer, _ identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		return identitywire.TicketResponse{Ticket: ticketValue, ExpiresAt: i.now.Add(time.Hour)}, nil
+	}
+	if err := routeLaunch(t, f); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want the direct path's one", n)
+	}
+}
+
+func TestLaunchDockerIsRefusedBeforeThePost(t *testing.T) {
+	f := newCloudFixture(t)
+	f.appendConfig(t, dockerCatalogYAML)
+	dockerCheckout(t, needsDocker)
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
+	writeEntryBaseRecord(t, f, appSlug, "dind", "ghcr.io/acme/dind-base:dev")
+	r := serveRoute(t, okStart)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", routeRun, "Add a feature")
+	if err == nil || !strings.Contains(err.Error(), "Cloud Run gen-2 has no Docker daemon") {
+		t.Fatalf("err = %v, want the docker refusal", err)
+	}
+	for _, q := range r.reqs {
+		if !q.Probe {
+			t.Fatalf("a launch POST went out for a docker-tagged image: %+v", q)
+		}
+	}
+}
+
+func TestLaunchPostOutlastsTheServiceDeadline(t *testing.T) {
+	if launchRouteTimeout <= 3*time.Minute || launchRouteTimeout >= holdTimeout {
+		t.Fatalf("launchRouteTimeout = %s, want above the service's 3m and inside the claim's hold", launchRouteTimeout)
+	}
+}

@@ -5773,9 +5773,17 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := env.budgetJobBackend(ctx, slug, spec, job); err != nil {
 		return res, err
 	}
-	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now)
+	// The route starts the run and its ticket is the service's own, so a
+	// launch it serves asks for none here.
+	routed, err := env.launchRouteFor(ctx, slug, spec, job, deployedReview, now)
 	if err != nil {
 		return res, err
+	}
+	var ticket *launchTicket
+	if !routed {
+		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+			return res, err
+		}
 	}
 	hook(launchHooks.beforeClaim)
 	holder = claimHolder()
@@ -5984,13 +5992,34 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// overrides anyway. It is the slip's own rule for the same kind of value
 	// (envSlip), and the runner registers it with its redactor at bootstrap
 	// (internal/runner's BackendFromEnv).
-	lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
+	if ticket != nil {
+		lspec.Env = append(lspec.Env, identitywire.TicketEnv+"="+ticket.value)
+	}
 	// From here an execution may exist even where the call fails (the unknown
 	// answers below), so a task this launch wrote is the run's own from now on:
 	// the defer at the head of this function reads this flag.
 	atBackend = true
-	ref, err := env.be.Launch(lctx, lspec)
-	cancel()
+	var ref backend.ExecutionRef
+	if routed {
+		cancel()
+		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
+		var drop bool
+		timeout := lspec.Timeout
+		if timeout == 0 {
+			timeout = job.Timeout
+		}
+		ref, drop, err = env.launchViaRoute(rctx, slug, spec, job, timeout, entry.Services, lspec.Env, now)
+		rcancel()
+		if drop {
+			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			releaseClaim(dctx, env, s, holder)
+			dcancel()
+			return res, err
+		}
+	} else {
+		ref, err = env.be.Launch(lctx, lspec)
+		cancel()
+	}
 	// A backend error may quote the request it was given, and this launch's
 	// secret is in that request, so it is taken out of the error before anything
 	// formats it.

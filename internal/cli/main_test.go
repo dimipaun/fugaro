@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -279,6 +280,11 @@ func TestMain(m *testing.M) {
 	// drives the real one (its service URL comes from the shared config).
 	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
 		return identitywire.TicketResponse{}, errLaunchTicketNotServed
+	}
+	// No other test reaches the launch route: a service that does not serve it
+	// leaves the launch on the direct path (a test about the route replaces this).
+	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
+		return http.StatusNotFound, nil, nil
 	}
 	// The fake gh of the watch tests links to one wrapper, run once here
 	// before any test can fork (testutil.FakeCommand).
