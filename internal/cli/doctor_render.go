@@ -275,6 +275,7 @@ var doctorMeasureIDs = map[string]bool{
 	// is for checks the owner chooses between.
 	"secret-scope":                  true,
 	"launcher-jobs":                 true,
+	"launch-route":                  true,
 	"token-signers":                 true,
 	"token-signers-owners":          true,
 	"token-signers-google-agents":   true,

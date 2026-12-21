@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	runapi "google.golang.org/api/run/v2"
 
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -363,4 +365,42 @@ func publicCanStart(p *runapi.GoogleIamV1Policy, project string) bool {
 // types, and what a message should carry.
 func shortJobName(name string) string {
 	return pluginwire.Printable(name[strings.LastIndex(name, "/")+1:])
+}
+
+// doctorLaunchRoute asks the credentials service's launch probe whether it can
+// start a run for this installation. The probe starts nothing, reads no task
+// and writes one audit line; the identity is the one a launch presents, and no
+// token or answer byte reaches a line. A service that is behind or not serving
+// yet is a note, never a failure: only a refusal or silence is a warning.
+func doctorLaunchRoute(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	const id = "launch-route"
+	service := configuredCredentialsServiceURL(lc)
+	if service == "" {
+		return nil
+	}
+	warn := func(problem, fix string) []doctorCheck {
+		return []doctorCheck{{ID: id, Severity: "warning", Problem: problem, Fix: fix}}
+	}
+	if err := checkSlipServiceURL(service); err != nil {
+		return warn("the credentials service's address is not usable: "+oneLineCLI(err.Error()), "run `"+selfCommand()+" update`")
+	}
+	i := &launchIssuer{service: service, now: time.Now(), identity: launchIdentity}
+	status, body, err := launchRouteCall(ctx, i, identitywire.LaunchRequest{Probe: true}, slipGrantTimeout)
+	if err != nil {
+		return warn("could not ask the credentials service about launches: "+oneLineCLI(err.Error()), "rerun `"+selfCommand()+" doctor` with your login and network")
+	}
+	ans, kind, typ := readRouteAnswer(status, body)
+	switch {
+	case kind == lrOK && ans.Admitted:
+		return []doctorCheck{{ID: id, OK: true, Severity: "info", Problem: "the credentials service can start runs for you"}}
+	case kind == lrAbsent:
+		return []doctorCheck{{ID: id, Severity: "info", Problem: "the credentials service does not take launches yet", Fix: "run `" + selfCommand() + " update`"}}
+	case kind == lrRefused:
+		reason := typ
+		if r, ok := identitywire.LaunchReason(typ); ok {
+			reason = r
+		}
+		return warn("the credentials service refuses your launches: "+reason, "run `"+selfCommand()+" update`, or ask the project owner")
+	}
+	return warn(fmt.Sprintf("the credentials service's launch answer is unusable (HTTP %d)", status), "run `"+selfCommand()+" update`")
 }

@@ -920,8 +920,8 @@ func TestDoctorOfflineImageConfigNamesOnlyComparedWorkflows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, view)
 	}
-	if !strings.Contains(view, "8 checks not run by `--offline`") {
-		t.Errorf("the default view does not count exactly the eight skipped checks:\n%s", view)
+	if !strings.Contains(view, "9 checks not run by `--offline`") {
+		t.Errorf("the default view does not count exactly the nine skipped checks:\n%s", view)
 	}
 }
 

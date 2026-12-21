@@ -150,6 +150,7 @@ var doctorShorts = map[string]doctorShort{
 	"bitbucket-token-broken":      {"a stored Bitbucket token was refused with 401 and the credential state holds it as broken.", ""},
 	"bitbucket-token-expiry":      {"a stored Bitbucket token's recorded expiry is near or past.", ""},
 	"bitbucket-direct":            {"a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.", ""},
+	"launch-route":                {"the credentials service refuses your launches or could not be asked.", "run `fugaro update`"},
 	"launcher-jobs":               {"which Cloud Run jobs a launcher can start could not be checked.", ""},
 	"launcher-jobs-public":        {"a Cloud Run job can be started by allUsers or allAuthenticatedUsers, which is anyone.", ""},
 	"launcher-jobs-unread":        {"some Cloud Run jobs' IAM could not be read, so who can start them is unknown.", ""},
