@@ -47,7 +47,9 @@
         "prediction": true,
         "paths": [
           "internal/credsvc/slip.go",
-          "internal/credsvc/slip_test.go"
+          "internal/credsvc/slip_test.go",
+          "internal/creds/slips.go",
+          "internal/credsvc/chain.go"
         ]
       }
     },
@@ -182,6 +184,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/budget/model.go",
+          "internal/cli/budget.go",
           "internal/cli/update_budget_mode.go",
           "internal/cli/update_budget_mode_test.go",
           "internal/cli/update_in_flight.go"
@@ -231,7 +235,8 @@
         "paths": [
           "SECURITY.md",
           "website/content/security.md",
-          "docs/model-credentials-routing/contract-pools.md"
+          "docs/model-credentials-routing/contract-pools.md",
+          "docs/model-credentials-routing/reconciliation.md"
         ]
       }
     },
@@ -260,7 +265,7 @@
     {
       "task": "S2",
       "needs": "S1",
-      "reason": "S2 calls S1's personalPoolsOf helper"
+      "reason": "S2 calls personalPoolsOf, and both write chain.go"
     },
     {
       "task": "S3",

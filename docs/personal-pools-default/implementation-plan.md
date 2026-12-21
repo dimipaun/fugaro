@@ -5,9 +5,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 **Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
 - D4760, R1, R2, R3a, R8a: a person's only non-empty personal pool serves their runs with no designation (S1).
 - D4762, R3: two or more pools and no designation are refused at the slip grant (S2) and at the call (S1).
+- D4770, R3b: the grant pins the pool it resolved in the slip, so a pool added mid-run never disturbs a running or resumed run (S2). R3c: a launcher with no pool is not counted as a fallback (S1).
 - D4767, D4768 (amended after review): two new routes, list and remove (C1, S3, L2).
 - D4761, R4–R6: personal by default, `--shared` for the config, pool `mine` by default and reserved (L1).
-- D4763–D4766, D4769, R9, R10, R10a, R10b, R13: `update` puts `launcher-pool` first and enforces the budget where needed, before the publish, and names the caps in its summary (V1, B1, U1).
+- D4763–D4766, D4769, R9 (amended), R10, R10a, R10b, R13, R13a: `update` puts `launcher-pool` first and enforces the budget where needed, before the publish, and names the caps in its summary (V1, B1, U1).
 - R7: messages gain `--shared` (L3a, L3b). R8: the doctor check retires (X1).
 
 **The budget caps (T1, R13).** Where a project's budget mode was never chosen, `update` writes $5/run, $50/day and $20/day per repository where unset, and runs past them halt. The update's end summary names those figures in its To do on every update until an owner sets them, and the release note leads with them.
@@ -48,23 +49,23 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus, independent review (a credentials-service wire shape).
 
 #### S1: the sole personal pool serves with no designation
-- Acceptance: `LauncherPool` with no `named` and no designation for this project answers the caller's personal pool when exactly one non-empty one exists in this project (D4760, R1, R2), unless the published node holds that name (`poolHeldByNode`, R8a). With two or more it answers a typed error the walk turns into a refusal with D4762's line, never a fallback (R3a). A designation that resolves to nothing stays none (R2). One helper, `personalPoolsOf(ctx, db, principal, project)`, lists the subject's pools under `creds/personal_pools/<subject>/`; a record that does not decode counts and is never served (R3a). S2 uses the helper.
+- Acceptance: `LauncherPool` with no `named` and no designation for this project answers the caller's personal pool when exactly one non-empty one exists in this project (D4760, R1, R2), unless the published node holds that name (`poolHeldByNode`, R8a). With two or more it answers a typed error the walk turns into a refusal with D4762's line, never a fallback (R3a). A designation that resolves to nothing stays none (R2). A `launcher-pool` source that resolved no pool does not count as the chain's first source, so the call it falls to is not flagged a fallback (R3c). One helper, `personalPoolsOf(ctx, db, principal, project)`, lists the subject's pools under `creds/personal_pools/<subject>/`; a record that does not decode counts and is never served (R3a). S2 uses the helper.
 - Files: `internal/credsvc/launcherpool.go`, `internal/credsvc/personalpool_route.go` (the helper beside `readPersonalPool`), `internal/credsvc/chain.go` (the walk's refusal), `internal/credsvc/launcherpool_test.go`.
-- Tests (new): `TestSolePersonalPoolServesWithoutADesignation`, `TestTwoPersonalPoolsRefuseTheCall`, `TestAnEmptyPersonalPoolIsNotCounted`, `TestAnUnreadableRecordCountsAndIsNotServed`, `TestADesignationWinsOverTheSolePool`, `TestAStaleDesignationStaysNone`, `TestTheSolePoolNeverShadowsAPublishedName`, `TestSolePoolIsNeverAnotherPersons`. Existing: `TestAForgedRequesterGetsNothing`, `TestNoDesignationIsNone` (its subtests change: a person with one pool is no longer none), `TestLauncherPool*`.
-- Command: `go test ./internal/credsvc/ -run 'TestLauncherPool|TestNoDesignationIsNone|TestSolePersonalPool|TestTwoPersonalPools|TestAnEmptyPersonalPool|TestAnUnreadableRecord|TestADesignationWins|TestAStaleDesignation|TestTheSolePoolNever|TestSolePoolIsNever|TestAForgedRequester|TestChain' -count=1`
+- Tests (new): `TestSolePersonalPoolServesWithoutADesignation`, `TestTwoPersonalPoolsRefuseTheCall`, `TestAnEmptyPersonalPoolIsNotCounted`, `TestAnUnreadableRecordCountsAndIsNotServed`, `TestADesignationWinsOverTheSolePool`, `TestAStaleDesignationStaysNone`, `TestTheSolePoolNeverShadowsAPublishedName`, `TestSolePoolIsNeverAnotherPersons`, `TestNoPoolOfYourOwnIsNotAFallback`, `TestYourExhaustedPoolStillFallsBack`. Existing: `TestAForgedRequesterGetsNothing`, `TestNoDesignationIsNone` (its subtests change: a person with one pool is no longer none), `TestLauncherPool*`.
+- Command: `go test ./internal/credsvc/ -run 'TestLauncherPool|TestNoDesignationIsNone|TestSolePersonalPool|TestTwoPersonalPools|TestAnEmptyPersonalPool|TestAnUnreadableRecord|TestADesignationWins|TestAStaleDesignation|TestTheSolePoolNever|TestSolePoolIsNever|TestNoPoolOfYourOwn|TestYourExhaustedPool|TestAForgedRequester|TestChain' -count=1`
 - Red step: `TestSolePersonalPoolServesWithoutADesignation` fails today (`found` false).
 - Depends on: none.
 - Commit: `credsvc: a person's only personal pool serves their runs (D4760)`
 - Reviewer tier: opus, independent review; land only on the owner's word.
 
 #### S2: two pools and no designation are refused at the grant
-- Acceptance: `POST /v1/slip` whose sources include `launcher-pool`, with no `named_pool`, from a person with no designation for this project and two or more non-empty personal pools, is refused with one line: `you have N pools of your own: choose one with fugaro accounts pool designate POOL` (R3). A resume and a reissue are not refused.
-- Files: `internal/credsvc/slip.go`, `internal/credsvc/slip_test.go`.
-- Tests (new): `TestGrantRefusesTwoPoolsWithNoDesignation`, `TestGrantServesOnePoolWithNoDesignation`, `TestGrantKeepsAResumesPool`.
-- Command: `go test ./internal/credsvc/ -run 'TestGrant|TestSlip' -count=1`
+- Acceptance: `POST /v1/slip` whose sources include `launcher-pool`, with no `named_pool`, from a person with no designation for this project and two or more non-empty personal pools, is refused with one line: `you have N pools of your own: choose one with fugaro accounts pool designate POOL` (R3). A grant that resolved the launcher's pool without `--pool` records it in the slip's new `resolved_pool` field, and the walk serves that pool for the slip's life, re-checking only that it is still the launcher's own and not empty (D4770, R3b). A resume carries it. Settles U3 and records the answer in the PR.
+- Files: `internal/credsvc/slip.go`, `internal/creds/slips.go` (the field), `internal/credsvc/chain.go` (the walk reads it), `internal/credsvc/slip_test.go`.
+- Tests (new): `TestGrantRefusesTwoPoolsWithNoDesignation`, `TestGrantServesOnePoolWithNoDesignation`, `TestGrantKeepsAResumesPool`, `TestGrantPinsTheResolvedPool`, `TestASecondPoolMidRunKeepsThePinnedPool`, `TestASlipWithoutAPinResolvesPerCall`. Existing: `TestPoolShapesAreStable` (in `internal/creds`, the slip's shape).
+- Command: `go test ./internal/credsvc/ -run 'TestGrant|TestSlip|TestASecondPoolMidRun|TestASlipWithoutAPin|TestChain' -count=1 && go test ./internal/creds/ -run 'TestPoolShapesAreStable|TestSlip' -count=1`
 - Red step: `TestGrantRefusesTwoPoolsWithNoDesignation` fails today (the grant succeeds).
-- Depends on: S1 (calls `personalPoolsOf`: behaviour, kept).
-- Commit: `credsvc: two pools of your own and no designation are refused at launch (D4762)`
+- Depends on: S1 (calls `personalPoolsOf`, and both write `chain.go`: kept).
+- Commit: `credsvc: two pools of your own are refused at launch; the grant pins the pool it resolved (D4762, D4770)`
 - Reviewer tier: opus, independent review; land only on the owner's word.
 
 #### S3: the list and remove routes
@@ -83,7 +84,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: R4–R6. `accounts add NAME` stores the token through the intake and joins `--pool` (default `mine`), creating the pool if it is missing. `accounts pool add` is personal by default. `--shared` is today's config path, unchanged. `--personal` is gone. The R5 flags without `--shared` are refused naming it. `mine` is refused on the three shared write paths, and the loader still loads it. The messages and help text in these files that describe the shared path name `--shared` (R7).
 - Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_pool_personal.go`, `internal/cli/accounts_pool_personal_test.go`, `internal/cli/accounts_pool_test.go`.
 - Tests (new): `TestAccountsAddDefaultsToYourOwnPoolMine`, `TestAccountsAddCreatesMineWhenMissing`, `TestSharedOnlyFlagsNeedShared`, `TestSharedPoolMineIsRefusedOnWrite`, `TestASharedPoolNamedMineStillLoads`. Existing, moved under `--shared`: `TestAccountsAdd*`, `TestAccountsPool*`.
-- Command: `go test ./internal/cli/ -run 'TestAccountsAdd|TestAccountsPool|TestSharedOnlyFlags|TestSharedPoolMine|TestASharedPoolNamedMine|TestNextStep' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestAccountsAdd|TestAccountsPool|TestSharedOnlyFlags|TestSharedPoolMine|TestASharedPoolNamedMine|TestNoMessageHandsOverAFollowedUpCommand' -count=1`
 - Red step: `TestAccountsAddDefaultsToYourOwnPoolMine` fails today (it declares a project account).
 - Depends on: none.
 - Commit: `cli: a pool is your own unless --shared; the default is mine (D4761)`
@@ -102,19 +103,19 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### L3a: account commands' next steps name `--shared`
 - Acceptance: R7 for the account commands: every message and help line naming `accounts add` or `accounts pool add` for a project account reads with `--shared`.
 - Files: `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_craft.go`, `internal/cli/accounts_managed.go`, `internal/cli/creds.go`, and the tests that pin their lines.
-- Tests: those pins, updated; the next-step lint (`TestNextStep*`).
-- Command: `go test ./internal/cli/ -run 'TestNextStep|TestAccountsSwitch|TestAccountsRm|TestAccountsCraft|TestAccountsManaged|TestCreds' -count=1`
-- Red step: the lint refuses `--shared` until L1 lands.
-- Depends on: L1 (the flag must exist for the lint: behaviour, kept).
+- Tests: the tests that pin those lines (found by `git grep` of each old string), updated; `TestNoMessageHandsOverAFollowedUpCommand`.
+- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestAccountsSwitch|TestAccountsRm|TestAccountsCraft|TestAccountsManaged|TestCreds' -count=1`
+- Red step: the updated pins fail until the strings change. It lands after L1, because a line naming `--shared` before the flag exists sends a person to a refused flag.
+- Depends on: L1 (the flag the lines name must exist first: behaviour, kept).
 - Commit: `cli: an account command's next step names --shared`
 - Reviewer tier: standard.
 
 #### L3b: the other next steps and descriptions name `--shared`
 - Acceptance: R7 for the rest: `initsecrets.go`, `update_routing_migrate.go` (`routingNoAccountWarn`), `doctor.go`, `workspace_project_status.go` (both lines), the writers registry `writers_pools.go`, and the command descriptions in `root.go` and `report_exempt.go`.
 - Files: those seven, and the tests that pin their lines.
-- Tests: those pins, updated; `TestNextStep*`; `TestWriters*`.
-- Command: `go test ./internal/cli/ -run 'TestNextStep|TestInitSecrets|TestRoutingMigrate|TestWorkspaceProjectStatus|TestWriters|TestReportExempt|TestRoot' -count=1`
-- Red step: the lint refuses `--shared` until L1 lands.
+- Tests: the tests that pin those lines (found by `git grep` of each old string), updated; `TestNoMessageHandsOverAFollowedUpCommand`; `TestUpdateMigrates*`.
+- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestUpdateMigrates|TestInitSecrets|TestWriters' -count=1`, plus the pins `git grep` finds.
+- Red step: the updated pins fail until the strings change. It lands after L1, because a line naming `--shared` before the flag exists sends a person to a refused flag.
 - Depends on: L1 (as L3a).
 - Commit: `cli: next steps and descriptions name --shared for a project account`
 - Reviewer tier: standard. Seven files, each a one-line string change.
@@ -122,10 +123,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### X1: retire doctor's `routing-launcher-pool`
 - Acceptance: R8. The check, its title and its tests are gone; the line in `doctor_routing.go` that names `accounts pool add` reads with `--shared`. No other doctor check changes.
 - Files: `internal/cli/doctor_routing.go`, `internal/cli/doctor_titles.go`, `internal/cli/doctor_routing_test.go`.
-- Tests: `TestDoctorRouting*`, `TestNextStep*`.
-- Command: `go test ./internal/cli/ -run 'TestDoctorRouting|TestDoctorTitles|TestNextStep' -count=1`
+- Tests: `TestDoctorRouting*`, `TestNoMessageHandsOverAFollowedUpCommand`.
+- Command: `go test ./internal/cli/ -run 'TestDoctorRouting|TestNoMessageHandsOverAFollowedUpCommand' -count=1`
 - Red step: none (a removal); the remaining tests pass.
-- Depends on: L1 (the `--shared` flag the line names: behaviour, kept).
+- Depends on: L1 (the flag the line names must exist first: behaviour, kept).
 - Commit: `doctor: retire the launcher-pool check personal pools made wrong`
 - Reviewer tier: standard.
 
@@ -134,27 +135,27 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### V1: `launcher-pool` reaches Vertex only through a pool that holds it
 - Acceptance: R10b. `chainSourceReachesVertex` answers true for `launcher-pool` only where a published pool a launcher could designate has a Vertex member. A table with `launcher-pool` and no such pool enables no Vertex API and no Vertex permission.
 - Files: `internal/infra/chain_spec.go`, `internal/infra/chain_spec_test.go`.
-- Tests (new): `TestLauncherPoolReachesVertexOnlyThroughAVertexPool`. Existing: `TestChainsNameVertex*`, `TestUsesVertex*`.
-- Command: `go test ./internal/infra/ -run 'TestLauncherPoolReachesVertex|TestChainsNameVertex|TestUsesVertex|TestChainSource' -count=1`
+- Tests (new): `TestLauncherPoolReachesVertexOnlyThroughAVertexPool`. Existing: `TestTheServiceIsPlannedVertexWhereNamed`, `TestSpecFromTheTable`, `TestNoJobAccountHoldsVertex`.
+- Command: `go test ./internal/infra/ -run 'TestLauncherPoolReachesVertex|TestTheServiceIsPlannedVertexWhereNamed|TestSpecFromTheTable|TestNoJobAccountHoldsVertex' -count=1`
 - Red step: the new test fails today (true for any `launcher-pool`).
 - Depends on: none.
 - Commit: `infra: the launcher's pool turns Vertex on only through a Vertex pool`
 - Reviewer tier: opus, independent review (IAM).
 
 #### B1: enforce the budget for a chain that needs it
-- Acceptance: one function, `enforceBudgetForLauncherPool`, in two halves (F21, R10a). Before the publish it writes `lc.Budget`: `mode: enforce` and `per_run_usd: 5` where unset, so the same update publishes them. At the tail, beside `raiseBudgetMode`, it writes the database's mode and caps: $5/run, $50/day global, $20/day per-repository default, each only where unset. Each write prints one line. One in-flight line: a running run meets the caps at its next lease. Every cap it wrote is a To do item in the end summary (`r.owe`), naming the figures and `fugaro budget set`, shown on each update until an owner sets the caps (R13). It answers `skipped` with its cause for an owner's mode (`config/modeSet` = owner) or an unmanaged project, and never fails `update`.
-- Files: `internal/cli/update_budget_mode.go`, `internal/cli/update_budget_mode_test.go`, `internal/cli/update_in_flight.go` (the in-flight line).
-- Tests (new): `TestUpdateSummaryNamesTheCapsItWrote` (the To do holds the figures; gone once an owner sets them), `TestBudgetForLauncherPoolWritesOnlyWhatIsUnset`, `TestBudgetForLauncherPoolPublishesInTheSameUpdate`, `TestBudgetForLauncherPoolKeepsAnOwnersMode`, `TestBudgetForLauncherPoolSkipsUnmanaged`, `TestBudgetForLauncherPoolSaysItsInFlightLine`. Existing: `TestRaiseBudgetMode*`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestBudgetForLauncherPool|TestUpdateSummaryNamesTheCaps|TestRaiseBudgetMode|TestUpdateLeavesARunInFlightRunning' -count=1`
+- Acceptance: one function, `enforceBudgetForLauncherPool`, called before the publish (R10a). In order: read `config/modeSet` and whether the project is managed; in the one step that raises the mode from not-enforce, write the database's mode and caps ($5/run, $50/day global, $20/day per-repository default, each only where unset) and `config/capsSet = update`; then `lc.Budget` (`mode: enforce`, `per_run_usd: 5` where unset), so the same update publishes it. A cap is never written alone. It answers `skipped` with its cause (an owner's mode, an unmanaged project, no budget database, a failed write), and never fails `update`. Each write prints one line, and one in-flight line says a running run meets the caps at its next lease. A second function, `capsStillUpdates`, reads `config/capsSet` and adds the To do item (`r.owe`) naming the figures and `fugaro budget set` while it says `update` (R13, R13a). `fugaro budget set` stamps `config/capsSet = owner` on any cap it writes.
+- Files: `internal/budget/model.go` (`PathCapsSet`), `internal/cli/budget.go` (the stamp), `internal/cli/update_budget_mode.go`, `internal/cli/update_budget_mode_test.go`, `internal/cli/update_in_flight.go` (the in-flight line).
+- Tests (new): `TestUpdateSummaryNamesTheCapsItWrote` (the To do holds the figures on this and later updates; gone once an owner sets a cap), `TestBudgetSetStampsTheCapsAsTheOwners`, `TestBudgetForLauncherPoolWritesOnlyWhatIsUnset`, `TestBudgetForLauncherPoolNeverWritesACapAlone`, `TestBudgetForLauncherPoolWritesTheDatabaseFirst` (a failed database write leaves `lc.Budget` untouched and answers skipped), `TestBudgetForLauncherPoolKeepsAnOwnersMode`, `TestBudgetForLauncherPoolSkipsUnmanaged`, `TestBudgetForLauncherPoolSkipsWithNoDatabase`, `TestBudgetForLauncherPoolSaysItsInFlightLine`. Existing: `TestUpdateRaisesASeededObserveToEnforce`, `TestAnOwnerChosenObserveIsNeverRaised`, `TestUpdateIsANoOpAfterTheRaise`, `TestUpdateLeavesASeededObserveWhenTheCapsAreMissing`, `TestUpdateLeavesARunInFlightRunning`, `TestBudget*` in `internal/budget`.
+- Command: `go test ./internal/cli/ -run 'TestBudgetForLauncherPool|TestUpdateSummaryNamesTheCaps|TestBudgetSetStamps|TestUpdateRaises|TestAnOwnerChosenObserve|TestUpdateIsANoOpAfterTheRaise|TestUpdateLeavesASeededObserve|TestUpdateLeavesARunInFlightRunning' -count=1 && go test ./internal/budget/ -count=1`
 - Red step: the first test fails to compile.
 - Depends on: none.
 - Commit: `update: enforce the budget a launcher-pool chain needs (D4764, D4765, D4769)`
 - Reviewer tier: opus, independent review (a write that halts runs if wrong).
 
 #### U1: `update` puts `launcher-pool` first
-- Acceptance: R9, R10, R10a. Before `routingMigrationFor` (so the same update publishes it), `update` inserts `launcher-pool` at the head of each Claude chain lacking it in `lc.ModelRouting`, calling B1's first half where R17 would otherwise fire, and skipping that entry with one line when B1 skipped. One in-flight line: runs re-read the table at their next call. A second `update` changes nothing.
-- Files: `internal/cli/update_launcher_pool.go` (new), `internal/cli/update_launcher_pool_test.go` (new, labelled), `internal/cli/init_stages.go` (the call before `routingMigrationFor`).
-- Tests (new): `TestLauncherPoolGoesFirstInClaudeChains`, `TestLauncherPoolLeavesProviderOnlyChains`, `TestLauncherPoolInsertKeepsAnOwnersMode`, `TestLauncherPoolInsertIsIdempotent`, `TestLauncherPoolInsertEnablesNoVertex`, `TestUpdateConvergesAPreviousInstallationOnLauncherPool` (one update publishes the table and the budget). Existing: `TestUpdateLeavesARunInFlightRunning`.
+- Acceptance: R9 (amended), R10, R10a. Before `routingMigrationFor` (so the same update publishes it), `update` inserts `launcher-pool` at the head of each Claude chain lacking it in `lc.ModelRouting`, calling B1 where R17 would otherwise fire, and skipping that entry with one line when B1 skipped. At the tail it calls `capsStillUpdates` (R13a). One in-flight line: runs re-read the table at their next call. A second `update` changes nothing.
+- Files: `internal/cli/update_launcher_pool.go` (new), `internal/cli/update_launcher_pool_test.go` (new, labelled), `internal/cli/init_stages.go` (the call before `routingMigrationFor`, and the tail call).
+- Tests (new): `TestLauncherPoolGoesFirstInClaudeChains`, `TestLauncherPoolLeavesNonClaudeChains` (a `pool` chain for a non-Claude model, and a provider-only chain), `TestLauncherPoolInsertKeepsAnOwnersMode`, `TestLauncherPoolInsertIsIdempotent`, `TestLauncherPoolInsertEnablesNoVertex`, `TestUpdateConvergesAPreviousInstallationOnLauncherPool` (one update publishes the table and the budget). Existing: `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestLauncherPool|TestUpdateConvergesAPreviousInstallationOnLauncherPool|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: the first test fails to compile.
 - Depends on: B1 (calls it: behaviour, kept), V1 (the insert must not widen IAM: behaviour, kept).
@@ -164,7 +165,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice I: `integration`
 
 #### I1: end to end
-- Acceptance: one in-process test drives `accounts add claude-a1` (pool `mine` created), `accounts pool ls` (shows it under `personal_pools`), a grant and a model call served from `mine` with no designation, a second pool and the D4762 refusal at the grant and at the call, `accounts pool rm` back to one and the call served again.
+- Acceptance: one in-process test drives `accounts add claude-a1` (pool `mine` created), `accounts pool ls` (shows it under `personal_pools`), a grant and a model call served from `mine` with no designation, a second pool added while the first run is in flight (its pinned pool keeps serving it, D4770) and the D4762 refusal for a new grant, `accounts pool rm` back to one and a new run served again.
 - Files: `internal/cli/personal_pools_default_end_to_end_test.go` (new, labelled).
 - Tests: `TestPersonalPoolsByDefaultEndToEnd`.
 - Command: `go test ./internal/cli/ -run TestPersonalPoolsByDefaultEndToEnd -count=1`
@@ -213,6 +214,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 | File | Writers | Levels |
 | --- | --- | --- |
 | `internal/credsvc/personalpool_route.go` | S1, S3 | 0, 1 |
+| `internal/credsvc/chain.go` | S1, S2 | 0, 1 |
 | `internal/cli/accounts_pool.go`, `accounts_pool_personal.go`, `accounts_pool_personal_test.go` | L1, L2 | 0, 1 |
 | `internal/cli/init_stages.go` | U1 | 1 |
 | `internal/cli/update_routing_migrate.go`, `doctor.go` | L3b | 1 |
@@ -221,7 +223,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 No level holds two writers of one file.
 
-**Contract changes anticipated:** an extra field in `PersonalPoolListAnswer` (reaches S3, L2).
+**Contract changes anticipated:** none recorded in the graph. If S3 finds the list answer needs a field, it raises a contract change task that reaches S3 and L2.
 
 ## Checks
 
