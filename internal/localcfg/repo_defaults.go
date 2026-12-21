@@ -34,6 +34,22 @@ func (c *Config) FillRepoDefaults(layerProvider string) {
 	c.Repos = repos
 }
 
+// SetBaseBranch moves the project's base branch. An entry that held the old one
+// only by the fill follows it, or Marshal would write the old branch into it.
+func (c *Config) SetBaseBranch(b string) {
+	if c.filled && len(c.Repos) > 0 {
+		repos := make(map[string]Repo, len(c.Repos))
+		for k, r := range c.Repos {
+			if r.BaseBranch == c.BaseBranch {
+				r.BaseBranch = b
+			}
+			repos[k] = r
+		}
+		c.Repos = repos
+	}
+	c.BaseBranch = b
+}
+
 // strippedRepos is Repos without the values FillRepoDefaults would put back.
 func (c *Config) strippedRepos() map[string]Repo {
 	repos := make(map[string]Repo, len(c.Repos))

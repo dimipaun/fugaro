@@ -218,3 +218,61 @@ func TestAForeignLayerFillsAndStripsNothing(t *testing.T) {
 		check(t, c)
 	})
 }
+
+func TestSetBaseBranchMovesFilledEntries(t *testing.T) {
+	_, get, _ := fillEnv(t, fillLayer)
+	c, _, err := LoadProject(get, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetBaseBranch("trunk")
+	if got := c.Repos["acme/bare"].BaseBranch; got != "trunk" {
+		t.Fatalf("filled entry kept %q", got)
+	}
+	if got := c.Repos["acme/api"].BaseBranch; got != "release" {
+		t.Fatalf("an entry with its own branch moved to %q", got)
+	}
+	out, _ := c.Marshal()
+	s := string(out)
+	if strings.Contains(s, "develop") || !strings.Contains(s, "base_branch: trunk\n") || !strings.Contains(s, "base_branch: release") {
+		t.Fatalf("Marshal after SetBaseBranch:\n%s", s)
+	}
+}
+
+func TestSetBaseBranchOnAnUnloadedConfigJustSetsIt(t *testing.T) {
+	c, err := Parse([]byte(fillConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetBaseBranch("trunk")
+	if c.BaseBranch != "trunk" || c.Repos["acme/web"].BaseBranch != "develop" {
+		t.Fatalf("base %q, web %q", c.BaseBranch, c.Repos["acme/web"].BaseBranch)
+	}
+}
+
+func TestALayerNamingAnotherProjectFillsNothing(t *testing.T) {
+	_, get, _ := fillEnv(t, strings.Replace(fillLayer, "project: aurora", "project: other", 1))
+	c, _, err := LoadProject(get, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Repos["acme/bare"].Provider; got != "" {
+		t.Fatalf("filled %q from a layer of another project", got)
+	}
+}
+
+func TestACacheForeignThroughoutFillsNothing(t *testing.T) {
+	path, get, cache := fillEnv(t, "")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	y := strings.Replace(strings.Replace(fillLayer, "my-project", "someone-else", 1), "github", "bitbucket", 1)
+	if err := SaveReposCache(get, "aurora", SharedCacheEntry{GCPProject: "someone-else", Bucket: "b", CheckedAt: time.Now(), YAML: y}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Repos["acme/bare"].Provider; got != "" {
+		t.Fatalf("filled %q", got)
+	}
+}
