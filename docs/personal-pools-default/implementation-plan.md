@@ -234,4 +234,4 @@ No level holds two writers of one file.
 ## Considered and declined
 
 - Recommended and not taken: the table stays the admin's (D4763); insert only where R17 allows (D4764); skip unless the caps are set (D4769). Their costs are in T1.
-- `fugaro run --pool <your own pool>` (O1, F15): out of scope, filed as a follow-up.
+- `fugaro run --pool <your own pool>` (O1, F15): out of scope, follow-up #6161.
