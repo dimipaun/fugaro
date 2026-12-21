@@ -1,10 +1,13 @@
 package localcfg
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // TestRetiredGradesSurviveAWriteWithAnAlias: the retired block is written back
@@ -94,31 +97,47 @@ func TestRetiredFoldsRefuseHostileAliases(t *testing.T) {
 	}
 }
 
-// TestRetiredFoldsProbeFirst: a cycle yaml.v3 refuses, held inside a folded
-// block and used nowhere else, is left in place for the strict decode to
-// refuse, never cut out so the file loads.
-func TestRetiredFoldsProbeFirst(t *testing.T) {
-	if out, block, err := foldRetiredGrades([]byte("model_grades: &x {a: *x}\nversion: 1\n")); block != nil || err != nil || !strings.Contains(string(out), "model_grades") {
-		t.Errorf("grades: block=%v err=%v: the fold cut a block yaml.v3 refuses", block != nil, err)
+// TestRetiredFoldsWalkFirst: a merge key whose mapping holds itself, inside a
+// folded block and used nowhere else, passes yaml.v3's decode and needs no
+// inlining; the walk before the inliner refuses it, so the fold never cuts it
+// out and hands on a file that loads.
+func TestRetiredFoldsWalkFirst(t *testing.T) {
+	if _, block, err := foldRetiredGrades([]byte("model_grades: &b {k: {k: 1, <<: *b}}\nversion: 1\n")); block != nil || !errors.Is(err, yamledit.ErrAliasCycle) {
+		t.Errorf("grades: block=%v err=%v, want the walk's cycle refusal", block != nil, err)
 	}
-	if out, dropped, err := foldRetiredEscalation([]byte("escalation:\n  r2_coder: &x {a: *x}\nversion: 1\n")); dropped || err != nil || !strings.Contains(string(out), "r2_coder") {
-		t.Errorf("escalation: dropped=%v err=%v: the fold cut a key yaml.v3 refuses", dropped, err)
+	if _, dropped, err := foldRetiredEscalation([]byte("escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nversion: 1\n")); dropped || !errors.Is(err, yamledit.ErrAliasCycle) {
+		t.Errorf("escalation: dropped=%v err=%v, want the walk's cycle refusal", dropped, err)
 	}
 }
 
-// TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut: a merge key whose mapping
-// holds itself passes yaml.v3's decode; the inliner's refusal is the fold's
-// answer, and Parse says what is wrong with the file in one line.
+// TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut: an anchor in a folded block
+// the rest uses ten times passes the walk but copies past the inliner's
+// budget; that refusal is the fold's answer, and Parse says what is wrong with
+// the file in one line, for the walk's refusal too.
 func TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut(t *testing.T) {
-	grades := "model_grades: &b {k: {k: 1, <<: *b}}\nzzz: *b\n"
-	escalation := "escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nzzz: *b\n"
-	if _, _, err := foldRetiredGrades([]byte(grades)); err == nil {
-		t.Error("grades: the fold took an alias it cannot write out")
+	big := func(head string) string {
+		var b strings.Builder
+		b.WriteString(head + "{")
+		for i := range 600 {
+			fmt.Fprintf(&b, "k%d: v, ", i)
+		}
+		b.WriteString("z: v}\n")
+		for i := range 10 {
+			fmt.Fprintf(&b, "u%d: *b\n", i)
+		}
+		return b.String()
 	}
-	if _, _, err := foldRetiredEscalation([]byte(escalation)); err == nil {
-		t.Error("escalation: the fold took an alias it cannot write out")
+	if _, _, err := foldRetiredGrades([]byte(big("model_grades: &b "))); !errors.Is(err, yamledit.ErrAliasBudget) {
+		t.Errorf("grades: %v, want the inliner's budget refusal", err)
 	}
-	for name, doc := range map[string]string{"grades": grades, "escalation": escalation} {
+	if _, _, err := foldRetiredEscalation([]byte(big("escalation:\n  r2_coder: &b "))); !errors.Is(err, yamledit.ErrAliasBudget) {
+		t.Errorf("escalation: %v, want the inliner's budget refusal", err)
+	}
+	for name, doc := range map[string]string{
+		"grades walk":     "model_grades: &b {k: {k: 1, <<: *b}}\nzzz: *b\n",
+		"escalation walk": "escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nzzz: *b\n",
+		"grades copy":     big("model_grades: &b "),
+	} {
 		_, err := Parse([]byte(sample + doc))
 		if err == nil || !strings.Contains(err.Error(), "cyclic or oversized YAML alias") || len(err.Error()) > 140 {
 			t.Errorf("%s: Parse said %v", name, err)
@@ -145,5 +164,38 @@ func TestParseRefusesHostileMerges(t *testing.T) {
 		if d := time.Since(start); d > 2*time.Second {
 			t.Errorf("%s: took %s", name, d)
 		}
+	}
+}
+
+// TestParseRefusesUnhashableKeysNotAPanic: a list as a mapping key reached
+// through a merge key, which yaml.v3's decode into `any` panics on, never
+// panics: in escalation the strict decode refuses it, and the retired grades
+// block, which nothing reads, is written back as it came.
+func TestParseRefusesUnhashableKeysNotAPanic(t *testing.T) {
+	if _, err := Parse([]byte(sample + "escalation: {r2_coder: x, <<: {? [x]: 1}}\n")); err == nil {
+		t.Error("escalation: accepted")
+	}
+	c, err := Parse([]byte(sample + "model_grades: {1: 2, <<: {? [x]: 1}}\n"))
+	if err != nil {
+		t.Fatalf("grades: %v", err)
+	}
+	out, err := c.Marshal()
+	if err != nil || !strings.Contains(string(out), "model_grades") {
+		t.Errorf("grades: Marshal = %v, %q", err, out)
+	}
+}
+
+// TestParseReadsALargeMappingInLinearTime: as config's: a probe that decodes
+// the file into `any` checks every pair of keys of a mapping.
+func TestParseReadsALargeMappingInLinearTime(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(sample + "model_grades: {strong: {model: m}}\nx:\n")
+	for i := range 60000 {
+		fmt.Fprintf(&b, "  k%d: v\n", i)
+	}
+	start := time.Now()
+	_, _ = Parse([]byte(b.String()))
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("Parse took %s", d)
 	}
 }

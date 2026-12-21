@@ -4573,13 +4573,14 @@ func (c *Config) Marshal() ([]byte, error) {
 	if err != nil || c.retiredGrades == nil {
 		return out, err
 	}
-	// Decoded to plain values first: an alias inside the block would otherwise
-	// be written without the anchor it names, which stays in the typed half.
-	var v any
-	if err := c.retiredGrades.Decode(&v); err != nil {
+	// Expanded first: an alias inside the block would otherwise be written
+	// without the anchor it names, which stays in the typed half. A copy, not a
+	// decode into `any`, which panics on a list used as a key.
+	block, err := yamledit.Expand(c.retiredGrades, yamledit.MaxExpandedNodes)
+	if err != nil {
 		return nil, err
 	}
-	tail, err := yaml.Marshal(map[string]any{"model_grades": v})
+	tail, err := yaml.Marshal(map[string]*yaml.Node{"model_grades": block})
 	if err != nil {
 		return nil, err
 	}

@@ -253,3 +253,24 @@ func countNodes(n *yaml.Node) int {
 	}
 	return c
 }
+
+// TestCheckAliasesRefusesACycleAndTakesASharedNode: a node reached through
+// itself is a cycle; one reached by two paths is reuse, and is accepted.
+func TestCheckAliasesRefusesACycleAndTakesASharedNode(t *testing.T) {
+	var cyc, shared yaml.Node
+	if err := yaml.Unmarshal([]byte("a: &b {k: {k: 1, <<: *b}}\n"), &cyc); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte("a: &b {k: 1}\nc: *b\nd: {<<: *b, e: *b}\n"), &shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckAliases(&cyc, MaxExpandedNodes); !errors.Is(err, ErrAliasCycle) {
+		t.Errorf("cycle: %v, want ErrAliasCycle", err)
+	}
+	if err := CheckAliases(&shared, MaxExpandedNodes); err != nil {
+		t.Errorf("shared node: %v", err)
+	}
+	if err := CheckAliases(&shared, 5); !errors.Is(err, ErrAliasBudget) {
+		t.Errorf("past the budget: %v, want ErrAliasBudget", err)
+	}
+}

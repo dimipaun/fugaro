@@ -177,5 +177,5 @@ func strictDecode(n *yaml.Node, v any) error {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	return dec.Decode(v)
+	return yamledit.SafeDecode(func() error { return dec.Decode(v) })
 }

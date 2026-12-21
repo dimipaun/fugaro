@@ -22,6 +22,11 @@ func dropRetiredGradesNode(root, m *yaml.Node, key string) (bool, error) {
 	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
+			// Walked before any copy: a cycle or an expansion past the budget
+			// is refused before the inliner starts.
+			if err := yamledit.CheckAliases(root, yamledit.MaxExpandedNodes); err != nil {
+				return false, err
+			}
 			if err := yamledit.InlineAliasesInto(root, m.Content[i+1]); err != nil {
 				return false, err
 			}
@@ -54,13 +59,10 @@ func mappingChild(m *yaml.Node, key string) *yaml.Node {
 // dropRetiredGradesBytes is data without the grade block at path (one or two
 // keys deep), and whether it had one; err is the inliner's refusal of an alias
 // into the block it cannot write out. A document that is not a mapping is
-// returned as it came, for the strict decode to refuse in its own words; so is
-// one yaml.v3 will not decode (an alias cycle, excessive aliasing), which is
-// probed before any alias is inlined.
+// returned as it came, for the strict decode to refuse in its own words.
 func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool, error) {
 	var doc yaml.Node
-	var probe any
-	if yaml.Unmarshal(data, &probe) != nil || yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
 		return data, false, nil
 	}
 	m := doc.Content[0]

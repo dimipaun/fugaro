@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // hostileMerges are documents yaml.v3's own decode accepts (it skips a merged
@@ -104,28 +107,41 @@ func TestResolveKeepsHeavyFiniteReuse(t *testing.T) {
 	}
 }
 
-// TestDropRetiredGradesProbesFirst: a cycle yaml.v3 refuses, held inside the
-// grades and used nowhere else, is left for the strict decode to refuse: the
-// fold does not cut it out and hand on a file that then loads.
-func TestDropRetiredGradesProbesFirst(t *testing.T) {
-	out, dropped, err := dropRetiredGradesBytes([]byte("model_grades: &x {a: *x}\nversion: 1\n"), "model_grades")
-	if dropped || err != nil || !strings.Contains(string(out), "model_grades") {
-		t.Errorf("dropped=%v err=%v: the fold cut a block yaml.v3 refuses", dropped, err)
+// TestDropRetiredGradesWalksFirst: a merge key whose mapping holds itself,
+// inside the grades and used nowhere else, passes yaml.v3's decode and needs
+// no inlining; the walk before the inliner is what refuses it, so the fold
+// never cuts it out and hands on a file that loads.
+func TestDropRetiredGradesWalksFirst(t *testing.T) {
+	doc := []byte("model_grades: &b {k: {k: 1, <<: *b}}\nversion: 1\n")
+	if _, dropped, err := dropRetiredGradesBytes(doc, "model_grades"); !errors.Is(err, yamledit.ErrAliasCycle) || dropped {
+		t.Errorf("dropped=%v err=%v, want the walk's cycle refusal", dropped, err)
 	}
 }
 
-// TestDropRetiredGradesRefusesAnAliasItCannotWriteOut: a merge key whose
-// mapping holds itself passes yaml.v3's decode; the inliner's refusal is the
-// fold's answer, never a block cut with the rest half inlined.
+// TestDropRetiredGradesRefusesAnAliasItCannotWriteOut: an anchor in the grades
+// the rest uses ten times passes the walk (finite, within its budget) but
+// copies past the inliner's; the inliner's refusal is the fold's answer, never
+// a block cut with the rest half inlined.
 func TestDropRetiredGradesRefusesAnAliasItCannotWriteOut(t *testing.T) {
-	doc := []byte("model_grades: &b {k: {k: 1, <<: *b}}\nzzz: *b\n")
-	var probe any
-	if err := yaml.Unmarshal(doc, &probe); err != nil {
-		t.Fatalf("the fixture must pass yaml.v3's own decode: %v", err)
+	doc := []byte(bigAnchorUsedOutside("model_grades: &b "))
+	if _, dropped, err := dropRetiredGradesBytes(doc, "model_grades"); !errors.Is(err, yamledit.ErrAliasBudget) || dropped {
+		t.Errorf("dropped=%v err=%v, want the inliner's budget refusal", dropped, err)
 	}
-	if _, dropped, err := dropRetiredGradesBytes(doc, "model_grades"); err == nil || dropped {
-		t.Errorf("dropped=%v err=%v, want the inliner's refusal", dropped, err)
+}
+
+// bigAnchorUsedOutside is head followed by a 600-key mapping, then ten uses of
+// its anchor b outside it: about 12000 copied nodes.
+func bigAnchorUsedOutside(head string) string {
+	var b strings.Builder
+	b.WriteString(head + "{")
+	for i := range 600 {
+		fmt.Fprintf(&b, "k%d: v, ", i)
 	}
+	b.WriteString("z: v}\n")
+	for i := range 10 {
+		fmt.Fprintf(&b, "u%d: *b\n", i)
+	}
+	return b.String()
 }
 
 // TestHostileMergesRefusedBeforeExpanding: docTree and strictDecode walk the
@@ -146,4 +162,45 @@ func TestHostileMergesRefusedBeforeExpanding(t *testing.T) {
 	}); a > most {
 		t.Errorf("strictDecode allocated %.0f times on its way to the refusal, want under %d", a, most)
 	}
+}
+
+// unhashableKeys are documents yaml.v3's decode into `any` panics on (a list
+// as a mapping key, reached through a merge key) instead of answering an
+// error.
+var unhashableKeys = map[string]string{
+	"merged list key": "a: {1: 2, <<: {? [x]: 1}}\n",
+	"budget list key": "budget: {<<: [x, -3], test: {test: x, true: !custom v}, ? [a]: x}\n",
+}
+
+// TestUnhashableKeysAreRefusedNotAPanic: every reader of a repository file
+// answers a refusal, never a panic that takes the process down.
+func TestUnhashableKeysAreRefusedNotAPanic(t *testing.T) {
+	for name, doc := range unhashableKeys {
+		t.Run(name, func(t *testing.T) {
+			if _, _, ps := Resolve([]byte(liftFileHead+doc), nil); len(ps) == 0 {
+				t.Error("Resolve accepted it")
+			}
+			if _, ok := RepoOf([]byte(liftFileHead + doc)); ok {
+				t.Error("RepoOf accepted it")
+			}
+			if _, err := PolicyOf([]byte(liftFileHead + doc)); err == nil && strings.HasPrefix(doc, "budget") {
+				t.Error("PolicyOf accepted it")
+			}
+		})
+	}
+}
+
+// TestALargeMappingIsReadInLinearTime: a file with one mapping of 60000 keys
+// (under the expansion budget) is read as fast as its size allows. A probe
+// that decodes it into `any` checks every pair of keys for a duplicate, which
+// takes minutes on a 1.5 MB file: a read that cheap a file must not make slow.
+func TestALargeMappingIsReadInLinearTime(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(liftFileHead + "x:\n")
+	for i := range 60000 {
+		fmt.Fprintf(&b, "  k%d: v\n", i)
+	}
+	data := []byte(b.String())
+	within(t, "RepoOf", 2*time.Second, func() { RepoOf(data) })
+	within(t, "Resolve", 2*time.Second, func() { Resolve(data, nil) })
 }

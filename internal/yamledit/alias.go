@@ -11,9 +11,10 @@ import (
 const MaxInlinedNodes = 10000
 
 // MaxExpandedNodes bounds a whole document read with its aliases and merge
-// keys expanded: far above any real file's legitimate reuse, far below what a
-// kilobyte of nested aliases expands to.
-const MaxExpandedNodes = 1_000_000
+// keys expanded: a written-out 41-workflow fugaro.yaml is about 13k lines,
+// and a file at the bound costs a reader (the credentials service runs in
+// 512Mi) well under a hundred megabytes.
+const MaxExpandedNodes = 250_000
 
 // ErrAliasCycle and ErrAliasBudget are the refusals of this file's walks;
 // after InlineAliasesInto's, root is left part inlined and the caller drops it
@@ -140,4 +141,20 @@ func deepCopy(n *yaml.Node, onPath map[*yaml.Node]bool, budget *int) (*yaml.Node
 		}
 	}
 	return &c, nil
+}
+
+// ErrUnreadable is a decode that panicked: yaml.v3 panics, and does not
+// recover, on a list or map used as a mapping key it hashes (a merge key's,
+// decoded into `any`).
+var ErrUnreadable = errors.New("cannot be read as YAML: a list or map is used as a key; write the key as a string")
+
+// SafeDecode runs decode and turns a panic inside it into ErrUnreadable, so a
+// hostile file is a refusal and never takes the process down.
+func SafeDecode(decode func() error) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrUnreadable
+		}
+	}()
+	return decode()
 }

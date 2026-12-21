@@ -1049,17 +1049,14 @@ func setsWorkflowAB(tree map[string]any) []string {
 // themselves or expand past yamledit.MaxExpandedNodes.
 var aliasProblem = Problem{Message: "has a cyclic or oversized YAML alias or merge key: write the values out"}
 
-// docTree is a YAML document as Resolve merges it (nodeTree). yaml.v3's decode
-// is asked first, so an alias cycle or excessive aliasing is refused in its
-// words; it accepts a merge key whose mapping holds itself, which the walk
-// after it refuses before nodeTree expands anything.
+// docTree is a YAML document as Resolve merges it (nodeTree). The aliases and
+// merge keys are walked first, so a cycle or an expansion past the budget is
+// refused before nodeTree builds anything. It is not a yaml.v3 decode into
+// `any`: that checks every pair of a mapping's keys, so a file with one large
+// mapping would cost minutes, and it panics on a list used as a merged key.
 func docTree(doc *yaml.Node) (map[string]any, []Problem) {
 	if len(doc.Content) == 0 {
 		return map[string]any{}, nil
-	}
-	var probe any
-	if err := doc.Decode(&probe); err != nil {
-		return nil, []Problem{problemFromYAML(err.Error())}
 	}
 	if yamledit.CheckAliases(doc, yamledit.MaxExpandedNodes) != nil {
 		return nil, []Problem{aliasProblem}

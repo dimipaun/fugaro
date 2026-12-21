@@ -232,7 +232,7 @@ func (c *Config) EscalationReadyDrafts() bool {
 // alias the rest of the file uses and the fold cannot write out.
 func foldRetiredEscalation(data []byte) ([]byte, bool, error) {
 	var root yaml.Node
-	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
 		return data, false, nil
 	}
 	esc := mappingValue(root.Content[0], "escalation")
@@ -273,7 +273,7 @@ func aliasRefusal(key string, err error) error {
 // as foldRetiredEscalation's.
 func foldRetiredGrades(data []byte) ([]byte, *yaml.Node, error) {
 	var root yaml.Node
-	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
 		return data, nil, nil
 	}
 	block := mappingValue(root.Content[0], "model_grades")
@@ -298,10 +298,21 @@ func foldRetiredGrades(data []byte) ([]byte, *yaml.Node, error) {
 // there. An alias elsewhere in root to an anchor inside a dropped value is
 // replaced by a copy first, so the rest of the document still decodes; one
 // that cannot be (a cycle, a bomb) is an error, and root is then unusable.
+// root's aliases are walked before any is inlined: a cycle or an expansion
+// past the budget is refused before a copy is made. The walk, not a yaml.v3
+// decode into `any`, which checks every pair of a mapping's keys and panics on
+// a list used as a merged key.
 func dropMappingKeys(root, m *yaml.Node, keys ...string) (bool, error) {
 	dropped := false
+	walked := false
 	for i := 0; i+1 < len(m.Content); {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && slices.Contains(keys, k.Value) {
+			if !walked {
+				if err := yamledit.CheckAliases(root, yamledit.MaxExpandedNodes); err != nil {
+					return false, err
+				}
+				walked = true
+			}
 			if err := yamledit.InlineAliasesInto(root, m.Content[i+1]); err != nil {
 				return false, err
 			}
@@ -312,12 +323,4 @@ func dropMappingKeys(root, m *yaml.Node, keys ...string) (bool, error) {
 		i += 2
 	}
 	return dropped, nil
-}
-
-// decodesSafely is whether yaml.v3's own decode takes data: its refusal of an
-// alias cycle or excessive aliasing comes before any inlining, and the strict
-// decode then refuses the file in yaml.v3's words.
-func decodesSafely(data []byte) bool {
-	var probe any
-	return yaml.Unmarshal(data, &probe) == nil
 }
