@@ -437,8 +437,9 @@ func TestTicketRecordGivesUpOnContention(t *testing.T) {
 	if !errors.Is(err, creds.ErrContention) {
 		t.Errorf("the failure is %v, want it to wrap %v: a caller is told the service could not serve, and an operator is told why", err, creds.ErrContention)
 	}
-	if counted.reads != creds.DefaultAttempts {
-		t.Errorf("the loop read the node %d times, want the %d attempts the cascade's loop is bounded by", counted.reads, creds.DefaultAttempts)
+	// Put reads the record and then the launch mark on every attempt.
+	if counted.reads != 2*creds.DefaultAttempts {
+		t.Errorf("the loop read %d times, want the %d attempts the cascade's loop is bounded by, two reads each", counted.reads, creds.DefaultAttempts)
 	}
 	if counted.writes != creds.DefaultAttempts {
 		t.Errorf("the loop wrote %d times, want one attempt per pass (%d)", counted.writes, creds.DefaultAttempts)
@@ -528,5 +529,162 @@ func TestTicketLifetimeIsInsideTheIdentity(t *testing.T) {
 	}
 	if ticketLifetime < token.QueueAllowance {
 		t.Errorf("a ticket lives %s, shorter than the %s an execution may wait to be placed: a launch that did everything right would find its ticket dead", ticketLifetime, token.QueueAllowance)
+	}
+}
+
+func TestTicketRecordRefusesToReplaceALaunchedRecord(t *testing.T) {
+	_, _, store := ticketStore(t)
+	ctx, run := context.Background(), ticketTestRun()
+	// A mark with no record at all is refused too.
+	if err := marksOf(t, store).CreateLaunchMark(ctx, ticketTestSlug, run, startingMark("n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount)); !errors.Is(err, ErrLaunched) {
+		t.Fatalf("Put with a mark and no record answers %v, want %v", err, ErrLaunched)
+	}
+	if err := marksOf(t, store).PutLaunch(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount), startingMark("n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount, identitywire.Digest("a-reissue"))); !errors.Is(err, ErrLaunched) {
+		t.Fatalf("Put on a launched record answers %v, want %v", err, ErrLaunched)
+	}
+	if rec, _, _ := store.Get(ctx, ticketTestSlug, run); rec.TicketHash != ticketRecord("").TicketHash {
+		t.Errorf("the launched record's ticket was replaced")
+	}
+}
+
+func TestTicketRecordPutLaunchAdmitsItsOwnMark(t *testing.T) {
+	_, _, store := ticketStore(t)
+	ctx, run := context.Background(), ticketTestRun()
+	if err := store.Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount)); err != nil {
+		t.Fatal(err)
+	}
+	marks := marksOf(t, store)
+	if err := marks.CreateLaunchMark(ctx, ticketTestSlug, run, startingMark("n")); err != nil {
+		t.Fatal(err)
+	}
+	next := ticketRecord(testLauncherAccount, identitywire.Digest("the-launch-ticket"))
+	if err := marks.PutLaunch(ctx, ticketTestSlug, run, next, startingMark("n")); err != nil {
+		t.Fatalf("PutLaunch on its own mark: %v", err)
+	}
+	if rec, _, _ := store.Get(ctx, ticketTestSlug, run); rec.TicketHash != next.TicketHash {
+		t.Errorf("the record keeps %q, want the launch's", rec.TicketHash)
+	}
+}
+
+func TestTicketRecordPutLaunchKeepsTheClaimAndCallerChecks(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		first func(identitywire.Record) identitywire.Record
+		claim bool
+		mark  string
+		want  error
+	}{
+		{"claimed", nil, true, testLauncherAccount, identitywire.ErrClaimed},
+		{"another caller's record", nil, false, testOtherLauncher, identitywire.ErrAnotherCaller},
+		{"registered job", func(r identitywire.Record) identitywire.Record { r.JobID = "an-id"; return r }, false, testLauncherAccount, ErrJobAlreadyRegistered},
+	} {
+		_, _, store := ticketStore(t)
+		run := ticketTestRun()
+		first := ticketRecord(testLauncherAccount)
+		if c.first != nil {
+			first = c.first(first)
+		}
+		if err := store.Put(ctx, ticketTestSlug, run, first); err != nil {
+			t.Fatal(err)
+		}
+		if c.claim {
+			if _, err := store.Claim(ctx, ticketTestSlug, run, identitywire.Claim{Account: testJobSA, At: testNow(), NonceHash: identitywire.Digest("n")}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mark := startingMark("n")
+		mark.Caller = c.mark
+		marks := marksOf(t, store)
+		if err := marks.CreateLaunchMark(ctx, ticketTestSlug, run, mark); err != nil {
+			t.Fatal(err)
+		}
+		rec := ticketRecord(c.mark, identitywire.Digest("the-launch-ticket"))
+		if err := marks.PutLaunch(ctx, ticketTestSlug, run, rec, mark); !errors.Is(err, c.want) {
+			t.Errorf("%s: PutLaunch answers %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestTicketRecordPutLaunchRefusesASupersededMark(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		store *launchMark
+	}{
+		{"another nonce", &launchMark{Caller: testLauncherAccount, State: launchStarting, At: testNow(), Nonce: "takeover"}},
+		{"started", &launchMark{Caller: testLauncherAccount, State: launchStarted, At: testNow(), Nonce: "n"}},
+		{"another caller", &launchMark{Caller: testOtherLauncher, State: launchStarting, At: testNow(), Nonce: "n"}},
+		{"no mark", nil},
+	} {
+		_, _, store := ticketStore(t)
+		run := ticketTestRun()
+		if err := store.Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount)); err != nil {
+			t.Fatal(err)
+		}
+		marks := marksOf(t, store)
+		if c.store != nil {
+			if err := marks.CreateLaunchMark(ctx, ticketTestSlug, run, *c.store); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next := ticketRecord(testLauncherAccount, identitywire.Digest("the-launch-ticket"))
+		if err := marks.PutLaunch(ctx, ticketTestSlug, run, next, startingMark("n")); !errors.Is(err, ErrLaunched) {
+			t.Errorf("%s: PutLaunch answers %v, want %v", c.name, err, ErrLaunched)
+		}
+		if rec, _, _ := store.Get(ctx, ticketTestSlug, run); rec.TicketHash == next.TicketHash {
+			t.Errorf("%s: a superseded POST replaced the record", c.name)
+		}
+	}
+}
+
+// markHookDB runs once, right after the mark's read finds nothing: the window
+// between Put's record read and its write.
+type markHookDB struct {
+	creds.DB
+	path  string
+	hook  func()
+	fired bool
+}
+
+func (h *markHookDB) GetETag(ctx context.Context, path string, out any) (string, bool, error) {
+	etag, found, err := h.DB.GetETag(ctx, path, out)
+	if path == h.path && !found && !h.fired {
+		h.fired = true
+		h.hook()
+	}
+	return etag, found, err
+}
+
+func TestTicketRecordPutRacingALaunchMark(t *testing.T) {
+	client, _, _ := ticketStore(t)
+	ctx, run := context.Background(), ticketTestRun()
+	plain := NewIssuanceStore(client)
+	if err := plain.Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount)); err != nil {
+		t.Fatal(err)
+	}
+	launchTicket := identitywire.Digest("the-launch-ticket")
+	hooked := &markHookDB{DB: client, path: markPath(t), hook: func() {
+		marks := marksOf(t, plain)
+		if err := marks.CreateLaunchMark(ctx, ticketTestSlug, run, startingMark("n")); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := marks.PutLaunch(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount, launchTicket), startingMark("n")); err != nil {
+			t.Error(err)
+		}
+	}}
+	err := NewIssuanceStore(hooked).Put(ctx, ticketTestSlug, run, ticketRecord(testLauncherAccount, identitywire.Digest("the-ask-ticket")))
+	if !errors.Is(err, ErrLaunched) {
+		t.Fatalf("a Put racing the launch answers %v, want %v", err, ErrLaunched)
+	}
+	if rec, _, _ := plain.Get(ctx, ticketTestSlug, run); rec.TicketHash != launchTicket {
+		t.Errorf("the record's ticket is %q, want the launch's: the ask replaced it", rec.TicketHash)
 	}
 }
