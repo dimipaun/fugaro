@@ -1,0 +1,400 @@
+{
+  "schema_version": 3,
+  "plan": "docs/craft-effort/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the shape",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft.go",
+          "internal/config/scope.go",
+          "internal/config/lifted.go",
+          "internal/runstore/runstore.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
+          "schemas/project-layer.schema.json",
+          "schemas/craft-ls.schema.json",
+          "schemas/result.schema.json",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "effort resolves per craft",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/craft/resolve.go",
+          "internal/craft/model.go",
+          "internal/engine/resolve.go",
+          "internal/craft/effort_test.go",
+          "internal/engine/resolve_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "validation",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft_effort.go",
+          "internal/config/engines_validate.go",
+          "internal/config/validate.go",
+          "internal/config/craft_effort_test.go",
+          "internal/config/engines_validate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "update moves level effort into crafts, once the images are current",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_effort_migrate.go",
+          "internal/cli/init_layer_stage.go",
+          "internal/cli/config_publish.go",
+          "internal/cli/update_effort_migrate_test.go",
+          "internal/cli/update_in_flight_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the runner gives every stage its craft's effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/runner/craftmodel.go",
+          "internal/runner/reviewartifact.go",
+          "internal/agent/env.go",
+          "internal/runner/stageeffort_test.go",
+          "internal/runner/levels_test.go",
+          "internal/runner/reviewartifact_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the writers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_set.go",
+          "internal/cli/models_use.go",
+          "internal/cli/writers_models_use.go",
+          "internal/cli/craft.go",
+          "internal/cli/craft_effort_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T5b",
+      "title": "the node never carries it; runs show prints it",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/runs_show.go",
+          "schemas/runs-show.schema.json",
+          "internal/cli/craft_effort_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "--review-levels refuses effort",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/run_review_levels_effort_test.go",
+          "internal/cli/run_review_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T3a",
+      "title": "config stops honouring level effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/levelsetting.go",
+          "internal/config/levels.go",
+          "internal/config/resolve.go",
+          "internal/config/retired.go",
+          "internal/cli/recipes_skew.go",
+          "internal/config/level_effort_ignored_test.go",
+          "internal/runner/queued_task_effort_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3b",
+      "title": "the tighten rule's effort branch goes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/tighten.go",
+          "internal/lift/tighten.go",
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "internal/config/tighten_test.go",
+          "internal/lift/tighten_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3c",
+      "title": "scope and settings rows say the level effort is ignored",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/scope.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_agent.go",
+          "internal/settings/meta_layer.go",
+          "schemas/settings.schema.json",
+          "internal/cli/testdata/writer_gaps.golden"
+        ]
+      }
+    },
+    {
+      "id": "T3d",
+      "title": "the resolved field goes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/levels.go",
+          "internal/cli/models_use.go",
+          "internal/cli/writers_models_use.go",
+          "internal/cli/models_use_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/craft_effort_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "docs and the owner check",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/multi-model.md",
+          "docs/project-layer.md",
+          "docs/gcp-live-checklist.md",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T1",
+      "needs": "C1",
+      "reason": "the fields"
+    },
+    {
+      "task": "T2",
+      "needs": "C1",
+      "reason": "the fields"
+    },
+    {
+      "task": "T7",
+      "needs": "C1",
+      "reason": "the field it writes"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "Record.StageEfforts"
+    },
+    {
+      "task": "T5",
+      "needs": "C1",
+      "reason": "the fields"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "craft.EffortFor, T1's behaviour"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "craft ls prints the resolved effort"
+    },
+    {
+      "task": "T3a",
+      "needs": "T4",
+      "reason": "keeps review effort working on main between the two"
+    },
+    {
+      "task": "T3b",
+      "needs": "T3a",
+      "reason": "the retirement it follows"
+    },
+    {
+      "task": "T3b",
+      "needs": "C1",
+      "reason": "schemas/project-layer.schema.json, one file"
+    },
+    {
+      "task": "T3c",
+      "needs": "T3a",
+      "reason": "the keys it retires"
+    },
+    {
+      "task": "T3c",
+      "needs": "C1",
+      "reason": "the same files"
+    },
+    {
+      "task": "T3d",
+      "needs": "T3a",
+      "reason": "internal/config/levels.go, one file"
+    },
+    {
+      "task": "T3d",
+      "needs": "T5",
+      "reason": "models_use.go and writers_models_use.go, one file each"
+    },
+    {
+      "task": "T3d",
+      "needs": "T4",
+      "reason": "the runner's readers go first"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "website/content/cli-reference.md, one file"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "what it asserts"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "what it asserts"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
+      "reason": "what it asserts"
+    },
+    {
+      "task": "D1",
+      "needs": "T3b",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "T3c",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "T3d",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "T6",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "I1",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "T3c",
+      "needs": "T3d",
+      "reason": "the writers of the rows go first"
+    },
+    {
+      "task": "T5b",
+      "needs": "C1",
+      "reason": "the fields"
+    },
+    {
+      "task": "D1",
+      "needs": "T5b",
+      "reason": "what the docs describe"
+    }
+  ]
+}
