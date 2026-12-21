@@ -457,7 +457,8 @@ func TestTerraformBlockAndMembersRoundTrip(t *testing.T) {
 		t.Errorf("the terraform block is not published:\n%s", got)
 	}
 	// A teammate adds an operator; the pull-back carries the list whole.
-	r.put(strings.Replace(string(got), "- user:a@example.com", "- user:a@example.com\n        - user:b@example.com", 1))
+	// The document is the file's bytes (R1), so the list keeps the fixture's flow style.
+	r.put(strings.Replace(string(got), `["user:a@example.com"]`, `["user:a@example.com", "user:b@example.com"]`, 1))
 	r.edit("max_parallel: 20", "max_parallel: 22")
 	r.mustPublish()
 	lc := r.lc()
