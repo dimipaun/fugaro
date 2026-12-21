@@ -123,6 +123,9 @@ func validateFiles(files []File) error {
 		if p := PluginNameProblem(f.Plugin); p != "" {
 			return fmt.Errorf("skills: plugin %q %s", f.Plugin, p)
 		}
+		if f.Plugin == PluginFugaro {
+			return fmt.Errorf("skills: plugin %q is reserved", f.Plugin)
+		}
 		if p := PathProblem(f.Path); p != "" {
 			return fmt.Errorf("skills: %s/%s %s", f.Plugin, f.Path, p)
 		}

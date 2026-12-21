@@ -196,3 +196,16 @@ func TestSkillsPublishRefusesSecret(t *testing.T) {
 		t.Fatalf("the refusal repeats the token: %v", err)
 	}
 }
+
+func TestSkillsPublishRefusesNonObjectPluginJSON(t *testing.T) {
+	for _, body := range []string{`[]`, `"x"`, `null`, `7`, `{`} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "tools", ".claude-plugin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir, map[string]string{"tools/.claude-plugin/plugin.json": body})
+		if _, err := Collect(dir); err == nil {
+			t.Errorf("plugin.json %q accepted", body)
+		}
+	}
+}
