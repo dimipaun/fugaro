@@ -28,7 +28,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -545,10 +544,12 @@ func TestProfileJobLaunchNamesTheSharedAccount(t *testing.T) {
 	if calls[0].Job != job {
 		t.Fatalf("the launch ran on %q, want the profile job %q: the identity this test reads is a profile job's run's", calls[0].Job, job)
 	}
-	want := identitywire.ProfileJobAccount("proj-1234")
-	got := oneAskedTicket(t, f.cloudFixture).Account
-	if got != want {
-		t.Errorf("the ticket ask names the account %q, want the profile jobs' one shared account %q (spec item 5): a named account is never a job axis, so no per-account account is derived", got, want)
+	// The request names the profile and the entry and no account: the service
+	// derives the account from the profile job, so the job the run lands on is
+	// the whole of what the launcher decides.
+	req := f.route.oneLaunch(t)
+	if gcp.ProfileJobName(req.Profile, req.Entry) != job {
+		t.Errorf("the request names profile %q and entry %q, want the ones of the job the run landed on (%s)", req.Profile, req.Entry, job)
 	}
 }
 
