@@ -1,0 +1,206 @@
+{
+  "schema_version": 3,
+  "plan": "docs/fixes-after-0-45-1/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "S1",
+      "title": "a failed first apply resumes as a first run",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/init_new_machine.go",
+          "internal/cli/init_project.go",
+          "internal/cli/setup_resume_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "the pause carries the rigor and budget answers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "schemas/settings.schema.json",
+          "internal/cli/init_project.go",
+          "internal/cli/setup.go",
+          "internal/cli/setup_resume_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "title": "an empty local mode reads back as observe",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M1",
+      "title": "the managed read gains a short reason",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/managed/read.go",
+          "internal/infra/managed/read_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M2",
+      "title": "the refusal is one line with the fix",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/managed_require.go",
+          "internal/cli/managed_require_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
+          "internal/cli/image_build_managed_test.go",
+          "internal/cli/update_budget_mode_test.go",
+          "internal/cli/update_selfflag_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "the profile-job service account waits for the APIs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/roots/installation/main.tf",
+          "internal/infra/installation_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A1",
+      "title": "setup writes the admin list; a missing list says so",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 0.75,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update.go",
+          "internal/cli/update_adminlist_test.go",
+          "internal/intake/gcp.go",
+          "internal/intake/server.go",
+          "internal/intake/server_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "setup records image_source",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_images.go",
+          "internal/cli/init_images_test.go",
+          "internal/infra/tf/cover.go",
+          "internal/infra/tf/cover_test.go"
+        ]
+      }
+    },
+    {
+      "id": "O1",
+      "title": "fugaro project orchestrator off|on",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_orchestrator.go",
+          "internal/cli/project_orchestrator_test.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/writers_table.go",
+          "plugin/skills/orchestrator/SKILL.md"
+        ]
+      }
+    },
+    {
+      "id": "C1",
+      "title": "a Bitbucket context ref resolves through the person proxy",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 0.75,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/bitbucket/refs.go",
+          "internal/gitprov/bitbucket/refs_test.go",
+          "internal/cli/context_ref.go",
+          "internal/cli/run_context_ref_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "release note lines and Checks 1530, 1531",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/v0.46.0.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S2",
+      "needs": "S1",
+      "reason": "S2 extends the pre-apply write S1 adds and shares its test file: one change in two steps"
+    },
+    {
+      "task": "M2",
+      "needs": "M1",
+      "reason": "M2 prints M1's one field; a contract would save half a task off a path that is not critical"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
