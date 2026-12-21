@@ -4,6 +4,8 @@ package cli
 
 import (
 	"errors"
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 
 	"bytes"
 	"context"
@@ -163,5 +165,148 @@ func TestUpdateByAnAgentMovesTheFileOnly(t *testing.T) {
 	}
 	if n := strings.Count(out+errOut, "published object waits"); n == 0 {
 		t.Errorf("the object step is not named:\n%s%s", out, errOut)
+	}
+}
+
+// legacyOnGCS puts the runs bucket on a versioned fake that holds
+// testProjectLayer under the old key, and answers its generation.
+func legacyOnGCS(t *testing.T) (*layerMergeRig, int64) {
+	t.Helper()
+	gcs := gcpfake.NewGCS(t)
+	b := gcs.Bucket(t, layerMergeBucket)
+	gen, err := b.Create(context.Background(), legacyReposKey, []byte(testProjectLayer), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := openRecordBucket
+	t.Cleanup(func() { openRecordBucket = old })
+	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) { return gcs.Bucket(t, layerMergeBucket), nil }
+	return &layerMergeRig{b: b, baseGen: gen}, gen
+}
+
+func (r *layerMergeRig) text(t *testing.T, key string) (string, error) {
+	t.Helper()
+	data, _, err := r.b.Read(context.Background(), key)
+	return string(data), err
+}
+
+func (r *layerMergeRig) putLegacy(t *testing.T, text string) {
+	t.Helper()
+	_, gen, err := r.b.ReadMaxStrict(context.Background(), legacyReposKey, config.ReposMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.b.ReplaceIfType(context.Background(), legacyReposKey, []byte(text), "application/yaml", gen, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The merge runs at the call site: a file written from an older generation of
+// the old object takes in what was published since, through `update`.
+func TestUpdateMergesBeforeMoveThroughUpdate(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, base := legacyOnGCS(t)
+	rig.putLegacy(t, layerWithRigor("critical"))
+	recordLayer(t, layerWithRounds("2"), strconv.FormatInt(base, 10))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	got, gerr := rig.text(t, config.ReposKey)
+	if gerr != nil || !strings.Contains(got, "review_rounds: 2") || !strings.Contains(got, "default: critical") {
+		t.Errorf("the moved object lost a side of the merge (%v):\n%s", gerr, got)
+	}
+	if _, oerr := rig.text(t, legacyReposKey); oerr == nil {
+		t.Error("the old object is still there")
+	}
+}
+
+// A teammate's record names a generation of the old key; their update merges
+// against it with no hand step.
+func TestUpdateOnATeammatesMachineAfterTheMove(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, base := legacyOnGCS(t)
+	ctx := context.Background()
+	if _, err := rig.b.Create(ctx, config.ReposKey, []byte(layerWithRigor("critical")), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	rig.putLegacy(t, layerWithRigor("critical"))
+	if err := rig.b.Delete(ctx, legacyReposKey); err != nil {
+		t.Fatal(err)
+	}
+	recordLayer(t, layerWithRounds("2"), strconv.FormatInt(base, 10))
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	got, _ := rig.text(t, config.ReposKey)
+	if !strings.Contains(got, "review_rounds: 2") || !strings.Contains(got, "default: critical") {
+		t.Errorf("the teammate's merge lost a side:\n%s", got)
+	}
+}
+
+// Copy before delete: a failure between them leaves both objects, the next
+// update finishes the move, and nothing the old object held is lost.
+func TestUpdateFailureBetweenCopyAndDeleteIsRetried(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	prev := reposMoveBeforeDelete
+	reposMoveBeforeDelete = func() error { return errors.New("boom") }
+	t.Cleanup(func() { reposMoveBeforeDelete = prev })
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if got, gerr := rig.text(t, config.ReposKey); gerr != nil || got != testProjectLayer {
+		t.Errorf("the new object is not the copy (%v):\n%s", gerr, got)
+	}
+	if _, oerr := rig.text(t, legacyReposKey); oerr != nil {
+		t.Errorf("the old object went before the move finished: %v", oerr)
+	}
+	reposMoveBeforeDelete = prev
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("second update: %v\n%s%s", err, out, errOut)
+	}
+	if _, oerr := rig.text(t, legacyReposKey); oerr == nil {
+		t.Error("the retry left the old object")
+	}
+	if got, _ := rig.text(t, config.ReposKey); got != testProjectLayer {
+		t.Errorf("the retry changed the new object:\n%s", got)
+	}
+}
+
+// A publish while the move is owed refuses and writes nothing.
+func TestConfigPublishRefusesWhileTheMoveIsOwed(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	oldObj := filepath.Join(r.runs, filepath.FromSlash(legacyReposKey))
+	layerRigFile(t, oldObj, layerWithRigor("critical"))
+	layerRigFile(t, localLayerPath(t), testProjectLayer)
+	out, errOut, err := executeStdin(t, "", "config", "publish", "--executable-changes")
+	if err == nil || !strings.Contains(out+errOut+err.Error(), "still at "+legacyReposKey) {
+		t.Fatalf("err = %v\n%s%s", err, out, errOut)
+	}
+	if _, gerr := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); !os.IsNotExist(gerr) {
+		t.Error("a new object was written beside the old one")
+	}
+	if got, _ := os.ReadFile(oldObj); string(got) != layerWithRigor("critical") {
+		t.Error("the old object changed")
+	}
+}
+
+// A bucket that cannot be read leaves the move owed: nothing is first-published.
+func TestUpdateWithAnUnreadableBucketDoesNotFirstPublish(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	layerRigFile(t, localLayerPath(t), testProjectLayer)
+	old := openRecordBucket
+	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) { return nil, errors.New("no route") }
+	t.Cleanup(func() { openRecordBucket = old })
+	executeStdin(t, "", "update")
+	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); !os.IsNotExist(err) {
+		t.Errorf("an object was published with the bucket unreadable: %v", err)
 	}
 }

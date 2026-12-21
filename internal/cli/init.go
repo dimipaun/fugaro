@@ -3519,7 +3519,7 @@ func mergedLayerForJobs(ctx context.Context, lc *localcfg.Config, p *layerPlan) 
 	defer b.Close()
 	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
 	defer cancel()
-	old, err := b.ReadGeneration(rctx, config.ReposKey, base)
+	old, err := readBaseGeneration(rctx, b, config.ReposKey, base)
 	if err != nil {
 		return p.published
 	}

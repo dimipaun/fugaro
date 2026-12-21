@@ -42,6 +42,10 @@ type reposMoveStage struct {
 	pending bool
 }
 
+// reposMoveBeforeDelete is a seam for the test that fails between the copy and
+// the delete.
+var reposMoveBeforeDelete = func() error { return nil }
+
 // moveReposObject is a seam for the test that fails the move.
 var moveReposObject = (*reposMoveStage).moveObject
 
@@ -82,10 +86,12 @@ func (s *reposMoveStage) plan(ctx context.Context) (*reposMovePlan, error) {
 	if projectLayerBucketNote(lc) == "" && !fakeEndpointsOnGS(lc, recordReadURL(lc)) {
 		p.url = recordReadURL(lc)
 		b, berr := openRecordBucket(ctx, p.url)
-		if berr == nil {
+		if berr != nil {
+			p.object = true // unknown is owed: the layer stage must not first-publish over it
+		} else {
 			defer b.Close()
 			_, _, rerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
-			p.object = rerr == nil || errors.Is(rerr, blobx.ErrTooLarge)
+			p.object = !errors.Is(rerr, blobx.ErrNotExist)
 		}
 	}
 	return p, nil
@@ -205,7 +211,14 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 			return remote(fmt.Errorf("removing %s: %w", legacyReposCopyKey(slug), derr))
 		}
 	}
-	if derr := b.Delete(ctx, legacyReposKey); derr != nil && gcerrors.Code(derr) != gcerrors.NotFound {
+	if err := reposMoveBeforeDelete(); err != nil {
+		return err
+	}
+	switch derr := b.DeleteIf(ctx, legacyReposKey, oldGen, old); {
+	case derr == nil, gcerrors.Code(derr) == gcerrors.NotFound && !errors.Is(derr, blobx.ErrForbidden):
+	case errors.Is(derr, blobx.ErrConflict):
+		return userErr("%s changed while it was moved; the next update retries", legacyReposKey)
+	default:
 		return remote(fmt.Errorf("removing %s: %w", legacyReposKey, derr))
 	}
 	fmt.Fprintf(r.w, "moved %s to %s\n", legacyReposKey, config.ReposKey)
@@ -221,12 +234,17 @@ func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc 
 		return nil
 	}
 	local, err := readReposFile(file)
-	if err != nil || bytes.Equal(local, old) {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return userErr("reading %s to merge it: %s", file, oneLineCLI(err.Error()))
+	case bytes.Equal(local, old):
 		return nil
 	}
 	l, ps := projectLayerProblems(local, lc)
 	if len(ps) > 0 {
-		return nil
+		return userErr("%s is invalid and older than the published settings; fix it, then run %s update", file, selfCommand())
 	}
 	lr := layerRecord{path: policyConfigPath(lc), lc: lc, file: file, resolve: resolve}
 	next, merged, err := layerToWrite(ctx, w, b, legacyReposKey, l, old, oldGen, nil, lr)

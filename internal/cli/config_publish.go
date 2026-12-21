@@ -500,6 +500,9 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		case rerr == nil:
 			gen, err = b.ReplaceIfType(ctx, config.ReposKey, next.Raw, "application/yaml", gen, old)
 		default:
+			if err := legacyReposOwed(ctx, b); err != nil {
+				return 0, err
+			}
 			gen, err = b.Create(ctx, config.ReposKey, next.Raw, "application/yaml")
 		}
 		if (errors.Is(err, blobx.ErrConflict) || errors.Is(err, blobx.ErrExists)) && merging && try < layerPublishTries {
@@ -549,7 +552,7 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, key string,
 	if err != nil || baseGen == gen {
 		return l, false, nil
 	}
-	base, err := b.ReadGeneration(ctx, key, baseGen)
+	base, err := readBaseGeneration(ctx, b, key, baseGen)
 	switch {
 	case errors.Is(err, blobx.ErrNoGenerations):
 		return l, false, nil
@@ -998,4 +1001,30 @@ func layerSays(rep *report.Reporter, w, log io.Writer, name, detail string, bad 
 		return
 	}
 	fmt.Fprintf(w, "  %s: %s\n", name, detail)
+}
+
+// readBaseGeneration reads generation gen of key. A machine that has not moved
+// its settings yet records a generation of the old object, so a base missing
+// at the new key is looked for at the old one.
+func readBaseGeneration(ctx context.Context, b *blobx.Bucket, key string, gen int64) ([]byte, error) {
+	base, err := b.ReadGeneration(ctx, key, gen)
+	if key == config.ReposKey && errors.Is(err, blobx.ErrNotExist) {
+		if old, lerr := b.ReadGeneration(ctx, legacyReposKey, gen); lerr == nil {
+			return old, nil
+		}
+	}
+	return base, err
+}
+
+// legacyReposOwed refuses a first publish while the settings are still under
+// their old name: a new object beside it would hide what the old one holds.
+func legacyReposOwed(ctx context.Context, b *blobx.Bucket) error {
+	_, _, err := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+		return nil
+	case err == nil || errors.Is(err, blobx.ErrTooLarge):
+		return userErr("nothing was published: the repo settings are still at %s; run %s update", legacyReposKey, selfCommand())
+	}
+	return remote(fmt.Errorf("nothing was published: reading %s: %w", legacyReposKey, err))
 }
