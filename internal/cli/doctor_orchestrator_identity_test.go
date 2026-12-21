@@ -96,8 +96,7 @@ func (r *orchestratorIdentityRig) grantOn(t *testing.T, project, role string) {
 }
 
 // asDesigned gives the account exactly section 4.3's table, one row per place
-// the rows live: the launcher's project role, the runner's role on the
-// installation's Cloud Run job, the runs bucket's conditioned write and its
+// the rows live: the launcher's project role, the runs bucket's conditioned write and its
 // unconditioned read, and the tick's read of the installation's database, which
 // is the one row the module writes into the Firebase project. The token-minter
 // row is not among them: section 4.3 strikes it (LM16, D3121), so an account
@@ -114,7 +113,6 @@ func (r *orchestratorIdentityRig) asDesigned(t *testing.T) {
 	})
 	r.run.AddJob(oiJob, "1", "512Mi")
 	r.run.SetJob(oiJob, map[string]string{"fugaro": "managed", "fugaro_profile": "standard"}, "img:1")
-	r.run.SetJobPolicy(oiJob, gcpfake.Binding{Role: oiRunnerRole, Members: []string{oiMember}})
 }
 
 // TestDoctorOrchestratorIdentityTable is the check's own table: the identity as
@@ -158,7 +156,7 @@ func TestDoctorOrchestratorIdentityTable(t *testing.T) {
 		{
 			name: "identity as designed",
 			ok:   true,
-			need: []string{"holds exactly the design's section 4.3 table", "run.jobs.run"},
+			need: []string{"holds exactly the design's section 4.3 table", "the launcher's project role"},
 		},
 		{
 			name:   "an installation that cannot carry one is told what it lacks, and asked for nothing",
@@ -246,12 +244,12 @@ func TestDoctorOrchestratorIdentityTable(t *testing.T) {
 				"writes wherever that condition reaches", "cache/, locks/ and builds/"},
 		},
 		{
-			name: "the launch is on a job as something other than the runner's role",
+			name: "another role on a job",
 			drift: func(t *testing.T, r *orchestratorIdentityRig) {
 				r.run.SetJobPolicy(oiJob, gcpfake.Binding{Role: "roles/run.developer", Members: []string{oiMember}})
 			},
 			sev:  "warning",
-			need: []string{"a Cloud Run job carrying", "roles/run.developer", "rather than the job runner's role"},
+			need: []string{"roles/run.developer", "on a Cloud Run job"},
 		},
 		{
 			// Section 4.3 strikes this row (LM16, D3121): the resident
@@ -360,5 +358,36 @@ func TestDoctorOrchestratorIdentityNeverWrites(t *testing.T) {
 		if req.Method != "GET" && !strings.HasSuffix(req.Path, ":getIamPolicy") {
 			t.Errorf("doctor wrote to an account's IAM: %s %s", req.Method, req.Path)
 		}
+	}
+}
+
+// TestOrchestratorIdentityExpectsNoJobRunner: the table has no job row, so an
+// account with none is the design and the check prints no gcloud line.
+func TestOrchestratorIdentityExpectsNoJobRunner(t *testing.T) {
+	r := newOrchestratorIdentityRig(t)
+	r.asDesigned(t)
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, _ := checkByID(o, "orchestrator-identity")
+	if !ck.OK || strings.Contains(ck.Problem+ck.Fix, "gcloud run jobs") {
+		t.Errorf("a table with no job row must be the design and name no gcloud line: %+v", ck)
+	}
+}
+
+// TestOrchestratorIdentityExtraJobRunnerSaysUpdate: the hand-made row an older
+// doctor asked for is an extra row now, and the fix is the one command.
+func TestOrchestratorIdentityExtraJobRunnerSaysUpdate(t *testing.T) {
+	r := newOrchestratorIdentityRig(t)
+	r.asDesigned(t)
+	r.run.SetJobPolicy(oiJob, gcpfake.Binding{Role: oiRunnerRole, Members: []string{oiMember}})
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, _ := checkByID(o, "orchestrator-identity")
+	if ck.Severity != "warning" || !strings.Contains(ck.Problem, oiRunnerRole+" on a Cloud Run job") || !strings.Contains(ck.Problem, "fugaro update") || !strings.Contains(ck.Fix, "fugaro update") {
+		t.Errorf("the extra job-runner row is not named with the update as its fix: %+v", ck)
 	}
 }
