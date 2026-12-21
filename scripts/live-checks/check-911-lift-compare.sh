@@ -42,8 +42,8 @@
 # never names another: `level l3 none -> claude-opus-5-5` names no move of
 # `agent.model`, a `craft coder` line names none of `agent.models.coder`, and
 # `dimipaun/fugaro` is not named by a line about `dimipaun/fugaro-console`. A
-# key no planner prints a line for — L13's two grades, until that planner lands
-# — cannot be named at all. Anything else is a value that moved with nothing
+# key no planner prints a line for — L13's two grades, which are retired
+# (docs/grade-engines) and never get one — cannot be named at all. Anything else is a value that moved with nothing
 # naming it, and this check fails on it.
 #
 # Usage:      bash scripts/live-checks/check-911-lift-compare.sh <project> <snapshot> [--dry-run]
@@ -414,8 +414,8 @@ def pair_at(recs, keyword, key_i, val_i):
 
 def key_labels(key):
     """The label the update writes after `owner/name: ` for this key, or () where
-    no planner prints a line for it — L13's two grades, until that planner
-    lands, are then a value nothing can name."""
+    no planner prints a line for it — L13's two grades, retired with no
+    planner (docs/grade-engines), are then a value nothing can name."""
     parts = [p for p in key.split(".") if p]
     if key == "agent.model":
         return ("model",)

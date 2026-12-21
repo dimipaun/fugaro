@@ -85,6 +85,13 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 	case err != nil:
 		return bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key+" at generation "+strconv.FormatInt(gen, 10), err)
 	}
+	if d.name == docProject {
+		// A generation a release behind wrote may hold the retired grades: no
+		// publish carries them.
+		if old, _, err = withoutTopLevel(old, retiredProjectKey); err != nil {
+			return userErr("nothing was published: %v", err)
+		}
+	}
 	if err := s.restorable(d, old); err != nil {
 		return userErr("nothing was published: generation %d %s", gen, err)
 	}

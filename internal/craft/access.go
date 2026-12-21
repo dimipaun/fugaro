@@ -90,7 +90,7 @@ func (a Access) IsPool() bool { return a.Kind == AccessPool }
 // a default access — a run with no answer is refused with the fix, never sent to
 // Vertex (F49).
 type Resolver interface {
-	AccessFor(stage, grade string) (Access, bool)
+	AccessFor(stage string) (Access, bool)
 }
 
 // EnvAccess is the entry the launcher puts the resolved answer under in the
@@ -103,14 +103,13 @@ const EnvAccess = config.EnvAccess
 // than reading the members it recognises as the whole of it.
 const ResolvedVersion = 1
 
-// Resolved is what the launcher hands a run: each craft's answer and each
-// grade's, keyed by the craft and the grade name the config speaks. It is the
+// Resolved is what the launcher hands a run: each craft's answer, keyed by the
+// craft name the config speaks. It is the
 // same answer Access is, and the launcher and the runner exchange it as
 // EnvAccess's JSON so that neither has to read the other's configuration.
 type Resolved struct {
 	Version int               `json:"version"`
 	Crafts  map[string]Access `json:"crafts,omitempty"`
-	Grades  map[string]Access `json:"grades,omitempty"`
 }
 
 // The document's own shape: what an Access looks like on the wire. It is not
@@ -119,7 +118,9 @@ type Resolved struct {
 type resolvedDoc struct {
 	Version int                  `json:"version"`
 	Crafts  map[string]accessDoc `json:"crafts,omitempty"`
-	Grades  map[string]accessDoc `json:"grades,omitempty"`
+	// RetiredGrades is the grades member a launcher one release behind still
+	// writes (docs/grade-engines D4575): read under the strict decode, ignored.
+	RetiredGrades json.RawMessage `json:"grades,omitempty"`
 }
 
 type accessDoc struct {
@@ -143,7 +144,7 @@ var (
 	// know.
 	ErrResolvedVersion = errors.New("craft: the handed access was written by another version of fugaro")
 	// ErrResolvedMalformed is a document that is not the answer it says it is:
-	// not JSON, a craft or a grade this vocabulary does not hold, a kind that is
+	// not JSON, a craft this vocabulary does not hold, a kind that is
 	// neither of the two, a name that is empty, or a pool that names no member —
 	// answers no reader could decide from.
 	ErrResolvedMalformed = errors.New("craft: the handed access is not the resolved access this release writes")
@@ -166,12 +167,6 @@ func (r Resolved) Encode() (string, error) {
 		doc.Crafts = make(map[string]accessDoc, len(r.Crafts))
 		for name, a := range r.Crafts {
 			doc.Crafts[name] = a.doc()
-		}
-	}
-	if len(r.Grades) > 0 {
-		doc.Grades = make(map[string]accessDoc, len(r.Grades))
-		for name, a := range r.Grades {
-			doc.Grades[name] = a.doc()
 		}
 	}
 	out, err := json.Marshal(doc)
@@ -216,19 +211,6 @@ func ParseResolved(v string) (Resolved, bool, error) {
 			r.Crafts[name] = access
 		}
 	}
-	if len(doc.Grades) > 0 {
-		r.Grades = make(map[string]Access, len(doc.Grades))
-		for name, a := range doc.Grades {
-			if !slices.Contains(config.GradeNames, name) {
-				return Resolved{}, false, fmt.Errorf("craft: reading the handed access: %w (not a grade)", ErrResolvedMalformed)
-			}
-			access, err := a.access()
-			if err != nil {
-				return Resolved{}, false, err
-			}
-			r.Grades[name] = access
-		}
-	}
 	return r, true, nil
 }
 
@@ -242,14 +224,6 @@ func (r Resolved) check() error {
 	for name, a := range r.Crafts {
 		if !slices.Contains(config.CraftNames, name) {
 			return fmt.Errorf("%w (not a craft)", ErrResolvedMalformed)
-		}
-		if err := a.check(); err != nil {
-			return err
-		}
-	}
-	for name, a := range r.Grades {
-		if !slices.Contains(config.GradeNames, name) {
-			return fmt.Errorf("%w (not a grade)", ErrResolvedMalformed)
 		}
 		if err := a.check(); err != nil {
 			return err

@@ -575,21 +575,6 @@ type Layer struct {
 	// themselves come from the merge's first layer, the project's own: F12 and
 	// D1628 make a later layer's a value it may not have.
 	Craft CraftLayer
-	// Grades is this layer's block of the escalation ladder's model grades
-	// (docs/outer-loop-escalation E2, D2039): the model each grade runs and the
-	// credential or pool its calls go out on. The zero value sets none, which
-	// leaves the earlier layers' own alone (see Grades).
-	//
-	// A grade is the project's own, and only the merge's first layer carries
-	// one: a later layer's grades are not read at all, which is stricter than
-	// the craft block beside it, where a layer may select a credential the
-	// project named (G3, tightenGrades).
-	//
-	// The ceiling is the only layer built with one — the runner's policyCeiling,
-	// out of the owner's published node or the copy of his project layer the job
-	// carries — and E4's resolver is what reads it (applyGrade, which refuses
-	// rather than falls back where the project sets no grade, D2039).
-	Grades Grades
 }
 
 // ReviewFloor is the levels the owner requires a run of mode to run, in the

@@ -9,7 +9,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -178,26 +177,6 @@ func TestALevelModelBeatsACraftModel(t *testing.T) {
 	}
 }
 
-// TestAModelGradeBeatsACraftModel: a task's grade is rung 1, above the craft's
-// rung 3, and it is applied after the crafts for exactly that reason.
-func TestAModelGradeBeatsACraftModel(t *testing.T) {
-	r := craftRun(t, craftAgent(config.Crafts{Coder: config.Craft{Model: theCraftModel}}))
-	r.spec.ModelGrade = escalation.Strong
-	r.policy = policy.Effective{Grades: policy.Grades{
-		config.GradeStrong: {Model: anotherCraftModel},
-	}}
-	applyCraftsOrFail(t, r)
-	if got := r.stageModel("implement"); got != theCraftModel {
-		t.Fatalf("the coder runs %q before the grade, want the craft's %q", got, theCraftModel)
-	}
-	if err := r.applyGrade(); err != nil {
-		t.Fatalf("applyGrade: %v", err)
-	}
-	if got := r.stageModel("implement"); got != anotherCraftModel {
-		t.Errorf("the coder runs %q, want the grade's %q: a task's grade is the rung above the craft's", got, anotherCraftModel)
-	}
-}
-
 // TestCraftModelInheritsLikeTheResolver: a craft that names no model of its own
 // is the model it inherits — the first-line review follows the coder — and the
 // level it fills takes that inherited model, not the empty half of the block.
@@ -274,8 +253,7 @@ func modelAnswers(r *run) []string {
 
 // TestCraftModelKeepsTheRecipesRoleMapping: a recipe that maps the reviewer
 // onto the coder (roles: {reviewer: coder}) means the reviewer runs whatever
-// the coder runs, and the craft moves the coder — so the reviewer follows it,
-// the rule applyGrade applies to the grade.
+// the coder runs, and the craft moves the coder — so the reviewer follows it.
 func TestCraftModelKeepsTheRecipesRoleMapping(t *testing.T) {
 	r := craftRun(t, craftAgent(config.Crafts{Coder: config.Craft{Model: theCraftModel}}))
 	r.rcp = &recipe.Recipe{Name: "cheap-review", Mode: recipe.ModeImplement, ReviewerIsCoder: true}

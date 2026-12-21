@@ -341,8 +341,8 @@ on, and the two halves inherit separately: the first-line review and the merge j
 and the security review follows the senior review
 (§"The senior reviewer on a provider route" above is that rule for the reviewer's model). A merge judge that names
 a model runs it, on the coder's output limit: a judge model with a smaller maximum output needs
-`agent.max_output_tokens`. An engine's or layer's `merge-judge` model is honoured; a grade moves only
-the coder slot, which the judge reads when it names none. The judge follows the coder's access so a
+`agent.max_output_tokens`. An engine's or layer's `merge-judge` model is honoured; with no model of its own the
+judge reads the coder slot. The judge follows the coder's access so a
 pool is not judged against a model the judge does not run.
 `fugaro craft ls` prints, per craft, the model it resolves to, where that came from, and the chain
 the model resolves to — the routing table's answer, empty where the table does not serve this
@@ -356,7 +356,7 @@ holds — and it serves the craft's calls where the routing table does not.
 of them decides:
 
 - **A craft's model is what its stages run.** A stage's model is the first of these rungs that
-  answers, most specific first: a task's model grade, a review level's own model
+  answers, most specific first: a review level's own model
   (`agent.levels.l1/l2/l3.model`), **the craft's model**, `agent.models.<role>` and `agent.model`.
   §2's routes, §4's pins and §5's refusals judge the model that rung resolved exactly as they judge
   a pinned one, so a craft naming a model no route claims or no price covers is refused where the
@@ -380,7 +380,7 @@ An engine is a named lineup of crafts, each set to one model ID, defined once fo
 - **Run.** `fugaro run --engine NAME` starts one run on an engine; a `--pr` follow-up keeps its PR's engine unless you give another. A name the published catalog lacks is refused before anything is written. `fugaro engines list` shows the catalog, the picks and the engine this checkout starts from.
 - **Read the cost.** The run record, `runs ls` and the pull request name the engine; `fugaro report --by engine` groups spend by it (`none` for a run with no engine).
 
-An engine's models beat every project model key and lose only to a grade.
+An engine's models beat every project model key. Its `strength` (`fugaro engines set NAME --strength N`) is how the escalation ladder picks a stronger engine for rung 2.
 
 ## The cascade, and the project policy switch
 

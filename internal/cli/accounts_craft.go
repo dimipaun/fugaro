@@ -14,8 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// This file is `fugaro accounts craft` and `fugaro accounts grade`: the two
-// semantic commands D2613 gives the accounts family for the leaves only a
+// This file is `fugaro accounts craft`: the semantic command D2613 gives the accounts family for the leaves only a
 // person may write (docs/config-ownership, A2).
 //
 // Why they exist. A craft's `access`, a grade's `access` and a repository's own
@@ -75,8 +74,7 @@ session is refused whatever the managed gate answers (D2617).`,
 	return cmd
 }
 
-// accountsAccessOptions are the flags `accounts craft set` and `accounts grade
-// set` share: the access being granted and the layer the write lands in. There
+// accountsAccessOptions are the flags `accounts craft set` takes: the access being granted and the layer the write lands in. There
 // is no --ask: the flag puts back the confirmation a managed project's gate
 // would have stood in for, and neither command reads that gate's answer for
 // anything but the fence below (accountsPoolWriteOptions says the same).
@@ -231,65 +229,6 @@ func accountsCraftRmEdit(old []byte, name string) ([]byte, error) {
 		return nil, userErr("node_removals.crafts: %v", err)
 	}
 	return next, nil
-}
-
-func newAccountsGradeCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "grade",
-		Short: "Point an escalation grade at the credential its rung's calls go out on",
-		Long: `Point one of the escalation ladder's grades at the credential its rung's calls go
-out on.
-
-The two grades are strong and strongest (docs/model-escalation). A grade is a
-rung of the ladder: when a run escalates to it, the model and the credential it
-resolves are what serve the rest of that run, so its access is the credential the
-escalated calls are spent on.`,
-		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return cmd.Help()
-			}
-			return userErr("unknown accounts grade subcommand; want set (see fugaro accounts grade --help)")
-		},
-	}
-	cmd.AddCommand(newAccountsGradeSetCmd())
-	return cmd
-}
-
-func newAccountsGradeSetCmd() *cobra.Command {
-	var o accountsAccessOptions
-	cmd := &cobra.Command{
-		Use:   "set strong|strongest --access CREDENTIAL|POOL",
-		Short: "Retired: the project's routing table says which credential an escalation rung's calls go out on",
-		Long: `model_grades.<GRADE>.access is retired: which credential serves a model is the
-project's routing table now (docs/model-credentials-routing/spec.md), and a
-rung's escalated calls are routed by the model they ask for like every other
-call, so this command writes nothing and refuses, naming the command that does.
-
-` + "`fugaro routing ls`" + ` shows the table and ` + "`fugaro routing set`" + ` writes the entry the grade's
-model is served by; a subscription account has to sit in a pool first
-(` + "`fugaro accounts pool add`" + `).
-
-A grade's own model (model_grades.<GRADE>.model) is unchanged by this: it says
-which model the rung runs, and the table says which credential reaches it.
-
-The two flags are kept for one release so that a line already written down
-reaches this sentence rather than "unknown flag", and neither is read.`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAccountsGradeSet(cmd, args[0], o)
-		},
-	}
-	cmd.Flags().StringVar(&o.access, "access", "", "retired: the project's routing table says which credential an escalated call goes out on, and `fugaro routing set` writes the entry")
-	cmd.Flags().StringVar(&o.layer, "layer", "", "retired with --access: a grade's access has no layer to write any more")
-	return cmd
-}
-
-func runAccountsGradeSet(cmd *cobra.Command, grade string, o accountsAccessOptions) error {
-	if !slices.Contains(config.GradeNames, grade) {
-		return userErr("%s: a grade is one of %s", oneLine(grade), strings.Join(config.GradeNames, ", "))
-	}
-	return accountsRetiredAccess("model_grades." + grade + ".access")
 }
 
 // accountsAccessWrite is the tail the three commands share: the layer's own

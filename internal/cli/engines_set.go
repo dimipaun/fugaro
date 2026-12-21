@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -113,16 +114,19 @@ type enginesSetOptions struct {
 	extends         string
 	description     string
 	crafts          []string
+	strength        int
 }
 
 func newEnginesSetCmd() *cobra.Command {
 	var o enginesSetOptions
 	cmd := &cobra.Command{
-		Use:   "set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT]",
+		Use:   "set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT] [--strength N]",
 		Short: "Write or replace one engine in the project layer",
 		Long: `Write one engine into this machine's project layer file: ` + "`defaults.engines.NAME`" + `,
 replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
-may repeat; crafts left out come from --extends, one level only.
+may repeat; crafts left out come from --extends, one level only. --strength N
+orders the engine for the escalation ladder; given alone, it sets only the
+strength of an engine the file already holds.
 
 The catalog is checked before a byte is written. The write ends with
 ` + "`next: fugaro update`" + `, which publishes it; it asks nothing.`,
@@ -134,6 +138,7 @@ The catalog is checked before a byte is written. The write ends with
 	f.StringArrayVar(&o.crafts, "craft", nil, "a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets")
 	f.StringVar(&o.extends, "extends", "", "the engine whose crafts this one inherits when it leaves them out")
 	f.StringVar(&o.description, "description", "", "what the engine is for, as `engines list` prints it")
+	f.IntVar(&o.strength, "strength", 0, "the engine's rank for the escalation ladder: a whole number from 1 up, unique in the catalog")
 	f.BoolVar(&o.ask, "ask", false, enginesAskHelp)
 	return cmd
 }
@@ -141,6 +146,13 @@ The catalog is checked before a byte is written. The write ends with
 const enginesAskHelp = "in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer"
 
 func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
+	strengthSet := cmd.Flags().Changed("strength")
+	if strengthSet && o.strength < 1 {
+		return userErr("--strength %d: a strength is a whole number from 1 up; nothing was written", o.strength)
+	}
+	if strengthSet && len(o.crafts) == 0 && o.extends == "" && o.description == "" {
+		return runEnginesSetStrength(cmd, name, o)
+	}
 	if len(o.crafts) == 0 && o.extends == "" {
 		return userErr("engine %s sets no model: give --craft CRAFT=MODEL or --extends ENGINE; nothing was written", safetext.Field(name))
 	}
@@ -161,6 +173,11 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	}
 	if o.description != "" {
 		parts = append(parts, "--description", quoteWord(o.description))
+	}
+	strength := ""
+	if strengthSet {
+		strength = strconv.Itoa(o.strength)
+		parts = append(parts, "--strength", strength)
 	}
 	path := []string{"defaults", "engines", name}
 	return runEnginesWrite(cmd, enginesWrite{
@@ -185,9 +202,34 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 			}
 			set([]string{"description"}, o.description)
 			set([]string{"extends"}, o.extends)
+			set([]string{"strength"}, strength)
 			for _, craft := range slices.Sorted(maps.Keys(models)) {
 				set([]string{"crafts", craft, "model"}, models[craft])
 			}
+			if err != nil {
+				return nil, userErr("%s: %v", strings.Join(path, "."), err)
+			}
+			return next, nil
+		},
+	})
+}
+
+// runEnginesSetStrength is a bare --strength: only the strength of an engine
+// the layer file already holds changes, and its crafts stay as written.
+func runEnginesSetStrength(cmd *cobra.Command, name string, o enginesSetOptions) error {
+	path := []string{"defaults", "engines", name, "strength"}
+	return runEnginesWrite(cmd, enginesWrite{
+		project: o.project, config: o.config, ask: o.ask,
+		rowKey:     "layer.defaults.engines.*.strength",
+		keyPath:    path,
+		subcommand: "engines set",
+		command:    fmt.Sprintf("fugaro engines set %s --strength %d", quoteWord(name), o.strength),
+		what:       fmt.Sprintf("set the strength of engine %s", safetext.Field(name)),
+		edit: func(old []byte, prev *config.ProjectLayer) ([]byte, error) {
+			if _, ok := prev.Defaults.Engines[name]; !ok {
+				return nil, userErr("engine %s is not in this file: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
+			}
+			next, err := yamledit.SetScalar(old, path, strconv.Itoa(o.strength))
 			if err != nil {
 				return nil, userErr("%s: %v", strings.Join(path, "."), err)
 			}

@@ -153,3 +153,38 @@ func TestEnginesValidCatalogPasses(t *testing.T) {
 		t.Errorf("ValidateEngines on a valid catalog = %v, want none", ps)
 	}
 }
+
+// TestEnginesStrengthUnique: the ladder orders the catalog by strength
+// (D4571), so two engines with one strength are one refusal naming both, a
+// strength below 1 is refused, and an engine with none is unchanged.
+func TestEnginesStrengthUnique(t *testing.T) {
+	ok := enginesLayer(t, "  engines:\n"+
+		"    fast:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-a}\n"+
+		"    big:\n      strength: 20\n      crafts:\n        coder: {model: vendor/model-b}\n"+
+		"    plain:\n      crafts:\n        coder: {model: vendor/model-c}\n")
+	if len(ok) > 0 {
+		t.Errorf("unique strengths: refusals = %v, want none", problemTexts(ok))
+	}
+	dup := problemTexts(enginesLayer(t, "  engines:\n"+
+		"    fast:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-a}\n"+
+		"    big:\n      strength: 10\n      crafts:\n        coder: {model: vendor/model-b}\n"))
+	if len(dup) != 1 || !strings.Contains(dup[0], "big") || !strings.Contains(dup[0], "fast") {
+		t.Errorf("duplicate strength: refusals = %v, want one naming big and fast", dup)
+	}
+	low := strings.Join(problemTexts(enginesLayer(t, "  engines:\n    fast:\n      strength: 0\n      crafts:\n        coder: {model: vendor/model-a}\n")), "\n")
+	if !strings.Contains(low, "defaults.engines.fast.strength") {
+		t.Errorf("strength 0: refusals =\n%s\nwant one naming defaults.engines.fast.strength", low)
+	}
+}
+
+func problemTexts(ps []Problem) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if p.Path == "" {
+			out = append(out, p.Message)
+			continue
+		}
+		out = append(out, p.Path+": "+p.Message)
+	}
+	return out
+}

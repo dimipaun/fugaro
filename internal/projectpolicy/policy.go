@@ -304,24 +304,6 @@ type Policy struct {
 	// every craft resolves to the project's default credential (D1624).
 	Crafts *config.Crafts `json:"crafts,omitempty"`
 
-	// ModelGrades are the escalation ladder's two grades (E2, D2039): the
-	// model each rung's stronger single pass runs and the credential or pool
-	// its calls go out on, the pair a craft carries. They are on this node
-	// because the node is the project's published word, read by the daemon
-	// that walks the ladder rather than by the process that happens to launch
-	// a rung: which model a rung spends on and whose credential its calls go
-	// out on is a decision the owner publishes, not one a job's environment
-	// carries. The project layer's defaults.model_grades is the other home
-	// D2039 gives them, and a repository's own file may name one, which its
-	// reader drops and names (config.LiftedKeys).
-	//
-	// It is a pointer so that a project that sets no grade writes no member,
-	// which is what every project is in until it names one: the ladder's rungs
-	// then refuse and ask rather than running a model nobody chose, and the
-	// node of a project that never set a grade stays byte for byte what it was
-	// before this member existed.
-	ModelGrades *config.ModelGrades `json:"model_grades,omitempty"`
-
 	// Engines is the project's engine catalog (docs/engines/spec.md, D4120):
 	// each name a block of craft models a run may fill its slots from, and
 	// Engine is the project's own pick of one of them for its repositories
@@ -1358,11 +1340,6 @@ func (p *Policy) publishedModels() []string {
 	if p.Crafts != nil {
 		for _, name := range config.CraftNames {
 			add(p.Crafts.Inherited(name).Model)
-		}
-	}
-	if p.ModelGrades != nil {
-		for _, name := range config.GradeNames {
-			add(p.ModelGrades.Of(name).Model)
 		}
 	}
 	return out
@@ -2510,17 +2487,6 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, fmt.Errorf("projectpolicy: subscription_spread: %w", err)
 		}
 		p.SubscriptionSpread = &on
-	}
-	// The escalation ladder's two model grades (E2, D2039) are read after the
-	// credentials and the pools for the crafts' reason: a grade names a
-	// credential or pool, and a node that carries one is read in full rather
-	// than against a block this reader has not seen.
-	if graw, ok := doc["model_grades"]; ok && !IsNull(graw) {
-		grades, err := decodeModelGrades(graw)
-		if err != nil {
-			return nil, true, err
-		}
-		p.ModelGrades = grades
 	}
 	// The project's engines (docs/engines/spec.md, D4120): the catalog and the
 	// project's own pick of one — a default, the per-repository entries and the

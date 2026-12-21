@@ -487,18 +487,14 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCrafts(t *testing.T) {
 	}
 }
 
-// cascadeGradesYAML is N1's two carriers the way an owner writes them: a cascade
-// block whose backoff is not the schedule a node without one implies, and one of
-// the ladder's two grades.
-const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 1s, cap: 30s } }\n" +
-	"model_grades:\n" +
-	"  strong: { model: claude-sonnet-5 }\n"
+// cascadeGradesYAML is N1's carrier the way an owner writes it: a cascade block
+// whose backoff is not the schedule a node without one implies.
+const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 1s, cap: 30s } }\n"
 
 // TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades is N4's half of
 // #1656, the crafts' entries one block over (D2607, F5, F6). The credentials
 // service reads the cascade off the published node — its backoff and D142's two
-// controls — and a rung reads a grade's model and its access
-// there (runner/policy.go), so a project whose config states them and which has
+// controls — so a project whose config states one and which has
 // never published a node had the owner's own statement in a file no run reads,
 // with `fugaro project policy publish` as the second command `fugaro update`'s
 // one command must not need: the stage reported there was nothing to do. The
@@ -515,7 +511,7 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades(t *testing.T
 	if st.State != initflow.Todo {
 		t.Fatalf("the check says %s %q, want the first publish left to do", st.State, st.Detail)
 	}
-	for _, want := range []string{"no policy is published", "the credential cascade", "the model grades"} {
+	for _, want := range []string{"no policy is published", "the credential cascade"} {
 		if !strings.Contains(st.Detail, want) {
 			t.Errorf("the check does not say %q: %q", want, st.Detail)
 		}
@@ -546,12 +542,6 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades(t *testing.T
 	if p.Credentials == nil || p.Credentials.Backoff == nil ||
 		p.Credentials.Backoff.Initial != "1s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("the published node carries the cascade %+v, want the file's own", p.Credentials)
-	}
-	if p.ModelGrades == nil {
-		t.Fatalf("the published node carries no grades: %+v", p)
-	}
-	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-sonnet-5" {
-		t.Errorf("the published node carries model_grades.strong = %+v, want the file's model", got)
 	}
 }
 

@@ -7,12 +7,12 @@ import (
 )
 
 // The access contract's wire (C1 (e), R5, F44): the headers a new runner
-// declares its craft, its task's grade and the credential it chose in, beside
+// declares its craft and the credential it chose in, beside
 // the auth header and never in it, and the validation of each value.
 //
 // # A new header beside the old (R5)
 //
-// The three are NEW NAMES, and that is the whole of the arrangement: a call that
+// The two are NEW NAMES, and that is the whole of the arrangement: a call that
 // carries the auth header is an older image's and is narrowed by the OLD record
 // (CM6), exactly as it is today, and a call that carries one of these is a new
 // runner's and is narrowed by the access record (creds/repoaccess/<slug>). A new
@@ -28,8 +28,7 @@ import (
 // What they buy is nothing on their own — the service resolves them against the
 // repository's access record and serves no more than the record names for that
 // craft — and what they must be is DECIDABLE, which is what the validation here
-// is for: a craft this run does not have, a grade this project does not have or
-// a name no credential could carry is refused at the door rather than compared
+// is for: a craft this run does not have or a name no credential could carry is refused at the door rather than compared
 // against a record and found unequal, which would send an operator looking in
 // the wrong document.
 //
@@ -43,11 +42,6 @@ const (
 	// access record by (CM6). A call with no craft is an older image's and
 	// carries no access header at all.
 	HeaderAccessCraft = "X-Fugaro-Access-Craft"
-	// HeaderAccessGrade is the task's own model grade where it names one (F38):
-	// one of config.GradeNames. It is sent only by a run whose task names a
-	// grade, and it is what lets the service serve a grade's own access rather
-	// than the craft's.
-	HeaderAccessGrade = "X-Fugaro-Access-Grade"
 	// HeaderAccessChosen is the credential the run CHOSE, where it chose one
 	// (F44, D3069): the name a --token run names, or the account a walk moved
 	// to. It is the one thing about a call the record cannot answer from the
@@ -66,11 +60,6 @@ const (
 // a craft this service has never heard of is refused here rather than read as
 // one whose entry the record does not hold.
 func ValidAccessCraft(s string) bool { return slices.Contains(config.CraftNames, s) }
-
-// ValidAccessGrade reports whether s may be the grade a call declares, in
-// config's own list of grades. A task names a grade or names none; a value
-// outside the list is refused rather than read as a grade with no entry.
-func ValidAccessGrade(s string) bool { return slices.Contains(config.GradeNames, s) }
 
 // ValidAccessChosen reports whether s may be the credential a call declares it
 // chose: a credential's name as this wire spells one (ValidCredentialName), or

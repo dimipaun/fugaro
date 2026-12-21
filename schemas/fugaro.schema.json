@@ -238,15 +238,6 @@
         "decoupling": { "type": "boolean", "description": "The dependency-breaking pass: the planner asks of every edge whether the dependent needs the other side's interface or its behaviour, and breaks the ones that need only the interface behind a contract task. Absent or true: the pass runs, as it does when nothing sets it. false: the plan is drawn with the task's own work and no pass." }
       }
     },
-    "model_grades": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The escalation ladder's two grades as THIS repository states them (docs/outer-loop-escalation, E2, D2039). A grade is a model choice the project owns (G3): the project layer's defaults.model_grades states the grade every repository of the project runs, and a grade's model is a lifted key (D3237, L13), which this file may not write from release B on; what a repository states is the grade's access, model-credentials-routing's, honoured until that plan's release 2. Fugaro before 0.24.0 refuses the key. The file is decoded strictly, so a job image older than the release that reads it fails at bootstrap on a key its runner does not know: `fugaro update --repo` refuses to deploy such a job before any cloud effect, and `fugaro run` refuses the launch from a checkout of the repository.",
-      "properties": {
-        "strong": { "$ref": "#/$defs/craft", "description": "the ladder's rung above the run's own model: what its coder becomes and what the merge judge runs. The grade's model is the project's (D3237, L13), stated in the project layer's defaults.model_grades.strong.model, and this file writes no model. The entry's access is model-credentials-routing's and stays honoured until its release 2." },
-        "strongest": { "$ref": "#/$defs/craft", "description": "the grade a critical-path pull request, Critical rigor or Hotfix runs. The grade's model is the project's (D3237, L13), stated in the project layer's defaults.model_grades.strongest.model, and this file writes no model. The entry's access is model-credentials-routing's and stays honoured until its release 2." }
-      }
-    },
     "readonly_paths": {
       "type": ["array", "null"],
       "maxItems": 100,

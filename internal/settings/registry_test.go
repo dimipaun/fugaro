@@ -477,15 +477,12 @@ func TestEscalationRegistryKeysAreLocalOnly(t *testing.T) {
 		"escalation.r2_after_hours",
 		"escalation.r2_after_attempts",
 		"escalation.r3_after_hours",
-		"escalation.r2_coder",
 		"escalation.critical_path_factor",
 		"escalation.cost_ceiling",
-		"escalation.merge_judge",
 		"escalation.ready_drafts",
 		"escalation.modes.*.r2_after_hours",
 		"escalation.modes.*.r2_after_attempts",
 		"escalation.modes.*.r3_after_hours",
-		"escalation.modes.*.r2_coder",
 	} {
 		r, ok := Lookup(key)
 		if !ok {

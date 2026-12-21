@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -666,30 +665,10 @@ type Spec struct {
 	// internal/cli/recipes_skew.go) rather than let the run fail at
 	// bootstrap after the task was written.
 	Security bool `json:"security,omitempty"`
-	// ModelGrade is the model grade this run runs at
-	// (docs/outer-loop-escalation, D2039's E4, G11): which of the project
-	// layer's two grades the run's coder — and its judge, which runs the
-	// coder's model — runs on, and whose credential or pool their calls go
-	// out on.
-	//
-	// It names a grade and never a model or a credential: the vocabulary is
-	// escalation.Grades' two names, a value outside it is refused by Validate
-	// below, and what a grade resolves to is the project layer's answer
-	// (config.ModelGrades), read by the runner at bootstrap
-	// (internal/runner's applyGrade). A grade the project sets nothing for
-	// refuses the run there rather than falling back to a model the owner
-	// never chose, which is D2039's point: the plan ships no default for
-	// either grade.
-	//
-	// "" is every task that names no grade — every spec written before this
-	// field, and every launch the ladder did not escalate, since the daemon's
-	// ladder (E10a) is what writes one — so a spec carrying none is
-	// byte-identical to what the release before this field wrote. A runner
-	// before the release that reads it refuses the whole spec (Parse decodes
-	// with DisallowUnknownFields), so the launcher gates a launch that would
-	// set it (taskGradeSince, internal/cli/recipes_skew.go) rather than let
-	// the run fail at bootstrap after the task was written.
-	ModelGrade escalation.Grade `json:"model_grade,omitempty"`
+	// ModelGrade is retired (docs/grade-engines, D4577): a stored task that
+	// carries one still decodes, and the runner refuses to run it, naming
+	// --engine. It stays in the schema so the task format keeps its version.
+	ModelGrade string `json:"model_grade,omitempty"`
 	// Engine is the engine this run runs (fugaro run --engine, docs/engines):
 	// the NAME of one engine in the project layer's catalog (defaults.engines),
 	// never a model and never a credential (D4130). The task carries the name
@@ -892,18 +871,6 @@ func ImportanceList() string {
 	names := make([]string, len(Importances))
 	for i, im := range Importances {
 		names[i] = string(im)
-	}
-	return strings.Join(names, ", ")
-}
-
-// GradeList is escalation.Grades as a message names the vocabulary
-// (Spec.ModelGrade's refusal). The list is that package's — the ladder's own
-// names, which the project layer and the policy node are held to as well — and
-// this only spells it the way a task spec's message does.
-func GradeList() string {
-	names := make([]string, len(escalation.Grades))
-	for i, g := range escalation.Grades {
-		names[i] = string(g)
 	}
 	return strings.Join(names, ", ")
 }
@@ -2227,16 +2194,6 @@ func (s *Spec) Validate() error {
 	// is matched against something.
 	if s.Tier != "" && !tier.Known(s.Tier) {
 		bad("task spec: tier %q must be one of %s or empty", s.Tier, tier.List())
-	}
-	// The grade a run runs at (E4, G11). The vocabulary is escalation's two
-	// names and not a model ID: a task names the grade, the project layer
-	// answers what it resolves to, and a spec carrying a model or a credential
-	// here is refused where it is written rather than resolved into a call the
-	// owner never chose. That refusal is this field's own half of G11; the
-	// other half — a grade the project sets nothing for — is the runner's,
-	// because only a run can read the project's answer (applyGrade).
-	if s.ModelGrade != "" && !escalation.KnownGrade(s.ModelGrade) {
-		bad("task spec: model_grade %q must be one of %s or empty: a task names a grade, and the project layer says which model and credential that grade runs (G11)", s.ModelGrade, GradeList())
 	}
 	// The engine this run runs (Spec.Engine, fugaro run --engine): a NAME of
 	// the project layer's catalog, and never a model or a credential (D4130,

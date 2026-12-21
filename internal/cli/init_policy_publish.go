@@ -382,9 +382,6 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	if lc.CredentialCascade != nil {
 		add("credentials", publishedCredentials(lc, p.Credentials), p.Credentials, false)
 	}
-	if lc.ModelGrades != nil {
-		add("model_grades", publishedModelGrades(lc, p.ModelGrades), p.ModelGrades, false)
-	}
 	// The engines and the project's pick from them are the same case one block
 	// over (B4, T2 of docs/engines, D4120): the local config is their carrier
 	// from this release on and the node is where a run reads them — no job's
@@ -1516,7 +1513,7 @@ func craftAccountNamed(lc *localcfg.Config, name string) bool {
 // blocks are the diff's own: a credential by its type, a pool by the members and
 // the answers that decide who it is served to, a craft by its access alone, and
 // the two the reconcile carries beside them — the cascade, member by member
-// (credentialsGrantLines), and each grade's access half (gradeGrantLines).
+// (credentialsGrantLines).
 func policyCraftGrantValues(p *projectpolicy.Policy) map[string]string {
 	out := map[string]string{}
 	if p == nil {
@@ -1524,7 +1521,7 @@ func policyCraftGrantValues(p *projectpolicy.Policy) map[string]string {
 	}
 	for _, lines := range []map[string]string{
 		craftCredentialLines(p), craftPoolLines(p), craftAccessLines(p),
-		credentialsGrantLines(p), gradeGrantLines(p),
+		credentialsGrantLines(p),
 	} {
 		maps.Copy(out, lines)
 	}
@@ -1562,24 +1559,6 @@ func credentialsGrantLines(p *projectpolicy.Policy) map[string]string {
 	}
 	if c.ConcurrencyPerToken != nil {
 		out["credentials concurrency_per_token"] = strconv.Itoa(*c.ConcurrencyPerToken)
-	}
-	return out
-}
-
-// gradeGrantLines is each model grade's ACCESS half as a grant, and never its
-// model: a grade's access is the credential or pool its rung's calls go out on,
-// which is the craft access's own grant (F12, D1628), while the model beside it
-// decides what the rung runs and not whose credential it spends — the same
-// split policyCraftWidening makes for a craft.
-func gradeGrantLines(p *projectpolicy.Policy) map[string]string {
-	out := map[string]string{}
-	if p == nil || p.ModelGrades == nil {
-		return out
-	}
-	for _, name := range config.GradeNames {
-		if c := p.ModelGrades.At(name); c != nil && c.Access != "" {
-			out["model_grades "+name+".access"] = c.Access
-		}
 	}
 	return out
 }

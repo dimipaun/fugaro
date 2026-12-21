@@ -678,12 +678,9 @@ func TestDocsProjectLayerSaysWhatTiesARepositoryToAProject(t *testing.T) {
 // (the review finding on AR0: the row promised a difference at the node that
 // exists only at the publish).
 //
-// E2's `model_grades` row is the same kind of row for the same reason: the
-// member is decoded, validated and accepted by this release and read by no run
-// of it (the ladder's rungs arrive with later tasks), so the row has to say so
-// rather than leave an operator believing a published grade is what their runs
-// spend on — and it has to say that a grade nobody sets is no grade, because
-// that is the answer a rung's refusal prints.
+// E2's `model_grades` row stays for a retired member (docs/grade-engines): a
+// node may still carry it, so the row says no run reads it and what fugaro
+// update turns it into.
 //
 // R14's `reports_commit` row is the third of the kind, and the one whose absence
 // would be invisible in the way the `binaries` row's was: the member is the
@@ -773,16 +770,13 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"| `model_grades` | decoded, validated and accepted, **not applied**",
-		"the project's two grades for the escalation ladder",
-		"the model its rung runs and the credential or pool its calls go out on",
-		"A grade nobody sets is no grade: the rung that needs one refuses and asks, never a hidden default",
-		"a repository's `model_grades:` block is dropped, its grade models by the lift (`config.LiftedKeys`), which names them where they are written, and its `.access` rows are read by no layer of a run's merge",
-		"the rungs that spend on it arrive with the ladder's own tasks",
+		"| `model_grades` | **retired**",
+		"a node that still carries the block decodes and no run reads it",
+		"`fugaro update` turns each grade into an engine with a `strength` and removes the block",
 		"A version-6 reader lists the key as unknown and runs every rung on whatever its own configuration said, which is why the node is version 7",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's `model_grades` row lacks %q: the row is where an operator reads what the grades do today, that they are the project's own, and what an unset one means", want)
+			t.Errorf("docs/project-layer.md's `model_grades` row lacks %q: the row is where an operator reads that the grades are retired and what fugaro update does with a node that still carries them", want)
 		}
 	}
 	for _, want := range []string{

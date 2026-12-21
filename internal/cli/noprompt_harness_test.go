@@ -294,9 +294,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// a craft to take away, and the repository write needs the entry the list
 	// lives in, provider and all. Each sentence is the diff line or the naming of
 	// the key that was written, which is the proof the run reached the write with
-	// the stdin closed and asked nothing. `accounts craft set` and `accounts grade
-	// set` are the other way round — MG4 retired the key each one wrote, so the
-	// body they reach answers with the refusal and names the command that owns the
+	// the stdin closed and asked nothing. `accounts craft set` is the
+	// other way round — MG4 retired the key it wrote, so the body it reaches answers with the refusal and names the command that owns the
 	// write (docs/model-credentials-routing) with nothing read on the way, which is
 	// why neither needs a seed: the refusal is the whole of what their body does,
 	// and it is printed on the error rather than on this stream, so the two
@@ -308,9 +307,6 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		args:    []string{"coder"},
 		reaches: "remove crafts.coder",
 		seed:    closedStdinCraftSeed,
-	},
-	"fugaro accounts grade set": {
-		args: []string{"strong", "--access", "vertex", "--layer", "project"},
 	},
 	// The cascade's own write (K1): one member of the credentials cascade into
 	// this installation's own config, which is the carrier the project's
@@ -629,7 +625,6 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts alias":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
-	"fugaro accounts grade":    "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
 	"fugaro accounts pool":     "is a name for ls, add, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",

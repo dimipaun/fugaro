@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -2124,57 +2123,26 @@ func TestFollowUpOfRefusesAnEmptyRun(t *testing.T) {
 	}
 }
 
-// TestTaskModelGradeRoundTrip: the grade a task names (Spec.ModelGrade, E4)
-// survives a marshal and a parse, and a spec that names none carries no key
-// at all — the property every new task field has, since the release before it
-// reads the bytes and refuses an unknown member.
-//
-// The refusals beside it are G11's first half: the field takes one of the
-// ladder's two grade names and never a model or a credential, so a spec that
-// names one is refused where it is written rather than resolved into a call
-// the project never chose.
-func TestTaskModelGradeRoundTrip(t *testing.T) {
-	s := Spec{Version: 1, RunID: "20261112-101500-a1b2", Repo: "acme/server", Ref: "main", Task: "x",
-		ModelGrade: escalation.Strongest}
-	data, err := s.Marshal()
-	if err != nil {
-		t.Fatal(err)
+// TestStoredTaskWithModelGradeDecodes: model_grade is retired (docs/grade-engines
+// D4577) but stays in the format, so a stored task carrying any value decodes
+// and round-trips; the runner is what refuses to run it.
+func TestStoredTaskWithModelGradeDecodes(t *testing.T) {
+	for _, v := range []string{"strongest", "anthropic/claude-opus-5.5"} {
+		got, err := Parse([]byte(`{"version":1,"run_id":"20261112-101500-a1b2","repo":"acme/server","ref":"main","task":"x","model_grade":"` + v + `"}`))
+		if err != nil {
+			t.Fatalf("model_grade %q: a stored task was refused: %v", v, err)
+		}
+		if got.ModelGrade != v {
+			t.Errorf("model_grade = %q, want %q", got.ModelGrade, v)
+		}
 	}
-	if !strings.Contains(string(data), `"model_grade": "strongest"`) {
-		t.Fatalf("model_grade did not survive the marshal: %s", data)
-	}
-	got, err := Parse(data)
-	if err != nil {
-		t.Fatalf("parse of %s: %v", data, err)
-	}
-	if got.ModelGrade != escalation.Strongest {
-		t.Errorf("model_grade = %q, want %q", got.ModelGrade, escalation.Strongest)
-	}
-	// A spec that names no grade is byte-identical to what the release before
-	// the field wrote: no key, not an empty one.
-	none := s
-	none.ModelGrade = ""
+	none := Spec{Version: 1, RunID: "20261112-101500-a1b2", Repo: "acme/server", Ref: "main", Task: "x"}
 	plain, err := none.Marshal()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(plain), "model_grade") {
 		t.Errorf("a spec with no grade carries the key: %s", plain)
-	}
-	if _, err := Parse(plain); err != nil {
-		t.Errorf("a spec with no grade is refused: %v", err)
-	}
-	for _, doc := range []string{
-		`"anthropic/claude-opus-5.5"`, // a model ID, which is what G11 forbids here
-		`"openrouter-main"`,           // a credential or pool name
-		`"Strong"`,                    // the name, spelled as an enum is not
-		`"strongest "`,                // a trailing space, which a hand-written task carries
-	} {
-		if _, err := Parse([]byte(`{"version":1,"run_id":"20261112-101500-a1b2","repo":"acme/server","ref":"main","task":"x","model_grade":` + doc + `}`)); err == nil {
-			t.Errorf("model_grade %s: Parse accepted a spec that names no grade", doc)
-		} else if !strings.Contains(err.Error(), "model_grade") {
-			t.Errorf("model_grade %s: refusal %q does not mention the field", doc, err)
-		}
 	}
 }
 

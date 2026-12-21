@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // CurrentVersion is the fugaro.yaml version this release writes and reads: the
@@ -178,7 +180,7 @@ type versionOnly struct {
 func VersionOf(data []byte) (int, bool) {
 	var only versionOnly
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(&only); err != nil {
+	if err := yamledit.SafeDecode(func() error { return dec.Decode(&only) }); err != nil {
 		return 0, false
 	}
 	return only.Version, true

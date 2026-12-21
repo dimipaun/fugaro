@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -123,7 +124,7 @@ func PolicyOf(data []byte) (Policy, error) {
 			MaxRunTokens    int64      `yaml:"max_run_tokens"`
 			MaxOutputTokens RoleTokens `yaml:"max_output_tokens"`
 		}
-		if err := agentNode.Decode(&only); err != nil {
+		if err := yamledit.SafeDecode(func() error { return agentNode.Decode(&only) }); err != nil {
 			return Policy{}, fmt.Errorf("policy: agent: %w", err)
 		}
 		a.MaxRunTokens, a.MaxOutputTokens = only.MaxRunTokens, only.MaxOutputTokens
@@ -162,30 +163,19 @@ func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!
 
 // strictDecode decodes n into v, refusing keys v doesn't have.
 func strictDecode(n *yaml.Node, v any) error {
-	b, err := yaml.Marshal(expandAliases(n, 0))
+	// The walk allocates nothing, so a bomb is refused before Expand copies.
+	if err := yamledit.CheckAliases(n, yamledit.MaxExpandedNodes); err != nil {
+		return err
+	}
+	expanded, err := yamledit.Expand(n, yamledit.MaxExpandedNodes)
+	if err != nil {
+		return err
+	}
+	b, err := yaml.Marshal(expanded)
 	if err != nil {
 		return err
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
-	return dec.Decode(v)
-}
-
-// expandAliases copies n with every alias replaced by what it points at, so
-// the copy stands alone: re-marshalling a block that uses an anchor defined
-// elsewhere in the file would otherwise fail with "unknown anchor".
-func expandAliases(n *yaml.Node, depth int) *yaml.Node {
-	if n == nil || depth > 64 {
-		return n
-	}
-	if n.Kind == yaml.AliasNode {
-		return expandAliases(n.Alias, depth+1)
-	}
-	c := *n
-	c.Anchor = ""
-	c.Content = make([]*yaml.Node, len(n.Content))
-	for i, ch := range n.Content {
-		c.Content[i] = expandAliases(ch, depth+1)
-	}
-	return &c
+	return yamledit.SafeDecode(func() error { return dec.Decode(v) })
 }

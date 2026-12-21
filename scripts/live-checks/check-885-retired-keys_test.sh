@@ -8,7 +8,7 @@
 #
 # The readings are the point. Check 885 asks whether release 2 rejects the keys
 # it retired, with the fix, one row per shape: a `fugaro.yaml` writing
-# agent.auth, agent.oauth_token, a craft's access or a grade's access, a project
+# agent.auth, agent.oauth_token or a craft's access, a project
 # layer writing defaults.agent.auth, and the installation's OWN config writing
 # default_claude_account or a stage's account key. So the cases that matter are
 # the ones where a reading is bent: a document that is ACCEPTED, a refusal that
@@ -181,7 +181,6 @@ YAML
   refusal "$answers" bent-agent-auth agent.auth
   refusal "$answers" bent-oauth-token agent.oauth_token
   refusal "$answers" bent-craft-access agent.crafts.coder.access
-  refusal "$answers" bent-grade-access model_grades.strong.access
   # The two installation-config rows are resolved in a scratch checkout named
   # after the row, and the layer row in one named `layer`.
   refusal "$answers" stage-account stages.implement.claude_account
@@ -217,7 +216,6 @@ test_the_happy_path() {
   expect_row "$out" agent-auth PASS "the happy path"
   expect_row "$out" oauth-token PASS "the happy path"
   expect_row "$out" craft-access PASS "the happy path"
-  expect_row "$out" grade-access PASS "the happy path"
   expect_row "$out" stage-account PASS "the happy path"
   expect_row "$out" default-account PASS "the happy path"
   expect_row "$out" layer-keys PASS "the happy path"
@@ -230,7 +228,7 @@ test_the_happy_path() {
   # and one in the owner's own checkout for the premise — all of them offline.
   local runs
   runs=$(grep -c '^fugaro validate ' "$CALLS" || true)
-  [ "$runs" = 9 ] || fail "the happy path: expected 9 validations, saw $runs"
+  [ "$runs" = 8 ] || fail "the happy path: expected 8 validations, saw $runs"
   expect_contains "$(cat "$CALLS")" "--offline" "the happy path: every validation is offline"
   expect_contains "$(cat "$CALLS")" "fugaro validate --offline --project-layer" "the layer row resolved its own layer file"
   expect_contains "$(cat "$CALLS")" "$sub" "the premise validated the owner's own checkout"
@@ -344,10 +342,10 @@ test_a_refusal_that_names_no_key_leaves_the_row_unverified() {
 
 test_a_refusal_that_names_no_fix_is_a_finding() {
   case_dir refusal_without_fix
-  refusal "$answers" bent-grade-access model_grades.strong.access no-fix
+  refusal "$answers" bent-craft-access agent.crafts.coder.access no-fix
   run885
   expect_status "$status" 1 "a refusal that names no fix"
-  expect_row "$out" grade-access FAIL "a refusal that names no fix"
+  expect_row "$out" craft-access FAIL "a refusal that names no fix"
   expect_contains "$out" "names no fix" "a refusal that names no fix"
 }
 

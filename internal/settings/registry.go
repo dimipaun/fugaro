@@ -276,10 +276,8 @@ var yamlMeta = map[string]Row{
 	// choice, so a repository's entry never decides the value a run gets: its
 	// own reader drops it before a layer is built (config.LiftedKeys) and the
 	// project's stands.
-	"model_grades.strong.model":     {Owner: "models", Default: unset("none: a rung whose grade the project sets nowhere refuses and asks"), Doc: docEscalation},
-	"model_grades.strong.access":    {Owner: routingOwnerToken, Default: unset("the project's default credential"), Doc: docEscalation},
-	"model_grades.strongest.model":  {Owner: "models", Default: unset("none: a rung whose grade the project sets nowhere refuses and asks"), Doc: docEscalation},
-	"model_grades.strongest.access": {Owner: routingOwnerToken, Default: unset("the project's default credential"), Doc: docEscalation},
+	"model_grades.strong.model":    {Owner: "models", Default: unset("none: retired, give an engine a strength"), Doc: docEscalation},
+	"model_grades.strongest.model": {Owner: "models", Default: unset("none: retired, give an engine a strength"), Doc: docEscalation},
 
 	"agent.review_rounds": {Default: unset("the run's rigor mode decides (rigor.DefaultRounds)")},
 	"agent.max_budget_usd": {
@@ -879,10 +877,6 @@ var layerRows = []Row{
 	// for every repository of it, and a repository's own entry is dropped
 	// rather than applied (config.LiftedKeys). A grade nobody set
 	// is not a model Fugaro chooses for the rung — it refuses and asks.
-	layerRow("defaults.model_grades.strong.model", "none: a rung whose grade the project sets nowhere refuses and asks", "models", docEscalation),
-	layerRow("defaults.model_grades.strong.access", "the project's default credential", routingOwnerToken, docEscalation),
-	layerRow("defaults.model_grades.strongest.model", "none: a rung whose grade the project sets nowhere refuses and asks", "models", docEscalation),
-	layerRow("defaults.model_grades.strongest.access", "the project's default credential", routingOwnerToken, docEscalation),
 	layerRow("defaults.agent.review_rounds", "the run's rigor mode decides (rigor.DefaultRounds)", "settings set", docLayer),
 	layerRow("defaults.agent.max_budget_usd", "25", "settings set", docLayer),
 	layerRow("defaults.agent.first_line_review", "auto", "settings set", docLayer),
@@ -939,6 +933,7 @@ var layerRows = []Row{
 	// token.
 	layerRow("defaults.engines.*.description", "none", "config", docEngines),
 	layerRow("defaults.engines.*.extends", "none: the engine sets every craft it runs", "config", docEngines),
+	layerRow("defaults.engines.*.strength", "none: never escalated to", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.model", "the engine it extends, or none", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "config", docEngines),
 	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "settings set", docEngines),
@@ -1357,6 +1352,7 @@ var localRows = []Row{
 	// not `config`, whose rows are the layer file's alone.
 	locLocal("engines.*.description", "none", "project", docEngines),
 	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "project", docEngines),
+	locLocal("engines.*.strength", "none: never escalated to", "project", docEngines),
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
 	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),
@@ -1907,17 +1903,14 @@ var localRows = []Row{
 	locLocal("escalation.r2_after_hours", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
 	locLocal("escalation.r2_after_attempts", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
 	locLocal("escalation.r3_after_hours", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
-	locLocal("escalation.r2_coder", "the shipped table's own, one row per mode (escalation.DefaultThresholds)", "settings set", docEscalation),
 	locLocal("escalation.cost_ceiling", "none: a file that states no ceiling gets no cost trigger", "settings set", docEscalation),
 	// A literal rather than a locLocal call, as max_parallel is: its default is
 	// a value the loader leaves in place, so it comes from defaultValues below
 	// rather than from an "unset means" sentence.
 	{Key: "escalation.critical_path_factor", Layers: []string{LayerLocal}, Merge: Replace, Owner: "settings set", Doc: docEscalation},
-	locLocal("escalation.merge_judge", "none: a judge nobody named is a question for the owner (escalation.Grades)", "settings set", docEscalation),
 	locLocal("escalation.modes.*.r2_after_hours", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
 	locLocal("escalation.modes.*.r2_after_attempts", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
 	locLocal("escalation.modes.*.r3_after_hours", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
-	locLocal("escalation.modes.*.r2_coder", "the block's own, or the shipped table's when it states none", "settings set", docEscalation),
 	{
 		Key:      "escalation.ready_drafts",
 		Layers:   []string{LayerLocal},

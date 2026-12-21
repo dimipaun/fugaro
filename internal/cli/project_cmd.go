@@ -1532,11 +1532,9 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// the node is built from.
 	var publishedBinaries *projectpolicy.Binaries
 	var publishedCascade *projectpolicy.Credentials
-	var publishedGrades *config.ModelGrades
 	if old != nil {
 		publishedBinaries = old.Binaries
 		publishedCascade = old.Credentials
-		publishedGrades = old.ModelGrades
 	}
 	pol.Binaries = lc.BinariesEffective(publishedBinaries)
 	// The credentials block — the cascade's fallback, its threshold, its
@@ -1573,19 +1571,8 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 			return nil, nil, false, userErr("the credential_cascade block this project's local config states, merged with the members the published node holds, is not one the cascade can use: %v. A member the file leaves out is the node's (D2607), and the rules are asked of the block as the cascade would use it — an absent member being its default — so a member that is valid on its own can be refused beside one the node holds: write the member in the file too, or remove the one you wrote", err)
 		}
 	}
-	// The model grades are merged for the cascade's reason (E2, D2039, D2607):
-	// they are the project's own choice of the model each rung runs, the local
-	// config carries them from this release (ModelGrades), and the node's block
-	// is the only one a rung reads — so a publish that wrote a node without the
-	// grades the file does not state would take the project's choice of model
-	// away from the ladder, silently, on a machine whose config merely predates
-	// the key. Before this member was modelled the same node was *refused*
-	// rather than rewritten (publishedPolicyOf's unknown-key refusal,
-	// "publishing would drop them"), so a drop here would be a loosening this
-	// release introduced.
-	pol.ModelGrades = publishedModelGrades(lc, publishedGrades)
 	// The engines and the project's pick from them are merged here (B4, T2 of
-	// docs/engines), by the model grades' reason just above: making engines and
+	// docs/engines): making engines and
 	// engine known top-level keys removed publishedPolicyOf's "publishing would
 	// drop them" refusal, so a publish that built the node from scratch would
 	// take the project's engines away from every run of it, silently, from a
@@ -2075,58 +2062,6 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 		return true
 	}
 	return c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
-}
-
-// publishedModelGrades is the model_grades block the node is written with: the
-// grades this machine's config states, merged into the node's own grade by
-// grade and half by half (D2607, E2).
-//
-// The merge is publishedCrafts' exactly: a config that states no grade keeps
-// the node's block, a grade the config writes wins the halves it writes and
-// takes the node's for the half it leaves out — a grade's model and its access
-// are the independent pair a craft carries (config.ModelGrades) — and a grade
-// the config does not write is the node's. A block the config writes that sets
-// no grade is no block (config.ModelGrades.Empty), the crafts block's rule
-// again, so an installation whose config predates the key publishes the node's
-// grades exactly as they were.
-func publishedModelGrades(lc *localcfg.Config, node *config.ModelGrades) *config.ModelGrades {
-	if lc.ModelGrades == nil || lc.ModelGrades.Empty() {
-		return node
-	}
-	out := config.ModelGrades{}
-	for _, name := range config.GradeNames {
-		c := lc.ModelGrades.Of(name)
-		if node != nil {
-			q := node.Of(name)
-			if c.Model == "" {
-				c.Model = q.Model
-			}
-			if c.Access == "" {
-				c.Access = q.Access
-			}
-		}
-		if c == (config.Craft{}) {
-			continue
-		}
-		out = withGrade(out, name, c)
-	}
-	if out.Empty() {
-		return node
-	}
-	return &out
-}
-
-// withGrade is the grades block with one grade written into it, withCraft's
-// shape and its reason: the block is a struct rather than a map, so the name is
-// the only way in.
-func withGrade(g config.ModelGrades, name string, grade config.Craft) config.ModelGrades {
-	switch name {
-	case config.GradeStrong:
-		g.Strong = &grade
-	case config.GradeStrongest:
-		g.Strongest = &grade
-	}
-	return g
 }
 
 // publishedEngines is the engines catalog and the project's pick from it that
@@ -2968,22 +2903,6 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 	if keepReportsCommit && new.ReportsCommit != nil {
 		fmt.Fprintf(out, "  reports_commit kept: %s\n", reportsCommitText(new))
 	}
-	// The model grades are the project's own choice of model for the ladder's
-	// rungs, and the local config is their carrier from this release on
-	// (ModelGrades, D2607), so the line reads the credentials block's two ways:
-	// a file that states a grade writes it and keeps the node's for the rest,
-	// and a file that says nothing keeps the node's block — a fact the operator
-	// reading this diff has to be told, the way the clone URLs' line tells
-	// them, since the block is then unchanged and no +/- line above mentions
-	// it, and an operator who hand-wrote a grade would read that silence as "it
-	// is gone".
-	if new.ModelGrades != nil {
-		if lc.ModelGrades != nil && !lc.ModelGrades.Empty() {
-			fmt.Fprintf(out, "  model_grades: %s\n", modelGradesText(new.ModelGrades))
-		} else {
-			fmt.Fprintf(out, "  model_grades kept: %s\n", modelGradesText(new.ModelGrades))
-		}
-	}
 	// The daemon's switch and the project's issue adapter are kept too (R1 of
 	// docs/orchestrator-graph-estimates, D2701, D2733), and the operator reading
 	// this diff has to be told: no key of this machine's config states either,
@@ -3115,39 +3034,6 @@ func credentialsText(c *projectpolicy.Credentials) string {
 	}
 	if len(parts) == 0 {
 		return "written with every member absent: the defaults"
-	}
-	return strings.Join(parts, ", ")
-}
-
-// modelGradesText is the model_grades block as one line, grade by grade and
-// only the grades the block writes: a grade left out is not a grade at all
-// (config.ModelGrades), and the rung that needs one refuses and asks rather
-// than falling back to anything this line could name, so there is no default
-// spelling to print for the absent one. A grade prints as the two halves it is
-// — the model, and the credential or pool its calls go out on when it names
-// one — because a grade is one choice and not a model with an optional extra.
-//
-// A block with no grade in it reached here from a value a caller built rather
-// than from a node: decodeModelGrades answers an absent member for a block that
-// writes neither grade, so a node never carries one.
-func modelGradesText(g *projectpolicy.ModelGrades) string {
-	if g == nil {
-		return "none"
-	}
-	var parts []string
-	for _, name := range config.GradeNames {
-		c := g.At(name)
-		if c == nil {
-			continue
-		}
-		line := name + " " + c.Model
-		if c.Access != "" {
-			line += " on " + c.Access
-		}
-		parts = append(parts, line)
-	}
-	if len(parts) == 0 {
-		return "written with no grade in it"
 	}
 	return strings.Join(parts, ", ")
 }

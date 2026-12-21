@@ -960,6 +960,9 @@ type initRun struct {
 	// and MG1's own computation belong to the run and not to the write.
 	routingMig   *routingMigrationDone
 	routingAsked bool
+	// gradeMig is the policy stage's grade migration, which the converge's
+	// tail reads to drop the blocks it came from (update_grades_migrate.go).
+	gradeMig *gradeMigration
 	// notedCatalogSecrets is the once-per-run guard on the warning about a
 	// published catalog entry that asks for a secret of its own (D2311): the
 	// fact is the entry's and not a repository's, and a converge that reaches
