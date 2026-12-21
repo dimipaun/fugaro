@@ -29754,7 +29754,7 @@ Use a dummy of 150 characters that is not a credential. Repeat steps 1 to 4 and 
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1400: doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you; NOT RUN)
+## Check 1400: doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you; RUN 2026-12-21: FAIL)
 
 **NOT RUN.** [`docs/doctor-output/`](doctor-output/implementation-plan.md) task **UB**. **Owner-run**, after a release carrying UB and a `fugaro update` of project `fugaro`. It is the live read of **U1**: why `token-signers-2` and `orchestrator-identity` stayed flagged after an update. There is **no script**: the steps are by hand.
 
@@ -29773,9 +29773,11 @@ echo "Check 1400 ready"
 
 **Restore.** Nothing to undo: the update is the one the release asks for, and doctor writes nothing.
 
+**RUN 2026-12-21 (owner, 0.44.0, `fugaro`): FAIL.** `token-signers-2` is still listed with "run fugaro update, which moves the grant once the credentials service answers". `orchestrator-identity` passes: "fugaro update does not grant it", with the gcloud grant. The update before it stopped at "Onboarding the repositories" (Check 1410), so its 15 later steps did not run.
+
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1401: the doctor screen's time and shape (project `fugaro`; run by you; NOT RUN)
+## Check 1401: the doctor screen's time and shape (project `fugaro`; run by you; RUN 2026-12-21: FAIL)
 
 **NOT RUN.** [`docs/doctor-output/`](doctor-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release. It settles **U3**: how long the owner's doctor takes. There is **no script**: the steps are by hand.
 
@@ -29796,9 +29798,11 @@ echo "Check 1401 ready"
 
 **Restore.** `rm ~/check1401.txt`.
 
+**RUN 2026-12-21 (owner, 0.44.0, `fugaro`): FAIL.** Wall time 20.6 s; step 1 not measured. Step 3 printed 8 lines over 140 characters (143 to 594): the gcloud commands under `runs-bucket-iam-2`, `runs-bucket-iam-3`, `token-signers-1` and `token-signers-2`, and the fix text of `token-signers-managed`, `orchestrator-daemon`, `orchestrator-identity` and `pools-legacy-open`. Step 4: the summary's 7 warnings count the Needs you section only; Also read holds 4 more `!` lines.
+
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1410: the update screen's length (project `fugaro`, no run in flight; run by you; NOT RUN)
+## Check 1410: the update screen's length (project `fugaro`, no run in flight; run by you; RUN 2026-12-21: INCOMPLETE)
 
 **NOT RUN.** [`docs/update-output/`](update-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release, with no run in flight. There is **no script**: the steps are by hand.
 
@@ -29818,9 +29822,11 @@ echo "Check 1410 ready"
 
 **Restore.** `rm ~/check1410-1.txt ~/check1410-2.txt`.
 
+**RUN 2026-12-21 (owner, 0.44.0, `fugaro`): INCOMPLETE.** Both updates stopped at "Onboarding the repositories" (146 s, 134 s): the layer's `defaults.engines`, written by `fugaro engines set`, breaks the resolve with "field engines not found in type config.Config". Each screen is 13 lines besides warnings and To do, and the second repeats the first, so it is no repeat-update screen. Both end with the summary and a log path. Rerun after the fix.
+
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1411: runs in flight are read fast, and the project config generation is recorded (project `fugaro`; run by you; NOT RUN)
+## Check 1411: runs in flight are read fast, and the project config generation is recorded (project `fugaro`; run by you; RUN 2026-12-21: INCOMPLETE)
 
 **NOT RUN.** [`docs/update-output/`](update-output/implementation-plan.md), the plan's own check. **Owner-run**, read off Check 1410's first update. It settles **U3**: how many pause nodes the owner's project holds. There is **no script**: the steps are by hand.
 
@@ -29833,12 +29839,14 @@ echo "Check 1411 ready"
 ```
 
 1. From Check 1410 step 1: the time the "Checking for runs in flight" step took (its line shows its elapsed time while it runs).
-2. `grep project_config_generation ~/.config/fugaro/projects/fugaro.yaml`.
+2. `grep project_config_generation ~/.config/fugaro/projects/fugaro.local.yaml` (the split layout keeps it there).
 3. In a checkout of a `fugaro` repository: `fugaro config status --json`. Read the `project` document's `generation`.
 
 **Passes when** step 1 is under 15s and step 2's value equals step 3's `generation`. **Fails when** the step takes 15s or more, or the two generations differ. Record the time.
 
 **Restore.** Nothing to undo: it reads only.
+
+**RUN 2026-12-21 (owner, 0.44.0, `fugaro`): INCOMPLETE.** Step 1 not measured. Steps 2 and 3 PASS: `project_config_generation` is `1797808039614373` in `fugaro.local.yaml` and the `project` document's `generation`. Step 2 named `fugaro.yaml`, where the key is not; corrected.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
