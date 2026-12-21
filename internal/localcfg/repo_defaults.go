@@ -52,15 +52,15 @@ func (c *Config) strippedRepos() map[string]Repo {
 // layerProviderFor is defaults.git.provider of project name's layer: the file
 // beside the config at path, else the layer cache. "" when neither holds a
 // valid one (D4668).
-func layerProviderFor(getenv func(string) string, path, name string) string {
+func layerProviderFor(getenv func(string) string, path, name, gcp string) string {
 	if config.ProjectNameRE.MatchString(name) {
 		if data, err := config.ReadRegular(filepath.Join(filepath.Dir(path), name+".repos.yaml"), config.ReposMaxBytes); err == nil {
-			if p := providerOfLayer(data); p != "" {
+			if p := providerOfLayer(data, name, gcp); p != "" {
 				return p
 			}
 		}
-		if e, ok := LoadReposCache(getenv, name); ok {
-			return providerOfLayer([]byte(e.YAML))
+		if e, ok := LoadReposCache(getenv, name); ok && e.GCPProject == gcp {
+			return providerOfLayer([]byte(e.YAML), name, gcp)
 		}
 	}
 	return ""
@@ -68,15 +68,21 @@ func layerProviderFor(getenv func(string) string, path, name string) string {
 
 // providerOfLayer reads only defaults.git.provider: the layer's own parse
 // refuses far more than a fill needs, and its refusal belongs to its readers.
-func providerOfLayer(data []byte) string {
+func providerOfLayer(data []byte, name, gcp string) string {
 	var l struct {
-		Defaults struct {
+		Project    string `yaml:"project"`
+		GCPProject string `yaml:"gcp_project"`
+		Defaults   struct {
 			Git struct {
 				Provider string `yaml:"provider"`
 			} `yaml:"git"`
 		} `yaml:"defaults"`
 	}
 	if yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, &l) }) != nil {
+		return ""
+	}
+	// A layer naming another project is not this project's (layer_resolve's anchor).
+	if l.Project != name || l.GCPProject != gcp {
 		return ""
 	}
 	if p := l.Defaults.Git.Provider; slices.Contains(config.Providers, p) {

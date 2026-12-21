@@ -21,7 +21,7 @@ repos:
   acme/bare: { workflows: [web] }
 `
 
-const fillLayer = "version: 1\ndefaults:\n  git:\n    provider: github\n"
+const fillLayer = "version: 1\nproject: aurora\ngcp_project: my-project\ndefaults:\n  git:\n    provider: github\n"
 
 // fillEnv is an isolated config and cache home with the config written in it.
 func fillEnv(t *testing.T, layer string) (path string, get func(string) string, cache string) {
@@ -114,6 +114,9 @@ func TestWithPublishedFills(t *testing.T) {
 	if got := c.WithPublished(pub, nil).Repos["acme/new"].Provider; got != "github" {
 		t.Fatalf("published entry provider = %q, want github", got)
 	}
+	if c.Repos["acme/new"].Provider != "" || c.Repos["acme/bare"].Provider != "github" {
+		t.Fatal("WithPublished changed its receiver")
+	}
 	if _, ok := pub.Repos["acme/new"]; !ok || pub.Repos["acme/new"].Provider != "" {
 		t.Fatal("WithPublished wrote into the published config")
 	}
@@ -179,4 +182,39 @@ func TestMarshalOfAnUnloadedConfigIsFull(t *testing.T) {
 	if !strings.Contains(string(out), "provider: github") || !strings.Contains(string(out), "base_branch: develop") {
 		t.Fatalf("an unloaded config lost keys:\n%s", out)
 	}
+}
+
+func TestAForeignLayerFillsAndStripsNothing(t *testing.T) {
+	foreign := strings.Replace(fillLayer, "my-project", "someone-else", 1)
+	foreign = strings.Replace(foreign, "github", "bitbucket", 1)
+	check := func(t *testing.T, c *Config) {
+		t.Helper()
+		if got := c.Repos["acme/bare"].Provider; got != "" {
+			t.Fatalf("filled %q from a foreign layer", got)
+		}
+		out, _ := c.Marshal()
+		if !strings.Contains(string(out), "provider: github") {
+			t.Fatalf("stripped against a foreign layer:\n%s", out)
+		}
+	}
+	t.Run("cache", func(t *testing.T) {
+		path, get, cache := fillEnv(t, "")
+		t.Setenv("XDG_CACHE_HOME", cache)
+		if err := SaveReposCache(get, "aurora", SharedCacheEntry{GCPProject: "someone-else", Bucket: "b", CheckedAt: time.Now(), YAML: strings.Replace(fillLayer, "github", "bitbucket", 1)}); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, c)
+	})
+	t.Run("file", func(t *testing.T) {
+		_, get, _ := fillEnv(t, foreign)
+		c, _, err := LoadProject(get, "aurora")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, c)
+	})
 }

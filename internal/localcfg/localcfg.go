@@ -2669,7 +2669,7 @@ func load(getenv func(string) string, path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	c.FillRepoDefaults(layerProviderFor(getenv, path, c.Name))
+	c.FillRepoDefaults(layerProviderFor(getenv, path, c.Name, c.GCPProject))
 	return c, nil
 }
 
