@@ -128,7 +128,7 @@ func TestModelRoutingDecodesStrictly(t *testing.T) {
 		}
 	})
 	t.Run("the project layer", func(t *testing.T) {
-		_, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: vertex\n"), config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+		_, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nmodel_routing:\n  - match: claude-*\n    chain:\n      - kind: vertex\n"), config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 		if len(ps) == 0 {
 			t.Fatal("the project layer reads the routing table")
 		}

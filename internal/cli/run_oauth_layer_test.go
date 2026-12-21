@@ -32,7 +32,7 @@ import (
 // launch rather than guessing.
 
 // projectJobAnchoredRepoYAML is projectJobRepoYAML with the two lines every
-// project layer needs before it applies to a file at all (config.LayerAnchor:
+// project layer needs before it applies to a file at all (config.ReposAnchor:
 // a real project: and gcp_project: pair). Its own agent block is deliberately
 // absent: what this run's auth is comes from the layer's defaults, the case a
 // launcher reading its checkout's own resolution alone gets wrong.

@@ -25,7 +25,7 @@ const catalogDockerfileType = "text/plain; charset=utf-8"
 // resolved through catalog.Resolve — a repository read with the project's
 // existing credentials, at the commit the entry's branch resolves to, or the
 // entry's own inline bytes — and written only when the object differs, the
-// read-compare-write rule layer_copy.go's writeLayerCopy uses, so republishing
+// read-compare-write rule layer_copy.go's writeReposCopy uses, so republishing
 // an unchanged definition does not churn the object.
 //
 // An entry that names a context stages two objects beside the Dockerfile
@@ -228,7 +228,7 @@ func writeCatalogObject(ctx context.Context, b *blobx.Bucket, key string, data [
 	if errors.Is(werr, blobx.ErrConflict) || errors.Is(werr, blobx.ErrExists) {
 		// Another publisher wrote this copy between the read and the write:
 		// it resolved the same definition this call did, so nothing here is
-		// lost (writeLayerCopy's errNewerLayerCopy, without a caller that
+		// lost (writeReposCopy's errNewerReposCopy, without a caller that
 		// needs to tell the two apart).
 		return nil
 	}

@@ -10,10 +10,10 @@ import (
 
 // rigorMembersLayerWith parses a layer whose defaults: block is block, the way
 // repoEngine's resolution parses one.
-func rigorMembersLayerWith(t *testing.T, block string) *config.ProjectLayer {
+func rigorMembersLayerWith(t *testing.T, block string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n"+block),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n"+block),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -22,12 +22,12 @@ func rigorMembersLayerWith(t *testing.T, block string) *config.ProjectLayer {
 
 // rigorMembersLayer is a project layer that writes an area with members — the
 // shape LD4 adds — and one that writes the per-repository map beside it.
-func rigorMembersLayer(t *testing.T) *config.ProjectLayer {
+func rigorMembersLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
 	return rigorMembersLayerWith(t, "  rigor:\n    areas:\n      - name: ui\n        members:\n          - {repo: acme/app, paths: [\"ui/**\"]}\n        level: pro\n")
 }
 
-func rigorReposLayer(t *testing.T) *config.ProjectLayer {
+func rigorReposLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
 	return rigorMembersLayerWith(t, "  rigor:\n    repos: { acme/app: pro }\n")
 }

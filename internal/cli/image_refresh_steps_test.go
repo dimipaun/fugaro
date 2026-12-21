@@ -274,7 +274,7 @@ func TestRefreshReloadIgnoresAStaleCachedLayer(t *testing.T) {
 	if stale == testProjectLayer {
 		t.Fatal("fixture: testProjectLayer has no \"sh build.sh\" to make a distinct stale copy of")
 	}
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", Generation: 1, CheckedAt: time.Now(), YAML: stale,
 	}); err != nil {
 		t.Fatal(err)

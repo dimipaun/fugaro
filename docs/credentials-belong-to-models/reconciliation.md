@@ -96,7 +96,7 @@ with the access `vertex`, the default (`config.DefaultCredential`). Consequence:
 | Format | Where | Version |
 | --- | --- | --- |
 | A repository's `fugaro.yaml` | `agent.auth`, enum of four (`schemas/fugaro.schema.json`) | `version` const 1 |
-| The project layer | `defaults.agent.auth`, same enum (`schemas/project-layer.schema.json`) | `version` const 1 |
+| The project layer | `defaults.agent.auth`, same enum (`schemas/project-repos.schema.json`) | `version` const 1 |
 | The settings document | Rows `agent.auth` and `layer.defaults.agent.auth` (`schemas/settings.schema.json`) | `version` const 1 |
 | The repository auth record | `creds/repoauth/<slug>` in the budget database: `{version, auth, accounts}` (`creds.RepoAuth`), written by `fugaro update`, read by the service on every call | `creds.RepoAuthVersion` 1 |
 | The call to the credentials service | The headers `X-Fugaro-Auth-Mode` and `X-Fugaro-Auth-Account` | none of its own |

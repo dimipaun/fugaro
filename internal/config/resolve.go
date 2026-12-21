@@ -132,7 +132,7 @@ func (c *Config) SHA256() string {
 // XB1); every other ref — a follow-up's base, a review's, a --ref branch —
 // keeps this one, and so does every caller that is not the judge of a branch
 // (R2).
-func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+func Resolve(data []byte, l *ProjectRepos) (*Config, *Resolution, []Problem) {
 	return resolve(data, l, false, false)
 }
 
@@ -140,7 +140,7 @@ func Resolve(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
 // retired keys a non-default ref writes: an unmigrated repository keeps the path
 // its file names (CS6), so the run reads what the file says while the notes of
 // what it wrote still travel in the resolution. Every other reader drops them.
-func ResolveKeepingRetired(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+func ResolveKeepingRetired(data []byte, l *ProjectRepos) (*Config, *Resolution, []Problem) {
 	return resolve(data, l, false, true)
 }
 
@@ -154,14 +154,14 @@ func ResolveKeepingRetired(data []byte, l *ProjectLayer) (*Config, *Resolution, 
 //
 // The two modes differ in this one thing and share everything else, so a file
 // with no lifted key and no empty rigor: block resolves the same either way.
-func ResolveDefaultBranch(data []byte, l *ProjectLayer) (*Config, *Resolution, []Problem) {
+func ResolveDefaultBranch(data []byte, l *ProjectRepos) (*Config, *Resolution, []Problem) {
 	return resolve(data, l, true, false)
 }
 
 // resolve is Resolve and ResolveDefaultBranch: refuseLifted is whether a lifted
 // key or an empty rigor: block is a problem (the default branch) or a note (any
 // other ref).
-func resolve(data []byte, l *ProjectLayer, refuseLifted, keepRetired bool) (*Config, *Resolution, []Problem) {
+func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Config, *Resolution, []Problem) {
 	// The version is read first: everything below — the strict decode, the
 	// tree the merge and the drop work on — reads the file at CurrentVersion
 	// (D3422).
@@ -299,7 +299,7 @@ func resolve(data []byte, l *ProjectLayer, refuseLifted, keepRetired bool) (*Con
 
 // layerDefaults is the project layer's defaults block, nil without one: the
 // tree the focus merge reads a layer's own text from.
-func layerDefaults(l *ProjectLayer) map[string]any {
+func layerDefaults(l *ProjectRepos) map[string]any {
 	d, _ := l.tree["defaults"].(map[string]any)
 	return d
 }
@@ -311,7 +311,7 @@ func layerDefaults(l *ProjectLayer) map[string]any {
 // the file the drop left, which is the config a run carries — and tree and the
 // decode the workflows read are the two calls' only difference: they are one
 // file, as written and as the drop left it.
-func layerMerge(tree map[string]any, repo *Config, l *ProjectLayer, m *mergeState) (map[string]any, map[string]string, []Problem) {
+func layerMerge(tree map[string]any, repo *Config, l *ProjectRepos, m *mergeState) (map[string]any, map[string]string, []Problem) {
 	merged := map[string]any{}
 	if d, ok := l.tree["defaults"].(map[string]any); ok {
 		// The engines catalog and pick are the layer's alone (D4122): Config has
@@ -392,7 +392,7 @@ func setsIgnoredWritten(c *Config, written map[string]any) {
 // layerlessProblems are the keys that need a project layer when there is
 // none.
 func layerlessProblems(c *Config) []Problem {
-	why := "profiles come from the project layer (" + LayerKey + " in the runs bucket of gcp_project), and none applies"
+	why := "profiles come from the project layer (" + ReposKey + " in the runs bucket of gcp_project), and none applies"
 	if c.GCPProject == "" {
 		why = "profiles come from the project layer, which applies only to a fugaro.yaml with gcp_project:"
 	}
@@ -416,14 +416,14 @@ func noLayerHint(c *Config, ps []Problem) []Problem {
 	}
 	for i, p := range ps {
 		if p.Path == "workflows" {
-			ps[i].Message += fmt.Sprintf("; a fugaro.yaml without workflows takes one from project %s's layer, and none was found (fugaro config layer)", showKey(c.Project))
+			ps[i].Message += fmt.Sprintf("; a fugaro.yaml without workflows takes one from project %s's layer, and none was found (fugaro config repos)", showKey(c.Project))
 			ps[i].Code = CodeNeedsLayer
 		}
 	}
 	return ps
 }
 
-func anchorProblems(c *Config, l *ProjectLayer) []Problem {
+func anchorProblems(c *Config, l *ProjectRepos) []Problem {
 	var ps []Problem
 	if c.Project != l.Project {
 		ps = append(ps, Problem{Path: "project", Message: fmt.Sprintf("is %q, but the project layer given is project %q's", c.Project, l.Project)})
@@ -436,7 +436,7 @@ func anchorProblems(c *Config, l *ProjectLayer) []Problem {
 
 // resolveWorkflows builds the merged workflows: and says which profile
 // each workflow took ("" for none).
-func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectLayer, m *mergeState) (map[string]any, map[string]string, []Problem) {
+func resolveWorkflows(tree map[string]any, repo *Config, l *ProjectRepos, m *mergeState) (map[string]any, map[string]string, []Problem) {
 	profiles, _ := l.tree["profiles"].(map[string]any)
 	names := strings.Join(sortedKeys(profiles), ", ")
 	profileTree := func(name string) (map[string]any, bool) {
@@ -698,7 +698,7 @@ func markLeaves(v any, path, source string, sources map[string]string) {
 	}
 }
 
-// setsRigor is ProjectLayer.SetsRigor for a repository file's own tree: whether
+// setsRigor is ProjectRepos.SetsRigor for a repository file's own tree: whether
 // the text writes the rigor: key, at any value. It reads the tree and not the
 // resolved value for the reason that method states — a runner older than
 // rigorSince decodes the file with KnownFields, so the key alone is what it
@@ -733,7 +733,7 @@ func setsRigorScalar(tree map[string]any) bool {
 
 // rigorAreaLevelWritten is whether a decoded rigor: value writes the `level:`
 // key of one of its area rules: the shared walk behind setsRigorLevel and
-// ProjectLayer.SetsRigorLevel, which read it out of a repository's tree and a
+// ProjectRepos.SetsRigorLevel, which read it out of a repository's tree and a
 // layer's respectively.
 func rigorAreaLevelWritten(node any) bool {
 	return rigorAreaKeyWritten(node, "level")
@@ -742,7 +742,7 @@ func rigorAreaLevelWritten(node any) bool {
 // rigorMembersWritten is whether a decoded rigor: value writes what LD4 adds
 // to the project layer's rigor block: a `members:` key of one of its area
 // rules, or the per-repository `repos:` map beside them. It is what
-// ProjectLayer.SetsRigorMembers answers, and both keys are the project
+// ProjectRepos.SetsRigorMembers answers, and both keys are the project
 // layer's alone — a repository's own file knows no repos: and refuses members:
 // on a rule of its own (rigor.Area.Validate) — so a runner older than
 // rigorMembersSince (internal/cli) refuses either as something its KnownFields
@@ -786,7 +786,7 @@ func rigorAreaKeyWritten(node any, key string) bool {
 	return false
 }
 
-// setsGovernance is ProjectLayer.SetsGovernance for a repository file's own
+// setsGovernance is ProjectRepos.SetsGovernance for a repository file's own
 // tree: whether the text writes the governance: key, at any value, which is
 // the same question setsRigor answers for rigor:, for the same reason. Its
 // answer becomes Config.RepoGovernanceSet.
@@ -856,7 +856,7 @@ func setsWorkspaceBeat(tree map[string]any) bool {
 //
 // The project layer's half of this key does not exist: agent.triage is not a
 // layer key at all (config.Scopes gives it InRepo alone), so there is no
-// ProjectLayer.SetsTriage beside SetsStopFraction. The owner's published node
+// ProjectRepos.SetsTriage beside SetsStopFraction. The owner's published node
 // is the other home, and it is carried into the run as a ceiling
 // (policy.Layer.Triage) rather than through this tree.
 func setsTriage(tree map[string]any) bool {
@@ -879,7 +879,7 @@ func setsTriage(tree map[string]any) bool {
 //
 // The project layer's half of this key does not exist: agent.review_against_task
 // is not a layer key at all (config.Scopes gives it InRepo alone), so there is
-// no ProjectLayer.SetsReviewAgainstTask beside SetsStopFraction. The owner's
+// no ProjectRepos.SetsReviewAgainstTask beside SetsStopFraction. The owner's
 // published node is the other home, and it is carried into the run as a ceiling
 // (policy.Layer.ReviewAgainstTask) rather than through this tree.
 func setsReviewAgainstTask(tree map[string]any) bool {
@@ -899,11 +899,11 @@ func setsReviewAgainstTask(tree map[string]any) bool {
 // Its answer becomes Config.RepoSecuritySet.
 //
 // It is the repository's half: the project layer's security: block (D1501) is
-// read from the layer itself (ProjectLayer.Security) and never merges into this
+// read from the layer itself (ProjectRepos.Security) and never merges into this
 // tree, which is what keeps a repository's own block from replacing the
 // project's rows — the two meet only in the union, project first (D1506). The
 // image-skew gates in internal/cli judge both halves, the way rigorSince's
-// carry both of rigor's: RepoSecuritySet for this tree, ProjectLayer's
+// carry both of rigor's: RepoSecuritySet for this tree, ProjectRepos's
 // SetsSecurity for the layer, because a job image older than the release that
 // reads the key decodes either file strictly and refuses it at bootstrap.
 func setsSecurity(tree map[string]any) bool {
@@ -911,7 +911,7 @@ func setsSecurity(tree map[string]any) bool {
 	return ok
 }
 
-// setsLevelsNoneModel is ProjectLayer.SetsLevelsNoneModel for a repository
+// setsLevelsNoneModel is ProjectRepos.SetsLevelsNoneModel for a repository
 // file's own tree: whether the text names a level's model with the literal
 // none. It reads the tree and not the resolved agent.levels for the reason
 // setsRigor states — LevelSetting.validate folds the literal into the level's
@@ -945,7 +945,7 @@ func levelsNoneModel(agent any) bool {
 	return false
 }
 
-// setsPlanning is ProjectLayer.SetsPlanning for a repository file's own tree:
+// setsPlanning is ProjectRepos.SetsPlanning for a repository file's own tree:
 // whether the text writes the planning: key, at any value, which is the same
 // question setsGovernance answers for governance:, for the same reason. Its
 // answer becomes Config.RepoPlanningSet.
@@ -954,7 +954,7 @@ func setsPlanning(tree map[string]any) bool {
 	return ok
 }
 
-// setsVision is ProjectLayer.SetsVision for a repository file's own tree:
+// setsVision is ProjectRepos.SetsVision for a repository file's own tree:
 // whether the text writes agent.models.vision, at any value, which is the same
 // walk both trees take for the key — agent.models.vision is InProject | InRepo
 // (config.Scopes), so either file may write it and either may be the one the
@@ -963,7 +963,7 @@ func setsVision(tree map[string]any) bool {
 	return visionKey(tree["agent"])
 }
 
-// setsMergeJudgeCraft is ProjectLayer.SetsMergeJudgeCraft for a repository
+// setsMergeJudgeCraft is ProjectRepos.SetsMergeJudgeCraft for a repository
 // file's own tree: whether the text writes agent.crafts.merge-judge, at any
 // value, which is the same walk both trees take for the key — agent.crafts is
 // InProject | InRepo (config.Scopes), so either file may write it and either

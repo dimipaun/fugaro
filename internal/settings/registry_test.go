@@ -153,7 +153,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 			missing = append(missing, s.Key)
 		}
 	}
-	add(yamlPaths(reflect.TypeOf(config.ProjectLayer{}), "layer"))
+	add(yamlPaths(reflect.TypeOf(config.ProjectRepos{}), "layer"))
 	add(yamlPaths(reflect.TypeOf(localcfg.Config{}), ""))
 	if len(missing) > 0 {
 		t.Fatalf("no registry row for %d key(s):\n  %s", len(missing), strings.Join(missing, "\n  "))

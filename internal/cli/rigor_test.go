@@ -48,8 +48,8 @@ import (
 // The world is the settings family's own: settingsWriteHome's hermetic
 // installation (project aurora, gcp_project aurora-gcp) and a layer file written
 // by the test at localcfg's one path — the path `fugaro update` seeds and this
-// command edits (localcfg.LayerFile). Which document the file is, and what it
-// must read as, is config.ParseProjectLayer's own anchor: the two anchors come
+// command edits (localcfg.ReposFile). Which document the file is, and what it
+// must read as, is config.ParseProjectRepos's own anchor: the two anchors come
 // from the selected installation, so a fixture that named another project would
 // be refused before any rule below was asked.
 
@@ -61,14 +61,14 @@ const rigorAnchors = "version: 1\nproject: aurora\ngcp_project: aurora-gcp\n"
 
 // rigorAnchor is the anchor the layer file a settingsWriteHome test writes is
 // read against: the selected project's own name and GCP project.
-var rigorAnchor = config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"}
+var rigorAnchor = config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"}
 
 // rigorReadsBack holds an edited document against the loader the write path
 // itself re-reads with (settingsReparse): a document this command writes is one
-// ParseProjectLayer accepts against the same anchor the publisher uses.
+// ParseProjectRepos accepts against the same anchor the publisher uses.
 func rigorReadsBack(t *testing.T, text string) {
 	t.Helper()
-	if _, ps := config.ParseProjectLayer([]byte(text), rigorAnchor); len(ps) > 0 {
+	if _, ps := config.ParseProjectRepos([]byte(text), rigorAnchor); len(ps) > 0 {
 		t.Fatalf("the written file is not a project layer: %s\n%s", ps[0].String(), text)
 	}
 }

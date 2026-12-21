@@ -1343,7 +1343,7 @@ func TestBillingLeftForTheAdminAndTheRerunResumes(t *testing.T) {
 	// would leave the project on the built-in default for good — the wizard
 	// asks a run with a project config nothing, and refuses --rigor besides.
 	layer := readFileString(t, localLayerPath(t))
-	l, problems := config.ParseProjectLayer([]byte(layer), config.LayerAnchor{Project: initProjectName, GCPProject: newProj})
+	l, problems := config.ParseProjectRepos([]byte(layer), config.ReposAnchor{Project: initProjectName, GCPProject: newProj})
 	if len(problems) > 0 {
 		t.Fatalf("the layer file this run wrote does not read back as a project layer: %s\n%s", layerProblemsText(problems), layer)
 	}

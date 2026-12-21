@@ -445,12 +445,12 @@ func modelsBaseBranch(lc *localcfg.Config, name, dir string) string {
 // modelsLayer is the project layer the last cloud read cached, or nil when
 // there is none: a repository's file resolves over it exactly as a run's does,
 // and a machine that has never read the layer resolves the file alone.
-func modelsLayer(project string) *config.ProjectLayer {
-	e, ok := localcfg.LoadLayerCache(os.Getenv, project)
+func modelsLayer(project string) *config.ProjectRepos {
+	e, ok := localcfg.LoadReposCache(os.Getenv, project)
 	if !ok {
 		return nil
 	}
-	l, ps := config.ParseProjectLayer([]byte(e.YAML), config.LayerAnchor{Project: project, GCPProject: e.GCPProject})
+	l, ps := config.ParseProjectRepos([]byte(e.YAML), config.ReposAnchor{Project: project, GCPProject: e.GCPProject})
 	if len(ps) > 0 {
 		return nil
 	}

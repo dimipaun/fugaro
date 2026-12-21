@@ -199,7 +199,7 @@
         "paths": [
           "internal/config/ab.go",
           "internal/config/ab_repos_test.go",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "internal/settings/meta_layer.go",
           "schemas/settings.schema.json"
         ]

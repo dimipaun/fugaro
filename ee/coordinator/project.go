@@ -78,7 +78,7 @@ type ProviderOpener func(ctx context.Context, kind, repo string, src gitprov.Tok
 //
 // The project's repositories are named by the caller — the CLI's local config
 // today, the aggregation job's own list when P5 builds it — because which
-// repositories a project holds belongs to the config layer and not to the
+// repositories a project holds belongs to the config repos and not to the
 // view. This reader serves one repository at a time and never decides which
 // ones matter.
 type Project struct {

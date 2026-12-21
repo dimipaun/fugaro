@@ -9,7 +9,7 @@ import (
 
 // PinsGCPProject is the GCP project the fixture's own file does not name and a
 // project layer must: a layer is refused without one (config.GCPProjectRE) and
-// applies only to a file anchored to the same one (config.ProjectLayer.Applies,
+// applies only to a file anchored to the same one (config.ProjectRepos.Applies,
 // on the project and the GCP project together).
 const PinsGCPProject = "proj-1234"
 
@@ -36,7 +36,7 @@ var roleModels = []struct{ role, model string }{
 // fixture that seeds them in the file would otherwise run a
 // configuration without them: no model to price the run with, no level of its
 // own. A real installation's values arrive from the project layer
-// (config.ProjectLayer), and this puts a fixture's there, in the file's own
+// (config.ProjectRepos), and this puts a fixture's there, in the file's own
 // project and GCP project — the anchor a layer applies by.
 //
 // The file keeps every other key it writes: the lift is key by key, so a
@@ -165,7 +165,7 @@ func pruneEmpty(m *yaml.Node) {
 }
 
 // pinsLayer is the project layer's text: the anchor the file carries and the
-// lifted keys as its defaults:, in the shape config.ProjectLayer decodes.
+// lifted keys as its defaults:, in the shape config.ProjectRepos decodes.
 func pinsLayer(project, gcpProject string, defaults *yaml.Node) string {
 	if gcpProject == "" {
 		gcpProject = PinsGCPProject
@@ -421,7 +421,7 @@ func scalar(v string) *yaml.Node {
 
 // encodeNode writes a document out at the fixture's own indentation: the file
 // a test built by string replacement goes to a repository, and the layer its
-// keys moved to is read by config.ParseProjectLayer.
+// keys moved to is read by config.ParseProjectRepos.
 func encodeNode(doc *yaml.Node) string {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)

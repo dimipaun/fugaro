@@ -61,7 +61,7 @@ func fixtureYAML(t *testing.T) string {
 // that is every run, so a repository whose own file names no agent at all —
 // layeredRepo below — is refused at bootstrap unless the layer it resolves
 // over, which is where a real installation's pins come from
-// (config.ProjectLayer), names them.
+// (config.ProjectRepos), names them.
 const runnerLayer = `version: 1
 project: aurora
 gcp_project: proj-1234

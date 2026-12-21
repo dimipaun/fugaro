@@ -76,7 +76,7 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	var key, file string
 	switch req.Document {
 	case creds.ConfigMirrorLayer:
-		key, file = config.LayerKey, configMirrorLayerFile
+		key, file = config.ReposKey, configMirrorLayerFile
 	case creds.ConfigMirrorProject:
 		key, file = configMirrorProjectKey, configMirrorProjFile
 	default:

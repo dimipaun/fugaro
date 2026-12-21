@@ -34,7 +34,7 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 		name string
 		text string
 	}{
-		{"the published project layer", readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey)))},
+		{"the published project layer", readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)))},
 		{"the local layer file", readFileString(t, path)},
 	} {
 		if strings.Contains(doc.text, "auth: api-key") {
@@ -52,11 +52,11 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 	// A second update finds nothing to rewrite: the object and the file are the
 	// same bytes and neither writes the key, so the layer stage publishes
 	// nothing and this step rewrites nothing.
-	first := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey)))
+	first := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)))
 	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("the repeat update failed: %v\n%s", err, errOut)
 	}
-	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); got != first {
+	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); got != first {
 		t.Errorf("a repeat update rewrote the project layer:\n%s", lineDiff(first, got))
 	}
 }
@@ -76,7 +76,7 @@ func refusesALayerRewriteTouching(t *testing.T, edit func(string) string) {
 		return []byte(edit(string(out))), notes, err
 	}
 	t.Cleanup(func() { layerRemover = prev })
-	key := filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))
+	key := filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))
 
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
@@ -120,7 +120,7 @@ func TestUpdateLayerRewriteUndecodableNamesTheCause(t *testing.T) {
 	t.Cleanup(func() { layerRemover = prev })
 
 	out, errOut, _ := executeStdin(t, "", "update")
-	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); got != published {
+	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); got != published {
 		t.Errorf("the update published an undecodable layer:\n%s", lineDiff(published, got))
 	}
 	all := out + errOut
@@ -203,7 +203,7 @@ func TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild(t *testing.T) {
 	for k, v := range records {
 		layerRigFile(t, filepath.Join(bucket, filepath.FromSlash(k)), v)
 	}
-	layerKey := filepath.Join(bucket, filepath.FromSlash(config.LayerKey))
+	layerKey := filepath.Join(bucket, filepath.FromSlash(config.ReposKey))
 	layerRigFile(t, layerKey, layerWithRoles("auth: oauth"))
 	prevOpen := openRecordBucket
 	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
@@ -214,7 +214,7 @@ func TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild(t *testing.T) {
 	// build` does, and refuses the whole document when it is invalid.
 	stub := catalogRebuild
 	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
-		_, ps := config.ParseProjectLayer([]byte(readFileString(t, layerKey)), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+		_, ps := config.ParseProjectRepos([]byte(readFileString(t, layerKey)), config.ReposAnchor{Project: initProjectName, GCPProject: initProject})
 		if len(ps) > 0 {
 			return errors.New(layerProblemsText(ps))
 		}
@@ -240,12 +240,12 @@ func TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild(t *testing.T) {
 func TestARetiredLayerKeyNamesUpdateNotAPublish(t *testing.T) {
 	useSelf(t)
 	_, err := findLayer(t.Context(), func(string) string { return "" }, []byte(minimalAnchored), nil,
-		layerOptions{Data: []byte(layerWithRoles("auth: oauth")), Where: "gs://b/fugaro/project-layer.yaml"}, time.Now())
+		layerOptions{Data: []byte(layerWithRoles("auth: oauth")), Where: "gs://b/fugaro/project-repos.yaml"}, time.Now())
 	if err == nil {
 		t.Fatal("a layer writing defaults.agent.auth resolved")
 	}
 	msg := err.Error()
-	want := "gs://b/fugaro/project-layer.yaml still writes defaults.agent.auth, which this release retired: run fugaro update to migrate it"
+	want := "gs://b/fugaro/project-repos.yaml still writes defaults.agent.auth, which this release retired: run fugaro update to migrate it"
 	if msg != want {
 		t.Errorf("got %q\nwant %q", msg, want)
 	}

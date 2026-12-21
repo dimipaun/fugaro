@@ -110,7 +110,7 @@ func TestWatchJSONMaxParallel(t *testing.T) {
 
 // The document reports the cap a launch is checked against, which is the
 // config's resolved value and not the file's text: a local config that names
-// no max_parallel is given the engine's default (20) by the config layer
+// no max_parallel is given the engine's default (20) by the config repos
 // before checkMaxParallel reads it, so 20 is the cap a launch meets and 20 is
 // what the document says.
 func TestWatchJSONMaxParallelResolvesTheDefault(t *testing.T) {

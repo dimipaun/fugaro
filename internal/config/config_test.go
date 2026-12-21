@@ -730,8 +730,8 @@ const visionRoleIDs = "coder: claude-opus-5-5, reviewer: claude-sonnet-5-5, back
 // layer's own GCP project.
 func visionAgent(t *testing.T, models string) (*Config, []Problem) {
 	t.Helper()
-	l, ps := ParseProjectLayer([]byte("version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults:\n  agent:\n    models: {"+models+"}\n"),
-		LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+	l, ps := ParseProjectRepos([]byte("version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults:\n  agent:\n    models: {"+models+"}\n"),
+		ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -1424,8 +1424,8 @@ func TestLevelsDecodeStrict(t *testing.T) {
 	// configuration carries a level that is skipped, never a model named none.
 	// The literal is a level's model and so a lifted key in a repository's file
 	// (D3291, R2); the project states it now, in its layer's defaults.
-	l, lps := ParseProjectLayer([]byte("version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults:\n  agent:\n    levels:\n      l2: { model: none }\n"),
-		LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+	l, lps := ParseProjectRepos([]byte("version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults:\n  agent:\n    levels:\n      l2: { model: none }\n"),
+		ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(lps) > 0 {
 		t.Fatalf("defaults.agent.levels.l2: { model: none } was refused: %v", lps)
 	}

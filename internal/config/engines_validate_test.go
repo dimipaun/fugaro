@@ -16,7 +16,7 @@ import (
 // returns the refusals.
 func enginesLayer(t *testing.T, body string) []Problem {
 	t.Helper()
-	_, ps := ParseProjectLayer([]byte(enginesHead+"defaults:\n"+body), testAnchor)
+	_, ps := ParseProjectRepos([]byte(enginesHead+"defaults:\n"+body), testAnchor)
 	return ps
 }
 

@@ -1604,10 +1604,10 @@ func TestTheJobProvidersEnvNeverCarriesALayerClaim(t *testing.T) {
 	const id = "anthropic/claude-sonnet-5.5"
 	// The layer's own anchor: the sandbox file carries no gcp_project, so
 	// this is a fixed valid one, used for the text and the parse alike.
-	anchor := config.LayerAnchor{Project: in.Cfg.Project, GCPProject: "acme-fugaro"}
+	anchor := config.ReposAnchor{Project: in.Cfg.Project, GCPProject: "acme-fugaro"}
 	text := "version: 1\nproject: " + anchor.Project + "\ngcp_project: " + anchor.GCPProject +
 		"\nclaude_models:\n  openrouter: [\"" + id + "\"]\n"
-	l, ps := config.ParseProjectLayer([]byte(text), anchor)
+	l, ps := config.ParseProjectRepos([]byte(text), anchor)
 	if len(ps) > 0 {
 		t.Fatalf("this test's own layer is invalid: %v", ps)
 	}

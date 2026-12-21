@@ -1501,7 +1501,7 @@ func TestDoctorResolvesASwitchEveryAPIKeyRunTakes(t *testing.T) {
 func layerBucketWith(t *testing.T, text string) string {
 	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, filepath.FromSlash(config.LayerKey))
+	path := filepath.Join(dir, filepath.FromSlash(config.ReposKey))
 	if text == "" {
 		// An empty bucket: no object, so no layer applies.
 		if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -146,16 +146,16 @@ func (f *abFixture) seed(t *testing.T, slug, runID string, rec *runstore.Record)
 	}
 }
 
-// publishLayer writes the project layer an operator published, where the layer
+// publishRepos writes the project layer an operator published, where the layer
 // read the command makes finds it: the object in the runs bucket under the key
-// every layer read of the project reads (config.LayerKey), anchored on the
+// every layer read of the project reads (config.ReposKey), anchored on the
 // fixture's own project. An empty yaml is still a published layer (the
 // version and anchor lines alone), which is how a project that set nothing in
 // it is told from one that published none.
-func (f *abFixture) publishLayer(t *testing.T, yaml string) {
+func (f *abFixture) publishRepos(t *testing.T, yaml string) {
 	t.Helper()
 	text := "version: 1\nproject: aurora\ngcp_project: proj-1234\n" + yaml
-	path := filepath.Join(f.runs, filepath.FromSlash(config.LayerKey))
+	path := filepath.Join(f.runs, filepath.FromSlash(config.ReposKey))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

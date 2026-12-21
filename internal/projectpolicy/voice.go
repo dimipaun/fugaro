@@ -113,7 +113,7 @@ var (
 // voiceProviderNameRE is the shape of one entry in the list: the shape
 // internal/config holds a provider's own key to (its `providerNameRE`,
 // unexported there and mirrored in schemas/fugaro.schema.json and
-// schemas/project-layer.schema.json, which is how a rule with three readers is
+// schemas/project-repos.schema.json, which is how a rule with three readers is
 // kept one rule).
 //
 // It is spelled again here rather than read from that package, because the

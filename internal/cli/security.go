@@ -71,7 +71,7 @@ import (
 // published layer (modelsLayer, the read `fugaro models ls` makes), never out of
 // the bucket the published layer lives in. The cached copy is read by project
 // name, so it is used only when the file at that ref names the layer's project
-// and gcp_project (config.ProjectLayer.Applies) — the rule a run applies a layer
+// and gcp_project (config.ProjectRepos.Applies) — the rule a run applies a layer
 // by (ResolveConfig's Applied). A machine that holds no cached layer for the
 // project, and a machine whose cached layer is not the one this file anchors to,
 // therefore print the floor's rows and the repository's without the project's,
@@ -285,7 +285,7 @@ func runSecurityPaths(cmd *cobra.Command, o *securityPathsOptions) error {
 	// repository's own rows, each row carrying the layer it came from. The
 	// cached layer is read by project name alone (modelsLayer), while a run
 	// applies a layer only to a file whose project: and gcp_project: are the
-	// layer's own (config.ProjectLayer.Applies, the rule ResolveConfig's Applied
+	// layer's own (config.ProjectRepos.Applies, the rule ResolveConfig's Applied
 	// is), so one this file does not anchor to is not the layer a run of this
 	// checkout resolves and is dropped here rather than printed as in force.
 	cached := modelsLayer(doc.Project)
@@ -428,7 +428,7 @@ func securityRowSource(list config.SecurityList, name string) string {
 
 // securityBaseFile is what the repository's own fugaro.yaml says at ref: the
 // project and the GCP project it names — the two keys a project layer is
-// anchored to (config.LayerAnchor) — and the security: block it writes, plus
+// anchored to (config.ReposAnchor) — and the security: block it writes, plus
 // the reason the read did not answer ("" when it did). The last return is the
 // document's `error`: a ref this checkout does not hold, no fugaro.yaml at it, a
 // file this reader cannot read as one, or a block of it no run holds

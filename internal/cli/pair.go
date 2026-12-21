@@ -280,7 +280,7 @@ func runPair(cmd *cobra.Command, o *pairOptions) error {
 
 	// The bootstrap code carries budget.firebase_api_key, and a code without one
 	// scans into a phone that cannot sign in, so the pairing refuses here rather
-	// than printing it. The config layer validates the key only when it is set,
+	// than printing it. The config repos validates the key only when it is set,
 	// so an installation that never ran `fugaro update --firebase-project` would
 	// otherwise print a code whose api_key is empty. The check sits below the path
 	// decision because it is the BOOTSTRAP code that carries the key: an

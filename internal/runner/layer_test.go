@@ -144,9 +144,9 @@ func TestRunnerWithoutALayerRecordsOnlyTheConfig(t *testing.T) {
 	}
 }
 
-func mustRunnerLayer(t *testing.T) *config.ProjectLayer {
+func mustRunnerLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(runnerLayer), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(runnerLayer), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
@@ -212,7 +212,7 @@ func TestFollowUpResolvesOverItsOwnLayer(t *testing.T) {
 	if pl == nil || !pl.Applied || pl.Generation != 7 || pl.SHA256 != config.LayerSum([]byte(followLayer)) {
 		t.Fatalf("project_layer = %+v", pl)
 	}
-	layer, ps := config.ParseProjectLayer([]byte(followLayer), config.LayerAnchor{})
+	layer, ps := config.ParseProjectRepos([]byte(followLayer), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}

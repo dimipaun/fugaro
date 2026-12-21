@@ -145,7 +145,7 @@ code. A `:line` is a **declaration** line at `777b902d`; the symbol is what to s
   base image instead. `checkout` keeps both its values, but what `baked` points at is no longer built by
   the engine — a decision, not an implementation detail (D1191).
 
-- **F23: Exists. The project layer can set the same keys.** `schemas/project-layer.schema.json:265`
+- **F23: Exists. The project layer can set the same keys.** `schemas/project-repos.schema.json:265`
   (`image`) and `:338` (`rebuild`), validated through `internal/config/layer.go:305`
   (`ParseProjectLayer`, which refuses a key outside its scope). A profile is therefore a **second door**
   to the removed build, so the removal has four configuration surfaces to move — this repository's
@@ -314,7 +314,7 @@ its `Recommendation` and both costs, so the answer and the price of the other re
 - **D1196 (the schemas, and the rows that make the keys writable) — default-by-owner: not objected, 2026-11-04.** No answer came back on this one, so the design's recommendation stands as the default — on the reason the recommendation itself gives below, which is the reason a reader should re-check before building it.
   Recommendation: `schemas/fugaro.schema.json:358` loses `image` (`:396` for `dockerfile`, `:511` for
   `rebuild`) and its mutual-exclusion clauses (`:306`) shrink to `image_name` with `needs`;
-  `schemas/project-layer.schema.json:265` loses the same keys (`:338` for `rebuild`);
+  `schemas/project-repos.schema.json:265` loses the same keys (`:338` for `rebuild`);
   `internal/settings/registry.go:241` loses the twenty-one rows that make the keys writable (`:246`,
   `:266`, `:270`, and the `layerRow`s at `internal/settings/registry.go:466`, `:470`, `:489`, `:493`),
   and `schemas/settings.schema.json:1151` loses their twenty-one members (`:838`, `:1187`) — a key

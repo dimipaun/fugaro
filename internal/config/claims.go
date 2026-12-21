@@ -121,7 +121,7 @@ func ClaimsOnRoutes(providers map[string]ModelProvider, claims map[string][]stri
 
 // ClaudeClaimsOf is l's claude_models, nil when l is nil, so a caller that
 // has no layer asks for claims without asking about the layer twice.
-func ClaudeClaimsOf(l *ProjectLayer) map[string][]string {
+func ClaudeClaimsOf(l *ProjectRepos) map[string][]string {
 	if l == nil {
 		return nil
 	}

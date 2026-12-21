@@ -265,7 +265,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// The retired grades become engines on a copy (docs/grade-engines M1). Only
 	// the node the publish writes takes them: the drift, the generation check
 	// and a re-seed read the file as it is.
-	layerPath, _ := localcfg.LayerFile(os.Getenv, lc.Name)
+	layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
 	migrated, grades, gradeWarns := migrateGradesForPublish(lc, configPath, layerPath, raw)
 	if !found {
 		gradesMigrated := firstPublishCarriesGrades(migrated, lc)

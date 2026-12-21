@@ -106,7 +106,7 @@ RC53 gcs cache/<slug>/**
 RC53 gcs locks/<slug>/**
 RC53 gcs tokens/<slug>/**
 RC53 gcs reports/<slug>/**
-RC56 gcs builds/<slug>/project-layer.yaml
+RC56 gcs builds/<slug>/project-repos.yaml
 RC55 gcs builds/<slug>/catalog/<entry>/**
 RC54 gcs builds/<slug>/<wf>/image.json
 RC54 gcs builds/<slug>/<wf>/check.json

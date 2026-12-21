@@ -2418,8 +2418,8 @@ func (s *Spec) Validate() error {
 	}
 	if pl := s.ProjectLayer; pl != nil {
 		switch {
-		case pl.YAML == "" || len(pl.YAML) > config.LayerMaxBytes:
-			bad("task spec: project_layer.yaml must hold the project layer, at most %d bytes", config.LayerMaxBytes)
+		case pl.YAML == "" || len(pl.YAML) > config.ReposMaxBytes:
+			bad("task spec: project_layer.yaml must hold the project layer, at most %d bytes", config.ReposMaxBytes)
 		case pl.SHA256 != config.LayerSum([]byte(pl.YAML)):
 			bad("task spec: project_layer.sha256 does not match project_layer.yaml")
 		}

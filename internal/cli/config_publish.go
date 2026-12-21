@@ -35,9 +35,9 @@ func newConfigPublishCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "publish [FILE]",
-		Short: "Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)",
-		Long: "Publish the project layer. FILE defaults to this project's one local layer file " +
-			"(<config home>/fugaro/projects/<project>.layer.yaml), which is the file the owner " +
+		Short: "Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)",
+		Long: "Publish the repo settings. FILE defaults to this project's one local repo settings file " +
+			"(<config home>/fugaro/projects/<project>.repos.yaml), which is the file the owner " +
 			"edits and the file fugaro update publishes: the argument is only for publishing a " +
 			"layer kept somewhere else.",
 		Args: cobra.MaximumNArgs(1),
@@ -72,7 +72,7 @@ func newConfigPublishCmd() *cobra.Command {
 			var data []byte
 			if len(args) == 1 {
 				var err error
-				if data, err = readLayerFile(args[0]); err != nil {
+				if data, err = readReposFile(args[0]); err != nil {
 					return userErr("nothing was published: %v", err)
 				}
 			}
@@ -130,30 +130,30 @@ func newConfigPublishCmd() *cobra.Command {
 			// The defaulted path is derived from the selected project, which
 			// openCloud is what resolves: the file is named after the project
 			// and lives beside its config (D830).
-			file, perr := localcfg.LayerFile(os.Getenv, env.lc.Name)
+			file, perr := localcfg.ReposFile(os.Getenv, env.lc.Name)
 			if perr != nil {
 				return userErr("nothing was published: %v", perr)
 			}
 			if len(args) == 1 {
 				file = args[0]
-			} else if data, err = readLayerFile(file); errors.Is(err, os.ErrNotExist) {
+			} else if data, err = readReposFile(file); errors.Is(err, os.ErrNotExist) {
 				// The defaulted path has no flag to correct: the remedy for a
-				// missing local layer file is the command that seeds one. The
-				// read is readLayerFile's rather than a stat of its own, so a
+				// missing local repo settings file is the command that seeds one. The
+				// read is readReposFile's rather than a stat of its own, so a
 				// symlink that points nowhere meets the refusal the update stage
 				// gives that same file (a symlink is not a layer file this CLI
 				// reads) instead of this "nothing is there" sentence, which would
 				// send the owner to a command that refuses it too.
-				return userErr("nothing was published: there is no local layer file at %s: run fugaro update, which seeds it from the published project layer (or pass FILE to publish a layer kept somewhere else)", file)
+				return userErr("nothing was published: no repo settings file at %s; run fugaro update to seed it, or pass FILE", file)
 			} else if err != nil {
 				return userErr("nothing was published: %v", err)
 			}
 			// The generation is recorded only when the bytes published ARE the
-			// local layer file's: a FILE kept somewhere else is not what this
+			// local repo settings file's: a FILE kept somewhere else is not what this
 			// machine will read back, and a record that claimed it was would
 			// hide the difference D854's refusal exists to find.
 			rec := layerRecord{}
-			if local, lerr := localcfg.LayerFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
+			if local, lerr := localcfg.ReposFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
 				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc, file: file, resolve: resolve}
 			}
 			// at is the read the gate judged the layer document against, and the
@@ -200,7 +200,7 @@ func newConfigPublishCmd() *cobra.Command {
 			}
 			// The layer is one step: the object's write and the generation
 			// record beside it. Its line in flight is taken down around
-			// publishLayer's own output (G1) — the diff and the
+			// publishRepos's own output (G1) — the diff and the
 			// executable-change banner are what the operator reads, and the
 			// refusal of a change says "shown above".
 			step := rep.Step("layer")
@@ -234,8 +234,8 @@ func newConfigPublishCmd() *cobra.Command {
 				}
 			}
 			bucket := "fugaro-runs-" + env.lc.GCPProject
-			_ = localcfg.SaveLayerCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
-			fmt.Fprintf(rep.Log(), "published the project layer of %s to gs://%s/%s (generation %d, sha256 %s)\n", env.lc.Name, bucket, config.LayerKey, gen, l.SHA256)
+			_ = localcfg.SaveReposCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
+			fmt.Fprintf(rep.Log(), "published the repo settings of %s to gs://%s/%s (generation %d, sha256 %s)\n", env.lc.Name, bucket, config.ReposKey, gen, l.SHA256)
 			// A profile secret is a key a Fugaro one release behind does not
 			// know: it refuses the whole layer and every launch that resolves
 			// it until it is upgraded, the cost the policy node's own skew
@@ -250,9 +250,9 @@ func newConfigPublishCmd() *cobra.Command {
 			// many repositories read the object; the object IS published
 			// whatever the copies do, so a failed copy only lowers the count.
 			failed := fanOutLayerSplit(ctx, rep, nil, rep.Log(), env, l, gen)
-			step.DoneWhole("published the project layer of " + env.lc.Name + readersClause(len(env.lc.Repos)-failed))
+			step.DoneWhole("published the repo settings of " + env.lc.Name + readersClause(len(env.lc.Repos)-failed))
 			if failed > 0 {
-				return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
+				return remote(fmt.Errorf("the repo settings is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
 			}
 			return nil
 		},
@@ -286,11 +286,11 @@ func readersClause(n int) string {
 // the project.
 //
 // The door that publishes a FILE and the update stage that publishes the one
-// local layer file both answer "is this layer publishable" from here: a file
+// local repo settings file both answer "is this layer publishable" from here: a file
 // refused by one and accepted by the other would be published by whichever the
 // owner happened to run.
-func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectLayer, []config.Problem) {
-	l, ps := config.ParseProjectLayer(data, config.LayerAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
+func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectRepos, []config.Problem) {
+	l, ps := config.ParseProjectRepos(data, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
 	if len(ps) > 0 {
 		return l, ps
 	}
@@ -309,7 +309,7 @@ func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectLaye
 // name's and the variable's own rules are the layer parse's
 // (validateWorkflowSecrets, shared with a repository's file), so only the entry
 // is judged here.
-func profileSecretProblems(l *config.ProjectLayer, lc *localcfg.Config) []config.Problem {
+func profileSecretProblems(l *config.ProjectRepos, lc *localcfg.Config) []config.Problem {
 	var ps []config.Problem
 	for _, name := range slices.Sorted(maps.Keys(l.Profiles)) {
 		for i, s := range l.Profiles[name].Secrets {
@@ -334,7 +334,7 @@ const layerProfileSecretsSkew = "  warning: this layer declares profile secrets,
 
 // layerDeclaresProfileSecrets reports whether any profile of l declares a
 // secret: the member whose presence makes the skew line true.
-func layerDeclaresProfileSecrets(l *config.ProjectLayer) bool {
+func layerDeclaresProfileSecrets(l *config.ProjectRepos) bool {
 	for _, p := range l.Profiles {
 		if len(p.Secrets) > 0 {
 			return true
@@ -350,7 +350,7 @@ func layerDeclaresProfileSecrets(l *config.ProjectLayer) bool {
 // no generations to report — it answers 0 for a write that landed — and a
 // caller deciding whether to record something it applied has to be able to tell
 // a write that landed from one that never happened.
-var errLayerWritten = errors.New("the project layer was written, and this step failed after it")
+var errLayerWritten = errors.New("the repo settings was written, and this step failed after it")
 
 // layerPublishRace is a test seam between publish's read of the existing
 // object and its conditional write.
@@ -361,11 +361,11 @@ var layerPublishRace = func(ctx context.Context, b *blobx.Bucket) {}
 // it, which is the window a second read of that object would open.
 var configPublishRace = func(ctx context.Context, b *blobx.Bucket) {}
 
-// layerAt is config.LayerKey as a caller already read it: the bytes, and the
+// layerAt is config.ReposKey as a caller already read it: the bytes, and the
 // generation a write is conditional on. The update stage reads the object
 // once, at its seed, and publishes against THAT read, so a publisher that
 // landed in between is refused rather than overwritten; a door with no read of
-// its own passes nil and publishLayer reads it.
+// its own passes nil and publishRepos reads it.
 type layerAt struct {
 	old    []byte // nil, with exists false: the object is absent
 	gen    int64
@@ -378,7 +378,7 @@ type layerAt struct {
 type layerRecord struct {
 	path string
 	lc   *localcfg.Config
-	// file is the local layer file the publish is made from. Only a publish
+	// file is the local repo settings file the publish is made from. Only a publish
 	// of that file merges: what it merges is written back into it, so the
 	// generation recorded beside it stays the one its bytes are written from.
 	file string
@@ -390,12 +390,12 @@ type layerRecord struct {
 // keeps moving under it (R3).
 const layerPublishTries = 3
 
-// errExecutableRefused is publishLayer's refusal of an executable change made
+// errExecutableRefused is publishRepos's refusal of an executable change made
 // without the flag; a caller with no such flag matches it with errors.Is and
 // names the door that has one.
 var errExecutableRefused = userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
 
-// publishLayer writes l to config.LayerKey, showing on w what it replaces
+// publishRepos writes l to config.ReposKey, showing on w what it replaces
 // and every executable change, and only if the object is still the one it
 // read (or still absent): a concurrent publisher is refused, never
 // overwritten. An executable change needs executable (decision L7). It
@@ -418,16 +418,16 @@ var errExecutableRefused = userErr("nothing was published: the layer changes com
 // refusals above it (a published layer over the limit, a read that failed, an
 // executable change this door may not publish) are decided before the question
 // rather than after it. The explicit door asks a person nothing and passes nil.
-func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectLayer, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
+func publishRepos(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectRepos, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
 	return publishLayerSplit(ctx, w, w, b, l, executable, at, rec, confirm)
 }
 
-// publishLayerSplit is publishLayer with the screen (w) apart from the log:
+// publishLayerSplit is publishRepos with the screen (w) apart from the log:
 // the hashes, the diff, the generation and the local backups go to the log;
 // what a person must act on (the banner, a conflict, a warning) stays on w.
-func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l *config.ProjectLayer, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
+func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l *config.ProjectRepos, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
 	ctx = publishContext(ctx, rec.lc)
-	old, gen, rerr := b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
+	old, gen, rerr := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
 	if at != nil {
 		old, gen, rerr = at.old, at.gen, nil
 		if !at.exists {
@@ -436,18 +436,18 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 	}
 	ours := l.Raw
 	for try := 1; ; try++ {
-		next, merging, err := layerToWrite(ctx, w, b, l, old, gen, rerr, rec)
+		next, merging, err := layerToWrite(ctx, w, b, config.ReposKey, l, old, gen, rerr, rec)
 		if err != nil {
 			return 0, err
 		}
-		var prev *config.ProjectLayer
+		var prev *config.ProjectRepos
 		switch {
 		case rerr == nil:
 			// prev is parsed from old (the object as it is in the bucket right
 			// now), never aliased to next (the layer this call is about to
 			// write): comparing next to itself would always show zero executable
 			// changes and silently defeat the whole --executable-changes gate.
-			op, invalid := config.ParseProjectLayer(old, config.LayerAnchor{})
+			op, invalid := config.ParseProjectRepos(old, config.ReposAnchor{})
 			switch {
 			case string(old) == string(next.Raw):
 				if merging {
@@ -461,16 +461,16 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 				// (it may hold a credential a hand edit put there), and never
 				// diff against it. prev stays nil, so every executable key of
 				// next counts as changed (decision L7's fail-closed default).
-				fmt.Fprintf(log, "replacing the project layer (sha256 %s -> %s): the published layer is invalid (%d problem(s)); every executable key counts as changed\n", config.LayerSum(old), next.SHA256, len(invalid))
+				fmt.Fprintf(log, "replacing the repo settings (sha256 %s -> %s): the published layer is invalid (%d problem(s)); every executable key counts as changed\n", config.LayerSum(old), next.SHA256, len(invalid))
 			default:
 				prev = op
-				fmt.Fprintf(log, "replacing the project layer (sha256 %s -> %s):\n%s", config.LayerSum(old), next.SHA256, cappedDiffText(string(old), string(next.Raw)))
+				fmt.Fprintf(log, "replacing the repo settings (sha256 %s -> %s):\n%s", config.LayerSum(old), next.SHA256, cappedDiffText(string(old), string(next.Raw)))
 			}
 		case errors.Is(rerr, blobx.ErrNotExist):
 		case errors.Is(rerr, blobx.ErrTooLarge):
-			return 0, userErr("nothing was published: the existing %s is over the %d KiB limit: delete it by hand, then run this again", config.LayerKey, config.LayerMaxBytes>>10)
+			return 0, userErr("nothing was published: the existing %s is over the %d KiB limit: delete it by hand, then run this again", config.ReposKey, config.ReposMaxBytes>>10)
 		default:
-			return 0, remote(fmt.Errorf("nothing was published: reading %s before replacing it: %w", config.LayerKey, rerr))
+			return 0, remote(fmt.Errorf("nothing was published: reading %s before replacing it: %w", config.ReposKey, rerr))
 		}
 		// The gate judges what this publish changes in the generation it
 		// replaces: a merge's other half is another operator's change, already
@@ -498,21 +498,21 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		case merging && rerr == nil && bytes.Equal(next.Raw, old):
 			// The merge is the published layer: no generation to spend on it.
 		case rerr == nil:
-			gen, err = b.ReplaceIfType(ctx, config.LayerKey, next.Raw, "application/yaml", gen, old)
+			gen, err = b.ReplaceIfType(ctx, config.ReposKey, next.Raw, "application/yaml", gen, old)
 		default:
-			gen, err = b.Create(ctx, config.LayerKey, next.Raw, "application/yaml")
+			gen, err = b.Create(ctx, config.ReposKey, next.Raw, "application/yaml")
 		}
 		if (errors.Is(err, blobx.ErrConflict) || errors.Is(err, blobx.ErrExists)) && merging && try < layerPublishTries {
-			old, gen, rerr = b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
+			old, gen, rerr = b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
 			continue
 		}
 		switch {
 		case errors.Is(err, blobx.ErrConflict), errors.Is(err, blobx.ErrExists):
-			return 0, userErr("nothing was published: another publisher changed %s while this ran; look at it (fugaro config layer) and run this again", config.LayerKey)
+			return 0, userErr("nothing was published: another publisher changed %s while this ran; look at it (fugaro config repos) and run this again", config.ReposKey)
 		case errors.Is(err, blobx.ErrForbidden):
-			return 0, operatorWriteErr("gs://"+b.GCSName, config.LayerKey, err)
+			return 0, operatorWriteErr("gs://"+b.GCSName, config.ReposKey, err)
 		case err != nil:
-			return 0, remote(fmt.Errorf("nothing was published: writing %s: %w", config.LayerKey, err))
+			return 0, remote(fmt.Errorf("nothing was published: writing %s: %w", config.ReposKey, err))
 		}
 		// Before the local records: the object is published whatever they do.
 		mirrorPublishedSplit(ctx, w, log, rec.lc, creds.ConfigMirrorLayer, gen)
@@ -535,13 +535,13 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 	}
 }
 
-// layerToWrite is the layer this publish writes over the object it read (old,
+// layerToWrite is the layer this publish writes over the object key holds, which it read (old,
 // gen, rerr): l itself, or, when the bucket moved past the generation the local
 // layer file was written from, the key-level merge of l and the object against
 // that generation (D4091, D4092). A backend with no generations (R17), a first
 // publish that records none, and an object that is absent all write l as they
 // always did. A conflict, or a base the bucket no longer holds, writes nothing.
-func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectLayer, old []byte, gen int64, rerr error, rec layerRecord) (*config.ProjectLayer, bool, error) {
+func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, key string, l *config.ProjectRepos, old []byte, gen int64, rerr error, rec layerRecord) (*config.ProjectRepos, bool, error) {
 	if rerr != nil || rec.lc == nil || gen == 0 || bytes.Equal(old, l.Raw) {
 		return l, false, nil
 	}
@@ -549,14 +549,14 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 	if err != nil || baseGen == gen {
 		return l, false, nil
 	}
-	base, err := b.ReadGeneration(ctx, config.LayerKey, baseGen)
+	base, err := b.ReadGeneration(ctx, key, baseGen)
 	switch {
 	case errors.Is(err, blobx.ErrNoGenerations):
 		return l, false, nil
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, false, userErr("nothing was published: generation %d of %s is gone from the bucket; run fugaro config pull", baseGen, config.LayerKey)
+		return nil, false, userErr("nothing was published: generation %d of %s is gone from the bucket; run fugaro config pull", baseGen, key)
 	case err != nil:
-		return nil, false, remote(fmt.Errorf("nothing was published: reading generation %d of %s: %w", baseGen, config.LayerKey, err))
+		return nil, false, remote(fmt.Errorf("nothing was published: reading generation %d of %s: %w", baseGen, key, err))
 	}
 	merged := old
 	switch {
@@ -574,8 +574,8 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 			if unresolved := unresolvedConflicts(res.Conflicts, rec.resolve); len(unresolved) > 0 {
 				// Either side is a published object nobody validated: a hand edit
 				// may hold a credential, so an invalid one is never echoed.
-				_, baseBad := config.ParseProjectLayer(base, config.LayerAnchor{})
-				_, theirsBad := config.ParseProjectLayer(old, config.LayerAnchor{})
+				_, baseBad := config.ParseProjectRepos(base, config.ReposAnchor{})
+				_, theirsBad := config.ParseProjectRepos(old, config.ReposAnchor{})
 				return nil, false, layerConflictsRefusal(w, unresolved, len(baseBad) > 0, len(theirsBad) > 0)
 			}
 			if merged, err = configmerge.Resolve(res, rec.resolve); err != nil {
@@ -634,7 +634,7 @@ func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hid
 	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); run fugaro apply --ours or --theirs", len(cs))
 }
 
-// writeMergedLayer puts the merged layer into the local layer file, which the
+// writeMergedLayer puts the merged layer into the local repo settings file, which the
 // generation recorded after a publish says it is written from. The file it
 // replaces is backed up first and the write is atomic.
 func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
@@ -652,7 +652,7 @@ func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
 	return nil
 }
 
-// layerGenerationRecord writes the generation the local layer file's bytes are
+// layerGenerationRecord writes the generation the local repo settings file's bytes are
 // now written from (D854), leaving every other byte of the project config as
 // it is (yamledit: it is a file a person edits by hand, and marshalling the
 // struct would drop their comments and their order). The file it replaces is
@@ -665,12 +665,12 @@ func layerGenerationRecord(w io.Writer, path string, lc *localcfg.Config, gen in
 	}
 	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
-		return userErr("recording the published project layer's generation in %s: %v", path, err)
+		return userErr("recording the published repo settings' generation in %s: %v", path, err)
 	}
 	value := strconv.FormatInt(gen, 10)
 	out, err := yamledit.SetScalar(old, []string{"layer_generation"}, value)
 	if err != nil {
-		return userErr("recording the published project layer's generation in %s: %v", path, err)
+		return userErr("recording the published repo settings' generation in %s: %v", path, err)
 	}
 	if !yamledit.Changed(old, out) {
 		lc.LayerGeneration = value
@@ -678,12 +678,12 @@ func layerGenerationRecord(w io.Writer, path string, lc *localcfg.Config, gen in
 	}
 	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
-		return userErr("backing up %s before recording the published project layer's generation: %v", path, err)
+		return userErr("backing up %s before recording the published repo settings' generation: %v", path, err)
 	}
 	if err := localcfg.WriteConfigFile(path, out); err != nil {
-		return userErr("recording the published project layer's generation in %s: %v", path, err)
+		return userErr("recording the published repo settings' generation in %s: %v", path, err)
 	}
-	fmt.Fprintf(w, "recorded the published project layer's generation in %s (backup at %s)\n", path, backup)
+	fmt.Fprintf(w, "recorded the published repo settings' generation in %s (backup at %s)\n", path, backup)
 	lc.LayerGeneration = value
 	return nil
 }
@@ -696,7 +696,7 @@ const diffMaxCells = 1_000_000
 
 // cappedDiffText is printableLines(lineDiff(a, b)) where the two texts' table
 // fits, or the note that says it was skipped. Every caller that diffs text it
-// did not author goes through here: a project layer (publishLayer's banner) and
+// did not author goes through here: a set of repo settings (publishRepos's banner) and
 // a repository's own file (X5's removal offer, update_layer_routing.go).
 func cappedDiffText(a, b string) string {
 	x, y := splitLines(a), splitLines(b)
@@ -722,8 +722,8 @@ const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in e
 // names a config.ExecutableKeys entry executableKeyValues does not know
 // (a landed key missing its case): the caller must refuse the publish,
 // never guess whether it is executable.
-func executableChanges(prev, next *config.ProjectLayer) ([]string, error) {
-	values := func(l *config.ProjectLayer, name string) (map[string]string, error) {
+func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
+	values := func(l *config.ProjectRepos, name string) (map[string]string, error) {
 		var p config.Profile
 		if l != nil {
 			// A missing profile reads as the zero Profile{}, exactly what
@@ -740,7 +740,7 @@ func executableChanges(prev, next *config.ProjectLayer) ([]string, error) {
 		return out, nil
 	}
 	names := map[string]bool{}
-	for _, l := range []*config.ProjectLayer{prev, next} {
+	for _, l := range []*config.ProjectRepos{prev, next} {
 		if l != nil {
 			for n := range l.Profiles {
 				names[n] = true
@@ -870,7 +870,7 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 // this one unsafe direction is still gated. The opposite direction
 // (false/unset -> true, switching onto a safer default) is deliberately
 // not gated here, matching the same ruling.
-func defaultProfileChange(prev, next *config.ProjectLayer) string {
+func defaultProfileChange(prev, next *config.ProjectRepos) string {
 	var oldDefault string
 	var oldProfile config.Profile
 	if prev != nil {
@@ -905,18 +905,18 @@ func profileClause(name string) string {
 // failed (the same as any other fan-out failure: --allow-skip is not a
 // flag this takes), and its next image build or update writes its
 // copy once the provider is known. Before each copy it re-reads
-// config.LayerKey's generation: if it is no longer gen
+// config.ReposKey's generation: if it is no longer gen
 // (another publisher replaced it while this fan-out ran), the remaining
 // repositories are not touched with a stale layer; they count as failed,
 // and a plain fugaro config publish fans the current object out again. A
 // read that fails outright (a transient error, a permissions problem, the
-// object briefly over LayerMaxBytes) is not the same thing and must not
-// be misreported as a concurrent publish, as publishLayer's own read of
+// object briefly over ReposMaxBytes) is not the same thing and must not
+// be misreported as a concurrent publish, as publishRepos's own read of
 // the same object, 30 lines above, already takes care to distinguish. That
 // per-repository generation check narrows but does not close the race: a
 // second publisher can still write a given repository's own copy between
-// this fan-out's check and its writeLayerCopy call for that repository.
-// writeLayerCopy's own conditional write catches that (errNewerLayerCopy),
+// this fan-out's check and its writeReposCopy call for that repository.
+// writeReposCopy's own conditional write catches that (errNewerReposCopy),
 // and this fan-out stops the same way, rather than let a slower publisher's
 // older copy clobber the faster one's newer one.
 //
@@ -925,31 +925,31 @@ func profileClause(name string) string {
 // and one for a fan-out that stopped, and the update stage's layer — whose
 // own step is the stage — passes a nil rep and gets the same sentences as
 // lines of its own output, which is what it printed before this task.
-func fanOutLayer(ctx context.Context, rep *report.Reporter, w io.Writer, env *cloudEnv, l *config.ProjectLayer, gen int64) (failed int) {
+func fanOutLayer(ctx context.Context, rep *report.Reporter, w io.Writer, env *cloudEnv, l *config.ProjectRepos, gen int64) (failed int) {
 	return fanOutLayerSplit(ctx, rep, w, nil, env, l, gen)
 }
 
 // fanOutLayerSplit sends each successful copy to log when there is one; a
 // refusal or a failed copy is still reported as fanOutLayer reports it.
-func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Writer, env *cloudEnv, l *config.ProjectLayer, gen int64) (failed int) {
+func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Writer, env *cloudEnv, l *config.ProjectRepos, gen int64) (failed int) {
 	repos := slices.Sorted(maps.Keys(env.lc.Repos))
 	for i, repo := range repos {
-		_, curGen, err := env.bucket.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
+		_, curGen, err := env.bucket.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
 		remaining := len(repos) - i
 		switch {
 		case err == nil && curGen == gen:
 			// unchanged since this publish wrote it: proceed.
 		case err == nil:
 			layerSays(rep, w, log, "stopped", fmt.Sprintf("another publisher changed %s while this fan-out ran; run fugaro config publish again to fan out the current layer (%d of %d repositories not yet copied)",
-				config.LayerKey, remaining, len(repos)), true)
+				config.ReposKey, remaining, len(repos)), true)
 			return failed + remaining
 		case errors.Is(err, blobx.ErrNotExist):
-			layerSays(rep, w, log, "stopped", fmt.Sprintf("%s is gone (something else deleted the project layer while this fan-out ran); run fugaro config publish again (%d of %d repositories not yet copied)",
-				config.LayerKey, remaining, len(repos)), true)
+			layerSays(rep, w, log, "stopped", fmt.Sprintf("%s is gone (something else deleted the repo settings while this fan-out ran); run fugaro config publish again (%d of %d repositories not yet copied)",
+				config.ReposKey, remaining, len(repos)), true)
 			return failed + remaining
 		default:
 			layerSays(rep, w, log, "stopped", fmt.Sprintf("could not confirm %s is still the layer this fan-out published: %s; run fugaro config publish again (%d of %d repositories not yet copied)",
-				config.LayerKey, oneLineCLI(err.Error()), remaining, len(repos)), true)
+				config.ReposKey, oneLineCLI(err.Error()), remaining, len(repos)), true)
 			return failed + remaining
 		}
 		// The provider resolves exactly as a launch's own env.repoSlug
@@ -963,8 +963,8 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 			failed++
 			continue
 		}
-		if err := writeLayerCopy(ctx, env.bucket, slug, l.Raw); err != nil {
-			if errors.Is(err, errNewerLayerCopy) {
+		if err := writeReposCopy(ctx, env.bucket, slug, l.Raw); err != nil {
+			if errors.Is(err, errNewerReposCopy) {
 				layerSays(rep, w, log, "stopped", fmt.Sprintf("another publisher's fan-out already wrote %s's copy; run fugaro config publish again to fan out the current layer (%d of %d repositories not yet copied)",
 					repo, remaining, len(repos)), true)
 				return failed + remaining
@@ -973,7 +973,7 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 			failed++
 			continue
 		}
-		layerSays(rep, w, log, repo, "copied to "+config.LayerCopyKey(slug), false)
+		layerSays(rep, w, log, repo, "copied to "+config.ReposCopyKey(slug), false)
 	}
 	return failed
 }

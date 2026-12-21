@@ -197,7 +197,7 @@ profiles:
   java-service:
     commands: { build: ./gradlew assemble, test: ./gradlew test, lint: ./gradlew check }
 `
-	l, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer does not parse: %v", ps)
 	}
@@ -248,7 +248,7 @@ profiles:
   java-service:
     commands: { build: ./gradlew assemble, test: ./gradlew test }
 `
-	l, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer does not parse: %v", ps)
 	}

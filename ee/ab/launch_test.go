@@ -303,7 +303,7 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 	// A launch from outside the repository's checkout resolves the layer the
 	// task carries (launchLayerConfig), so the agent the launch judges — and
 	// the ab: block it samples on — are this layer's.
-	f.publishLayer(t, layer)
+	f.publishRepos(t, layer)
 	abLaunchPlannerOnce.Do(func() {
 		if err := fcli.RegisterLaunchPlanner(abLaunchPlanner); err != nil {
 			t.Fatal(err)
@@ -381,12 +381,12 @@ func (f *abLaunchFixture) writeBuildRecord(t *testing.T, base string) {
 	f.writeBucket(t, imagecheck.RecordKey(f.slug, "web"), data)
 }
 
-// publishLayer writes the project layer the launches read, where they find it:
+// publishRepos writes the project layer the launches read, where they find it:
 // the object in the runs bucket under the key every layer read of the project
-// reads (config.LayerKey), anchored on the fixture's own project.
-func (f *abLaunchFixture) publishLayer(t *testing.T, yaml string) {
+// reads (config.ReposKey), anchored on the fixture's own project.
+func (f *abLaunchFixture) publishRepos(t *testing.T, yaml string) {
 	t.Helper()
-	f.writeBucket(t, config.LayerKey, []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"+yaml))
+	f.writeBucket(t, config.ReposKey, []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"+yaml))
 }
 
 func (f *abLaunchFixture) writeBucket(t *testing.T, key string, data []byte) {

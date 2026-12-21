@@ -739,10 +739,10 @@ func configSkewStopFraction(value string) string {
 // defaults.agent.review_stop_fraction, the layer's half of the key, as the
 // text says it: what an older runner's decoder refuses is the key, whatever it
 // holds, so `null` is a layer this test asks about exactly as `0.5` is.
-func stopFractionSkewLayer(t *testing.T, written string) *config.ProjectLayer {
+func stopFractionSkewLayer(t *testing.T, written string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  agent: { review_stop_fraction: "+written+" }\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  agent: { review_stop_fraction: "+written+" }\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -1035,7 +1035,7 @@ const visionSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\nde
 // TestVisionSinceIsTheReleaseTheDocsName holds visionSince to the readers that
 // state its number: docs/release.md's Before-you-tag bullet and the
 // descriptions of the schemas both new members live in — the vision slot in
-// project-layer.schema.json (the repository's own file carries none from
+// project-repos.schema.json (the repository's own file carries none from
 // release B on: the key is the project's, D3237), and the two members' rows in
 // settings.schema.json, V1's key and V2's price member. It is the
 // planningSince test's shape, and it is what makes a release verify the number

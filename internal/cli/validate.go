@@ -2320,7 +2320,7 @@ func usesProfiles(c *config.Config) bool {
 
 // layerUnappliedCause is the sentence naming why no project layer applies to a
 // fugaro.yaml that names a project but no gcp_project: — the anchor a layer is
-// matched against (decision L9) — in the words `fugaro config layer` uses. ""
+// matched against (decision L9) — in the words `fugaro config repos` uses. ""
 // when the file is not in that state, and "" too when gcp_project: is present
 // but malformed: the file's own rule already names that value.
 func layerUnappliedCause(data []byte) string {

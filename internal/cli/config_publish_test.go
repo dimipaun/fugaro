@@ -24,7 +24,7 @@ import (
 
 func layerFile(t *testing.T, text string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "project-layer.yaml")
+	path := filepath.Join(t.TempDir(), "project-repos.yaml")
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestPublishRefusedInAgentSession(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "your own terminal") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != "" {
+	if bucketText(t, f, config.ReposKey) != "" {
 		t.Fatal("published from an agent session")
 	}
 }
@@ -62,10 +62,10 @@ func TestPublishWritesAndCopies(t *testing.T) {
 	publishedLayer(t, f, "")
 	noAgentSession(t)
 	out, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
-	if err != nil || !strings.Contains(out, "published the project layer of aurora") {
+	if err != nil || !strings.Contains(out, "published the repo settings of aurora") {
 		t.Fatalf("out %q, err %v", out, err)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer || bucketText(t, f, config.LayerCopyKey(appSlug)) != testProjectLayer {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer || bucketText(t, f, config.ReposCopyKey(appSlug)) != testProjectLayer {
 		t.Fatal("the object or its copy is not the published text")
 	}
 }
@@ -84,7 +84,7 @@ func TestConfigPublishAsksNothing(t *testing.T) {
 		t.Fatalf("config publish: %v\n%s", err, out)
 	}
 	assertNoPrompt(t, out)
-	if bucketText(t, f, config.LayerKey) != testProjectLayer {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer {
 		t.Error("the layer was not published")
 	}
 }
@@ -100,7 +100,7 @@ func TestPublishRefusesExecutableChangeWithoutFlag(t *testing.T) {
 		!strings.Contains(errOut, "EXECUTABLE CHANGES") || !strings.Contains(errOut, `profile svc: commands.test: "" -> "sh test.sh"`) {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
-	if bucketText(t, f, config.LayerKey) != "" {
+	if bucketText(t, f, config.ReposKey) != "" {
 		t.Fatal("published without the flag")
 	}
 	if _, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer)); err != nil {
@@ -122,13 +122,13 @@ func TestPublishRefusesConcurrentPublisher(t *testing.T) {
 	race := layerPublishRace
 	t.Cleanup(func() { layerPublishRace = race })
 	other := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 3, model: claude-sonnet-5-5,", 1)
-	layerPublishRace = func(context.Context, *blobx.Bucket) { writeBucketFile(t, f, config.LayerKey, other) }
+	layerPublishRace = func(context.Context, *blobx.Bucket) { writeBucketFile(t, f, config.ReposKey, other) }
 	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	_, _, err := execute(t, "config", "publish", layerFile(t, v2))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "another publisher changed") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != other {
+	if bucketText(t, f, config.ReposKey) != other {
 		t.Fatal("the concurrent publisher's object was overwritten")
 	}
 }
@@ -158,7 +158,7 @@ func TestConfigPublishRefusesAProfileSecretWithNoEntry(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "workflow_secrets.nexus-username") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != "" {
+	if bucketText(t, f, config.ReposKey) != "" {
 		t.Fatal("a profile secret with no workflow_secrets entry was published")
 	}
 	f.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n")
@@ -213,7 +213,7 @@ func TestPublishRefusesAClaimForAnUndefinedProvider(t *testing.T) {
 		!strings.Contains(err.Error(), "claude_models.nosuch") || !strings.Contains(err.Error(), "does not define") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != "" {
+	if bucketText(t, f, config.ReposKey) != "" {
 		t.Fatal("a claim for an undefined provider was published")
 	}
 	// The same claim against a route that is defined (and does not collide;
@@ -221,10 +221,10 @@ func TestPublishRefusesAClaimForAnUndefinedProvider(t *testing.T) {
 	// loaded at all — ValidateModelProviders refuses it first) publishes:
 	// the rule refuses the bad layer, not the feature.
 	f, out, err := publish(t, route, `openrouter: ["`+id+`"]`+"\n", "--executable-changes")
-	if err != nil || !strings.Contains(out, "published the project layer") {
+	if err != nil || !strings.Contains(out, "published the repo settings") {
 		t.Fatalf("a valid claim was refused: %v %s", err, out)
 	}
-	if !strings.Contains(bucketText(t, f, config.LayerKey), id) {
+	if !strings.Contains(bucketText(t, f, config.ReposKey), id) {
 		t.Fatal("the published layer does not carry the claim")
 	}
 }
@@ -237,16 +237,16 @@ func TestPublishLayerRefusedAsLauncher(t *testing.T) {
 	fake := gcpfake.NewGCS(t)
 	fake.DenyWrites("fugaro-runs-proj-1234", "fugaro/")
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	l, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(testProjectLayer), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("fixture layer is invalid: %v", ps)
 	}
 	var w bytes.Buffer
-	_, err := publishLayer(ctx, &w, b, l, true, nil, layerRecord{}, nil)
+	_, err := publishRepos(ctx, &w, b, l, true, nil, layerRecord{}, nil)
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, _, rerr := b.Read(ctx, config.LayerKey); !errors.Is(rerr, blobx.ErrNotExist) {
+	if _, _, rerr := b.Read(ctx, config.ReposKey); !errors.Is(rerr, blobx.ErrNotExist) {
 		t.Fatalf("something was written: %v", rerr)
 	}
 }
@@ -257,22 +257,22 @@ func TestWriteLayerCopyRefusedAsLauncher(t *testing.T) {
 	fake := gcpfake.NewGCS(t)
 	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeLayerCopy(ctx, b, appSlug, []byte(testProjectLayer))
+	err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// writeLayerCopy's nil-data path has no caller in this PR (fanOutLayer
+// writeReposCopy's nil-data path has no caller in this PR (fanOutLayer
 // always passes l.Raw), but is part of its declared interface (a future
 // retiring publish, and Task 14), so it is exercised directly here.
 func TestWriteLayerCopyRemovesAnExistingCopy(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
+	key := config.ReposCopyKey(appSlug)
 	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
-	if err := writeLayerCopy(ctx, b, appSlug, nil); err != nil {
+	if err := writeReposCopy(ctx, b, appSlug, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := b.Read(ctx, key); !errors.Is(err, blobx.ErrNotExist) {
@@ -285,11 +285,11 @@ func TestWriteLayerCopyRemovesAnExistingCopy(t *testing.T) {
 func TestWriteLayerCopyRemoveRefusedAsLauncher(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
-	key := config.LayerCopyKey(appSlug)
+	key := config.ReposCopyKey(appSlug)
 	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
 	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeLayerCopy(ctx, b, appSlug, nil)
+	err := writeReposCopy(ctx, b, appSlug, nil)
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
 		t.Fatalf("err = %v", err)
 	}
@@ -298,37 +298,37 @@ func TestWriteLayerCopyRemoveRefusedAsLauncher(t *testing.T) {
 	}
 }
 
-// Review Focus 4: the oversized-object branch of writeLayerCopy's removal
+// Review Focus 4: the oversized-object branch of writeReposCopy's removal
 // (the generation is not known, so it deletes through the embedded gocloud
 // Bucket, not a blobx writer) must still classify a 403 as needing the
 // admin role, not a generic error.
 func TestWriteLayerCopyRemoveOfOversizedIsRefusedAsLauncher(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
-	key := config.LayerCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.LayerMaxBytes+1))
+	key := config.ReposCopyKey(appSlug)
+	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
 	fake.DenyWrites("fugaro-runs-proj-1234", "builds/")
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	err := writeLayerCopy(ctx, b, appSlug, nil)
+	err := writeReposCopy(ctx, b, appSlug, nil)
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin role") {
 		t.Fatalf("err = %v", err)
 	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.LayerMaxBytes+1 {
+	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.ReposMaxBytes+1 {
 		t.Fatalf("the oversized copy was removed: data %d, err %v", len(data), rerr)
 	}
 }
 
 // Review Focus 4, ruling: an existing oversized copy cannot be read to
-// compare (ReadMax's old is nil for it), so writeLayerCopy's "writes only
+// compare (ReadMax's old is nil for it), so writeReposCopy's "writes only
 // when it differs" doc must not claim equality skips the write here: it
 // always overwrites.
 func TestWriteLayerCopyAlwaysOverwritesAnOversizedExistingCopy(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.LayerMaxBytes+1))
-	if err := writeLayerCopy(ctx, b, appSlug, []byte(testProjectLayer)); err != nil {
+	key := config.ReposCopyKey(appSlug)
+	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
+	if err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer)); err != nil {
 		t.Fatal(err)
 	}
 	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != testProjectLayer {
@@ -345,15 +345,15 @@ func TestWriteLayerCopyRemoveOfOversizedLeavesAConcurrentReplacementAlone(t *tes
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.LayerMaxBytes+1))
+	key := config.ReposCopyKey(appSlug)
+	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
 	race := layerCopyRemovalRace
 	t.Cleanup(func() { layerCopyRemovalRace = race })
 	replacement := []byte(testProjectLayer)
 	layerCopyRemovalRace = func(context.Context, *blobx.Bucket, string) {
 		fake.Put("fugaro-runs-proj-1234", key, replacement)
 	}
-	err := writeLayerCopy(ctx, b, appSlug, nil)
+	err := writeReposCopy(ctx, b, appSlug, nil)
 	if !errors.Is(err, blobx.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
@@ -371,14 +371,14 @@ func TestWriteLayerCopyRemoveOfOversizedReportsATransientAttributesError(t *test
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
-	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.LayerMaxBytes+1))
+	key := config.ReposCopyKey(appSlug)
+	fake.Put("fugaro-runs-proj-1234", key, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
 	fake.FailObjectGets(1)
-	err := writeLayerCopy(ctx, b, appSlug, nil)
+	err := writeReposCopy(ctx, b, appSlug, nil)
 	if err == nil {
 		t.Fatal("a transient Attributes error was not reported")
 	}
-	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.LayerMaxBytes+1 {
+	if data, _, rerr := b.Read(ctx, key); rerr != nil || len(data) != config.ReposMaxBytes+1 {
 		t.Fatalf("the oversized copy was deleted despite its unreadable generation: data %d, err %v", len(data), rerr)
 	}
 }
@@ -386,14 +386,14 @@ func TestWriteLayerCopyRemoveOfOversizedReportsATransientAttributesError(t *test
 // Review Focus 4, ruling: the copy write used to be an unconditional Put, a
 // window where a slower publisher A can overwrite a faster publisher B's
 // newer copy with A's own, older bytes. The write must instead be
-// conditioned on what writeLayerCopy itself read, so a copy B wrote between
-// that read and A's write is left alone, reported as errNewerLayerCopy
+// conditioned on what writeReposCopy itself read, so a copy B wrote between
+// that read and A's write is left alone, reported as errNewerReposCopy
 // instead of being clobbered.
 func TestWriteLayerCopyLeavesANewerConcurrentCopyAlone(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
+	key := config.ReposCopyKey(appSlug)
 	fake.Put("fugaro-runs-proj-1234", key, []byte(testProjectLayer))
 	race := layerCopyWriteRace
 	t.Cleanup(func() { layerCopyWriteRace = race })
@@ -402,9 +402,9 @@ func TestWriteLayerCopyLeavesANewerConcurrentCopyAlone(t *testing.T) {
 		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
 	}
 	stale := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 3, model: claude-sonnet-5-5,", 1)
-	err := writeLayerCopy(ctx, b, appSlug, []byte(stale))
-	if !errors.Is(err, errNewerLayerCopy) {
-		t.Fatalf("err = %v, want errNewerLayerCopy", err)
+	err := writeReposCopy(ctx, b, appSlug, []byte(stale))
+	if !errors.Is(err, errNewerReposCopy) {
+		t.Fatalf("err = %v, want errNewerReposCopy", err)
 	}
 	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != newer {
 		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
@@ -412,34 +412,34 @@ func TestWriteLayerCopyLeavesANewerConcurrentCopyAlone(t *testing.T) {
 }
 
 // Review Focus 4, ruling: the same race, but exercised through Create (the
-// copy did not exist when writeLayerCopy read it, but a concurrent
-// publisher created it before writeLayerCopy's own write).
+// copy did not exist when writeReposCopy read it, but a concurrent
+// publisher created it before writeReposCopy's own write).
 func TestWriteLayerCopyLeavesANewerConcurrentCopyAloneOnCreate(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
-	key := config.LayerCopyKey(appSlug)
+	key := config.ReposCopyKey(appSlug)
 	race := layerCopyWriteRace
 	t.Cleanup(func() { layerCopyWriteRace = race })
 	newer := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
 		fake.Put("fugaro-runs-proj-1234", key, []byte(newer))
 	}
-	err := writeLayerCopy(ctx, b, appSlug, []byte(testProjectLayer))
-	if !errors.Is(err, errNewerLayerCopy) {
-		t.Fatalf("err = %v, want errNewerLayerCopy", err)
+	err := writeReposCopy(ctx, b, appSlug, []byte(testProjectLayer))
+	if !errors.Is(err, errNewerReposCopy) {
+		t.Fatalf("err = %v, want errNewerReposCopy", err)
 	}
 	if data, _, rerr := b.Read(ctx, key); rerr != nil || string(data) != newer {
 		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
 	}
 }
 
-// Review Focus 4: fanOutLayer reports writeLayerCopy's errNewerLayerCopy as
+// Review Focus 4: fanOutLayer reports writeReposCopy's errNewerReposCopy as
 // a stop, not as a failed write of this publish's own, and does not touch
 // the remaining repositories (same shape as
 // TestFanOutStopsWhenAnotherPublisherReplacedTheLayer, one layer down: the
-// race here is per-repository, inside writeLayerCopy, not over
-// config.LayerKey itself).
+// race here is per-repository, inside writeReposCopy, not over
+// config.ReposKey itself).
 func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 	ctx := context.Background()
 	fake := gcpfake.NewGCS(t)
@@ -449,7 +449,7 @@ func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 		"acme/other": {Provider: "github", Workflows: []string{"svc"}},
 	})
 	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 	t.Cleanup(func() { layerCopyWriteRace = race })
 	newer := []byte(strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1))
 	layerCopyWriteRace = func(context.Context, *blobx.Bucket, string) {
-		fake.Put("fugaro-runs-proj-1234", config.LayerCopyKey(appSlug), newer)
+		fake.Put("fugaro-runs-proj-1234", config.ReposCopyKey(appSlug), newer)
 	}
 	var w bytes.Buffer
 	failed := fanOutLayer(ctx, nil, &w, env, l, gen)
@@ -467,11 +467,11 @@ func TestFanOutStopsWhenANewerPublisherWonTheCopyRace(t *testing.T) {
 	if !strings.Contains(w.String(), "stopped") || !strings.Contains(w.String(), "another publisher's fan-out already wrote") {
 		t.Fatalf("no note that a newer publish won the copy race: %s", w.String())
 	}
-	if data, _, rerr := b.Read(ctx, config.LayerCopyKey(appSlug)); rerr != nil || string(data) != string(newer) {
+	if data, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); rerr != nil || string(data) != string(newer) {
 		t.Fatalf("the newer concurrent copy was overwritten: data %q, err %v", data, rerr)
 	}
 	otherSlug := mustSlug("github", "acme/other")
-	if _, _, rerr := b.Read(ctx, config.LayerCopyKey(otherSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
+	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(otherSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
 		t.Fatalf("the remaining repository was still copied after the stop: %v", rerr)
 	}
 }
@@ -510,12 +510,12 @@ func TestPublishSecondReplaceStillGatesAnExecutableChange(t *testing.T) {
 		!strings.Contains(errOut, `commands.test: "sh test.sh" -> "sh test2.sh"`) {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer {
 		t.Fatal("a replace was published without the flag")
 	}
 }
 
-// Review Focus 4: the object appears between publishLayer's read (which
+// Review Focus 4: the object appears between publishRepos's read (which
 // found nothing) and its write (Create, not Replace): the write must
 // still be refused, not silently become a replace of someone else's
 // first publish.
@@ -526,7 +526,7 @@ func TestPublishRefusesAFirstPublishRace(t *testing.T) {
 	noAgentSession(t)
 	race := layerPublishRace
 	t.Cleanup(func() { layerPublishRace = race })
-	layerPublishRace = func(context.Context, *blobx.Bucket) { writeBucketFile(t, f, config.LayerKey, testProjectLayer) }
+	layerPublishRace = func(context.Context, *blobx.Bucket) { writeBucketFile(t, f, config.ReposKey, testProjectLayer) }
 	_, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "another publisher changed") {
 		t.Fatalf("err = %v", err)
@@ -541,7 +541,7 @@ func TestPublishWithAnInvalidOldObjectSkipsTheDiffAndStillGates(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	noAgentSession(t)
-	writeBucketFile(t, f, config.LayerKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\nbogus: sk-ant-"+strings.Repeat("a", 20)+"\n")
+	writeBucketFile(t, f, config.ReposKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\nbogus: sk-ant-"+strings.Repeat("a", 20)+"\n")
 	_, errOut, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
 	if err != nil {
 		t.Fatalf("err = %v, stderr %s", err, errOut)
@@ -615,7 +615,7 @@ func TestFanOutCountsAFailedCopyAndRerunIsIdempotent(t *testing.T) {
 	}
 	env := envOnRepos(b, repos)
 	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -623,7 +623,7 @@ func TestFanOutCountsAFailedCopyAndRerunIsIdempotent(t *testing.T) {
 	if failed := fanOutLayer(ctx, nil, &w, env, l, gen); failed != 1 {
 		t.Fatalf("failed = %d, want 1\n%s", failed, w.String())
 	}
-	if !strings.Contains(w.String(), "acme/app: copied to "+config.LayerCopyKey(appSlug)) {
+	if !strings.Contains(w.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) {
 		t.Fatalf("the other repository was not copied: %s", w.String())
 	}
 	if !strings.Contains(w.String(), "acme/other: skipped: provider of acme/other is not known here") {
@@ -635,7 +635,7 @@ func TestFanOutCountsAFailedCopyAndRerunIsIdempotent(t *testing.T) {
 		t.Fatalf("failed = %d, want 0 on rerun\n%s", failed, w.String())
 	}
 	otherSlug := mustSlug("github", "acme/other")
-	if data, _, rerr := b.Read(ctx, config.LayerCopyKey(otherSlug)); rerr != nil || string(data) != string(l.Raw) {
+	if data, _, rerr := b.Read(ctx, config.ReposCopyKey(otherSlug)); rerr != nil || string(data) != string(l.Raw) {
 		t.Fatalf("the repository's copy was not completed on rerun: data %q, err %v", data, rerr)
 	}
 }
@@ -645,7 +645,7 @@ func TestFanOutCountsAFailedCopyAndRerunIsIdempotent(t *testing.T) {
 // whose origin is that repository), never guessed from the layer's
 // defaults.git.provider: Repo.Provider's own doc (internal/localcfg/
 // localcfg.go) says empty means "the checkout's fugaro.yaml decides",
-// not "the project layer decides". A repository with a known provider
+// not "the repo settings decides". A repository with a known provider
 // still gets its copy.
 func TestFanOutNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
 	ctx := context.Background()
@@ -659,7 +659,7 @@ func TestFanOutNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
 	// acme/app's, so a wrongly-guessed slug for acme/other is easy to
 	// tell apart from a correct one.
 	l := parseLayerOrFatal(t, strings.Replace(testProjectLayer, "provider: github", "provider: bitbucket", 1))
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,14 +668,14 @@ func TestFanOutNeverGuessesAProviderFromTheLayerDefault(t *testing.T) {
 	if failed != 1 {
 		t.Fatalf("failed = %d, want 1: %s", failed, w.String())
 	}
-	if !strings.Contains(w.String(), "acme/app: copied to "+config.LayerCopyKey(appSlug)) {
+	if !strings.Contains(w.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) {
 		t.Fatalf("the repository with a known provider was not copied: %s", w.String())
 	}
 	if !strings.Contains(w.String(), "provider of acme/other is not known here") || !strings.Contains(w.String(), "its copy was not written") {
 		t.Fatalf("no note that the provider could not be determined: %s", w.String())
 	}
 	guessedSlug := mustSlug("bitbucket", "acme/other")
-	if _, _, rerr := b.Read(ctx, config.LayerCopyKey(guessedSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
+	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(guessedSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
 		t.Fatalf("a copy was written under a slug guessed from the layer's default provider: %v", rerr)
 	}
 }
@@ -693,7 +693,7 @@ func TestFanOutForbiddenMessageDoesNotClaimNothingWasPublished(t *testing.T) {
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
 	env := envOnRepos(b, map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"web"}}})
 	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -711,9 +711,9 @@ func TestFanOutForbiddenMessageDoesNotClaimNothingWasPublished(t *testing.T) {
 
 // Review Focus 4: if publisher A writes v1, then publisher B publishes v2
 // before A's own (delayed) fan-out runs, A's fan-out must notice
-// config.LayerKey is no longer the generation it wrote and stop, rather
+// config.ReposKey is no longer the generation it wrote and stop, rather
 // than put v1's bytes over B's v2 (a coarser, earlier check than
-// writeLayerCopy's own per-repository one, TestWriteLayerCopyLeavesANewer
+// writeReposCopy's own per-repository one, TestWriteLayerCopyLeavesANewer
 // ConcurrentCopyAlone and TestFanOutStopsWhenANewerPublisherWonTheCopyRace
 // below).
 func TestFanOutStopsWhenAnotherPublisherReplacedTheLayer(t *testing.T) {
@@ -725,13 +725,13 @@ func TestFanOutStopsWhenAnotherPublisherReplacedTheLayer(t *testing.T) {
 		"acme/other": {Provider: "github", Workflows: []string{"svc"}},
 	})
 	l := parseLayerOrFatal(t, testProjectLayer)
-	genA, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	genA, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
 	l2 := parseLayerOrFatal(t, v2)
-	if _, err := b.ReplaceIfType(ctx, config.LayerKey, l2.Raw, "application/yaml", genA, l.Raw); err != nil {
+	if _, err := b.ReplaceIfType(ctx, config.ReposKey, l2.Raw, "application/yaml", genA, l.Raw); err != nil {
 		t.Fatal(err)
 	}
 	var w bytes.Buffer
@@ -742,14 +742,14 @@ func TestFanOutStopsWhenAnotherPublisherReplacedTheLayer(t *testing.T) {
 	if !strings.Contains(w.String(), "stopped") || !strings.Contains(w.String(), "another publisher changed") {
 		t.Fatalf("no note that another publisher changed the layer: %s", w.String())
 	}
-	if _, _, rerr := b.Read(ctx, config.LayerCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
+	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
 		t.Fatalf("A's stale bytes were copied over B's publish: %v", rerr)
 	}
 }
 
 // Review Focus 4: a genuine generation race ("another publisher changed
 // it") and a plain read failure (a transient error, a permissions
-// problem, the object briefly over LayerMaxBytes) are not the same thing;
+// problem, the object briefly over ReposMaxBytes) are not the same thing;
 // conflating them sends an operator chasing a nonexistent concurrent
 // publish instead of the real connectivity/permissions issue.
 func TestFanOutStopsWithoutClaimingARaceOnAReadError(t *testing.T) {
@@ -758,13 +758,13 @@ func TestFanOutStopsWithoutClaimingARaceOnAReadError(t *testing.T) {
 	b := fake.Bucket(t, "fugaro-runs-proj-1234")
 	env := envOnRepos(b, map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"web"}}})
 	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Nothing else published; the object just happens to be unreadable
 	// right now (here: oversized), not replaced by another publisher.
-	fake.Put("fugaro-runs-proj-1234", config.LayerKey, bytes.Repeat([]byte("x"), config.LayerMaxBytes+1))
+	fake.Put("fugaro-runs-proj-1234", config.ReposKey, bytes.Repeat([]byte("x"), config.ReposMaxBytes+1))
 	var w bytes.Buffer
 	failed := fanOutLayer(ctx, nil, &w, env, l, gen)
 	if failed != 1 {
@@ -776,23 +776,23 @@ func TestFanOutStopsWithoutClaimingARaceOnAReadError(t *testing.T) {
 	if !strings.Contains(w.String(), "could not confirm") {
 		t.Fatalf("stderr lacks the real-error note: %s", w.String())
 	}
-	if _, _, rerr := b.Read(ctx, config.LayerCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
+	if _, _, rerr := b.Read(ctx, config.ReposCopyKey(appSlug)); !errors.Is(rerr, blobx.ErrNotExist) {
 		t.Fatalf("a copy was written despite the unconfirmed layer: %v", rerr)
 	}
 }
 
-// localLayerPath is the conventional local layer file of the fixture's
+// localLayerPath is the conventional local repo settings file of the fixture's
 // project: the project's own name under the config home's projects/
 // directory, beside its project config.
 func localLayerPath(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.layer.yaml")
+	return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.repos.yaml")
 }
 
 // unreadableLayerFile writes path as a file this CLI does not read — kind is
 // "symlink" (a symlink to a regular layer file) or "oversize" (past the layer
 // size limit) — and returns the phrase its refusal carries. Both are refused by
-// readLayerFile (config.ReadRegular), the one read every publish door and the
+// readReposFile (config.ReadRegular), the one read every publish door and the
 // update stage make, so both doors must say the same thing about them.
 func unreadableLayerFile(t *testing.T, path, kind string) string {
 	t.Helper()
@@ -813,7 +813,7 @@ func unreadableLayerFile(t *testing.T, path, kind string) string {
 		}
 		return "is a symbolic link"
 	default:
-		big := append([]byte(testProjectLayer), bytes.Repeat([]byte("# padding\n"), int(config.LayerMaxBytes)/len("# padding\n")+1)...)
+		big := append([]byte(testProjectLayer), bytes.Repeat([]byte("# padding\n"), int(config.ReposMaxBytes)/len("# padding\n")+1)...)
 		if err := os.WriteFile(path, big, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -826,8 +826,8 @@ func unreadableLayerFile(t *testing.T, path, kind string) string {
 var unreadableLayerKinds = []string{"symlink", "oversize"}
 
 // TestConfigPublishRefusesADanglingSymlink: the defaulted path is read with
-// readLayerFile, so a symlink that points nowhere gets the refusal the update
-// stage gives the same file — never "there is no local layer file ... run
+// readReposFile, so a symlink that points nowhere gets the refusal the update
+// stage gives the same file — never "there is no local repo settings file ... run
 // fugaro update", which would send the owner to the command that refuses it.
 func TestConfigPublishRefusesADanglingSymlink(t *testing.T) {
 	f := newCloudFixture(t)
@@ -844,13 +844,13 @@ func TestConfigPublishRefusesADanglingSymlink(t *testing.T) {
 	if strings.Contains(err.Error(), selfCommand()+" update") {
 		t.Errorf("a dangling symlink is reported as a missing file: %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer {
 		t.Fatal("the published layer moved")
 	}
 }
 
 // TestConfigPublishWithNoFilePublishesTheLocalLayer: the FILE argument
-// defaults to the one conventional local layer file (D830), so the explicit
+// defaults to the one conventional local repo settings file (D830), so the explicit
 // door and the update stage publish the same bytes from the same path.
 func TestConfigPublishWithNoFilePublishesTheLocalLayer(t *testing.T) {
 	f := newCloudFixture(t)
@@ -862,11 +862,11 @@ func TestConfigPublishWithNoFilePublishesTheLocalLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _, err := execute(t, "config", "publish", "--executable-changes")
-	if err != nil || !strings.Contains(out, "published the project layer of aurora") {
+	if err != nil || !strings.Contains(out, "published the repo settings of aurora") {
 		t.Fatalf("publishing without FILE: %v\n%s", err, out)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer {
-		t.Fatal("the local layer file was not what was published")
+	if bucketText(t, f, config.ReposKey) != testProjectLayer {
+		t.Fatal("the local repo settings file was not what was published")
 	}
 }
 
@@ -881,7 +881,7 @@ func TestConfigPublishRefusesWhenTheLocalFileDoesNotExist(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") || strings.Contains(err.Error(), "--") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer {
 		t.Fatal("the published layer moved")
 	}
 }
@@ -906,7 +906,7 @@ func TestConfigPublishRecordsTheGenerationItWroteAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if lc.LayerGeneration == "" {
-		t.Fatal("the publish at the local layer file recorded no generation")
+		t.Fatal("the publish at the local repo settings file recorded no generation")
 	}
 	// The owner edits the file afterwards: still the published generation, so
 	// the state is a local edit, not a stale copy.
@@ -935,7 +935,7 @@ func TestConfigPublishRecordsTheGenerationItWroteAt(t *testing.T) {
 	if out, _, err := execute(t, "config", "publish", other); err != nil {
 		t.Fatalf("publishing a FILE kept somewhere else: %v\n%s", err, out)
 	}
-	if bucketText(t, f, config.LayerKey) != testProjectLayer+"governance: { review_ratio: 20 }\n" {
+	if bucketText(t, f, config.ReposKey) != testProjectLayer+"governance: { review_ratio: 20 }\n" {
 		t.Fatal("the FILE kept somewhere else was not what was published")
 	}
 	after, err := localcfg.Load(cfgPath)
@@ -949,17 +949,17 @@ func TestConfigPublishRecordsTheGenerationItWroteAt(t *testing.T) {
 
 // mustPublishedLayer reads the fixture's published object as the bucket holds
 // it, for the state assertions above.
-func mustPublishedLayer(t *testing.T, f *cloudFixture) *config.ProjectLayer {
+func mustPublishedLayer(t *testing.T, f *cloudFixture) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(bucketText(t, f, config.LayerKey)), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(bucketText(t, f, config.ReposKey)), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("the published layer is invalid: %v", ps)
 	}
 	return l
 }
 
-// TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState: `config layer` names
-// the one local layer file and says, in the shared word, whether it is the
+// TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState: `config repos` names
+// the one local repo settings file and says, in the shared word, whether it is the
 // object it just printed.
 func TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState(t *testing.T) {
 	f := newCloudFixture(t)
@@ -971,19 +971,19 @@ func TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState(t *testing.T) {
 	if err := os.WriteFile(path, []byte(testProjectLayer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The door that publishes the local layer file records the generation it
+	// The door that publishes the local repo settings file records the generation it
 	// wrote at, so the edit below is one this machine made and not an unknown.
 	if _, _, err := execute(t, "config", "publish", "--executable-changes"); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := execute(t, "config", "layer")
-	if err != nil || !strings.Contains(out, "local layer file: "+path) || strings.Contains(out, "unpublished") {
+	out, _, err := execute(t, "config", "repos")
+	if err != nil || !strings.Contains(out, "local repo settings file: "+path) || strings.Contains(out, "unpublished") {
 		t.Fatalf("in step: %v\n%s", err, out)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(testProjectLayer, "sh test.sh", "sh test-all.sh", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err = execute(t, "config", "layer")
+	out, _, err = execute(t, "config", "repos")
 	if err != nil || !strings.Contains(out, "unpublished") || !strings.Contains(out, layerLocalEdit) ||
 		!strings.Contains(out, "fugaro update") {
 		t.Fatalf("unpublished: %v\n%s", err, out)
@@ -994,10 +994,10 @@ func TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err = execute(t, "config", "layer")
-	if err != nil || !strings.Contains(out, "local layer file: "+path+" (does not exist") ||
+	out, _, err = execute(t, "config", "repos")
+	if err != nil || !strings.Contains(out, "local repo settings file: "+path+" (does not exist") ||
 		!strings.Contains(out, selfCommand()+" update") {
-		t.Fatalf("missing local layer file: %v\n%s", err, out)
+		t.Fatalf("missing local repo settings file: %v\n%s", err, out)
 	}
 	// The same two files through this door: it prints the reason it does not
 	// read them, never "does not exist" with the seed remedy update refuses.
@@ -1005,10 +1005,10 @@ func TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			path := localLayerPath(t)
 			reason := unreadableLayerFile(t, path, kind)
-			out, _, err := execute(t, "config", "layer")
-			if err != nil || !strings.Contains(out, "local layer file: "+path+" (not read: ") ||
+			out, _, err := execute(t, "config", "repos")
+			if err != nil || !strings.Contains(out, "local repo settings file: "+path+" (not read: ") ||
 				!strings.Contains(out, reason) {
-				t.Fatalf("a local layer file this CLI does not read: %v\n%s", err, out)
+				t.Fatalf("a local repo settings file this CLI does not read: %v\n%s", err, out)
 			}
 			if strings.Contains(out, "does not exist") {
 				t.Errorf("a file this CLI does not read is reported as absent:\n%s", out)
@@ -1031,11 +1031,11 @@ func TestConfigPublishDetailsGoToTheLog(t *testing.T) {
 			t.Errorf("the screen holds %q:\n%s", hidden, out)
 		}
 	}
-	if !strings.Contains(out, "published the project layer of aurora") {
+	if !strings.Contains(out, "published the repo settings of aurora") {
 		t.Errorf("the screen does not say the layer is published:\n%s", out)
 	}
 	_, log := onlyLog(t, "config-publish")
-	for _, want := range []string{"gs://fugaro-runs-proj-1234/fugaro/project-layer.yaml", "sha256", "acme/app: copied to " + config.LayerCopyKey(appSlug)} {
+	for _, want := range []string{"gs://fugaro-runs-proj-1234/fugaro/project-repos.yaml", "sha256", "acme/app: copied to " + config.ReposCopyKey(appSlug)} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
@@ -1053,10 +1053,10 @@ func TestPublishLayerSplitKeepsTheBannerOnScreen(t *testing.T) {
 	if !strings.Contains(screen.String(), "EXECUTABLE CHANGES") || !strings.Contains(screen.String(), "test2.sh") {
 		t.Errorf("the banner is not on the screen:\n%s", screen.String())
 	}
-	if strings.Contains(screen.String(), "replacing the project layer") || strings.Contains(log.String(), "EXECUTABLE") {
+	if strings.Contains(screen.String(), "replacing the repo settings") || strings.Contains(log.String(), "EXECUTABLE") {
 		t.Errorf("screen %q, log %q: the diff belongs to the log and the banner to the screen", screen.String(), log.String())
 	}
-	if !strings.Contains(log.String(), "replacing the project layer (sha256 ") || !strings.Contains(log.String(), "test2.sh") {
+	if !strings.Contains(log.String(), "replacing the repo settings (sha256 ") || !strings.Contains(log.String(), "test2.sh") {
 		t.Errorf("the log lacks the replacement and its diff:\n%s", log.String())
 	}
 }
@@ -1126,7 +1126,7 @@ func TestPublishLayerSplitLogsTheMergeAndTheRecord(t *testing.T) {
 	if screen.Len() != 0 {
 		t.Errorf("the screen holds %q", screen.String())
 	}
-	for _, want := range []string{"merged the published layer into", "recorded the published project layer's generation"} {
+	for _, want := range []string{"merged the published layer into", "recorded the published repo settings' generation"} {
 		if !strings.Contains(log.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, log.String())
 		}
@@ -1141,7 +1141,7 @@ func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
 		"acme/other": {Provider: "GitHub", Workflows: []string{"svc"}},
 	})
 	l := parseLayerOrFatal(t, testProjectLayer)
-	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	gen, err := b.Create(ctx, config.ReposKey, l.Raw, "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1152,7 +1152,7 @@ func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
 	if !strings.Contains(screen.String(), "acme/other: skipped") || strings.Contains(screen.String(), "copied to") {
 		t.Errorf("screen %q: the failure stays, the success goes", screen.String())
 	}
-	if !strings.Contains(log.String(), "acme/app: copied to "+config.LayerCopyKey(appSlug)) || strings.Contains(log.String(), "skipped") {
+	if !strings.Contains(log.String(), "acme/app: copied to "+config.ReposCopyKey(appSlug)) || strings.Contains(log.String(), "skipped") {
 		t.Errorf("log %q: the copy belongs to the log alone", log.String())
 	}
 }
@@ -1195,7 +1195,7 @@ func TestConfigPublishSaysHowManyRepositoriesReadIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "published the project layer of aurora, 3 repositories read it\n") {
+	if !strings.Contains(out, "published the repo settings of aurora, 3 repositories read it\n") {
 		t.Errorf("the layer step does not say 3 repositories read it:\n%s", out)
 	}
 }
@@ -1205,7 +1205,7 @@ func TestConfigPublishCountIsSingularForOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "published the project layer of aurora, 1 repository read it\n") {
+	if !strings.Contains(out, "published the repo settings of aurora, 1 repository read it\n") {
 		t.Errorf("the layer step does not say 1 repository read it:\n%s", out)
 	}
 }
@@ -1215,7 +1215,7 @@ func TestConfigPublishWithNoReposHasNoCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "published the project layer of aurora\n") || strings.Contains(out, "read it") {
+	if !strings.Contains(out, "published the repo settings of aurora\n") || strings.Contains(out, "read it") {
 		t.Errorf("a project with no repositories says who read it:\n%s", out)
 	}
 }
@@ -1225,7 +1225,7 @@ func TestConfigPublishCountExcludesFailedCopies(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "1 repository copy(ies) failed") {
 		t.Fatalf("a failed copy must fail the command: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "published the project layer of aurora, 2 repositories read it\n") {
+	if !strings.Contains(out, "published the repo settings of aurora, 2 repositories read it\n") {
 		t.Errorf("the count includes the failed copy:\n%s", out)
 	}
 	if !strings.Contains(out, "acme/bad") {
@@ -1233,7 +1233,7 @@ func TestConfigPublishCountExcludesFailedCopies(t *testing.T) {
 	}
 
 	out, err = publishWithRepos(t, map[string]string{"acme/bad": ""})
-	if err == nil || !strings.Contains(out, "published the project layer of aurora\n") || strings.Contains(out, "read it") {
+	if err == nil || !strings.Contains(out, "published the repo settings of aurora\n") || strings.Contains(out, "read it") {
 		t.Errorf("every copy failed, yet a reader is claimed (err %v):\n%s", err, out)
 	}
 }

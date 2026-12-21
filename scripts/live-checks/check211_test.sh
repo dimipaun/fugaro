@@ -7,7 +7,7 @@
 #
 # The fakes are a small model of one sandbox machine: the fake `fugaro` answers
 # version, the `run --help` usage line (the offline probe for the ab-judge
-# recipe), `doctor --json`, `recipes ls --json`, `config layer --json`, the ONE
+# recipe), `doctor --json`, `recipes ls --json`, `config repos --json`, the ONE
 # launch the check makes and the runs list, and its `cancel` really ends the run
 # it names; the fake `gcloud` serves the judge run's own objects out of the
 # case's own directory, keyed by the path BELOW the run's prefix, and refuses an
@@ -488,7 +488,7 @@ write_recipes() { # write_recipes DIR
 JSON
 }
 
-# write_layer DIR STYLE: the project layer as `fugaro config layer --json` hands
+# write_layer DIR STYLE: the project layer as `fugaro config repos --json` hands
 # it over, whose `ab:` block is where ab.judge_model lives (D553). STYLE is
 # `block` (the happy path), `flow` (the same block in flow style), `no-judge` (a
 # block that names no judge_model) or `no-ab` (no block at all).
@@ -696,7 +696,7 @@ test_dry_run() {
   expect_contains "$err" "BILLABLE" "dry run: the plan names the launch as billable"
   expect_absent "$calls" "doctor" "dry run: the installation is not read"
   expect_absent "$calls" "recipes ls" "dry run: the catalog is not read"
-  expect_absent "$calls" "config layer" "dry run: the layer is not read"
+  expect_absent "$calls" "config repos" "dry run: the layer is not read"
   expect_absent "$gcalls" "storage" "dry run: the bucket is not read"
   assert_no_launch "dry run"
   assert_never_called "$dir" "dry run"
@@ -737,7 +737,7 @@ test_happy_path() {
   # objects out of the bucket at the run's OWN prefix, and nothing else.
   expect_contains "$calls" "run --repo $dir/sandbox --recipe ab-judge --json Judge the unjudged A/B pairs of this repository; the ab-judge recipe reads its own manifest and this text only names the launch. (in $dir/sandbox)" "happy path: the launch command"
   expect_contains "$calls" "recipes ls --json" "happy path: the catalog"
-  expect_contains "$calls" "config layer --json" "happy path: the layer"
+  expect_contains "$calls" "config repos --json" "happy path: the layer"
   expect_contains "$calls" "runs ls --repo $dir/sandbox --json --limit 50" "happy path: the runs list"
   expect_contains "$gcalls" "storage cat gs://fugaro-runs-${project}/runs/${ref}/ab/manifest.json --project=${project}" "happy path: the manifest key"
   expect_contains "$gcalls" "storage cat gs://fugaro-runs-${project}/runs/${ref}/ab/verdicts.json --project=${project}" "happy path: the verdicts key"

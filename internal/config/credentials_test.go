@@ -48,7 +48,7 @@ func TestRepoCannotWriteCredentials(t *testing.T) {
 	// The project layer is the other site D153 names, and it is not open
 	// either: the layer's own decode is strict, so a layer that writes
 	// credentials fails closed instead of half-applying.
-	if _, ps := ParseProjectLayer([]byte("version: 1\nproject: aurora\ncredentials: {fallback: auto}\n"), LayerAnchor{}); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte("version: 1\nproject: aurora\ncredentials: {fallback: auto}\n"), ReposAnchor{}); len(ps) == 0 {
 		t.Error("a project layer carrying credentials: was accepted")
 	}
 }

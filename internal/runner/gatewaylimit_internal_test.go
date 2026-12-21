@@ -96,7 +96,7 @@ func TestStageLimitsWiredFromConfig(t *testing.T) {
 		// carries it. This test binary links no ee/ package, so the merge
 		// tightens no governance key and the block alone resolves to zero —
 		// what a tagged build resolves from it is planted below.
-		r.cfg.Layer = &config.ProjectLayer{Governance: &config.Governance{ReviewRatio: 3, ReviewFloorCalls: 4, MaxSubagents: 2}}
+		r.cfg.Layer = &config.ProjectRepos{Governance: &config.Governance{ReviewRatio: 3, ReviewFloorCalls: 4, MaxSubagents: 2}}
 		// A project that turns the cascade on, which a cascade run is admitted
 		// by (O2) and whose allow-list admits the model the call below names.
 		r.projPolicy = policyRead{done: true, found: true, policy: &projectpolicy.Policy{

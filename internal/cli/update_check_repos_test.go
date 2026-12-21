@@ -91,12 +91,12 @@ func TestUpdateCheckReadsTheLocalList(t *testing.T) {
 	if gotIn.Layer != nil {
 		t.Error("the mode read a project layer: the check reads no bucket")
 	}
-	wantLayer, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	wantLayer, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotIn.LayerFile != wantLayer || filepath.Base(gotIn.LayerFile) != lc.Name+".layer.yaml" {
-		t.Errorf("the reader got layer file %q, want the machine's own %q", gotIn.LayerFile, wantLayer)
+	if gotIn.ReposFile != wantLayer || filepath.Base(gotIn.ReposFile) != lc.Name+".repos.yaml" {
+		t.Errorf("the reader got layer file %q, want the machine's own %q", gotIn.ReposFile, wantLayer)
 	}
 }
 

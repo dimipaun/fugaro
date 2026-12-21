@@ -55,7 +55,7 @@ const (
 // which this check cannot tell apart from a project that wrote none: this machine
 // holds no cached layer for the project, or the cached one is not the base file's
 // — a layer applies only to a file that names its project and gcp_project
-// (config.ProjectLayer.Applies, the rule a run's ResolveConfig decides Applied
+// (config.ProjectRepos.Applies, the rule a run's ResolveConfig decides Applied
 // by), and counting the rows of a layer no run of this checkout applies would
 // report a list in force that is not the run's. Neither state is doctor's to
 // leave unsaid, and neither is said here: doctor is an offline read (SC4), the
@@ -73,7 +73,7 @@ const (
 // nothing about it rather than measuring a row no run holds.
 func doctorSecurityChecks(ctx context.Context, root string) []doctorCheck {
 	return doctorSecurityListChecks(
-		func() (*config.Security, *config.ProjectLayer) {
+		func() (*config.Security, *config.ProjectRepos) {
 			ref := defaultBranchRef(ctx, root)
 			if ref == "" {
 				return nil, nil
@@ -88,7 +88,7 @@ func doctorSecurityChecks(ctx context.Context, root string) []doctorCheck {
 			}
 			// The cached layer is read by project name, and a run applies a layer
 			// only to a file whose project: and gcp_project: are the layer's own
-			// (config.ProjectLayer.Applies, the rule ResolveConfig's Applied is):
+			// (config.ProjectRepos.Applies, the rule ResolveConfig's Applied is):
 			// counting a layer this base file does not anchor to would report rows
 			// in the list in force that no run of this checkout escalates on.
 			layer := modelsLayer(project)
@@ -117,7 +117,7 @@ func doctorSecurityChecks(ctx context.Context, root string) []doctorCheck {
 // An answer of no ref at all — a checkout with no default branch, or a tree this
 // checkout could not read — says the floor alone: there is no tree to measure a
 // row against, and a finding nobody can check is worse than none.
-func doctorSecurityListChecks(layers func() (*config.Security, *config.ProjectLayer), baseTree func() (string, []string)) []doctorCheck {
+func doctorSecurityListChecks(layers func() (*config.Security, *config.ProjectRepos), baseTree func() (string, []string)) []doctorCheck {
 	own, layer := layers()
 	list := config.SecurityPatterns(own, layer).List()
 	out := []doctorCheck{doctorSecurityInForce(list)}

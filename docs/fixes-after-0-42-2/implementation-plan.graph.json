@@ -212,7 +212,7 @@
      "internal/runner/runenv_test.go",
      "internal/config/validate.go",
      "schemas/fugaro.schema.json",
-     "schemas/project-layer.schema.json",
+     "schemas/project-repos.schema.json",
      "schemas/schemas_test.go",
      "internal/config/reservedenv_test.go"
     ]

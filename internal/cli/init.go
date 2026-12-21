@@ -3423,11 +3423,11 @@ func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec
 // re-seeded from it (D854) — the published object is the project's answer, and
 // publishedJobsPaused takes it, because that stage runs after this one.
 func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		return nil, nil
 	}
-	data, err := readLayerFile(path)
+	data, err := readReposFile(path)
 	if err != nil {
 		return nil, nil
 	}
@@ -3519,7 +3519,7 @@ func mergedLayerForJobs(ctx context.Context, lc *localcfg.Config, p *layerPlan) 
 	defer b.Close()
 	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
 	defer cancel()
-	old, err := b.ReadGeneration(rctx, config.LayerKey, base)
+	old, err := b.ReadGeneration(rctx, config.ReposKey, base)
 	if err != nil {
 		return p.published
 	}

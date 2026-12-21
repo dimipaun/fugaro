@@ -387,7 +387,7 @@ type modelsUseLaunch struct {
 // of either document reads it there.
 func modelsUseParse(lc *localcfg.Config, target settingsTarget, data []byte) (*config.Config, modelsUseLaunch, error) {
 	if target.kind == settingsDocLayer {
-		l, ps := config.ParseProjectLayer(data, target.anchor)
+		l, ps := config.ParseProjectRepos(data, target.anchor)
 		if len(ps) > 0 {
 			return nil, modelsUseLaunch{}, userErr("%s: %s", target.path, ps[0].String())
 		}
@@ -417,7 +417,7 @@ func modelsUseParse(lc *localcfg.Config, target settingsTarget, data []byte) (*c
 // Auth stays as the layer states it, and empty when it states none: an absent
 // auth is "not stated", never vertex, so the write is not judged against an
 // auth nobody chose. Each repository's own launch judges its own stated auth.
-func modelsUseLayerAgent(l *config.ProjectLayer) (config.Agent, error) {
+func modelsUseLayerAgent(l *config.ProjectRepos) (config.Agent, error) {
 	data, err := yaml.Marshal(l.Defaults.Agent)
 	if err != nil {
 		return config.Agent{}, userErr("the project layer's defaults.agent: %v", err)

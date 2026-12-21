@@ -110,7 +110,7 @@ func TestModelsUseLayerFlag(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		l, ps := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+		l, ps := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 		if len(ps) > 0 {
 			t.Fatalf("the layer does not read back after the write: %s\n%s", ps[0].String(), readFileString(t, layer))
 		}
@@ -146,7 +146,7 @@ func TestModelsUseLayerFlag(t *testing.T) {
 		if strings.Contains(out, "working tree") {
 			t.Errorf("a project-layer write is not a checkout's working tree:\n%s", out)
 		}
-		l, ps := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+		l, ps := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 		if len(ps) > 0 {
 			t.Fatalf("the layer does not read back after the write: %s\n%s", ps[0].String(), readFileString(t, layer))
 		}
@@ -198,7 +198,7 @@ func TestModelsUseLayerFlag(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the layer's own spelling of the key was refused: %v\n%s", err, out)
 		}
-		l, _ := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+		l, _ := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 		if got := l.Defaults.Agent.Models.Coder; got != "deepseek/deepseek-v4-pro" {
 			t.Errorf("defaults.agent.models.coder = %q, want deepseek/deepseek-v4-pro:\n%s", got, readFileString(t, layer))
 		}
@@ -241,7 +241,7 @@ func TestClaudeModelsWideningRefusedInAnAgentSession(t *testing.T) {
 	if !strings.Contains(out, "widens what route openrouter may serve") {
 		t.Errorf("the write does not say what it widens:\n%s", out)
 	}
-	l, ps := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	l, ps := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer does not read back after the write: %s", ps[0].String())
 	}
@@ -463,7 +463,7 @@ func TestModelsUseVaryingArgvWritesTheKeyItNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	l, ps := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	l, ps := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer does not read back after the argv ran: %s\n%s", ps[0].String(), readFileString(t, layer))
 	}

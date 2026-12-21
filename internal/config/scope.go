@@ -202,7 +202,7 @@ var Scopes = []ScopeRow{
 	{Key: "agent.compression", In: InOverride, Why: "it changes what the model sees on every call, and no value but the empty one it defaults to is admitted, so a repository's file sets nothing by writing it; a profile is the same launcher-writable bucket object agent.oauth_token already distrusts for the identical reason"},
 	// The triage stage's switch (D1854): the repository's own reviewed file and
 	// nothing else, not even a task flag. A launcher writes the task and the
-	// project layer travels inside it (task.Spec.ProjectLayer), so a layer key
+	// project layer travels inside it (task.Spec.ProjectRepos), so a layer key
 	// would be a second home for the switch — one reachable from whatever
 	// revision the launcher read, including the checkout under review, which
 	// could put the stage back after the base branch took it away. D1854 admits

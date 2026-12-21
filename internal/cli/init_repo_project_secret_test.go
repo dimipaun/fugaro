@@ -120,7 +120,7 @@ func newProjectKeyRigWith(t *testing.T, allow, checkout string) *initRig {
 	if err := os.MkdirAll(filepath.Join(layerDir, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-repos.yaml"), []byte(testProjectLayer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	openLayer := layerBucketOpener

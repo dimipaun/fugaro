@@ -142,7 +142,7 @@ func routingFixture(t *testing.T) (configPath, orig string) {
 // than building a second world around the fixture.
 func routingSaveLayer(t *testing.T, layer string) {
 	t.Helper()
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "aurora-gcp", Bucket: "fugaro-runs-aurora-gcp",
 		CheckedAt: time.Now(), YAML: layer,
 	}); err != nil {

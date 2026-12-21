@@ -603,11 +603,11 @@ func settingsStaleRefusal(ctx context.Context, g *managedGate) string {
 		return "the published project layer could not be read (" + oneLineCLI(err.Error()) + "), so whether this machine's layer file was written from it cannot be judged, and the project's owner makes this change at their own terminal"
 	}
 	defer b.Close()
-	data, gen, err := b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
-	var prev *config.ProjectLayer
+	data, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	var prev *config.ProjectRepos
 	switch {
 	case err == nil:
-		l, ps := config.ParseProjectLayer(data, config.LayerAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
+		l, ps := config.ParseProjectRepos(data, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject})
 		if len(ps) > 0 {
 			return fmt.Sprintf("the published project layer is not a layer this program can read (%d problem(s)), so whether this machine's layer file was written from it cannot be judged, and the project's owner republishes it at their own terminal", len(ps))
 		}

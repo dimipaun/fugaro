@@ -207,7 +207,7 @@ func TestRunRepeatedRunIDToleratesLayerRepublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	republished := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
-	writeBucketFile(t, f, config.LayerKey, republished)
+	writeBucketFile(t, f, config.ReposKey, republished)
 	out, errOut, err := execute(t, "run", "--json", "--run-id", "20261008-100000-abcd", "A task")
 	if err != nil {
 		t.Fatalf("repeated --run-id after the layer was republished: %v", err)
@@ -289,7 +289,7 @@ func TestEmbedProjectLayerUsesTheCheckoutsOwnProject(t *testing.T) {
 	publishedLayer(t, f, testProjectLayer) // aurora/proj-1234's; must not be the one embedded
 	otherLayer := "version: 1\nproject: otherproj\ngcp_project: proj-9999\nprofiles:\n  x:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: x\n"
 	otherBucket := blobx.Wrap(memblob.OpenBucket(nil))
-	if _, err := otherBucket.Create(context.Background(), config.LayerKey, []byte(otherLayer), "application/yaml"); err != nil {
+	if _, err := otherBucket.Create(context.Background(), config.ReposKey, []byte(otherLayer), "application/yaml"); err != nil {
 		t.Fatal(err)
 	}
 	open := layerBucketOpener
@@ -550,7 +550,7 @@ func TestEmbedProjectLayerIgnoresACacheEntryFromADifferentProjectSelection(t *te
 	env := fileEnv(t, f) // this launch's real scope: aurora/proj-1234
 
 	ctx := withCheckoutParseCache(context.Background())
-	fake := foundLayer{Layer: &config.ProjectLayer{
+	fake := foundLayer{Layer: &config.ProjectRepos{
 		SHA256: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef", Project: "aurora", GCPProject: "proj-1234"}}
 	cacheProjectLayer(ctx, root, nil, fake) // scoped to "no project selected", not env.lc
 
@@ -604,7 +604,7 @@ func TestLayerAnnouncesCacheWarmOnlyWhenSet(t *testing.T) {
 		"set":   {"{ key: [go.sum], paths: [/c], warm: go mod download }", true},
 		"unset": {"{ key: [go.sum], paths: [/c] }", false},
 	} {
-		l, ps := config.ParseProjectLayer([]byte(minimalAnchored+"profiles:\n  svc:\n    cache: [ "+c.cache+" ]\ndefault_profile: svc\n"), config.LayerAnchor{})
+		l, ps := config.ParseProjectRepos([]byte(minimalAnchored+"profiles:\n  svc:\n    cache: [ "+c.cache+" ]\ndefault_profile: svc\n"), config.ReposAnchor{})
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", name, ps)
 		}

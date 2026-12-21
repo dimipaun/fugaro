@@ -475,7 +475,7 @@ var yamlMeta = map[string]Row{
 
 // buildRows is the table, assembled from the three documents' own sources: the
 // `fugaro.yaml` rows from config.Scopes (so the two cannot drift), the project
-// layer's from config.ProjectLayer, the local config's from localcfg.Config.
+// layer's from config.ProjectRepos, the local config's from localcfg.Config.
 func buildRows() []Row {
 	out := make([]Row, 0, len(config.Scopes)+len(layerRows)+len(localRows)+len(cloudRows)+len(config.RunStages)+len(governanceStages)*3)
 	for _, s := range config.Scopes {
@@ -821,7 +821,7 @@ func locLocal(key, def, owner, doc string) Row {
 // layerRows are the project layer's keys. They are written out rather than
 // derived because a struct field is not a setting until someone decides what
 // its absence means and who may write it; TestRegistryCoversEveryConfigField
-// walks config.ProjectLayer and fails on a field with no row here.
+// walks config.ProjectRepos and fails on a field with no row here.
 //
 // The layer's own block names are prefixed `layer.` (SD14): the project
 // layer's `profiles.<n>` is a workflow profile and the local config's is a job

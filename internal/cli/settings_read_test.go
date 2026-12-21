@@ -464,7 +464,7 @@ func TestSettingsAllReposShowsUnknownWithoutACheckout(t *testing.T) {
 func TestSettingsWinsNamesALayerTheRowHas(t *testing.T) {
 	home := settingsFixture(t, "max_parallel: 3\n")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {
@@ -669,7 +669,7 @@ func TestSettingsGlobMatchesNestedKeys(t *testing.T) {
 func TestSettingsRecordsEachLayersReadDuration(t *testing.T) {
 	home := settingsFixture(t, "")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoYAML(""))
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {
@@ -868,7 +868,7 @@ func TestSettingsStatesCarryNoTrailingSpace(t *testing.T) {
 	// A checkout the machine remembers but whose file is refused reads
 	// `unread: <reason>`; the layer cache is old enough to read `stale <age>`.
 	settingsCheckout(t, home, "owner/repo-b", "project: aurora\n")
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: testProjectLayer,
 	}); err != nil {
@@ -1039,7 +1039,7 @@ func TestSettingsRepoScopeRendersADurationAsItsOwnText(t *testing.T) {
 func TestSettingsRepoScopeNamesTheProfileThatDecidedAValue(t *testing.T) {
 	home := settingsFixture(t, "")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {
@@ -1075,7 +1075,7 @@ func TestSettingsRepoScopeNamesTheProfileThatDecidedAValue(t *testing.T) {
 // 25-dollar default for agent.max_budget_usd.
 func TestSettingsProjectScopeReadsTheLayersDefaults(t *testing.T) {
 	settingsFixture(t, "")
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: testProjectLayer,
 	}); err != nil {
@@ -1145,7 +1145,7 @@ func TestSettingsScopesAgreeOnADefaultedValue(t *testing.T) {
 func TestSettingsGcpProjectRowsAreTwoKeys(t *testing.T) {
 	home := settingsFixture(t, "")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {
@@ -1223,7 +1223,7 @@ func TestSettingsLocalVersionIsNotTheRepoScopes(t *testing.T) {
 func TestSettingsUnreadNamesThePathItIsAbout(t *testing.T) {
 	home := settingsFixture(t, "")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoYAML(""))
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {

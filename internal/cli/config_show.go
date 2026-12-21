@@ -56,7 +56,7 @@ func newConfigShowCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "show",
-		Short: "Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from",
+		Short: "Print the checkout's fugaro.yaml resolved over the repo settings, with where each value comes from",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, rf, err := loadCheckoutResolved(cmd.Context(), "", nil, o)
@@ -83,8 +83,8 @@ func newConfigShowCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workflow, "workflow", "", "show only this workflow's keys besides the top-level ones")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
-	cmd.Flags().StringVar(&o.File, "project-layer", "", "resolve against this project layer file instead of the published one")
-	cmd.Flags().BoolVar(&o.Offline, "offline", false, "never read the runs bucket: resolve against the cached project layer, if any")
+	cmd.Flags().StringVar(&o.File, "project-layer", "", "resolve against this repo settings file instead of the published one")
+	cmd.Flags().BoolVar(&o.Offline, "offline", false, "never read the runs bucket: resolve against the cached repo settings, if any")
 	return cmd
 }
 
@@ -171,9 +171,9 @@ func printConfigShow(w io.Writer, doc configShowDoc, checked time.Time, asJSON b
 		if !checked.IsZero() {
 			parts = append(parts, fmt.Sprintf("read %s ago", time.Since(checked).Round(time.Second)))
 		}
-		fmt.Fprintf(w, "project layer: %s\n", strings.Join(parts, ", "))
+		fmt.Fprintf(w, "repo settings: %s\n", strings.Join(parts, ", "))
 	} else {
-		fmt.Fprintln(w, "project layer: none applies")
+		fmt.Fprintln(w, "repo settings: none applies")
 	}
 	for _, n := range doc.Notes {
 		fmt.Fprintln(w, "note: "+pluginwire.Printable(n))
@@ -188,7 +188,7 @@ func printConfigShow(w io.Writer, doc configShowDoc, checked time.Time, asJSON b
 	return tw.Flush()
 }
 
-// configLayerAnchor is what fugaro config layer anchors its read on: the
+// configLayerAnchor is what fugaro config repos anchors its read on: the
 // working directory's own fugaro.yaml when it sits inside a checkout, else
 // the project: and gcp_project: of the selected project config. The layer
 // hangs off the installation, not off a working tree, so a machine that
@@ -214,7 +214,7 @@ func configLayerAnchor(ctx context.Context) (data []byte, inCheckout bool, err e
 	return anchor, false, nil
 }
 
-// configLayerDoc is fugaro config layer --json's shape, pinned so a script
+// configLayerDoc is fugaro config repos --json's shape, pinned so a script
 // can rely on its exact keys rather than an ad-hoc map.
 type configLayerDoc struct {
 	Where      string `json:"where"`
@@ -223,11 +223,11 @@ type configLayerDoc struct {
 	YAML       string `json:"yaml"`
 }
 
-func newConfigLayerCmd() *cobra.Command {
+func newConfigReposCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
-		Use:   "layer",
-		Short: "Print the project layer published for this checkout's project",
+		Use:   "repos",
+		Short: "Print the repo settings published for this checkout's project",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			data, inCheckout, err := configLayerAnchor(cmd.Context())
@@ -244,7 +244,7 @@ func newConfigLayerCmd() *cobra.Command {
 				if !inCheckout {
 					subject, needs = "this project", "the project config needs gcp_project:"
 				}
-				msg := fmt.Sprintf("no project layer applies to %s (%s, and the project must publish one with fugaro config publish)", subject, needs)
+				msg := fmt.Sprintf("no repo settings applies to %s (%s, and the project must publish one with fugaro config publish)", subject, needs)
 				if fl.Note != "" {
 					msg += "; " + fl.Note
 				}
@@ -256,7 +256,7 @@ func newConfigLayerCmd() *cobra.Command {
 				return enc.Encode(configLayerDoc{Where: fl.Where, Generation: fl.Generation, SHA256: l.SHA256, YAML: string(l.Raw)})
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "# %s, generation %d, sha256 %s\n%s", pluginwire.Printable(fl.Where), fl.Generation, l.SHA256, printableLines(string(l.Raw)))
-			// The one local layer file beside it (D830), and whether it is the
+			// The one local repo settings file beside it (D830), and whether it is the
 			// object just printed: the same comparison, and the same word, the
 			// owner's doctor and `fugaro rigor show` make. The record that tells
 			// the two causes of `unpublished` apart (D854) is read here too, so
@@ -270,7 +270,7 @@ func newConfigLayerCmd() *cobra.Command {
 				// oversized one), so "does not exist" and its seed remedy would
 				// both be false — and `fugaro update` would refuse the file
 				// rather than replace it.
-				fmt.Fprintf(cmd.OutOrStdout(), "local layer file: %s (not read: %s)\n", pluginwire.Printable(st.Path), pluginwire.Printable(st.Unreadable))
+				fmt.Fprintf(cmd.OutOrStdout(), "local repo settings file: %s (not read: %s)\n", pluginwire.Printable(st.Path), pluginwire.Printable(st.Unreadable))
 				return nil
 			}
 			if !st.Exists {
@@ -281,13 +281,13 @@ func newConfigLayerCmd() *cobra.Command {
 				// published there is nothing to seed it from, and the line
 				// stays the plain statement it was.
 				if st.Published {
-					fmt.Fprintf(cmd.OutOrStdout(), "local layer file: %s (does not exist; run %s, which seeds it from the published project layer)\n", pluginwire.Printable(st.Path), selfCommand()+" update")
+					fmt.Fprintf(cmd.OutOrStdout(), "local repo settings file: %s (does not exist; run %s, which seeds it from the published repo settings)\n", pluginwire.Printable(st.Path), selfCommand()+" update")
 					return nil
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "local layer file: %s (does not exist)\n", pluginwire.Printable(st.Path))
+				fmt.Fprintf(cmd.OutOrStdout(), "local repo settings file: %s (does not exist)\n", pluginwire.Printable(st.Path))
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "local layer file: %s, sha256 %s\n", pluginwire.Printable(st.Path), st.SHA256)
+			fmt.Fprintf(cmd.OutOrStdout(), "local repo settings file: %s, sha256 %s\n", pluginwire.Printable(st.Path), st.SHA256)
 			if t := st.unpublishedText(); t != "" {
 				// The sentence is this CLI's own words plus a path and two
 				// short sha256s: the bound is wide enough for all of them,

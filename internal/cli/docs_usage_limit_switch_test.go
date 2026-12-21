@@ -240,7 +240,7 @@ func TestDocsUsageLimitSwitchOnlyForAPersonalPool(t *testing.T) {
 // backtick tokens, so a bare word like `complete` or `note` would silently
 // pass TestSkillJSONClaimsMatchTheTable even if renamed — this test closes
 // that gap directly against the struct, the same way
-// TestProjectLayerSkillClaimsRealFields does for config layer --json.
+// TestProjectLayerSkillClaimsRealFields does for config repos --json.
 func TestDocsAccountsLsCompleteFieldIsReal(t *testing.T) {
 	for _, f := range []string{"repo", "accounts", "complete", "note"} {
 		if !hasJSONField(reflect.TypeOf(accountsListDoc{}), f) {

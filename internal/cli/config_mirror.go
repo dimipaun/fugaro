@@ -148,7 +148,7 @@ func applyConfigMirror(ctx context.Context, w io.Writer, lc *localcfg.Config) bo
 	for _, d := range []struct {
 		name, key string
 		limit     int
-	}{{creds.ConfigMirrorLayer, config.LayerKey, config.LayerMaxBytes}, {creds.ConfigMirrorProject, infra.ProjectConfigObject, projectConfigMaxBytes}} {
+	}{{creds.ConfigMirrorLayer, config.ReposKey, config.ReposMaxBytes}, {creds.ConfigMirrorProject, infra.ProjectConfigObject, projectConfigMaxBytes}} {
 		_, gen, rerr := b.ReadMaxStrict(ctx, d.key, d.limit)
 		switch {
 		case errors.Is(rerr, blobx.ErrNotExist):

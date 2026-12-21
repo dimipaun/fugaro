@@ -419,7 +419,7 @@ func (b securityBlock) row(name string) *sensitivity.Pattern {
 
 // securityReadDocument reads the document a write is about in that document's
 // own loader and answers the security block it carries. It is rigorReadDocument
-// for this block: the project layer file is read by config.ParseProjectLayer
+// for this block: the project layer file is read by config.ParseProjectRepos
 // against the anchor the write path reads it against, so a layer file that is
 // not a layer file is refused before any rule below is asked, and a checkout's
 // fugaro.yaml is read by config.Parse, the reader `fugaro validate` and every
@@ -441,7 +441,7 @@ func securityReadDocument(target settingsTarget, data []byte) (securityBlock, []
 		}
 		return block, nil
 	}
-	l, ps := config.ParseProjectLayer(data, target.anchor)
+	l, ps := config.ParseProjectRepos(data, target.anchor)
 	if len(ps) > 0 {
 		return securityBlock{}, ps
 	}

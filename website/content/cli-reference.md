@@ -2269,14 +2269,14 @@ Subcommands:
 
 - `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
 - `fugaro config example` -- Print an annotated fugaro.yaml template
-- `fugaro config history` -- List the published generations of the project layer and project config, newest first
+- `fugaro config history` -- List the published generations of the repo settings and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a project layer
-- `fugaro config layer` -- Print the project layer published for this checkout's project
 - `fugaro config list` -- List the Fugaro installations this machine has
-- `fugaro config publish` -- Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
-- `fugaro config pull` -- Merge the published project layer and project config into this machine's files
-- `fugaro config rollback` -- Publish an earlier generation of the project layer or project config again, as a new generation
-- `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
+- `fugaro config publish` -- Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
+- `fugaro config pull` -- Merge the published repo settings and project config into this machine's files
+- `fugaro config repos` -- Print the repo settings published for this checkout's project
+- `fugaro config rollback` -- Publish an earlier generation of the repo settings or project config again, as a new generation
+- `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the repo settings, with where each value comes from
 - `fugaro config status` -- Say whether each published config document has unpublished changes here, or moved in the bucket
 
 ## `fugaro config diff`
@@ -2314,7 +2314,7 @@ This command has no subcommands.
 
 ## `fugaro config history`
 
-List the published generations of the project layer and project config, newest first
+List the published generations of the repo settings and project config, newest first
 
 List each published generation with its time, the user, host and Fugaro version the publisher recorded, its message, and the keys it changed. User and host are the publishing machine's claims, not an audit trail. Nothing is written.
 
@@ -2362,23 +2362,6 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro config layer`
-
-Print the project layer published for this checkout's project
-
-Usage: `fugaro config layer`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for layer |
-| `--json` | bool | `false` | no | print machine-readable output |
-
-Subcommands:
-
-This command has no subcommands.
-
 ## `fugaro config list`
 
 List the Fugaro installations this machine has
@@ -2420,9 +2403,9 @@ This command has no subcommands.
 
 ## `fugaro config publish`
 
-Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
+Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 
-Publish the project layer. FILE defaults to this project's one local layer file (<config home>/fugaro/projects/<project>.layer.yaml), which is the file the owner edits and the file fugaro update publishes: the argument is only for publishing a layer kept somewhere else.
+Publish the repo settings. FILE defaults to this project's one local repo settings file (<config home>/fugaro/projects/<project>.repos.yaml), which is the file the owner edits and the file fugaro update publishes: the argument is only for publishing a layer kept somewhere else.
 
 Usage: `fugaro config publish [FILE]`
 
@@ -2446,7 +2429,7 @@ This command has no subcommands.
 
 ## `fugaro config pull`
 
-Merge the published project layer and project config into this machine's files
+Merge the published repo settings and project config into this machine's files
 
 Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A key of this machine's own <project>.local.yaml is never touched.
 
@@ -2465,9 +2448,26 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro config repos`
+
+Print the repo settings published for this checkout's project
+
+Usage: `fugaro config repos`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for repos |
+| `--json` | bool | `false` | no | print machine-readable output |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro config rollback`
 
-Publish an earlier generation of the project layer or project config again, as a new generation
+Publish an earlier generation of the repo settings or project config again, as a new generation
 
 Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a key of this machine's own <project>.local.yaml is never touched. The default document is the project config. A coding agent's session is refused.
 
@@ -2488,7 +2488,7 @@ This command has no subcommands.
 
 ## `fugaro config show`
 
-Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
+Print the checkout's fugaro.yaml resolved over the repo settings, with where each value comes from
 
 Usage: `fugaro config show`
 
@@ -2498,8 +2498,8 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for show |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--offline` | bool | `false` | no | never read the runs bucket: resolve against the cached project layer, if any |
-| `--project-layer` | string | "" | no | resolve against this project layer file instead of the published one |
+| `--offline` | bool | `false` | no | never read the runs bucket: resolve against the cached repo settings, if any |
+| `--project-layer` | string | "" | no | resolve against this repo settings file instead of the published one |
 | `--workflow` | string | "" | no | show only this workflow's keys besides the top-level ones |
 
 Subcommands:

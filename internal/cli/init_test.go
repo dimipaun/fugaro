@@ -2098,7 +2098,7 @@ func TestPrintCeilingDoesNotCarryGovernanceInAnUntaggedBuild(t *testing.T) {
 				Project:    "aurora",
 				Budget:     tc.file,
 				Governance: gov(5 * time.Minute),
-				Layer:      &config.ProjectLayer{Governance: gov(200 * time.Millisecond)},
+				Layer:      &config.ProjectRepos{Governance: gov(200 * time.Millisecond)},
 			}
 			var b strings.Builder
 			printCeiling(&b, lc, cfg)

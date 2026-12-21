@@ -295,7 +295,7 @@
      "schemas/task.schema.json",
      "schemas/pending-steps.schema.json",
      "schemas/fugaro.schema.json",
-     "schemas/project-layer.schema.json",
+     "schemas/project-repos.schema.json",
      "internal/runstore/runstore.go",
      "internal/task/task.go",
      "internal/runview/runview.go",

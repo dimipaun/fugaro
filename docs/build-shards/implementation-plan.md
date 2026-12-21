@@ -6,7 +6,7 @@ This plan builds `spec.md` as amended by `reconciliation.md`. Nothing is impleme
 
 The graph holds this plan's edges only. **Launch T3 and T9 only after cache-shards T5 has merged**: it writes `internal/runner/{verifyserve,gate,runner}.go`, and T9's edit to `runGate` must keep its `TestEveryRunnerVerifyCallsTheHook` green. T8's `TestBuildShardsSkipHook` holds without it (F21).
 
-Other plans write the same files, as merge conflicts rather than edges: cache-shards T6 (`schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `docs/design/v1.md`, `docs/project-layer.md`: T4, T12) and T8 (`docs/gcp-live-checklist.md`: T13); cross-repo-context (`internal/runner/{prompts,runner,prflow}.go`, `internal/cli/run.go`: T3, T5, T9, T14). Launch T4 and T12 after cache-shards T6 merges; for the rest, the later task merges `main` in first.
+Other plans write the same files, as merge conflicts rather than edges: cache-shards T6 (`schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `docs/design/v1.md`, `docs/project-layer.md`: T4, T12) and T8 (`docs/gcp-live-checklist.md`: T13); cross-repo-context (`internal/runner/{prompts,runner,prflow}.go`, `internal/cli/run.go`: T3, T5, T9, T14). Launch T4 and T12 after cache-shards T6 merges; for the rest, the later task merges `main` in first.
 
 The answers it builds on (owner, 2026-12-15):
 - Both of the issue's options: an optional build (slice A) and build shards (slice B).
@@ -72,8 +72,8 @@ The answers it builds on (owner, 2026-12-15):
 - Reviewer tier: opus (an agent's prompt, F15).
 
 ### T4: schemas: build optional, and build shards
-- Acceptance: in `schemas/fugaro.schema.json`, a workflow without `build` validates; `commandsV1.build` may be empty; `commandsV2.build` is `oneOf [commandListOptional, buildShardList]`, where a build shard is the test shard without `reports` and `rerun_failed`; the description no longer says build needs a line. `schemas/project-layer.schema.json` follows for a profile.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+- Acceptance: in `schemas/fugaro.schema.json`, a workflow without `build` validates; `commandsV1.build` may be empty; `commandsV2.build` is `oneOf [commandListOptional, buildShardList]`, where a build shard is the test shard without `reports` and `rerun_failed`; the description no longer says build needs a line. `schemas/project-repos.schema.json` follows for a profile.
+- Files: `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`.
 - Interfaces: produces `$defs.buildShardList` and `$defs.buildShard`.
 - Tests: `TestFugaroSchemaOptionalBuild`, `TestFugaroSchemaBuildShards` (a build shard with `reports` is invalid), `TestLayerSchemaBuildShards`; the existing rows "an empty build list" (`TestSchemaCommandListsV2`) and "an empty string build" (`TestSchemaCommandStringsV1`) flip to valid; `$defs.commandListRequired`'s description says test only.
 - Command: `go test ./schemas/ -run 'Schema' -count=1`
@@ -230,7 +230,7 @@ Critical path: T1 → T6 → T7 → T9 → T15 → T12, as the graph read report
 | `internal/verify/{verify,remote}.go`, `build_test.go` | T1 | 1 |
 | `internal/image/local{,_test}.go` | T2 | 1 |
 | `internal/runner/prompts.go`, `runner.go`, `prompts_build_test.go` | T3 | 1 |
-| `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go` | T4 | 4 |
+| `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go` | T4 | 4 |
 | `internal/runner/{prflow,report}.go`, `report_build_shards_test.go`, `internal/cli/runs_show_shards_test.go` | T5 | 1 |
 | `internal/config/validate.go`, `commands_test.go`, `resolve_test.go`, `internal/cli/validate{,_test}.go` | T6 | 2 |
 | `internal/verify/{shards,verify}.go`, `build_shards_test.go` | T8 | 2 |

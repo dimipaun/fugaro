@@ -45,11 +45,11 @@ profiles:
 default_profile: java-service
 `
 
-var testAnchor = LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"}
+var testAnchor = ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"}
 
-func mustLayer(t *testing.T, text string) *ProjectLayer {
+func mustLayer(t *testing.T, text string) *ProjectRepos {
 	t.Helper()
-	l, ps := ParseProjectLayer([]byte(text), testAnchor)
+	l, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -145,7 +145,7 @@ func TestSetsStopFractionReadsTheKeyAndNotItsValue(t *testing.T) {
 			}
 		})
 	}
-	if (*ProjectLayer)(nil).SetsStopFraction() {
+	if (*ProjectRepos)(nil).SetsStopFraction() {
 		t.Error("SetsStopFraction = true for no layer at all")
 	}
 	// The premise of the predicate: the null the gate has to count is the one
@@ -313,11 +313,11 @@ workflows:
 // TestCheckoutProfileCorpusOneReason reads each checkout-related
 // testdata/project-layer/invalid fixture from disk and pins that it fails
 // for exactly the one reason it exists to exercise: a schema corpus gap
-// (project-layer.schema.json's checkout enum) is only closed if the fixture
+// (project-repos.schema.json's checkout enum) is only closed if the fixture
 // is this precise. The clone-refuses-a-build-key fixtures moved to valid/:
 // the retired kind no longer refuses them (D3440).
 func TestCheckoutProfileCorpusOneReason(t *testing.T) {
-	a := LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for file, want := range map[string]struct{ path, msg string }{
 		"checkout-bad-value-profile":         {"profiles.p.checkout", "must be baked or clone"},
 		"checkout-clone-legacy-base-profile": {"profiles.p.base", "was removed in 0.7.0"},
@@ -326,7 +326,7 @@ func TestCheckoutProfileCorpusOneReason(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, ps := ParseProjectLayer(data, a)
+		_, ps := ParseProjectRepos(data, a)
 		if len(ps) != 1 || ps[0].Path != want.path || !strings.Contains(ps[0].Message, want.msg) {
 			t.Errorf("%s: problems = %v, want exactly one at %s: %s", file, ps, want.path, want.msg)
 		}
@@ -397,7 +397,7 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 		{"a negative inputs cap", head + "profiles:\n  p:\n    inputs: { max_bytes: -1 }\n", "profiles.p.inputs.max_bytes: must not be negative"},
 		{"a zero render timeout", head + "profiles:\n  p:\n    timeouts: { render: 0s }\n", "profiles.p.timeouts.render: must be positive"},
 		{"a legacy base beside a retired checkout", head + "profiles:\n  p: { base: go, checkout: clone }\n", "profiles.p.base: was removed in 0.7.0"},
-		{"oversized", head + "# " + strings.Repeat("x", LayerMaxBytes) + "\n", "over the 64 KiB limit"},
+		{"oversized", head + "# " + strings.Repeat("x", ReposMaxBytes) + "\n", "over the 64 KiB limit"},
 		// A null profile would otherwise decode as a valid empty Profile
 		// (even as default_profile) with no scope check ever run on it,
 		// while Resolve's own tree has no such profile at all.
@@ -405,7 +405,7 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 		{"a null default profile", head + "profiles:\n  p:\ndefault_profile: p\n", "profiles.p: must be a mapping of profile keys, not null"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, ps := ParseProjectLayer([]byte(tc.text), testAnchor)
+			_, ps := ParseProjectRepos([]byte(tc.text), testAnchor)
 			var msgs []string
 			for _, p := range ps {
 				msgs = append(msgs, p.String())
@@ -418,7 +418,7 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 }
 
 // TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheProfile pins that
-// a profile's own base: or image.node is refused by ParseProjectLayer
+// a profile's own base: or image.node is refused by ParseProjectRepos
 // itself (the check a publish, fugaro config publish, runs before a
 // profile ever reaches the shared bucket), not only later, when some
 // repository's Resolve happens to select the profile through a workflow's
@@ -427,13 +427,13 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 // that was a real, accepted base kind before the 0.7.0 cut (go) is refused
 // the same way, with no workflow anywhere naming the profile.
 func TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheProfile(t *testing.T) {
-	a := LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, tc := range []struct{ name, text, want string }{
 		{"base: go", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  unused:\n    base: go\n    commands: { build: make, test: make test }\n", "profiles.unused.base: was removed in 0.7.0"},
 		{"image.node", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  unused:\n    image: { node: \"24\" }\n    commands: { build: make, test: make test }\n", "profiles.unused.image.node: was removed in 0.7.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l, ps := ParseProjectLayer([]byte(tc.text), a)
+			l, ps := ParseProjectRepos([]byte(tc.text), a)
 			if l != nil {
 				t.Fatal("expected no layer when a profile is invalid")
 			}
@@ -451,7 +451,7 @@ func TestProjectLayerRefusesLegacyBaseEvenIfNoWorkflowUsesTheProfile(t *testing.
 // layerProblems is the problems of text, joined, as a caller prints them.
 func layerProblems(t *testing.T, text string) string {
 	t.Helper()
-	l, ps := ParseProjectLayer([]byte(text), testAnchor)
+	l, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) == 0 {
 		t.Fatalf("layer accepted: %+v", l)
 	}
@@ -765,8 +765,8 @@ func TestProjectLayerRawAndTree(t *testing.T) {
 	if !ok || prs["node-web"] == nil || nodeValue(l.tree["default_profile"]) != "java-service" {
 		t.Fatalf("tree = %v", l.tree)
 	}
-	if got := LayerCopyKey("acme-web"); got != "builds/acme-web/project-layer.yaml" {
-		t.Fatalf("LayerCopyKey = %q", got)
+	if got := ReposCopyKey("acme-web"); got != "builds/acme-web/project-repos.yaml" {
+		t.Fatalf("ReposCopyKey = %q", got)
 	}
 }
 
@@ -841,7 +841,7 @@ func TestProjectLayerIgnoresCheckoutShared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, ps := ParseProjectLayer(data, LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	l, ps := ParseProjectRepos(data, ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if l == nil || len(ps) > 0 {
 		t.Fatalf("a profile declaring checkout: shared parsed to %v with problems %v, want none: the key decodes and is ignored (IM1)", l, ps)
 	}
@@ -857,7 +857,7 @@ func TestProjectLayerIgnoresCheckoutShared(t *testing.T) {
 
 // TestProjectLayerCorpus walks the valid and invalid project-layer corpus.
 func TestProjectLayerCorpus(t *testing.T) {
-	a := LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	a := ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, kind := range []string{"valid", "invalid"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "project-layer", kind, "*.yaml"))
 		if err != nil || len(files) == 0 {
@@ -868,7 +868,7 @@ func TestProjectLayerCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			l, ps := ParseProjectLayer(data, a)
+			l, ps := ParseProjectRepos(data, a)
 			switch {
 			case kind == "valid" && len(ps) > 0:
 				t.Errorf("%s: unexpected problems %v", f, ps)
@@ -924,7 +924,7 @@ defaults:
       - { name: payments, match: "payments/**", level: hotfix }
       - { name: payments-again, match: "payments/**", level: pro }
 `
-	_, ps := ParseProjectLayer([]byte(text), testAnchor)
+	_, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) != 1 || ps[0].Path != "defaults.rigor.areas[1]" {
 		t.Fatalf("problems = %s", problemsText(ps))
 	}
@@ -967,7 +967,7 @@ defaults:
       acme/legacy-api: pro
       acme/payments-core: critical
 `
-	l, ps := ParseProjectLayer([]byte(text), testAnchor)
+	l, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("problems = %s", problemsText(ps))
 	}
@@ -1072,7 +1072,7 @@ defaults:
       acme/legacy-api: pro
       acme/app: startup
 `
-	l, ps := ParseProjectLayer([]byte(text), testAnchor)
+	l, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("problems = %s", problemsText(ps))
 	}
@@ -1082,7 +1082,7 @@ defaults:
 	}
 	// A layer that states no repository at all names none, and so does no layer
 	// at all: doctor's line is about names, and an empty list is not a finding.
-	for _, nilish := range []*ProjectLayer{nil, {}} {
+	for _, nilish := range []*ProjectRepos{nil, {}} {
 		if got := RigorRepoNamesOf(nilish); got != nil {
 			t.Errorf("RigorRepoNamesOf(%+v) = %v; want none", nilish, got)
 		}
@@ -1100,7 +1100,7 @@ func TestLayerRefusesAMemberPathThatLeavesItsRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, ps := ParseProjectLayer(data, LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	l, ps := ParseProjectRepos(data, ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if l != nil {
 		t.Fatal("the layer parsed")
 	}
@@ -1147,7 +1147,7 @@ defaults:
 			"defaults.rigor.repos.console-web", "must be a repository name, owner/name",
 		},
 	} {
-		_, ps := ParseProjectLayer([]byte(head+c.body), testAnchor)
+		_, ps := ParseProjectRepos([]byte(head+c.body), testAnchor)
 		if !hasProblem(ps, c.path, c.want, 0) {
 			t.Errorf("%s: problems = %s; want %s refused with %q", c.name, problemsText(ps), c.path, c.want)
 		}
@@ -1172,7 +1172,7 @@ func TestLayerResolvesAWrittenHotfix(t *testing.T) {
 		{"as a per-repo level", "    repos:\n      acme/payments-core: hotfix\n"},
 	} {
 		text := "version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor:\n" + c.body
-		if _, ps := ParseProjectLayer([]byte(text), testAnchor); len(ps) > 0 {
+		if _, ps := ParseProjectRepos([]byte(text), testAnchor); len(ps) > 0 {
 			t.Errorf("hotfix %s: refused with %s; the write command is what refuses hotfix (D834), never the file", c.name, problemsText(ps))
 		}
 	}
@@ -1249,7 +1249,7 @@ workflows:
 	// The layer's copy of the block is held to the same rules as the
 	// repository's: the same config.ReviewLevels.Validate, refused at the
 	// layer's own path so the launcher is told which key of which file.
-	_, ps = ParseProjectLayer([]byte(head+`defaults:
+	_, ps = ParseProjectRepos([]byte(head+`defaults:
   agent:
     levels:
       l2: { effort: auto }
@@ -1377,8 +1377,8 @@ func TestCatalogCheckUnpausedByDefault(t *testing.T) {
 	// A caller holding no layer is the same answer as one holding a layer that
 	// wrote nothing: the default belongs to the read, not to the file, so a
 	// resolve with no project layer runs the schedule too.
-	var none *ProjectLayer
-	if none.CatalogCheckPaused() || (&ProjectLayer{}).CatalogCheckPaused() {
+	var none *ProjectRepos
+	if none.CatalogCheckPaused() || (&ProjectRepos{}).CatalogCheckPaused() {
 		t.Error("a layer that wrote nothing pauses the catalog check: it runs by default (D3444)")
 	}
 }
@@ -1401,8 +1401,8 @@ func TestReportsStillPaused(t *testing.T) {
 			}
 		})
 	}
-	var none *ProjectLayer
-	if !none.ReportsPaused() || !(&ProjectLayer{}).ReportsPaused() {
+	var none *ProjectRepos
+	if !none.ReportsPaused() || !(&ProjectRepos{}).ReportsPaused() {
 		t.Error("a layer that wrote nothing runs the reports job: the value nobody wrote must be the safe one")
 	}
 }
@@ -1435,7 +1435,7 @@ func TestProjectLayerRefusesAJobsKeyItDoesNotKnow(t *testing.T) {
 		{"the block under defaults", head + "defaults:\n  jobs:\n    reports: { paused: false }\n", "defaults.jobs: is not a fugaro.yaml key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, ps := ParseProjectLayer([]byte(tc.text), testAnchor)
+			_, ps := ParseProjectRepos([]byte(tc.text), testAnchor)
 			var msgs []string
 			for _, p := range ps {
 				msgs = append(msgs, p.String())
@@ -1464,7 +1464,7 @@ func TestProjectLayerJobsIsTopLevel(t *testing.T) {
 	if !l.SetsJobs() {
 		t.Error("SetsJobs = false for a layer whose text writes jobs:")
 	}
-	if _, ps := ParseProjectLayer([]byte(head+"defaults:\n  jobs:\n    catalog_check: { paused: false }\n"), testAnchor); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte(head+"defaults:\n  jobs:\n    catalog_check: { paused: false }\n"), testAnchor); len(ps) == 0 {
 		t.Error("defaults.jobs was accepted: the block is a top-level key of the layer file")
 	}
 	// The key decides, whatever it holds: `jobs:` with nothing under it and an
@@ -1479,7 +1479,7 @@ func TestProjectLayerJobsIsTopLevel(t *testing.T) {
 	if l := mustLayer(t, head+"jobs: { catalog_check: { paused: false } }\n"); l.SetsJobs() != true {
 		t.Error("SetsJobs = false for a layer that writes jobs:")
 	}
-	if (*ProjectLayer)(nil).SetsJobs() {
+	if (*ProjectRepos)(nil).SetsJobs() {
 		t.Error("SetsJobs = true for no layer at all")
 	}
 }
@@ -1519,7 +1519,7 @@ func TestProjectLayerRigorMembersAreReadFromTheText(t *testing.T) {
 			}
 		})
 	}
-	if (*ProjectLayer)(nil).SetsRigorMembers() {
+	if (*ProjectRepos)(nil).SetsRigorMembers() {
 		t.Error("SetsRigorMembers = true for no layer at all")
 	}
 }
@@ -1608,7 +1608,7 @@ func TestProjectLayerSecurityDecodesStrictly(t *testing.T) {
 // Mutation (run, restored): drop "security" from layerTopKeys and the first
 // sample fails, the refusal naming the list without it.
 func TestProjectLayerSecurityIsInTheTopKeyAllowList(t *testing.T) {
-	if _, ps := ParseProjectLayer([]byte(layerHead+"security:\n  always_level_3: true\n"), testAnchor); len(ps) != 0 {
+	if _, ps := ParseProjectRepos([]byte(layerHead+"security:\n  always_level_3: true\n"), testAnchor); len(ps) != 0 {
 		t.Errorf("a security: block at the top level was refused: %v", ps)
 	}
 	if !slices.Contains(layerTopKeys, "security") {
@@ -1633,7 +1633,7 @@ func TestProjectLayerSecurityIsInTheTopKeyAllowList(t *testing.T) {
 	if l := mustLayer(t, layerHead+"security:\n  patterns:\n    - { name: payments, match: \"internal/payments/**\", category: credentials }\n"); !l.SetsSecurity() {
 		t.Error("SetsSecurity = false for a layer that writes security: with rows")
 	}
-	if (*ProjectLayer)(nil).SetsSecurity() {
+	if (*ProjectRepos)(nil).SetsSecurity() {
 		t.Error("SetsSecurity = true for no layer at all")
 	}
 }
@@ -1677,7 +1677,7 @@ func TestTheProjectLayerFileRefusesAReportsCommitKey(t *testing.T) {
 }
 
 // TestProjectLayerSecuritySchemaAgreesWithTheLayerParser: two surfaces read
-// the layer file, the strict decoder a run uses and project-layer.schema.json
+// the layer file, the strict decoder a run uses and project-repos.schema.json
 // a repository's CI may check against, and a block one refuses while the other
 // accepts is a red check nobody can reproduce (the reason
 // TestABSchemasMatchDecoder exists for ab:). The schema carries the same
@@ -1695,7 +1695,7 @@ func TestTheProjectLayerFileRefusesAReportsCommitKey(t *testing.T) {
 // asymmetry for the repository's block, and $defs.securityPattern's description
 // names both.
 func TestProjectLayerSecuritySchemaAgreesWithTheLayerParser(t *testing.T) {
-	sch := compileABSchema(t, "project-layer.schema.json")
+	sch := compileABSchema(t, "project-repos.schema.json")
 	floor := sensitivity.Floor()[0].Name
 	const rows = "security:\n  patterns:\n"
 	for _, tc := range []struct {
@@ -1739,12 +1739,12 @@ func TestProjectLayerSecuritySchemaAgreesWithTheLayerParser(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			text := layerHead + tc.body
-			_, ps := ParseProjectLayer([]byte(text), testAnchor)
+			_, ps := ParseProjectRepos([]byte(text), testAnchor)
 			if got := len(ps) == 0; got != tc.ok {
 				t.Fatalf("the decoder accepted = %v, want %v (problems: %v)", got, tc.ok, ps)
 			}
 			if got := abSchemaAccepts(t, sch, text); got != tc.ok {
-				t.Errorf("project-layer.schema.json accepted = %v, want %v: the schema and the decoder disagree", got, tc.ok)
+				t.Errorf("project-repos.schema.json accepted = %v, want %v: the schema and the decoder disagree", got, tc.ok)
 			}
 		})
 	}
@@ -1757,11 +1757,11 @@ func TestProjectLayerSecuritySchemaAgreesWithTheLayerParser(t *testing.T) {
 		{"a name repeated in the list", rows + "    - { name: deploy, match: \"deploy/**\", category: targets }\n    - { name: deploy, match: \"infra/**\", category: targets }\n", "validateSecurity refuses a name repeated inside one list, which no schema of a single row can see"},
 	} {
 		t.Run("schema looser/"+tc.name, func(t *testing.T) {
-			if _, ps := ParseProjectLayer([]byte(layerHead+tc.body), testAnchor); len(ps) == 0 {
+			if _, ps := ParseProjectRepos([]byte(layerHead+tc.body), testAnchor); len(ps) == 0 {
 				t.Errorf("the decoder accepted it, want a refusal: %s", tc.why)
 			}
 			if !abSchemaAccepts(t, sch, layerHead+tc.body) {
-				t.Errorf("project-layer.schema.json refused it, and the schema is the looser side here: %s", tc.why)
+				t.Errorf("project-repos.schema.json refused it, and the schema is the looser side here: %s", tc.why)
 			}
 		})
 	}

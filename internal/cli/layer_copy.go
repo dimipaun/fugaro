@@ -12,27 +12,27 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// errNewerLayerCopy is writeLayerCopy's report that, between its own read
+// errNewerReposCopy is writeReposCopy's report that, between its own read
 // of the copy and its write, another publisher's fan-out already wrote a
 // copy here: the object in place is at least as current as data, so
 // nothing of this publish is lost. fanOutLayer reports this and stops
 // rather than treating it as a failed write of this publish's own.
-var errNewerLayerCopy = errors.New("a newer publish already wrote this repository's copy")
+var errNewerReposCopy = errors.New("a newer publish already wrote this repository's copy")
 
-// writeLayerCopy makes builds/<slug>/project-layer.yaml, the copy the daily
+// writeReposCopy makes builds/<slug>/project-repos.yaml, the copy the daily
 // image check and Cloud Build read (decision L6), hold data, writing only
-// when it differs, except that an existing object over LayerMaxBytes
+// when it differs, except that an existing object over ReposMaxBytes
 // cannot be read to compare: it is always overwritten (ReadMax's old is
 // nil for it, so the equality check below never fires). nil data removes
 // a copy. The write itself is conditioned on the copy this call read
 // (ReplaceIfType when it existed, Create when it did not), so a publisher
 // slower than a concurrent one can never overwrite that one's newer copy
-// with this call's older data (errNewerLayerCopy instead); the oversized
+// with this call's older data (errNewerReposCopy instead); the oversized
 // case stays an unconditional Put, as it always was, since there is
 // nothing here to condition it on.
-func writeLayerCopy(ctx context.Context, b *blobx.Bucket, slug string, data []byte) error {
-	key := config.LayerCopyKey(slug)
-	old, gen, err := b.ReadMax(ctx, key, config.LayerMaxBytes)
+func writeReposCopy(ctx context.Context, b *blobx.Bucket, slug string, data []byte) error {
+	key := config.ReposCopyKey(slug)
+	old, gen, err := b.ReadMax(ctx, key, config.ReposMaxBytes)
 	exists := err == nil || errors.Is(err, blobx.ErrTooLarge)
 	switch {
 	case err == nil && data != nil && bytes.Equal(old, data):
@@ -100,14 +100,14 @@ func writeLayerCopy(ctx context.Context, b *blobx.Bucket, slug string, data []by
 		_, werr = b.Create(ctx, key, data, "application/yaml")
 	}
 	if errors.Is(werr, blobx.ErrConflict) || errors.Is(werr, blobx.ErrExists) {
-		return errNewerLayerCopy
+		return errNewerReposCopy
 	}
 	return operatorWriteErr(url, key, werr, layerCopyWriteLead)
 }
 
-// layerCopyWriteLead and layerCopyRemoveLead are writeLayerCopy's own
+// layerCopyWriteLead and layerCopyRemoveLead are writeReposCopy's own
 // lead-ins for operatorWriteErr (internal/cli/operator_write.go):
-// writeLayerCopy's only caller is fanOutLayer, always after the project
+// writeReposCopy's only caller is fanOutLayer, always after the project
 // layer itself has already been published, so operatorWriteErr's default
 // ("nothing was published") would be false here.
 const (
@@ -115,12 +115,12 @@ const (
 	layerCopyRemoveLead = "the layer was published, but this repository's copy was not removed"
 )
 
-// layerCopyRemovalRace is a test seam between writeLayerCopy's
+// layerCopyRemovalRace is a test seam between writeReposCopy's
 // oversized-removal read of the object's generation and its conditional
 // delete, mirroring config_publish.go's layerPublishRace.
 var layerCopyRemovalRace = func(ctx context.Context, b *blobx.Bucket, key string) {}
 
-// layerCopyWriteRace is a test seam between writeLayerCopy's read of the
+// layerCopyWriteRace is a test seam between writeReposCopy's read of the
 // copy (old, gen) and its conditional write, mirroring layerCopyRemovalRace
 // above and config_publish.go's layerPublishRace: a test hook can write a
 // different copy here to simulate a faster, concurrent publisher's fan-out

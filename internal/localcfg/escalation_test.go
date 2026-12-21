@@ -210,7 +210,7 @@ func TestEscalationKeysRefusedInProjectLayer(t *testing.T) {
 	// The same guard as the repository's: a head the layer parser accepts, so
 	// the block is the only problem the documents below can carry.
 	const escalationLayerHead = "version: 1\nproject: acme\ngcp_project: acme-1\n"
-	if _, ps := config.ParseProjectLayer([]byte(escalationLayerHead), config.LayerAnchor{}); len(ps) > 0 {
+	if _, ps := config.ParseProjectRepos([]byte(escalationLayerHead), config.ReposAnchor{}); len(ps) > 0 {
 		t.Fatalf("the head this test is built on is refused: %v", ps)
 	}
 	for _, doc := range []string{
@@ -218,7 +218,7 @@ func TestEscalationKeysRefusedInProjectLayer(t *testing.T) {
 		escalationLayerHead + "defaults:\n  escalation:\n    ready_drafts: true\n",
 		escalationLayerHead + "profiles:\n  web:\n    escalation:\n      r2_coder: strongest\n",
 	} {
-		_, ps := config.ParseProjectLayer([]byte(doc), config.LayerAnchor{})
+		_, ps := config.ParseProjectRepos([]byte(doc), config.ReposAnchor{})
 		if !strings.Contains(problemText(ps), "escalation") {
 			t.Errorf("the project layer does not refuse the block by name (%v):\n%s", ps, doc)
 		}

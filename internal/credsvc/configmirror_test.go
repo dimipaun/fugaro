@@ -84,7 +84,7 @@ func mirrorReq(doc string, gen int64) creds.ConfigMirrorRequest {
 }
 
 var layerObjs = func() fakeConfigObjects {
-	return fakeConfigObjects{config.LayerKey + "#7": []byte("version: 3\n"), configMirrorProjectKey + "#9": []byte("name: p\n")}
+	return fakeConfigObjects{config.ReposKey + "#7": []byte("version: 3\n"), configMirrorProjectKey + "#9": []byte("name: p\n")}
 }
 
 func TestMirrorCommitsThePublishedBytes(t *testing.T) {

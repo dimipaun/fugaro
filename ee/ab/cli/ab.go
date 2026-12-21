@@ -289,7 +289,7 @@ func slugOfRecord(rec runstore.Record, slugs []string) string {
 // out -- and every mode of a project that has published no layer -- filled in
 // from the figure Fugaro ships.
 //
-// The layer is read the way a launch reads it (fcli.ProjectLayerOf: the
+// The layer is read the way a launch reads it (fcli.ProjectReposOf: the
 // bucket's object, with a cached copy standing in only when the bucket cannot
 // be reached at all and that copy is inside the offline limit). Reading the
 // bucket rather than the cache file is what makes a layer published after this
@@ -301,7 +301,7 @@ func slugOfRecord(rec runstore.Record, slugs []string) string {
 // object -- a cached copy and its age, or why no layer applies -- instead of
 // silently reading the advice at another project's rates.
 func abRateSource(ctx context.Context, lc *localcfg.Config) (map[rigor.Rigor]float64, string, error) {
-	layer, note, err := fcli.ProjectLayerOf(ctx, lc)
+	layer, note, err := fcli.ProjectReposOf(ctx, lc)
 	if err != nil {
 		return nil, "", err
 	}

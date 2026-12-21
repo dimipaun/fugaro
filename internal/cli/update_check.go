@@ -320,10 +320,10 @@ func checkCloudStep(ctx context.Context, u *stepCtx) stepResult {
 		return stepResult{state: stepSkipped, reason: "no local project config selects a project here, so no repository was read: " + c.why}
 	}
 	layerFile := ""
-	if p, err := localcfg.LayerFile(os.Getenv, c.lc.Name); err == nil {
+	if p, err := localcfg.ReposFile(os.Getenv, c.lc.Name); err == nil {
 		layerFile = p
 	}
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: c.lc, LayerFile: layerFile})
+	views, _ := enrolledRepos(ctx, enrolledIn{LC: c.lc, ReposFile: layerFile})
 	if len(views) == 0 {
 		return stepResult{state: stepSkipped, reason: "no repository of this project was read, so there is no job image to judge"}
 	}

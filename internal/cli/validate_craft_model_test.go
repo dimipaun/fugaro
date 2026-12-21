@@ -425,7 +425,7 @@ defaults:
 // of them can repeat it either.
 func TestValidateNamesAnInheritedCraftModelProblemOnce(t *testing.T) {
 	craftFixtureWith(t, "budget: { allowed_models: [\"claude-opus-4\"] }\n")
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "aurora-gcp", Bucket: "fugaro-runs-aurora-gcp", CheckedAt: time.Now(),
 		YAML: cropLayerNoReviewCraft,
 	}); err != nil {

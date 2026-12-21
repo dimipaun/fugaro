@@ -90,7 +90,7 @@ func TestDoctorFlagsLayerDrift(t *testing.T) {
 		t.Fatalf("a run on an older layer: %+v", c)
 	}
 	writeRunRecord(t, f, slug, "20261008-092000-cccc", &runstore.ProjectLayerRecord{SHA256: config.LayerSum([]byte(testProjectLayer)), Generation: 2, Applied: true})
-	writeBucketFile(t, f, config.LayerCopyKey(slug), testProjectLayer)
+	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
 	cs = doctorLayerChecks(ctx, lc, dir, rf)
 	if layerCheck(cs, "project-layer-drift") != nil || layerCheck(cs, "project-layer-copy") != nil {
 		t.Fatalf("current run and copy still flagged: %+v", cs)
@@ -377,7 +377,7 @@ func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(runs, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runs, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runs, "fugaro", "project-repos.yaml"), []byte(testProjectLayer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfgData, err := os.ReadFile(r.cfgPath)
@@ -407,7 +407,7 @@ func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 // TestDoctorLayerCopyCheckSilentOnOtherReadErrors: layerCopyCheck must say
 // nothing for a read failure that isn't "no such object" — only a genuinely
 // missing copy (blobx.ErrNotExist) is reported; this rig produces a copy
-// object over config.LayerMaxBytes, so ReadMax's own error is
+// object over config.ReposMaxBytes, so ReadMax's own error is
 // blobx.ErrTooLarge, not ErrNotExist.
 //
 // Mutation (run, restore): delete the `case err != nil: return nil` line,
@@ -420,7 +420,7 @@ func TestDoctorLayerCopyCheckSilentOnOtherReadErrors(t *testing.T) {
 	publishedLayer(t, f, testProjectLayer)
 	dir := layerCheckout(t, f, minimalAnchored)
 	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.LayerCopyKey(slug), strings.Repeat("a", config.LayerMaxBytes+1))
+	writeBucketFile(t, f, config.ReposCopyKey(slug), strings.Repeat("a", config.ReposMaxBytes+1))
 	lc := fileEnv(t, f).lc
 	ctx := context.Background()
 	rf := resolvedLayerFixture(t, ctx, lc, dir)
@@ -455,7 +455,7 @@ func TestDoctorHelpMentionsTheLayerChecks(t *testing.T) {
 func TestDoctorSaysNothingAboutTheMinimalLayerFile(t *testing.T) {
 	isolateProjects(t, t.TempDir())
 	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +487,7 @@ func TestDoctorSaysNothingAboutTheMinimalLayerFile(t *testing.T) {
 func TestDoctorReadsTheMinimalLayerFileAsAbsentWhenOneIsPublished(t *testing.T) {
 	isolateProjects(t, t.TempDir())
 	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestDoctorReadsTheMinimalLayerFileAsAbsentWhenOneIsPublished(t *testing.T) 
 	if err := os.WriteFile(path, layerRigorShell(lc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	published := resolvedFile{Layer: foundLayer{Layer: &config.ProjectLayer{Version: 1, Project: lc.Name, GCPProject: lc.GCPProject, SHA256: "cafe"}}}
+	published := resolvedFile{Layer: foundLayer{Layer: &config.ProjectRepos{Version: 1, Project: lc.Name, GCPProject: lc.GCPProject, SHA256: "cafe"}}}
 	cs := localLayerFileCheck(lc, published)
 	if len(cs) != 1 || !strings.Contains(cs[0].Problem, "does not exist while a project layer is published") {
 		t.Fatalf("the shell is reported as the owner's file: %+v", cs)

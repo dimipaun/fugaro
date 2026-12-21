@@ -620,7 +620,7 @@ func TestSettingsSetWritesNothingInTheCloud(t *testing.T) {
 // fugaro.yaml.
 func TestTheThreeEditorsPreserveBytesTheSameWay(t *testing.T) {
 	_, localPath := settingsWriteHome(t)
-	layerPath, err := localcfg.LayerFile(os.Getenv, "aurora")
+	layerPath, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -993,7 +993,7 @@ func TestSettingsAddHintListKeysAreTheKeysThatTakeAList(t *testing.T) {
 // the caller adds.
 func settingsWriteLayerFile(t *testing.T, extra string) string {
 	t.Helper()
-	path, err := localcfg.LayerFile(os.Getenv, "aurora")
+	path, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1514,7 +1514,7 @@ func TestSettingsSetConcreteWildcardKeyCreatesTheBlock(t *testing.T) {
 	if !strings.Contains(out, "applied "+initflow.Layer) {
 		t.Errorf("a layer write does not close on the stage that publishes it:\n%s", out)
 	}
-	layer, ps := config.ParseProjectLayer([]byte(readFileString(t, path)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	layer, ps := config.ParseProjectRepos([]byte(readFileString(t, path)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer file the write produced does not read back: %s", ps[0].String())
 	}
@@ -2416,7 +2416,7 @@ func TestSettingsSetAgentBudgetRaiseRefusesInAnAgentSession(t *testing.T) {
 	// repository's file that writes no cap of its own is the same widening when
 	// the layer below already holds one.
 	settingsWriteCheckout(t, settingsRepoYAML(""))
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "aurora-gcp",
 		Bucket:     "fugaro-runs-aurora-gcp",
 		CheckedAt:  time.Now(),
@@ -3174,7 +3174,7 @@ func TestAgentSessionRefusedLayerProfileSecrets(t *testing.T) {
 func settingsListKeyRefusal(t *testing.T, extra ...string) {
 	t.Helper()
 	settingsWriteFixtures(t)
-	layerFile, err := localcfg.LayerFile(os.Getenv, "aurora")
+	layerFile, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}

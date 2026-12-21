@@ -77,8 +77,8 @@ Each constraint names the test that pins it.
 
 ### T2: the schemas
 
-- Acceptance: `cache` items in `schemas/fugaro.schema.json`, and in the profiles of `schemas/project-layer.schema.json`, accept `rollover` (enum `week`, `month`, `none`) and `warm` (a string; empty means unset, as the loader reads it), and still refuse any other key.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+- Acceptance: `cache` items in `schemas/fugaro.schema.json`, and in the profiles of `schemas/project-repos.schema.json`, accept `rollover` (enum `week`, `month`, `none`) and `warm` (a string; empty means unset, as the loader reads it), and still refuse any other key.
+- Files: `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`.
 - Tests: `TestFugaroSchemaCacheEntry`.
 - Command: `go test ./schemas/ -run TestFugaroSchemaCacheEntry -count=1`
 - Red step: an example with `rollover: week` fails validation.
@@ -229,7 +229,7 @@ Each constraint names the test that pins it.
   - In a version-2 `fugaro.yaml`, `warm` takes a list through command-lists' item decoder, joined as that plan's R1 says. A string there is refused, as for the six keys.
   - The same holds for a version-2 layer.
   - The schemas gain the list form.
-- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/cache_entry_test.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`.
+- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/cache_entry_test.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`.
 - Command: `go test ./internal/config/ -run 'TestCacheEntry' -count=1 && go test ./schemas/ -count=1`
 - Depends on: T1, T2, and command-lists T1, T2 and T3. That is a cross-plan edge the graph cannot hold.
 - Release: if command-lists' version 2 is already released when T1 merges, T10 rides the same release as T1, so no released version 2 ever takes `warm` as a string.

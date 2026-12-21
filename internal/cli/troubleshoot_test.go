@@ -715,7 +715,7 @@ func TestTroubleshootReportsTheModelOutsideACheckout(t *testing.T) {
 			x.id = tsFailedLog(t, time.Now().UTC(), "Failed in 1.0s")
 			x.diag = diagnoseagent.Diagnosis{Outcome: diagnoseagent.OutcomeConfiguration, Text: "the answer"}
 			if c.layer != "" {
-				path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.layer.yaml")
+				path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.repos.yaml")
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
 				}

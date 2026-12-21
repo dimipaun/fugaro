@@ -34,7 +34,7 @@ func TestFindLayerReadsTheBucketEveryTime(t *testing.T) {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
 	v2 := strings.Replace(testProjectLayer, "model: claude-sonnet-5-5,", "review_rounds: 2, model: claude-sonnet-5-5,", 1)
-	writeBucketFile(t, f, config.LayerKey, v2)
+	writeBucketFile(t, f, config.ReposKey, v2)
 	second, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(time.Minute))
 	if err != nil || second.Layer.SHA256 != config.LayerSum([]byte(v2)) || second.Note != "" {
 		t.Fatalf("second = %+v, %v", second, err)
@@ -43,7 +43,7 @@ func TestFindLayerReadsTheBucketEveryTime(t *testing.T) {
 
 // TestProjectLayerOfAnchorsOnTheConfig: the seam a moved command reads the
 // project layer through is findLayer under the selected config's own anchor (the
-// anchor `fugaro config layer` builds when it runs outside a checkout), so a
+// anchor `fugaro config repos` builds when it runs outside a checkout), so a
 // caller gets the bucket's own object with no note, the line that says what
 // stood in when the read fell back, and an error rather than "no layer" for an
 // object this build cannot use.
@@ -52,13 +52,13 @@ func TestProjectLayerOfAnchorsOnTheConfig(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	lc := fileEnv(t, f).lc
-	layer, note, err := ProjectLayerOf(context.Background(), lc)
+	layer, note, err := ProjectReposOf(context.Background(), lc)
 	if err != nil || layer == nil || note != "" || layer.SHA256 != config.LayerSum([]byte(testProjectLayer)) {
-		t.Fatalf("ProjectLayerOf = %+v, %q, %v", layer, note, err)
+		t.Fatalf("ProjectReposOf = %+v, %q, %v", layer, note, err)
 	}
 	// A config naming no project has no anchor to read a layer under, and the
 	// caller is told that rather than being handed another project's layer.
-	none, noneNote, err := ProjectLayerOf(context.Background(), &localcfg.Config{})
+	none, noneNote, err := ProjectReposOf(context.Background(), &localcfg.Config{})
 	if err != nil || none != nil || !strings.Contains(noneNote, "names no project") {
 		t.Fatalf("unanchored = %+v, %q, %v", none, noneNote, err)
 	}
@@ -70,13 +70,13 @@ func TestProjectLayerOfAnchorsOnTheConfig(t *testing.T) {
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
-	layer, note, err = ProjectLayerOf(context.Background(), lc)
+	layer, note, err = ProjectReposOf(context.Background(), lc)
 	if err != nil || layer == nil || !strings.Contains(note, "using the cached project layer") || !strings.Contains(note, "old") {
 		t.Fatalf("unreachable = %+v, %q, %v", layer, note, err)
 	}
 	layerRead = read
-	writeBucketFile(t, f, config.LayerKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles: [1]\n")
-	if _, _, err := ProjectLayerOf(context.Background(), lc); err == nil || !strings.Contains(err.Error(), "is invalid") {
+	writeBucketFile(t, f, config.ReposKey, "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles: [1]\n")
+	if _, _, err := ProjectReposOf(context.Background(), lc); err == nil || !strings.Contains(err.Error(), "is invalid") {
 		t.Fatalf("an invalid published layer = %v, want the read's own refusal", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestFindLayerRefusesAnInvalidObject(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, layerWithDefaults("  followup: { trusted: ['1'] }\n"))
 	_, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), fileEnv(t, f).lc, layerOptions{}, layerNow)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro/project-layer.yaml is invalid") ||
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro/project-repos.yaml is invalid") ||
 		!strings.Contains(err.Error(), "followup.trusted may only be set in: repo") {
 		t.Fatalf("err = %v", err)
 	}
@@ -292,7 +292,7 @@ func TestFindLayerOversizedObjectIsAlwaysAnError(t *testing.T) {
 	read := layerRead
 	t.Cleanup(func() { layerRead = read })
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
-		return nil, 0, fmt.Errorf("%s: %w (70000 bytes, the cap is %d)", config.LayerKey, blobx.ErrTooLarge, config.LayerMaxBytes)
+		return nil, 0, fmt.Errorf("%s: %w (70000 bytes, the cap is %d)", config.ReposKey, blobx.ErrTooLarge, config.ReposMaxBytes)
 	}
 	for _, lenient := range []bool{false, true} {
 		got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Lenient: lenient}, layerNow)
@@ -313,7 +313,7 @@ func TestFindLayerAbsentDropsStaleCache(t *testing.T) {
 	if _, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := localcfg.LoadLayerCache(os.Getenv, "aurora"); !ok {
+	if _, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); !ok {
 		t.Fatal("expected a cache entry after the first read")
 	}
 	read := layerRead
@@ -323,7 +323,7 @@ func TestFindLayerAbsentDropsStaleCache(t *testing.T) {
 	if err != nil || got.Layer != nil {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if _, ok := localcfg.LoadLayerCache(os.Getenv, "aurora"); ok {
+	if _, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); ok {
 		t.Fatal("a stale cache entry survived the layer going absent")
 	}
 }
@@ -339,11 +339,11 @@ func TestFindLayerInvalidObjectDropsTheCache(t *testing.T) {
 	if _, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow); err != nil {
 		t.Fatal(err)
 	}
-	writeBucketFile(t, f, config.LayerKey, layerWithDefaults("  followup: { trusted: ['1'] }\n"))
+	writeBucketFile(t, f, config.ReposKey, layerWithDefaults("  followup: { trusted: ['1'] }\n"))
 	if _, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(time.Minute)); err == nil {
 		t.Fatal("a forged object was accepted")
 	}
-	if _, ok := localcfg.LoadLayerCache(os.Getenv, "aurora"); ok {
+	if _, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); ok {
 		t.Fatal("the cache survived an invalid published object")
 	}
 }
@@ -357,7 +357,7 @@ func TestFindLayerCorruptCacheFailsClosed(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	lc := fileEnv(t, f).lc
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: layerNow,
 		YAML: layerWithDefaults("  followup: { trusted: ['1'] }\n"),
 	}); err != nil {
@@ -372,7 +372,7 @@ func TestFindLayerCorruptCacheFailsClosed(t *testing.T) {
 	case strings.Contains(err.Error(), "ask an operator"):
 		t.Fatalf("blames an operator for a local cache problem: %v", err)
 	}
-	if _, ok := localcfg.LoadLayerCache(os.Getenv, "aurora"); ok {
+	if _, ok := localcfg.LoadReposCache(os.Getenv, "aurora"); ok {
 		t.Fatal("the corrupt cache entry survived")
 	}
 }
@@ -392,7 +392,7 @@ func TestFindLayerOfflineRefusesACacheOfAnotherInstallation(t *testing.T) {
 			isolateCache(t)
 			publishedLayer(t, f, "")
 			lc := fileEnv(t, f).lc
-			if err := localcfg.SaveLayerCache(os.Getenv, "aurora", tc.entry); err != nil {
+			if err := localcfg.SaveReposCache(os.Getenv, "aurora", tc.entry); err != nil {
 				t.Fatal(err)
 			}
 			got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow.Add(time.Minute))
@@ -551,7 +551,7 @@ func TestFindLayerOfflineNoteNamesItsTrueReason(t *testing.T) {
 		t.Fatalf("--offline with a config selected: got %+v, %v", got, err)
 	}
 
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: layerNow, YAML: testProjectLayer,
 	}); err != nil {
 		t.Fatal(err)
@@ -589,7 +589,7 @@ func TestFindLayerOpenFailureGoesThroughBucketErrFor(t *testing.T) {
 // mismatched repository and layer; config.Resolve's own anchor check
 // refuses that pairing regardless.
 func TestResolveRefusesALayerOfAnotherProject(t *testing.T) {
-	layer, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	layer, ps := config.ParseProjectRepos([]byte(testProjectLayer), config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if len(ps) > 0 {
 		t.Fatalf("test layer: %v", ps)
 	}
@@ -625,7 +625,7 @@ func TestFindLayerFromData(t *testing.T) {
 
 // o.File (--project-layer FILE) never touches the bucket, succeeds on a
 // valid file, fails naming the path on an invalid one, and surfaces
-// readLayerFile's own errors (here, a missing file) as a user error.
+// readReposFile's own errors (here, a missing file) as a user error.
 func TestFindLayerFromFile(t *testing.T) {
 	opens := 0
 	open := layerBucketOpener
@@ -673,18 +673,18 @@ func TestFindLayerNoBucketIsNone(t *testing.T) {
 	}
 }
 
-// readLayerFile's own error paths: a missing file; a non-regular file
+// readReposFile's own error paths: a missing file; a non-regular file
 // (a directory, a FIFO, a symlink to each and to a regular file); and one
 // over the size limit. A regular file within the limit is read whole. This
 // is now config.ReadRegular, the one reader of an untrusted path in this
 // codebase (readFugaroYAML, its other caller, has the identical table in
 // TestReadFugaroYAMLRefusesWhatIsNotARegularFile); this test exists to
-// pin that readLayerFile is really that reader, not a reader of its own
-// that could drift from it (as it once did: the previous readLayerFile
+// pin that readReposFile is really that reader, not a reader of its own
+// that could drift from it (as it once did: the previous readReposFile
 // opened the path directly, following a symlink to any file the user
 // could read).
 //
-// Mutation (run, restore): revert readLayerFile to open the path directly
+// Mutation (run, restore): revert readReposFile to open the path directly
 // (os.OpenFile without O_NOFOLLOW, as it did before), and the "symlink to
 // a regular file" and "symlink to a directory" cases below fail (the
 // symlink is read or its target's own error shows through, not "symbolic
@@ -692,7 +692,7 @@ func TestFindLayerNoBucketIsNone(t *testing.T) {
 func TestReadLayerFile(t *testing.T) {
 	dir := t.TempDir()
 
-	if _, err := readLayerFile(filepath.Join(dir, "missing.yaml")); err == nil {
+	if _, err := readReposFile(filepath.Join(dir, "missing.yaml")); err == nil {
 		t.Fatal("a missing file was read")
 	}
 
@@ -700,7 +700,7 @@ func TestReadLayerFile(t *testing.T) {
 	if err := os.WriteFile(ok, []byte(testProjectLayer), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, err := readLayerFile(ok)
+	data, err := readReposFile(ok)
 	if err != nil || string(data) != testProjectLayer {
 		t.Fatalf("regular file: got %q, %v", data, err)
 	}
@@ -722,7 +722,7 @@ func TestReadLayerFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	big := filepath.Join(dir, "big.yaml")
-	if err := os.WriteFile(big, make([]byte, config.LayerMaxBytes+1), 0o600); err != nil {
+	if err := os.WriteFile(big, make([]byte, config.ReposMaxBytes+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -742,12 +742,12 @@ func TestReadLayerFile(t *testing.T) {
 			var err error
 			go func() {
 				defer close(done)
-				b, err = readLayerFile(tc.path)
+				b, err = readReposFile(tc.path)
 			}()
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
-				t.Fatal("readLayerFile blocked")
+				t.Fatal("readReposFile blocked")
 			}
 			if err == nil || len(b) != 0 {
 				t.Fatalf("read %d bytes, err %v", len(b), err)

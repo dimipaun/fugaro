@@ -64,7 +64,7 @@ const sidecarStopTimeout = 10 * time.Second
 //
 // The mode used to be read here as the sidecar's own condition (P9): the
 // effective budget mode is the tightest of the installation's ceiling, the
-// default branch's file and the run's own, so no config layer could answer for
+// default branch's file and the run's own, so no config repos could answer for
 // it. That refusal is gone with the mode (AB1b, F15): every run whose
 // credential the gateway can carry has one, so a compression run has the
 // gateway its sidecar chains to.

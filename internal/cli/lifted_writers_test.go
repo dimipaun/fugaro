@@ -103,7 +103,7 @@ func TestModelsUseDefaultsToProject(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", key, err, out)
 		}
 	}
-	l, ps := config.ParseProjectLayer([]byte(readFileString(t, layer)), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	l, ps := config.ParseProjectRepos([]byte(readFileString(t, layer)), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer does not read back after the writes: %s\n%s", ps[0].String(), readFileString(t, layer))
 	}

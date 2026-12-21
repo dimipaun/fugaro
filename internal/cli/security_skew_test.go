@@ -19,10 +19,10 @@ const securitySkewBlock = "security:\n  patterns:\n    - { name: payments, match
 
 // securitySkewLayer is a project layer that writes a top-level security:
 // block, parsed the way repoEngine's resolution parses one.
-func securitySkewLayer(t *testing.T) *config.ProjectLayer {
+func securitySkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nsecurity: { patterns: [ { name: payments, match: \"internal/payments/**\", category: credentials } ], always_level_3: true }\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nsecurity: { patterns: [ { name: payments, match: \"internal/payments/**\", category: credentials } ], always_level_3: true }\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -163,7 +163,7 @@ func validateSecurity(t *testing.T, securityLines string) (validateOutput, error
 // is still the engine's floor of 43 rows" put back, and this fails naming both
 // files.
 func TestSecuritySchemasSayTheListInForceIsResolved(t *testing.T) {
-	for _, path := range []string{"schemas/fugaro.schema.json", "schemas/project-layer.schema.json"} {
+	for _, path := range []string{"schemas/fugaro.schema.json", "schemas/project-repos.schema.json"} {
 		s := readDoc(t, path)
 		for _, want := range []string{
 			"the readers are what resolve them into the one list in force",

@@ -42,7 +42,7 @@ type JSONTotal struct {
 	Percent     *float64 `json:"percent"`
 	// MaxParallel is the concurrent-run cap a launch is checked against
 	// (checkMaxParallel, internal/cli/run.go): the selected config's
-	// max_parallel as the config layer resolved it, which is a figure no budget
+	// max_parallel as the config repos resolved it, which is a figure no budget
 	// node holds -- WatchDeps.emit sets it, not BuildJSON. The engine's own
 	// default (20) is part of that resolution: localcfg hands it to a file that
 	// names none, and it is reported here because 20 is then what the launcher

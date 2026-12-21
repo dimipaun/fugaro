@@ -156,7 +156,7 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// reason the migration's own tests read it from one: the fake drops every
 	// write, and the Layer stage verifies the object it published by reading it
 	// back — a write it cannot see would stop the update at the layer.
-	records[config.LayerKey] = inFlightLayer()
+	records[config.ReposKey] = inFlightLayer()
 	dir := liftConvergeBucket(t)
 	run := startRunInFlight(t, r)
 	holds := holdRunInFlight(t, r, run, dir)

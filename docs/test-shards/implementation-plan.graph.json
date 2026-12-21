@@ -33,7 +33,7 @@
         "paths": [
           "internal/config/layer.go",
           "internal/config/layer_shards_test.go",
-          "schemas/project-layer.schema.json"
+          "schemas/project-repos.schema.json"
         ]
       }
     },

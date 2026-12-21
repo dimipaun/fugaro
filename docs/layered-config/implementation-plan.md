@@ -227,7 +227,7 @@ The five failure modes most likely to hit a user, each pinned by a test:
 | `internal/config/layer.go` (new), `internal/config/layer_test.go` (new) | `ProjectLayer`, `ParseProjectLayer`, `LayerKey`, `LayerCopyKey`, `LayerSum` | 2 |
 | `internal/config/config.go`, `validate.go`, `schemas/fugaro.schema.json`, `internal/config/config_test.go` | `profile` and `workflows.<n>.profile` | 3 |
 | `internal/config/resolve.go` (new), `config.go`, `internal/config/resolve_test.go` (new) | `Resolve`, `Resolution`, `Config.SHA256`; `Parse` = `Resolve(data, nil)` | 4 |
-| `schemas/project-layer.schema.json` (new), `schemas/schemas_test.go`, `testdata/project-layer/**` (new), `testdata/config/layered/**` (new) | schema and corpora | 5 |
+| `schemas/project-repos.schema.json` (new), `schemas/schemas_test.go`, `testdata/project-layer/**` (new), `testdata/config/layered/**` (new) | schema and corpora | 5 |
 | `internal/task/task.go`, `schemas/task.schema.json`, `internal/task/task_test.go` | `task.ProjectLayer` | 6 |
 | `internal/runner/runner.go`, `followup.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json`, `internal/runner/layer_test.go` (new) | resolution at bootstrap, the record | 7 |
 | `internal/localcfg/layercache.go` (new), `layercache_test.go` (new) | the offline cache | 8 |
@@ -1904,12 +1904,12 @@ git commit -m "layered config task 4: Resolve merges the project layer, a profil
 ### Task 5: The project layer's JSON schema and the two corpora
 
 **Files:**
-- Create: `schemas/project-layer.schema.json`, `testdata/project-layer/valid/*.yaml`, `testdata/project-layer/invalid/*.yaml`, `testdata/config/layered/valid/*.yaml`, `testdata/config/layered/invalid/*.yaml`
+- Create: `schemas/project-repos.schema.json`, `testdata/project-layer/valid/*.yaml`, `testdata/project-layer/invalid/*.yaml`, `testdata/config/layered/valid/*.yaml`, `testdata/config/layered/invalid/*.yaml`
 - Test: `internal/config/layer_test.go`, `internal/config/resolve_test.go`, `schemas/schemas_test.go`
 
 **Interfaces:**
 - Consumes: `ParseProjectLayer`, `Resolve`.
-- Produces: the schema (`$id` `https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-layer.schema.json`), used by editors and by Task 18's docs.
+- Produces: the schema (`$id` `https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-repos.schema.json`), used by editors and by Task 18's docs.
 
 - [ ] **Step 1: Write the failing tests and the corpora**
 
@@ -2293,12 +2293,12 @@ Expected: the Go corpus tests pass, because the corpus only exercises Tasks 2 to
 
 - [ ] **Step 3: Implement**
 
-Create `schemas/project-layer.schema.json`:
+Create `schemas/project-repos.schema.json`:
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-layer.schema.json",
+  "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-repos.schema.json",
   "title": "fugaro/project-layer.yaml",
   "description": "A Fugaro project's layer: project-wide defaults and workflow profiles for every repository whose fugaro.yaml names the project and its gcp_project. See docs/project-layer.md.",
   "type": "object",
@@ -2444,7 +2444,7 @@ Expected: `ok` for both.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add schemas/project-layer.schema.json schemas/schemas_test.go testdata/project-layer testdata/config/layered internal/config/layer_test.go internal/config/resolve_test.go
+git add schemas/project-repos.schema.json schemas/schemas_test.go testdata/project-layer testdata/config/layered internal/config/layer_test.go internal/config/resolve_test.go
 git commit -m "layered config task 5: the project layer schema and the layered corpora"
 ```
 
@@ -6315,7 +6315,7 @@ Design §9 is the specification.
   - Remove `environments` from `layerReserved`.
   - Validate tool names against mise's registry shape, values as version strings, and `Image` with `baseImageRE(registryHost)`, inside the anchor's `fugaro-base`, with an optional digest.
   - Refuse a name equal to the single base's.
-  - Files: `internal/config/layer.go` and `schemas/project-layer.schema.json`, plus the corpora.
+  - Files: `internal/config/layer.go` and `schemas/project-repos.schema.json`, plus the corpora.
 - **P2-2. `base:` resolves through the catalog.**
   - `Bases` becomes the single base. The closed enum in `Validate` and in `schemas/fugaro.schema.json` becomes a name pattern plus a resolution check in `Resolve`.
   - The legacy kinds are refused with `Code: "legacy_base"` and the consolidation's migration message.

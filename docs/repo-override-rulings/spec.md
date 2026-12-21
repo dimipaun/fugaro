@@ -278,7 +278,7 @@ resolved config.
   (B); every kept row's `Why` cites D3237. `docs/project-layer.md` prints the table
   (`TestScopeTableMatchesDocs`).
 - `schemas/fugaro.schema.json`: lifted keys described as retired (A), removed (B).
-  `schemas/project-layer.schema.json`: `ab.repos`. `internal/settings/registry.go` and
+  `schemas/project-repos.schema.json`: `ab.repos`. `internal/settings/registry.go` and
   `schemas/settings.schema.json`: the rows' coverage test.
 - `docs/recipes.md` and `docs/recipes/spec.md` §5: the new resolution order. `docs/layered-config/
   spec.md`: B4's tighten rule. The rigor docs: the new precedence if Q5 is accepted.
