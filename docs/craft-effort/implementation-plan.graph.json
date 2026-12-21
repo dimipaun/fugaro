@@ -74,8 +74,9 @@
         "paths": [
           "internal/cli/update_effort_migrate.go",
           "internal/cli/init_layer_stage.go",
+          "internal/cli/config_publish.go",
           "internal/cli/update_effort_migrate_test.go",
-          "internal/cli/update_*_test.go"
+          "internal/cli/update_in_flight_test.go"
         ]
       }
     },
@@ -119,6 +120,23 @@
       }
     },
     {
+      "id": "T5b",
+      "title": "the node never carries it; runs show prints it",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/runs_show.go",
+          "schemas/runs-show.schema.json",
+          "internal/cli/craft_effort_publish_test.go"
+        ]
+      }
+    },
+    {
       "id": "T6",
       "title": "--review-levels refuses effort",
       "run": null,
@@ -129,7 +147,6 @@
         "prediction": true,
         "paths": [
           "internal/cli/run.go",
-          "plugin/skills/working/reference/launch.md",
           "internal/cli/run_review_levels_effort_test.go",
           "internal/cli/run_review_test.go",
           "website/content/cli-reference.md"
@@ -150,6 +167,7 @@
           "internal/config/levels.go",
           "internal/config/resolve.go",
           "internal/config/retired.go",
+          "internal/cli/recipes_skew.go",
           "internal/config/level_effort_ignored_test.go",
           "internal/runner/queued_task_effort_test.go"
         ]
@@ -176,7 +194,7 @@
     },
     {
       "id": "T3c",
-      "title": "scope and settings rows follow",
+      "title": "scope and settings rows say the level effort is ignored",
       "run": null,
       "version": null,
       "tier": "small",
@@ -204,7 +222,6 @@
         "prediction": true,
         "paths": [
           "internal/config/levels.go",
-          "internal/cli/recipes_skew.go",
           "internal/cli/models_use.go",
           "internal/cli/writers_models_use.go",
           "internal/cli/models_use_test.go"
@@ -282,7 +299,7 @@
     {
       "task": "T3a",
       "needs": "T4",
-      "reason": "the runner reads the craft's effort before the level's stops being honoured"
+      "reason": "keeps review effort working on main between the two"
     },
     {
       "task": "T3b",
@@ -362,6 +379,21 @@
     {
       "task": "D1",
       "needs": "I1",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "T3c",
+      "needs": "T3d",
+      "reason": "the writers of the rows go first"
+    },
+    {
+      "task": "T5b",
+      "needs": "C1",
+      "reason": "the fields"
+    },
+    {
+      "task": "D1",
+      "needs": "T5b",
       "reason": "what the docs describe"
     }
   ]

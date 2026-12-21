@@ -11,7 +11,7 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 - Ask first: any key or field beyond D4617/D4618; any version bump (D4611 rules one out).
 - Never: a confirmation prompt; an operator step outside `fugaro update`; a refusal of a repository's committed file that `update` cannot fix (D4614); a live cloud action by an agent (Check 1460 is the owner's).
 - Messages: one line, under about 140 characters, including the D4614 note and the lifted `Why` for `agent.crafts.*.effort`.
-- Starts after grade-engines lands (F10).
+- Starts after grade-engines and one-project-file N1–N3 land (F10). N1–N3 rename `schemas/project-layer.schema.json`, `docs/project-layer.md`, `LayerFile` and rewrite `init_layer_stage.go`: a task naming an old path edits its renamed successor.
 - **The release ships whole (A4)**: no cut while some of these tasks are landed and others are not. Between T7 and T4 a build would move effort into crafts that its runner does not yet read.
 
 ## Global constraints
@@ -31,7 +31,7 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 
 ### C1: the shape
 
-- Change: `config.Craft` gains `Effort string` (`effort,omitempty`). `runstore.Record` gains `StageEfforts map[string]string` (`stage_efforts,omitempty`). The keys land whole, because the settings registry's reflection tests (`TestRegistryCoversEveryConfigField`, `TestRegistryFugaroYAMLKeysMatchConfigScopes`) require a row for every field and scope row: `internal/config/scope.go` gains one project-only row per craft for `agent.crafts.<craft>.effort`; `LiftedKeys` gains the five `agent.crafts.<craft>.effort` entries (D4612); `internal/settings` gains their rows. Schemas: `effort` (enum `config.Efforts`) on `defaults.agent.crafts` and engine crafts in `schemas/project-layer.schema.json`; `effort` and `effort_from` on a `craft-ls` row; `stage_efforts` in `schemas/result.schema.json`; the rows in `schemas/settings.schema.json`. No behaviour.
+- Change: `config.Craft` gains `Effort string` (`effort,omitempty`). `runstore.Record` gains `StageEfforts map[string]string` (`stage_efforts,omitempty`). The keys land whole, because the settings registry's reflection tests (`TestRegistryCoversEveryConfigField`, `TestRegistryFugaroYAMLKeysMatchConfigScopes`) require a row for every field and scope row: `internal/config/scope.go` gains one project-only row per craft for `agent.crafts.<craft>.effort`; `LiftedKeys` gains the five `agent.crafts.<craft>.effort` entries (D4612); `internal/settings` gains their rows, including the reflected `crafts.<craft>.effort` of the local config (refused there by T2) and `layer.defaults.engines.*.crafts.*.effort`. Schemas: `effort` (enum `config.Efforts`) on `defaults.agent.crafts` and engine crafts in `schemas/project-layer.schema.json`; `effort` and `effort_from` on a `craft-ls` row; `stage_efforts` in `schemas/result.schema.json`; the rows in `schemas/settings.schema.json`. No behaviour.
 - Files: `internal/config/craft.go`, `internal/config/scope.go`, `internal/config/lifted.go`, `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/project-layer.schema.json`, `schemas/craft-ls.schema.json`, `schemas/result.schema.json`, `schemas/settings.schema.json`. Ten files, each a small addition the registry tests tie together.
 - Acceptance: `defaults.agent.crafts.coder.effort: high` round-trips through YAML and JSON and passes the layer's scope check; a repository's `agent.crafts.coder.effort` is lifted; the registry and schema tests pass.
 - Command: `go test ./internal/config/ ./internal/runstore/ ./internal/settings/ ./schemas/ -count=1`.
@@ -53,7 +53,7 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 
 ### T2: validation
 
-- Change: in `internal/config/craft_effort.go` (new), called from the existing validators: the local config's `crafts` refuses an `effort` naming `defaults.agent.crafts.<craft>.effort`, so the policy node never carries one (D4621); an effort outside `config.Efforts` is refused; an effort on a craft or engine craft whose own model is provider-served is refused with D725's sentence; a level's own provider model under a craft that carries an effort is a warning (D4616); `ValidateEngines` accepts a craft with effort and no model and refuses one with neither (D4613).
+- Change: in `internal/config/craft_effort.go` (new), called from the existing validators: the local config's `crafts` refuses an `effort` naming `defaults.agent.crafts.<craft>.effort`, so the policy node never carries one (D4621); an effort outside `config.Efforts` is refused; an effort on a craft or engine craft whose own model is provider-served is refused with D725's sentence; a level's own provider model under a craft that carries an effort is a warning (D4616); an effort on a model that takes none is a warning, as `effortIgnored` gives a level today; `ValidateEngines` accepts a craft with effort and no model and refuses one with neither (D4613).
 - Files: `internal/config/craft_effort.go` (new), `internal/config/engines_validate.go`, `internal/config/validate.go`, `internal/config/craft_effort_test.go` (new), `internal/config/engines_validate_test.go`.
 - Acceptance: the four refusals (`TestLocalCraftsRefuseEffort` among them), the warning and the acceptance, each at the key's own path.
 - Command: `go test ./internal/config/ -run 'CraftEffort|Engine' -count=1`.
@@ -64,9 +64,9 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 
 ### T7: update moves level effort into crafts, once the images are current
 
-- Change: in update's layer stage (`init_layer_stage.go`, which runs after the catalog stage's eager rebuild of every image the release behind built, D3446): move `defaults.agent.levels.lN.effort` from the local layer file and the published layer into `defaults.agent.crafts.<craft>.effort` (l1 → review, l2 → senior-review, l3 → security-review), removing the level key, one line each; a craft that already has an effort keeps it and the line says the level's was dropped (D4619). Where the effort was the only key of a level block, one line names the level and that it now follows the rigor mode, with how to turn it back on (D4622). When any catalog image still predates the release (a failed build, a recreation deferred while runs use the registry, a custom base), the stage publishes the layer without its craft efforts, keeps them in the local file, and prints one line naming why; a later update publishes them (D4620).
-- Files: `internal/cli/update_effort_migrate.go` (new), `internal/cli/init_layer_stage.go`, `internal/cli/update_effort_migrate_test.go` (new, labelled), and the file holding `TestUpdateLeavesARunInFlightRunning`.
-- Acceptance: `TestUpdateMovesLevelEffortToCrafts`, `TestUpdateLevelEffortCraftAlreadySet`, `TestUpdateLevelEffortIdempotent`, `TestUpdateConvergesFromLevelEffort`, `TestUpdateHoldsEffortWhileAnImageIsOld`, `TestUpdateLevelTurnedOnByEffortFollowsMode`; `TestUpdateLeavesARunInFlightRunning` passes, extended with a migrated effort.
+- Change: in update's layer stage (`init_layer_stage.go`, which runs after the catalog stage's eager rebuild of every image the release behind built, D3446): move `defaults.agent.levels.lN.effort` from the local layer file and the published layer into `defaults.agent.crafts.<craft>.effort` (l1 → review, l2 → senior-review, l3 → security-review), removing the level key, one line each; a craft that already has an effort keeps it and the line says the level's was dropped (D4619). Where the effort was the only key of a level block, one line names the level and that it now follows the rigor mode, with how to turn it back on (D4622). When a catalog image is still known to predate the release after the rebuild (`catalogStaleSet`: a failed build, a recreation deferred while runs use the registry), the stage publishes the layer without its craft efforts and with its level efforts still in place, keeps the craft efforts in the local file, and prints one line naming why; a later update publishes them (D4620). An image whose release is unknown (a custom base) is not older: it warns and does not hold. The hold lives in `publishLayerSplit` (`config_publish.go`), which every layer publish shares, so `fugaro config publish` cannot publish a held effort either.
+- Files: `internal/cli/update_effort_migrate.go` (new), `internal/cli/init_layer_stage.go`, `internal/cli/config_publish.go`, `internal/cli/update_effort_migrate_test.go` (new, labelled), `internal/cli/update_in_flight_test.go`.
+- Acceptance: `TestUpdateMovesLevelEffortToCrafts`, `TestUpdateLevelEffortCraftAlreadySet`, `TestUpdateLevelEffortIdempotent`, `TestUpdateConvergesFromLevelEffort`, `TestUpdateHoldsEffortWhileAnImageIsOld`, `TestUpdateHoldSurvivesASecondUpdate`, `TestConfigPublishHoldsEffortWhileAnImageIsOld`, `TestUpdateCustomBaseDoesNotHold`, `TestUpdateLevelTurnedOnByEffortFollowsMode`; `TestUpdateLeavesARunInFlightRunning` passes, extended with a migrated effort.
 - Command: `go test ./internal/cli/ -run 'TestUpdate.*Effort|TestUpdateConverges|TestUpdateLeavesARunInFlightRunning|TestUpdateLevelTurnedOn' -count=1`.
 - Red step: `TestUpdateMovesLevelEffortToCrafts` fails: the level key survives.
 - Depends on: C1 (the field it writes).
@@ -94,25 +94,36 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 - Commit: `feat(cli): set and show a craft's effort (T5, D4618)`.
 - Reviewer tier: standard.
 
+
+### T5b: the node never carries it; runs show prints it
+
+- Change: `publishedCrafts` (`internal/cli/project_cmd.go`) clears a craft's `Effort` before it reaches the node (D4621), whatever the local config holds; `fugaro runs show --json` gains `stage_efforts` from the record (adding a field), and `schemas/runs-show.schema.json` with it.
+- Files: `internal/cli/project_cmd.go`, `internal/cli/runs_show.go`, `schemas/runs-show.schema.json`, `internal/cli/craft_effort_publish_test.go` (new, labelled).
+- Acceptance: `TestPublishedCraftsCarryNoEffort`; `TestRunsShowStageEfforts`; the schema test passes.
+- Command: `go test ./internal/cli/ -run 'TestPublishedCrafts|TestRunsShow' -count=1`; `go test ./schemas/ -count=1`.
+- Red step: `TestPublishedCraftsCarryNoEffort` fails once C1's field exists: `Of(name)` copies it.
+- Depends on: C1 (the fields).
+- Commit: `fix(cli): no effort in the policy node; runs show prints stage efforts (T5b, D4621, D4617)`.
+- Reviewer tier: opus with an independent review (the node the credentials service reads).
 ### T6: `--review-levels` refuses effort
 
-- Change: `fugaro run --review-levels` refuses an `effort` key with one line naming `agent.crafts.<craft>.effort`; no launcher writes `review_levels.effort`; the task stays version 1 (D4611). The `fugaro run` help and `plugin/skills/working/reference/launch.md` drop the key; regenerate `website/content/cli-reference.md`.
-- Files: `internal/cli/run.go`, `plugin/skills/working/reference/launch.md`, `internal/cli/run_review_levels_effort_test.go` (new, labelled), `internal/cli/run_review_test.go` (its effort cases), `website/content/cli-reference.md`.
-- Acceptance: `TestReviewLevelsEffortRefused`; `TestTaskStaysVersion1`.
-- Command: `go test ./internal/cli/ -run 'TestReviewLevels|TestTaskStaysVersion1|Docs' -count=1`; `go test ./plugin/... -count=1`; `go test ./ee/clidoc/ -count=1`.
+- Change: `fugaro run --review-levels` refuses an `effort` key with one line naming `agent.crafts.<craft>.effort`; no launcher writes `review_levels.effort`; the task stays version 1 (D4611). The `--review-levels` help in `run.go` drops the key (the plugin's `launch.md` never named it); regenerate `website/content/cli-reference.md`.
+- Files: `internal/cli/run.go`, `internal/cli/run_review_levels_effort_test.go` (new, labelled), `internal/cli/run_review_test.go` (its effort cases), `website/content/cli-reference.md`.
+- Acceptance: `TestReviewLevelsEffortRefused`; `TestTaskStaysVersion1` (a guard that passes today and must keep passing).
+- Command: `go test ./internal/cli/ -run 'TestReviewLevels|TestTaskStaysVersion1|Docs' -count=1`; `go test ./ee/clidoc/ -count=1`.
 - Red step: `TestReviewLevelsEffortRefused` fails: today effort is accepted.
 - Depends on: T5 (`website/content/cli-reference.md`, one file).
 - Commit: `feat(run): --review-levels takes no effort (T6, D4611)`.
-- Reviewer tier: opus with an independent review (a plugin skill).
+- Reviewer tier: standard.
 
 ### T3a: config stops honouring level effort
 
-- Change: `config.LevelSetting` keeps accepting an `effort` key, in YAML and in `UnmarshalJSON`, and honours it nowhere (a queued task, an old layer and a repo file still parse). `config.Levels` stops resolving and validating it (`ResolvedLevel.Effort` stays, always empty, until T3d); `writesLevel` and `writesAKey` stop counting it, so a block with only an effort leaves the level to the rigor mode (D4622). A repository's `agent.levels.lN.effort` is dropped with one note naming the craft key (and, for an effort-only block, that the level follows the mode), never refused, on any branch, in the `dropIgnoredKeys` shape (D4614), extended from workflows to the levels.
-- Files: `internal/config/levelsetting.go`, `internal/config/levels.go`, `internal/config/resolve.go`, `internal/config/retired.go`, `internal/config/level_effort_ignored_test.go` (new), `internal/runner/queued_task_effort_test.go` (new).
+- Change: `config.LevelSetting` keeps accepting an `effort` key, in YAML and in `UnmarshalJSON`, and honours it nowhere (a queued task, an old layer and a repo file still parse). `config.Levels` stops resolving and validating it (`ResolvedLevel.Effort` stays, always empty, until T3d); `writesLevel`, `writesAKey` and the skew gate's `levelsBlockAsk` (`recipes_skew.go`) stop counting it, so a block with only an effort leaves the level to the rigor mode (D4622) and asks for no levels. A repository's `agent.levels.lN.effort` is dropped with one note naming the craft key (and, for an effort-only block, that the level follows the mode), never refused, on any branch, in the `dropIgnoredKeys` shape (D4614), extended from workflows to the levels.
+- Files: `internal/config/levelsetting.go`, `internal/config/levels.go`, `internal/config/resolve.go`, `internal/config/retired.go`, `internal/cli/recipes_skew.go`, `internal/config/level_effort_ignored_test.go` (new), `internal/runner/queued_task_effort_test.go` (new).
 - Acceptance: `TestRepoLevelEffortIgnoredNotRefused` (default branch and branch), `TestEffortOnlyLevelFollowsMode`, `TestQueuedTaskWithLevelEffortRuns` (a v1 task with `review_levels.l2.effort` and a layer with `defaults.agent.levels.l2.effort` bootstrap in the runner), the note under 140 characters.
 - Command: `go test ./internal/config/ -run 'Level|Retired|Ignored|Resolve' -count=1`; `go test ./internal/runner/ -run TestQueuedTaskWithLevelEffortRuns -count=1`.
 - Red step: `TestRepoLevelEffortIgnoredNotRefused` fails: today the value is honoured.
-- Depends on: T4 (the runner reads the craft's effort first, or review effort would vanish in between).
+- Depends on: T4 (on `main` between the two, review effort would come from neither the level nor the craft).
 - Commit: `refactor(config): review levels no longer carry effort (T3a, D4610, D4614, D4622)`.
 - Reviewer tier: standard.
 ### T3b: the tighten rule's effort branch goes
@@ -126,22 +137,22 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 - Commit: `refactor(config): effort is no tighten-only key (T3b, D4612)`.
 - Reviewer tier: standard.
 
-### T3c: scope and settings rows follow
+### T3c: scope and settings rows say the level effort is ignored
 
-- Change: the scope rows for `agent.levels.lN.effort` and the settings rows for it and for `defaults.agent.levels.lN.effort` go, from `internal/config/scope.go`, `internal/settings` and `schemas/settings.schema.json`, together (the registry tests tie them); regenerate `writer_gaps.golden`.
+- Change: `LevelSetting` still decodes `effort` (T3a), so the registry's reflection test still walks `agent.levels.lN.effort` and `layer.defaults.agent.levels.lN.effort`: their scope and settings rows stay, marked ignored (the `Scopes.Retired` shape) with the craft key named, rather than deleted; regenerate `writer_gaps.golden`.
 - Files: `internal/config/scope.go`, `internal/settings/registry.go`, `internal/settings/meta_agent.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`.
-- Acceptance: `fugaro settings` no longer lists a level effort; the registry and schema tests pass.
+- Acceptance: `fugaro settings agent.levels.l2.effort` says the key is ignored and names `agent.crafts.senior-review.effort`; the registry and schema tests pass.
 - Command: `go test ./internal/config/ ./internal/settings/ ./schemas/ -count=1`; `go test ./internal/cli/ -run 'TestSettings|TestWriterGaps' -count=1`.
-- Red step: `TestSettingsHasNoLevelEffort` fails while the rows exist.
-- Depends on: T3a (the keys it retires), C1 (the same files).
-- Commit: `refactor(settings): level effort rows go (T3c)`.
+- Red step: `TestSettingsLevelEffortIgnored` fails: today the row describes a live key.
+- Depends on: T3a (the keys it marks), T3d (the writers `writers_models_use.go` declares for those rows go first), C1 (the same files).
+- Commit: `refactor(settings): level effort rows say ignored (T3c)`.
 - Reviewer tier: standard.
 ### T3d: the resolved field goes
 
-- Change: `config.ResolvedLevel.Effort` goes, with its readers: `recipes_skew.go`, the level-effort branch of `models use` (now refused naming the craft key) and `writers_models_use.go`.
-- Files: `internal/config/levels.go`, `internal/cli/recipes_skew.go`, `internal/cli/models_use.go`, `internal/cli/writers_models_use.go`, `internal/cli/models_use_test.go`.
+- Change: `config.ResolvedLevel.Effort` goes, with its readers: the level-effort branch of `models use` (now refused naming the craft key) and its writers in `writers_models_use.go`.
+- Files: `internal/config/levels.go`, `internal/cli/models_use.go`, `internal/cli/writers_models_use.go`, `internal/cli/models_use_test.go`.
 - Acceptance: `go build ./...` with the field gone; `fugaro models use agent.levels.l2.effort high` is refused naming `agent.crafts.senior-review.effort`.
-- Command: `go build ./... && go vet ./...`; `go test ./internal/cli/ -run 'TestModelsUse|TestRecipesSkew' -count=1`.
+- Command: `go build ./... && go vet ./...`; `go test ./internal/cli/ -run 'TestModelsUse|TestWriterGaps' -count=1`.
 - Red step: `TestModelsUseLevelEffortRefused` fails: today the write lands.
 - Depends on: T3a (`levels.go`), T5 (`models_use.go`, `writers_models_use.go`), T4 (the runner's readers are gone).
 - Commit: `refactor(config): ResolvedLevel loses effort (T3d)`.
@@ -159,10 +170,10 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 
 ### D1: docs and the owner check
 
-- Change: `docs/multi-model.md` ("How the pinned Claude Code takes an effort setting") and `docs/project-layer.md` say effort is a craft's; any docs test pinning a level-effort sentence moves with it (both places); the release notes' `### For operators` is "run `fugaro update`" and what it prints (T7's lines, the image rebuild); Check 1460 joins `docs/gcp-live-checklist.md`.
+- Change: `docs/multi-model.md` ("How the pinned Claude Code takes an effort setting") and `docs/project-layer.md` say effort is a craft's; any docs test pinning a level-effort sentence moves with it (both places); the release notes' `### For operators` is "run `fugaro update`" and what it prints (T7's lines, the hold), and the notes say triage now runs at senior-review's effort (D4617); Check 1460 joins `docs/gcp-live-checklist.md`.
 - Files: `docs/multi-model.md`, `docs/project-layer.md`, `docs/gcp-live-checklist.md`, `docs/releases/vX.Y.Z.md`.
 - Acceptance: `go test ./internal/cli/ -run Docs -count=1` passes.
-- Depends on: T3b, T3c, T3d, T6, I1 (what the docs describe).
+- Depends on: T3b, T3c, T3d, T5b, T6, I1 (what the docs describe).
 - Commit: `docs: effort is a craft's (D1, Check 1460)`.
 - Reviewer tier: standard.
 - Owner-run: Check 1460 (reconciliation), after the release.
@@ -172,15 +183,16 @@ Answers that shaped it: effort leaves the levels and the task (D4610, D4611 as a
 Levels:
 
 - 0: C1
-- 1: T1, T2, T7
+- 1: T1, T2, T7, T5b
 - 2: T4, T5
 - 3: T3a, T6, I1
-- 4: T3b, T3c, T3d
-- 5: D1
+- 4: T3b, T3d
+- 5: T3c
+- 6: D1
 
-Critical path: C1 → T1 → T4 → T3a → T3b → D1 (6 tasks; T3c or T3d in place of T3b ties it).
+Critical path: C1 → T1 → T4 → T3a → T3d → T3c → D1 (7 tasks).
 
-Edges kept, with their reasons: C1 → T1, T2, T7, T4, T5 (the fields); T1 → T4, T5 (`craft.EffortFor` and the resolved effort are T1's behaviour; a contract would be nearly T1); T4 → T3a (the runner must read the craft's effort before the level's stops being honoured); T3a → T3b, T3c, T3d (the retirement they follow); T4 → T3d (the runner's readers go first); T5 → T3d and T5 → T6 (one file each); C1 → T3b, T3c (the same files); T4, T5, T7 → I1; T3b, T3c, T3d, T6, I1 → D1.
+Edges kept, with their reasons: C1 → T1, T2, T7, T4, T5 (the fields); T1 → T4, T5 (`craft.EffortFor` and the resolved effort are T1's behaviour; a contract would be nearly T1); T4 → T3a (keeps review effort working on `main` between the two); T3a → T3b, T3c, T3d (the retirement they follow); T3d → T3c (the writers of the rows go first); T4 → T3d (the runner's readers go first); T5 → T3d and T5 → T6 (one file each); C1 → T3b, T3c (the same files); C1 → T5b (the fields); T4, T5, T7 → I1; T3b, T3c, T3d, T5b, T6, I1 → D1.
 
 Contract-first pass: on (`planning.decoupling` true); it broke no edge. C1 is an ordinary first task, not a contract: every task needs its fields as real code, and it is small. Considered and declined: a contract for `craft.EffortFor` so T4 could run beside T1 (the stub would be the function).
 
@@ -189,7 +201,7 @@ Contract-first pass: on (`planning.decoupling` true); it broke no edge. C1 is an
 | File | Writers, by level |
 | --- | --- |
 | `schemas/project-layer.schema.json` | C1 (0), T3b (4), with an edge |
-| `internal/config/scope.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json` | C1 (0), T3c (4), with an edge |
+| `internal/config/scope.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json` | C1 (0), T3c (5), with an edge |
 | `internal/config/levels.go` | T3a (3), T3d (4), with an edge |
 | `internal/cli/models_use.go`, `internal/cli/writers_models_use.go` | T5 (2), T3d (4), with an edge |
 | `website/content/cli-reference.md` | T5 (2), T6 (3), with an edge |
@@ -198,7 +210,7 @@ No level holds two writers of one file.
 
 ## Graph read
 
-`fugaro plan graph --plan docs/craft-effort/implementation-plan.md` (0.44.0) reads the graph without a refusal: 13 tasks in 6 levels, critical path C1 → T1 → T4 → T3a → T3b → D1, bottleneck C1, no edge broken. This build printed no estimate line, so the plan quotes none; an estimate would be informational and reserve no budget.
+`fugaro plan graph --plan docs/craft-effort/implementation-plan.md` (0.44.0) reads the graph without a refusal: 14 tasks in 7 levels, critical path C1 → T1 → T4 → T3a → T3d → T3c → D1, bottleneck C1, no edge broken. This build printed no estimate line, so the plan quotes none; an estimate would be informational and reserve no budget.
 
 ## Checks
 
