@@ -63,7 +63,7 @@ func TestLoadFillsAndMarshalLeavesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	if strings.Contains(s, "provider: github") || strings.Contains(s, "base_branch: develop\n    workflows") {
+	if strings.Contains(s, "provider: github") || strings.Count(s, "base_branch: develop") != 1 {
 		t.Fatalf("Marshal kept what the project says:\n%s", s)
 	}
 	if !strings.Contains(s, "provider: bitbucket") || !strings.Contains(s, "base_branch: release") {

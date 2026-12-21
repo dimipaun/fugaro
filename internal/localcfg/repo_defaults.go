@@ -50,6 +50,16 @@ func (c *Config) SetBaseBranch(b string) {
 	c.BaseBranch = b
 }
 
+// OwnBaseBranch is r's own base_branch: "" when it is only the project's value
+// the fill put there, which is what a reader that reports where a branch came
+// from must see.
+func (c *Config) OwnBaseBranch(r Repo) string {
+	if c.filled && r.BaseBranch == c.BaseBranch {
+		return ""
+	}
+	return r.BaseBranch
+}
+
 // strippedRepos is Repos without the values FillRepoDefaults would put back.
 func (c *Config) strippedRepos() map[string]Repo {
 	repos := make(map[string]Repo, len(c.Repos))

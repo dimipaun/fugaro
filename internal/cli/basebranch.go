@@ -20,7 +20,7 @@ func launchBaseBranch(ctx context.Context, env *cloudEnv, repo string) (branch, 
 	file, fileSets := checkoutBaseBranch(ctx, repo)
 	repoBranch := ""
 	if r, ok := env.localRepo(repo); ok {
-		repoBranch = r.BaseBranch
+		repoBranch = env.lc.OwnBaseBranch(r)
 	}
 	needed := !(fileSets && file != "") && repoBranch == ""
 	return config.EffectiveBaseBranch(file, fileSets, repoBranch, env.projectBaseBranch(ctx, needed))
@@ -31,7 +31,7 @@ func launchBaseBranch(ctx context.Context, env *cloudEnv, repo string) (branch, 
 func originCheckBase(ctx context.Context, lc *localcfg.Config, repo string, rf resolvedFile) string {
 	localBase := ""
 	if lr, ok := lc.RepoFor(repo); ok {
-		localBase = lr.BaseBranch
+		localBase = lc.OwnBaseBranch(lr)
 	}
 	b, _ := config.EffectiveBaseBranch(rf.Cfg.Git.BaseBranch, *fileSetsBaseBranch(rf), localBase,
 		(&cloudEnv{lc: lc}).projectBaseBranch(ctx, localBase == ""))
@@ -123,7 +123,7 @@ func (e *cloudEnv) layersBaseBranch(ctx context.Context, repo string) string {
 func (e *cloudEnv) layersBaseBranchErr(ctx context.Context, repo string) (string, error) {
 	repoBranch := ""
 	if r, ok := e.localRepo(repo); ok {
-		repoBranch = r.BaseBranch
+		repoBranch = e.lc.OwnBaseBranch(r)
 	}
 	project, err := e.projectBaseBranchErr(ctx, repoBranch == "")
 	if err != nil {

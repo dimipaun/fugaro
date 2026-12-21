@@ -4024,3 +4024,22 @@ func TestCutForRefusalWarningIsShort(t *testing.T) {
 		}
 	}
 }
+
+// A re-seeded project base_branch reaches an entry that only held the old one
+// by the fill: a bare assignment would leave it on the old branch, and the next
+// write of the file would pin that branch into the entry.
+func TestReseedMovesAFilledEntryToTheNodesBaseBranch(t *testing.T) {
+	lc, err := localcfg.Parse([]byte("version: 1\nname: aurora\ngcp_project: my-project\nregion: us-central1\nruns_bucket: my-runs\nregistry: us-central1-docker.pkg.dev/my-project/fugaro\nbase_branch: develop\nrepos:\n  acme/web: { provider: github, base_branch: develop, workflows: [web] }\n  acme/api: { provider: github, base_branch: release, workflows: [web] }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.FillRepoDefaults("")
+	old, _ := lc.Marshal()
+	reseedPolicyKeys(old, lc, &projectpolicy.Policy{BaseBranch: "trunk"}, []string{"base_branch"})
+	if got := lc.Repos["acme/web"].BaseBranch; got != "trunk" {
+		t.Errorf("filled entry base_branch = %q, want trunk", got)
+	}
+	if got := lc.Repos["acme/api"].BaseBranch; got != "release" {
+		t.Errorf("an entry's own base_branch moved to %q", got)
+	}
+}
