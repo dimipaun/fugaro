@@ -50,12 +50,12 @@ type Run struct {
 	FailListWith, FailDeleteWith int
 	// FailPolicyOf, when set, makes jobs:getIamPolicy of the jobs it names
 	// answer that HTTP status: one job's policy unreadable while the others
-	// read, which is what doctor's launcher-jobs check degrades on. Set it
+	// read, which is what doctor's launch-route-jobs check degrades on. Set it
 	// before the fake serves.
 	FailPolicyOf map[string]int
 	// LoopListToken, when set, makes jobs.list answer with a nextPageToken it
 	// repeats on every page: the server bug a walk with no repeated-token
-	// guard follows forever, which is what the launcher-jobs check's own bound
+	// guard follows forever, which is what the launch-route-jobs check's own bound
 	// is written against.
 	LoopListToken bool
 	// EndlessListToken, when set, makes jobs.list answer with a

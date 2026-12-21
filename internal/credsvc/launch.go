@@ -20,7 +20,7 @@ import (
 
 // The launch route (SV1 of docs/job-launch-grant): a launcher asks the service
 // to start a run's profile job. This file admits the caller and validates the
-// ask; the start itself is startLaunch, which answers "not served" until SV2.
+// ask; the start itself is startLaunch (launch_start.go).
 //
 // Every refusal of a verified caller goes through refuseLaunch and writes
 // exactly one audit line, with no ticket, slip or caller text in it.
@@ -73,6 +73,7 @@ type launchedAsk struct {
 	Account   string
 	// Generation is the task.json generation every check was made from.
 	Generation int64
+	Caller     grantCaller
 }
 
 // launchAsk judges one ask of a caller the door verified. The order keeps an
@@ -124,7 +125,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	if req.Probe {
-		if !launchServed() {
+		if !s.launchStartServed() {
 			s.launchNotServed(ctx, w, who)
 			return
 		}
@@ -167,10 +168,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 	}
 	// Every class sends them: the orchestrator's check refuses a task that names
 	// one, exactly as the ticket route does.
-	for _, e := range spec.ContextRepos {
-		bare, _ := task.SplitContextEntry(e)
-		ask.ContextRepos = append(ask.ContextRepos, bare)
-	}
+	ask.ContextRepos = launchContextRepos(spec)
 	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
 	sc := scopeOfCall(ctx, s)
 	var fault *ScopeFault
@@ -226,8 +224,8 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			return
 		}
 	}
-	s.startLaunch(ctx, w, who, launchedAsk{
-		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
+	s.startLaunch(ctx, w, launchedAsk{
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen, Caller: caller,
 	})
 }
 
@@ -302,6 +300,10 @@ func slipIsThisLaunchs(sl creds.Slip, caller grantCaller, req identitywire.Launc
 // and a refusal is final. The door's own caller refusals keep their 403.
 func (s *Server) refuseLaunch(ctx context.Context, w http.ResponseWriter, caller string, status int, typ string) {
 	reason, _ := identitywire.LaunchReason(typ)
+	s.refuseLaunchReason(ctx, w, caller, status, typ, reason)
+}
+
+func (s *Server) refuseLaunchReason(ctx context.Context, w http.ResponseWriter, caller string, status int, typ, reason string) {
 	msg := identitywire.LaunchRefusalMessage(reason)
 	audit := ErrorRequestRefused
 	if typ == identitywire.LaunchNotAdmitted || typ == identitywire.LaunchNoScope {
@@ -335,10 +337,10 @@ func (s *Server) launchProbeAnswer(ctx context.Context, w http.ResponseWriter, c
 	writeSlipAnswer(w, body)
 }
 
-// launchServed is the one place that says this service can start a launch. SV2
-// flips it with the body of startLaunch; the probe and the launch both ask it,
-// so a probe never promises what the start would refuse.
-var launchServed = func() bool { return false }
+// launchServed is the switch for the whole start: the probe and the start both
+// ask it, through launchStartServed, so a probe never promises what the start
+// would refuse. It is a variable so a test can hold the route back.
+var launchServed = func() bool { return true }
 
 // launchNotServed answers "not served" with one audit line, and nothing starts.
 func (s *Server) launchNotServed(ctx context.Context, w http.ResponseWriter, caller string) {
@@ -346,7 +348,6 @@ func (s *Server) launchNotServed(ctx context.Context, w http.ResponseWriter, cal
 	s.refuseLaunchNotServed(w)
 }
 
-// startLaunch is the seam SV2 fills.
-func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, caller string, _ launchedAsk) {
-	s.launchNotServed(ctx, w, caller)
+func (s *Server) refuseLaunchNotServed(w http.ResponseWriter) {
+	s.refuse(w, StatusUnavailable, identitywire.RefusalNotServed, "this service does not serve launches yet; run fugaro update")
 }

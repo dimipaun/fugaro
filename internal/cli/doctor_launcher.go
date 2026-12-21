@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	runapi "google.golang.org/api/run/v2"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -86,7 +89,13 @@ func doctorListedJobs(ctx context.Context, svc *runapi.Service, parent string) (
 	}
 }
 
-// doctorLauncherReach is the launcher-jobs check (plan task 3.5 step 1): the
+// doctorLaunchRoute is the launch-route check: the probe's answer, then what
+// the Cloud Run jobs' policies say about who can start them.
+func doctorLaunchRoute(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	return append(doctorLaunchRouteProbe(ctx, lc), doctorLaunchReach(ctx, lc)...)
+}
+
+// doctorLaunchReach is the launch-route-jobs check (plan task 3.5 step 1): the
 // grant count doctor sees on the project's Cloud Run jobs, and the jobs a
 // launcher can start.
 //
@@ -116,12 +125,12 @@ func doctorListedJobs(ctx context.Context, svc *runapi.Service, parent string) (
 // Read-only, and metadata only: job names and their IAM policies, never an
 // execution, an override or an env var. A test configuration (no_auth with
 // no run endpoint) is skipped, so no real Cloud Run job is read from one.
-func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return nil
 	}
 	unchecked := func(err error) []doctorCheck {
-		return []doctorCheck{{ID: "launcher-jobs", Severity: "warning",
+		return []doctorCheck{{ID: "launch-route-jobs", Severity: "warning",
 			Problem: "could not check which Cloud Run jobs a launcher can start: " + oneLineCLI(err.Error()),
 			Fix:     "rerun fugaro doctor with access to the project, or as an operator"}}
 	}
@@ -130,6 +139,11 @@ func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck
 		return unchecked(err)
 	}
 	launchers := launcherMembers(lc.Terraform.Operators, lc.Terraform.Admins)
+	// Only an installation with the service on binds it to its profile jobs.
+	service := ""
+	if lc.CredentialsService != nil {
+		service = launchServiceMember(lc.GCPProject)
+	}
 	jobs, err := doctorListedJobs(ctx, svc, doctorJobsParent(lc))
 	if err != nil {
 		return unchecked(err)
@@ -140,6 +154,7 @@ func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck
 		unread    []string
 		public    []string // jobs a public member can start
 		withheld  int      // jobs whose policy the caller may not read
+		ungranted int      // profile jobs whose readable policy lacks the service's start grant
 		selfCan   []string // of those, the jobs the caller can start
 	)
 	for _, lj := range jobs {
@@ -172,6 +187,9 @@ func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck
 			// start, which is what an unreadable policy would look like.
 			unread = append(unread, shortJobName(job))
 			continue
+		}
+		if service != "" && lj.Labels[gcp.LabelProfile] != "" && lj.Labels[gcp.LabelEntry] != "" && !serviceCanStart(p, service, lc.GCPProject) {
+			ungranted++
 		}
 		n, can := launcherGrantsOn(p, launchers, lc.GCPProject)
 		grants += n
@@ -210,13 +228,13 @@ func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck
 		// Not one policy was read, and not by refusal either: a read that
 		// failed leaves no grant count and no reach of the caller's own, and
 		// "no launcher is granted on any job" would be a claim about policies
-		// nobody read — beside the launcher-jobs-unread warning that names
+		// nobody read — beside the launch-route-unread warning that names
 		// those jobs and says the answer for them is unknown, not no.
-		problem = fmt.Sprintf("could not read the IAM policy of %d of the location's %d Cloud Run job(s): this line has no grant count to give, and launcher-jobs-unread names them", len(unread), len(jobs))
+		problem = fmt.Sprintf("could not read the IAM policy of %d of the location's %d Cloud Run job(s): this line has no grant count to give, and launch-route-unread names them", len(unread), len(jobs))
 	case len(launchers) == 0:
 		// Nothing to compare the policies' members against: a zero here is
 		// the local config's, not the jobs'.
-		problem += " (the local config lists no launcher and no operator, so no grant could be attributed to one; run doctor with the operator's config to see the launchers' reach)"
+		problem += " (the local config lists no launcher)"
 	case len(startable) > 0:
 		problem += ": " + strings.Join(startable, ", ")
 	case grants > 0:
@@ -259,17 +277,22 @@ func doctorLauncherReach(ctx context.Context, lc *localcfg.Config) []doctorCheck
 	// partial read is a partial answer — "2 grants over 1 job" says nothing about
 	// the job whose policy was refused, and a measurement nobody hears about is
 	// how a grant that was never read passes for a count that is fine.
-	out := []doctorCheck{{ID: "launcher-jobs", Severity: "info", unread: withheld > 0 || len(unread) > 0, Problem: problem,
-		Fix: "the launcher role's permissions are unchanged by the project-centric model (run.jobs.run, run.jobs.runWithOverrides and the secret metadata list): what changes is how many jobs they attach to, so a grant count that falls while runs still work is a migration doing what it says, and a job a launcher is not granted on is a job fugaro run cannot start. Project-level run roles bypass the jobs' own policies and are not counted here"}}
+	out := []doctorCheck{{ID: "launch-route-jobs", Severity: "info", unread: withheld > 0 || len(unread) > 0, Problem: problem,
+		Fix: "a job a launcher has no grant on cannot be started; run " + selfCommand() + " update"}}
+	if ungranted > 0 {
+		out = append(out, doctorCheck{ID: "launch-route-grant", Severity: "warning",
+			Problem: fmt.Sprintf("the credentials service cannot start %d profile %s; run %s update", ungranted, map[bool]string{true: "job", false: "jobs"}[ungranted == 1], selfCommand()),
+			Fix:     "run `" + selfCommand() + " update`"})
+	}
 	if len(public) > 0 {
 		slices.Sort(public)
-		out = append(out, doctorCheck{ID: "launcher-jobs-public", Severity: "warning",
+		out = append(out, doctorCheck{ID: "launch-route-public", Severity: "warning",
 			Problem: fmt.Sprintf("%d Cloud Run job(s) can be started by allUsers or allAuthenticatedUsers: ", len(public)) + strings.Join(public, ", ") +
 				": anyone the member names can launch the job, and with run.jobs.runWithOverrides set its environment",
 			Fix: "remove the public member from each job's IAM policy (gcloud run jobs remove-iam-policy-binding JOB --region " + quoteWord(lc.Region) + " --member allUsers --role ROLE); Fugaro grants only the launchers listed in its config"})
 	}
 	if len(unread) > 0 {
-		out = append(out, doctorCheck{ID: "launcher-jobs-unread", Severity: "warning",
+		out = append(out, doctorCheck{ID: "launch-route-unread", Severity: "warning",
 			Problem: "could not read the IAM policy of " + fmt.Sprintf("%d Cloud Run job(s): ", len(unread)) + strings.Join(unread, ", ") +
 				": whether a launcher can start them is unknown, not no",
 			Fix: "rerun fugaro doctor with access to the project, or ask an operator who can read each job (gcloud run jobs get-iam-policy JOB --region " + quoteWord(lc.Region) + ")"})
@@ -323,14 +346,24 @@ func launcherGrantsOn(p *runapi.GoogleIamV1Policy, launchers []string, project s
 	return n, startable
 }
 
-// launcherRoleStartsJobs reports whether role can start a Cloud Run job in
-// project. It recognizes the installation's own job runner role — the one
-// `deploy/terraform/gcp/modules/project/iam.tf` grants each job to each
-// launcher, whose permissions are run.jobs.run and run.jobs.runWithOverrides
-// — and the built-in project roles that carry them. A custom role of another
-// installation, or one the operator created with another id, is not
-// recognized: it is still counted as a grant, and not claimed as a job a
-// launcher can start, since nothing here may expand a role's permissions.
+// launchServiceMember is the member TF1 binds to each profile job: the account
+// the credentials service's root is rendered with.
+func launchServiceMember(project string) string {
+	return "serviceAccount:" + infra.CredentialsAccountID + "@" + project + ".iam.gserviceaccount.com"
+}
+
+// serviceCanStart reports whether p binds member, the credentials service's
+// account, to a role that starts a job: the grant every profile job carries
+// when the service is on.
+func serviceCanStart(p *runapi.GoogleIamV1Policy, member, project string) bool {
+	n, can := launcherGrantsOn(p, []string{member}, project)
+	return n > 0 && can
+}
+
+// launcherRoleStartsJobs reports whether role starts a Cloud Run job in
+// project: the installation's job runner role or a built-in role that carries
+// run.jobs.run and run.jobs.runWithOverrides. A custom role of another id is
+// not recognized, since nothing here may expand a role's permissions.
 func launcherRoleStartsJobs(role, project string) bool {
 	switch role {
 	case "roles/owner", "roles/editor", "roles/run.admin", "roles/run.developer", "roles/run.jobsExecutorWithOverrides":
@@ -363,4 +396,42 @@ func publicCanStart(p *runapi.GoogleIamV1Policy, project string) bool {
 // types, and what a message should carry.
 func shortJobName(name string) string {
 	return pluginwire.Printable(name[strings.LastIndex(name, "/")+1:])
+}
+
+// doctorLaunchRouteProbe asks the credentials service's launch probe whether it can
+// start a run for this installation. The probe starts nothing, reads no task
+// and writes one audit line; the identity is the one a launch presents, and no
+// token or answer byte reaches a line. A service that is behind or not serving
+// yet is a note, never a failure: only a refusal or silence is a warning.
+func doctorLaunchRouteProbe(ctx context.Context, lc *localcfg.Config) []doctorCheck {
+	const id = "launch-route"
+	service := configuredCredentialsServiceURL(lc)
+	if service == "" {
+		return nil
+	}
+	warn := func(problem, fix string) []doctorCheck {
+		return []doctorCheck{{ID: id, Severity: "warning", Problem: problem, Fix: fix}}
+	}
+	if err := checkSlipServiceURL(service); err != nil {
+		return warn("the credentials service's address is not usable: "+oneLineCLI(err.Error()), "run `"+selfCommand()+" update`")
+	}
+	i := &launchIssuer{service: service, now: time.Now(), identity: launchIdentity}
+	status, body, err := launchRouteCall(ctx, i, identitywire.LaunchRequest{Probe: true}, slipGrantTimeout)
+	if err != nil {
+		return warn("could not ask the credentials service about launches: "+oneLineCLI(err.Error()), "rerun `"+selfCommand()+" doctor` with your login and network")
+	}
+	ans, kind, typ := readRouteAnswer(status, body)
+	switch {
+	case kind == lrOK && ans.Admitted:
+		return []doctorCheck{{ID: id, OK: true, Severity: "info", Problem: "the credentials service can start runs for you"}}
+	case kind == lrAbsent:
+		return []doctorCheck{{ID: id, Severity: "info", Problem: "the credentials service does not take launches yet", Fix: "run `" + selfCommand() + " update`"}}
+	case kind == lrRefused:
+		reason := typ
+		if r, ok := identitywire.LaunchReason(typ); ok {
+			reason = r
+		}
+		return warn("the credentials service refuses your launches: "+reason, "run `"+selfCommand()+" update`, or ask the project owner")
+	}
+	return warn(fmt.Sprintf("the credentials service's launch answer is unusable (HTTP %d)", status), "run `"+selfCommand()+" update`")
 }

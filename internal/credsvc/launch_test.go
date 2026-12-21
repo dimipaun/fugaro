@@ -42,6 +42,7 @@ type launchRig struct {
 	*identityE2E
 	tasks   *launchTasksFake
 	slips   *creds.RTDBStore
+	be      *launchBackendFake
 	profile string
 	entry   string
 }
@@ -49,17 +50,25 @@ type launchRig struct {
 func newLaunchRig(t *testing.T, mutate ...func(*svc, *Config)) *launchRig {
 	t.Helper()
 	tasks := &launchTasksFake{objs: map[string][]byte{}}
+	be := &launchBackendFake{}
 	var slips *creds.RTDBStore
 	e := newIdentityE2E(t, append([]func(*svc, *Config){func(_ *svc, cfg *Config) {
 		slips = &creds.RTDBStore{DB: cfg.DB.(*rtdb.Client)}
 		cfg.Slips = slips
 		cfg.ConfigObjects = tasks
+		cfg.Backend = be
+		cfg.BaseURL = testBaseURL
 	}}, mutate...)...)
+	// The checks that come before the start are held to their own tests, so the
+	// start is held back until a test serves it (launch_start_test.go).
+	old := launchServed
+	launchServed = func() bool { return false }
+	t.Cleanup(func() { launchServed = old })
 	jobs := profileJobsFor(decodeTestPolicy(t, testPolicyDoc()), testRepo)
 	if len(jobs) == 0 {
 		t.Fatal("the fixture's policy maps the repository to no profile job")
 	}
-	r := &launchRig{identityE2E: e, tasks: tasks, slips: slips, profile: jobs[0].Profile, entry: jobs[0].Entry}
+	r := &launchRig{identityE2E: e, tasks: tasks, slips: slips, be: be, profile: jobs[0].Profile, entry: jobs[0].Entry}
 	r.putTask(`{"run_id":"` + e.run + `","repo":"` + testRepoPath + `","title":"A task"}`)
 	return r
 }
@@ -90,6 +99,10 @@ func (r *launchRig) answered(t *testing.T, bearer string, req identitywire.Launc
 	}
 	if got := refusal(t, status, body).Error; got != code {
 		t.Errorf("the answer is %q, want %q: %s", got, code, body)
+	}
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed:
+		t.Errorf("a typed answer is %d, which the CLI reads as a door or an absent route", status)
 	}
 	if got := len(r.lines(t)) - before; got != 1 {
 		t.Errorf("the call wrote %d audit lines, want exactly 1", got)
@@ -289,9 +302,7 @@ func TestLaunchProbeStartsNothing(t *testing.T) {
 	if resp.StatusCode != StatusUnavailable || refusal(t, resp.StatusCode, body).Error != identitywire.RefusalNotServed {
 		t.Fatalf("a probe while the start is the stub is answered %d %s, want not_served", resp.StatusCode, body)
 	}
-	old := launchServed
-	launchServed = func() bool { return true }
-	t.Cleanup(func() { launchServed = old })
+	r.served(t)
 	before := len(r.lines(t))
 	resp, body = r.post(t, r.launcherToken(), identitywire.LaunchRequest{Probe: true})
 	var ans identitywire.LaunchResponse
@@ -427,3 +438,5 @@ func TestLaunchAuthenticatorWithoutTheOverlapAnswerIsUnavailable(t *testing.T) {
 	r.answered(t, r.serviceAccountToken(testRosterSA), r.ask(), StatusUnavailable, ErrorStateUnavailable)
 	r.notServed(t, r.launcherToken(), r.ask())
 }
+
+const testBaseURL = "https://creds.example.invalid"

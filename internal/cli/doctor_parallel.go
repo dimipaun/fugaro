@@ -157,7 +157,7 @@ func doctorStages(cmd *cobra.Command, in doctorStageInputs) []doctorStage {
 		checks("runs-bucket", "Installation", func(ctx context.Context) []doctorCheck {
 			return append(doctorRunsBucketIAM(ctx, lc, crmSvc), one(doctorManagedAudit(ctx, lc, crmSvc))...)
 		}),
-		checks("launcher", "Credentials", func(ctx context.Context) []doctorCheck { return doctorLauncherReach(ctx, lc) }),
+		checks("launcher", "Credentials", func(ctx context.Context) []doctorCheck { return doctorLaunchRoute(ctx, lc) }),
 		checks("repo-jobs", "Jobs & images", func(context.Context) []doctorCheck { return doctorRepoBoundJobs(sel, lc) }),
 		checks("image-env", "Jobs & images", func(ctx context.Context) []doctorCheck { return doctorImageEnvChecks(ctx, lc) }),
 		checks("job-mounts", "Jobs & images", func(ctx context.Context) []doctorCheck { return doctorJobMountChecks(ctx, lc) }),

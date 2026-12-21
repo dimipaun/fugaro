@@ -102,7 +102,7 @@ func TestDoctorOfflineSkipsThePolicyChecks(t *testing.T) {
 	for _, c := range o.Checks {
 		m[c.ID] = c
 	}
-	for _, id := range []string{"policy-rules-skew", "policy-vs-jobs", "policy-older-than-binary"} {
+	for _, id := range []string{"policy-rules-skew", "policy-vs-jobs", "policy-older-than-binary", "launch-route"} {
 		c, ok := m[id]
 		if !ok {
 			t.Errorf("%s is absent from --offline, so a reader cannot tell it was not asked:\n%s", id, out)
