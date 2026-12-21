@@ -9,20 +9,22 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 3,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/init.go",
           "internal/cli/init_profile_jobs.go",
           "internal/cli/init_profile_jobs_test.go",
-          "internal/cli/update_job_model.go"
+          "internal/cli/update_job_model.go",
+          "internal/infra/retirejobs.go",
+          "internal/cli/update_retire_jobs.go"
         ]
       }
     },
     {
       "id": "L1",
-      "title": "a refused launch onto an unbuilt entry names the build",
+      "title": "a launch refused for an undeployed job names the build",
       "run": null,
       "version": null,
       "tier": "small",
@@ -30,8 +32,25 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/launch_route.go",
           "internal/cli/run.go",
           "internal/cli/launch_unbuilt_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "repos add enrols the repository an unbuilt entry is built from",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_enroll_converge.go",
+          "internal/cli/project_enroll_bulk.go",
+          "internal/cli/project_enroll_unbuilt_test.go"
         ]
       }
     },
