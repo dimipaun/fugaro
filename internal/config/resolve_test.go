@@ -338,7 +338,7 @@ func TestResolveDropsTheLayersPerRepoRigorMap(t *testing.T) {
 // are the project layer's alone (D4122), so Config has no field for them; left
 // in the merged document, the strict decode refused every repository of the
 // project ("field engines not found in type config.Config"). A run reads them
-// off the layer the resolution carries.
+// from the published policy node (D4130).
 func TestResolveLeavesTheLayersEnginesOut(t *testing.T) {
 	l := mustLayer(t, strings.Replace(testLayer, "defaults:\n",
 		"defaults:\n"+

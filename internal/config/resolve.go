@@ -314,8 +314,8 @@ func layerMerge(tree map[string]any, repo *Config, l *ProjectLayer, m *mergeStat
 	merged := map[string]any{}
 	if d, ok := l.tree["defaults"].(map[string]any); ok {
 		// The engines catalog and pick are the layer's alone (D4122): Config has
-		// no field for them, so the strict decode would refuse every repository,
-		// and a run reads them off c.Layer.
+		// no field for them, so the strict decode would refuse every repository;
+		// a run reads them from the published policy node (D4130).
 		overlay(merged, withoutKeys(d, "engines", "engine"), "", SourceProject, m)
 	}
 	top := maps1(tree)
