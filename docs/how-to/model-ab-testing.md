@@ -57,4 +57,4 @@ Both arms share one batch label — `ab-pair-<the champion's run ID>`, or the la
 
 It lists the pairs whose arms are both complete and unjudged from the last 14 days, shows each pair's two patches as A and B with no run, branch, model or commit in them, and makes one tool-less model call per pass, twice with the order swapped. Only an arm both passes agreed on is decided; anything else is a tie. The verdicts are written under the judge run's own prefix.
 
-Detail, and the decisions behind it: [project-layer.md](../project-layer.md) §5 and §7, [model-ab-testing/reconciliation.md](../model-ab-testing/reconciliation.md).
+Detail, and the decisions behind it: [repo-settings.md](../repo-settings.md) §5 and §7, [model-ab-testing/reconciliation.md](../model-ab-testing/reconciliation.md).

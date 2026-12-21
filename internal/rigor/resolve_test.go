@@ -173,7 +173,7 @@ func TestResolveLayerPrecedence(t *testing.T) {
 }
 
 // resolveRanks is the order Resolve states once, weakest first (LD3) — the
-// same order docs/project-layer.md §2 states for a reader, as D3294 amends it
+// same order docs/repo-settings.md §2 states for a reader, as D3294 amends it
 // — with the way a test sets that one rank's level. The three area ranks match
 // different paths and carry different names, so a test that sets several ranks
 // at once reads each of them.

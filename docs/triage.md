@@ -50,7 +50,7 @@ agent:
 The key is read from the **base branch**, the way the mode is, and never from
 the pull request's own checkout — a branch under review cannot switch off the
 judge that is reviewing it. It is also refused to every other layer: a
-launcher-written project layer, and the layer a launcher embeds in the task,
+launcher-written repo settings, and the layer a launcher embeds in the task,
 cannot set it. The owner of the project has the second switch, one for every
 repository in it, in the installation's own config; `fugaro update` publishes it
 into the project's published policy, and the two answers merge tighter-only, so

@@ -60,7 +60,7 @@ var (
 // TestKeptRowsCiteD3237 is S0 of docs/repo-override-rulings/implementation-plan.md:
 // every row D3237 kept says so in its Why, with the ruling's own sentence
 // (whyKept — no decision number reaches the person a refusal prints it to),
-// docs/project-layer.md prints the same beside the row, and no lifted row is
+// docs/repo-settings.md prints the same beside the row, and no lifted row is
 // marked Retired.
 //
 // The last is what the spec first asked for and R1 (amended after review) took
@@ -106,18 +106,18 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 		}
 	}
 
-	// docs/project-layer.md prints the table, so the citation is beside the row
+	// docs/repo-settings.md prints the table, so the citation is beside the row
 	// there too. TestScopeTableMatchesDocs keeps the two tables' keys and
 	// layers equal; it does not read the Why column, which is the doc's own
 	// prose.
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "project-layer.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "repo-settings.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
 	start, end := strings.Index(doc, "<!-- scope-table:start -->"), strings.Index(doc, "<!-- scope-table:end -->")
 	if start < 0 || end < start {
-		t.Fatal("docs/project-layer.md has no scope-table markers")
+		t.Fatal("docs/repo-settings.md has no scope-table markers")
 	}
 	rowRE := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| ([a-z, ]+) \\| (.*) \\|$")
 	docWhy := make(map[string]string)
@@ -127,11 +127,11 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 	for _, key := range keptByD3237 {
 		why, ok := docWhy[key]
 		if !ok {
-			t.Errorf("docs/project-layer.md's scope table has no row for %s", key)
+			t.Errorf("docs/repo-settings.md's scope table has no row for %s", key)
 			continue
 		}
 		if !strings.Contains(why, whyKept) {
-			t.Errorf("docs/project-layer.md's row for %s does not say the owner kept it: %q", key, why)
+			t.Errorf("docs/repo-settings.md's row for %s does not say the owner kept it: %q", key, why)
 		}
 	}
 }

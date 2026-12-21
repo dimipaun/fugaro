@@ -10,18 +10,18 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
-// TestScopeTableMatchesDocs keeps docs/project-layer.md's scope table equal
+// TestScopeTableMatchesDocs keeps docs/repo-settings.md's scope table equal
 // to Scopes: every row "| `key` | layers |", in order, and nothing else
 // between the table's markers.
 func TestScopeTableMatchesDocs(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "project-layer.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "repo-settings.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
 	start, end := strings.Index(doc, "<!-- scope-table:start -->"), strings.Index(doc, "<!-- scope-table:end -->")
 	if start < 0 || end < start {
-		t.Fatal("docs/project-layer.md has no scope-table markers")
+		t.Fatal("docs/repo-settings.md has no scope-table markers")
 	}
 	rowRE := regexp.MustCompile("(?m)^\\| `([^`]+)` \\| ([a-z, ]+) \\|")
 	var got []string
@@ -33,12 +33,12 @@ func TestScopeTableMatchesDocs(t *testing.T) {
 		want = append(want, r.Key+" = "+r.In.String())
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("docs/project-layer.md's scope table differs from config.Scopes:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Fatalf("docs/repo-settings.md's scope table differs from config.Scopes:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
 // rigorOrderRanks are the mode's ranks, weakest first, each with the phrase
-// docs/project-layer.md §2 must name it by (between that section's
+// docs/repo-settings.md §2 must name it by (between that section's
 // rigor-order markers), the layer a resolution from it names, and the way a
 // test sets that rank's level. The guard below reads them in this order, so a
 // doc that reorders the sentence fails, and it asks rigor.Resolve for every
@@ -55,14 +55,14 @@ var rigorOrderRanks = []struct {
 }{
 	{"Fugaro's own default", rigor.FromDefault,
 		func(*rigor.Config, *rigor.Request, rigor.Rigor) {}},
-	{"the project layer's `defaults.rigor.default`", rigor.FromProject,
+	{"the repo settings' `defaults.rigor.default`", rigor.FromProject,
 		func(c *rigor.Config, _ *rigor.Request, l rigor.Rigor) { c.Project = l }},
 	{"a `defaults.rigor.areas` rule the run's repository and paths match", rigor.FromArea,
 		func(c *rigor.Config, r *rigor.Request, l rigor.Rigor) {
 			c.ProjectAreas = []rigor.Area{{Name: "payments", Match: "payments/**", Level: l}}
 			r.Paths = append(r.Paths, "payments/x.go")
 		}},
-	{"the project layer's `defaults.rigor.repos` entry for the run's repository", rigor.FromProject,
+	{"the repo settings' `defaults.rigor.repos` entry for the run's repository", rigor.FromProject,
 		func(c *rigor.Config, r *rigor.Request, l rigor.Rigor) {
 			c.ProjectRepos = map[string]rigor.Rigor{"acme/app": l}
 			r.Repo = "acme/app"
@@ -84,37 +84,37 @@ var rigorOrderRanks = []struct {
 // LD3) — was not. The doc states the order, so this test reads the order out
 // of the doc and then holds the resolver to it, rather than restating either.
 //
-// Mutation (swap two phrases in docs/project-layer.md §2, or make
+// Mutation (swap two phrases in docs/repo-settings.md §2, or make
 // rigor.Resolve read the repository's value before the project's): this test
 // fails on the phrases or on the resolver's answer, so the sentence cannot
 // drift from the code it describes.
 func TestProjectLayerDocStatesTheRigorOrder(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "project-layer.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "repo-settings.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
 	start, end := strings.Index(doc, "<!-- rigor-order:start -->"), strings.Index(doc, "<!-- rigor-order:end -->")
 	if start < 0 || end < start {
-		t.Fatal("docs/project-layer.md §2 has no rigor-order markers")
+		t.Fatal("docs/repo-settings.md §2 has no rigor-order markers")
 	}
 	body := doc[start:end]
 	at := -1
 	for _, r := range rigorOrderRanks {
 		j := strings.Index(body, r.phrase)
 		if j < 0 {
-			t.Errorf("docs/project-layer.md §2 never names %q", r.phrase)
+			t.Errorf("docs/repo-settings.md §2 never names %q", r.phrase)
 			continue
 		}
 		if j <= at {
-			t.Errorf("docs/project-layer.md §2 names %q out of order: the narrowest layer that sets the mode must be named first", r.phrase)
+			t.Errorf("docs/repo-settings.md §2 names %q out of order: the narrowest layer that sets the mode must be named first", r.phrase)
 		}
 		at = j
 	}
 	// The built-in default the sentence names is the vocabulary's own, so a
 	// change to D19's answer cannot leave the doc naming the old one.
 	if !strings.Contains(body, "`"+string(rigor.Default)+"`") {
-		t.Errorf("docs/project-layer.md §2 does not name the built-in default %q (internal/rigor's Default)", rigor.Default)
+		t.Errorf("docs/repo-settings.md §2 does not name the built-in default %q (internal/rigor's Default)", rigor.Default)
 	}
 
 	// Each rank, held against the resolver: with that rank set to Critical
@@ -151,20 +151,20 @@ func TestProjectLayerDocStatesTheRigorOrder(t *testing.T) {
 	}
 }
 
-// TestExecutableKeysMatchDocs keeps docs/project-layer.md's executable-keys
+// TestExecutableKeysMatchDocs keeps docs/repo-settings.md's executable-keys
 // list (section 8, "--executable-changes") equal to config.ExecutableKeys,
 // in order: a key added, removed or renamed in code without updating the
 // doc's list fails this test instead of leaving the doc wrong about what
 // --executable-changes actually gates.
 func TestExecutableKeysMatchDocs(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "project-layer.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "repo-settings.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := string(data)
 	start, end := strings.Index(doc, "<!-- executable-keys:start -->"), strings.Index(doc, "<!-- executable-keys:end -->")
 	if start < 0 || end < start {
-		t.Fatal("docs/project-layer.md has no executable-keys markers")
+		t.Fatal("docs/repo-settings.md has no executable-keys markers")
 	}
 	itemRE := regexp.MustCompile("(?m)^- `([^`]+)`$")
 	var got []string
@@ -172,6 +172,6 @@ func TestExecutableKeysMatchDocs(t *testing.T) {
 		got = append(got, m[1])
 	}
 	if strings.Join(got, "\n") != strings.Join(ExecutableKeys, "\n") {
-		t.Fatalf("docs/project-layer.md's executable-keys list differs from config.ExecutableKeys:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(ExecutableKeys, "\n"))
+		t.Fatalf("docs/repo-settings.md's executable-keys list differs from config.ExecutableKeys:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(ExecutableKeys, "\n"))
 	}
 }

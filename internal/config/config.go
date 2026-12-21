@@ -267,7 +267,7 @@ func (p *Planning) DecouplingOn() bool { return p == nil || p.Decoupling == nil 
 // Rigor is fugaro.yaml's rigor: block and the project layer's defaults.rigor
 // (D20): the level a repository runs at when nothing narrower decides, and
 // the named area rules that decide it from the paths a run touches. Both
-// keys may be set in either layer (docs/project-layer.md §5).
+// keys may be set in either layer (docs/repo-settings.md §5).
 type Rigor struct {
 	// Default is the level this layer sets; "" sets none, so a layer below
 	// decides (the built-in default is rigor.Default, D19). A narrower layer

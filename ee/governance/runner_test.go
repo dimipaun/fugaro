@@ -415,7 +415,7 @@ func TestStageTimeoutIsNotTheRunsOwnBound(t *testing.T) {
 // of the one policy merge, so a repository file that writes a looser value
 // than the project layer's is not applied and is not silently dropped either:
 // the effective bound stays the layer's, and result.json carries the ignored
-// value under the key it was written as (T7.1, D331, docs/project-layer.md).
+// value under the key it was written as (T7.1, D331, docs/repo-settings.md).
 func TestStageTimeoutLooserInTheRepositoryIsRecorded(t *testing.T) {
 	layer := runnerLayer + "governance: { stage_timeout: { implement: 200ms } }\n"
 	repo := layeredRepo + "governance: { stage_timeout: { implement: 5m } }\n"

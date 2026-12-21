@@ -17,7 +17,7 @@ on its own when something fails.
 The agent explains and prints. It never applies a fix, and nothing it writes is
 executed. Which model answers is a configuration key: `agent.models.diagnose`
 in a repository's `fugaro.yaml`, `defaults.agent.models.diagnose` in the
-project layer that reaches it, and Fugaro's own choice when neither sets it. It
+repo settings that reaches it, and Fugaro's own choice when neither sets it. It
 is the same key whichever tier asks, so the answer comes from the same model
 either way.
 
@@ -71,7 +71,7 @@ An answer is one of these, and the evidence decides which. When it does not
 decide, that is the fourth outcome rather than a guess at the likeliest.
 
 - **`configuration`** — the person's own setup is what failed: a value in
-  `fugaro.yaml` or the project layer that contradicts what Fugaro expects, a
+  `fugaro.yaml` or the repo settings that contradicts what Fugaro expects, a
   credential that is missing, wrong or not permitted, an IAM permission or a
   quota, an image that was not built, a machine without a tool Fugaro needs, or
   a checkout in a state the command cannot work from.
@@ -101,7 +101,7 @@ run a command, write a file, fetch a URL, or read outside these two folders.
   calls, so a broken cloud can be why it is missing;
 - the installed version and the commit the binary was built from;
 - the effective configuration with secrets removed: the repository's
-  `fugaro.yaml`, the project layer that reaches it, and the values both resolve
+  `fugaro.yaml`, the repo settings that reaches it, and the values both resolve
   to, never a key or a token;
 - the "changes since your version" file, written by Fugaro, listing the release
   tags newer than the installed version with their commits and release notes.
@@ -118,7 +118,7 @@ The map below is where to grep. It is a summary of Fugaro's own architecture,
 not a substitute for reading the code you were given.
 
 - **The configuration layers.** A repository's `fugaro.yaml` is the only place
-  for repo-specific behaviour. The project layer holds the values shared by every
+  for repo-specific behaviour. The repo settings holds the values shared by every
   repository of a project, and a published policy merges the two so that only
   tightening wins: a repository can refuse a project setting but cannot loosen
   one. Most `configuration` answers are a value in one of these layers that does

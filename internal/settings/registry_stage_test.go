@@ -21,7 +21,7 @@ import (
 // asking the registry for the key the yaml tag spells means a field added
 // without a row is red here, in the row `governance.<tag path>` — the spelling
 // a person types, because the block is a top-level key of both documents
-// (docs/project-layer.md).
+// (docs/repo-settings.md).
 
 // governanceLeaves is the dotted paths of config.Governance's own scalar fields
 // below path, leaf keys spelled as their yaml tag says. config.Duration is a
