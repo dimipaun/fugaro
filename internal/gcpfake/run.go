@@ -53,6 +53,9 @@ type Run struct {
 	// read, which is what doctor's launch-route-jobs check degrades on. Set it
 	// before the fake serves.
 	FailPolicyOf map[string]int
+	// ConflictOnSet, by job name, is how many jobs:setIamPolicy calls answer
+	// 409 (and move the etag, as a concurrent writer would) before one lands.
+	ConflictOnSet map[string]int
 	// LoopListToken, when set, makes jobs.list answer with a nextPageToken it
 	// repeats on every page: the server bug a walk with no repeated-token
 	// guard follows forever, which is what the launch-route-jobs check's own bound
@@ -95,6 +98,10 @@ type Run struct {
 	// who may start each job, which is the grant surface doctor reads
 	// (plan task 3.5 step 1). A job with no entry serves an empty policy.
 	policies map[string][]Binding
+	// policyEtags and policySets back jobs:setIamPolicy: a set carrying any
+	// etag but the current one is refused with 409, as IAM does.
+	policyEtags map[string]int
+	policySets  map[string][]Binding
 	// defaultEnv, when set, is the container environment every job this fake
 	// creates is given (SetDefaultJobEnv): the environment of the jobs of one
 	// installation, whose deploy wrote the budget database into each of them.
@@ -224,7 +231,7 @@ type runExec struct {
 // NewRun starts a Cloud Run fake that lives until the test ends.
 func NewRun(t *testing.T) *Run {
 	t.Helper()
-	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}}
+	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, policyEtags: map[string]int{}, policySets: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -811,6 +818,8 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		f.patchJob(w, r, p, body)
 	case r.Method == http.MethodDelete && isJobPath(p):
 		f.deleteJob(w, p)
+	case r.Method == http.MethodPost && strings.HasSuffix(p, ":setIamPolicy"):
+		f.setJobIamPolicy(w, strings.TrimSuffix(p, ":setIamPolicy"), body)
 	case r.Method == http.MethodGet && strings.HasSuffix(p, ":getIamPolicy"):
 		f.getJobIamPolicy(w, r, strings.TrimSuffix(p, ":getIamPolicy"))
 	case r.Method == http.MethodGet && isJobPath(p):
@@ -852,7 +861,47 @@ func (f *Run) getJobIamPolicy(w http.ResponseWriter, r *http.Request, p string) 
 		writeError(w, code, http.StatusText(code), "injected failure")
 		return
 	}
-	servePolicy(w, r.URL.Query(), f.policies[name])
+	servePolicyEtag(w, r.URL.Query(), f.policies[name], fmt.Sprintf("BwX%d", f.policyEtags[name]))
+}
+
+// setJobIamPolicy answers jobs:setIamPolicy: the body's policy replaces the
+// job's whole policy when its etag is the current one.
+func (f *Run) setJobIamPolicy(w http.ResponseWriter, p string, body []byte) {
+	_, _, name, ok := jobPath(p)
+	if !ok || f.jobs[name] == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "job not found")
+		return
+	}
+	var req struct {
+		Policy struct {
+			Etag     string    `json:"etag"`
+			Bindings []Binding `json:"bindings"`
+		} `json:"policy"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+		return
+	}
+	if f.ConflictOnSet[name] > 0 {
+		f.ConflictOnSet[name]--
+		f.policyEtags[name]++
+	}
+	if req.Policy.Etag != fmt.Sprintf("BwX%d", f.policyEtags[name]) {
+		writeError(w, http.StatusConflict, "ABORTED", "the policy changed since it was read")
+		return
+	}
+	f.policies[name] = req.Policy.Bindings
+	f.policyEtags[name]++
+	f.policySets[name] = cloneBindings(req.Policy.Bindings)
+	writeJSON(w, http.StatusOK, map[string]any{"etag": fmt.Sprintf("BwX%d", f.policyEtags[name])})
+}
+
+// PolicySetOf is the policy the last jobs:setIamPolicy of job name carried,
+// nil when none was made.
+func (f *Run) PolicySetOf(name string) []Binding {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.policySets[name]
 }
 
 // testJobPermissions answers jobs:testIamPermissions: the asked permissions

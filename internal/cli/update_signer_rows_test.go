@@ -61,21 +61,6 @@ func TestUpdateAndTheOrchestratorRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	r := newOrchestratorIdentityRig(t)
-	r.asDesigned(t)
-	r.run.SetJobPolicy(oiJob, gcpfake.Binding{Role: oiRunnerRole, Members: []string{"user:someone@example.com"}})
-	o, derr := r.doctor(t)
-	if derr != nil {
-		t.Fatal(derr)
-	}
-	ck, ok := checkByID(o, "orchestrator-identity")
-	if !ok || ck.OK || !strings.Contains(ck.Problem, "cannot start a run") {
-		t.Fatalf("the orchestrator with no runner role on a job is not reported: %+v", ck)
-	}
-	if !strings.Contains(ck.Fix, "update does not grant it") || !strings.Contains(ck.Fix, "gcloud run jobs add-iam-policy-binding") {
-		t.Errorf("the fix still promises an update grants the runner role: %q", ck.Fix)
-	}
 }
 
 // jobIAMBlocks is the bodies of every google_cloud_run_v2_job_iam_* resource
@@ -174,47 +159,6 @@ func TestUpdateRemovesAPersonsMinterRowTheFirebaseStateHolds(t *testing.T) {
 	}
 }
 
-// TestOrchestratorRunnerFixNamesTheJobs: the manual grant names the jobs the
-// check read, never a <job> placeholder, and no longer says update re-applies
-// a row it does not have.
-func TestOrchestratorRunnerFixNamesTheJobs(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		extra bool
-		want  string
-	}{
-		{"one job", false, "gcloud run jobs add-iam-policy-binding " + oiJob + " --project "},
-		{"two jobs", true, "for j in fugaro-shared " + oiJob + "; do gcloud run jobs add-iam-policy-binding \"$j\" --project "},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newOrchestratorIdentityRig(t)
-			r.asDesigned(t)
-			r.run.SetJobPolicy(oiJob)
-			profile := map[string]string{"fugaro": "managed", "fugaro_profile": "standard"}
-			r.run.SetJob("fugaro-coordinator", map[string]string{"fugaro": "managed", "fugaro_role": "coordinator"}, "img:2")
-			if tc.extra {
-				r.run.SetJob("fugaro-shared", profile, "img:1")
-			}
-			o, err := r.doctor(t)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ck, _ := checkByID(o, "orchestrator-identity")
-			for _, want := range []string{tc.want, "--member serviceAccount:" + oiAccount, oiRunnerRole} {
-				if !strings.Contains(ck.Fix, want) {
-					t.Errorf("the fix does not carry %q:\n%s", want, ck.Fix)
-				}
-			}
-			if strings.Contains(ck.Fix, "fugaro-coordinator") {
-				t.Errorf("the fix grants the runner role on an installation job:\n%s", ck.Fix)
-			}
-			if strings.Contains(ck.Fix, "<job>") || strings.Contains(ck.Fix, "re-applies") {
-				t.Errorf("the fix names a placeholder or promises an update re-applies the row:\n%s", ck.Fix)
-			}
-		})
-	}
-}
-
 // A runner row on an installation job (the coordinator runs as another
 // account) is reach the table does not price, never the launch reach.
 func TestOrchestratorRunnerRowOnAnInstallationJobIsExtra(t *testing.T) {
@@ -228,7 +172,7 @@ func TestOrchestratorRunnerRowOnAnInstallationJobIsExtra(t *testing.T) {
 		t.Fatal(err)
 	}
 	ck, _ := checkByID(o, "orchestrator-identity")
-	if ck.OK || !strings.Contains(ck.Problem, "cannot start a run") || !strings.Contains(ck.Problem, "installation Cloud Run job") {
+	if ck.OK || strings.Contains(ck.Problem, "cannot start a run") || !strings.Contains(ck.Problem, "installation Cloud Run job") {
 		t.Fatalf("a runner row on the coordinator reads as launch reach: %+v", ck)
 	}
 }

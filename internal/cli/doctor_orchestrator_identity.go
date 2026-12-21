@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // doctorOrchestratorIdentity is the orchestrator-identity check: the resident
@@ -173,14 +171,10 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		notRead = append(notRead, "the signer account's policy (this configuration names no signer)")
 	}
 
-	// The launch itself, which lives per job rather than per project: what the
-	// account holds is the job runner's custom role on the installation's jobs,
-	// and any other role on a job is a reach the table does not have. Unlike
-	// every other scope, a count is not the question here — an installation
-	// with no project job has nothing to launch and the account holds nothing —
-	// so what a job row is checked for is its ROLE, and the count is reported.
-	listed, jread := 0, 0
-	var jobNames []string
+	jobsRead := false
+	// Any row on a Cloud Run job is one the table does not have: launches go
+	// through the credentials service, so the account needs no right on a job.
+	// The jobs' policies are read to find a hand-made one `fugaro update` removes.
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		notRead = append(notRead, "the Cloud Run jobs' policies (this configuration reads no Cloud Run)")
 	} else if svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...); err != nil {
@@ -188,24 +182,21 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	} else if jobs, err := doctorListedJobs(ctx, svc, doctorJobsParent(lc)); err != nil {
 		notRead = append(notRead, "the Cloud Run jobs' policies")
 	} else {
-		listed = len(jobs)
+		jread := false
 		for _, lj := range jobs {
 			p, err := svc.Projects.Locations.Jobs.GetIamPolicy(lj.Name).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 			if err != nil {
 				notRead = append(notRead, "the IAM policy of a Cloud Run job (the caller may not read it)")
 				continue
 			}
-			jread++
-			// Only a profile job is a launch target: the installation's own jobs
-			// (coordinator, reaper) run as other accounts, a reach the table does not price.
-			// A row on one counts as an extra grant, never as launch reach.
+			jread = true
 			scope := "an installation Cloud Run job"
 			if lj.Labels[gcp.LabelProfile] != "" {
 				scope = "a Cloud Run job"
-				jobNames = append(jobNames, lj.Name[strings.LastIndex(lj.Name, "/")+1:])
 			}
 			got = append(got, orchestratorGrantsIn(runBindings(p.Bindings), account, scope)...)
 		}
+		jobsRead = jread
 	}
 
 	want := []orchestratorGrant{
@@ -231,26 +222,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 			orchestratorGrant{scope: "the runs bucket", role: "roles/storage.objectUser", cond: gcp.LauncherBucketConditionTitle, expr: gcp.LauncherBucketCondition(bucket)})
 	}
 
-	// The job rows are checked for their role and counted, never compared as a
-	// set: the account holds the runner role on the installation's jobs, whose
-	// names this check does not know, and one row per job is the shape the root
-	// creates.
-	var (
-		jobRows, otherJobRows []string
-		events                []orchestratorGrant
-	)
-	for _, g := range got {
-		if g.scope != "a Cloud Run job" {
-			events = append(events, g)
-			continue
-		}
-		if g.role == "projects/"+lc.GCPProject+"/roles/"+infra.RoleJobRunner && g.cond == "" {
-			jobRows = append(jobRows, g.role)
-			continue
-		}
-		otherJobRows = append(otherJobRows, g.show())
-	}
-	missing, extra := orchestratorDifference(want, events)
+	missing, extra := orchestratorDifference(want, got)
 
 	// The bucket's write bound under another condition is neither the row nor a
 	// missing one: it is the same role fenced differently, and it reads as both
@@ -289,14 +261,8 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	}
 
 	var findings []string
-	if len(jobNames) > 0 && len(jobRows) == 0 {
-		findings = append(findings, fmt.Sprintf("it holds the job runner's role on none of the %d Cloud Run %s of this project, so it cannot start a run", listed, plural(listed, "job", "jobs")))
-	}
 	if len(remains) > 0 {
 		findings = append(findings, "missing "+strings.Join(remains, ", "))
-	}
-	if len(otherJobRows) > 0 {
-		findings = append(findings, "a Cloud Run job carrying "+strings.Join(otherJobRows, ", ")+" rather than the job runner's role")
 	}
 	findings = append(findings, rewrites...)
 	for _, e := range extra {
@@ -306,6 +272,10 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		// with the hand removal every other extra carries.
 		if fp != "" && e.scope == "the signer account" && e.role == "projects/"+fp+"/roles/"+infra.MinterRoleID {
 			findings = append(findings, e.show()+" — the row the design moves to the credentials service, the only signer (D3121); one `fugaro update` removes it")
+			continue
+		}
+		if e.scope == "a Cloud Run job" && e.role == "projects/"+lc.GCPProject+"/roles/"+infra.RoleJobRunner {
+			findings = append(findings, e.show()+" — launches go through the credentials service; one `fugaro update` removes it")
 			continue
 		}
 		if neverRole(e.role) {
@@ -325,11 +295,11 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return out
 	}
-	table := "the launcher's project role, run.jobs.run/runWithOverrides on the jobs, the runs bucket's write and read, and the database read"
+	table := "the launcher's project role, the runs bucket's write and read, and the database read"
 	if len(findings) == 0 {
-		reach := " — the jobs' own policies were not read, so the launch reach is unknown rather than absent"
-		if jread > 0 {
-			reach = fmt.Sprintf(" — the launch reach is on %d of this project's %d Cloud Run %s", len(jobRows), listed, plural(listed, "job", "jobs"))
+		reach := ""
+		if !jobsRead {
+			reach = " — the jobs' own policies were not read, so a row on one is unknown rather than absent"
 		}
 		summary := psa + " holds exactly the design's section 4.3 table: " + table + reach
 		if len(notRead) == 0 {
@@ -337,22 +307,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		}
 		return verdict("info", summary, "no action")
 	}
-	fix := "review the bindings above before trusting the account: `fugaro update` in " + pluginwire.Printable(lc.GCPProject) + " re-applies the rows section 4.3 has and removes only the token-minter row the design moved; any other row the table does not have is one to remove by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy; the bucket's and each job's own policies carry theirs)"
-	if len(jobNames) > 0 && len(jobRows) == 0 {
-		// No Terraform of this release declares the runner row on a job, so an
-		// update never applies it: the grant is by hand, on the jobs read here.
-		slices.Sort(jobNames)
-		quoted := make([]string, len(jobNames))
-		for i, n := range jobNames {
-			quoted[i] = shellword.Quote(pluginwire.Printable(n))
-		}
-		grant := " --project " + shellword.Quote(pluginwire.Printable(lc.GCPProject)) + " --region " + shellword.Quote(pluginwire.Printable(lc.Region)) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner
-		cmd := "gcloud run jobs add-iam-policy-binding " + quoted[0] + grant
-		if len(quoted) > 1 {
-			cmd = "for j in " + strings.Join(quoted, " ") + "; do gcloud run jobs add-iam-policy-binding \"$j\"" + grant + "; done"
-		}
-		fix = "fugaro update does not grant it: " + cmd + "; then review any other row the table does not have and remove it by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy)"
-	}
+	fix := "review the bindings above before trusting the account: `fugaro update` in " + pluginwire.Printable(lc.GCPProject) + " re-applies the rows section 4.3 has and removes the token-minter and job-runner rows the design moved; any other row the table does not have is one to remove by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy; the bucket's and each job's own policies carry theirs)"
 	return verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls` or a mailbox write the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
 		fix)
 }
@@ -481,7 +436,7 @@ func orchestratorDifference(want, got []orchestratorGrant) (missing, extra []orc
 		}
 	}
 	for _, g := range got {
-		if !wantSet[g] {
+		if !wantSet[g] && !slices.Contains(extra, g) {
 			extra = append(extra, g)
 		}
 	}
