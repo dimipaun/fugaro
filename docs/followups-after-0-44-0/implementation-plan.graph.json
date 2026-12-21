@@ -86,8 +86,25 @@
     "prediction": true,
     "paths": [
      "internal/localcfg/localcfg.go",
+     "internal/localcfg/keyhome.go",
      "internal/localcfg/repo_defaults.go",
      "internal/localcfg/repo_defaults_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E1b",
+   "title": "the published copy's readers fill too",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/sharedcfg.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/repos_entry_published_test.go"
     ]
    }
   },
@@ -156,6 +173,23 @@
     "paths": [
      "internal/cli/doctor.go",
      "internal/cli/doctor_project_default_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P4",
+   "title": "the callers say whether there is a terminal",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project.go",
+     "internal/cli/settings_read.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/project_default_select_test.go"
     ]
    }
   },
@@ -286,12 +320,22 @@
   {
    "task": "C2",
    "needs": "C1",
-   "reason": "calls QuotaProjectAPIsOff and PropagationRetries; a stub would be C1's size"
+   "reason": "calls QuotaProjectAPIsOff, PropagationRetries and RetryUserProjectDenied; a stub would be C1's size"
+  },
+  {
+   "task": "E1b",
+   "needs": "E1",
+   "reason": "calls FillRepoDefaults, E1's core; a stub would be the same size"
   },
   {
    "task": "E2",
    "needs": "E1",
    "reason": "behaviour: the writers rely on E1's Marshal strip"
+  },
+  {
+   "task": "E2",
+   "needs": "E1b",
+   "reason": "behaviour: a published copy without provider must be readable before a writer produces one"
   },
   {
    "task": "E2",
@@ -312,6 +356,11 @@
    "task": "P3",
    "needs": "P1",
    "reason": "reads ReadDefaultProject; P1 is small and off the critical path"
+  },
+  {
+   "task": "P4",
+   "needs": "P1",
+   "reason": "sets P1's SelectInput.Terminal field"
   },
   {
    "task": "W2",
