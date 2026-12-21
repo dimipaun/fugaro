@@ -1,0 +1,122 @@
+{
+  "schema_version": 3,
+  "plan": "docs/catalog-build-converge-cycle/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "P1",
+      "title": "the unbuilt read judges prebuilt over the effective catalog",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_job_model.go",
+          "internal/cli/update_job_model_unbuilt_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "the live-jobs read says Ready and says a disabled API",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/retirejobs.go",
+          "internal/infra/livejobs_ready_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S1",
+      "title": "the converge skips the profile jobs of an unbuilt entry",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init.go",
+          "internal/cli/init_profile_jobs.go",
+          "internal/cli/init_profile_jobs_test.go",
+          "internal/cli/update_job_model.go",
+          "internal/cli/update_job_model_migrate.go",
+          "internal/cli/update_retire_jobs.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "a launch refused for an undeployed job names the build",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/launch_route.go",
+          "internal/cli/run.go",
+          "internal/cli/launch_unbuilt_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "repos add enrols the repository an unbuilt entry is built from",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_enroll_converge.go",
+          "internal/cli/project_enroll_bulk.go",
+          "internal/cli/project_enroll_unbuilt_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "the release note and Check 1490",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/v0.45.0.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S1",
+      "needs": "P1",
+      "reason": "one file: internal/cli/update_job_model.go, and S1 needs P1's published-catalog behaviour"
+    },
+    {
+      "task": "S1",
+      "needs": "I1",
+      "reason": "a contract would be the Ready field and the disabled result, which is I1 itself"
+    },
+    {
+      "task": "L1",
+      "needs": "P1",
+      "reason": "L1 calls P1's read; a stub of it would be most of P1"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
