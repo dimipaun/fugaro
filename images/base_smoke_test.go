@@ -120,3 +120,12 @@ func TestSmokeBaseNeedsPluginDir(t *testing.T) {
 		t.Fatalf("an image with no --plugin-dir passed: %v\n%s", err, out)
 	}
 }
+
+// TestSmokeBaseNeedsPluginHook: a plugin loaded with --plugin-dir whose
+// SessionStart hook does not fire fails the smoke.
+func TestSmokeBaseNeedsPluginHook(t *testing.T) {
+	out, err := runSmokeBase(t, "", "FAKE_NO_HOOK=1")
+	if err == nil || !strings.Contains(out, "SessionStart hook") {
+		t.Fatalf("an image whose plugin hook never fires passed: %v\n%s", err, out)
+	}
+}

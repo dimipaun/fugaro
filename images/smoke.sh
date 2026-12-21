@@ -43,6 +43,13 @@ esac
 
 # The project's skills load with --plugin-dir (docs/cloud-skills-plugins S4, U1).
 run claude --help 2>/dev/null | grep -q -- '--plugin-dir' || fail "claude $CLAUDE_CODE_VERSION has no --plugin-dir, which loads the project's skills"
+# A plugin's SessionStart hook fires before any model call, so with no
+# credential `claude -p` fails after the hook has run: the marker is the proof.
+run sh -c 'd=$(mktemp -d) && mkdir -p "$d/p/.claude-plugin" "$d/p/hooks" &&
+  echo "{\"name\":\"smokeplug\",\"version\":\"0.0.0\"}" >"$d/p/.claude-plugin/plugin.json" &&
+  echo "{\"hooks\":{\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"touch $d/fired\"}]}]}}" >"$d/p/hooks/hooks.json" &&
+  { claude -p hi --plugin-dir "$d/p" </dev/null >/dev/null 2>&1 || true; } && test -e "$d/fired"' \
+  || fail "claude $CLAUDE_CODE_VERSION did not fire a --plugin-dir SessionStart hook"
 
 gh_version_full=$(run gh --version) || fail "gh --version failed"
 gh_version=$(first_line "$gh_version_full")

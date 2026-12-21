@@ -382,14 +382,19 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `agent.models.diagnose` | project |  |
 | `agent.crafts.coder.model` | project |  |
 | `agent.crafts.coder.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.coder.effort` | project |  |
 | `agent.crafts.review.model` | project |  |
 | `agent.crafts.review.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.review.effort` | project |  |
 | `agent.crafts.senior-review.model` | project |  |
 | `agent.crafts.senior-review.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.senior-review.effort` | project |  |
 | `agent.crafts.security-review.model` | project |  |
 | `agent.crafts.security-review.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.security-review.effort` | project |  |
 | `agent.crafts.merge-judge.model` | project |  |
 | `agent.crafts.merge-judge.access` | repo | it names a credential or pool the local config (never the repo settings) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here |
+| `agent.crafts.merge-judge.effort` | project |  |
 | `model_grades.strong.model` | none | the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298) |
 | `model_grades.strongest.model` | none | the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298) |
 | `agent.review_rounds` | project, repo, override | the owner kept it settable in a repository |
