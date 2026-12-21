@@ -56,6 +56,9 @@ func newReposMoveStage(e *initEngine) *reposMoveStage {
 }
 
 func (*reposMoveStage) Name() string { return initflow.ReposMove }
+
+// SelfConfirming: the move asks nothing; it loses no data and copies before it deletes.
+func (*reposMoveStage) SelfConfirming() {}
 func (*reposMoveStage) Left() initflow.Left {
 	return initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}
 }
@@ -86,9 +89,9 @@ func (s *reposMoveStage) plan(ctx context.Context) (*reposMovePlan, error) {
 	if projectLayerBucketNote(lc) == "" && !fakeEndpointsOnGS(lc, recordReadURL(lc)) {
 		p.url = recordReadURL(lc)
 		b, berr := openRecordBucket(ctx, p.url)
-		if berr != nil {
-			p.object = true // unknown is owed: the layer stage must not first-publish over it
-		} else {
+		// An open error leaves the layer stage unable to read the bucket too, so it
+		// publishes nothing; a read error on the old key alone is owed.
+		if berr == nil {
 			defer b.Close()
 			_, _, rerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
 			p.object = !errors.Is(rerr, blobx.ErrNotExist)
