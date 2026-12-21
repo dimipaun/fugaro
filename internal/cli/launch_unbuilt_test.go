@@ -97,7 +97,7 @@ func TestLaunchNamesTheImageEntryNotTheJobEntry(t *testing.T) {
 	}
 	env := &cloudEnv{lc: lc}
 	got := env.unbuiltImageFix(t.Context(), &launchProjectJob{Name: gcp.ProfileJobName("standard", "base"), ProfileJob: true, Entry: "base"})
-	if !strings.Contains(got, "no image built yet: run fugaro image build node") {
+	if !strings.Contains(got, "no image built yet: fugaro image build node") {
 		t.Fatalf("fix = %q, want node (the image), not base (the job)", got)
 	}
 }
