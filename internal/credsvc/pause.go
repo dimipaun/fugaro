@@ -301,9 +301,10 @@ const RouteClassContinue = runstore.RouteClassContinue
 // the wait is beyond the in-job floor, so a near reset is still waited out, and
 // never a token this call has already sent to: that token's own 429 is the
 // extra-usage limit, and the list's next step decides.
-func (s *Server) continueCredential(ctx context.Context, id Identity, cl *call, cands []creds.Credential, sent map[string]bool, err error) (creds.Credential, bool) {
+func (s *Server) continueCredential(ctx context.Context, sel *creds.Selector, id Identity, cl *call, cands []creds.Credential, sent map[string]bool, err error) (creds.Credential, bool) {
 	var until *creds.ExhaustedUntil
-	if !errors.As(err, &until) || until.LeaseOnly {
+	// A due probe runs first, and a lease-only wait has no usage limit to pass.
+	if !errors.As(err, &until) || until.LeaseOnly || until.Probe || sel == nil {
 		return creds.Credential{}, false
 	}
 	set, perr := s.pauseSettingsOf(ctx)
@@ -320,6 +321,12 @@ func (s *Server) continueCredential(ctx context.Context, id Identity, cl *call, 
 		}
 		for _, c := range cands {
 			if c.Name == token && c.Tier == creds.TierA {
+				// The token's own state decides, never the step alone: only an
+				// exhausted mark with a free slot is served, and the lease is
+				// taken so the tier's concurrency cap holds.
+				if sel.ServeExhausted(ctx, creds.Run{Slug: id.Slug, ID: id.Run}, c) != nil {
+					continue
+				}
 				s.log.Info("credsvc: a call is served past the included usage, billed to the account as extra usage",
 					"repository", id.Slug, "run", id.Run, "stage", cl.stageName,
 					"credential", token, "route_class", RouteClassContinue,

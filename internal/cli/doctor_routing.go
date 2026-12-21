@@ -403,15 +403,20 @@ func orchestratorCarryable(lc *localcfg.Config) bool {
 
 const doctorContinueID = "pause-continue"
 
-// continueSpendLine is the one line doctor and update say for a `continue:`
-// step: the account bills it as extra usage, outside the budget.
+// continueSpendLine is the one line doctor and update say for the continue
+// steps of the LOCAL config (not the published node): extra usage the account
+// bills, outside the budget. One step is named, several are counted.
 func continueSpendLine(p *projectpolicy.Pause) string {
-	for _, st := range p.OnExhaustedSteps() {
-		if token, exp, ok := projectpolicy.ContinueStep(st); ok {
-			return fmt.Sprintf("pause.on_exhausted: %s continues past its included usage until %s, spend outside the budget", token, exp.UTC().Format("2006-01-02"))
+	steps := continueSteps(p)
+	switch len(steps) {
+	case 0:
+		return ""
+	case 1:
+		for tok, exp := range steps {
+			return fmt.Sprintf("continue:%s until %s: extra usage, outside the budget", tok, exp.UTC().Format("2006-01-02"))
 		}
 	}
-	return ""
+	return fmt.Sprintf("%d continue steps: extra usage, outside the budget", len(steps))
 }
 
 func doctorContinueChecks(lc *localcfg.Config) []doctorCheck {

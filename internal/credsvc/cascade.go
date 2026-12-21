@@ -960,7 +960,7 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 	for {
 		c, _, err := next(ctx)
 		if err != nil {
-			if cc, ok := s.continueCredential(ctx, id, cl, cands, sent, err); ok {
+			if cc, ok := s.continueCredential(ctx, sel, id, cl, cands, sent, err); ok {
 				c, err = cc, nil
 			}
 		}
