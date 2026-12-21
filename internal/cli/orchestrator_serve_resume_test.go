@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -146,14 +145,7 @@ func residentResumeWired(t *testing.T) orchestrator.ResumeOutcome {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	prevAsk := launchAskTicket
-	t.Cleanup(func() { launchAskTicket = prevAsk })
-	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		if _, err := i.identity(ctx, i.service); err != nil {
-			return identitywire.TicketResponse{}, err
-		}
-		return prevAsk(ctx, i, req)
-	}
+	f.route.presentIdentity()
 	open := func(ctx context.Context) (*cloudEnv, error) {
 		lc, _, err := openBudget(ctx, cloudOptions{})
 		if err != nil {
@@ -176,6 +168,17 @@ func residentResumeWired(t *testing.T) orchestrator.ResumeOutcome {
 	meta.mu.Unlock()
 	if reads == 0 {
 		t.Error("the resume never read its identity from the metadata server")
+	}
+	if out.Resumed == 1 {
+		// The fixture's own seeding launched the paused run first; the resume is the last.
+		sent := f.route.launches()
+		req := sent[len(sent)-1]
+		if len(sent) != 2 || req.Run == "20261109-101500-abcd" || req.Resumes != "20261109-101500-abcd" || req.Attempt != "" {
+			t.Errorf("the resume's request names resumes %q and attempt %q, want the paused run and no attempt: the orchestrator sends exactly one", req.Resumes, req.Attempt)
+		}
+		if who := f.route.presentedTo()[len(f.route.requests())-1]; who != residentTicketIdentity {
+			t.Errorf("the resume was presented as %q, want the metadata server's account", who)
+		}
 	}
 	return out
 }

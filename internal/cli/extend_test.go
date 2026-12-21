@@ -577,6 +577,7 @@ func TestUntaggedBuildStillLaunches(t *testing.T) {
 	extendState(t)
 	f := newLaunchBudget(t, "observe")
 	env := memEnv(t, f.cloudFixture)
+	f.route.via(env)
 	// The job image of the run: a launch asks the service for its run's ticket
 	// and signs nothing itself (LM18), so the identity gate judges every launch
 	// on the image it would start, and the record goes in the bucket this

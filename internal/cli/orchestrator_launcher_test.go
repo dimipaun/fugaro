@@ -863,12 +863,15 @@ func TestResidentLauncherStartsTheRecordedAttempt(t *testing.T) {
 	if rec.LaunchedBy != "dana@example.com" {
 		t.Errorf("the launch record says launched_by %q, and a resident launch is the person the run's own task names (dana@example.com)", rec.LaunchedBy)
 	}
-	// The ask: the resident launcher asks the installation's credentials
-	// service for the run's identity, and names the task's requested_by as the
-	// launcher rather than a service account or whatever git config a container
-	// might have.
-	if who := oneAskedTicket(t, f.cloudFixture).Launcher; who != "dana@example.com" {
-		t.Errorf("the run's identity is asked for launcher %q, and the task the node recorded names dana@example.com", who)
+	// The request: the resident launcher sends the service the run it started,
+	// and the launcher it is for is the task's own requested_by, which the
+	// service reads off the task: not a service account or whatever git config
+	// a container might have.
+	if req := f.route.oneLaunch(t); req.Slug != appSlug || req.Run != runID {
+		t.Errorf("the request names %s/%s, want the run the node recorded (%s/%s)", req.Slug, req.Run, appSlug, runID)
+	}
+	if stored, err := f.runStore(t, runID).ReadTask(ctx); err != nil || stored.RequestedBy != "dana@example.com" {
+		t.Errorf("the task the service reads names requested_by %q (%v), want dana@example.com", stored.RequestedBy, err)
 	}
 	// A second call for the same run id — the next tick re-issuing the same
 	// attempt, which is what a resident pass does with a run it cannot see

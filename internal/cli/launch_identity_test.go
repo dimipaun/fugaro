@@ -204,6 +204,9 @@ type ticketLaunchRig struct {
 func ticketWorld(t *testing.T, base, url string, svc *launchService) *ticketLaunchRig {
 	t.Helper()
 	f := newLaunchBudget(t, "enforce")
+	// These tests are the ticket ask's own (the direct path, until the route
+	// is the only one): the service they stand does not serve the launch route.
+	f.route.answerProbe(func(identitywire.LaunchRequest) (int, []byte) { return routeAbsent() })
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", base)
 	r := &ticketLaunchRig{f: f, svc: svc}
 	if url == "" {
@@ -644,23 +647,20 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	f := newLauncherFixture(t)
 	f.noCredentialsService(t)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	svc := newLaunchService(t, ticketAnswers(time.Now().Add(30*time.Minute)))
-	publishTicketShared(t, f.cloudFixture, svc.serviceURL())
+	const published = "https://credentials.example.test"
+	publishTicketShared(t, f.cloudFixture, published)
 	meta := ticketMetadataServer(t)
+	f.route.presentIdentity()
 	// The resident launcher presents its own account's token, which is the
 	// metadata server's: the person's mint a command uses is never reached, and
 	// a launch that fell back to it would fail here with no gcloud at all.
-	prevMint, prevSelf, prevAsk := launchIdentity, selfCommand, launchAskTicket
+	prevMint, prevSelf := launchIdentity, selfCommand
 	launchIdentity = func(context.Context, string) (personMint, error) {
 		t.Error("a resident launch minted the launcher's own identity, and a container holds no gcloud and no person")
 		return personMint{}, context.Canceled
 	}
 	selfCommand = func() string { return "fugaro" }
-	// The resident's ask is the one under test, so it is the real one here.
-	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return i.askRetry(ctx, req)
-	}
-	t.Cleanup(func() { launchIdentity, selfCommand, launchAskTicket = prevMint, prevSelf, prevAsk })
+	t.Cleanup(func() { launchIdentity, selfCommand = prevMint, prevSelf })
 
 	const itemID = "p5-1d"
 	spec := orchestrator.Spec{ItemID: itemID, Title: "the launcher half", Repo: "acme/app",
@@ -686,28 +686,28 @@ func TestResidentLauncherAsksTheIssuer(t *testing.T) {
 	if meta.reads == 0 {
 		t.Fatal("the resident launch presented no identity from the metadata server: a container has no person's mint")
 	}
-	asked := svc.asked()
-	if len(asked) != 1 || asked[0].Path != identitywire.TicketPath {
-		t.Fatalf("the service was asked %v, want the ticket route once", asked)
+	req := f.route.oneLaunch(t)
+	service, who := f.route.sentTo(t)
+	if who != residentTicketIdentity {
+		t.Fatalf("the resident request was presented %q, want the token of the account the service runs as", who)
 	}
-	if asked[0].Authorization != "Bearer "+residentTicketIdentity {
-		t.Fatalf("the resident ask was presented %q, want the token of the account the service runs as", asked[0].Authorization)
+	if service != published {
+		t.Fatalf("the resident request went to %q, want the address the installation published (%s)", service, published)
 	}
-	req := ticketAskOf(t, asked[0])
 	if req.Attempt != identitywire.AttemptID(orchestrator.IntentID(itemID, 1)) {
-		t.Fatalf("the ask names the attempt %q, want the attempt the node recorded (%s)", req.Attempt, orchestrator.IntentID(itemID, 1))
+		t.Fatalf("the request names the attempt %q, want the attempt the node recorded (%s)", req.Attempt, orchestrator.IntentID(itemID, 1))
 	}
-	if len(req.ContextRepos) != 0 {
-		t.Fatalf("an orchestrator's ask names the context repositories %v, and D3136 refuses one that names any", req.ContextRepos)
+	if req.Resumes != "" {
+		t.Fatalf("the request names resumes %q, and the orchestrator sends exactly one of resumes and attempt", req.Resumes)
 	}
 	if req.Slug != appSlug || req.Run != ticketRun {
-		t.Fatalf("the ask names %s/%s, want the run the node recorded (%s/%s)", req.Slug, req.Run, appSlug, ticketRun)
+		t.Fatalf("the request names %s/%s, want the run the node recorded (%s/%s)", req.Slug, req.Run, appSlug, ticketRun)
 	}
 	if got := atLaunch[identitywire.TicketEnv]; got != ticketValue {
 		t.Fatalf("the execution carries %s=%q, want the ticket the service issued", identitywire.TicketEnv, got)
 	}
-	if got := atLaunch[envCredentialsServiceURL]; got != svc.serviceURL() {
-		t.Fatalf("the execution carries %s=%q, want the address its run claims the ticket at (%s): a ticket with no address stops the run at bootstrap", envCredentialsServiceURL, got, svc.serviceURL())
+	if got := atLaunch[envCredentialsServiceURL]; got != published {
+		t.Fatalf("the execution carries %s=%q, want the address its run claims the ticket at (%s): a ticket with no address stops the run at bootstrap", envCredentialsServiceURL, got, published)
 	}
 	if objs := bucketObjects(t, f.cloudFixture); len(objs) != 1 || !strings.HasSuffix(objs[0], "/launch.json") {
 		t.Fatalf("a resident launch that holds a ticket wrote %v, want the run's own launch record alone", objs)
