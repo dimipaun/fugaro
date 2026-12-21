@@ -3,8 +3,11 @@ package cli
 //fugaro:labels update,init
 
 import (
+	"errors"
+
 	"bytes"
 	"context"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"strconv"
 
 	"github.com/dimipaun/fugaro/internal/configmerge"
@@ -103,5 +106,62 @@ func TestUpdateMergesBeforeMove(t *testing.T) {
 	got, _ := os.ReadFile(r.file)
 	if !strings.Contains(string(got), "review_rounds: 2") || !strings.Contains(string(got), "default: critical") {
 		t.Errorf("the file lost one side of the merge:\n%s", got)
+	}
+}
+
+// A failed move must not let the layer stage publish the stale local file at
+// the new key: the control shows that stage would, with nothing to compare.
+func TestUpdateFailedMoveLeavesTheLayerAlone(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	oldObj := filepath.Join(r.runs, filepath.FromSlash(legacyReposKey))
+	layerRigFile(t, oldObj, testProjectLayer)
+	layerRigFile(t, legacyPath(t), layerWithRounds("2"))
+
+	prev := moveReposObject
+	moveReposObject = func(*reposMoveStage, context.Context, *reposMovePlan) error { return errors.New("boom") }
+	t.Cleanup(func() { moveReposObject = prev })
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a failed move blocked the update: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out+errOut, legacyReposKey+" was not moved") {
+		t.Errorf("the failed move is not named:\n%s%s", out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); !os.IsNotExist(err) {
+		t.Errorf("the layer stage published over the old object: %v", err)
+	}
+	if data, _ := os.ReadFile(oldObj); string(data) != testProjectLayer {
+		t.Errorf("the old object changed:\n%s", data)
+	}
+
+	// Control: without the skip, this plan is a first publish of the local file.
+	lc, lerr := localcfg.Load(r.cfg)
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	p, perr := layerPlanFor(context.Background(), lc, "")
+	if perr != nil || !p.publish || p.pubExists {
+		t.Errorf("control: plan = %+v, err %v; the stage would not have published a stale file", p, perr)
+	}
+}
+
+func TestUpdateByAnAgentMovesTheFileOnly(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	t.Setenv("CLAUDECODE", "1")
+	oldObj := filepath.Join(r.runs, filepath.FromSlash(legacyReposKey))
+	layerRigFile(t, oldObj, testProjectLayer)
+	layerRigFile(t, legacyPath(t), testProjectLayer)
+	out, errOut, _ := executeStdin(t, "", "update")
+	if _, err := os.Stat(localLayerPath(t)); err != nil {
+		t.Errorf("the file was not moved: %v", err)
+	}
+	if _, err := os.Stat(oldObj); err != nil {
+		t.Errorf("an agent moved the object: %v", err)
+	}
+	if n := strings.Count(out+errOut, "published object waits"); n == 0 {
+		t.Errorf("the object step is not named:\n%s%s", out, errOut)
 	}
 }

@@ -1,4 +1,5 @@
 {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]}
+{"type":"stage","name":"repos-move","state":"skipped","detail":"the repo settings are where this release reads them","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"installation","state":"will-do","detail":"0 imports, 1 creates, 0 updates","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"firebase","state":"skipped","detail":"no budget database was created: nothing answers this run's confirmation (no terminal, --json, a pipe and a coding agent never do); a project owner runs fugaro setup once","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"images","state":"skipped","detail":"no image to pin or copy: the history image goes with the history job (which this run deploys where it has just created or adopted the budget database, or where --firebase-project names it), and a base image with --base KIND, with a checkout whose fugaro.yaml names it, or with a project image catalog whose entries this installation builds","after":"","undone":false,"repos":[]}
@@ -26,6 +27,8 @@
 {"type":"step","stage":"preflight","name":"preflight","detail":""}
 {"type":"heartbeat"}
 {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]}
+{"type":"step","stage":"repos-move","name":"repos-move","detail":""}
+{"type":"stage","name":"repos-move","state":"skipped","detail":"the repo settings are where this release reads them","after":"","undone":false,"repos":[]}
 {"type":"step","stage":"installation","name":"installation","detail":""}
 {"type":"left_for_you","stage":"installation","kind":"prompt","text":"in your own terminal window, not through a coding agent or a pipe, run the command below: it asks you nothing and the apply goes ahead","commands":["fugaro setup"]}
 {"type":"stage","name":"installation","state":"needs-you","detail":"a coding agent's session is present (CLAUDECODE is set), so nothing is applied: run this in your own terminal window, not through a coding agent","after":"","undone":false,"repos":[]}

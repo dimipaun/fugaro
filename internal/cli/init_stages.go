@@ -37,11 +37,12 @@ import (
 // always built it: the environment check, then the Terraform workdir, the
 // Google clients and the Cloud Resource Manager readiness.
 type initEngine struct {
-	r    *initRun
-	lc   *localcfg.Config
-	spec infra.InstallationSpec
-	path string
-	old  []byte
+	r         *initRun
+	reposMove *reposMoveStage
+	lc        *localcfg.Config
+	spec      infra.InstallationSpec
+	path      string
+	old       []byte
 	// budgetOffFound: the file said the retired budget word when the run found
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool

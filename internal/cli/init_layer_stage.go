@@ -260,6 +260,10 @@ func (s layerGenerationState) text() string {
 func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 	if !s.planned {
 		s.planned = true
+		if m := s.e.reposMove; m != nil && m.pending {
+			s.p = &layerPlan{skip: "the published repo settings are still under their old name, so this run leaves them alone", skipUndone: true}
+			return s.p, nil
+		}
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
 	}
 	return s.p, s.err

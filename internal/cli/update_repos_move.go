@@ -33,9 +33,23 @@ func legacyReposCopyKey(slug string) string { return "builds/" + slug + "/projec
 // reposMoveStage moves the repo settings from the names an older release used
 // (R20). Nothing is deleted before its replacement is written, and a run in
 // flight carries its settings in its task, so no run reads what is removed.
-type reposMoveStage struct{ e *initEngine }
+type reposMoveStage struct {
+	e *initEngine
+	// pending is set while the published object is still under its old name:
+	// the layer stage then leaves the project's settings alone, because
+	// publishing a stale local file over the missing new object would drop
+	// what the old one holds.
+	pending bool
+}
 
-func newReposMoveStage(e *initEngine) *reposMoveStage { return &reposMoveStage{e: e} }
+// moveReposObject is a seam for the test that fails the move.
+var moveReposObject = (*reposMoveStage).moveObject
+
+func newReposMoveStage(e *initEngine) *reposMoveStage {
+	s := &reposMoveStage{e: e}
+	e.reposMove = s
+	return s
+}
 
 func (*reposMoveStage) Name() string { return initflow.ReposMove }
 func (*reposMoveStage) Left() initflow.Left {
@@ -118,14 +132,21 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 	}
 	if p.object {
 		if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+			s.pending = true
+			s.forgetLayer()
 			return initflow.Outcome{Changed: changed, Detail: "moved the file; the published object waits for the owner", Left: &initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}}, nil
 		}
 		if err := settingsAccessGate(ctx, r.lc, "moving the published repo settings"); err != nil {
+			s.pending = true
+			s.forgetLayer()
 			fmt.Fprintf(r.w, "warning: the published repo settings stay under their old name: %s\n", oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: ")))
 			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 		}
-		if err := s.moveObject(ctx, p); err != nil {
-			return initflow.Outcome{}, err
+		if err := moveReposObject(s, ctx, p); err != nil {
+			s.pending = true
+			s.forgetLayer()
+			fmt.Fprintf(r.w, "warning: %s was not moved: %s; the next update retries\n", legacyReposKey, oneLineCLI(err.Error()))
+			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 		}
 		changed = true
 		s.e.layer.forget()
@@ -227,4 +248,10 @@ func (s *reposMoveStage) Verify(ctx context.Context) error {
 		return fmt.Errorf("%s is still there", p.oldPath)
 	}
 	return nil
+}
+
+func (s *reposMoveStage) forgetLayer() {
+	if s.e.layer != nil {
+		s.e.layer.forget()
+	}
 }

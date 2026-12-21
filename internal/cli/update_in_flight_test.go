@@ -103,7 +103,21 @@ var pausedRunAt = time.Date(2026, 11, 9, 4, 29, 0, 0, time.UTC)
 // D3305/XB5) and leaves the cap node where it stands, and the run finishes on the
 // two documents it started with: its record still names them, and every write it
 // makes afterwards still lands.
-func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
+func TestUpdateLeavesARunInFlightRunning(t *testing.T) { updateLeavesARunInFlightRunning(t, false) }
+
+// TestUpdateMovesTheLayoutWithRunsInFlight is the same update over a bucket
+// that still holds the repo settings under their old name.
+func TestUpdateMovesTheLayoutWithRunsInFlight(t *testing.T) {
+	updateLeavesARunInFlightRunning(t, true)
+	if _, err := os.Stat(filepath.Join(strings.TrimPrefix(updatedConfig(t).Bucket, "file://"), filepath.FromSlash(legacyReposKey))); !os.IsNotExist(err) {
+		t.Errorf("the old object is still in the bucket: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(strings.TrimPrefix(updatedConfig(t).Bucket, "file://"), filepath.FromSlash(config.ReposKey))); err != nil {
+		t.Errorf("the object is not under its new name: %v", err)
+	}
+}
+
+func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// The two-repository fixture I1's other end-to-end tests run on (R22,
 	// acceptance 7): the update this test watches applies while the runs are in
 	// flight for a project whose every repository is read from its default
@@ -156,7 +170,12 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// reason the migration's own tests read it from one: the fake drops every
 	// write, and the Layer stage verifies the object it published by reading it
 	// back — a write it cannot see would stop the update at the layer.
-	records[config.ReposKey] = inFlightLayer()
+	if oldLayout {
+		records[legacyReposKey] = inFlightLayer()
+		t.Cleanup(func() { delete(records, legacyReposKey) })
+	} else {
+		records[config.ReposKey] = inFlightLayer()
+	}
 	dir := liftConvergeBucket(t)
 	run := startRunInFlight(t, r)
 	holds := holdRunInFlight(t, r, run, dir)
