@@ -22,6 +22,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 - A run is served only from a pool its verified launcher owns, or from a project pool (R12). The sole-pool read keys on the slip's verified subject (S1's `TestSolePoolIsNeverAnotherPersons`).
 - The two new routes take no owner field; the decoder refuses one (S3).
+- The caps `update` writes are in its end summary's To do, by figure, until an owner sets them (B1's `TestUpdateSummaryNamesTheCapsItWrote`, R13).
 - `update` never fails on the new steps and never rewrites a budget mode an owner chose (U1's `TestLauncherPoolInsertKeepsAnOwnersMode`).
 - An installation at the previous release converges in one `update` (U1's `TestUpdateConvergesAPreviousInstallationOnLauncherPool`), and a run in flight keeps running (`TestUpdateLeavesARunInFlightRunning`).
 - A config that already holds a shared pool `mine` still loads (L1's `TestASharedPoolNamedMineStillLoads`).
@@ -116,10 +117,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice U: `update`
 
 #### B1: enforce the budget for a chain that needs it
-- Acceptance: settles U1 first (which setting R17 reads and which enforcement reads) and writes the finding into this plan's PR. Then one function, `enforceBudgetForLauncherPool(ctx)`: on a managed project whose mode no owner chose, writes `enforce`, `per_run_usd: 5`, `$50/day` global and `$20/day` per-repository default, each only where unset, each with one line. It answers `skipped` with its cause for an owner's mode or an unmanaged project. It never fails `update`.
-- Files: `internal/cli/update_budget_mode.go`, `internal/cli/update_budget_mode_test.go`.
-- Tests (new): `TestBudgetForLauncherPoolWritesOnlyWhatIsUnset`, `TestBudgetForLauncherPoolKeepsAnOwnersMode`, `TestBudgetForLauncherPoolSkipsUnmanaged`. Existing: `TestRaiseBudgetMode*`.
-- Command: `go test ./internal/cli/ -run 'TestBudgetForLauncherPool|TestRaiseBudgetMode' -count=1`
+- Acceptance: settles U1 first (which setting R17 reads and which enforcement reads) and writes the finding into this plan's PR. Then one function, `enforceBudgetForLauncherPool(ctx)`: on a managed project whose mode no owner chose, writes `enforce`, `per_run_usd: 5`, `$50/day` global and `$20/day` per-repository default, each only where unset, each with one line. Every cap it wrote is also a To do item in the update's end summary (`r.owe`), naming the figures and `fugaro budget set`, shown on each update until an owner sets the caps (R13). It answers `skipped` with its cause for an owner's mode or an unmanaged project. It never fails `update`.
+- Files: `internal/cli/update_budget_mode.go`, `internal/cli/update_budget_mode_test.go` (uses the existing `r.owe`; `internal/cli/update_access.go` is not edited).
+- Tests (new): `TestUpdateSummaryNamesTheCapsItWrote` (the summary's To do holds the figures; gone once an owner sets them), `TestBudgetForLauncherPoolWritesOnlyWhatIsUnset`, `TestBudgetForLauncherPoolKeepsAnOwnersMode`, `TestBudgetForLauncherPoolSkipsUnmanaged`. Existing: `TestRaiseBudgetMode*`.
+- Command: `go test ./internal/cli/ -run 'TestBudgetForLauncherPool|TestUpdateSummaryNamesTheCaps|TestRaiseBudgetMode' -count=1`
 - Red step: the first test fails to compile.
 - Depends on: none.
 - Commit: `update: enforce the budget a launcher-pool chain needs (D4764, D4765, D4769)`
@@ -158,7 +159,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus, independent review (SECURITY.md).
 
 #### D2: CLI docs, skills, release note, Check 1510
-- Acceptance: the plugin setup skill and `decisions.md` name `--shared` for a project account and `fugaro accounts add NAME` for your own. `docs/project-claude-accounts.md` follows. The generated `website/content/cli-reference.md` and `scripts/live-checks/lib/fugaro-surface.tsv` are regenerated. The release note gains a highlight and a `### For operators` entry: run `fugaro update`; it puts `launcher-pool` first and may enforce the budget with $5/run, $50/day and $20/day per repository where unset. `docs/gcp-live-checklist.md` gains Check 1510, NOT RUN: owner runs `fugaro accounts add claude-a1` on a fresh member account, launches one run, and reads `fugaro runs show` for the source `launcher-pool` and pool `mine`.
+- Acceptance: the plugin setup skill and `decisions.md` name `--shared` for a project account and `fugaro accounts add NAME` for your own. `docs/project-claude-accounts.md` follows. The generated `website/content/cli-reference.md` and `scripts/live-checks/lib/fugaro-surface.tsv` are regenerated. The release note gains a highlight and a `### For operators` entry that leads with the caps: where none were set, `fugaro update` now enforces the budget at $5/run, $50/day and $20/day per repository, and runs past them halt; change them with `fugaro budget set`. Then: it puts `launcher-pool` first and may enforce the budget with $5/run, $50/day and $20/day per repository where unset. `docs/gcp-live-checklist.md` gains Check 1510, NOT RUN: owner runs `fugaro accounts add claude-a1` on a fresh member account, launches one run, and reads `fugaro runs show` for the source `launcher-pool` and pool `mine`.
 - Files: `plugin/skills/setup/SKILL.md`, `plugin/skills/setup/reference/decisions.md`, `docs/project-claude-accounts.md`, `website/content/cli-reference.md`, `scripts/live-checks/lib/fugaro-surface.tsv`, the release note, `docs/gcp-live-checklist.md`.
 - Tests: `go test ./plugin/... -count=1`; `go test ./scripts -run TestLiveCheckCLISurface -count=1`; `go test ./internal/cli/ -run Docs -count=1`; `cd website && npm run check`.
 - Depends on: L1, L2, L3, U1 (the text names their flags and lines).

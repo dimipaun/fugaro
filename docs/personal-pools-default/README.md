@@ -7,7 +7,7 @@ Owner: Dimi Paun. `spec.md` holds the owner's three points from chat. It was rec
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13, decisions D4760–D4769 with the owner's answers (D4763, D4764, D4769 not the recommendation), resolutions R1–R12, tension T1, U1–U2. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F13, decisions D4760–D4769 with the owner's answers (D4763, D4764, D4769 not the recommendation), resolutions R1–R13 (R13: the caps update writes stay in its summary), tension T1, U1–U2. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 13 tasks in three levels; one edge broken by contract C1. None approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
