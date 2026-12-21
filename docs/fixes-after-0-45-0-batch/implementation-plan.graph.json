@@ -79,6 +79,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/blobx/blobx.go",
+     "internal/blobx/blobx_test.go",
      "internal/runner/lfscache.go",
      "internal/runner/lfscache_test.go"
     ]
@@ -189,8 +191,8 @@
     "paths": [
      "internal/config/layer.go",
      "internal/config/retired_grades_test.go",
-     "internal/cli/update_grades_layer_test.go",
-     "internal/cli/*.go"
+     "internal/cli/layer_resolve.go",
+     "internal/cli/update_grades_layer_test.go"
     ]
    }
   },
@@ -240,7 +242,7 @@
      "internal/cli/projectcfg_publish.go",
      "internal/localcfg/configfile.go",
      "internal/localcfg/localfile.go",
-     "docs/project-layer.md"
+     "docs/repo-settings.md"
     ]
    }
   },
@@ -325,7 +327,7 @@
   },
   {
    "id": "M2",
-   "title": "the two error sites redact, and `review.go` names the routing table",
+   "title": "the RTDB URL error carries no userinfo, and `review.go` names the routing table",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -334,10 +336,10 @@
     "prediction": true,
     "paths": [
      "internal/rtdb/client.go",
-     "internal/cli/workspace.go",
+     "internal/rtdb/client_test.go",
+     "internal/localcfg/localcfg_test.go",
      "internal/cli/review.go",
-     "internal/cli/review_token_test.go",
-     "internal/cli/url_error_sites_test.go"
+     "internal/cli/review_token_test.go"
     ]
    }
   },
@@ -385,8 +387,25 @@
      "internal/ciselect/select.go",
      "internal/ciselect/select_test.go",
      "docs/pending-workflows/ci-console-unit.yml.snippet",
+     "docs/pending-workflows/README.md"
+    ]
+   }
+  },
+  {
+   "id": "M7",
+   "title": "the staged console nightly goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/pending-workflows/console-unit-nightly.yml",
      "docs/pending-workflows/README.md",
-     "docs/pending-workflows/console-unit-nightly.yml"
+     "website/README.md",
+     "website/test/readme.mjs",
+     "internal/cli/docs_desktop_console_test.go"
     ]
    }
   },
@@ -435,6 +454,11 @@
    "task": "G5",
    "needs": "G1",
    "reason": "one file: internal/cli/init_policy_migrate.go"
+  },
+  {
+   "task": "M7",
+   "needs": "M5",
+   "reason": "one file: docs/pending-workflows/README.md"
   }
  ],
  "decoupling": [],

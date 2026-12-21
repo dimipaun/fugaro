@@ -1,6 +1,6 @@
 # Reconciliation: follow-ups from the 0.45.0 batch
 
-Checked against `main` at `64bc278126` on 2026-12-20, and the grade-engines items against the local branch `feat/grade-engines-first` at `8d9650f32e` (F12). Where this disagrees with `spec.md`, this wins.
+Checked against `main` at `64bc278126` on 2026-12-20, and the grade-engines items against the local branch `feat/grade-engines-first` (tip `cc3c0baba3` after a rebase; F11). Where this disagrees with `spec.md`, this wins.
 
 ## Capability map
 
@@ -17,7 +17,7 @@ Five groups of the issue, one module each. They share no interface, only a few f
 ## Assumptions
 
 - A1. "The seam and project-file comment drift limits" (one-project-file) means: the comments on `localcfg`'s config seam and the project-file code promise byte-for-byte output, which several re-render paths break, and the limits are written nowhere. It is a comment and doc fix (F17).
-- A2. "Two error sites" (URL-leak) are `rtdb.ValidateURL`'s `%q is not a URL` and `workspaceMemberRegion`'s `oneLine(lc.Budget.RTDBURL)` (F24). Neither PR #6043 nor #6028 holds a review note that names them.
+- A2. "Two error sites" (URL-leak) are `rtdb.ValidateURL`'s `%q is not a URL` and `localcfg`'s `bad("budget.rtdb_url: %v")`, which echoes it (F24). Neither PR #6043 nor #6028 holds a review note that names them. **Corrected in review:** `workspaceMemberRegion` and `init_rules_stage.go` print `budget.rtdb_url` only after `localcfg` has refused userinfo in it at load, so they cannot leak.
 - A3. "Bootstrap downloads the pin for review and artifact runs" (cloud-skills-plugins) reports needless work, not a wanted behaviour (F7).
 - A4. "`config set`" (one-project-file) is `fugaro settings set`: `fugaro config` has no `set` (F19).
 
@@ -60,7 +60,7 @@ Five groups of the issue, one module each. They share no interface, only a few f
 
 ### leaks-and-misc (URL-leak and others)
 
-- **F24 (Present, security path).** `config.RedactURL` and `RedactURLQuery` (`internal/config/providers.go`) are sound. The gaps are in `RedactURLIn` (changes nothing without `://`; starts at the first `://`) and `RedactURLsIn` (splits on whitespace; called by `ErrorText`, `internal/cli/safetext.go`): scheme-less `u:p@h` passes; `u:p@h/x?next=https://y` keeps `u:p@h/x?next=`; a quoted URL with a space splits into two harmless-looking pieces. `redactArgv` (`report_invocation_log.go`) handles a spaced `--base-url` through `nextURL`, but a non-URL-flag element (a positional, a one-dash `-base-url=`) is not redacted, and no terminal test pairs a spaced `--base-url` with userinfo. The two error sites (A2) print the raw value (D4658).
+- **F24 (Present, security path).** `config.RedactURL` and `RedactURLQuery` (`internal/config/providers.go`) are sound. The gaps are in `RedactURLIn` (changes nothing without `://`; starts at the first `://`) and `RedactURLsIn` (splits on whitespace; called by `ErrorText`, `internal/cli/safetext.go`): scheme-less `u:p@h` passes; `u:p@h/x?next=https://y` keeps `u:p@h/x?next=`; a quoted URL with a space splits into two harmless-looking pieces. `redactArgv` (`report_invocation_log.go`) handles a spaced `--base-url` through `nextURL`, but a non-URL-flag element (a positional, a one-dash `-base-url=`) is not redacted, and no terminal test pairs a spaced `--base-url` with userinfo. `rtdb.ValidateURL` puts the raw value in its error, and `localcfg`'s load echoes it (A2) (D4658).
 - **F25 (Present).** `newReviewCmd`'s help, the comment on `reviewOptions` and `checkReviewAccountState`'s refusal (`internal/cli/review.go`) tell people to use `agent.oauth_token`, retired in repository files (`internal/config/scope.go`, `whyRetiredAccount`, which points to the routing table and pools) though still read until model-credentials-routing release 2 (resolved, R15).
 - **F26 (Present).** `(*initRun).configOnly` (`internal/cli/init.go`) → `readOutputs` → `refinedJobs` → `historyJob` (`init_firebase.go`) → `infra.HistoryImageExists` makes a registry call and may warn that the history job is not deployed. #6037 added the refine because `prepare` rewrites the installation root's tfvars. `readOutputs` also serves adopt mode (`init_new_machine.go`), `init_firebase.go` and `init_compute.go` (D4660).
 - **F27 (Present).** `logName` (`internal/report/logsink.go`) is `<cmd>-<14-digit UTC stamp>-<pid>.log`, created `O_EXCL`; a second open in the same second and pid keeps no log. `logStamp`, `pruneLogs` and `internal/cmdlog`'s `ID.String`, `ParseID` and `logsIn` parse that shape, and the run ID is visible in `fugaro troubleshoot`. Tests that work around it: `logsAdded` (`init_report_test.go`), `pu2Settle` (`update_project_e2e_test.go`), `TestURLUserinfoNeverReachesTheTerminalOrTheLog`'s "no log to check", `update_screen_log_helper_test.go`; in production, parallel nested `fugaro image build` runs (`init_images_catalog.go`) (resolved, R16).
@@ -87,20 +87,22 @@ Five groups of the issue, one module each. They share no interface, only a few f
 
 ### Resolutions (one defensible answer each)
 
+- R0 (F1, **found in review**). K1's guard reads `readonly_paths` from both the old head's and the new base's `fugaro.yaml` (the union). A read-only path only the pull request changed must equal the old head's content, or it is restored to it, as `restoreReadonly` does today; a path the pull request never changed is reset to the new base's; a path both changed refuses.
 - R1 (F2). `runstore.Record` gains `readonly_restored` (`[]string`, `omitempty`); `restoreReadonly` sets it, `prepareResume` seeds `r.readonlyRestored` from the previous record, `schemas/result.schema.json` gains it. A resume only, not an ordinary follow-up: a follow-up's description was written by the run that restored.
 - R2 (F3). Two tests, no code change; plus a test that `TreeEntry` reads are not forgeable through a commit-graph, which is UNVERIFIED (U1).
+- R3a (F5, **found in review**). `GetFileExactly` returns no generation, so D4654's delete needs `blobx` to hand back the generation it read. Only `ErrMismatch` (the bytes, at the object's own size, hash wrong) deletes: `ErrTooLarge` and a size-driven `ErrChanged` come from the LFS pointer, which an earlier run's agent may have written, and must not let it wipe a good shared entry. On a driver whose `DeleteIf` compares whole bytes (local, mem) an object over `MaxReadBytes` is skipped, not deleted.
 - R3 (F5). `lfsPointers` streams through `StdoutPipe` and a `bufio.Reader`; tests for `WaitDelay`, the timeout and `lfsPointerMax ± 1`.
 - R4 (F6, F7, F8). Publish refuses a non-object `plugin.json`; `layOutSkills` returns early for review, artifact and evaluate runs; `validateFiles` refuses plugin `fugaro`, so the launch refuses.
 - R5 (F9, F10). The docker smoke loads a one-hook plugin through `--plugin-dir` and checks its marker. Checks 1430 and 1431 gain summary-table rows like 1432's; running them stays the owner's.
 - R6 (F13). Accept the v0.44.0 refusal; the release notes that carry grade-engines say in one line to upgrade every publishing machine first and not to use `--delete`. G1 adds it to `docs/releases/v0.45.0.md`, since G1 is in the 0.45.0 gate.
-- R7 (F12). The first-publish trigger also fires when the migrated file holds engines (`len(lc.Engines) > 0`), which covers grades and the older file-only engine case; `firstPolicyPublish` carries `grades` and `gradeWarns`.
-- R8 (F16). One warning line where the layer is loaded for a command, naming `fugaro update`; `ProjectLayer` keeps the dropped flag.
+- R7 (F12, **narrowed in review**). The first-publish trigger also fires when grades migrated in this run; `firstPolicyPublish` carries `grades` and `gradeWarns`. The older file-only engine catalog (no grades) is not this issue's item and stays as it is (considered and declined in the plan).
+- R8 (F16). `ProjectLayer` keeps the dropped flag; `internal/cli/layer_resolve.go`, the layer read that runs and settings go through, prints one warning naming `fugaro update`. No caller of `ParseProjectLayer` has a shared loader, so one door, not 29.
 - R9 (F12). The stale test name is renamed with G1.
 - R10 (F15). The refusal, lifted-key notes and skill stay as they are once the bare command works.
 - R11 (F18). `mergeProject` returns its refusals with no verb; `publishProjectOnce` prefixes "nothing was published", `planRead` "nothing was pulled", and the `TrimPrefix` goes. On a pull, the R15 line reads "kept the published K; this machine's V was replaced". A pull test pins both.
 - R12 (F21). Block scalars only (a tab after the scalar's content indent, measured as `blockScalarEnd` does); a tab at a block scalar's own indentation is still refused. The five fence tests move to another shape the line splice refuses, or to a direct `renderedWithout` test, and each still fails when the fence is removed.
 - R13 (F22). The guard tests plus a positive control; the `managed_test.go` entry moves to `propertyAgentSites`.
-- R14 (F24). The two error sites redact through `config.RedactURL`; `redactArgv` redacts a `user:pass@` element anywhere in argv.
+- R14 (F24, **corrected in review**). `rtdb.ValidateURL`'s error drops the raw value (it says what is wrong, not what was typed), which fixes both sites with no new import into `internal/rtdb`; `redactArgv` redacts a `user:pass@` element anywhere in argv.
 - R15 (F25). `review.go` points at the routing table (`fugaro accounts` and pools), not `agent.oauth_token`.
 - R16 (F27). On `EEXIST`, `OpenLog` moves the stamp one second forward and tries again, a few times. The format and every parser stay.
 - R17 (F29). Closed as owned by job-launch-grant UP1 and DR2; a one-line pointer in `docs/doctor-output/reconciliation.md` U1.
@@ -111,6 +113,8 @@ None. D4650 (all grade items wait for landing) and the hard rule that one update
 
 ## Open items
 
+- D4653 as built refuses the push whenever the start commit cannot be read, so a repository with no `readonly_paths` is refused too (the guard cannot know). Refusing at bootstrap, where `CommitOf` fails, would save the whole run. The owner confirms the push-time refusal or moves it to bootstrap (found in review).
+- one-project-file N1–N2 (in the 0.45.0 gate, not launched) rename `ParseProjectLayer`, `LayerFile`, `internal/config/layer.go`'s identifiers and `docs/project-layer.md`, and touch `config_status.go` and `init.go`. O1, O2, O3, M3 and G4 start after N1 (O2 after N2) and use the new names (found in review).
 - grade-engines may still change before it lands (it is in review round 4). Each `grade-edges` task re-checks its finding against `main` first; a finding already fixed there closes its task with a note.
 - cloud-skills-plugins' `reconciliation.md` F20 is amended by D4652 in task K1, not here.
 
