@@ -267,7 +267,7 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 // BR17's, and its own test is what holds that.
 func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 	routes := identitywire.Routes()
-	if len(routes) != 6 {
+	if len(routes) != 7 {
 		t.Fatalf("the contract declares %d routes, want R2's five paths and this plan's registration", len(routes))
 	}
 	want := map[string][]identitywire.CallerClass{
@@ -277,6 +277,7 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 		identitywire.DevicePath:  {identitywire.ClassPerson},
 		identitywire.ProbePath:   {identitywire.ClassPerson},
 		identitywire.JobPath:     {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
+		identitywire.LaunchPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 	}
 	operatorsOnly := 0
 	for _, rt := range routes {

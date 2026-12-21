@@ -148,6 +148,9 @@ var routes = []Route{
 	// (D3123, R20) and the resident orchestrator launches attempts it re-issues
 	// under its own class (D3136), so both are here beside the person.
 	{Path: JobPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
+	// The launch (D4605): the launcher classes only, and a job, build, review or
+	// verifier caller is refused.
+	{Path: LaunchPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
 }
 
 // Routes answers the routes as the service mounts them: the path, the classes
