@@ -165,11 +165,11 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		Launcher: who, MaxRuntimeSeconds: req.TimeoutSeconds,
 		Attempt: req.Attempt, Resumes: req.Resumes, Workflow: spec.Workflow,
 	}
-	if caller.Class != identitywire.ClassOrchestrator {
-		for _, e := range spec.ContextRepos {
-			bare, _ := task.SplitContextEntry(e)
-			ask.ContextRepos = append(ask.ContextRepos, bare)
-		}
+	// Every class sends them: the orchestrator's check refuses a task that names
+	// one, exactly as the ticket route does.
+	for _, e := range spec.ContextRepos {
+		bare, _ := task.SplitContextEntry(e)
+		ask.ContextRepos = append(ask.ContextRepos, bare)
 	}
 	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
 	sc := scopeOfCall(ctx, s)

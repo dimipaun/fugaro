@@ -3,6 +3,7 @@ package credsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -260,9 +261,10 @@ func TestLaunchRefusesAForeignSlip(t *testing.T) {
 	write("slipother", func(sl *creds.Slip) { sl.Run = "20260101-000000-abcd" })
 	write("slipacct", func(sl *creds.Slip) { sl.ExpectedAccount = "other-job@aurora-dev.iam.gserviceaccount.com" })
 	write("slipwho", func(sl *creds.Slip) { sl.Launcher = routing.Principal{Kind: routing.PrincipalPerson, ID: "42"} })
+	write("slipslug", func(sl *creds.Slip) { sl.Slug = testSlug(t, testOtherRepoPath) })
 	write("slipgood", func(*creds.Slip) {})
 	tok := r.launcherToken()
-	for _, id := range []string{"slipother", "slipacct", "slipwho", "slipmissing"} {
+	for _, id := range []string{"slipother", "slipacct", "slipwho", "slipslug", "slipmissing"} {
 		a := r.ask()
 		a.Slip = id
 		r.answered(t, tok, a, StatusRequestRefused, identitywire.LaunchBadAsk)
@@ -372,4 +374,56 @@ func TestLaunchOrchestratorMeetsTheAllowList(t *testing.T) {
 	r.db.Set(projectpolicy.PathShared(), json.RawMessage(doc))
 	r.policy.shared = decodeTestPolicy(t, doc)
 	r.answered(t, r.orchestratorToken(), a, StatusRequestRefused, identitywire.LaunchNoScope)
+}
+
+func (r *launchRig) putContextTask(repo string) {
+	r.putTask(`{"run_id":"` + r.run + `","repo":"` + testRepoPath + `","title":"T","context_repos":["` + repo + `"]}`)
+}
+
+// The ticket route refuses an orchestrator ask that names a context
+// repository, so the launch route does too.
+func TestLaunchOrchestratorWithContextReposIsRefused(t *testing.T) {
+	r := newLaunchRig(t)
+	a := r.ask()
+	a.Attempt = identitywire.AttemptID(r.orchestratorAttempt(t))
+	r.notServed(t, r.orchestratorToken(), a)
+	r.putContextTask(testOtherRepoPath)
+	r.answered(t, r.orchestratorToken(), a, StatusRequestRefused, identitywire.LaunchNoScope)
+}
+
+func TestLaunchContextReposAreJudgedForView(t *testing.T) {
+	r := newLaunchRig(t)
+	r.putContextTask(testRepoPath)
+	r.notServed(t, r.launcherToken(), r.ask())
+	r.putContextTask(testOtherRepoPath)
+	r.answered(t, r.launcherToken(), r.ask(), StatusRequestRefused, identitywire.LaunchNoScope)
+}
+
+func TestLaunchScopeFaultIsUnavailable(t *testing.T) {
+	r := newLaunchRig(t, func(_ *svc, cfg *Config) {
+		cfg.Identity.Scope = &fakeTicketScope{fault: &ScopeFault{What: "the records", Err: errors.New("down")}}
+	})
+	r.answered(t, r.launcherToken(), r.ask(), StatusUnavailable, ErrorStateUnavailable)
+}
+
+// classesOnly hides the authenticator's HoldsVerifierOrCoordinator.
+type classesOnly struct {
+	Verifier
+	a *Authenticator
+}
+
+func (c classesOnly) VerifyServiceAccountLauncher(ctx context.Context, tok string) (LauncherCaller, error) {
+	return c.a.VerifyServiceAccountLauncher(ctx, tok)
+}
+
+func (c classesOnly) VerifyOrchestrator(ctx context.Context, tok string) (string, error) {
+	return c.a.VerifyOrchestrator(ctx, tok)
+}
+
+func TestLaunchAuthenticatorWithoutTheOverlapAnswerIsUnavailable(t *testing.T) {
+	r := newLaunchRig(t, func(s *svc, cfg *Config) {
+		cfg.Auth = classesOnly{Verifier: s.auth, a: s.auth}
+	})
+	r.answered(t, r.serviceAccountToken(testRosterSA), r.ask(), StatusUnavailable, ErrorStateUnavailable)
+	r.notServed(t, r.launcherToken(), r.ask())
 }
