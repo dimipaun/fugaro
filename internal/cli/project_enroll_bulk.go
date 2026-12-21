@@ -426,7 +426,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			continue
 		}
 		if len(p.imageEntries) > 0 {
-			switch entry, err := unbuiltCatalogEntry(ctx, lc, p.imageEntries); {
+			switch entry, err := unbuiltCatalogEntry(ctx, lc, entriesBuiltElsewhere(lc, p.imageEntries, ownerName)); {
 			case err != nil:
 				fmt.Fprintf(warn, "warning: whether the images of %s are built is not checked: %s\n", pluginwire.Printable(c), oneLineCLI(err.Error()))
 			case entry != "":

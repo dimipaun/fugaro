@@ -190,7 +190,7 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	// after the converge; say the real cause first. An unreadable record is
 	// not a refusal.
 	if len(plan.imageEntries) > 0 {
-		switch entry, err := unbuiltCatalogEntry(ctx, lc, plan.imageEntries); {
+		switch entry, err := unbuiltCatalogEntry(ctx, lc, entriesBuiltElsewhere(lc, plan.imageEntries, plan.ownerName)); {
 		case err != nil:
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: whether the images of %s are built is not checked: %s\n", pluginwire.Printable(strings.Join(plan.imageEntries, ", ")), oneLineCLI(err.Error()))
 		case entry != "":
@@ -203,6 +203,28 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	// the allow-list write is ETag-guarded and the stages are `fugaro update`'s.
 	fmt.Fprintln(cmd.OutOrStdout(), reposEnrolmentNote(*o.noApply))
 	return reposEnrolmentApply(ctx, cmd, o, lc, db, configPath, plan)
+}
+
+// entriesBuiltElsewhere drops the entries whose Dockerfile is the repository
+// being enrolled: the build needs that repository enrolled first, and the
+// converge after this enrolment names it.
+func entriesBuiltElsewhere(lc *localcfg.Config, entries []string, ownerName string) []string {
+	cat := lc.ImageCatalogEffective(nil)
+	if cat == nil {
+		return entries
+	}
+	self, err := task.CanonicalRepo(ownerName)
+	if err != nil {
+		return entries
+	}
+	return slices.DeleteFunc(slices.Clone(entries), func(name string) bool {
+		i := slices.IndexFunc(cat.Entries, func(e config.Entry) bool { return e.Name == name })
+		if i < 0 || cat.Entries[i].Source.Kind != config.SourceDockerfile {
+			return false
+		}
+		src, err := task.CanonicalRepo(cat.Entries[i].Source.Repo)
+		return err == nil && src == self
+	})
 }
 
 // reposEnrolmentRead reads everything the plan is built from: every refusal
