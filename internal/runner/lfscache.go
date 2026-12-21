@@ -88,8 +88,10 @@ func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []l
 		case errors.Is(err, blobx.ErrMismatch), errors.Is(err, blobx.ErrChanged), errors.Is(err, blobx.ErrTooLarge):
 			r.d.Log.Warn("lfs cache object does not match its oid; skipped", "oid", p.oid)
 			// Create-only saves would never replace it, so every later run
-			// would skip it too. A change in flight is not a bad object.
-			if !errors.Is(err, blobx.ErrChanged) {
+			// would skip it too. Only a hash mismatch proves the entry bad:
+			// the size limit is the pointer's own, which a forged pointer
+			// could shrink to wipe a good shared entry.
+			if errors.Is(err, blobx.ErrMismatch) {
 				_ = r.d.Bucket.Delete(ctx, r.lfsKey(p.oid))
 			}
 		default:

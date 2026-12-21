@@ -432,3 +432,19 @@ func TestLFSCacheStopsWithItsContext(t *testing.T) {
 		t.Fatal("an object was restored after the context ended")
 	}
 }
+
+// A forged pointer's size must not wipe a good shared entry: only a hash
+// mismatch deletes, never the size limit (ErrTooLarge).
+//
+// Mutation (run, restore): delete on ErrTooLarge too and the entry is gone.
+func TestLFSCacheForgedPointerSizeDeletesNothing(t *testing.T) {
+	forged := lfsPointerText(lfsOid(lfsGraphs[1]), 3)
+	r, repo, _ := lfsFixtureWith(t, map[string]string{"a-forged.bin": forged})
+	ctx := context.Background()
+	oid1 := lfsOid(lfsGraphs[1])
+	putLFS(t, r, oid1, lfsGraphs[1])
+	r.restoreLFS(ctx, repo, "main")
+	if ok, _ := r.d.Bucket.Exists(ctx, lfsKey(oid1)); !ok {
+		t.Fatal("a forged pointer size deleted a good cache entry")
+	}
+}

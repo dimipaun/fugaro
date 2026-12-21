@@ -251,17 +251,46 @@ func TestReadonlyForkPointReadFailureExcusesNothing(t *testing.T) {
 	}
 }
 
-// A fugaro.yaml that is a gitlink at the start commit names no read-only
-// path instead of failing every push of the pull request.
-func TestReadonlyGlobsGitlinkConfig(t *testing.T) {
+// A start commit whose fugaro.yaml is no regular file, or cannot be decoded,
+// refuses the push: the pull request's head is a person's, and the guard must
+// never turn itself off over it.
+func refusesConfig(t *testing.T, setup func(g *roRig) string) {
+	t.Helper()
 	g := newRORig(t)
 	g.r.readonly, g.r.readonlyRead = nil, false
-	testutil.Git(t, g.dir, "update-index", "--add", "--cacheinfo", "160000,"+g.start+",fugaro.yaml")
-	testutil.Git(t, g.dir, "commit", "--quiet", "-m", "gitlink config")
-	start := testutil.Git(t, g.dir, "rev-parse", "HEAD")
-	if globs, err := g.r.readonlyGlobs(t.Context(), start); err != nil || globs != nil {
-		t.Fatalf("readonlyGlobs = %q, %v", globs, err)
+	g.r.startSHA = setup(g)
+	g.commit(t, map[string]string{"graph/a.json": "agent\n"})
+	if _, err := g.r.restoreReadonly(t.Context()); err == nil {
+		t.Fatal("a push went on with the start commit's read-only paths unreadable")
 	}
+	if g.r.readonlyRead {
+		t.Fatal("the failed read was kept")
+	}
+}
+
+func TestReadonlyGitlinkConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		testutil.Git(t, g.dir, "update-index", "--add", "--cacheinfo", "160000,"+g.start+",fugaro.yaml")
+		testutil.Git(t, g.dir, "commit", "--quiet", "-m", "gitlink config")
+		return testutil.Git(t, g.dir, "rev-parse", "HEAD")
+	})
+}
+
+func TestReadonlySymlinkConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		if err := os.Symlink("a.txt", filepath.Join(g.dir, "fugaro.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Git(t, g.dir, "add", "fugaro.yaml")
+		testutil.Git(t, g.dir, "commit", "--quiet", "-m", "symlink config")
+		return testutil.Git(t, g.dir, "rev-parse", "HEAD")
+	})
+}
+
+func TestReadonlyUndecodableConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		return g.commit(t, map[string]string{"fugaro.yaml": "readonly_paths: [unclosed\n"})
+	})
 }
 
 // A coding run with no start commit fails its push rather than skip the guard.
