@@ -23,7 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-// release060 is the first release whose runner reads the repo settings
+// release060 is the first release whose runner reads the project layer
 // (layeredSince): the image the layer's own tests use for a job that never
 // launches — the layer copy and the build spec (image_layer_test.go, which
 // keeps this constant here) and doctor's read (doctor_layer_test.go). A
@@ -75,7 +75,7 @@ func TestRunEmbedsTheProjectLayer(t *testing.T) {
 	if pl == nil || pl.SHA256 != config.LayerSum([]byte(testProjectLayer)) || pl.YAML != testProjectLayer || pl.Generation != 7 {
 		t.Fatalf("task project_layer = %+v", pl)
 	}
-	for _, want := range []string{"repo settings: aurora generation 7", "commands: from profile svc (build, test; repo settings generation 7)"} {
+	for _, want := range []string{"project layer: aurora generation 7", "commands: from profile svc (build, test; project layer generation 7)"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr %q lacks %q", errOut, want)
 		}
@@ -111,7 +111,7 @@ func TestRunAnnouncesABuildOnlyProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "commands: from profile svc (build; repo settings generation") {
+	if !strings.Contains(errOut, "commands: from profile svc (build; project layer generation") {
 		t.Errorf("stderr %q lacks the build-only announcement", errOut)
 	}
 	if strings.Contains(errOut, "(build, test;") || strings.Contains(errOut, "(test;") {
@@ -141,7 +141,7 @@ func TestRunAnnouncesALintOnlyProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "commands: from profile svc (lint; repo settings generation") {
+	if !strings.Contains(errOut, "commands: from profile svc (lint; project layer generation") {
 		t.Errorf("stderr %q lacks the lint-only announcement", errOut)
 	}
 }
@@ -192,7 +192,7 @@ func TestRunRepeatedRunIDToleratesLayerGenerationChange(t *testing.T) {
 }
 
 // Review fix (3): a repeated --run-id must stay idempotent even when the
-// repo settings is genuinely republished (different content, not just a
+// project layer is genuinely republished (different content, not just a
 // new generation of the same bytes) between the first launch and the
 // repeat. The stored task is what the job actually reads, so the repeat
 // keeps it rather than refusing or silently swapping in the new one.
@@ -232,7 +232,7 @@ func TestRunRepeatedRunIDToleratesLayerRepublish(t *testing.T) {
 	// adopted (original) layer, not the republished one it briefly saw
 	// while re-resolving.
 	origShort, newShort := config.LayerSum([]byte(testProjectLayer))[:12], config.LayerSum([]byte(republished))[:12]
-	if !strings.Contains(errOut, "repo settings: aurora generation") || !strings.Contains(errOut, origShort) {
+	if !strings.Contains(errOut, "project layer: aurora generation") || !strings.Contains(errOut, origShort) {
 		t.Errorf("stderr %q lacks the adopted layer's own announcement", errOut)
 	}
 	if strings.Contains(errOut, newShort) {
@@ -313,7 +313,7 @@ func TestEmbedProjectLayerUsesTheCheckoutsOwnProject(t *testing.T) {
 }
 
 // Review fix (6), mutation M10: a follow-up (--pr) must carry the CURRENT
-// repo settings too (decision L15: a follow-up already re-reads the base
+// project layer too (decision L15: a follow-up already re-reads the base
 // branch's fugaro.yaml, so it resolves against today's project, not the
 // previous run's), not skip embedding because runRun reaches it through
 // prSpec rather than newSpec.
@@ -440,7 +440,7 @@ func TestRunRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
 	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task"); err == nil {
-		t.Fatal("launched despite an unreadable repo settings bucket with nothing cached")
+		t.Fatal("launched despite an unreadable project layer bucket with nothing cached")
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
@@ -497,14 +497,14 @@ func TestRunAnnouncesEachProfileLineExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := "commands: from profile svc (build, test; repo settings generation 0)\n"
+	line := "commands: from profile svc (build, test; project layer generation 0)\n"
 	if n := strings.Count(errOut, line); n != 1 {
 		t.Fatalf("stderr %q has the commands line %d times, want 1", errOut, n)
 	}
 }
 
 // Merge fix (Task 10/#231 + Task 11): a checked-out launch used to read the
-// repo settings bucket twice in one command — once through checkoutConfig
+// project layer bucket twice in one command — once through checkoutConfig
 // (newSpec's repoSlug calls it to tell the git provider, itself cached per
 // command by #231's checkoutParseCache so further checkoutConfig calls in
 // the same command don't re-read) and once more, independently, through
