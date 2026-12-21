@@ -434,6 +434,10 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
 			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id")
 		return
+	case errors.Is(err, ErrLaunched):
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
+			requestRefused+"this run was launched through the credentials service; a new attempt takes a new run id")
+		return
 	case errors.Is(err, ErrJobAlreadyRegistered):
 		// A re-ask is a whole new record and carries no id, so serving it would
 		// wipe the registered one and let the next registration write a
