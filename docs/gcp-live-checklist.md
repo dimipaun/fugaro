@@ -28162,7 +28162,7 @@ another task.
 task **CK** writes it with Check 981 and proves it with `bash -n`, `shellcheck` and the docs tests, because
 what it measures — a real converge and the jobs real runs land on — has no offline stand-in.
 
-## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-20 on `sandbox`: INCOMPLETE, mint unmeasurable)
+## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-21 on `sandbox`: PASS)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): aborted.** `fugaro budget show --all --json --project sandbox` did not answer, so nothing was measured; `restore` PASS (nothing minted, bound or launched). The sandbox's update had stopped part-way (Check 980's run of the same day); rerun once it converges.
 
@@ -28171,6 +28171,8 @@ what it measures — a real converge and the jobs real runs land on — has no o
 **RUN 2026-12-19 (owner, 0.43.0, `sandbox`): FAIL (exit 1).** `premise`, `caller`, `storage` (own four prefixes; Cloud Storage 403 on the other repository's), `secrets`, `isolation` (execution xlwwr: the sentinel and the metadata server reachable unisolated, neither inside the fence) and `restore` PASS. `mint` UNVERIFIED: the profile job carries no GitHub App ID. `ticket` FAIL: the route issued a ticket for `fugaro-p-chk981-nosuch`, a job the policy does not map (RS1 had left the job-name check to RS7, which never added it). Fixed by #5957 (follow-ups #5958); the row passes once a release carries it.
 
 **RUN 2026-12-20 (owner, 0.44.0, `sandbox`): INCOMPLETE (exit 3).** `premise`, `caller`, `storage`, `secrets`, `isolation` (execution cqnxv), `ticket` and `restore` PASS: the ticket route refused `fugaro-p-chk981-nosuch` at issue and issued the control on `fugaro-p-standard-base-cd48e4276865`. `mint` UNVERIFIED: the profile job carries no GitHub App ID, so the half that reads which repository a mint is for cannot be measured on this installation.
+
+**RUNS 2026-12-21 (owner, 0.44.0, `sandbox`).** The App ID is the credentials service's (one per repository, `FUGARO_GITHUB_APP_IDS`), not the job's, so the check now mints with none, as a run does (#6074). The first run read FAIL on `mint`: the check stripped the provider from the answer and compared it to the canonical name, the service having minted for the run's own repository (#6076). The rerun: **PASS (exit 0)**, every row. `mint` answered each run identity its own repository with the same caller account and refused a body naming the other; `ticket` refused `fugaro-p-chk981-nosuch` at issue; `isolation` on execution b7ns4; `restore` removed both grants and both users.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 981** is that plan's other owner-run half. It is the live proof of the two claims the job model is
