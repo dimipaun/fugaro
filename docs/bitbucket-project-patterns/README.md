@@ -1,6 +1,6 @@
 # Bitbucket project patterns
 
-Status: plan only; nothing is implemented; no task approved.
+Status: plan only; nothing is implemented; all 21 tasks approved by the owner on 2026-12-21, none launched.
 
 Owner: Dimi Paun. `spec.md` was written in session on 2026-12-21 from the owner's request, then reconciled and planned the same day.
 

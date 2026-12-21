@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: plan only; nothing is implemented; no task approved.** Each task needs the owner's explicit go. Shaped by D4740–D4749:
+**Status: plan only; nothing is implemented; all 21 tasks approved by the owner on 2026-12-21, none launched.** Shaped by D4740–D4749:
 - admission everywhere, with no marker (the third segment is the project);
 - `@KEY` still read and rewritten, and workspace patterns stay;
 - the runner asks the service once, and the CLI asks a new cached person route (D4745, amended after review);
