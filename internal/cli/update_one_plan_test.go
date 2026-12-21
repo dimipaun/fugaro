@@ -133,3 +133,71 @@ func TestPinBaseFirstKeepsItsGuards(t *testing.T) {
 		}
 	})
 }
+
+// TestFillAudienceFirstKeepsItsGuards: the services' URLs are written before
+// the first plan only where a later fill would also write them, and a skip
+// leaves the tfvars as they were.
+func TestFillAudienceFirstKeepsItsGuards(t *testing.T) {
+	setup := func(t *testing.T, o *initOptions) (*initEngine, string) {
+		t.Helper()
+		r := newConvergeRig(t, v7Node())
+		r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+			"intake": intakeServiceOutput(),
+		})}
+		r.save(t)
+		e := pinEngine(t, r, o)
+		e.wd = &infra.Workdir{Dir: r.initRig.workdir(), Root: r.initRig.root()}
+		if err := os.MkdirAll(e.wd.Root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, tfr, err := e.r.terraformAt("terraform", e.wd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.t = tfr
+		vars, err := infra.SetIntake([]byte("{}"), infra.Intake("img"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.wd.WriteVars(vars); err != nil {
+			t.Fatal(err)
+		}
+		return e, string(vars)
+	}
+	skipped := func(t *testing.T, e *initEngine, before string) {
+		t.Helper()
+		e.fillAudienceFirst(t.Context())
+		after, err := e.wd.Vars()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(after) != before || e.audienceFirst {
+			t.Errorf("the services' URLs were written before the first plan\n%s", after)
+		}
+	}
+	t.Run("an agent session", func(t *testing.T) {
+		e, before := setup(t, &initOptions{yes: true})
+		t.Setenv(agentMarkers[0], "1")
+		skipped(t, e, before)
+	})
+	t.Run("plan only", func(t *testing.T) {
+		e, before := setup(t, &initOptions{yes: true, planOnly: true})
+		skipped(t, e, before)
+	})
+	t.Run("a declined Firebase step", func(t *testing.T) {
+		e, before := setup(t, &initOptions{yes: true})
+		e.r.declined = "declined"
+		skipped(t, e, before)
+	})
+	t.Run("positive control", func(t *testing.T) {
+		e, _ := setup(t, &initOptions{yes: true})
+		e.fillAudienceFirst(t.Context())
+		vars, err := e.wd.Vars()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if url, _ := infra.IntakeURLOf(vars); url != intakeServiceURL || !e.audienceFirst {
+			t.Errorf("the intake's URL was not written before the first plan: %q, audienceFirst %v", url, e.audienceFirst)
+		}
+	})
+}

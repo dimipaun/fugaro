@@ -374,10 +374,8 @@ func (l *ProjectRepos) SetsVision() bool {
 }
 
 // SetsMergeJudgeCraft reports whether the layer's text writes
-// defaults.agent.crafts.merge-judge, at any value: a runner older than
-// mergeJudgeSince (internal/cli) decodes the layer with KnownFields, so the
-// key alone is what it refuses, and the block's own value cannot tell an empty
-// one from none. It reads the tree and not the parsed defaults for SetsVision's
+// defaults.agent.crafts.merge-judge, at any value: a runner that decodes the layer with KnownFields refuses the key alone,
+// and the block's own value cannot tell an empty one from none. It reads the tree and not the parsed defaults for SetsVision's
 // reason: an older decoder refuses `merge-judge: {}` exactly as it refuses a
 // block naming a model and an access, and the parsed block would answer for
 // neither.
