@@ -278,13 +278,57 @@ func (s *Server) pauseAction(now, reset time.Time, d pauseChain, set pauseSettin
 }
 
 // firstStepHalts reports whether the project's on-exhausted list ends the run
-// rather than suspending it (D3853). This release serves the two terminal steps
-// halt and pause, so the first step decides: a halt ends the run and no step
-// behind it is reached, and every other list the validator admits pauses. T6,
-// which serves the non-terminal `continue:<token>`, is what turns this into a
-// walk of the list.
+// rather than suspending it (D3853): the first terminal step decides, and the
+// `continue:` steps before it are served by continueCredential, not here.
 func firstStepHalts(steps []string) bool {
-	return len(steps) > 0 && steps[0] == projectpolicy.PauseStepHalt
+	for _, st := range steps {
+		if !strings.HasPrefix(st, projectpolicy.PauseStepContinue) {
+			return st == projectpolicy.PauseStepHalt
+		}
+	}
+	return false
+}
+
+// RouteClassContinue is the route class a call served past a token's included
+// usage is logged under (O1): billed to the account as extra usage, a figure
+// Fugaro cannot vouch for, so no USD is recorded for it and the budget block is
+// unchanged. The account's own extra-usage limit is the only cap.
+const RouteClassContinue = runstore.RouteClassContinue
+
+// continueCredential serves an exhausted selection from the list's leading
+// `continue:<token>@<expiry>` step (T6): the candidate named, a subscription
+// token of this call's own list, with an unexpired mark. It answers only where
+// the wait is beyond the in-job floor, so a near reset is still waited out, and
+// never a token this call has already sent to: that token's own 429 is the
+// extra-usage limit, and the list's next step decides.
+func (s *Server) continueCredential(ctx context.Context, id Identity, cl *call, cands []creds.Credential, sent map[string]bool, err error) (creds.Credential, bool) {
+	var until *creds.ExhaustedUntil
+	if !errors.As(err, &until) || until.LeaseOnly {
+		return creds.Credential{}, false
+	}
+	set, perr := s.pauseSettingsOf(ctx)
+	if perr != nil || until.At.Sub(s.now()) <= set.waitInJob {
+		return creds.Credential{}, false
+	}
+	for _, st := range set.steps {
+		if !strings.HasPrefix(st, projectpolicy.PauseStepContinue) {
+			break
+		}
+		token, expires, ok := projectpolicy.ContinueStep(st)
+		if !ok || !s.now().Before(expires) || sent[token] {
+			continue
+		}
+		for _, c := range cands {
+			if c.Name == token && c.Tier == creds.TierA {
+				s.log.Info("credsvc: a call is served past the included usage, billed to the account as extra usage",
+					"repository", id.Slug, "run", id.Run, "stage", cl.stageName,
+					"credential", token, "route_class", RouteClassContinue,
+					"expires", expires.UTC().Format(time.RFC3339))
+				return c, true
+			}
+		}
+	}
+	return creds.Credential{}, false
 }
 
 // pauseAsked is what the service last answered one run: the decision the run
