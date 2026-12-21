@@ -2,9 +2,12 @@ package credsvc
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -69,5 +72,71 @@ func TestLaunchRegisteredJobClearsItsMark(t *testing.T) {
 	}
 	if m, found := r.mark(t); found {
 		t.Errorf("the refused launch left its mark %+v", m)
+	}
+}
+
+// A workflow the policy pins to its own entry (workflow_images, IM7) is
+// launched on exactly that entry's job, the one the CLI's resolveProfileJob
+// picks; the request's entry is only held against it.
+func TestLaunchWorkflowPinnedEntry(t *testing.T) {
+	doc := rs1PolicyNode(rs1Mapping+`, "workflow_images": {"`+testRepo+`/web": "`+testProfileOther+`"}`, true)
+	r := newLaunchRig(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
+	r.served(t)
+	for _, tc := range []struct {
+		name, workflow, entry string
+		refused               bool
+	}{
+		{"the pinned entry", "web", testProfileOther, false},
+		{"the repository's entry for a pinned workflow", "web", testProfileEntry, true},
+		{"the default entry for a pinned workflow", "web", testProfileDefault, true},
+		{"the pinned entry for an unpinned workflow", "api", testProfileOther, true},
+		{"the repository's entry for an unpinned workflow", "api", testProfileEntry, false},
+		{"the pinned entry for no workflow", "", testProfileOther, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r.run = "20300101-000000-" + fmt.Sprintf("%04x", len(tc.name))
+			r.putTask(`{"run_id":"` + r.run + `","repo":"` + testRepoPath + `","title":"A task","workflow":"` + tc.workflow + `"}`)
+			ask := r.ask()
+			ask.Run, ask.Profile, ask.Entry = r.run, "standard", tc.entry
+			before := len(r.be.launches())
+			if tc.refused {
+				r.answered(t, r.launcherToken(), ask, StatusRequestRefused, identitywire.LaunchBadAsk)
+				if len(r.be.launches()) != before {
+					t.Error("a refused launch started a job")
+				}
+				return
+			}
+			r.launched(t, r.launcherToken(), ask)
+			got := r.be.launches()
+			if want := gcp.ProfileJobName("standard", tc.entry); len(got) != before+1 || got[before].Job != want {
+				t.Errorf("the launch started %v, want one more execution on %s", got, want)
+			}
+		})
+	}
+}
+
+// The service reads the workflow's pin the way the CLI does, and a pin it
+// cannot read admits nothing: the job set is empty, never the repository's.
+func TestRepoEntriesForWorkflow(t *testing.T) {
+	p := decodeTestPolicy(t, rs1PolicyNode(rs1Mapping, true))
+	for _, tc := range []struct {
+		name, workflow string
+		pins           map[string]string
+		want           []string
+	}{
+		{"no pin", "web", nil, []string{testProfileEntry}},
+		{"pinned", "web", map[string]string{testRepo + "/web": testProfileOther}, []string{testProfileOther}},
+		{"another workflow pinned", "api", map[string]string{testRepo + "/web": testProfileOther}, []string{testProfileEntry}},
+		{"another repository pinned", "web", map[string]string{testOtherRepo + "/web": testProfileOther}, []string{testProfileEntry}},
+		{"an empty pin", "web", map[string]string{testRepo + "/web": ""}, nil},
+		{"a workflow with a slash", "web/x", map[string]string{testRepo + "/web": testProfileOther}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := *p
+			q.WorkflowImages = tc.pins
+			if got := repoEntriesFor(&q, testRepo, tc.workflow); !slices.Equal(got, tc.want) {
+				t.Errorf("repoEntriesFor = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

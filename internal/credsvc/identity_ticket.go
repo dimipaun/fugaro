@@ -281,7 +281,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
-	admitted, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Account, req.ProfileJob)
+	admitted, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Workflow, req.Account, req.ProfileJob)
 	if err != nil {
 		// The published policy could not be read, so F4's arm could not be
 		// judged. It is this service's own failure and never a caller who is
@@ -675,7 +675,7 @@ func noPublishedPolicyForName() error {
 // way their console spells it and a Google ID token carries it the way the
 // account's owner registered it, and a comparison of the two spellings byte for
 // byte would admit nobody whose case differs (R10).
-func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical, account, job string) (bool, error) {
+func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, account, job string) (bool, error) {
 	folded := foldedAddress(account)
 	if folded == "" {
 		// An account this service cannot fold names nobody: no roster of the
@@ -683,7 +683,7 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical,
 		// row by accident.
 		return false, nil
 	}
-	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded, job)
+	return s.profileJobAccountAdmitted(ctx, sc, canonical, workflow, folded, job)
 }
 
 // profileJobAccountAdmitted is F4's arm: the ask's account is the profile-job
@@ -711,7 +711,7 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical,
 // The node is read through the scope, as a run's outcome is (ticketRunEnded):
 // a deployment's scope is what answers the policy of the caller's own
 // installation, and a workspace member's is the member's own published node.
-func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, folded, job string) (bool, error) {
+func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, folded, job string) (bool, error) {
 	local, domain, ok := strings.Cut(folded, "@")
 	if !ok || local == "" || domain == "" {
 		// Not an address, so no job of this installation is called by it. It is
@@ -749,7 +749,7 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 	}
 	// The policy maps this repository to no profile job of that name, or to
 	// none at all: no ticket for a job its run's calls would be refused on.
-	return profileJobMapped(p, canonical, job), nil
+	return profileJobMapped(p, canonical, workflow, job), nil
 }
 
 // installationAccountDomain is the domain every service account address of this

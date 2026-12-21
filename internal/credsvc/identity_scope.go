@@ -496,10 +496,16 @@ type profileJob struct {
 // repository: no ask is admitted for it through this arm, which is the
 // fail-closed answer.
 func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
+	return workflowJobsFor(p, canonical, "")
+}
+
+// workflowJobsFor is profileJobsFor for one workflow: the entry the policy pins
+// that workflow to, where it does, replaces the repository's own (repoEntriesFor).
+func workflowJobsFor(p *projectpolicy.Policy, canonical, workflow string) []profileJob {
 	if p == nil {
 		return nil
 	}
-	entries := repoEntriesFor(p, canonical)
+	entries := repoEntriesFor(p, canonical, workflow)
 	if len(entries) == 0 {
 		return nil
 	}
@@ -524,11 +530,11 @@ func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
 // profileJobMapped reports whether job is the name of a profile job the policy
 // gives the repository: the check the ticket route and every run-scoped call
 // share, so a ticket is never issued for a job its run's calls are refused on.
-func profileJobMapped(p *projectpolicy.Policy, canonical, job string) bool {
+func profileJobMapped(p *projectpolicy.Policy, canonical, workflow, job string) bool {
 	if job == "" {
 		return false
 	}
-	for _, pair := range profileJobsFor(p, canonical) {
+	for _, pair := range workflowJobsFor(p, canonical, workflow) {
 		if gcp.ProfileJobName(pair.Profile, pair.Entry) == job {
 			return true
 		}
@@ -549,10 +555,11 @@ func profileJobMapped(p *projectpolicy.Policy, canonical, job string) bool {
 // and RS7 answer for); admitting the default entry's job for it as well would
 // hand those runs to the writers of a Dockerfile it never runs.
 //
-// The entry is the repository's and not one narrowed to a workflow, which is
-// the one thing left to RS7 and IM7: a workflow pins an entry with image_name:
-// (beating the map), and the per-workflow mapping is IM7's. Both read claims
-// the ticket does not carry yet.
+// A workflow the policy pins (workflow_images, IM7) runs that entry and no
+// other, the choice the launcher's resolveProfileJob makes: the pin replaces the
+// repository's entry and never joins it. A pin that cannot be read (an empty
+// entry, a workflow name with a slash) admits nothing. A workflow's own
+// image_name: lives in its fugaro.yaml and is not read here.
 //
 // The map is read through EffectiveRepoImages, the one function every reader of
 // it is answered by (R2), so this cannot disagree with catalog.ImageRequest
@@ -563,9 +570,20 @@ func profileJobMapped(p *projectpolicy.Policy, canonical, job string) bool {
 // What is deliberately NOT here is the repository's own image: a workflow that
 // writes image: or dockerfile: runs an image of its own, and no profile job is
 // deployed for it, so no pair of one is admitted.
-func repoEntriesFor(p *projectpolicy.Policy, canonical string) []string {
+func repoEntriesFor(p *projectpolicy.Policy, canonical, workflow string) []string {
 	if p == nil {
 		return nil
+	}
+	if workflow != "" {
+		if strings.Contains(workflow, "/") {
+			return nil
+		}
+		if entry, pinned := p.WorkflowImages[canonical+"/"+workflow]; pinned {
+			if entry == "" {
+				return nil
+			}
+			return []string{entry}
+		}
 	}
 	images, canonicalKeys := p.EffectiveRepoImages()
 	key := canonical

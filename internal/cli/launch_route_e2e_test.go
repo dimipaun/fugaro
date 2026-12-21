@@ -940,3 +940,23 @@ func TestLaunchEndToEndRepostCannotStartTwice(t *testing.T) {
 		t.Errorf("%d POSTs, %d executions, want the probe and one launch POST and nothing started", n, w2.executions())
 	}
 }
+
+// A workflow the policy pins to its own entry launches on that entry's job:
+// the launcher's resolveProfileJob and the service's entry for it agree.
+func TestLaunchEndToEndWorkflowPinnedEntry(t *testing.T) {
+	const pinned = "pinned"
+	w := newJoinWorld(t)
+	w.f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["*"],"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"workflow_images":{"github/acme/app/web":"`+pinned+`"}}`))
+	job := gcp.ProfileJobName("standard", pinned)
+	w.f.run.AddJob(job, "2", "4Gi")
+	w.f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	s := w.spec()
+	if _, err := w.launch(s); err != nil {
+		t.Log(w.audit.buf.String())
+		t.Fatalf("launch: %v", err)
+	}
+	starts := w.be.starts()
+	if len(starts) != 1 || w.executions() != 1 || starts[0].Job != job {
+		t.Fatalf("starts = %+v with %d executions, want one execution on %s", starts, w.executions(), job)
+	}
+}
