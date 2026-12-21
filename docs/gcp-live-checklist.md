@@ -28162,13 +28162,15 @@ another task.
 task **CK** writes it with Check 981 and proves it with `bash -n`, `shellcheck` and the docs tests, because
 what it measures — a real converge and the jobs real runs land on — has no offline stand-in.
 
-## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-19 on `sandbox`: FAIL)
+## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-20 on `sandbox`: INCOMPLETE, mint unmeasurable)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): aborted.** `fugaro budget show --all --json --project sandbox` did not answer, so nothing was measured; `restore` PASS (nothing minted, bound or launched). The sandbox's update had stopped part-way (Check 980's run of the same day); rerun once it converges.
 
 **RUNS 2026-12-18 to 2026-12-19 (owner, 0.43.0, `sandbox`): script fixes.** Each run stopped on a defect of the check's own, fixed and merged in turn: the start directory and a one-repository allow-list read from `budget show` (#5929); IAM propagation answering `PERMISSION_DENIED` to the fresh token-creator grants (#5937); the curl config gluing its headers (#5946); the run identity signed with no `frp` claim, and the person's token not sent as `X-Fugaro-Person-Identity`, which Cloud Run needs (#5949); the probe's log lines read from the job's 200 oldest of the hour (#5950); the ticket asks naming run ids of no launch's shape and no `repo` (#5954). One run aborted on an expired `gcloud` login. A leftover token-creator grant from an earlier run was removed by hand; the later runs' `restore` removed theirs (verified with `get-iam-policy`).
 
 **RUN 2026-12-19 (owner, 0.43.0, `sandbox`): FAIL (exit 1).** `premise`, `caller`, `storage` (own four prefixes; Cloud Storage 403 on the other repository's), `secrets`, `isolation` (execution xlwwr: the sentinel and the metadata server reachable unisolated, neither inside the fence) and `restore` PASS. `mint` UNVERIFIED: the profile job carries no GitHub App ID. `ticket` FAIL: the route issued a ticket for `fugaro-p-chk981-nosuch`, a job the policy does not map (RS1 had left the job-name check to RS7, which never added it). Fixed by #5957 (follow-ups #5958); the row passes once a release carries it.
+
+**RUN 2026-12-20 (owner, 0.44.0, `sandbox`): INCOMPLETE (exit 3).** `premise`, `caller`, `storage`, `secrets`, `isolation` (execution cqnxv), `ticket` and `restore` PASS: the ticket route refused `fugaro-p-chk981-nosuch` at issue and issued the control on `fugaro-p-standard-base-cd48e4276865`. `mint` UNVERIFIED: the profile job carries no GitHub App ID, so the half that reads which repository a mint is for cannot be measured on this installation.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 981** is that plan's other owner-run half. It is the live proof of the two claims the job model is
