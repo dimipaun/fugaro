@@ -1,0 +1,299 @@
+{
+  "schema_version": 3,
+  "plan": "docs/craft-effort/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the shape (contract)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft.go",
+          "internal/runstore/runstore.go",
+          "schemas/project-layer.schema.json",
+          "schemas/craft-ls.schema.json",
+          "schemas/result.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "effort resolves per craft",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/craft/resolve.go",
+          "internal/craft/model.go",
+          "internal/engine/resolve.go",
+          "internal/craft/effort_test.go",
+          "internal/engine/resolve_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "validation",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft_effort.go",
+          "internal/config/engines_validate.go",
+          "internal/config/validate.go",
+          "internal/config/craft_effort_test.go",
+          "internal/config/engines_validate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the runner gives every stage its craft's effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/runner/craftmodel.go",
+          "internal/agent/env.go",
+          "internal/runner/stageeffort_test.go",
+          "internal/runner/levels_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the writers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_set.go",
+          "internal/cli/models_use.go",
+          "internal/cli/craft.go",
+          "internal/cli/craft_effort_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "update moves level effort into crafts",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_effort_migrate.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_effort_migrate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3a",
+      "title": "config retires level effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/levelsetting.go",
+          "internal/config/levels.go",
+          "internal/config/tighten.go",
+          "internal/config/lifted.go",
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T3b",
+      "title": "settings and CLI text follow",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/settings/meta_agent.go",
+          "internal/settings/meta_layer.go",
+          "internal/cli/models_use.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/cli/budget_preview.go",
+          "internal/cli/claude_gate.go",
+          "internal/cli/config_publish_managed.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the task drops level effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "schemas/task.schema.json",
+          "internal/cli/run.go",
+          "plugin/skills/working/reference/launch.md",
+          "internal/task/task_effort_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/craft_effort_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "docs and the owner check",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/multi-model.md",
+          "docs/project-layer.md",
+          "docs/gcp-live-checklist.md",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T1",
+      "needs": "C1",
+      "reason": "config.Craft.Effort, the field it resolves"
+    },
+    {
+      "task": "T2",
+      "needs": "C1",
+      "reason": "config.Craft.Effort, the field it validates"
+    },
+    {
+      "task": "T7",
+      "needs": "C1",
+      "reason": "config.Craft.Effort, the field it writes"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "Record.StageEfforts"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "craft.EffortFor, T1's behaviour"
+    },
+    {
+      "task": "T5",
+      "needs": "C1",
+      "reason": "the fields it writes and prints"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "craft ls prints the resolved effort"
+    },
+    {
+      "task": "T3a",
+      "needs": "T4",
+      "reason": "the runner must stop reading ResolvedLevel.Effort first (build)"
+    },
+    {
+      "task": "T3a",
+      "needs": "T7",
+      "reason": "a layer is migratable before validate refuses its key"
+    },
+    {
+      "task": "T3a",
+      "needs": "C1",
+      "reason": "schemas/project-layer.schema.json, one file"
+    },
+    {
+      "task": "T3b",
+      "needs": "T3a",
+      "reason": "the removed field"
+    },
+    {
+      "task": "T3b",
+      "needs": "T5",
+      "reason": "internal/cli/models_use.go, one file"
+    },
+    {
+      "task": "T6",
+      "needs": "T3a",
+      "reason": "LevelSetting loses the field T6 keeps a v1 shim for"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "the stage environment it asserts"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "engines set --effort"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
+      "reason": "the migrated layer"
+    },
+    {
+      "task": "D1",
+      "needs": "T3b",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "T6",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "I1",
+      "reason": "what the docs describe"
+    }
+  ]
+}
