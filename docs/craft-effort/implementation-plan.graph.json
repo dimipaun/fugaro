@@ -15,25 +15,14 @@
         "paths": [
           "internal/config/craft.go",
           "internal/config/scope.go",
+          "internal/config/lifted.go",
           "internal/runstore/runstore.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
           "schemas/project-layer.schema.json",
           "schemas/craft-ls.schema.json",
-          "schemas/result.schema.json"
-        ]
-      }
-    },
-    {
-      "id": "T8",
-      "title": "the node's crafts are read leniently",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/projectpolicy/policy.go",
-          "internal/projectpolicy/crafts_lenient_test.go"
+          "schemas/result.schema.json",
+          "schemas/settings.schema.json"
         ]
       }
     },
@@ -75,7 +64,7 @@
     },
     {
       "id": "T7",
-      "title": "update moves level effort into crafts, after the images",
+      "title": "update moves level effort into crafts, once the images are current",
       "run": null,
       "version": null,
       "tier": "large",
@@ -84,8 +73,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/update_effort_migrate.go",
-          "internal/cli/init_policy_migrate.go",
-          "internal/cli/init_images_catalog.go",
+          "internal/cli/init_layer_stage.go",
           "internal/cli/update_effort_migrate_test.go",
           "internal/cli/update_*_test.go"
         ]
@@ -106,7 +94,8 @@
           "internal/runner/reviewartifact.go",
           "internal/agent/env.go",
           "internal/runner/stageeffort_test.go",
-          "internal/runner/levels_test.go"
+          "internal/runner/levels_test.go",
+          "internal/runner/reviewartifact_test.go"
         ]
       }
     },
@@ -142,6 +131,7 @@
           "internal/cli/run.go",
           "plugin/skills/working/reference/launch.md",
           "internal/cli/run_review_levels_effort_test.go",
+          "internal/cli/run_review_test.go",
           "website/content/cli-reference.md"
         ]
       }
@@ -158,8 +148,8 @@
         "paths": [
           "internal/config/levelsetting.go",
           "internal/config/levels.go",
+          "internal/config/resolve.go",
           "internal/config/retired.go",
-          "internal/config/scope.go",
           "internal/config/level_effort_ignored_test.go",
           "internal/runner/queued_task_effort_test.go"
         ]
@@ -186,7 +176,7 @@
     },
     {
       "id": "T3c",
-      "title": "settings rows follow",
+      "title": "scope and settings rows follow",
       "run": null,
       "version": null,
       "tier": "small",
@@ -194,6 +184,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/config/scope.go",
           "internal/settings/registry.go",
           "internal/settings/meta_agent.go",
           "internal/settings/meta_layer.go",
@@ -294,11 +285,6 @@
       "reason": "the runner reads the craft's effort before the level's stops being honoured"
     },
     {
-      "task": "T3a",
-      "needs": "C1",
-      "reason": "internal/config/scope.go, one file"
-    },
-    {
       "task": "T3b",
       "needs": "T3a",
       "reason": "the retirement it follows"
@@ -316,7 +302,7 @@
     {
       "task": "T3c",
       "needs": "C1",
-      "reason": "the key it adds"
+      "reason": "the same files"
     },
     {
       "task": "T3d",
