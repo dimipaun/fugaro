@@ -83,19 +83,36 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 	return unbuiltCatalogEntry(ctx, e.lc, jobModelMappedEntries(e.lc.WorkflowImages))
 }
 
-// unbuiltCatalogEntry is jobModelUnbuiltEntry over any list of entries.
+// errNoRecords is the config naming no runs bucket: no build record can exist,
+// so a caller that knows that may count every entry unbuilt.
+var errNoRecords = errors.New("the runs bucket, which holds the catalog build records, is not named in this config")
+
+// unbuiltCatalogEntry is the first of unbuiltCatalogEntries, judged over the
+// local catalog alone.
 func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []string) (string, error) {
+	got, err := unbuiltCatalogEntries(ctx, lc, nil, entries)
+	if err != nil || len(got) == 0 {
+		return "", err
+	}
+	return got[0], nil
+}
+
+// unbuiltCatalogEntries is every entry no build has produced. "Prebuilt" is
+// judged over the catalog ProfileJobs uses (local, else published), and the
+// read is strict so a 403 is an error, never "unbuilt".
+func unbuiltCatalogEntries(ctx context.Context, lc *localcfg.Config, published *config.Catalog, entries []string) ([]string, error) {
 	url := recordReadURL(lc)
 	if url == "" {
-		return "", errors.New("the runs bucket, which holds the catalog build records, is not named in this config")
+		return nil, errNoRecords
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer b.Close()
 	slugs := jobModelRecordSlugs(lc)
-	prebuilt := jobModelPrebuiltEntries(lc)
+	prebuilt := jobModelPrebuiltEntries(lc, published)
+	var out []string
 	for _, entry := range entries {
 		if prebuilt[entry] {
 			continue
@@ -106,21 +123,21 @@ func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []str
 		}
 		built := false
 		for _, key := range keys {
-			_, _, err = b.Read(ctx, key)
+			_, _, err = b.ReadStrict(ctx, key)
 			if errors.Is(err, blobx.ErrNotExist) {
 				continue
 			}
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			built = true
 			break
 		}
 		if !built {
-			return entry, nil
+			out = append(out, entry)
 		}
 	}
-	return "", nil
+	return out, nil
 }
 
 // jobModelPrebuiltEntries is the entries the mapping may name whose image this
@@ -134,9 +151,9 @@ func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []str
 // reference, so a plain or clone workflow AS6 maps onto it (D3680, R7) is one
 // nothing will ever build: without this exemption the gate would wait on a
 // record that never comes and drop the whole mapping.
-func jobModelPrebuiltEntries(lc *localcfg.Config) map[string]bool {
+func jobModelPrebuiltEntries(lc *localcfg.Config, published *config.Catalog) map[string]bool {
 	out := map[string]bool{}
-	cat := lc.ImageCatalogEffective(nil)
+	cat := lc.ImageCatalogEffective(published)
 	defined := cat != nil && slices.ContainsFunc(cat.Entries, func(x config.Entry) bool {
 		return x.Name == config.DefaultCatalogEntry
 	})
