@@ -48,7 +48,7 @@ func newPinRigWith(t *testing.T, withProject bool) *pinRig {
 	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) { return r.gcs.Bucket(t, name), nil }
 	t.Cleanup(func() { sharedBucketOpener, openRecordBucket = old, oldRec })
 	p := &pinRig{initRig: r, bucket: b}
-	lg, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml")
+	lg, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

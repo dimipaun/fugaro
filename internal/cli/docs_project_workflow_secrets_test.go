@@ -792,7 +792,7 @@ func TestDocsProjectWorkflowSecretsResidualNamesTheManagedExposure(t *testing.T)
 // not be shared at all, which was true before this design and is not true of a
 // name an operator's `workflow_secrets` entry covers:
 //
-//   - docs/project-layer.md's "outside this table" paragraph, where the scope
+//   - docs/repo-settings.md's "outside this table" paragraph, where the scope
 //     of a secret name is decided and the layer's own non-secrets are
 //     enumerated;
 //   - docs/project-secrets/spec.md §4's list of what `fugaro secrets set`
@@ -827,7 +827,7 @@ func TestDocsProjectWorkflowSecretsReachIsSaidWhereAPersonMeetsIt(t *testing.T) 
 		want   []string
 		banned []string
 	}{
-		{"docs/project-layer.md", []string{
+		{"docs/repo-settings.md", []string{
 			// The block, its operator-locality, and the pointer: a reader who
 			// stops at this paragraph must be able to reach the design that
 			// decides what the entry may name and who may mount it.

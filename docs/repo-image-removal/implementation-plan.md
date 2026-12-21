@@ -251,7 +251,7 @@ readiness branches that decide between them.
   sentence is built from `MigrationDoc`. `internal/config/scope.go:108` loses the eleven rows of the
   removed keys (`:113`, `:131`, `:135`, `:179`, `:189`), `internal/settings/registry.go:241` its
   twenty-one (`:466`, `:489`), and the three schemas their members
-  (`schemas/fugaro.schema.json:358`, `:396`, `:511`; `schemas/project-layer.schema.json:265`, `:338`;
+  (`schemas/fugaro.schema.json:358`, `:396`, `:511`; `schemas/project-repos.schema.json:265`, `:338`;
   `schemas/settings.schema.json:1136`, `:1187`).
   `image_name`, `needs` and `image_catalog.*` keep every member they have, and no version moves.
   **The two tombstones stay**: `internal/config/scope.go:106` and `:107` are `image.node` and

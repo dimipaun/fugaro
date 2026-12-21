@@ -91,7 +91,7 @@ func TestEnginesEndToEnd(t *testing.T) {
 	if readFileString(t, path) != before {
 		t.Error("a refused engines set changed the file")
 	}
-	_, ps := config.ParseProjectLayer([]byte(rigorAnchors+"defaults:\n  engines:\n    x:\n      crafts:\n        coder: {model: vendor/model-a, access: pool}\n"), rigorAnchor)
+	_, ps := config.ParseProjectRepos([]byte(rigorAnchors+"defaults:\n  engines:\n    x:\n      crafts:\n        coder: {model: vendor/model-a, access: pool}\n"), rigorAnchor)
 	if len(ps) == 0 {
 		t.Error("a layer whose engine carries an access was read")
 	}

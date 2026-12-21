@@ -40,7 +40,7 @@ type Store string
 const (
 	// StoreLocal is the machine's own config (internal/localcfg).
 	StoreLocal Store = "local"
-	// StoreProject is the project layer file (internal/config.ProjectLayer).
+	// StoreProject is the project layer file (internal/config.ProjectRepos).
 	StoreProject Store = "project"
 	// StoreRepo is a checkout's `fugaro.yaml`.
 	StoreRepo Store = "repo"

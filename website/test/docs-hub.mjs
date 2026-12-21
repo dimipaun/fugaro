@@ -71,7 +71,7 @@ const LINKED = [
   'README.md#getting-started',
   'docs/gcp-setup.md',
   'docs/recipes.md',
-  'docs/project-layer.md',
+  'docs/repo-settings.md',
   'docs/run-env.md',
   'docs/multi-model.md',
   'docs/git-providers.md',

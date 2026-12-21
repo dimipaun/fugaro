@@ -127,11 +127,11 @@ func newConfigInitCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Write the minimal fugaro.yaml of a repository whose project publishes a project layer",
+		Short: "Write the minimal fugaro.yaml of a repository whose project publishes a repo settings",
 		Long: "Write the minimal fugaro.yaml (version, project, gcp_project) into this checkout, for a project that\n" +
-			"publishes a project layer. It asks nothing and takes no flag for the write: the file it writes is a\n" +
+			"publishes a repo settings. It asks nothing and takes no flag for the write: the file it writes is a\n" +
 			"repository file, reviewed and committed like any other. It never overwrites a fugaro.yaml, and writes\n" +
-			"nothing that does not resolve against the project layer. Unlike fugaro config publish, it never refuses\n" +
+			"nothing that does not resolve against the repo settings. Unlike fugaro config publish, it never refuses\n" +
 			"in a coding-agent session: it writes a repository file, which still goes through a reviewed pull\n" +
 			"request, not a published, trusted object.",
 		Args: cobra.NoArgs,
@@ -173,7 +173,7 @@ func newConfigInitCmd() *cobra.Command {
 				return err
 			}
 			if rf.Layer.Layer == nil {
-				return userErr("project %s publishes no project layer, so a minimal fugaro.yaml would not resolve; write a full one with /fugaro:setup", lc.Name)
+				return userErr("project %s publishes no repo settings, so a minimal fugaro.yaml would not resolve; write a full one with /fugaro:setup", lc.Name)
 			}
 			if len(rf.Problems) > 0 {
 				return userErr("the minimal fugaro.yaml would not resolve against project %s's layer: %s", lc.Name, pluginwire.Printable(layerProblemsText(rf.Problems)))
@@ -218,7 +218,7 @@ func newConfigInitCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&profile, "profile", "", "the project layer's profile to use (default: its default_profile)")
+	cmd.Flags().StringVar(&profile, "profile", "", "the repo settings' profile to use (default: its default_profile)")
 	cmd.Flags().StringVar(&baseBranch, "base-branch", "", "the repository's base branch, when it is not main")
 	addCloudFlags(cmd, &o)
 	return cmd

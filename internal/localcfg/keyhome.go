@@ -68,7 +68,7 @@ func IsLocalKey(key string) bool {
 // NeverWritten reports whether no file carries the key (R10).
 func NeverWritten(key string) bool { return neverWritten[key] }
 
-// LocalFile is this machine's local file of a project, beside LayerFile. Its
+// LocalFile is this machine's local file of a project, beside ReposFile. Its
 // name has a dot, so Projects() never lists it as a project.
 func LocalFile(getenv func(string) string, name string) (string, error) {
 	if !config.ProjectNameRE.MatchString(name) {

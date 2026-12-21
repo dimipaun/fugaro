@@ -34,7 +34,7 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 	env := fileEnv(t, f)
 	ctx := context.Background()
 	slug := mustSlug("github", "acme/other")
-	if err := writeLayerCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
+	if err := writeReposCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
 		t.Fatal(err)
 	}
 	sums := map[string]string{}
@@ -55,7 +55,7 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 	}
 	sums["runner (the task's embedded text)"] = rc.Res.ConfigSHA256
 
-	data, err := readLayerCopy(ctx, f.bucket, slug, config.LayerSum([]byte(testProjectLayer)))
+	data, err := readReposCopy(ctx, f.bucket, slug, config.LayerSum([]byte(testProjectLayer)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestEveryReaderDropsLiftedKeys(t *testing.T) {
 	ctx := context.Background()
 	env := fileEnv(t, f)
 	slug := mustSlug("github", "acme/other")
-	if err := writeLayerCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
+	if err := writeReposCopy(ctx, env.bucket, slug, []byte(testProjectLayer)); err != nil {
 		t.Fatal(err)
 	}
 	spec := &task.Spec{Version: 1, RunID: "20261127-100000-abcd", Repo: "acme/other",
@@ -132,7 +132,7 @@ func TestEveryReaderDropsLiftedKeys(t *testing.T) {
 			}
 			return cfg, nil
 		}},
-		{"configLayerAnchor (config layer)", func(t *testing.T) (*config.Config, []config.RetiredKeyNote) {
+		{"configLayerAnchor (config repos)", func(t *testing.T) (*config.Config, []config.RetiredKeyNote) {
 			data, _, err := configLayerAnchor(ctx)
 			if err != nil {
 				t.Fatal(err)

@@ -808,11 +808,11 @@ func (e *initEngine) projectRigor() (rigor.Resolved, bool) {
 	case e.r != nil && e.r.o.rigor != "":
 		cfg.Project = rigor.Rigor(e.r.o.rigor)
 	case e.lc != nil && e.lc.Name != "":
-		path, err := localcfg.LayerFile(os.Getenv, e.lc.Name)
+		path, err := localcfg.ReposFile(os.Getenv, e.lc.Name)
 		if err != nil {
 			return rigor.Resolved{}, false
 		}
-		data, err := readLayerFile(path)
+		data, err := readReposFile(path)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 		case err != nil:

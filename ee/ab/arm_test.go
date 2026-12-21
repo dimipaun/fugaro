@@ -151,7 +151,7 @@ func (f *armFixture) plannedRun(level task.ABSlot) fcli.PlannedRun {
 				Models: config.ModelRoles{Coder: abLaunchChampion},
 				Levels: armLevels(level, armLevelModel),
 			},
-			Layer: &config.ProjectLayer{AB: &config.AB{Challengers: []string{abLaunchChallenger}}},
+			Layer: &config.ProjectRepos{AB: &config.AB{Challengers: []string{abLaunchChallenger}}},
 			Workflows: map[string]config.Workflow{
 				armWorkflow: {AB: &config.WorkflowAB{ReviewerArm: string(level)}},
 			},
@@ -682,7 +682,7 @@ func TestABReviewerArmSkipsWhenNoChallengerIsAdmitted(t *testing.T) {
 	f.seed(championRecord(f.store(), task.ABSlotL2))
 	f.putPatch(armDiff)
 	arm, why, err := f.armWith(task.ABSlotL2, func(run *fcli.PlannedRun) {
-		run.Config.Layer = &config.ProjectLayer{AB: &config.AB{}}
+		run.Config.Layer = &config.ProjectRepos{AB: &config.AB{}}
 	})
 	if err != nil || why != ReasonNoChallenger || arm != nil {
 		t.Fatalf("spec = %v, why = %q, err = %v, want %q and no task", arm, why, err, ReasonNoChallenger)

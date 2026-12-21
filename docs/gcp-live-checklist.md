@@ -3473,7 +3473,7 @@ The launch refuses before it starts anything: **`The launch stops before any exe
 fugaro project repos add bitbucket/edgeappinc/fugarosandbox --project fugaro
 ```
 
-**(b) The run's own.** A launcher can start a Cloud Run job directly, so the launch-side check is advisory and the run's own admission check is the one that counts (`docs/project-layer.md:17`, `SECURITY.md`'s D10 paragraph). Reach it the way the D10 bypass does — start one execution of the sandbox's job through the API with `FUGARO_RUN` overridden to **another slug** (`internal/backend/gcp/run.go` is the launcher sending `FUGARO_RUN` as `spec.Repo.Slug + "/" + spec.RunID`; `gcloud run jobs execute --update-env-vars` is the same override by hand):
+**(b) The run's own.** A launcher can start a Cloud Run job directly, so the launch-side check is advisory and the run's own admission check is the one that counts (`docs/repo-settings.md:17`, `SECURITY.md`'s D10 paragraph). Reach it the way the D10 bypass does — start one execution of the sandbox's job through the API with `FUGARO_RUN` overridden to **another slug** (`internal/backend/gcp/run.go` is the launcher sending `FUGARO_RUN` as `spec.Repo.Slug + "/" + spec.RunID`; `gcloud run jobs execute --update-env-vars` is the same override by hand):
 
 ```bash
 fugaro project repos rm bitbucket/edgeappinc/fugarosandbox --project fugaro
@@ -3498,7 +3498,7 @@ fugaro run "$TASK" --workflow <the sandbox's workflow> --ref master --project fu
 fugaro project repos add bitbucket/edgeappinc/fugarosandbox --project fugaro
 ```
 
-**FACT:** the launcher's refusal, and the two documents read side by side — `SECURITY.md`'s D10 paragraph and `docs/project-layer.md`'s launcher-boundary paragraph both name the boundary — **the launch-side checks are advisory, since a launcher may start a job directly, and the run's own check is the one that counts** — rather than claiming the launcher is a control. **FACT:** neither document claims the launch-side check cannot be bypassed.
+**FACT:** the launcher's refusal, and the two documents read side by side — `SECURITY.md`'s D10 paragraph and `docs/repo-settings.md`'s launcher-boundary paragraph both name the boundary — **the launch-side checks are advisory, since a launcher may start a job directly, and the run's own check is the one that counts** — rather than claiming the launcher is a control. **FACT:** neither document claims the launch-side check cannot be bypassed.
 
 ### 8. Restore
 
@@ -11794,7 +11794,7 @@ if grep -qE '^[[:space:]]*early_draft:[[:space:]]*false' fugaro.yaml 2>/dev/null
   exit 1
 fi
 
-printf 'CHECK 137 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO}" "$(fugaro config layer 2>/dev/null | head -1)"
+printf 'CHECK 137 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO}" "$(fugaro config repos 2>/dev/null | head -1)"
 ```
 
 1. **Save the layer, and make the copy the check publishes.** The published project layer is what every
@@ -11804,7 +11804,7 @@ printf 'CHECK 137 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO
    # The published layer as this machine reads it, kept three ways: the JSON for
    # its sha256, its own YAML as a file the Restore republishes byte for byte,
    # and a copy that step 2 adds the one key to.
-   fugaro config layer --json >"${CHECK137_DIR}/before.json" \
+   fugaro config repos --json >"${CHECK137_DIR}/before.json" \
      || { echo "Check 137: no project layer applies to this checkout. This check changes the project layer and puts it back, and a project with no layer published has nothing to put back: publish one with fugaro config publish first." >&2; exit 1; }
    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); open(sys.argv[2],"w").write(d["yaml"]); print("CHECK 137 STEP 1: layer sha256 %s, generation %s" % (d["sha256"], d["generation"]))' \
      "${CHECK137_DIR}/before.json" "${CHECK137_DIR}/layer-before.yaml"
@@ -11840,7 +11840,7 @@ printf 'CHECK 137 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO
    grep -q '^  running: none$' "${CHECK137_DIR}/in-flight.txt" \
      || echo "CHECK 137: a run is listed as going: the layer below can stop its review stage at its first call, so decide whether to wait for it before publishing" >&2
    fugaro config publish "${CHECK137_DIR}/layer-check.yaml"
-   fugaro config layer --json >"${CHECK137_DIR}/published.json"
+   fugaro config repos --json >"${CHECK137_DIR}/published.json"
    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("CHECK 137 STEP 2: published sha256 %s, generation %s" % (d["sha256"], d["generation"]))' "${CHECK137_DIR}/published.json"
    ```
 
@@ -11912,7 +11912,7 @@ printf 'CHECK 137 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO
 
    ```bash
    fugaro config publish "${CHECK137_DIR}/layer-before.yaml"
-   fugaro config layer --json >"${CHECK137_DIR}/after.json"
+   fugaro config repos --json >"${CHECK137_DIR}/after.json"
    python3 -c 'import json,sys
    b=json.load(open(sys.argv[1])); a=json.load(open(sys.argv[2]))
    print("CHECK 137 RESTORE: sha256 %s -> %s" % (b["sha256"], a["sha256"]))
@@ -12046,13 +12046,13 @@ if grep -qE '^[[:space:]]*early_draft:[[:space:]]*false' fugaro.yaml 2>/dev/null
   exit 1
 fi
 
-printf 'CHECK 138 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO}" "$(fugaro config layer 2>/dev/null | head -1)"
+printf 'CHECK 138 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO}" "$(fugaro config repos 2>/dev/null | head -1)"
 ```
 
 1. **Save the layer, and make the copy.** The same read as Check 137's step 1, with the fan-out key:
 
    ```bash
-   fugaro config layer --json >"${CHECK138_DIR}/before.json" \
+   fugaro config repos --json >"${CHECK138_DIR}/before.json" \
      || { echo "Check 138: no project layer applies to this checkout. This check changes the project layer and puts it back, and a project with no layer published has nothing to put back: publish one with fugaro config publish first." >&2; exit 1; }
    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); open(sys.argv[2],"w").write(d["yaml"]); print("CHECK 138 STEP 1: layer sha256 %s, generation %s" % (d["sha256"], d["generation"]))' \
      "${CHECK138_DIR}/before.json" "${CHECK138_DIR}/layer-before.yaml"
@@ -12081,7 +12081,7 @@ printf 'CHECK 138 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO
    grep -q '^  running: none$' "${CHECK138_DIR}/in-flight.txt" \
      || echo "CHECK 138: a run is listed as going: the layer below changes what its stages may fan out to, so decide whether to wait for it before publishing" >&2
    fugaro config publish "${CHECK138_DIR}/layer-check.yaml"
-   fugaro config layer --json >"${CHECK138_DIR}/published.json"
+   fugaro config repos --json >"${CHECK138_DIR}/published.json"
    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("CHECK 138 STEP 2: published sha256 %s, generation %s" % (d["sha256"], d["generation"]))' "${CHECK138_DIR}/published.json"
    ```
 
@@ -12147,7 +12147,7 @@ printf 'CHECK 138 SETUP: repository %s, per-run cap present, layer %s\n' "${REPO
 
    ```bash
    fugaro config publish "${CHECK138_DIR}/layer-before.yaml"
-   fugaro config layer --json >"${CHECK138_DIR}/after.json"
+   fugaro config repos --json >"${CHECK138_DIR}/after.json"
    python3 -c 'import json,sys
    b=json.load(open(sys.argv[1])); a=json.load(open(sys.argv[2]))
    print("CHECK 138 RESTORE: sha256 %s -> %s" % (b["sha256"], a["sha256"]))
@@ -17383,7 +17383,7 @@ itself:
   launch ships in, `docs/releases/v0.24.0.md` — and the offline probe `fugaro ab --help`, which names
   the command's own `--since` flag where a core build answers with **D522**'s stub instead. Then the
   state every launch below is a reading of: the **published project layer**, whose `ab:` block is read
-  out of the layer's own text by `fugaro config layer --json` — **no command in this release prints an
+  out of the layer's own text by `fugaro config repos --json` — **no command in this release prints an
   effective `ab.rate`** (`policy.Layer.ABRate` is filled by the launcher and read by the sampler), so
   the row says in as many words that it is a text read — carrying `rate` at **0.10** (the plan's figure
   and **D557**'s ceiling, compared numerically so `0.10` and `0.1` are one rate), at least one
@@ -18875,7 +18875,7 @@ itself:
   catalog itself through `fugaro recipes ls --json` — ab-judge, launchable, from the catalog, with the
   one registered `ab_judge` step (a recipe of that name from the repository or the project **shadows**
   the catalog's, and a shadow that is not the judge measures something else) — and the **published
-  project layer**, whose `ab:` block is read out of the layer's own text by `fugaro config layer --json`
+  project layer**, whose `ab:` block is read out of the layer's own text by `fugaro config repos --json`
   and must name `judge_model` (**D553**): no command in this release resolves the block to a value, so
   the row says in as many words that it is a text read.
 - **The one run, and its own row.** `fugaro run --repo <the checkout> --recipe ab-judge --json` names the
@@ -19015,7 +19015,7 @@ itself:
   the catalog's own `ab-judge` recipe, which has to be there and launchable for the judge run below to
   be startable at all.
 - **The premise the launches are a reading of.** The published project layer's `ab:` block, read out of
-  the layer's own text by `fugaro config layer --json` (**no command in this release prints an
+  the layer's own text by `fugaro config repos --json` (**no command in this release prints an
   effective `ab.rate`**), with a rate above zero, at least one challenger and a `judge_model`, and no
   `ab.rate: 0` opt-out in the sandbox repository's own `fugaro.yaml` (**D556**, **D557**).
 - **The route, offline, before anything billable starts.** `fugaro models ls --json` — which reaches no

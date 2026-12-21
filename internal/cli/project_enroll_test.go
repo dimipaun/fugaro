@@ -137,7 +137,7 @@ func listLine(t *testing.T, out, name string) string {
 // name the list it prints, and not the other one. "Running now" is
 // `project show`'s registry list — the runs in flight — while what `repos ls`
 // prints is the durable seen, the runs bucket's runs/<slug>/ prefixes and
-// spendDaily, which outlive every run (docs/project-layer.md §7 words the
+// spendDaily, which outlive every run (docs/repo-settings.md §7 words the
 // contrast: "the durable answer is one command away rather than in that
 // output"). A Short naming the other surface sends an operator asking about a
 // repository that has run but is not running at this moment to the wrong

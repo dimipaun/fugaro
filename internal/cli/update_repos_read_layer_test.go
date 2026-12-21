@@ -18,21 +18,21 @@ const (
 	unanchoredYAML = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh } }\n"
 )
 
-func stubLayerRead(t *testing.T, layer *config.ProjectLayer, err error) *int {
+func stubLayerRead(t *testing.T, layer *config.ProjectRepos, err error) *int {
 	t.Helper()
 	old := enrolledLayerRead
 	t.Cleanup(func() { enrolledLayerRead = old })
 	calls := 0
-	enrolledLayerRead = func(context.Context, *localcfg.Config) (*config.ProjectLayer, string, error) {
+	enrolledLayerRead = func(context.Context, *localcfg.Config) (*config.ProjectRepos, string, error) {
 		calls++
 		return layer, "", err
 	}
 	return &calls
 }
 
-func publishedTestLayer(t *testing.T) *config.ProjectLayer {
+func publishedTestLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	l, ps := config.ParseProjectRepos([]byte(testProjectLayer), config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if len(ps) > 0 {
 		t.Fatalf("layer: %v", ps)
 	}
@@ -141,7 +141,7 @@ func TestUpdateCheckReadsNoLayerFromTheBucket(t *testing.T) {
 	}
 
 	lc, _ := layerRepos(t)
-	readEnrolledRepos(context.Background(), enrolledIn{LC: lc, LayerFile: "/does/not/exist"})
+	readEnrolledRepos(context.Background(), enrolledIn{LC: lc, ReposFile: "/does/not/exist"})
 	if *calls != 0 {
 		t.Errorf("a read without PublishedLayer made %d layer reads", *calls)
 	}

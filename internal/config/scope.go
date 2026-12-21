@@ -68,7 +68,7 @@ const (
 
 	// whyKept is what every row D3237 kept says beside itself: the owner ruled
 	// that the key stays settable in a repository (docs/repo-override-rulings,
-	// spec §3), and the scope table and docs/project-layer.md print the
+	// spec §3), and the scope table and docs/repo-settings.md print the
 	// sentence. A lifted row carries none of it: release B took InRepo off
 	// those rows (XB1) rather than marking them retired, because "retired"
 	// means named and still honoured (D3063, R1). The sentence names no
@@ -99,7 +99,7 @@ const (
 func keptWhy(why string) string { return why + "; " + whyKept }
 
 // Scopes is every fugaro.yaml key and the layers it may be set in. A key
-// not listed under a block is unknown. docs/project-layer.md prints this
+// not listed under a block is unknown. docs/repo-settings.md prints this
 // table; TestScopeTableMatchesDocs keeps the two equal.
 var Scopes = []ScopeRow{
 	{Key: "version", In: InRepo, Why: whyRepoShape},
@@ -202,7 +202,7 @@ var Scopes = []ScopeRow{
 	{Key: "agent.compression", In: InOverride, Why: "it changes what the model sees on every call, and no value but the empty one it defaults to is admitted, so a repository's file sets nothing by writing it; a profile is the same launcher-writable bucket object agent.oauth_token already distrusts for the identical reason"},
 	// The triage stage's switch (D1854): the repository's own reviewed file and
 	// nothing else, not even a task flag. A launcher writes the task and the
-	// project layer travels inside it (task.Spec.ProjectLayer), so a layer key
+	// project layer travels inside it (task.Spec.ProjectRepos), so a layer key
 	// would be a second home for the switch — one reachable from whatever
 	// revision the launcher read, including the checkout under review, which
 	// could put the stage back after the base branch took it away. D1854 admits
@@ -445,7 +445,7 @@ func isBlock(path string) bool {
 // String names the layers of s, as the docs table and the errors do. The empty
 // scope is "none" rather than the empty string: it is a row the table holds
 // with no layer to name (InNoLayer), and both readers of the answer — the
-// layer's refusal and docs/project-layer.md's table — have to say so rather
+// layer's refusal and docs/repo-settings.md's table — have to say so rather
 // than print nothing.
 func (s Scope) String() string {
 	if s == InNoLayer {

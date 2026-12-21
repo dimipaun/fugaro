@@ -422,7 +422,7 @@ workflows:
 	// The pin a run resolves is the project layer's from release A on (D3237,
 	// R2): the file above may write agent.models.* and no longer decides it,
 	// so the pin CheckProviderPolicy judges here is the layer's own.
-	layer, lps := ParseProjectLayer([]byte(routeLayer), LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+	layer, lps := ParseProjectRepos([]byte(routeLayer), ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(lps) > 0 {
 		t.Fatalf("layer problems: %v", lps)
 	}

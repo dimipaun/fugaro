@@ -176,12 +176,12 @@ var jsonCases = map[string]jsonCase{
 			return []string{"pause", appSlug + "/" + id}
 		},
 	},
-	"config layer": {
+	"config repos": {
 		reads: true,
 		run: func(t *testing.T) []string {
 			f := jsonCloud(t)
 			publishedLayer(t, f, testProjectLayer)
-			return []string{"config", "layer"}
+			return []string{"config", "repos"}
 		},
 	},
 	"config list": {

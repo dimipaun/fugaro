@@ -60,11 +60,11 @@ func newImagesRegistry(t *testing.T) *imagesRegistry {
 }
 
 // publish makes repo:tag an index with one linux/amd64 image.
-func (r *imagesRegistry) publish(repo, tag string) { r.publishLayer(repo, tag, "layer of "+repo) }
+func (r *imagesRegistry) publish(repo, tag string) { r.publishRepos(repo, tag, "layer of "+repo) }
 
-// publishLayer is publish with the one layer's content named, so two releases
+// publishRepos is publish with the one layer's content named, so two releases
 // of a repository can be two different images.
-func (r *imagesRegistry) publishLayer(repo, tag, content string) {
+func (r *imagesRegistry) publishRepos(repo, tag, content string) {
 	layer := []byte(content)
 	// Every release image carries the licence label Fugaro's own images do, so
 	// OwnEarlier recognises one an earlier release copied by its label. The

@@ -84,7 +84,7 @@ func mirrorReq(doc string, gen int64) creds.ConfigMirrorRequest {
 }
 
 var layerObjs = func() fakeConfigObjects {
-	return fakeConfigObjects{config.LayerKey + "#7": []byte("version: 3\n"), configMirrorProjectKey + "#9": []byte("name: p\n")}
+	return fakeConfigObjects{config.ReposKey + "#7": []byte("version: 3\n"), configMirrorProjectKey + "#9": []byte("name: p\n")}
 }
 
 func TestMirrorCommitsThePublishedBytes(t *testing.T) {
@@ -102,7 +102,7 @@ func TestMirrorCommitsThePublishedBytes(t *testing.T) {
 		t.Fatalf("%d commits, want one", len(posts))
 	}
 	f := posts[0]
-	if f.Get("ops/cfg/layer.yaml") != "version: 3\n" || f.Get("branch") != "fugaro/config-mirror" || f.Get("message") != "config: layer 7" {
+	if f.Get("ops/cfg/repos.yaml") != "version: 3\n" || f.Get("branch") != "fugaro/config-mirror" || f.Get("message") != "config: layer 7" {
 		t.Errorf("the commit form = %v", f)
 	}
 	for _, c := range m.up.calls() {
@@ -195,7 +195,7 @@ func TestMirrorAppendsToItsBranch(t *testing.T) {
 		t.Fatalf("the commit form = %v", p)
 	}
 	// The branch already holds these bytes: nothing is written.
-	m.files["d/layer.yaml"] = []byte("version: 3\n")
+	m.files["d/repos.yaml"] = []byte("version: 3\n")
 	resp, body = m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
 	if resp.StatusCode != 200 {
 		t.Fatalf("repeat answered %d: %s", resp.StatusCode, body)

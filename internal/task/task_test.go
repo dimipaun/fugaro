@@ -392,12 +392,12 @@ func TestProjectLayerField(t *testing.T) {
 	if err != nil || got.ProjectLayer == nil || *got.ProjectLayer != *ok.ProjectLayer {
 		t.Fatalf("round trip = %+v, %v", got, err)
 	}
-	over := text + strings.Repeat("#", config.LayerMaxBytes+1-len(text)) // LayerMaxBytes+1 bytes, correct sha
-	atCap := text + strings.Repeat("#", config.LayerMaxBytes-len(text))
+	over := text + strings.Repeat("#", config.ReposMaxBytes+1-len(text)) // ReposMaxBytes+1 bytes, correct sha
+	atCap := text + strings.Repeat("#", config.ReposMaxBytes-len(text))
 	capped := ok
 	capped.ProjectLayer = &ProjectLayer{SHA256: config.LayerSum([]byte(atCap)), YAML: atCap}
 	if err := capped.Validate(); err != nil {
-		t.Errorf("a layer of exactly LayerMaxBytes: %v", err)
+		t.Errorf("a layer of exactly ReposMaxBytes: %v", err)
 	}
 	for _, tc := range []struct {
 		pl   ProjectLayer

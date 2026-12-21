@@ -114,16 +114,16 @@ func fencedYAML(doc string) []string {
 	return out
 }
 
-// TestProjectLayerDocsExample: the §6 example in docs/project-layer.md is a
-// project layer the authoring schema accepts *and* config.ParseProjectLayer
+// TestProjectLayerDocsExample: the §6 example in docs/repo-settings.md is a
+// repo settings the authoring schema accepts *and* config.ParseProjectRepos
 // parses. It is the shape a reader copies, so a key the docs show can never be
 // one the schema (additionalProperties: false) or the parser refuses — which
 // is exactly the gap this closes: claude_models shipped in the parser, the CLI
-// and the docs example, and project-layer.schema.json had no property for it,
+// and the docs example, and project-repos.schema.json had no property for it,
 // so every layer carrying a claim — the documented example included — was
 // rejected by the schema an editor validates against.
 func TestProjectLayerDocsExample(t *testing.T) {
-	data, err := os.ReadFile("../docs/project-layer.md")
+	data, err := os.ReadFile("../docs/repo-settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +135,10 @@ func TestProjectLayerDocsExample(t *testing.T) {
 		}
 	}
 	if example == "" {
-		t.Fatal("docs/project-layer.md has no ```yaml example carrying claude_models:")
+		t.Fatal("docs/repo-settings.md has no ```yaml example carrying claude_models:")
 	}
-	if err := compile(t, "project-layer.schema.json").Validate(yamlInstance(t, []byte(example))); err != nil {
-		t.Errorf("project-layer.schema.json rejects docs/project-layer.md's own example: %v", err)
+	if err := compile(t, "project-repos.schema.json").Validate(yamlInstance(t, []byte(example))); err != nil {
+		t.Errorf("project-repos.schema.json rejects docs/repo-settings.md's own example: %v", err)
 	}
 	project, err := config.ProjectOf([]byte(example))
 	if err != nil {
@@ -148,8 +148,8 @@ func TestProjectLayerDocsExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ps := config.ParseProjectLayer([]byte(example), config.LayerAnchor{Project: project, GCPProject: gcp}); len(ps) > 0 {
-		t.Errorf("config.ParseProjectLayer rejects docs/project-layer.md's own example: %v", ps)
+	if _, ps := config.ParseProjectRepos([]byte(example), config.ReposAnchor{Project: project, GCPProject: gcp}); len(ps) > 0 {
+		t.Errorf("config.ParseProjectRepos rejects docs/repo-settings.md's own example: %v", ps)
 	}
 }
 
@@ -160,9 +160,9 @@ func TestProjectLayerDocsExample(t *testing.T) {
 // than the parser refuses a layer the parser accepts. Every text below must
 // come out the same way in both, which a change to either Go rule breaks here.
 func TestProjectLayerSchemaClaudeModels(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, entry := range []string{
 		"claude_models:\n  openrouter: [\"anthropic/claude-sonnet-5.5\"]\n",
 		"claude_models:\n  openrouter: [\"anthropic/claude-sonnet-5.5\", \"anthropic/claude-opus-5.5\"]\n",
@@ -188,9 +188,9 @@ func TestProjectLayerSchemaClaudeModels(t *testing.T) {
 	} {
 		text := head + entry
 		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
-		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		_, ps := config.ParseProjectRepos([]byte(text), anchor)
 		if schemaOK != (len(ps) == 0) {
-			t.Errorf("claude_models: %s: schema ok = %v, config.ParseProjectLayer problems = %v", entry, schemaOK, ps)
+			t.Errorf("claude_models: %s: schema ok = %v, config.ParseProjectRepos problems = %v", entry, schemaOK, ps)
 		}
 	}
 }
@@ -199,7 +199,7 @@ func TestProjectLayerSchemaClaudeModels(t *testing.T) {
 // node: release 2 retires auth and defaults.auth (R3), so the
 // schemas lose the property and refuse a document that still writes it — the
 // file an editor or a repository's CI validates, and the layer an operator
-// publishes — while config.ParseProjectLayer refuses the same layer. A
+// publishes — while config.ParseProjectRepos refuses the same layer. A
 // repository's file is still read by Parse on an older ref (the drop), so the
 // schema's refusal is the authoring half and the surfaces are the runtime
 // half.
@@ -213,12 +213,12 @@ func TestSchemasDropTheRetiredAuthKey(t *testing.T) {
 		t.Error("fugaro.schema.json accepts a repository's agent.auth, which release 2 retires (X2)")
 	}
 	const layer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  agent:\n    auth: cascade\n"
-	if err := compile(t, "project-layer.schema.json").Validate(yamlInstance(t, []byte(layer))); err == nil {
-		t.Error("project-layer.schema.json accepts a layer's defaults.agent.auth, which release 2 retires (X2)")
+	if err := compile(t, "project-repos.schema.json").Validate(yamlInstance(t, []byte(layer))); err == nil {
+		t.Error("project-repos.schema.json accepts a layer's defaults.agent.auth, which release 2 retires (X2)")
 	}
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
-	if _, ps := config.ParseProjectLayer([]byte(layer), anchor); len(ps) == 0 {
-		t.Error("config.ParseProjectLayer accepts the same layer, want the refusal")
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	if _, ps := config.ParseProjectRepos([]byte(layer), anchor); len(ps) == 0 {
+		t.Error("config.ParseProjectRepos accepts the same layer, want the refusal")
 	}
 }
 
@@ -285,7 +285,7 @@ func TestFugaroSchemaCacheEntry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, s := range []struct{ file, head string }{
 				{"fugaro.schema.json", repoHead},
-				{"project-layer.schema.json", layerHead},
+				{"project-repos.schema.json", layerHead},
 			} {
 				err := compile(t, s.file).Validate(yamlInstance(t, []byte(s.head+entry(tc.fields))))
 				if (err == nil) != tc.ok {
@@ -321,7 +321,7 @@ func TestFugaroSchemaCacheShards(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, s := range []struct{ file, head string }{
 				{"fugaro.schema.json", repoHead},
-				{"project-layer.schema.json", layerHead},
+				{"project-repos.schema.json", layerHead},
 			} {
 				err := compile(t, s.file).Validate(yamlInstance(t, []byte(s.head+entry(tc.fields))))
 				if (err == nil) != tc.ok {
@@ -466,7 +466,7 @@ func schemaDescriptionAt(t *testing.T, file string, path ...string) string {
 
 // TestSchemaDescriptionsNameMigrationDoc pins that every removed-key
 // description in both schemas (base, image.node and image.jdk, in
-// fugaro.schema.json and in project-layer.schema.json) names
+// fugaro.schema.json and in project-repos.schema.json) names
 // config.MigrationDoc, the same doc every Go-side refusal message names
 // (internal/config/validate.go, image.go, layer.go, dockerfile.go): a later
 // change to the constant, or an edit to only one of the two schema files,
@@ -484,9 +484,9 @@ func TestSchemaDescriptionsNameMigrationDoc(t *testing.T) {
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "base"}},
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "image", "properties", "node"}},
 		{"fugaro.schema.json", []string{"$defs", "workflow", "properties", "image", "properties", "jdk"}},
-		{"project-layer.schema.json", []string{"$defs", "profile", "properties", "base"}},
-		{"project-layer.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "node"}},
-		{"project-layer.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "jdk"}},
+		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "base"}},
+		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "node"}},
+		{"project-repos.schema.json", []string{"$defs", "profile", "properties", "image", "properties", "jdk"}},
 	} {
 		desc := schemaDescriptionAt(t, tc.file, tc.path...)
 		if !strings.Contains(desc, config.MigrationDoc) {
@@ -2490,7 +2490,7 @@ func TestFugaroSchemaReservesTheSameEnv(t *testing.T) {
 // the reserved secret variables in step with config.ReservedEnv, as
 // TestFugaroSchemaReservesTheSameEnv keeps fugaro.schema.json's.
 func TestProjectLayerSchemaReservesTheSameEnv(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	doc := func(env string) []byte {
 		return []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n" +
 			"    commands: { build: make, test: make test }\n    secrets: [{ name: tok, env: " + env + " }]\n")
@@ -3833,7 +3833,7 @@ func TestFugaroSchemaProfileKeys(t *testing.T) {
 }
 
 func TestProjectLayerSchemaCorpus(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	for _, f := range globAll(t, "../testdata/project-layer/valid/*.yaml") {
 		data, _ := os.ReadFile(f)
 		if err := sch.Validate(yamlInstance(t, data)); err != nil {
@@ -3858,9 +3858,9 @@ func TestProjectLayerSchemaCorpus(t *testing.T) {
 // one the Go reader's message names — and never an unknown key, which is what
 // a `members` the schema did not know would produce.
 func TestProjectLayerSchemaRigorMembers(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  rigor:\n"
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, c := range []struct {
 		name string
 		body string
@@ -3881,9 +3881,9 @@ func TestProjectLayerSchemaRigorMembers(t *testing.T) {
 	} {
 		text := head + c.body
 		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
-		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		_, ps := config.ParseProjectRepos([]byte(text), anchor)
 		if schemaOK != (len(ps) == 0) {
-			t.Errorf("%s: the schema says ok=%v and config.ParseProjectLayer gives %v", c.name, schemaOK, ps)
+			t.Errorf("%s: the schema says ok=%v and config.ParseProjectRepos gives %v", c.name, schemaOK, ps)
 		}
 		if schemaOK != c.ok {
 			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
@@ -3918,9 +3918,9 @@ func TestProjectLayerSchemaRigorMembers(t *testing.T) {
 // the block's own rate — so a value over the block's rate but inside 0.1 is
 // pinned below as the asymmetry it is, judged by the decoder alone.
 func TestProjectLayerSchemaABRepos(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\nab:\n"
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, c := range []struct {
 		name string
 		body string
@@ -3936,9 +3936,9 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 	} {
 		text := head + c.body
 		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
-		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		_, ps := config.ParseProjectRepos([]byte(text), anchor)
 		if schemaOK != (len(ps) == 0) {
-			t.Errorf("%s: the schema says ok=%v and config.ParseProjectLayer gives %v", c.name, schemaOK, ps)
+			t.Errorf("%s: the schema says ok=%v and config.ParseProjectRepos gives %v", c.name, schemaOK, ps)
 		}
 		if schemaOK != c.ok {
 			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
@@ -3956,7 +3956,7 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 	// The decoder's bound is the block's own rate; the schema's is the shipped
 	// ceiling. Both halves are asserted so the looseness is a pinned fact.
 	over := head + "  rate: 0.02\n  repos:\n    acme/web: 0.05\n"
-	if _, ps := config.ParseProjectLayer([]byte(over), anchor); len(ps) == 0 {
+	if _, ps := config.ParseProjectRepos([]byte(over), anchor); len(ps) == 0 {
 		t.Error("the decoder accepted a rate above the block's own ab.rate")
 	}
 	if err := sch.Validate(yamlInstance(t, []byte(over))); err != nil {
@@ -3968,7 +3968,7 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 // commands.lint and commands.fix the same way TestSchemaBudgetBlock checks
 // budget: inline snippets, not the shared testdata/project-layer corpus.
 // They can't live in that corpus: TestProjectLayerCorpus (layer_test.go)
-// requires every file there to agree with config.ParseProjectLayer too, and
+// requires every file there to agree with config.ParseProjectRepos too, and
 // the Go parser deliberately leaves both rules to the merged config's
 // Validate (validateProfile's own comment: "what [a profile] leaves out the
 // repository may set, and Validate checks the merged workflow") — a profile
@@ -3978,7 +3978,7 @@ func TestProjectLayerSchemaABRepos(t *testing.T) {
 // likely mistake at authoring time; that's a false positive in an editor at
 // worst, never a false negative, so it doesn't need Go to agree.
 func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: "
 	for _, c := range []struct {
 		commands string
@@ -4006,7 +4006,7 @@ func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
 func TestSchemaCommandListsV2(t *testing.T) {
 	for _, s := range []struct{ name, file, head string }{
 		{"fugaro.yaml", "fugaro.schema.json", "version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
-		{"project layer", "project-layer.schema.json", "version: 2\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+		{"project layer", "project-repos.schema.json", "version: 2\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
 	} {
 		sch := compile(t, s.file)
 		for _, c := range []struct {
@@ -4039,7 +4039,7 @@ func TestSchemaCommandListsV2(t *testing.T) {
 func TestSchemaCommandStringsV1(t *testing.T) {
 	for _, s := range []struct{ name, file, head string }{
 		{"fugaro.yaml", "fugaro.schema.json", "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
-		{"project layer", "project-layer.schema.json", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+		{"project layer", "project-repos.schema.json", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
 	} {
 		sch := compile(t, s.file)
 		for _, c := range []struct {
@@ -4063,16 +4063,16 @@ func TestSchemaCommandStringsV1(t *testing.T) {
 // Go parser the way TestProjectLayerSchemaClaudeModels keeps claude_models:
 // each snippet must be accepted or refused by both. Without the properties a
 // profile carrying any of them was refused by the schema an editor validates
-// against while config.ParseProjectLayer accepted it (additionalProperties:
+// against while config.ParseProjectRepos accepted it (additionalProperties:
 // false), which is the gap that made the docs example carrying claude_models
 // fail before that property existed. The bounds are deliberately narrower
 // here too: the schema's minimum 0 / maximum ceilings are the ones
 // config.validateInputs applies (config.MaxInputFiles and friends), pinned
 // against the Go constants by TestInputCapCeilingsAgreeWithGo.
 func TestProjectLayerSchemaArtifactKeys(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	head := "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n"
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, entry := range []string{
 		"    commands: { render: make shots, probe: make check }\n",
 		"    commands: { render: make shots }\n",
@@ -4088,9 +4088,9 @@ func TestProjectLayerSchemaArtifactKeys(t *testing.T) {
 	} {
 		text := head + entry
 		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
-		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		_, ps := config.ParseProjectRepos([]byte(text), anchor)
 		if schemaOK != (len(ps) == 0) {
-			t.Errorf("%s: schema ok = %v, config.ParseProjectLayer problems = %v", entry, schemaOK, ps)
+			t.Errorf("%s: schema ok = %v, config.ParseProjectRepos problems = %v", entry, schemaOK, ps)
 		}
 	}
 }
@@ -4109,12 +4109,12 @@ func TestProjectLayerSchemaArtifactKeys(t *testing.T) {
 // carries the block, while the decoder takes it.
 func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 	repoSchema := compile(t, "fugaro.schema.json")
-	layerSchema := compile(t, "project-layer.schema.json")
+	layerSchema := compile(t, "project-repos.schema.json")
 	const head = "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	const repoHead = head + "git: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
-	anchor := config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"}
+	anchor := config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"}
 	repoProblems := func(s string) []config.Problem { _, ps := config.Parse([]byte(s)); return ps }
-	layerProblems := func(s string) []config.Problem { _, ps := config.ParseProjectLayer([]byte(s), anchor); return ps }
+	layerProblems := func(s string) []config.Problem { _, ps := config.ParseProjectRepos([]byte(s), anchor); return ps }
 	check := func(t *testing.T, text string, ok bool, sch *jsonschema.Schema, decode func(string) []config.Problem) {
 		t.Helper()
 		ps := decode(text)
@@ -4248,7 +4248,7 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 func TestInputCapCeilingsAgreeWithGo(t *testing.T) {
 	for _, tc := range []struct{ file, root string }{
 		{"fugaro.schema.json", "workflow"},
-		{"project-layer.schema.json", "profile"},
+		{"project-repos.schema.json", "profile"},
 	} {
 		data, err := os.ReadFile(tc.file)
 		if err != nil {
@@ -5132,14 +5132,14 @@ func TestFugaroSchemaGovernance(t *testing.T) {
 }
 
 // TestProjectLayerSchemaGovernance: the layer's own top-level governance
-// block, the same shape and the same bounds (project-layer.schema.json's
+// block, the same shape and the same bounds (project-repos.schema.json's
 // copy, like rigor). The layer is where the guardrails are loosened, so a
 // looser value than Fugaro's default is valid here and a repository's own
 // file may only tighten it -- which is the merge's rule, not the schema's:
 // the schema refuses what no run could use, and the merge refuses the
 // loosening.
 func TestProjectLayerSchemaGovernance(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	head := "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
 	for _, c := range []struct {
 		gov string
@@ -5179,7 +5179,7 @@ func TestSchemaGovernanceTiersMatchTheGoVocabulary(t *testing.T) {
 	}
 	wantKeys := []string{policy.KeyExpectedUSD, policy.KeyExpectedMinutes, policy.KeyMaxSubagents}
 	slices.Sort(wantKeys)
-	for _, file := range []string{"fugaro.schema.json", "project-layer.schema.json"} {
+	for _, file := range []string{"fugaro.schema.json", "project-repos.schema.json"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -5256,7 +5256,7 @@ func TestSchemaGovernanceBoundsMatchGo(t *testing.T) {
 			"review_floor_calls": config.MaxReviewFloorCalls,
 			"max_subagents":      config.MaxGovernanceSubagents,
 		}},
-		{"project-layer.schema.json", map[string]int{
+		{"project-repos.schema.json", map[string]int{
 			"review_ratio":       config.MaxReviewRatio,
 			"review_floor_calls": config.MaxReviewFloorCalls,
 			"max_subagents":      config.MaxGovernanceSubagents,
@@ -6150,14 +6150,14 @@ func TestSchemaDescribesCheckoutSharedAsRetired(t *testing.T) {
 }
 
 // TestProjectLayerSchemaCoversCheckoutShared: the same retired kind in the
-// other layer. One validateCheckout serves both (config.ParseProjectLayer's
+// other layer. One validateCheckout serves both (config.ParseProjectRepos's
 // validateProfile calls it), so the project layer's profile schema accepts
 // the same three values, and the shared kind no longer carries rules of its
 // own — image.setup included, which the layer may write under any kind. The
-// schema and config.ParseProjectLayer agree, key by key (IM1, F9).
+// schema and config.ParseProjectRepos agree, key by key (IM1, F9).
 func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
-	data, err := os.ReadFile("project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
+	data, err := os.ReadFile("project-repos.schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -6177,10 +6177,10 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 	}
 	want := []string{config.CheckoutBaked, config.CheckoutClone, config.CheckoutShared}
 	if got := def.Properties["checkout"].Enum; !slices.Equal(got, want) {
-		t.Errorf("project-layer.schema.json's profile checkout enum = %v, want the Go constants %v", got, want)
+		t.Errorf("project-repos.schema.json's profile checkout enum = %v, want the Go constants %v", got, want)
 	}
 
-	a := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	a := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	const base = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    checkout: shared\n    commands: { build: make, test: make }\n"
 
 	for _, tc := range []struct{ name, image string }{
@@ -6192,8 +6192,8 @@ func TestProjectLayerSchemaCoversCheckoutShared(t *testing.T) {
 			if err := sch.Validate(yamlInstance(t, []byte(body))); err != nil {
 				t.Errorf("the schema rejects a checkout: shared profile with %s: %v", tc.name, err)
 			}
-			if _, ps := config.ParseProjectLayer([]byte(body), a); len(ps) != 0 {
-				t.Errorf("config.ParseProjectLayer problems = %v, want none: the key decodes and is ignored (IM1)", ps)
+			if _, ps := config.ParseProjectRepos([]byte(body), a); len(ps) != 0 {
+				t.Errorf("config.ParseProjectRepos problems = %v, want none: the key decodes and is ignored (IM1)", ps)
 			}
 		})
 	}
@@ -6570,7 +6570,7 @@ func TestSettingsSchemaCoversPlanningKey(t *testing.T) {
 		path []string
 	}{
 		{"fugaro.schema.json", []string{"properties", "planning", "properties", "decoupling"}},
-		{"project-layer.schema.json", []string{"properties", "defaults", "properties", "planning", "properties", "decoupling"}},
+		{"project-repos.schema.json", []string{"properties", "defaults", "properties", "planning", "properties", "decoupling"}},
 	} {
 		data, err := os.ReadFile(tc.file)
 		if err != nil {
@@ -6636,7 +6636,7 @@ func TestSchemasDecodeTheVisionKey(t *testing.T) {
 			},
 		},
 		{
-			file: "project-layer.schema.json", sch: compile(t, "project-layer.schema.json"), head: layerHead,
+			file: "project-repos.schema.json", sch: compile(t, "project-repos.schema.json"), head: layerHead,
 			ok: "defaults:\n  agent:\n    models: { vision: " + vision + " }\n",
 			bad: []string{
 				"defaults:\n  agent:\n    models: { vision: \"two words\" }\n",
@@ -6696,7 +6696,7 @@ func TestSchemasRefuseTheRetiredGrades(t *testing.T) {
 			"model_grades:\n  strong: { access: ai-gateway-main }\n",
 			"model_grades:\n  strongest: { model: " + grade + " }\n",
 		}},
-		{"project-layer.schema.json", layerHead, []string{
+		{"project-repos.schema.json", layerHead, []string{
 			"defaults:\n  model_grades: {}\n",
 			"defaults:\n  model_grades:\n    strong: { model: " + grade + ", access: ai-gateway-main }\n",
 		}},
@@ -9073,12 +9073,12 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 
 // TestProjectLayerSchemaProfileSecrets (B0): a project-layer profile may
 // declare secrets, and the schema holds them to the same shape and name and
-// variable checks config.ParseProjectLayer does — the two must agree, so a
+// variable checks config.ParseProjectRepos does — the two must agree, so a
 // profile an editor accepts is one the decoder accepts.
 func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets: "
-	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	anchor := config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}
 	for _, c := range []struct {
 		name, secrets string
 		ok            bool
@@ -9095,9 +9095,9 @@ func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
 	} {
 		text := head + c.secrets + "\n"
 		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
-		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		_, ps := config.ParseProjectRepos([]byte(text), anchor)
 		if schemaOK != (len(ps) == 0) {
-			t.Errorf("%s: the schema says ok=%v and config.ParseProjectLayer gives %v", c.name, schemaOK, ps)
+			t.Errorf("%s: the schema says ok=%v and config.ParseProjectRepos gives %v", c.name, schemaOK, ps)
 		}
 		if schemaOK != c.ok {
 			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
@@ -9143,7 +9143,7 @@ func TestFugaroSchemaBuildShards(t *testing.T) {
 }
 
 func TestLayerSchemaBuildShards(t *testing.T) {
-	sch := compile(t, "project-layer.schema.json")
+	sch := compile(t, "project-repos.schema.json")
 	for text, ok := range buildShardCases("version: 2\nproject: a\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: ") {
 		if err := sch.Validate(yamlInstance(t, []byte(text+"\n"))); (err == nil) != ok {
 			t.Errorf("%q: err = %v, want ok=%v", text, err, ok)

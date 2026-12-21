@@ -29,7 +29,7 @@ Gone from `fugaro.yaml`, from a workflow:
 | `rebuild.*` (`check`, `max_age`, `lockfiles`, `base`, `paths`) | the daily check's triggers for this repository's image | `internal/config/config.go:714` |
 
 Gone from the **project layer file** too: the same `image.*` keys and `rebuild.*`
-(`schemas/project-layer.schema.json:265`, `:338`) — a profile can set them today, so removing them
+(`schemas/project-repos.schema.json:265`, `:338`) — a profile can set them today, so removing them
 from `fugaro.yaml` alone would leave a second door to the same build.
 
 **What is not removed, and why it is named here:** `image_name` and `needs`
@@ -291,7 +291,7 @@ No compatibility, in the shape the tree already uses for a removed key.
   is the message; a bare "field image not found" names nothing and is not what ships (D1195).
 - **The schemas**: `schemas/fugaro.schema.json:358` loses `image` (`:396` for `dockerfile`, `:511`
   for `rebuild`), and its mutual-exclusion clauses (`:306`) shrink to the pairs that survive
-  (`image_name` with `needs`); `schemas/project-layer.schema.json:265` loses the same keys (`:338` for
+  (`image_name` with `needs`); `schemas/project-repos.schema.json:265` loses the same keys (`:338` for
   `rebuild`). **`schemas/settings.schema.json` loses the removed keys' own member rows** — the
   twenty-one at `schemas/settings.schema.json:838` through `:1187` (`:1151` is
   `workflows.*.image.setup`), beside their rows in `internal/settings/registry.go:241`, without which

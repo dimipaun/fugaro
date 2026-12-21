@@ -1111,7 +1111,7 @@ func TestCIWorkflowCheckoutsDropCredentials(t *testing.T) {
 }
 
 // TestRenderStepTakesTheProjectLayer: the render step's substitution and
-// script carry the project layer's sha256 to the hidden --layer-* flags,
+// script carry the repo settings sha256 to the hidden --layer-* flags,
 // and an empty sum (no layer) renders exactly as before (no flags added).
 func TestRenderStepTakesTheProjectLayer(t *testing.T) {
 	var cb struct {
@@ -1125,20 +1125,20 @@ func TestRenderStepTakesTheProjectLayer(t *testing.T) {
 	if err := yaml.Unmarshal(images.CloudBuild, &cb); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := cb.Substitutions["_PROJECT_LAYER_SHA256"]; !ok || v != "" {
-		t.Fatalf("_PROJECT_LAYER_SHA256 = %q, %v", v, ok)
+	if v, ok := cb.Substitutions["_PROJECT_REPOS_SHA256"]; !ok || v != "" {
+		t.Fatalf("_PROJECT_REPOS_SHA256 = %q, %v", v, ok)
 	}
 	for _, s := range cb.Steps {
 		if s.ID != "render" {
 			continue
 		}
 		env, script := strings.Join(s.Env, " "), strings.Join(s.Args, " ")
-		for _, want := range []string{"LAYER_SHA=${_PROJECT_LAYER_SHA256}", "BUCKET=${_BUCKET}", "SLUG=${_SLUG}"} {
+		for _, want := range []string{"REPOS_SHA=${_PROJECT_REPOS_SHA256}", "BUCKET=${_BUCKET}", "SLUG=${_SLUG}"} {
 			if !strings.Contains(env, want) {
 				t.Errorf("render env lacks %s", want)
 			}
 		}
-		for _, want := range []string{`if [ -n "$$LAYER_SHA" ]`, `--layer-sha256 "$$LAYER_SHA"`, `fugaro image render --workflow "$$WORKFLOW" --cloud-outputs /workspace/out "$$@"`} {
+		for _, want := range []string{`if [ -n "$$REPOS_SHA" ]`, `--repos-sha256 "$$REPOS_SHA"`, `fugaro image render --workflow "$$WORKFLOW" --cloud-outputs /workspace/out "$$@"`} {
 			if !strings.Contains(script, want) {
 				t.Errorf("render script lacks %s", want)
 			}

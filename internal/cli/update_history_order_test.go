@@ -18,7 +18,7 @@ import (
 // that needs it.
 func TestUpdateMovesTheHistoryImageBeforeTheInstallationApply(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
-	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	r.src.publishRepos("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
 	r.holdAsCopied(t, convergePrev)
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
@@ -97,7 +97,7 @@ func TestEntryNotPublishedNamesTheCause(t *testing.T) {
 func convergedHistoryRig(t *testing.T) *convergeRig {
 	t.Helper()
 	r := newConvergeRig(t, v7Node())
-	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	r.src.publishRepos("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
 	r.holdAsCopied(t, convergePrev)
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{

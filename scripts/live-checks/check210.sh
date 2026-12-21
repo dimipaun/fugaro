@@ -268,7 +268,7 @@ remove_scratch() {
 # shell can hold them without a second parser.
 #
 # The one document that is not JSON is the published project layer, which
-# `fugaro config layer --json` hands over as YAML TEXT and no command
+# `fugaro config repos --json` hands over as YAML TEXT and no command
 # resolves to a value: nothing in the release prints an effective `ab.rate`
 # (`policy.Layer.ABRate` is filled by the launcher and read by the sampler), so
 # the check reads the layer's own `ab:` block here, as the owner reads it in the
@@ -844,7 +844,7 @@ step_sandbox() {
 
 # layer_file_of NAME: the project's own layer file, by the rule localcfg
 # .LayerFile applies (D830) — $XDG_CONFIG_HOME/fugaro/projects/<name>
-# .layer.yaml, else ~/.config/fugaro/projects/<name>.layer.yaml. No command
+# .repos.yaml, else ~/.config/fugaro/projects/<name>.repos.yaml. No command
 # prints the path, and the file `fugaro config publish` publishes by default is
 # the same one by construction.
 layer_file_of() { # layer_file_of NAME
@@ -854,7 +854,7 @@ layer_file_of() { # layer_file_of NAME
     [ -n "$home" ] || return 0
     home="$home/.config"
   fi
-  printf '%s/fugaro/projects/%s.layer.yaml\n' "$home" "$1"
+  printf '%s/fugaro/projects/%s.repos.yaml\n' "$home" "$1"
 }
 
 # pick_challenger: a model this project already prices that one of its runs can
@@ -989,7 +989,7 @@ setup_ab() {
 # is "on the sandbox installation with ab.rate: 0.10 and one challenger", and
 # the published project layer is the only place that rate and that list live
 # (D556): nothing in the release prints an effective ab.rate, so the check reads
-# the layer's own `ab:` block out of the text `fugaro config layer --json`
+# the layer's own `ab:` block out of the text `fugaro config repos --json`
 # hands over, and says in the row that it is a text read. Where the block is not
 # there yet, or carries no challenger, the check sets it up (setup_ab) and reads
 # the published layer again, so the rows below are about what is published.
@@ -1002,14 +1002,14 @@ step_layer() {
     unmeasured layer "the sandbox checkout's fugaro.yaml could not be read: it is where a repository's own ab.rate: 0 opt-out lives (D556), and without it this check cannot say whether the repository has opted out. The file is at $SANDBOX/fugaro.yaml"
     return 0
   fi
-  say "reading the published project layer: fugaro config layer --json, in ${SANDBOX}"
-  run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config layer --json
+  say "reading the published project layer: fugaro config repos --json, in ${SANDBOX}"
+  run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config repos --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured layer "fugaro config layer --json did not answer (exit ${BOUNDED_STATUS}): the published project layer is where ab.rate and the challenger list live, and without it there is nothing to launch against. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err — a project with no published layer answers here too, and then this check's premise is one 'fugaro config publish' away"
+    unmeasured layer "fugaro config repos --json did not answer (exit ${BOUNDED_STATUS}): the published project layer is where ab.rate and the challenger list live, and without it there is nothing to launch against. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err — a project with no published layer answers here too, and then this check's premise is one 'fugaro config publish' away"
     return 0
   fi
   if ! read_json layer "$SCRATCH/layer.out" "$SCRATCH/layer.txt"; then
-    unmeasured layer "fugaro config layer --json printed a document this check could not read: what it printed is in $SCRATCH/layer.out"
+    unmeasured layer "fugaro config repos --json printed a document this check could not read: what it printed is in $SCRATCH/layer.out"
     return 0
   fi
   local where rate challengers count
@@ -1030,10 +1030,10 @@ step_layer() {
   if [ "${count:-0}" -lt 1 ]; then need_challenger=yes; fi
   if [ "$need_rate" = yes ] || [ "$need_challenger" = yes ]; then
     setup_ab "$need_rate" "$need_challenger" || return 0
-    say "reading the published project layer again: fugaro config layer --json, in ${SANDBOX}"
-    run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config layer --json
+    say "reading the published project layer again: fugaro config repos --json, in ${SANDBOX}"
+    run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config repos --json
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ] || ! read_json layer "$SCRATCH/layer.out" "$SCRATCH/layer.txt"; then
-      unmeasured layer "fugaro config layer --json did not answer after this check set the sampler up (exit ${BOUNDED_STATUS}): the layer file it wrote is ${LAYER_FILE}, and the Restore publishes the bytes it started from back. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err"
+      unmeasured layer "fugaro config repos --json did not answer after this check set the sampler up (exit ${BOUNDED_STATUS}): the layer file it wrote is ${LAYER_FILE}, and the Restore publishes the bytes it started from back. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err"
       return 0
     fi
     where=$(field "$SCRATCH/layer.txt" where)
@@ -1460,7 +1460,7 @@ restore_wait_ended() {
 # wrote it, and published again so the project reads what it read before. The
 # bytes are the copy the setup took before its first write, so the file is the
 # file the owner had, and the layer is the layer they published. It is read back
-# through `fugaro config layer --json`, because a copy that went back into the
+# through `fugaro config repos --json`, because a copy that went back into the
 # file is not the same claim as the project serving it again.
 restore_layer() {
   [ "$LAYER_RESTORE" = yes ] || return 0
@@ -1478,7 +1478,7 @@ restore_layer() {
     LAYER_NOTE="${LAYER_FILE} is back byte for byte (sha256 ${LAYER_HEAD}) and the project is still serving the layer this check set up: publish it again with 'fugaro config publish ${LAYER_FILE}' (its output is in $SCRATCH/restore-layer.out and $SCRATCH/restore-layer.err)"
     return 1
   fi
-  run_bounded "$CLI_TIMEOUT" restore-layer-read "$SANDBOX" "$FUGARO_BIN" config layer --json
+  run_bounded "$CLI_TIMEOUT" restore-layer-read "$SANDBOX" "$FUGARO_BIN" config repos --json
   local now=""
   if [ "$BOUNDED_TIMED_OUT" != yes ] && [ "$BOUNDED_STATUS" = 0 ]; then
     now=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])) or {}).get("sha256") or "")' "$SCRATCH/restore-layer-read.out" 2>/dev/null || true)
@@ -1659,7 +1659,7 @@ plan() {
   say "CHECK 210 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [offline] fugaro version and fugaro ab --help — the release ${RELEASE} gate: the build must carry the sampler, the pair launch and the pairs report"
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to"
-  say "  [network, read] fugaro config layer --json in ${SANDBOX} — the published project layer, whose ab: block must set rate ${RATE_WANTED} and name a challenger (and ${SANDBOX}/fugaro.yaml must carry no opt-out)"
+  say "  [network, read] fugaro config repos --json in ${SANDBOX} — the published project layer, whose ab: block must set rate ${RATE_WANTED} and name a challenger (and ${SANDBOX}/fugaro.yaml must carry no opt-out)"
   say "  [WRITE, only where that block is missing or off] the sampler is set up the way the release tells you to: 'fugaro settings set layer.ab --add-entry rate=${RATE_WANTED} --layer project' for the rate (it publishes the layer itself), and the challenger list — which no command writes — into the project's layer file, published with 'fugaro config publish'. The file is copied first and the Restore publishes those bytes back. Where the layer already samples at ${RATE_WANTED} with a challenger named, nothing here is written at all"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — up to ${MAX_LAUNCHES} sandbox runs, stopped at the first pair. About ten are expected at ${RATE_WANTED}; nothing forces a sample"
   say "  [read] fugaro runs ls --repo ${SANDBOX} --batch <the pair's label> --json — the two arms, both ended"

@@ -258,6 +258,11 @@ const (
 	// at all (the stage forgets its read so the layer stage plans again
 	// after this one's write).
 	Lift = "lift"
+	// ReposMove moves the local repo settings file and the published object to
+	// the names this release reads (internal/cli/update_repos_move.go). It comes
+	// before the installation stage, which reads the local file for the
+	// schedules' state, and before every stage that reads the published object.
+	ReposMove = "repos-move"
 	// Layer is the published project layer and the one local layer file the
 	// owner edits (internal/cli/init_layer_stage.go, D830/D831): the stage
 	// seeds the file from the published object when it is absent, publishes
@@ -362,7 +367,8 @@ var order = []slot{
 	{name: Preflight},
 	{name: Project, needs: []string{Preflight}, noYes: true},
 	{name: Services, needs: []string{Project}},
-	{name: Installation, needs: []string{Services}},
+	{name: ReposMove, needs: []string{Preflight}},
+	{name: Installation, needs: []string{Services, ReposMove}},
 	{name: Firebase, needs: []string{Installation}},
 	{name: Images, needs: []string{Installation, Firebase}},
 	{name: Installation2, needs: []string{Firebase, Images}},
@@ -564,8 +570,9 @@ var displayNames = map[string]string{
 	Workspace:          "Publishing the workspace record",
 	CredentialsRoute:   "Publishing the credential routes",
 	WorkspaceProject:   "Creating the workspace project",
+	ReposMove:          "Moving the repo settings",
 	Lift:               "Migrating the repository settings",
-	Layer:              "Publishing the project layer",
+	Layer:              "Publishing the repo settings",
 	Checkout:           "Updating the checkout",
 	Unit:               "Installing the login unit",
 	Compute:            "Provisioning the compute backend",

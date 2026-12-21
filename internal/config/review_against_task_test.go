@@ -114,7 +114,7 @@ func TestReviewAgainstTaskDecodes(t *testing.T) {
 }
 
 // TestScopesReviewAgainstTaskRepoOnly is R7's trust boundary. A launcher writes
-// the task and the project layer travels inside it (task.Spec.ProjectLayer), so
+// the task and the project layer travels inside it (task.Spec.ProjectRepos), so
 // a layer key would be a second home for the switch — one reachable from
 // whatever revision the launcher read, including the checkout under review,
 // which could turn off the review of the run's own work. The key is therefore
@@ -133,7 +133,7 @@ func TestScopesReviewAgainstTaskRepoOnly(t *testing.T) {
 		"off":  "    review_against_task: false\n",
 		"null": "    review_against_task:\n",
 	} {
-		if _, ps := ParseProjectLayer([]byte(layerHead+"defaults:\n  agent:\n"+body), testAnchor); len(ps) == 0 {
+		if _, ps := ParseProjectRepos([]byte(layerHead+"defaults:\n  agent:\n"+body), testAnchor); len(ps) == 0 {
 			t.Errorf("the project layer accepted defaults.agent.review_against_task written %s: a layer a launcher writes is not a home for the switch, whatever it says", name)
 		}
 	}

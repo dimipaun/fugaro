@@ -189,7 +189,7 @@ func TestConfigPublishManagedRefusesACredentialsKey(t *testing.T) {
 	if strings.Contains(err.Error(), "your own terminal") || strings.Contains(err.Error(), "nothing is applied") {
 		t.Errorf("the marker's own refusal answered instead of the gate's: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != "" {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != "" {
 		t.Fatalf("a reserved key reached the bucket: %q", got)
 	}
 	if n := len(r.auditKeys(t)); n != 1 {
@@ -226,12 +226,12 @@ func TestConfigPublishManagedRefusesAStaleGeneration(t *testing.T) {
 	setConfigScalar(t, "layer_generation", `"7"`)
 	_, _, err := execute(t, "config", "publish")
 	if err == nil {
-		t.Fatal("a stale local layer file was published in a coding agent's session")
+		t.Fatal("a stale local repo settings file was published in a coding agent's session")
 	}
 	if !strings.Contains(err.Error(), layerLocalStale) {
 		t.Errorf("the refusal does not name the stale copy D854 is about: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	if n := len(r.auditKeys(t)); n != 1 {
@@ -260,7 +260,7 @@ func TestConfigPublishManagedAdmitsAFileWhileTheLocalLayerIsStale(t *testing.T) 
 	if !strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 		t.Errorf("the session does not read that the step proceeded: %q", out)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != agentAdmittedLayer {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != agentAdmittedLayer {
 		t.Fatalf("the bucket holds %q, want the published layer", got)
 	}
 	rec := r.audits(t)
@@ -295,10 +295,10 @@ func TestConfigPublishManagedAdmitsALayerEveryRulePasses(t *testing.T) {
 	if n := strings.Count(errOut, "project: aurora (GCP proj-1234)"); n != 1 {
 		t.Errorf("the admitted session read the project header %d times, want exactly one: %q", n, errOut)
 	}
-	if !strings.Contains(out, "published the project layer") {
+	if !strings.Contains(out, "published the repo settings") {
 		t.Errorf("the admitted step published nothing: %q", out)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != agentAdmittedLayer {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != agentAdmittedLayer {
 		t.Fatalf("the bucket holds %q, want the admitted layer", got)
 	}
 	got := r.audits(t)
@@ -368,7 +368,7 @@ func TestConfigPublishManagedGoesOnWhenAMarkCannotBeReadInASession(t *testing.T)
 	if err == nil {
 		t.Fatal("--executable-changes was admitted in a coding agent's session where no gate read anything")
 	}
-	if got := bucketText(t, r2.cloudFixture, config.LayerKey); got != "" {
+	if got := bucketText(t, r2.cloudFixture, config.ReposKey); got != "" {
 		t.Fatalf("a refused --executable-changes published the layer: the bucket holds %q", got)
 	}
 }
@@ -399,7 +399,7 @@ func TestConfigPublishManagedRefusesAnAgentSessionOnAnUnmanagedProject(t *testin
 	if strings.Contains(errOut, "project: ") {
 		t.Errorf("a session the gate never admitted printed the project header: %q", errOut)
 	}
-	if got := bucketText(t, f, config.LayerKey); got != "" {
+	if got := bucketText(t, f, config.ReposKey); got != "" {
 		t.Fatalf("a project with no mark admitted a coding agent's session: the bucket holds %q", got)
 	}
 }
@@ -420,7 +420,7 @@ func TestConfigPublishOwnerPublishesWhenTheProjectIsNotManaged(t *testing.T) {
 	if strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 		t.Errorf("a person's own run read the coding agent's sentence: %q", out)
 	}
-	if got := bucketText(t, f, config.LayerKey); got != managedLayer {
+	if got := bucketText(t, f, config.ReposKey); got != managedLayer {
 		t.Fatalf("the bucket holds %q, want the published layer", got)
 	}
 }
@@ -445,7 +445,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheOwnerDidNotName(t *test
 	if strings.Contains(err.Error(), "--executable-changes") || strings.Contains(err.Error(), "your own terminal") {
 		t.Errorf("the refusal names a way past the gate, or the marker's own refusal: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	if n := len(r.auditKeys(t)); n != 1 {
@@ -473,7 +473,7 @@ func TestConfigPublishManagedRefusesAnExecutableChangeTheSessionNamed(t *testing
 	if strings.Contains(err.Error(), "--executable-changes") || strings.Contains(err.Error(), "your own terminal") {
 		t.Errorf("the refusal names a way past the gate, or the marker's own refusal: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	if n := len(r.auditKeys(t)); n != 1 {
@@ -498,7 +498,7 @@ func TestConfigPublishManagedRefusesAGovernanceKey(t *testing.T) {
 	if !strings.Contains(err.Error(), "governance") || !strings.Contains(err.Error(), "reserved") {
 		t.Errorf("the refusal does not name the governance key as reserved: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != "" {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != "" {
 		t.Fatalf("a reserved key reached the bucket: %q", got)
 	}
 }
@@ -533,7 +533,7 @@ func areaRuleLayer(key, agent string) string {
 
 // An area rule's level was written `mode:` until LD2 renamed the axis, and that
 // key is released: v0.11.0 shipped rigor.areas with it, and its `fugaro rigor
-// set --area` wrote it into the project layer of a managed project. The loader
+// set --area` wrote it into the repo settings of a managed project. The loader
 // reads it (internal/rigor's Area.UnmarshalYAML), so the gate judges a document
 // this program loads and runs — a session publishing that layer, with only the
 // round count D1027 admits moved, is admitted and the record says which rule
@@ -560,7 +560,7 @@ func TestConfigPublishManagedAdmitsTheReleasedAreaModeKey(t *testing.T) {
 			if !strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 				t.Errorf("the session does not read that the step proceeded: %q", out)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != want {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != want {
 				t.Fatalf("the bucket holds %q, want the published layer", got)
 			}
 			rec := r.audits(t)
@@ -590,7 +590,7 @@ func TestConfigPublishManagedRefusesAnUnknownKeyBesideAnAreaRule(t *testing.T) {
 	if !strings.Contains(err.Error(), "registry") || !strings.Contains(err.Error(), "layer.defaults.rigor.areas.*.severity") {
 		t.Errorf("the refusal does not name the key and the registry as what refused: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != layer {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != layer {
 		t.Fatalf("the refused write moved the published layer: %q", got)
 	}
 }
@@ -639,7 +639,7 @@ func TestConfigPublishManagedRefusesACapRaised(t *testing.T) {
 	if !strings.Contains(err.Error(), "max_budget_usd") || !strings.Contains(err.Error(), "widening") {
 		t.Errorf("the refusal does not name the widening that refused: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	// The other side of the widening rule: the same key written lower is the
@@ -657,7 +657,7 @@ func TestConfigPublishManagedRefusesACapRaised(t *testing.T) {
 }
 
 // The write landed and the step failed afterwards: the generation record could
-// not be written, so publishLayer answered a generation and an error together.
+// not be written, so publishRepos answered a generation and an error together.
 // The admission is recorded all the same (D1014) — the step applied, and a
 // failure after the fact is when a trail is worth the most.
 //
@@ -684,10 +684,10 @@ func TestConfigPublishManagedRecordsAnAdmissionThatFailedLate(t *testing.T) {
 	if err == nil {
 		t.Fatal("a publish whose generation record could not be written reported success")
 	}
-	if !strings.Contains(err.Error(), "recording the published project layer's generation") {
+	if !strings.Contains(err.Error(), "recording the published repo settings' generation") {
 		t.Errorf("the failure is not the one the write's aftermath met: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != agentAdmittedLayer {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != agentAdmittedLayer {
 		t.Fatalf("the write did not land, so there is no late failure to record: the bucket holds %q", got)
 	}
 	if got := r.audits(t); len(got) != 1 || got[0].Verdict != managedmode.AuditAdmitted {
@@ -733,7 +733,7 @@ func TestConfigPublishManagedRefusesALoweredRigorFloor(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.names) || !strings.Contains(err.Error(), "floor") {
 				t.Errorf("the refusal does not name %s as the floor that refused: %v", tc.names, err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			if n := len(r.auditKeys(t)); n != 1 {
@@ -759,7 +759,7 @@ func TestConfigPublishManagedRefusesALoweredRigorFloor(t *testing.T) {
 		if !strings.Contains(err.Error(), "layer.defaults.rigor.default") || !strings.Contains(err.Error(), "allowlist") {
 			t.Errorf("the refusal does not name the floor keys the allowlist refused: %v", err)
 		}
-		if got := bucketText(t, r.cloudFixture, config.LayerKey); got != rigorBlock("pro", "startup") {
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != rigorBlock("pro", "startup") {
 			t.Fatalf("the published layer moved: %q", got)
 		}
 		conv := personConverge(t, r, raised)
@@ -777,7 +777,7 @@ func TestConfigPublishManagedRefusesALoweredRigorFloor(t *testing.T) {
 // have named the rigor rule among the rules that passed though none ran (D1014).
 //
 // The object is not echoed: bytes nobody validated may hold a credential a hand
-// edit put there, which is publishLayer's own reason for printing the count and
+// edit put there, which is publishRepos's own reason for printing the count and
 // nothing else.
 func TestConfigPublishManagedRefusesOverAnUnreadablePublishedLayer(t *testing.T) {
 	r := newManagedPublishRig(t)
@@ -795,7 +795,7 @@ func TestConfigPublishManagedRefusesOverAnUnreadablePublishedLayer(t *testing.T)
 	if strings.Contains(err.Error(), "this_key_does_not_exist") {
 		t.Errorf("the refusal echoes the untrusted object it could not read: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != unreadable {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != unreadable {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	rec := r.audits(t)
@@ -809,7 +809,7 @@ func TestConfigPublishManagedRefusesOverAnUnreadablePublishedLayer(t *testing.T)
 
 // The write is conditioned on the read the gate judged the document against and
 // on no other: a publisher that lands in that window is refused as a conflict.
-// A second read taken after it — what publishLayer does with no layerAt — would
+// A second read taken after it — what publishRepos does with no layerAt — would
 // have found the racer's layer, measured the document against a layer no rule
 // of this gate saw, and written over it.
 func TestConfigPublishManagedRefusesAWriteAgainstAChangedObject(t *testing.T) {
@@ -820,7 +820,7 @@ func TestConfigPublishManagedRefusesAWriteAgainstAChangedObject(t *testing.T) {
 	race := configPublishRace
 	t.Cleanup(func() { configPublishRace = race })
 	configPublishRace = func(context.Context, *blobx.Bucket) {
-		writeBucketFile(t, r.cloudFixture, config.LayerKey, other)
+		writeBucketFile(t, r.cloudFixture, config.ReposKey, other)
 	}
 	_, _, err := execute(t, "config", "publish", layerFile(t, agentAdmittedLayer))
 	if err == nil {
@@ -829,7 +829,7 @@ func TestConfigPublishManagedRefusesAWriteAgainstAChangedObject(t *testing.T) {
 	if !strings.Contains(err.Error(), "another publisher changed") {
 		t.Errorf("the refusal does not name the conflict the write met: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != other {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != other {
 		t.Fatalf("the racer's layer was overwritten: the bucket holds %q", got)
 	}
 }
@@ -855,7 +855,7 @@ func TestConfigPublishManagedRefusesADocumentTheWalkCannotRead(t *testing.T) {
 	if strings.Contains(err.Error(), "your own terminal") {
 		t.Errorf("the marker's own refusal answered instead of the gate's: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != "" {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != "" {
 		t.Fatalf("a document the gate could not read reached the bucket: %q", got)
 	}
 	rec := r.audits(t)
@@ -914,7 +914,7 @@ func TestConfigPublishManagedRefusesEachWidening(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.names) || !strings.Contains(err.Error(), "widening") {
 				t.Errorf("the refusal does not name %s as the widening that refused: %v", tc.names, err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			if n := len(r.auditKeys(t)); n != 1 {
@@ -937,7 +937,7 @@ func TestConfigPublishManagedRefusesEachWidening(t *testing.T) {
 		if _, _, err := execute(t, "config", "publish", layerFile(t, narrow)); err == nil {
 			t.Fatal("a layer narrowing every lever was published in a coding agent's session")
 		}
-		if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored+claim+abBlock("0.05", "9", v3, k2) {
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored+claim+abBlock("0.05", "9", v3, k2) {
 			t.Fatalf("the published layer moved: %q", got)
 		}
 		conv := personConverge(t, r, narrow)
@@ -1023,7 +1023,7 @@ func TestConfigPublishManagedRefusesALoweredReviewRound(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.names) || !strings.Contains(err.Error(), "floor") {
 				t.Errorf("the refusal does not name %s as the floor that refused: %v", tc.names, err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1054,7 +1054,7 @@ func TestConfigPublishManagedRefusesAReviewLevelTurnedOff(t *testing.T) {
 			if !strings.Contains(err.Error(), "levels."+name) || !strings.Contains(err.Error(), "floor") {
 				t.Errorf("the refusal does not name the level and the rule that refused it: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1088,7 +1088,7 @@ func TestConfigPublishManagedRefusesAReviewLevelTurnedOff(t *testing.T) {
 		if _, _, err := execute(t, "config", "publish", layerFile(t, minimalAnchored)); err == nil {
 			t.Fatal("a layer turning a review level back on was published in a coding agent's session")
 		}
-		if got := bucketText(t, r.cloudFixture, config.LayerKey); got != levelOffLayer("l2") {
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != levelOffLayer("l2") {
 			t.Fatalf("the published layer moved: %q", got)
 		}
 		conv := personConverge(t, r, minimalAnchored)
@@ -1118,7 +1118,7 @@ func TestConfigPublishManagedRefusesALevelSkippedByItsModelName(t *testing.T) {
 			if !strings.Contains(err.Error(), "levels."+name) || !strings.Contains(err.Error(), "floor") {
 				t.Errorf("the refusal does not name the level and the floor that refused it: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1180,7 +1180,7 @@ func TestConfigPublishManagedRefusesTheFirstLineReviewTurnedOff(t *testing.T) {
 			if !strings.Contains(err.Error(), "first_line_review") || !strings.Contains(err.Error(), "floor") {
 				t.Errorf("the refusal does not name the key and the rule that refused it: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1224,7 +1224,7 @@ func TestConfigPublishManagedRefusesTheFirstLineReviewTurnedOff(t *testing.T) {
 			if _, _, err := execute(t, "config", "publish", layerFile(t, tc.next)); err == nil {
 				t.Fatal("a layer letting the first-line review run again was published in a coding agent's session")
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			conv := personConverge(t, r, tc.next)
@@ -1267,7 +1267,7 @@ func TestConfigPublishManagedAdmitsARaisedReviewRound(t *testing.T) {
 			if !strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 				t.Errorf("the session does not read that the step proceeded: %q", out)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.next {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.next {
 				t.Fatalf("the bucket holds %q, want the published layer", got)
 			}
 			rec := r.audits(t)
@@ -1389,7 +1389,7 @@ func TestConfigPublishManagedRefusesAKeyOutsideTheAllowlist(t *testing.T) {
 			if strings.Contains(err.Error(), "your own terminal") {
 				t.Errorf("the marker's own refusal answered instead of the gate's: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1454,7 +1454,7 @@ func TestConfigPublishManagedRefusesAKeyOutsideTheAllowlistInEveryShape(t *testi
 			if !strings.Contains(err.Error(), "allowlist") {
 				t.Errorf("the refusal does not name the allowlist as the rule that refused %s: %v", tc.names, err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1485,7 +1485,7 @@ func TestConfigPublishManagedRefusesADottedKeyFlattenedOntoTheAllowlist(t *testi
 	if !strings.Contains(err.Error(), "agent.review_rounds") {
 		t.Errorf("the refusal does not name the key the document spelled: %v", err)
 	}
-	if got := bucketText(t, r.cloudFixture, config.LayerKey); got != minimalAnchored {
+	if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
 		t.Fatalf("the published layer moved: %q", got)
 	}
 	rec := r.audits(t)
@@ -1528,7 +1528,7 @@ func TestConfigPublishManagedRefusesAnEmptyBlockAddedOrDropped(t *testing.T) {
 			if !strings.Contains(err.Error(), "allowlist") {
 				t.Errorf("the refusal does not name the allowlist as the rule that refused: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1588,7 +1588,7 @@ func TestConfigPublishManagedRefusesAValueSpelledAsAnotherValue(t *testing.T) {
 			if !strings.Contains(err.Error(), "allowlist") {
 				t.Errorf("the refusal does not name the allowlist as the rule that refused: %v", err)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.published {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.published {
 				t.Fatalf("the published layer moved: %q", got)
 			}
 			rec := r.audits(t)
@@ -1682,7 +1682,7 @@ func TestConfigPublishManagedAdmitsAnAllowlistOnlyChange(t *testing.T) {
 			if !strings.Contains(out, initflow.AgentProceeded("CLAUDECODE")) {
 				t.Errorf("the session does not read that the step proceeded: %q", out)
 			}
-			if got := bucketText(t, r.cloudFixture, config.LayerKey); got != tc.next {
+			if got := bucketText(t, r.cloudFixture, config.ReposKey); got != tc.next {
 				t.Fatalf("the bucket holds %q, want the published layer", got)
 			}
 			rec := r.audits(t)
@@ -1720,7 +1720,7 @@ func TestConfigPublishManagedRefusesAnAllowlistOnlyChangeWithNoComparableLayer(t
 		if !strings.Contains(err.Error(), "layer.version") || !strings.Contains(err.Error(), "allowlist") {
 			t.Errorf("the refusal does not name the keys the missing predecessor makes new: %v", err)
 		}
-		if got := bucketText(t, r.cloudFixture, config.LayerKey); got != "" {
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != "" {
 			t.Fatalf("a document refused for its missing predecessor reached the bucket: %q", got)
 		}
 	})
@@ -1736,7 +1736,7 @@ func TestConfigPublishManagedRefusesAnAllowlistOnlyChangeWithNoComparableLayer(t
 		if !strings.Contains(err.Error(), "not a layer this program can read") {
 			t.Errorf("the refusal does not name the predecessor it could not judge against: %v", err)
 		}
-		if got := bucketText(t, r.cloudFixture, config.LayerKey); got != unreadable {
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != unreadable {
 			t.Fatalf("the published layer moved: %q", got)
 		}
 	})

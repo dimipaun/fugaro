@@ -139,7 +139,7 @@ func providerForSlug(slug, repo string) (kind string, ok bool) {
 // with no profiles block at all defines nothing, and a run has no job layout
 // to apply one with yet (task 3.2), so nothing is refused for the default. A workflow that writes
 // `job_profile: standard` says exactly what omitting the key says
-// (docs/project-layer.md), so it is the default too and runs wherever the
+// (docs/repo-settings.md), so it is the default too and runs wherever the
 // omission runs. An installation that has published no policy is the phase-2
 // installation: naming any other job profile there is a claim about a document
 // that does not exist, and it is refused rather than ignored.

@@ -829,7 +829,7 @@ const (
 //     0.8.5 wrote). Nothing is upgraded here either, and the remedy is a new
 //     node: publishing refuses to overwrite a node written in another version
 //     (internal/cli's publishedPolicyOf, which words the same refusal, and
-//     docs/project-layer.md and `fugaro doctor` carry it too), so the older
+//     docs/repo-settings.md and `fugaro doctor` carry it too), so the older
 //     node goes first, with `fugaro project policy publish --delete`, and the
 //     publish that follows writes a shape the reader understands. `fugaro update
 //     --firebase-project` is deliberately not named in either: it deploys this

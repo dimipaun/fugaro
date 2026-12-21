@@ -287,7 +287,7 @@ var managedExemptCommands = map[string]string{
 	"budget show":                "it only reads: a listing of the caps, counters, kill switches and headroom",
 	"config example":             "it only reads: it prints the annotated fugaro.yaml template whole",
 	"config init":                "it writes the checkout's fugaro.yaml, and nothing in the project",
-	"config layer":               "it only reads: the project layer published for this checkout",
+	"config repos":               "it only reads: the project layer published for this checkout",
 	"config diff":                "it only reads: the working copy against the generation it was published from",
 	"config history":             "it only reads: the published generations of the config documents",
 	"config status":              "it only reads: whether each published config document has unpublished changes or moved",

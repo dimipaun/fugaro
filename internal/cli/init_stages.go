@@ -37,11 +37,12 @@ import (
 // always built it: the environment check, then the Terraform workdir, the
 // Google clients and the Cloud Resource Manager readiness.
 type initEngine struct {
-	r    *initRun
-	lc   *localcfg.Config
-	spec infra.InstallationSpec
-	path string
-	old  []byte
+	r         *initRun
+	reposMove *reposMoveStage
+	lc        *localcfg.Config
+	spec      infra.InstallationSpec
+	path      string
+	old       []byte
 	// budgetOffFound: the file said the retired budget word when the run found
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
@@ -421,7 +422,7 @@ func (e *initEngine) options() initflow.Options {
 // list: initflow.Services is a slot in the canonical order nothing registers.
 func initStages(e *initEngine) []initflow.Stage {
 	e.images, e.repo = newImagesStage(e), newRepositoryStage(e)
-	stages := []initflow.Stage{&preflightStage{e}, newInstallationStage(e), newFirebaseStage(e), e.images, newInstallation2Stage(e)}
+	stages := []initflow.Stage{&preflightStage{e}, newReposMoveStage(e), newInstallationStage(e), newFirebaseStage(e), e.images, newInstallation2Stage(e)}
 	// The policy stage last: it writes the node every run of the project is
 	// admitted by — migrated in place when it is an older node, built from the
 	// local config when it does not carry what the config states — and the

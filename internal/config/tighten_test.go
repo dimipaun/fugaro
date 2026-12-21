@@ -12,7 +12,7 @@ import (
 // tightenLayer is a project layer whose defaults block is defaults, with the
 // one profile a repository file that names no workflow of its own resolves
 // through.
-func tightenLayer(t *testing.T, defaults string) *ProjectLayer {
+func tightenLayer(t *testing.T, defaults string) *ProjectRepos {
 	t.Helper()
 	return mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults: "+defaults+
 		"\nprofiles:\n  p:\n    commands: { build: make, test: make test }\ndefault_profile: p\n")

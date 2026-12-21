@@ -519,7 +519,7 @@ func TestSetupSkillDoesNotRunRepoCommandsOrLoosenBudget(t *testing.T) {
 // combined question with bundled options; machine size and review rounds were
 // split into two topics, each with its own evidence and recommendation.
 // Machine size is no longer a `fugaro.yaml` topic at all (the job profile is a
-// project-layer setting), so only the review-rounds topic is left, with its
+// repo-settings setting), so only the review-rounds topic is left, with its
 // own evidence.
 func TestSetupSkillSplitsMachineSizeAndReviewRounds(t *testing.T) {
 	files := setupFiles(t)
@@ -841,11 +841,11 @@ func TestSkillsSayOwnTerminal(t *testing.T) {
 	}
 }
 
-func TestSetupSkillUsesTheProjectLayer(t *testing.T) {
+func TestSetupSkillUsesRepoSettings(t *testing.T) {
 	files := setupFiles(t)
 	skill := files["skills/setup/SKILL.md"]
 	for _, want := range []string{
-		"fugaro config layer --json",
+		"fugaro config repos --json",
 		"fugaro config init",
 		"fugaro config show --json",
 		"the investigative path",
@@ -854,10 +854,10 @@ func TestSetupSkillUsesTheProjectLayer(t *testing.T) {
 			t.Errorf("SKILL.md does not mention %q", want)
 		}
 	}
-	// The layer check comes after doctor (TestSetupSkillMentionsDoctorFirst
+	// The repo settings check comes after doctor (TestSetupSkillMentionsDoctorFirst
 	// keeps doctor first).
-	if strings.Index(skill, "fugaro doctor --json") > strings.Index(skill, "fugaro config layer --json") {
-		t.Error("SKILL.md checks the project layer before doctor")
+	if strings.Index(skill, "fugaro doctor --json") > strings.Index(skill, "fugaro config repos --json") {
+		t.Error("SKILL.md checks the repo settings before doctor")
 	}
 	if !strings.Contains(files["skills/setup/reference/decisions.md"], "## Minimal file or full file?") {
 		t.Error("decisions.md has no section on the minimal file")

@@ -186,7 +186,7 @@ func (r *run) reachedRigor() rigor.Rigor {
 // input: the run's configuration is not consulted, and a path no area rule
 // matches changes nothing. A path one does match sets the area's level, which
 // may be below the repository's: areas are defaults, not floors
-// (docs/project-layer.md §2), so a declaration can lower the bootstrap level,
+// (docs/repo-settings.md §2), so a declaration can lower the bootstrap level,
 // and finalize resolves again from the paths the run really changed.
 //
 // A run that declared none — every launch without the flag — starts at its

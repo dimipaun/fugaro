@@ -31,17 +31,17 @@ func resolveForBuildFile(ctx context.Context, root string, lc *localcfg.Config) 
 	return rf, err
 }
 
-// readLayerCopy reads the repository's copy of the project layer for a
+// readReposCopy reads the repository's copy of the project layer for a
 // Cloud Build render, as the build account, and refuses one whose sum is
 // not the one the build was submitted with.
-func readLayerCopy(ctx context.Context, bucketURL, slug, sha string) ([]byte, error) {
+func readReposCopy(ctx context.Context, bucketURL, slug, sha string) ([]byte, error) {
 	b, err := blobx.Open(ctx, bucketURL)
 	if err != nil {
 		return nil, remote(err)
 	}
 	defer b.Close()
-	key := config.LayerCopyKey(slug)
-	data, _, err := b.ReadMax(ctx, key, config.LayerMaxBytes)
+	key := config.ReposCopyKey(slug)
+	data, _, err := b.ReadMax(ctx, key, config.ReposMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return nil, userErr("the project layer copy %s is missing: run fugaro config publish, then the build again", key)

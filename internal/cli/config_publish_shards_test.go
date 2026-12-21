@@ -63,7 +63,7 @@ func TestExecutableKeysShardRerun(t *testing.T) {
 	if strings.Contains(errOut, config.ShardRerunExecutableKey("sync", "command")) {
 		t.Fatalf("stderr %q names the unchanged shard", errOut)
 	}
-	if bucketText(t, f, config.LayerKey) != prev {
+	if bucketText(t, f, config.ReposKey) != prev {
 		t.Fatal("published despite the gated change")
 	}
 

@@ -224,7 +224,7 @@ workflows:
 - no credential-shaped value;
 - `project` and `gcp_project` equal to what it is read for.
 
-A JSON schema, `schemas/project-layer.schema.json`, describes it for editors.
+A JSON schema, `schemas/project-repos.schema.json`, describes it for editors.
 
 **Publishing: `fugaro config publish FILE`** (decision L17, mirroring `fugaro recipes publish`). It:
 

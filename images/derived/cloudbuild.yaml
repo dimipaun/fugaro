@@ -90,7 +90,7 @@ substitutions:
   _SECRET_ENVS: ""    # space-separated workflow secret variables; each is also in availableSecrets
   _BUCKET: ""         # the runs bucket, gs://<name>, which holds the build record
   _SLUG: ""           # the repository's storage slug: the record is builds/<slug>/<workflow>/image.json
-  _PROJECT_LAYER_SHA256: ""  # the project layer's sha256, "" for none: render reads builds/<slug>/project-layer.yaml and refuses another (docs/layered-config/spec.md §8)
+  _PROJECT_REPOS_SHA256: ""  # the repo settings sha256, "" for none: render reads builds/<slug>/project-repos.yaml and refuses another (docs/layered-config/spec.md §8)
   _CREDENTIALS_SERVICE_URL: ""  # the installation's credentials service, "" until a repository is switched to it. The credential step fetches the build's credentials there when it is set (B4.5)
   _CATALOG_TAG: ""    # a catalog build's content tag: the sha256 of the definition it built. A repository's own build never reads it
   _SELFTEST_B64: ""   # a catalog build's smoke spec, base64 (image.SpecForCloud as the submitter rendered it). A repository's own build never reads it
@@ -146,22 +146,22 @@ steps:
   # so the root-owned clone needs safe.directory. It also writes, into
   # /workspace/out, what the later steps need: the smoke's selftest spec,
   # the record's source side (record.json), and the source commit and
-  # build time the image's labels carry. With a project layer
-  # (_PROJECT_LAYER_SHA256 set) it resolves fugaro.yaml over the
+  # build time the image's labels carry. With repo settings
+  # (_PROJECT_REPOS_SHA256 set) it resolves fugaro.yaml over the
   # repository's copy of it, read as the build account, whose sum must be
   # the one the build was submitted with.
   - id: render
     name: ${_FUGARO_BASE}
     dir: src
     entrypoint: sh
-    env: [GIT_CONFIG_COUNT=1, GIT_CONFIG_KEY_0=safe.directory, "GIT_CONFIG_VALUE_0=*", "WORKFLOW=${_WORKFLOW}", "BUCKET=${_BUCKET}", "SLUG=${_SLUG}", "LAYER_SHA=${_PROJECT_LAYER_SHA256}"]
+    env: [GIT_CONFIG_COUNT=1, GIT_CONFIG_KEY_0=safe.directory, "GIT_CONFIG_VALUE_0=*", "WORKFLOW=${_WORKFLOW}", "BUCKET=${_BUCKET}", "SLUG=${_SLUG}", "REPOS_SHA=${_PROJECT_REPOS_SHA256}"]
     args:
       - -c
       - |
         set -eu
         set --
-        if [ -n "$$LAYER_SHA" ]; then
-          set -- --layer-bucket "$$BUCKET" --layer-slug "$$SLUG" --layer-sha256 "$$LAYER_SHA"
+        if [ -n "$$REPOS_SHA" ]; then
+          set -- --repos-bucket "$$BUCKET" --repos-slug "$$SLUG" --repos-sha256 "$$REPOS_SHA"
         fi
         fugaro image render --workflow "$$WORKFLOW" --cloud-outputs /workspace/out "$$@" > /workspace/context/Dockerfile
   # Reuses the exact base image the render step ran (no second pull), so a

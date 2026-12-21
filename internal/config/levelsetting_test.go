@@ -378,7 +378,7 @@ l3:
 }
 
 // TestLevelsNoneModelSetReadsTheText: RepoLevelsNoneModelSet and
-// ProjectLayer.SetsLevelsNoneModel are the launch gate's read of the spelling
+// ProjectRepos.SetsLevelsNoneModel are the launch gate's read of the spelling
 // (noneModelSince), and they have to read the text, because the resolved
 // configuration cannot answer: LevelSetting.validate folds the literal into
 // Off, so a level written `model: none` resolves exactly as one that wrote
@@ -480,7 +480,7 @@ func TestLevelsNoneModelSetReadsTheText(t *testing.T) {
 	if mustLayer(t, testLayer).SetsLevelsNoneModel() {
 		t.Error("testLayer names no level and sets the flag")
 	}
-	var nilLayer *ProjectLayer
+	var nilLayer *ProjectRepos
 	if nilLayer.SetsLevelsNoneModel() {
 		t.Error("a nil layer sets the flag")
 	}

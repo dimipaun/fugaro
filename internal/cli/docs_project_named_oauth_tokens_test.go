@@ -433,7 +433,7 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 
 // TestDocsProjectClaudeAccountsCommandsExist keeps every command line and flag
 // the guide shows real, the way TestDocsProjectLayerCommandsExist does for
-// docs/project-layer.md: a command must resolve in the cobra tree and a flag
+// docs/repo-settings.md: a command must resolve in the cobra tree and a flag
 // must belong to it. The guide is what an operator copies into a terminal, so
 // a word that no longer names a command stops the walk and fails here rather
 // than at their prompt.
@@ -620,14 +620,14 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 // project job — projectJobGitHubAppID resolves it from the installation's local
 // config and ProjectJobs sets providers.EnvGitHubAppID, which is exactly the
 // variable internal/gitprov/providers' github arm refuses to build without.
-// docs/project-layer.md and docs/git-providers.md carried the same stale
+// docs/repo-settings.md and docs/git-providers.md carried the same stale
 // sentence, and a reader sent to either for the detail would have been told the
 // opposite of the guide.
 //
 // What is *still* true is the other half, and it is pinned too: a shared job
 // carries no FUGARO_CHECKOUT, so the run clones in full and installs no mise
 // tools, and it carries none of the per-repository settings
-// docs/project-layer.md's table lists. And no live check has been run for a
+// docs/repo-settings.md's table lists. And no live check has been run for a
 // shared job end to end (the plan's own, task 3.7), so the guide must not claim
 // one has.
 //
@@ -637,7 +637,7 @@ func TestDocsProjectClaudeAccountsGcpSetupRollout(t *testing.T) {
 // a shared job in this release, and the constant is what makes that true.
 func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 	guide := readDoc(t, projectClaudeAccountsDoc)
-	layer := readDoc(t, "docs/project-layer.md")
+	layer := readDoc(t, "docs/repo-settings.md")
 	providers := readDoc(t, "docs/git-providers.md")
 	// The stale sentence, in the three shapes it was written in, and the
 	// "skipped" doctor line the check never prints.
@@ -645,8 +645,8 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 		{projectClaudeAccountsDoc, guide, "carries no GitHub App ID"},
 		{projectClaudeAccountsDoc, guide, "stops at the provider"},
 		{projectClaudeAccountsDoc, guide, "reports `skipped`"},
-		{"docs/project-layer.md", layer, "GitHub repositories stop at the provider"},
-		{"docs/project-layer.md", layer, "None, end to end, in this release"},
+		{"docs/repo-settings.md", layer, "GitHub repositories stop at the provider"},
+		{"docs/repo-settings.md", layer, "None, end to end, in this release"},
 		{"docs/git-providers.md", providers, "It is not in the tree yet"},
 	} {
 		if strings.Contains(tc.doc, tc.banned) {
@@ -671,7 +671,7 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 			"no `FUGARO_CHECKOUT` (which no run reads any more",
 			"only the profile's project-wide ones",
 		}},
-		{"docs/project-layer.md", layer, []string{
+		{"docs/repo-settings.md", layer, []string{
 			"**The provider gate is open (`projectJobGitHubAppID`).**",
 			"`FUGARO_GITHUB_APP_ID`",
 			"internal/infra/projectjobs.go",
@@ -696,7 +696,7 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 	// And `checkout: clone` really is shipped in this release, which is what
 	// makes the pages' "reaches a shared job" a statement about this tree.
 	if !cloneShipped {
-		t.Errorf("docs/project-claude-accounts.md and docs/project-layer.md say a checkout: clone launch reaches a shared job in this release, and cloneShipped is false")
+		t.Errorf("docs/project-claude-accounts.md and docs/repo-settings.md say a checkout: clone launch reaches a shared job in this release, and cloneShipped is false")
 	}
 	for _, want := range []string{"cloneShipped", "cloneSince"} {
 		if !strings.Contains(readDoc(t, "internal/cli/recipes_skew.go"), want) {

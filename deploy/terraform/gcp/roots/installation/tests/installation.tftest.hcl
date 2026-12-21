@@ -2726,7 +2726,7 @@ run "credentials_service_on" {
       google_storage_bucket_iam_member.credentials_config[0].member == google_service_account.credentials[0].member &&
       length(google_storage_bucket_iam_member.credentials_config[0].condition) == 1 &&
       google_storage_bucket_iam_member.credentials_config[0].condition[0].expression ==
-    "resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-layer.yaml\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-config.yaml\"")
+    "resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-repos.yaml\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-config.yaml\"")
     error_message = "the service's account holds a read-only objectViewer grant on exactly the two published config documents of the runs bucket, by object name"
   }
   # The run token's read of the published skill store (D4545): objectViewer,

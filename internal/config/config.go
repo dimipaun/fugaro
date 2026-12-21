@@ -95,7 +95,7 @@ type Config struct {
 	// Layer is the project layer Resolve resolved this config over, nil
 	// for none. It is never part of the file or of SHA256: a consumer that
 	// holds a resolved config (an image build) passes it on.
-	Layer *ProjectLayer `yaml:"-" json:"-"`
+	Layer *ProjectRepos `yaml:"-" json:"-"`
 	// RepoRigor is the rigor: block the repository's own file wrote, before
 	// the project layer's defaults.rigor merged over it, nil when the file
 	// wrote none or wrote an explicit null (`rigor:`, which decodes to a nil
@@ -267,7 +267,7 @@ func (p *Planning) DecouplingOn() bool { return p == nil || p.Decoupling == nil 
 // Rigor is fugaro.yaml's rigor: block and the project layer's defaults.rigor
 // (D20): the level a repository runs at when nothing narrower decides, and
 // the named area rules that decide it from the paths a run touches. Both
-// keys may be set in either layer (docs/project-layer.md §5).
+// keys may be set in either layer (docs/repo-settings.md §5).
 type Rigor struct {
 	// Default is the level this layer sets; "" sets none, so a layer below
 	// decides (the built-in default is rigor.Default, D19). A narrower layer

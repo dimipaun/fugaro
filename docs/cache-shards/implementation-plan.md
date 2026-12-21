@@ -56,8 +56,8 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 
 ### T2: the schemas
 
-- Acceptance: `cache` items in `schemas/fugaro.schema.json` and in the profiles of `schemas/project-layer.schema.json` accept `shards` (a non-empty array of unique strings) and still refuse any other key.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+- Acceptance: `cache` items in `schemas/fugaro.schema.json` and in the profiles of `schemas/project-repos.schema.json` accept `shards` (a non-empty array of unique strings) and still refuse any other key.
+- Files: `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`.
 - Tests: `TestFugaroSchemaCacheShards`.
 - Command: `go test ./schemas/ -run TestFugaroSchemaCacheShards -count=1`
 - Red step: an example with `shards: [app-a]` fails validation.
@@ -121,7 +121,7 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
   - `docs/design/v1.md` and `docs/project-layer.md` document `shards` on a cache entry: what it does (R1, R5), that only test verifies restore it (R9), that `warm` runs lazily (R8), and one line to run `fugaro update` first (R7).
   - The pull-request body carries the `### For operators` line for the release cut to copy into the release notes (`docs/releases/README.md`).
   - The Docs tests pass.
-- Files: `docs/design/v1.md`, `docs/project-layer.md`, `schemas/fugaro.schema.json` and `schemas/project-layer.schema.json` (the `warm` description only: for an entry with `shards` it runs in the lazy step, which is true only once T4 ships). The `### For operators` line goes into the release notes the release cut creates (`docs/releases/README.md`); until then it sits in this task's pull-request body.
+- Files: `docs/design/v1.md`, `docs/project-layer.md`, `schemas/fugaro.schema.json` and `schemas/project-repos.schema.json` (the `warm` description only: for an entry with `shards` it runs in the lazy step, which is true only once T4 ships). The `### For operators` line goes into the release notes the release cut creates (`docs/releases/README.md`); until then it sits in this task's pull-request body.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (docs).
 - Depends on: T1 (the key's name and rules); T4 (behaviour: it documents what ships).
@@ -192,7 +192,7 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `internal/runner/lockcache.go`, `export_test.go` | T4; cache-fallback-warm T4, T5 | after both, as D4302 says |
 | `internal/config/config.go`, `validate.go`, `layer.go` | T1; command-lists T1, T2 | whichever merges second rebases |
 | `internal/cli/settings_set.go` | T1; command-lists T5 | whichever merges second rebases |
-| `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` | T2 (level 0), T6 (level 2); command-lists T3; cache-fallback-warm T10 | whichever merges second rebases |
+| `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json` | T2 (level 0), T6 (level 2); command-lists T3; cache-fallback-warm T10 | whichever merges second rebases |
 | `internal/config/config.go`, `layer.go`, `internal/settings/*` | T1; cache-fallback-warm T10 | whichever merges second rebases |
 | `docs/design/v1.md`, `docs/project-layer.md` | T6; cache-fallback-warm T6 | whichever merges second rebases |
 | `SECURITY.md`, `website/content/security.md` | T7; cache-fallback-warm T11 | whichever merges second rebases |

@@ -859,7 +859,7 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	// The layer file a run of the release behind leaves in the config
 	// directory: the document the Layer stage publishes, and the one a run of
 	// the repository resolves against.
-	layerPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initRepoProjectName+".layer.yaml")
+	layerPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initRepoProjectName+".repos.yaml")
 	shell := []byte("# the owner's own file, so it is no shell and is published\nversion: 1\nproject: " + initRepoProjectName + "\ngcp_project: " + initRepoProject + "\n")
 	if err := os.WriteFile(layerPath, shell, 0o600); err != nil {
 		t.Fatal(err)
@@ -907,11 +907,11 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	if stored, err := b.ReadAll(context.Background(), recipe.ObjectKey(liftRepoRecipeName)); err == nil {
 		t.Errorf("the run published %s into the project's store, and release B migrates nothing: %s", liftRepoRecipeName, stored)
 	}
-	published, err := b.ReadAll(context.Background(), config.LayerKey)
+	published, err := b.ReadAll(context.Background(), config.ReposKey)
 	if err != nil {
-		t.Fatalf("the run published no %s, so the layer stage of this release never ran: %v", config.LayerKey, err)
+		t.Fatalf("the run published no %s, so the layer stage of this release never ran: %v", config.ReposKey, err)
 	}
-	layer, ps := config.ParseProjectLayer(published, config.LayerAnchor{Project: initRepoProjectName, GCPProject: initRepoProject})
+	layer, ps := config.ParseProjectRepos(published, config.ReposAnchor{Project: initRepoProjectName, GCPProject: initRepoProject})
 	if len(ps) > 0 {
 		t.Fatalf("the published layer does not read back: %v\n%s", ps, published)
 	}
@@ -951,7 +951,7 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 			t.Errorf("the second run does not name %q: the naming is what this release does, every time it runs:\n%s", line, second.stdout)
 		}
 	}
-	after, err := b.ReadAll(context.Background(), config.LayerKey)
+	after, err := b.ReadAll(context.Background(), config.ReposKey)
 	if err != nil || !bytes.Equal(after, published) {
 		t.Errorf("the second run changed the published layer:\n%s\nwant\n%s", after, published)
 	}

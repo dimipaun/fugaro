@@ -27,7 +27,7 @@ import (
 // own, the way the layer tests of the other files do.
 type layerRig struct {
 	*initRig
-	runs string // the bucket's root: <runs>/fugaro/project-layer.yaml
+	runs string // the bucket's root: <runs>/fugaro/project-repos.yaml
 }
 
 // newLayerRig is that rig with published written to the bucket's canonical
@@ -45,7 +45,7 @@ func newLayerRig(t *testing.T, published string) *layerRig {
 	}
 	layerRigFile(t, filepath.Join(runs, filepath.FromSlash(infra.ProjectMarkerObject)), string(marker))
 	if published != "" {
-		layerRigFile(t, filepath.Join(runs, filepath.FromSlash(config.LayerKey)), published)
+		layerRigFile(t, filepath.Join(runs, filepath.FromSlash(config.ReposKey)), published)
 	}
 	return &layerRig{initRig: r, runs: runs}
 }
@@ -54,7 +54,7 @@ func newLayerRig(t *testing.T, published string) *layerRig {
 // object as another publisher (or an earlier run) left it.
 func (r *layerRig) put(t *testing.T, text string) {
 	t.Helper()
-	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey)), text)
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)), text)
 }
 
 // layerRigFile writes one file of the rig's bucket, creating its directory.
@@ -228,7 +228,7 @@ func TestUpdateAppliesThePublishedLayersJobsSettingWithNoLocalLayerFile(t *testi
 // whether it is there at all.
 func layerObject(t *testing.T, r *layerRig) (string, bool) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(r.runs, filepath.FromSlash(config.LayerKey)))
+	data, err := os.ReadFile(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false
 	}
@@ -382,11 +382,11 @@ func TestUpdatePublishesTheProjectLayerWhenItIsUnpublished(t *testing.T) {
 	// repositories' base_branch line) goes to the step's detail and not to this
 	// screen (init.go: under the gate nothing is asked, so the diff is the
 	// run's account of the file rather than a question's evidence).
-	if !strings.Contains(all, "replacing the project layer") || !strings.Contains(all, "+ governance: { review_ratio: 20 }") {
+	if !strings.Contains(all, "replacing the repo settings") || !strings.Contains(all, "+ governance: { review_ratio: 20 }") {
 		t.Errorf("the diff of what the publish replaces was not shown:\n%s", all)
 	}
 	slug := mustSlug("bitbucket", "acme/sandbox")
-	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.LayerCopyKey(slug)))); err != nil {
+	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposCopyKey(slug)))); err != nil {
 		t.Errorf("the fan-out did not write the repository's copy: %v\n%s", err, all)
 	}
 	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, localEdit) {
@@ -732,7 +732,7 @@ func TestInstallationAtThePreviousVersionConverges(t *testing.T) {
 }
 
 // TestUpdateLayerStageRefusesAFileTheDoorsDoNotRead: the stage reads the local
-// file exactly as `fugaro config publish` does (readLayerFile), so a symlink
+// file exactly as `fugaro config publish` does (readReposFile), so a symlink
 // and a file over the layer size limit are refused here as there, and nothing
 // is published from either — an update that read a symlink would publish
 // whatever it points at, and one that read past the cap would publish a file no
@@ -792,8 +792,8 @@ func TestUpdateLayerStageSkipsAGSBucketOnFakeEndpoints(t *testing.T) {
 
 // TestUpdateLayerStageRefusesWhenTheObjectChangedSinceItsPlanRead: the stage
 // reads the object once, when it plans, and publishes against THAT read
-// (publishLayer's at). An object replaced between the two is refused rather than
-// silently overwritten: with no at, publishLayer reads the bucket again at the
+// (publishRepos's at). An object replaced between the two is refused rather than
+// silently overwritten: with no at, publishRepos reads the bucket again at the
 // write and would happily write over the publisher that landed in between.
 //
 // The stub is the read this run planned against — the object as it was before
@@ -898,7 +898,7 @@ func TestSetupWritesTheRigorAnswerAndPublishesItInTheSameRun(t *testing.T) {
 		t.Fatalf("apply: %v\n%s", err, r.out)
 	}
 	got := readFileString(t, localLayerPath(t))
-	l, problems := config.ParseProjectLayer([]byte(got), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	l, problems := config.ParseProjectRepos([]byte(got), config.ReposAnchor{Project: initProjectName, GCPProject: initProject})
 	if len(problems) > 0 {
 		t.Fatalf("the file this run wrote does not read back as a project layer: %s\n%s", layerProblemsText(problems), got)
 	}
@@ -979,7 +979,7 @@ func TestTheLayerStageWritesTheRigorAnswerAStoppedFirstRunLeft(t *testing.T) {
 		t.Fatalf("apply: %v\n%s", err, r.out)
 	}
 	got := readFileString(t, localLayerPath(t))
-	l, problems := config.ParseProjectLayer([]byte(got), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	l, problems := config.ParseProjectRepos([]byte(got), config.ReposAnchor{Project: initProjectName, GCPProject: initProject})
 	if len(problems) > 0 {
 		t.Fatalf("the file this run wrote does not read back as a project layer: %s\n%s", layerProblemsText(problems), got)
 	}
@@ -1086,7 +1086,7 @@ func TestTheLayerStageWritesTheRigorAnswerWhenTheBucketCannotBeRead(t *testing.T
 		t.Fatalf("apply: %v\n%s", err, r.out)
 	}
 	got := readFileString(t, localLayerPath(t))
-	l, problems := config.ParseProjectLayer([]byte(got), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+	l, problems := config.ParseProjectRepos([]byte(got), config.ReposAnchor{Project: initProjectName, GCPProject: initProject})
 	if len(problems) > 0 {
 		t.Fatalf("the file this run wrote does not read back as a project layer: %s\n%s", layerProblemsText(problems), got)
 	}
@@ -1108,7 +1108,7 @@ func TestTheLayerStageWritesTheRigorAnswerWhenTheBucketCannotBeRead(t *testing.T
 // publisher would.
 func (r *layerStageRig) put(t *testing.T, text string) {
 	t.Helper()
-	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey)), text)
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(config.ReposKey)), text)
 }
 
 // TestUpdateLayerStageVerifiesTheRecordItWrote: with the bytes already agreeing
@@ -1434,7 +1434,7 @@ func TestTheLayerStageAfterAWriteSaysWhoReadsIt(t *testing.T) {
 			t.Errorf("the screen holds %q:\n%s", hidden, screen)
 		}
 	}
-	for _, want := range []string{"copied to builds/acme-two", "published the project layer of aurora (generation", "sha256", "replacing the project layer"} {
+	for _, want := range []string{"copied to builds/acme-two", "published the project layer of aurora (generation", "sha256", "replacing the repo settings"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log lacks %q:\n%s", want, log)
 		}
@@ -1469,7 +1469,7 @@ func TestTheLayerStageAfterAWriteWithNoRepos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
-	if !strings.Contains(screen, "Publishing the project layer published\n") {
+	if !strings.Contains(screen, "Publishing the repo settings published\n") {
 		t.Errorf("no repositories should leave a bare published:\n%s", screen)
 	}
 	if strings.Contains(screen, "read it") {
@@ -1525,7 +1525,7 @@ func TestTheLayerStageUnderUpdateIsUnchanged(t *testing.T) {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
 	screen := out + errOut
-	for _, want := range []string{"replacing the project layer (sha256 ", "note: this rewrites the published project layer", "published the project layer of aurora (generation 0, sha256 ", "acme/sandbox: copied to builds/"} {
+	for _, want := range []string{"replacing the repo settings (sha256 ", "note: this rewrites the published project layer", "published the project layer of aurora (generation 0, sha256 ", "acme/sandbox: copied to builds/"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the update's screen lacks %q:\n%s", want, screen)
 		}
@@ -1549,7 +1549,7 @@ func TestTheLayerStageAfterAWriteShowsAnUnpublishedHandEdit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
-	if !strings.Contains(screen, "replacing the project layer") || !strings.Contains(screen, "+ governance: { max_subagents: 99, review_ratio: 1 }") {
+	if !strings.Contains(screen, "replacing the repo settings") || !strings.Contains(screen, "+ governance: { max_subagents: 99, review_ratio: 1 }") {
 		t.Errorf("an unpublished hand edit went out with no diff on the screen:\n%s", screen)
 	}
 }
@@ -1573,7 +1573,7 @@ func TestTheLayerStageAfterAWriteShowsTheDiffOfAnAdopt(t *testing.T) {
 	if local, err := os.ReadFile(path); err != nil || !layerDiffersOnlyAt([]byte(testProjectLayer), local, "layer.defaults.agent.max_budget_usd") {
 		t.Fatalf("the adopt's write is more than its key (%v):\n%s", err, local)
 	}
-	if !strings.Contains(screen, "replacing the project layer") {
+	if !strings.Contains(screen, "replacing the repo settings") {
 		t.Errorf("an adopt published with no diff on the screen:\n%s", screen)
 	}
 	if strings.Contains(screen, "adopts the one it publishes") {
@@ -1604,7 +1604,7 @@ func TestTheLayerStageAfterAWriteKeepsEveryLineWhenTheLogCannotOpen(t *testing.T
 	if !strings.Contains(errOut, "note: this rewrites the published project layer") || strings.Contains(out, "note:") {
 		t.Errorf("the log-less note is not on stderr alone:\nstdout:\n%s\nstderr:\n%s", out, errOut)
 	}
-	for _, want := range []string{"replacing the project layer", "note: this rewrites the published project layer", "copied to builds/", "published the project layer of aurora (generation"} {
+	for _, want := range []string{"replacing the repo settings", "note: this rewrites the published project layer", "copied to builds/", "published the project layer of aurora (generation"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("with no log the screen lacks %q:\n%s", want, screen)
 		}

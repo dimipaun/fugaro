@@ -677,7 +677,7 @@ printed as a diff for the person to apply by hand (#5124; D3063 as amended).*
   at this folder (F23); the per-repository craft keys have rows; the three schemas keep the
   retired keys with a description that says so, and describe the new block.
 - Files: `internal/settings/registry.go`, `schemas/settings.schema.json`,
-  `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`,
+  `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`,
   `schemas/result.schema.json` and `schemas/task.schema.json` (two descriptions that name the
   auth mode; no member changes), `schemas/schemas_test.go`. It is past five files for those.
 - Interfaces: consumes CM2 and CM3.
@@ -989,7 +989,7 @@ printed as a diff for the person to apply by hand (#5124; D3063 as amended).*
   image gate is what keeps an older image from a file without the key.
 - Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/config/layer.go`,
   `internal/config/scope.go`, `internal/config/retired.go`, `internal/runner/access_resolve.go`,
-  `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+  `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`.
   It is past five files because the key is declared in that many.
 - Interfaces: none new.
 - Tests: `TestAFileThatWritesTheAuthIsRejectedWithTheFix`, `TestALayerThatWritesItIsRejected`,

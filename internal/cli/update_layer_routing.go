@@ -112,7 +112,7 @@ const (
 //
 // It removes one path at a time, so a document writing several loses each of
 // them and the block a removal empties goes with it: a layer left as
-// `defaults:\n  agent:\n` is a document config.ParseProjectLayer refuses, and
+// `defaults:\n  agent:\n` is a document config.ParseProjectRepos refuses, and
 // the emptied parents are exactly what DropEmptyParents takes out. The error is
 // the edit's own (an anchored ancestor, a mapping carrying `<<`): a caller that
 // cannot make the edit reports it and leaves the document as it is, because a
@@ -271,7 +271,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	url := recordReadURL(lc)
 	data, gen, exists, err := pinnedLayerRead(ctx, lc, url)
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingUnreadableWarn, projectRetiredKeyNames(), config.LayerKey, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf(layerRoutingUnreadableWarn, projectRetiredKeyNames(), config.ReposKey, safetext.FieldErr(err)))
 		return
 	}
 	if !exists {
@@ -331,10 +331,10 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	// executable is true because sameOutsideDefaults proved no executable key
 	// changed, and the object no longer parses, so the gate would count every
 	// one of them as changed.
-	gen, err = publishLayer(ctx, &held, b, l, true, at, rec, nil)
+	gen, err = publishRepos(ctx, &held, b, l, true, at, rec, nil)
 	if err != nil {
 		fmt.Fprint(r.w, held.String())
-		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.LayerKey, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.ReposKey, safetext.FieldErr(err)))
 		// The record is the one failure that comes after the bytes landed
 		// (errLayerWritten): the object IS the stripped document, so the file
 		// and the repositories' copies are written on this path too — a file
@@ -348,7 +348,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		return
 	}
 	r.pin.layerForward(gen, l.Raw)
-	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
+	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.ReposKey, names)
 	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 	e.stripTheLocalLayerFile(names)
 }
@@ -360,7 +360,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 // one. A copy that did not land is a warning over fanOutLayer's own
 // per-repository lines, never the update's failure: the keys are out of the
 // object, which is what this step is for (the HARD RULE).
-func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, lc *localcfg.Config, l *config.ProjectLayer, gen int64) {
+func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, lc *localcfg.Config, l *config.ProjectRepos, gen int64) {
 	if failed := fanOutLayer(ctx, nil, e.r.w, &cloudEnv{lc: lc, bucket: b}, l, gen); failed > 0 {
 		e.r.warn(fmt.Sprintf(layerRoutingCopyWarn, failed))
 	}
@@ -377,12 +377,12 @@ func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, 
 // keys it really carried.
 func (e *initEngine) stripTheLocalLayerFile(fallback string) {
 	r, lc := e.r, e.lc
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, "the file's path", safetext.FieldErr(err)))
 		return
 	}
-	data, err := readLayerFile(path)
+	data, err := readReposFile(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, path, safetext.FieldErr(err)))

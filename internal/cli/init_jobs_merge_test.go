@@ -41,11 +41,11 @@ func TestTheInstallationTakesTheJobsSettingFromTheMergedLayer(t *testing.T) {
 		t.Run(tc.what, func(t *testing.T) {
 			gcs := gcpfake.NewGCS(t)
 			b := gcs.Bucket(t, "fugaro-runs-proj-1234")
-			base, err := b.Create(context.Background(), config.LayerKey, []byte(tc.base), "application/yaml")
+			base, err := b.Create(context.Background(), config.ReposKey, []byte(tc.base), "application/yaml")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := b.ReplaceIfType(context.Background(), config.LayerKey, []byte(tc.published), "application/yaml", base, nil); err != nil {
+			if _, err := b.ReplaceIfType(context.Background(), config.ReposKey, []byte(tc.published), "application/yaml", base, nil); err != nil {
 				t.Fatal(err)
 			}
 			old := openRecordBucket
@@ -88,7 +88,7 @@ func TestMergedLayerForJobsFallsBackWhenTheMergeIsInvalid(t *testing.T) {
 	)
 	gcs := gcpfake.NewGCS(t)
 	b := gcs.Bucket(t, "fugaro-runs-proj-1234")
-	gen, err := b.Create(context.Background(), config.LayerKey, []byte(base), "application/yaml")
+	gen, err := b.Create(context.Background(), config.ReposKey, []byte(base), "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

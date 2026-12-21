@@ -41,7 +41,7 @@ const (
 	// configMirrorProjectKey is infra.ProjectConfigObject, spelled here because
 	// infra imports this package.
 	configMirrorProjectKey = "fugaro/project-config.yaml"
-	configMirrorLayerFile  = "layer.yaml"
+	configMirrorReposFile  = "repos.yaml"
 	configMirrorProjFile   = "project-config.yaml"
 )
 
@@ -76,7 +76,7 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	var key, file string
 	switch req.Document {
 	case creds.ConfigMirrorLayer:
-		key, file = config.LayerKey, configMirrorLayerFile
+		key, file = config.ReposKey, configMirrorReposFile
 	case creds.ConfigMirrorProject:
 		key, file = configMirrorProjectKey, configMirrorProjFile
 	default:

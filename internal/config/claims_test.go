@@ -51,7 +51,7 @@ func TestLayerClaimMustBeExplicit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			text := "version: 1\nproject: acme\ngcp_project: acme-fugaro\nclaude_models:\n  openrouter: " + tc.ids + "\n"
-			_, ps := ParseProjectLayer([]byte(text), testAnchor)
+			_, ps := ParseProjectRepos([]byte(text), testAnchor)
 			if tc.ok && len(ps) > 0 {
 				t.Fatalf("problems = %v", ps)
 			}
@@ -74,7 +74,7 @@ func TestLayerClaimMustBeExplicit(t *testing.T) {
 // carrying it resolves clean).
 func TestLayerClaimIsATopLevelKey(t *testing.T) {
 	under := "version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  claude_models:\n    openrouter: [\"anthropic/claude-sonnet-5.5\"]\n"
-	if _, ps := ParseProjectLayer([]byte(under), testAnchor); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte(under), testAnchor); len(ps) == 0 {
 		t.Fatal("a claude_models under defaults: was accepted")
 	} else if !strings.Contains(ps[0].Message, "is not a fugaro.yaml key the project layer knows") {
 		t.Fatalf("problems = %v", ps)

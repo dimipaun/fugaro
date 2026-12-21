@@ -98,9 +98,9 @@ func batchValidateConfig(t *testing.T, yaml string) *config.Config {
 // itself would be sized by Fugaro's defaults whatever the case says.
 func batchValidateSizedConfig(t *testing.T, resources string) *config.Config {
 	t.Helper()
-	layer, ps := config.ParseProjectLayer([]byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"+
+	layer, ps := config.ParseProjectRepos([]byte("version: 1\nproject: aurora\ngcp_project: proj-1234\n"+
 		"profiles:\n  sized:\n    commands: { build: \"true\", test: \"true\" }\n    resources: "+resources+"\n"),
-		config.LayerAnchor{})
+		config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("the rig's project layer has problems: %v", ps)
 	}

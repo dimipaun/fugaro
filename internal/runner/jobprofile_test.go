@@ -95,7 +95,7 @@ func TestRunnerRunsAWorkflowThatNamesNoJobProfile(t *testing.T) {
 
 // TestRunnerRunsAnExplicitStandardJobProfileLikeTheDefault: a workflow that
 // writes `job_profile: standard` says what omitting the key says
-// (docs/project-layer.md: a workflow that names none runs on standard), so it
+// (docs/repo-settings.md: a workflow that names none runs on standard), so it
 // runs wherever the omission runs — on the standard profile job, whatever else
 // the policy carries. The mutation is checking every written name: the two runs
 // below then halt on a selection identical to the default.

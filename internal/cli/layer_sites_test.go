@@ -44,10 +44,10 @@ func TestValidateWithAProjectLayerFile(t *testing.T) {
 }
 
 // --project-layer FILE must refuse a symlink, end to end through the real
-// command, not just at readLayerFile: a symlink could point anywhere the
+// command, not just at readReposFile: a symlink could point anywhere the
 // user running validate can read.
 //
-// Mutation (run, restore): revert readLayerFile to open the path directly
+// Mutation (run, restore): revert readReposFile to open the path directly
 // (see TestReadLayerFile), and this test fails: validate reads the
 // secret through the symlink and reports it valid.
 func TestValidateProjectLayerFileRefusesASymlink(t *testing.T) {
@@ -228,7 +228,7 @@ func TestDoctorJSONResolvesTheLayerForTheSelectedProject(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(runs, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(runs, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(runs, "fugaro", "project-repos.yaml"), []byte(testProjectLayer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	old := layerBucketOpener

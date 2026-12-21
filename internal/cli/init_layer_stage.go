@@ -30,7 +30,7 @@ import (
 //
 // It is the object every repository of the project resolves against, so the
 // publish is a confirmation of its own (the stage is SelfConfirming) and the
-// executable-key gate is the one publishLayer already holds: `fugaro update`
+// executable-key gate is the one publishRepos already holds: `fugaro update`
 // has no --executable-changes, exactly as the door that owns that flag is the
 // one that takes it, so its refusal names `fugaro config publish
 // --executable-changes`.
@@ -63,7 +63,7 @@ const (
 // What the owner reads instead is what stands above the sentence: the plan this
 // stage printed (the layer file, the generation), a re-seed's three-way state,
 // and — for the publish, the one of the three that replaces the document every
-// repository resolves against — the diff publishLayer prints before it asks
+// repository resolves against — the diff publishRepos prints before it asks
 // (the object it replaces, the lines that differ, and any executable change),
 // so the replacement is read before the write rather than reported after it. A
 // layer publish loses no data — the write is conditional on the generation the
@@ -139,7 +139,7 @@ type layerPlan struct {
 
 	exists bool
 	local  []byte
-	l      *config.ProjectLayer // the local file parsed, when it exists
+	l      *config.ProjectRepos // the local file parsed, when it exists
 
 	published []byte
 	pubExists bool
@@ -246,7 +246,7 @@ type layerGenerationState struct {
 }
 
 func (s layerGenerationState) text() string {
-	return fmt.Sprintf("generation %s recorded for this machine's config, generation %d published at %s", generationText(s.recorded), s.published, config.LayerKey)
+	return fmt.Sprintf("generation %s recorded for this machine's config, generation %d published at %s", generationText(s.recorded), s.published, config.ReposKey)
 }
 
 // plan reads the object, the file and the record once per run.
@@ -260,6 +260,10 @@ func (s layerGenerationState) text() string {
 func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 	if !s.planned {
 		s.planned = true
+		if m := s.e.reposMove; m != nil && m.pending {
+			s.p = &layerPlan{skip: "the published repo settings are still under their old name, so this run leaves them alone", skipUndone: true}
+			return s.p, nil
+		}
 		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
 	}
 	return s.p, s.err
@@ -298,16 +302,16 @@ func (s *layerStage) rigorMode() rigor.Rigor {
 // what it was told.
 func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*layerPlan, error) {
 	p := &layerPlan{lc: lc, url: recordReadURL(lc)}
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		return nil, userErr("the project layer: %v", err)
 	}
 	p.path, p.configPath, p.recorded = path, policyConfigPath(lc), lc.LayerGeneration
-	// The same read the door makes (readLayerFile, config.ReadRegular): a
+	// The same read the door makes (readReposFile, config.ReadRegular): a
 	// symlink or an oversized file is refused here as it is there, so the file
 	// this stage publishes is the file `fugaro config publish` does, and a file
 	// only one of the two would read cannot make the two disagree.
-	data, rerr := readLayerFile(path)
+	data, rerr := readReposFile(path)
 	switch {
 	case rerr == nil:
 		p.exists, p.local = true, data
@@ -342,7 +346,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		// run's failure for the reason the layer is best effort everywhere else
 		// (findLayer's own fallback, doctor's local-layer-file check): the
 		// state it leaves is a local file the owner can still edit, and
-		// `fugaro config layer` and doctor report the same thing the next time
+		// `fugaro config repos` and doctor report the same thing the next time
 		// the bucket answers.
 		//
 		// The wizard's answer is the one thing here that is NOT the bucket's
@@ -531,7 +535,7 @@ func readPublishedLayer(ctx context.Context, lc *localcfg.Config, url string) (d
 	defer b.Close()
 	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
 	defer cancel()
-	data, gen, err = b.ReadMaxStrict(rctx, config.LayerKey, config.LayerMaxBytes)
+	data, gen, err = b.ReadMaxStrict(rctx, config.ReposKey, config.ReposMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return nil, 0, false, nil
@@ -633,7 +637,7 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 		// is the order the two writes have to be in: the file is this machine's
 		// own and the publish is the cloud step the confirmation belongs to.
 		// A run whose confirmation is not given therefore leaves the answer
-		// written and the file UNPUBLISHED — the state `fugaro config layer`
+		// written and the file UNPUBLISHED — the state `fugaro config repos`
 		// and `fugaro doctor` report, whose one documented next step is
 		// `fugaro update` — rather than a file nobody can publish.
 		if err := s.writeRigor(env, p); err != nil {
@@ -811,12 +815,12 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 // overwritten), and fans the object out to every repository of the installation
 // the way the explicit door does.
 //
-// The confirmation is asked inside publishLayer, between the diff it prints and
+// The confirmation is asked inside publishRepos, between the diff it prints and
 // the write it makes: the owner reads what the publish replaces before agreeing
 // to it, and a publish agreed to blind is one the owner never read. That note
 // and the diff above it are the whole of what answers for the write now that no
 // name is typed (T7, docs/no-prompt-policy; the policy stage's own shape,
-// m.print before policyMigrationConfirm). publishLayer's own executable-key gate
+// m.print before policyMigrationConfirm). publishRepos's own executable-key gate
 // still withholds the write afterwards, with the banner that names the keys.
 func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
 	// The run's writer keeps its own copy in the log: a second one would
@@ -1039,7 +1043,7 @@ func (s *layerStage) Verify(ctx context.Context) error {
 			return errors.New("the published project layer is gone")
 		}
 		if !bytes.Equal(data, p.local) {
-			return fmt.Errorf("the project layer was published but the object at %s is not the local layer file", config.LayerKey)
+			return fmt.Errorf("the project layer was published but the object at %s is not the local layer file", config.ReposKey)
 		}
 	}
 	return nil

@@ -38,7 +38,7 @@ func (m *cfgMachine) use() {
 
 func (m *cfgMachine) layerFile() string {
 	m.use()
-	p, err := localcfg.LayerFile(os.Getenv, "belong")
+	p, err := localcfg.ReposFile(os.Getenv, "belong")
 	if err != nil {
 		m.r.t.Fatal(err)
 	}
@@ -71,20 +71,20 @@ func (m *cfgMachine) run(args ...string) (string, error) {
 
 func (m *cfgMachine) fileText() string { m.use(); return m.r.file() }
 
-// publishLayerFile publishes this machine's layer file the way the door does.
-func (m *cfgMachine) publishLayerFile() error {
+// publishReposFile publishes this machine's layer file the way the door does.
+func (m *cfgMachine) publishReposFile() error {
 	m.use()
 	lc := m.r.lc()
 	data, err := os.ReadFile(m.layerFile())
 	if err != nil {
 		return err
 	}
-	l, ps := config.ParseProjectLayer(data, config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos(data, config.ReposAnchor{})
 	if len(ps) > 0 {
 		m.r.t.Fatalf("layer fixture invalid: %v", ps)
 	}
 	var w bytes.Buffer
-	_, err = publishLayer(context.Background(), &w, m.r.bucket(), l, true, nil,
+	_, err = publishRepos(context.Background(), &w, m.r.bucket(), l, true, nil,
 		layerRecord{path: policyConfigPath(lc), lc: lc, file: m.layerFile()}, nil)
 	return err
 }
@@ -106,7 +106,7 @@ func newCfgMachines(t *testing.T) (a, b *cfgMachine) {
 	}
 	b = &cfgMachine{r: r, cfg: bcfg, xdg: t.TempDir(), name: "b"}
 	a.writeLayer(belongLayer())
-	if err := a.publishLayerFile(); err != nil {
+	if err := a.publishReposFile(); err != nil {
 		t.Fatal(err)
 	}
 	a.use()
@@ -293,7 +293,7 @@ func TestTwoMachinesDifferentKeysBothLand(t *testing.T) {
 				if _, err := mc.r.publish(projectPublishOptions{}); err != nil {
 					t.Fatalf("machine %c: %v", order[i], err)
 				}
-				if err := mc.publishLayerFile(); err != nil {
+				if err := mc.publishReposFile(); err != nil {
 					t.Fatalf("machine %c layer: %v", order[i], err)
 				}
 			}
@@ -303,7 +303,7 @@ func TestTwoMachinesDifferentKeysBothLand(t *testing.T) {
 			if doc["max_parallel"] != 25 || doc["scheduler_region"] != "europe-west1" {
 				t.Errorf("the document = %v, want both machines' keys", doc)
 			}
-			layer, _, _ := a.r.bucket().Read(context.Background(), config.LayerKey)
+			layer, _, _ := a.r.bucket().Read(context.Background(), config.ReposKey)
 			if !strings.Contains(string(layer), "review_rounds: 2") || !strings.Contains(string(layer), "default: critical") {
 				t.Errorf("the layer lacks one machine's key:\n%s", layer)
 			}
@@ -335,7 +335,7 @@ func TestThreeSetsOneGeneration(t *testing.T) {
 	a, _ := newCfgMachines(t)
 	a.use()
 	layerVersions := func() int {
-		v, err := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+		v, err := a.r.bucket().ListVersions(context.Background(), config.ReposKey)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -348,7 +348,7 @@ func TestThreeSetsOneGeneration(t *testing.T) {
 	a.edit("max_parallel: 22", "max_parallel: 23")
 	a.writeLayer(belongOf(layerWithRounds("3")))
 	a.mustPublish()
-	if err := a.publishLayerFile(); err != nil {
+	if err := a.publishReposFile(); err != nil {
 		t.Fatal(err)
 	}
 	if a.r.versions() != pv+1 || layerVersions() != lv+1 {
@@ -381,7 +381,7 @@ func TestPullWritesNeitherDocumentIfOneConflicts(t *testing.T) {
 	a.edit("max_parallel: 20", "max_parallel: 40")
 	a.mustPublish()
 	a.writeLayer(belongOf(layerWithRounds("4")))
-	if err := a.publishLayerFile(); err != nil {
+	if err := a.publishReposFile(); err != nil {
 		t.Fatal(err)
 	}
 	b.edit("max_parallel: 20", "max_parallel: 25")

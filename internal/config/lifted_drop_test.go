@@ -119,7 +119,7 @@ func TestResolveDropsLiftedKeys(t *testing.T) {
 			}
 			for _, arm := range []struct {
 				what  string
-				layer *ProjectLayer
+				layer *ProjectRepos
 				want  *Config
 			}{
 				{"without a layer", nil, baseCfg},
@@ -158,7 +158,7 @@ func TestResolveDropsMCRRetiredKeys(t *testing.T) {
 	for _, tc := range []struct {
 		what    string
 		file    string
-		layer   *ProjectLayer
+		layer   *ProjectRepos
 		retired []string
 	}{
 		{"without a layer", authAndCraft, nil,
@@ -200,7 +200,7 @@ func TestRepoRigorFlagsSeeNoLiftedKey(t *testing.T) {
 		liftFileWorkflows)
 	for _, arm := range []struct {
 		what  string
-		layer *ProjectLayer
+		layer *ProjectRepos
 	}{
 		{"without a layer", nil},
 		{"with a layer", mustLayer(t, liftLayerHead)},

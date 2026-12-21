@@ -38,15 +38,15 @@ func TestPublishWritesMetadata(t *testing.T) {
 	t.Run("layer", func(t *testing.T) {
 		r := newLayerMergeRig(t)
 		r.lc.User = "alice"
-		l, _ := config.ParseProjectLayer([]byte(layerWithRounds("4")), config.LayerAnchor{})
+		l, _ := config.ParseProjectRepos([]byte(layerWithRounds("4")), config.ReposAnchor{})
 		if err := os.WriteFile(r.file, []byte(layerWithRounds("4")), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		ctx := withPublishMessage(context.Background(), "raise rounds")
-		if _, err := publishLayer(ctx, &strings.Builder{}, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
+		if _, err := publishRepos(ctx, &strings.Builder{}, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
 			t.Fatal(err)
 		}
-		md := newestMetadata(t, r.b, config.LayerKey)
+		md := newestMetadata(t, r.b, config.ReposKey)
 		wantPublishMetadata(t, md, "raise rounds")
 		if md["fugaro-user"] != "alice" {
 			t.Errorf("fugaro-user = %q, want alice", md["fugaro-user"])

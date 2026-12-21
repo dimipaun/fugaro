@@ -47,7 +47,7 @@ func rigorReposFile(t *testing.T, block string) string {
 // the mode would pass on the layer's own default spelling it.
 func rigorLayerRigor(t *testing.T, path string) config.LayerRigor {
 	t.Helper()
-	l, problems := config.ParseProjectLayer([]byte(readFileString(t, path)), rigorAnchor)
+	l, problems := config.ParseProjectRepos([]byte(readFileString(t, path)), rigorAnchor)
 	if len(problems) > 0 {
 		t.Fatalf("the written file is not a project layer: %s", problems[0].String())
 	}

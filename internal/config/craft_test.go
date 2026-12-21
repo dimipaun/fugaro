@@ -83,8 +83,8 @@ git: {provider: github}
 workflows:
   server: {commands: {build: make, test: make test}}
 `
-	layer := func(extra string) *ProjectLayer {
-		l, ps := ParseProjectLayer([]byte(head+extra), LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+	layer := func(extra string) *ProjectRepos {
+		l, ps := ParseProjectRepos([]byte(head+extra), ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 		if len(ps) > 0 {
 			t.Fatalf("the layer %q has problems: %v", extra, ps)
 		}

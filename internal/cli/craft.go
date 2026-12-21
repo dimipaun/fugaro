@@ -228,7 +228,7 @@ type craftLsFiles struct {
 	repo  bool
 	// layer is the cached project layer file, nil when none applies or the
 	// copy this machine holds is not one this build can parse.
-	layer *config.ProjectLayer
+	layer *config.ProjectRepos
 }
 
 // craftLsConfig is the selected project config, nil when none is selected: the

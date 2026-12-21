@@ -66,7 +66,7 @@ func settingsAccessRig(t *testing.T, grants ...accesslib.Grant) (*initRig, *gcpf
 // fixture is another project's).
 func settingsAccessLayerFile(t *testing.T, extra string) string {
 	t.Helper()
-	path, err := localcfg.LayerFile(os.Getenv, initProjectName)
+	path, err := localcfg.ReposFile(os.Getenv, initProjectName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +555,7 @@ func TestAccessSettingsServiceAccountKeepsThePublishDoorsWorking(t *testing.T) {
 		if out, _, err := execute(t, "config", "publish", "--executable-changes", layer); err != nil {
 			t.Fatalf("a service account's credential was refused the publish door: %v\n%s", err, out)
 		}
-		if bucketText(t, f, config.LayerKey) != testProjectLayer {
+		if bucketText(t, f, config.ReposKey) != testProjectLayer {
 			t.Error("the publish wrote no layer")
 		}
 	})
@@ -637,7 +637,7 @@ func TestAccessSettingsUnreadableCallerIsRefused(t *testing.T) {
 		if _, _, err := execute(t, "config", "publish", "--executable-changes", layer); err == nil {
 			t.Fatal("a caller the CLI could not read published the project layer")
 		}
-		if bucketText(t, f, config.LayerKey) != "" {
+		if bucketText(t, f, config.ReposKey) != "" {
 			t.Error("the refused publish wrote the project layer")
 		}
 	})
@@ -738,7 +738,7 @@ func TestAccessConfigWritesAskTheResolver(t *testing.T) {
 		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin at project scope") {
 			t.Errorf("the refusal is not the role's: exit %d, %v", ExitCode(err), err)
 		}
-		if bucketText(t, f, config.LayerKey) != "" {
+		if bucketText(t, f, config.ReposKey) != "" {
 			t.Error("the refused publish wrote the project layer")
 		}
 
@@ -746,7 +746,7 @@ func TestAccessConfigWritesAskTheResolver(t *testing.T) {
 		if out, _, err := execute(t, "config", "publish", "--executable-changes", layer); err != nil {
 			t.Fatalf("the project's own admin was refused the publish: %v\n%s", err, out)
 		}
-		if bucketText(t, f, config.LayerKey) != testProjectLayer {
+		if bucketText(t, f, config.ReposKey) != testProjectLayer {
 			t.Error("the project admin's publish did not write the layer")
 		}
 	})

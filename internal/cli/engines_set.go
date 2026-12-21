@@ -29,7 +29,7 @@ type enginesWrite struct {
 	subcommand  string
 	command     string
 	what        string
-	edit        func(old []byte, prev *config.ProjectLayer) ([]byte, error)
+	edit        func(old []byte, prev *config.ProjectRepos) ([]byte, error)
 	alreadyNote string
 }
 
@@ -60,7 +60,7 @@ func runEnginesWrite(cmd *cobra.Command, w enginesWrite) error {
 	if err != nil {
 		return err
 	}
-	prev, problems := config.ParseProjectLayer(old, target.anchor)
+	prev, problems := config.ParseProjectRepos(old, target.anchor)
 	if len(problems) > 0 {
 		return userErr("%s: %s", target.path, problems[0].String())
 	}
@@ -72,7 +72,7 @@ func runEnginesWrite(cmd *cobra.Command, w enginesWrite) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: %s already reads what was asked for\n", target.path, strings.Join(target.keyPath, "."))
 		return nil
 	}
-	_, problems = config.ParseProjectLayer(next, target.anchor)
+	_, problems = config.ParseProjectRepos(next, target.anchor)
 	if len(problems) > 0 {
 		return userErr("%s; nothing was written", problems[0].String())
 	}
@@ -187,7 +187,7 @@ func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 		subcommand: "engines set",
 		command:    strings.Join(parts, " "),
 		what:       fmt.Sprintf("set the engine %s", safetext.Field(name)),
-		edit: func(old []byte, prev *config.ProjectLayer) ([]byte, error) {
+		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
 			next := old
 			var err error
 			if _, had := prev.Defaults.Engines[name]; had {
@@ -225,7 +225,7 @@ func runEnginesSetStrength(cmd *cobra.Command, name string, o enginesSetOptions)
 		subcommand: "engines set",
 		command:    fmt.Sprintf("fugaro engines set %s --strength %d", quoteWord(name), o.strength),
 		what:       fmt.Sprintf("set the strength of engine %s", safetext.Field(name)),
-		edit: func(old []byte, prev *config.ProjectLayer) ([]byte, error) {
+		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
 			if _, ok := prev.Defaults.Engines[name]; !ok {
 				return nil, userErr("engine %s is not in this file: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
 			}
@@ -263,7 +263,7 @@ func runEnginesRm(cmd *cobra.Command, name string, o enginesSetOptions) error {
 		subcommand: "engines rm",
 		command:    "fugaro engines rm " + quoteWord(name),
 		what:       fmt.Sprintf("remove the engine %s", safetext.Field(name)),
-		edit: func(old []byte, prev *config.ProjectLayer) ([]byte, error) {
+		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
 			if _, ok := prev.Defaults.Engines[name]; !ok {
 				return nil, userErr("no engine named %s in the project layer; nothing was removed", safetext.Field(name))
 			}
@@ -279,7 +279,7 @@ func runEnginesRm(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	})
 }
 
-func enginePointers(l *config.ProjectLayer, name string) []string {
+func enginePointers(l *config.ProjectRepos, name string) []string {
 	var used []string
 	e := l.Defaults.Engine
 	if e.Default == name {

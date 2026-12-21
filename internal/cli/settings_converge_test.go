@@ -80,9 +80,9 @@ func (c *settingsConvergeRig) publishPolicy(t *testing.T) {
 	}
 }
 
-// publishLayer is the same for the object every repository of the project
+// publishRepos is the same for the object every repository of the project
 // resolves against.
-func (c *settingsConvergeRig) publishLayer(t *testing.T) {
+func (c *settingsConvergeRig) publishRepos(t *testing.T) {
 	t.Helper()
 	c.reload(t)
 	env := initflow.Env{Yes: true, Interactive: false}
@@ -128,7 +128,7 @@ func settingsConvergeFixture(t *testing.T) *settingsConvergeRig {
 // reader accepts would pin the refusal rather than the converge.
 func settingsConvergeLayerFile(t *testing.T) string {
 	t.Helper()
-	path, err := localcfg.LayerFile(os.Getenv, "aurora")
+	path, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestSetReadUnpublishedUpdateThenConverged(t *testing.T) {
 		t.Errorf("state = %q, want unpublished: the published object does not carry the file's edit yet", layer.State)
 	}
 
-	c.publishLayer(t)
+	c.publishRepos(t)
 
 	layer = rowOf(t, readSettingsJSON(t, "layer.governance.review_ratio"), "layer.governance.review_ratio", "project")
 	if deref(layer.Value) != "2" {

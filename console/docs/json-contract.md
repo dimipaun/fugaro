@@ -4159,7 +4159,7 @@ bounded rendering in the text form for the same reason.
 | --- | --- | --- | --- | --- |
 | `entries` | array | never | never | one entry per repository that has run here, in name order; the table below. `[]` is "no run of any repository has been recorded here", and never null |
 | `notes` | array | never | never | what one of the two sources could not answer — a project with no Firebase backend, a database with no history mark. They are **not** a failure: the allow-list is read either way, and a note is what keeps an empty list from reading as "nothing has ever run here". Bounded text; `[]` and never null when both sources answered |
-| `state` | string | never | never | the sentence for a read that did not answer **at all**, and `""` for one that did. A read that did not answer is not carried here as a shorter list: **this command fails closed on it** — it prints nothing and exits non-zero, in both forms, because the seen list is drawn as the whole of what has run here and a listing of the part of that read which answered is a shorter history drawn as the complete one (`docs/project-layer.md` §7). The state is `status`'s to print; `ls` refuses it |
+| `state` | string | never | never | the sentence for a read that did not answer **at all**, and `""` for one that did. A read that did not answer is not carried here as a shorter list: **this command fails closed on it** — it prints nothing and exits non-zero, in both forms, because the seen list is drawn as the whole of what has run here and a listing of the part of that read which answered is a shorter history drawn as the complete one (`docs/repo-settings.md` §7). The state is `status`'s to print; `ls` refuses it |
 
 | Key | Type | Absent | Null | Notes |
 | --- | --- | --- | --- | --- |

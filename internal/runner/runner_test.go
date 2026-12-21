@@ -282,7 +282,7 @@ func newHarnessFiles(t *testing.T, cfg string, spec *task.Spec, extra map[string
 	// D3020): a configuration that pins nothing is refused at bootstrap, so a
 	// test that hands the harness the bare fixture — a repository, as the
 	// fixture stands in for one — would run nothing at all. The pins go to the
-	// project layer, where an installation's arrive from (config.ProjectLayer);
+	// project layer, where an installation's arrive from (config.ProjectRepos);
 	// a repository's own file may no longer name one (S1, D3237), and the file
 	// is anchored to the project and GCP project that layer applies by.
 	pinned, pins := testutil.FixturePins(files["fugaro.yaml"], config.LiftedKeyPaths())

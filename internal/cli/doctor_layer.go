@@ -183,7 +183,7 @@ const (
 )
 
 // layerLocalState is the one local layer file (D830) against the published
-// object: the same sha256 comparison `fugaro config layer`, doctor and
+// object: the same sha256 comparison `fugaro config repos`, doctor and
 // `fugaro rigor show` all decide the shared word `unpublished` by, plus the
 // record that says which of its causes this is.
 //
@@ -206,7 +206,7 @@ type layerLocalState struct {
 	// non-regular file, one over the layer size limit) — the states above are
 	// about bytes, and this is the one where there are none to compare because
 	// the file is not one this Fugaro reads. It is read the way the publish
-	// doors read it (readLayerFile, config.ReadRegular), so a file a publish
+	// doors read it (readReposFile, config.ReadRegular), so a file a publish
 	// refuses is not counted here as a layer the project has.
 	Unreadable string
 	// Unpublished is true only when both sides are present and their
@@ -224,17 +224,17 @@ type layerLocalState struct {
 // and every findLayer call site use: the file's directory is the config home
 // the whole process is resolving against, and a second way of asking for it
 // would be a second answer.
-func localLayerState(lc *localcfg.Config, project string, pub *config.ProjectLayer, gen int64) layerLocalState {
+func localLayerState(lc *localcfg.Config, project string, pub *config.ProjectRepos, gen int64) layerLocalState {
 	var st layerLocalState
 	if project == "" {
 		return st
 	}
-	path, err := localcfg.LayerFile(getenvOS, project)
+	path, err := localcfg.ReposFile(getenvOS, project)
 	if err != nil {
 		return st
 	}
 	st.Path = path
-	data, err := readLayerFile(path)
+	data, err := readReposFile(path)
 	switch {
 	case err == nil:
 		st.Exists, st.SHA256 = true, config.LayerSum(data)
@@ -314,7 +314,7 @@ func (s layerLocalState) unpublishedText() string {
 // `fugaro rigor set` must not vanish with the network.
 func localLayerFileCheck(lc *localcfg.Config, rf resolvedFile) []doctorCheck {
 	project := ""
-	var pub *config.ProjectLayer
+	var pub *config.ProjectRepos
 	if l := rf.Layer.Layer; l != nil {
 		project, pub = l.Project, l
 	} else if lc != nil {
@@ -449,7 +449,7 @@ func layerRigorRepoAdmitted(lc *localcfg.Config, allow []string, name string) bo
 }
 
 // layerDrift compares the repository's last run with the published layer.
-func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectLayer) []doctorCheck {
+func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectRepos) []doctorCheck {
 	ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, time.Time{})
 	if err != nil || len(ids) == 0 {
 		return nil
@@ -481,13 +481,13 @@ func layerDrift(ctx context.Context, b *blobx.Bucket, slug string, l *config.Pro
 }
 
 // layerCopyCheck compares the repository's copy with the published layer.
-func layerCopyCheck(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectLayer) []doctorCheck {
+func layerCopyCheck(ctx context.Context, b *blobx.Bucket, slug string, l *config.ProjectRepos) []doctorCheck {
 	const fix = "run fugaro config publish again, or fugaro image build in this checkout"
-	data, _, err := b.ReadMax(ctx, config.LayerCopyKey(slug), config.LayerMaxBytes)
+	data, _, err := b.ReadMax(ctx, config.ReposCopyKey(slug), config.ReposMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return []doctorCheck{{ID: "project-layer-copy", Severity: "warning",
-			Problem: "the repository has no copy of the project layer (" + config.LayerCopyKey(slug) + "), so its daily image check and its image builds resolve without it", Fix: fix}}
+			Problem: "the repository has no copy of the project layer (" + config.ReposCopyKey(slug) + "), so its daily image check and its image builds resolve without it", Fix: fix}}
 	case err != nil:
 		return nil
 	case config.LayerSum(data) != l.SHA256:

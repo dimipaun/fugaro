@@ -14,11 +14,11 @@ import (
 // appends a profiles: block and (usually) default_profile:.
 const layerPreamble = "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
 
-// parseLayerOrFatal is config.ParseProjectLayer with the anchor checks off
+// parseLayerOrFatal is config.ParseProjectRepos with the anchor checks off
 // (irrelevant to executableChanges), failing the test on a problem.
-func parseLayerOrFatal(t *testing.T, text string) *config.ProjectLayer {
+func parseLayerOrFatal(t *testing.T, text string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(text), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(text), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("layer is invalid: %v\n%s", ps, text)
 	}
@@ -26,7 +26,7 @@ func parseLayerOrFatal(t *testing.T, text string) *config.ProjectLayer {
 }
 
 // TestExecutableChangesTable pins executableChanges (config_publish.go)
-// over layers parsed by config.ParseProjectLayer, the reviewed fix for a
+// over layers parsed by config.ParseProjectRepos, the reviewed fix for a
 // bug where commands.rerun_failed's Command and Each were joined with a
 // bare space, so two different (command, each) pairs could read as the
 // same text and publish without --executable-changes, no banner.
@@ -229,7 +229,7 @@ func TestExecutableChangesTable(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var prev *config.ProjectLayer
+			var prev *config.ProjectRepos
 			if c.prev != "" {
 				prev = parseLayerOrFatal(t, c.prev)
 			}
@@ -310,17 +310,17 @@ func TestPublishRefusesWhenExecutableKeysGrowsAnUnknownEntry(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "cannot compare executable key workflows.*.a_future_key") {
 		t.Fatalf("err = %v", err)
 	}
-	if bucketText(t, f, config.LayerKey) != "" {
+	if bucketText(t, f, config.ReposKey) != "" {
 		t.Fatal("published despite an unknown executable key")
 	}
 }
 
 func TestPublishGateSeesCacheWarm(t *testing.T) {
-	layer := func(entries ...string) *config.ProjectLayer {
+	layer := func(entries ...string) *config.ProjectRepos {
 		return parseLayerOrFatal(t, layerPreamble+"profiles:\n  svc:\n    cache:\n      - "+strings.Join(entries, "\n      - ")+"\ndefault_profile: svc\n")
 	}
 	for name, c := range map[string]struct {
-		prev, next *config.ProjectLayer
+		prev, next *config.ProjectRepos
 		want       []string
 	}{
 		"changed": {

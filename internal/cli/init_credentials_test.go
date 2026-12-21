@@ -1232,7 +1232,7 @@ func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(bucket, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bucket, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(bucket, "fugaro", "project-repos.yaml"), []byte(testProjectLayer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r.appendConfig(t, "bucket_url: file://"+bucket+"\n")

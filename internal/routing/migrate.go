@@ -251,7 +251,7 @@ type Repo struct {
 	Name string
 	// Auth is the repository's `agent.auth` as the layers in force resolve it,
 	// one of the retired auth values: a repository that authenticates with
-	// Vertex says `vertex` here, whether the file wrote it or the config layer's
+	// Vertex says `vertex` here, whether the file wrote it or the config repos's
 	// own default did. An empty value is the state C1's rule is
 	// written for — neither the file nor the project layer gives an auth, so
 	// nothing answers and the run is refused (F49) — and it is never Vertex: the

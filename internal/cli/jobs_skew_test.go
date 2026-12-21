@@ -11,10 +11,10 @@ import (
 
 // jobsSkewLayerWith parses a layer that writes block as a top-level key, the
 // way repoEngine's resolution parses one.
-func jobsSkewLayerWith(t *testing.T, block string) *config.ProjectLayer {
+func jobsSkewLayerWith(t *testing.T, block string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\n"+block),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\n"+block),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -24,7 +24,7 @@ func jobsSkewLayerWith(t *testing.T, block string) *config.ProjectLayer {
 // jobsSkewLayer is a project layer that writes the jobs: block with a value in
 // it — paused: false, the direction that starts a schedule, and so the one an
 // older runner has to be refused for.
-func jobsSkewLayer(t *testing.T) *config.ProjectLayer {
+func jobsSkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
 	return jobsSkewLayerWith(t, "jobs: { catalog_check: { paused: false } }\n")
 }

@@ -52,7 +52,7 @@ func newConfigHistoryCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "history",
-		Short: "List the published generations of the project layer and project config, newest first",
+		Short: "List the published generations of the repo settings and project config, newest first",
 		Long: "List each published generation with its time, the user, host and Fugaro version the publisher recorded, " +
 			"its message, and the keys it changed. User and host are the publishing machine's claims, not an audit trail. " +
 			"Nothing is written.",

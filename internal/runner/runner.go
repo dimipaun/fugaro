@@ -4954,7 +4954,7 @@ type ConfigResolution struct {
 	// Layer is pl's own parsed layer, set whenever it parses (even when
 	// it did not apply), nil only when pl itself was nil. LayerErr is
 	// set instead when pl's own text fails to parse; Layer is nil then.
-	Layer    *config.ProjectLayer
+	Layer    *config.ProjectRepos
 	LayerErr error
 }
 
@@ -5003,9 +5003,9 @@ func ResolveConfigAtDefaultBranch(data []byte, pl *task.ProjectLayer, project, b
 // refuseLifted is which of config's two readers the file is read with.
 func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string, refuseLifted bool) ConfigResolution {
 	var out ConfigResolution
-	var layer *config.ProjectLayer
+	var layer *config.ProjectRepos
 	if pl != nil {
-		l, ps := config.ParseProjectLayer([]byte(pl.YAML), config.LayerAnchor{Project: project})
+		l, ps := config.ParseProjectRepos([]byte(pl.YAML), config.ReposAnchor{Project: project})
 		if len(ps) > 0 {
 			out.LayerErr = fmt.Errorf("the task's project layer (sha256 %s) is invalid: %s", pl.SHA256, problemsText(ps))
 			return out

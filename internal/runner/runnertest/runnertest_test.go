@@ -35,7 +35,7 @@ workflows:
 // defaults carry the pins a run must name to be priced — layeredRepo below
 // names no model of its own, and since the gateway runs in every mode (AB1b,
 // D3009) the price rule reaches every run, so the pins have to arrive from
-// the layer, which is where a real installation's do (config.ProjectLayer).
+// the layer, which is where a real installation's do (config.ProjectRepos).
 const layerProfile = `version: 1
 project: aurora
 gcp_project: proj-1234

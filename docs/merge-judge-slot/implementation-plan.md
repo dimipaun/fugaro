@@ -31,8 +31,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 ### J2: drop the engine rule (config)
 
 - Change: delete `mergeJudgeProblem` and `engineCoderAndJudge` from `internal/config/engines_validate.go`, and their bullet in its doc comment. Rewrite the `CraftMergeJudge` comment in `internal/config/craft.go` to say the judge inherits the coder's model and access when it sets none.
-Rewrite the engine `crafts` description in `schemas/project-layer.schema.json` without the equality sentence, and the comment in `internal/settings/registry.go` that cites D4131's merge-judge refusal.
-- Files: `internal/config/engines_validate.go`, `internal/config/craft.go`, `internal/config/engines_validate_test.go`, `schemas/project-layer.schema.json`, `internal/settings/registry.go`.
+Rewrite the engine `crafts` description in `schemas/project-repos.schema.json` without the equality sentence, and the comment in `internal/settings/registry.go` that cites D4131's merge-judge refusal.
+- Files: `internal/config/engines_validate.go`, `internal/config/craft.go`, `internal/config/engines_validate_test.go`, `schemas/project-repos.schema.json`, `internal/settings/registry.go`.
 - Acceptance: `fugaro engines set v4 --craft coder=vendor/model-a --craft merge-judge=vendor/model-b ...` validates. `TestEnginesMergeJudgeMustMatchCoder` becomes a test that a differing judge passes, and `TestEnginesValidCatalogPasses`'s comment drops "a merge judge that matches the coder".
 - Verification: `go test ./internal/config/ ./internal/localcfg/ ./schemas/ -run 'Engine|Schema' -count=1`; `go test ./internal/cli/ -run 'TestEngines' -count=1`.
 - Tier: trivial.

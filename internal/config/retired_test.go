@@ -218,7 +218,7 @@ defaults:
   agent:
     auth: oauth
 `
-	if _, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "aurora", GCPProject: "proj-1234"}); len(ps) == 0 {
 		t.Fatal("a project layer that writes defaults.agent.auth is accepted, want the refusal")
 	}
 }

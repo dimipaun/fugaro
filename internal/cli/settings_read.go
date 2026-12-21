@@ -22,7 +22,7 @@ import (
 
 // The STATE vocabulary is closed (D851): a consumer branches on the column,
 // which is the only reason it exists. The words are the ones the rigor design
-// uses too, so `settings`, `rigor show`, `config layer` and `doctor` say the
+// uses too, so `settings`, `rigor show`, `config repos` and `doctor` say the
 // same thing about the same state.
 const (
 	stateOK      = "ok"
@@ -132,7 +132,7 @@ type settingsRead struct {
 	localTree map[string]any
 	localMS   int64
 
-	layer    *config.ProjectLayer
+	layer    *config.ProjectRepos
 	layerAge time.Duration
 	layerMS  int64
 
@@ -256,11 +256,11 @@ func localWritten(path string) map[string]any {
 // that is absent leaves the layer unread rather than empty: the layer's rows
 // then print their defaults, and nothing claims the layer says otherwise.
 func (r *settingsRead) readLayerCache() {
-	e, ok := localcfg.LoadLayerCache(os.Getenv, r.project)
+	e, ok := localcfg.LoadReposCache(os.Getenv, r.project)
 	if !ok {
 		return
 	}
-	l, ps := config.ParseProjectLayer([]byte(e.YAML), config.LayerAnchor{Project: r.project, GCPProject: e.GCPProject})
+	l, ps := config.ParseProjectRepos([]byte(e.YAML), config.ReposAnchor{Project: r.project, GCPProject: e.GCPProject})
 	if len(ps) > 0 {
 		return
 	}
@@ -792,7 +792,7 @@ func settingsRepoCommandValue(r *settingsRead, repo repoRead, rowKey, path strin
 
 // settingsLayerCommandValue is settingsRepoCommandValue for the project scope:
 // a profile's command, at the version the layer file itself is written at.
-func settingsLayerCommandValue(l *config.ProjectLayer, rowKey, path string) (string, bool) {
+func settingsLayerCommandValue(l *config.ProjectRepos, rowKey, path string) (string, bool) {
 	leaf := settingsCommandRow(rowKey)
 	if leaf == "" || l.Version < 2 {
 		return "", false

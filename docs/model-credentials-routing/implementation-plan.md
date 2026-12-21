@@ -705,8 +705,8 @@ kept as the record; the task comes back only by a plan edit after the check is r
 ### MG5: the settings registry and the schemas
 
 - Module: `migration`.
-- Acceptance: The settings registry and `schemas/settings.schema.json` mark the installation's `routing.claude`, `credentials.fallback`, `credentials.wait_threshold` and `subscription_spread` as retired. The repository file's and the layer's `agent.auth`, craft access, grade access and `agent.oauth_token` are already retired rows in `internal/config/scope.go`; their notes, which send the reader to a craft's access, are reworded to send them to the project's routing table and pools. `schemas/fugaro.schema.json` and `schemas/project-layer.schema.json` still accept the retired keys for release 1 and describe them as retired.
-- Files: `internal/settings/registry.go`, `schemas/settings.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `internal/config/scope.go`.
+- Acceptance: The settings registry and `schemas/settings.schema.json` mark the installation's `routing.claude`, `credentials.fallback`, `credentials.wait_threshold` and `subscription_spread` as retired. The repository file's and the layer's `agent.auth`, craft access, grade access and `agent.oauth_token` are already retired rows in `internal/config/scope.go`; their notes, which send the reader to a craft's access, are reworded to send them to the project's routing table and pools. `schemas/fugaro.schema.json` and `schemas/project-repos.schema.json` still accept the retired keys for release 1 and describe them as retired.
+- Files: `internal/settings/registry.go`, `schemas/settings.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `internal/config/scope.go`.
 - Interfaces: Consumes RT4's and PL1's struct members. Produces the registry PR9 extends.
 - Tests: `TestRegistryCoversEveryConfigField`, `TestRetiredNotesNameTheRoutingTable`.
 - Command: `go test ./internal/settings/ -run 'TestRegistryCoversEveryConfigField' -count=1` and `go test ./internal/config/ -run 'TestRetiredNotesNameTheRoutingTable' -count=1`
@@ -1138,7 +1138,7 @@ kept as the record; the task comes back only by a plan edit after the check is r
 
 - Module: `migration`.
 - Acceptance: `agent.auth`, a craft's `access`, a grade's `access`, `agent.oauth_token` and the per-stage account keys in a `fugaro.yaml` or a project layer, and `routing.claude` in the installation's config, are rejected at `validate`, `update` and a default-branch launch with the fix; an older ref reads them as ignored; a subscription token in no pool is refused (D3176); no `fugaro.yaml` version bump (D3072, kept).
-- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`.
+- Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`.
 - Interfaces: Consumes X1's gate.
 - Tests: `TestRetiredKeysAreRejectedWithTheFix`.
 - Command: `go test ./internal/config/ -run 'TestRetiredKeysAreRejectedWithTheFix' -count=1`
@@ -1376,7 +1376,7 @@ through another task. A change to any task's Files re-checks this table.
 | `plugin/skills/setup/reference/decisions.md` | PL5, DOC4 | PL5 then DOC4 |
 | `plugin/skills/working/SKILL.md` | CS12, PR13, DOC4 | CS12 then PR13 then DOC4 |
 | `schemas/fugaro.schema.json` | MG5, X2 | MG5 then X2 |
-| `schemas/project-layer.schema.json` | MG5, X2 | MG5 then X2 |
+| `schemas/project-repos.schema.json` | MG5, X2 | MG5 then X2 |
 | `schemas/result.schema.json` | CS8, PR1 | CS8 then PR1 |
 | `schemas/settings.schema.json` | RT2, PL1, MG5, PR9 | RT2 then PL1 then MG5 then PR9 |
 | `website/content/cli-reference.md` | RT5, PL2, PL5, PL9, CS12, CS15, MG4, MG6 | RT5 then PL2 then CS12 then CS15 then PL5 then PL9 then MG4 then MG6 |

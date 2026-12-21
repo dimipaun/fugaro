@@ -283,7 +283,7 @@ func TestABCommandRatesComeFromThePublishedLayer(t *testing.T) {
 
 	// The project's own layer: Startup's allowance is raised, so a pair that
 	// costs a quarter more is inside it rather than outside.
-	f.publishLayer(t, "ab:\n  exchange_rate:\n    startup: 1.5\n")
+	f.publishRepos(t, "ab:\n  exchange_rate:\n    startup: 1.5\n")
 	doc = f.jsonAB(t, "--since", "0")
 	if rate := abRow(t, doc, "startup").Recommendation.ExchangeRate; rate != 1.5 {
 		t.Errorf("with a layer published the Startup rate reads %v, want the project's 1.5", rate)
@@ -300,7 +300,7 @@ func TestABCommandRatesComeFromThePublishedLayer(t *testing.T) {
 	// project that raised its exchange rate would go on being judged at the old
 	// one.
 	seedLayer(t, "aurora", "ab:\n  exchange_rate:\n    startup: 1.5\n")
-	f.publishLayer(t, "ab:\n  exchange_rate:\n    startup: 0.4\n")
+	f.publishRepos(t, "ab:\n  exchange_rate:\n    startup: 0.4\n")
 	doc = f.jsonAB(t, "--since", "0")
 	if rate := abRow(t, doc, "startup").Recommendation.ExchangeRate; rate != 0.4 {
 		t.Errorf("with the layer republished the Startup rate reads %v, want the bucket's 0.4 rather than the cached 1.5", rate)
@@ -308,7 +308,7 @@ func TestABCommandRatesComeFromThePublishedLayer(t *testing.T) {
 
 	// A published layer this build cannot use is an error rather than a silent
 	// fall back to the shipped table, exactly as it is on a launch.
-	f.publishLayer(t, "ab: {exchange_rate: {startup: not-a-number}}\n")
+	f.publishRepos(t, "ab: {exchange_rate: {startup: not-a-number}}\n")
 	out, _, err := executeAB(t, "ab", "--since", "0")
 	if err == nil || !strings.Contains(err.Error(), "is invalid") {
 		t.Fatalf("ab with an invalid published layer = %v, want the layer read's own refusal", err)
@@ -330,7 +330,7 @@ func seedLayer(t *testing.T, project, yaml string) {
 		CheckedAt:  time.Now().UTC(),
 		YAML:       "version: 1\nproject: " + project + "\ngcp_project: proj-1234\n" + yaml,
 	}
-	if err := localcfg.SaveLayerCache(os.Getenv, project, entry); err != nil {
+	if err := localcfg.SaveReposCache(os.Getenv, project, entry); err != nil {
 		t.Fatal(err)
 	}
 }

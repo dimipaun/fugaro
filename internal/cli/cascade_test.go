@@ -393,7 +393,7 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 // an auth line they would add to their own file.
 //
 // The layer is the one findLayer reads (the local config's own bucket_url,
-// written as a file:// bucket with config.LayerKey in it), the same seam
+// written as a file:// bucket with config.ReposKey in it), the same seam
 // doctor's layer tests use, so the resolution really runs over it.
 //
 // Mutation (run, restored): pass config.SourceRepo instead of

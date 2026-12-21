@@ -85,7 +85,7 @@ func TestSettingsSensitiveKeyUnsetSaysSo(t *testing.T) {
 func TestSettingsJSONMatchesSchema(t *testing.T) {
 	home := settingsFixture(t, "budget:\n  firebase_api_key: "+settingsFakeAPIKey+"\nrepos:\n  owner/repo-b: {}\n")
 	settingsCheckout(t, home, "owner/repo-a", settingsRepoFromProfile+"agent:\n  review_rounds: 3\n")
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 		CheckedAt: time.Now().Add(-3 * time.Minute), YAML: testProjectLayer,
 	}); err != nil {

@@ -97,7 +97,7 @@ injection from a challenger's diff.
 
 - **Files:** `internal/config/ab.go` (new), `internal/config/ab_test.go` (new), `internal/config/config.go` (`ab.rate` on the repository's file), `internal/config/layer.go`,
   `internal/config/validate.go`, `internal/policy/merge.go`, `internal/policy/merge_test.go`,
-  `schemas/project-layer.schema.json`, `schemas/fugaro.schema.json`.
+  `schemas/project-repos.schema.json`, `schemas/fugaro.schema.json`.
 - **Interfaces:** produces `config.AB{Rate float64, MaxPairsPerDay int, Challengers []string, JudgeModel string,
   ExchangeRate map[rigor.Mode]float64}`. The project layer sets every key; `fugaro.yaml` may only set
   `ab.rate: 0` (opt out, tighten-only); `challengers` and `judge_model` are refused in `fugaro.yaml`

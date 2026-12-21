@@ -139,7 +139,7 @@
           "internal/config/validate.go",
           "internal/config/layer_test.go",
           "internal/config/scope_test.go",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "docs/project-layer.md"
         ]
       }

@@ -35,7 +35,7 @@ import (
 // name what the person reached for rather than the generic allowlist.
 
 // settingsLayerProfiles is a layer file carrying one profile, the shape every
-// executable key of a layer is written through (config.ProjectLayer's
+// executable key of a layer is written through (config.ProjectRepos's
 // profiles.*, spec §3.6).
 const settingsLayerProfiles = "default_profile: web\nprofiles:\n  web:\n    description: the web profile\n    commands:\n      rerun_failed:\n        command: pytest\n        each: pytest {id}\n"
 
@@ -562,7 +562,7 @@ func TestSettingsSetLayerCacheEntryIsRefusedByTheKeyFieldRule(t *testing.T) {
 // which is also the layer's only writer (spec §2.2) — and the object published
 // from it is what a run actually resolves, so the layer's half of this read is
 // two sides and one comparison: the file's values on the rows, the shared
-// sha256 comparison (localLayerState, which doctor and `fugaro config layer`
+// sha256 comparison (localLayerState, which doctor and `fugaro config repos`
 // decide `unpublished` by) as the STATE, and one source that names the file and
 // both sha256s.
 //
@@ -605,7 +605,7 @@ const settingsLayerOwnFile = layerPreamble + settingsLayerOwnFileBody
 // reaches it through the same URL the write used.
 func settingsLayerPublish(t *testing.T, f *budgetFixture, object string) {
 	t.Helper()
-	testutil.WriteFiles(t, f.runsDir(), map[string]string{config.LayerKey: object})
+	testutil.WriteFiles(t, f.runsDir(), map[string]string{config.ReposKey: object})
 }
 
 // settingsLayerPublished is settingsCloudFixture with object already published,
@@ -632,7 +632,7 @@ func settingsLayerOwnLayerFile(t *testing.T, body string) string {
 // accept, which settingsLayerOwnLayerFile's header would repair.
 func settingsLayerFileText(t *testing.T, text string) string {
 	t.Helper()
-	path, err := localcfg.LayerFile(os.Getenv, "aurora")
+	path, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +791,7 @@ func TestSettingsWithNoLocalLayerFileReadsThePublishedOneAndSaysSo(t *testing.T)
 			t.Errorf("%s reads unpublished with no local file, and there is no local value to differ", s.Key)
 		}
 	}
-	path, err := localcfg.LayerFile(os.Getenv, "aurora")
+	path, err := localcfg.ReposFile(os.Getenv, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -902,7 +902,7 @@ func TestSettingsWithNoLocalLayerFileAndAnUnreadableObjectSaysWhich(t *testing.T
 	if !strings.HasPrefix(src.Status, "unread: ") {
 		t.Errorf("the project source is %q, want a reason", src.Status)
 	}
-	where := "file://" + filepath.Join(f.runsDir(), filepath.FromSlash(config.LayerKey))
+	where := "file://" + filepath.Join(f.runsDir(), filepath.FromSlash(config.ReposKey))
 	if !strings.Contains(src.Note, where) {
 		t.Errorf("the project source's note does not name the object the read could not reach (%s): %s", where, src.Note)
 	}

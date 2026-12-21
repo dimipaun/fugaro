@@ -37,7 +37,7 @@ func securityTestRepo(t *testing.T, block string) *Config {
 }
 
 // securityTestLayer is a project layer carrying block as its security: key.
-func securityTestLayer(t *testing.T, block string) *ProjectLayer {
+func securityTestLayer(t *testing.T, block string) *ProjectRepos {
 	t.Helper()
 	return mustLayer(t, "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"+block)
 }

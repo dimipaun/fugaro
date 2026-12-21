@@ -122,7 +122,7 @@ func TestSettingsDefaultLayerByMergeRule(t *testing.T) {
 // reads back.
 //
 // The red step is the short spelling: before W1 the resolver wrote the key at
-// the file's top level, where ParseProjectLayer refuses it — "agent: is not a
+// the file's top level, where ParseProjectRepos refuses it — "agent: is not a
 // project layer key" — so the write was refused after the edit was built and
 // nothing landed.
 func TestSettingsAgentKeyProjectSpelling(t *testing.T) {
@@ -152,7 +152,7 @@ func TestSettingsAgentKeyProjectSpelling(t *testing.T) {
 	// write named: a file the layer's loader refuses is the failure the short
 	// spelling used to be, and a file that reads back holding the key somewhere
 	// else would be the same failure with no refusal at all.
-	l, ps := config.ParseProjectLayer([]byte(short), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	l, ps := config.ParseProjectRepos([]byte(short), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer file the write produced does not read back: %s\n%s", ps[0].String(), short)
 	}
@@ -271,7 +271,7 @@ func TestSettingsRowsNeverWriteWhereTheLayerRefusesAtReread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	anchor := config.LayerAnchor{Project: lc.Name, GCPProject: lc.GCPProject}
+	anchor := config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}
 	refuses := []string{
 		"is not a project layer key (",
 		"is not a fugaro.yaml key the project layer knows",
@@ -307,7 +307,7 @@ func TestSettingsRowsNeverWriteWhereTheLayerRefusesAtReread(t *testing.T) {
 			t.Errorf("%s: the probe cannot be written at %v: %v", row.Key, target.keyPath, err)
 			continue
 		}
-		_, ps := config.ParseProjectLayer(data, anchor)
+		_, ps := config.ParseProjectRepos(data, anchor)
 		for _, p := range ps {
 			if strings.Contains(p.Message, scopeRefusal) {
 				scopeRefused = append(scopeRefused, row.Key)

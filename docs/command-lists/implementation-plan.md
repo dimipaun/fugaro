@@ -75,7 +75,7 @@ The answers it builds on (owner, 2026-12-11):
 ### T3: the schemas
 
 - Acceptance: `fugaro.schema.json` and `project-layer.schema.json` accept `version` 1 or 2. At version 2 the six keys are arrays of non-empty strings, non-empty for `build` and `test`; at version 1 they are strings.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+- Files: `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`.
 - Tests: `TestSchemaCommandListsV2`, `TestSchemaCommandStringsV1`.
 - Command: `go test ./schemas/ -run 'TestSchemaCommand' -count=1`.
 - Red step: a version-2 document fails today's `version` rule.

@@ -553,7 +553,7 @@ radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bo
   [`internal/cli/recipes_skew.go`](../internal/cli/recipes_skew.go)) and was not in the released
   0.8.x, where a clone launch is refused — so on the released CLI no clone run reaches a shared job
   at all. What a shared job still does not carry is the table in
-  [project-layer.md §"Which runs work on a shared job today"](project-layer.md#which-runs-work-on-a-shared-job-today):
+  [repo-settings.md §"Which runs work on a shared job today"](repo-settings.md#which-runs-work-on-a-shared-job-today):
   no `FUGARO_CHECKOUT` (which no run reads any more: whether a run clones is the absence of a usable
   baked checkout, D3440), no local compute-price override, the default budget grace, and no
   repository-level
@@ -713,9 +713,9 @@ was standing in for (§16).
 
 **Where the model half may be written:**
 
-- a craft's **model** is `agent.crafts.<craft>.model`, and a project layer may set it for every
+- a craft's **model** is `agent.crafts.<craft>.model`, and the repo settings may set it for every
   repository of it, because it chooses a model and never a credential
-  ([project-layer.md](project-layer.md)).
+  ([repo-settings.md](repo-settings.md)).
 - a **source** the table names must be one the installation **holds** — a credential or a pool of §12
   and §13, a provider key, or `vertex` — and a name no layer holds is reported by `fugaro routing ls`
   and by `fugaro validate`, and refused at the launch, before the run's first call.
@@ -727,7 +727,7 @@ Its columns are `CRAFT`, `MODEL`, `MODEL FROM`, `CHAIN` and `SERVES`, one row pe
 it was inherited from, or `default`), the **chain** the project's routing table resolves that model
 to (`docs/model-credentials-routing`), and whether a run **serves** it — `yes`, or `no:` and the
 first refusal, a model no entry of the table matches among them. It is **offline**: it reads this checkout's
-`fugaro.yaml`, this installation's own config and the project layer file the last cloud read cached,
+`fugaro.yaml`, this installation's own config and the repo settings file the last cloud read cached,
 and reaches no bucket, no database and no host. `--json` prints the versioned document the console
 reads.
 
@@ -747,7 +747,7 @@ being read only, and what stands in their place:
   served from the node: the credentials service reads a pool's members there on every call, and the
   run's own gateway reads the craft whose stages it runs. So the pool a chain names is the list that
   serves the craft's calls, in the order the node lists its members, on the one half §13 keeps a pool
-  on ([project-layer.md](project-layer.md)).
+  on ([repo-settings.md](repo-settings.md)).
 
 ## 15. Aliases: one name the choice keys may hold
 
@@ -760,7 +760,7 @@ by its own name (D2090): every reader resolves it first, so what it writes down 
 It is local-only in the same sense the choice keys of §8 are, and for the same reason: the block joins
 `default_claude_account`, `stages` and `claude_account_auto` in the keys a **shared file** in the runs
 bucket may not carry, so a launcher on another machine reads no alias, exactly as it reads no
-`default_claude_account` today. It is in no `fugaro.yaml` and in no project layer either — which is why
+`default_claude_account` today. It is in no `fugaro.yaml` and in no repo settings either — which is why
 the tighten-only policy merge never sees one, and why no repository can name one.
 
 ```yaml
@@ -955,7 +955,7 @@ predates the table still resolves.
   decisions (D1 to D10) and its threat model.
 - [named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) — the repository-level feature this
   one carries to the project job.
-- [project-layer.md](project-layer.md) — profiles, `job_profile` and the project layer, and which
+- [repo-settings.md](repo-settings.md) — profiles, `job_profile` and the repo settings, and which
   layer may write each craft key.
 - [multi-model.md](multi-model.md) — the provider route a craft's access may name, and the gateway
   that serves it.

@@ -140,7 +140,7 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 	}
 	project, _ := config.ProjectOf(data)
 	gcp, _ := config.GCPProjectOf(data)
-	l, ps := config.ParseProjectLayer([]byte(pl.YAML), config.LayerAnchor{Project: project, GCPProject: gcp})
+	l, ps := config.ParseProjectRepos([]byte(pl.YAML), config.ReposAnchor{Project: project, GCPProject: gcp})
 	if len(ps) > 0 {
 		return // already validated when first embedded or first stored
 	}
@@ -158,7 +158,7 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 // (embedProjectLayer already set spec.ProjectLayer before calling this), so
 // this prints a note instead of silently announcing nothing: the runner
 // resolves it for real at launch regardless of what could be told here.
-func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectLayer, workflow string, generation int64) {
+func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectRepos, workflow string, generation int64) {
 	note := func(why string) {
 		fmt.Fprintf(warn, "note: could not tell locally which profile workflow %s would use (%s); project layer %s generation %d still applies, and the runner resolves it at launch\n",
 			workflow, why, l.Project, generation)

@@ -38,11 +38,11 @@ type layerMergeRig struct {
 func newLayerMergeRig(t *testing.T) *layerMergeRig {
 	t.Helper()
 	b := gcpfake.NewGCS(t).Bucket(t, layerMergeBucket)
-	gen, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml")
+	gen, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(t.TempDir(), "aurora.layer.yaml")
+	file := filepath.Join(t.TempDir(), "aurora.repos.yaml")
 	if err := os.WriteFile(file, []byte(testProjectLayer), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +53,11 @@ func newLayerMergeRig(t *testing.T) *layerMergeRig {
 // moveBucket is another operator's publish.
 func (r *layerMergeRig) moveBucket(t *testing.T, text string) int64 {
 	t.Helper()
-	_, gen, err := r.b.ReadMaxStrict(context.Background(), config.LayerKey, config.LayerMaxBytes)
+	_, gen, err := r.b.ReadMaxStrict(context.Background(), config.ReposKey, config.ReposMaxBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gen, err = r.b.ReplaceIfType(context.Background(), config.LayerKey, []byte(text), "application/yaml", gen, nil)
+	gen, err = r.b.ReplaceIfType(context.Background(), config.ReposKey, []byte(text), "application/yaml", gen, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,24 +66,24 @@ func (r *layerMergeRig) moveBucket(t *testing.T, text string) int64 {
 
 func (r *layerMergeRig) bucketText(t *testing.T) string {
 	t.Helper()
-	data, _, err := r.b.Read(context.Background(), config.LayerKey)
+	data, _, err := r.b.Read(context.Background(), config.ReposKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
 }
 
-func (r *layerMergeRig) publish(t *testing.T, ours string, res configmerge.Resolution, executable bool) (string, *config.ProjectLayer, int64, error) {
+func (r *layerMergeRig) publish(t *testing.T, ours string, res configmerge.Resolution, executable bool) (string, *config.ProjectRepos, int64, error) {
 	t.Helper()
 	if err := os.WriteFile(r.file, []byte(ours), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l, ps := config.ParseProjectLayer([]byte(ours), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(ours), config.ReposAnchor{})
 	if len(ps) > 0 {
 		t.Fatalf("fixture layer is invalid: %v", ps)
 	}
 	var w bytes.Buffer
-	gen, err := publishLayer(context.Background(), &w, r.b, l, executable, nil, layerRecord{lc: r.lc, file: r.file, resolve: res}, nil)
+	gen, err := publishRepos(context.Background(), &w, r.b, l, executable, nil, layerRecord{lc: r.lc, file: r.file, resolve: res}, nil)
 	return w.String(), l, gen, err
 }
 
@@ -245,7 +245,7 @@ func TestMergedExecutableChangeStillGated(t *testing.T) {
 		if got := r.bucketText(t); strings.Contains(got, "mine.sh") {
 			t.Errorf("a gated change was written:\n%s", got)
 		}
-		_, gen, _ := r.b.ReadMaxStrict(context.Background(), config.LayerKey, config.LayerMaxBytes)
+		_, gen, _ := r.b.ReadMaxStrict(context.Background(), config.ReposKey, config.ReposMaxBytes)
 		if gen != moved {
 			t.Errorf("the bucket moved from %d to %d on a refusal", moved, gen)
 		}
@@ -258,16 +258,16 @@ func TestLayerPublishWithoutGenerationsWritesAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	if _, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml"); err != nil {
+	if _, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml"); err != nil {
 		t.Fatal(err)
 	}
-	l, _ := config.ParseProjectLayer([]byte(layerWithRounds("2")), config.LayerAnchor{})
+	l, _ := config.ParseProjectRepos([]byte(layerWithRounds("2")), config.ReposAnchor{})
 	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", LayerGeneration: "5"}
 	var w bytes.Buffer
-	if _, err := publishLayer(context.Background(), &w, b, l, false, nil, layerRecord{lc: lc}, nil); err != nil {
+	if _, err := publishRepos(context.Background(), &w, b, l, false, nil, layerRecord{lc: lc}, nil); err != nil {
 		t.Fatalf("a backend with no generations must publish as it did: %v", err)
 	}
-	if data, _, _ := b.Read(context.Background(), config.LayerKey); !strings.Contains(string(data), "review_rounds: 2") {
+	if data, _, _ := b.Read(context.Background(), config.ReposKey); !strings.Contains(string(data), "review_rounds: 2") {
 		t.Errorf("not written:\n%s", data)
 	}
 }
@@ -308,7 +308,7 @@ func layerOnGCS(t *testing.T) (*layerMergeRig, int64) {
 	t.Helper()
 	gcs := gcpfake.NewGCS(t)
 	b := gcs.Bucket(t, layerMergeBucket)
-	gen, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml")
+	gen, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,9 @@ func enginesLayer(t *testing.T, body string) string {
 	return settingsManagedLayerFile(t, rigorAnchors+body)
 }
 
-func enginesRead(t *testing.T, path string) *config.ProjectLayer {
+func enginesRead(t *testing.T, path string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(readFileString(t, path)), rigorAnchor)
+	l, ps := config.ParseProjectRepos([]byte(readFileString(t, path)), rigorAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("the file does not read back: %s", ps[0].String())
 	}

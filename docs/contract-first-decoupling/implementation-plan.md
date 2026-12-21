@@ -157,7 +157,7 @@ CD4 build against it in the order the edges below give.
 - **Files:** `internal/config/defaults.go` (edit: `applyDefaults` sets `planning.decoupling` on); `internal/settings/defaults_test.go` (edit: a reader for the key, or `TestRegistryDefaultsMatchApplyDefaults` fails); `internal/config/config.go` (edit: a `Planning` block with `Decoupling` on/off in the repo
   file); `internal/config/layer.go` (edit: the project layer's `LayerDefaults` and its `Sets*()` answer; the layer is decoded with `KnownFields(true)`); `docs/project-layer.md` (edit: the scope table, `TestScopeTableMatchesDocs`); `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md` and `docs/config-management/reconciliation.md` (edit: the registry row count `cfmRegistryRows` and the counts the docs state); `internal/config/scope.go` (edit: the key's scopes);
   `internal/settings/registry.go` (edit: the row, default `on`, merge Replace); `internal/cli/validate.go`
-  (edit if the key's validation lives there); `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`,
+  (edit if the key's validation lives there); `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`,
   `schemas/settings.schema.json` (edit); tests beside each.
 - **Interfaces:** produces the key that `fugaro settings planning.decoupling --json` prints and the skill
   reads. Narrower layer wins; no per-area and no per-task value (D1813).

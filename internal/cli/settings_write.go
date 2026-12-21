@@ -412,7 +412,7 @@ func readSettingsCurrent(e settingsEdit) ([]byte, error) {
 	if e.Kind == settingsDocLocal {
 		return localcfg.ReadConfigFile(e.Path)
 	}
-	return config.ReadRegular(e.Path, config.LayerMaxBytes)
+	return config.ReadRegular(e.Path, config.ReposMaxBytes)
 }
 
 // settingsEditConditions is who is there for one edit, in initflow's own terms:

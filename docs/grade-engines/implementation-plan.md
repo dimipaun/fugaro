@@ -30,7 +30,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 ### S1: engine strength (contract)
 
 - Change: `config.Engine` gains `Strength *int` (`yaml:"strength,omitempty"`), not inherited through `extends`. `ValidateEngines` refuses a strength below 1 and two engines with one strength, naming both.
-- Files: `internal/config/engines.go`, `internal/config/engines_validate.go`, `internal/config/engines_validate_test.go`, `schemas/project-layer.schema.json`, `schemas/settings.schema.json` (the `strength` property only).
+- Files: `internal/config/engines.go`, `internal/config/engines_validate.go`, `internal/config/engines_validate_test.go`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json` (the `strength` property only).
 - Acceptance: a catalog with unique strengths validates; a duplicate is one problem naming both engines; an engine with no strength is unchanged.
 - Verification: `go test ./internal/config/ ./internal/localcfg/ ./schemas/ -run 'Engine|Schema' -count=1`.
 - Tier: small.
@@ -158,7 +158,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 ### X1d: schemas
 
 - Change: drop `model_grades` from `fugaro.schema.json`, `project-layer.schema.json` and `settings.schema.json`, and mark `model_grade` retired in `task.schema.json`, dropping its enum. Add `testdata/task/valid/model-grade-unknown.json` (the file X1c deleted). Update `schemas/schemas_test.go`. `run-summary.schema.json` keeps its description.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/settings.schema.json`, `schemas/task.schema.json`, `schemas/schemas_test.go`, `testdata/task/valid/model-grade-unknown.json` (new).
+- Files: `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `schemas/task.schema.json`, `schemas/schemas_test.go`, `testdata/task/valid/model-grade-unknown.json` (new).
 - Acceptance: the schema tests pass.
 - Verification: `go test ./schemas/ -count=1`.
 - Depends on: X1a, X1c.
@@ -208,7 +208,7 @@ The whole plan ships in one release, and no build is cut between U2 and M1: U2 s
 | `internal/cli/testdata/writer_gaps.golden` | U1 (0), X1b (1), with an edge |
 | `internal/cli/init_policy_migrate.go` | U2 (0), M1 (1), with an edge |
 | `internal/cli/update_routing_migrate.go` | K1 (2), after M1, which reads it only |
-| `schemas/project-layer.schema.json`, `schemas/settings.schema.json` | S1 (0), X1d (4) |
+| `schemas/project-repos.schema.json`, `schemas/settings.schema.json` | S1 (0), X1d (4) |
 | `internal/escalation/{rung,thresholds,decide}.go` | E1 (0), X1c (2) |
 | `internal/localcfg/escalation*.go`, `internal/localcfg/localcfg.go` | L1 (0), X1a (3) |
 | `internal/runner/*` | R1 (0), K1 (2), with an edge |

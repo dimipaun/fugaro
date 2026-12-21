@@ -341,9 +341,9 @@ costs nothing; console and mobile tags are not affected.
   so `validateRepoAB` refuses `ab.repos` there explicitly, with the fix; `ProjectLayer.SetsABRepos`
   says whether the layer writes it; the settings registry carries the row
   (`internal/settings/meta_layer.go`, so `TestRegistryCoversEveryConfigField` passes) and
-  `schemas/settings.schema.json` and `schemas/project-layer.schema.json` describe it.
+  `schemas/settings.schema.json` and `schemas/project-repos.schema.json` describe it.
 - Files: `internal/config/ab.go`, `internal/config/ab_repos_test.go` (new),
-  `schemas/project-layer.schema.json`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`.
+  `schemas/project-repos.schema.json`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`.
 - Interfaces: Produces `config.AB.Repos`, `ProjectLayer.SetsABRepos`.
 - Tests: `TestABReposBounds`, `TestABReposRefusedInARepoFile`, `TestRegistryCoversEveryConfigField`.
 - Command: `go test ./internal/config/ -run 'TestABRepos' -count=1 && go test ./internal/settings/ -run 'TestRegistryCoversEveryConfigField' -count=1`

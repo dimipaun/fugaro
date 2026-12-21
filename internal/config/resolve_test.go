@@ -181,7 +181,7 @@ func TestResolveProblemsNameTheLayer(t *testing.T) {
 	shortLayer := mustLayer(t, strings.Replace(testLayer, "default_profile:", "  short: { timeouts: { total: 1m, finalize_reserve: 5m } }\ndefault_profile:", 1))
 	for _, tc := range []struct {
 		name, repo, want string
-		layer            *ProjectLayer
+		layer            *ProjectRepos
 	}{
 		{"an unknown profile", minimalRepo + "profile: nope\n", `profile: names profile "nope", which project acme's layer does not have (its profiles: bare, java-service, node-web)`, nil},
 		{"profile: beside workflows:", minimalRepo + "profile: node-web\nworkflows:\n  web: { commands: { build: a, test: b } }\n", "applies only to a fugaro.yaml with no workflows:", nil},
@@ -246,7 +246,7 @@ func TestResolveWithoutLayerIsParse(t *testing.T) {
 
 // anchored is a corpus file anchored to GCP project acme-fugaro, and a
 // project layer for it that sets nothing.
-func anchored(t *testing.T, data []byte) ([]byte, *ProjectLayer) {
+func anchored(t *testing.T, data []byte) ([]byte, *ProjectRepos) {
 	t.Helper()
 	project, err := ProjectOf(data)
 	if err != nil {
@@ -256,7 +256,7 @@ func anchored(t *testing.T, data []byte) ([]byte, *ProjectLayer) {
 		data = append([]byte("gcp_project: acme-fugaro\n"), data...)
 	}
 	g, _ := GCPProjectOf(data)
-	l, ps := ParseProjectLayer([]byte("version: 1\nproject: "+project+"\ngcp_project: "+g+"\n"), LayerAnchor{Project: project, GCPProject: g})
+	l, ps := ParseProjectRepos([]byte("version: 1\nproject: "+project+"\ngcp_project: "+g+"\n"), ReposAnchor{Project: project, GCPProject: g})
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
@@ -480,7 +480,7 @@ func TestResolveRefusesKeysThatAreNotStrings(t *testing.T) {
 		{"null", minimalRepo + "workflows:\n  ~:\n" + wf, `line 5: has, under workflows, the key "~", which YAML reads as null, not a string; quote it`},
 		{"mixed", minimalRepo + "workflows:\n  api:\n" + wf + "  2:\n" + wf, `line 7: has, under workflows, the key "2", which YAML reads as int, not a string; quote it`},
 	} {
-		for _, l := range []*ProjectLayer{nil, mustLayer(t, testLayer)} {
+		for _, l := range []*ProjectRepos{nil, mustLayer(t, testLayer)} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, _, ps := Resolve([]byte(tc.repo), l)
 				if len(ps) != 1 || !strings.HasPrefix(ps[0].String(), tc.want) {
@@ -497,7 +497,7 @@ func TestResolveEscapesNames(t *testing.T) {
 	l := mustLayer(t, testLayer)
 	for _, tc := range []struct {
 		name, repo string
-		l          *ProjectLayer
+		l          *ProjectRepos
 	}{
 		{"no layer hint", "version: 1\nproject: \"ac\\e[31mme\\u202e\"\ngcp_project: acme-fugaro\n", nil},
 		{"profile with no layer", minimalRepo + "workflows:\n  \"a\\e[2Jb\\u202e\":\n    profile: x\n", nil},
@@ -615,7 +615,7 @@ func btoa(b bool) string {
 }
 
 // TestResolveDropsAProfilesRetiredCheckout pins that a profile's checkout
-// retires with the repository's (D3440): ParseProjectLayer drops the two
+// retires with the repository's (D3440): ParseProjectRepos drops the two
 // retired values, baked and clone, from the tree Resolve merges, so the
 // profile's value reaches nothing and the workflow resolves to the baked
 // default.
@@ -639,7 +639,7 @@ func TestLayeredCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, ps := ParseProjectLayer(data, LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	l, ps := ParseProjectRepos(data, ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}

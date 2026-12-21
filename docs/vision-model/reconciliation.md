@@ -59,7 +59,7 @@ are `config.ModelRoles` (`internal/config/config.go:685`, coder/reviewer/backgro
 by `config.Scopes` (`internal/config/scope.go:60-61`), held to a model-ID shape by
 `validateAgentModels` (`internal/config/validate.go:907`), decoded in the project layer
 (`LayerAgent.Models`, `internal/config/layer.go:414`) and in `internal/localcfg`, described by
-`schemas/fugaro.schema.json` and `schemas/project-layer.schema.json`, rewritten by the routing switch
+`schemas/fugaro.schema.json` and `schemas/project-repos.schema.json`, rewritten by the routing switch
 (`pinSlots`, `internal/runner/routing.go:388`), and read per stage by `stageModel`
 (`internal/runner/routing.go:512`) → `stageSpec` (`internal/runner/gateway.go:551`) → `PinVars`
 (`internal/agent/env.go:438`) for the stage's environment. `docs/models-commands` (`fugaro models ls`

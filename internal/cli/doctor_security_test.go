@@ -70,7 +70,7 @@ func doctorSecurityTestChecks(t *testing.T) []doctorCheck {
 		t.Fatalf("no base tree for %s", ref)
 	}
 	return doctorSecurityListChecks(
-		func() (*config.Security, *config.ProjectLayer) { return doctorSecurityTestOwn(), nil },
+		func() (*config.Security, *config.ProjectRepos) { return doctorSecurityTestOwn(), nil },
 		func() (string, []string) { return ref, paths })
 }
 
@@ -119,7 +119,7 @@ func TestDoctorNamesTheSecurityListInForce(t *testing.T) {
 func TestDoctorSecurityCheckIsAMeasureWhenTheListIsSound(t *testing.T) {
 	read := false
 	checks := doctorSecurityListChecks(
-		func() (*config.Security, *config.ProjectLayer) { return nil, nil },
+		func() (*config.Security, *config.ProjectRepos) { return nil, nil },
 		func() (string, []string) {
 			read = true
 			return "origin/main", []string{"README.md"}
@@ -194,7 +194,7 @@ func TestDoctorSecuritySaysNothingAboutABaseItCannotRead(t *testing.T) {
 		t.Error("no ref was read as a tree")
 	}
 	checks := doctorSecurityListChecks(
-		func() (*config.Security, *config.ProjectLayer) { return doctorSecurityTestOwn(), nil },
+		func() (*config.Security, *config.ProjectRepos) { return doctorSecurityTestOwn(), nil },
 		func() (string, []string) { return "", nil })
 	if len(checks) != 1 {
 		t.Fatalf("checks = %+v, want the list in force's line alone", checks)
@@ -334,7 +334,7 @@ func doctorSecurityLayerFileChecks(t *testing.T, file string) []doctorCheck {
 		"internal/creds/state.go": "package creds\n",
 		"fugaro.yaml":             file,
 	})
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: doctorSecurityProjectLayerYAML,
 	}); err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestDoctorMeasuresOnlyTheRowsThisRepositoryWrote(t *testing.T) {
 // TestDoctorDoesNotCountALayerTheFileIsNotAnchoredTo: this machine reads the
 // cached layer by project name, and a run applies it only to a file whose
 // project: and gcp_project: are the layer's (internal/runner/runner.go's
-// ResolveConfig, whose Applied is config.ProjectLayer.Applies — the one spelling
+// ResolveConfig, whose Applied is config.ProjectRepos.Applies — the one spelling
 // of the rule, which `fugaro security paths` asks too and holds against that
 // same resolution in its own test). A base file that names the project and no
 // GCP project, or another one, gets the floor's rows and its own counted and the

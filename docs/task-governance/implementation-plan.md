@@ -568,7 +568,7 @@ routine launches it: `fugaro run --recipe run-digest "periodic run review"` (R8)
   read and not written: the policy node carries no layer block — no `rigor` member either — so the
   layer file published by `fugaro config publish FILE` is governance's only home, and
   `internal/config`'s `TestGovernanceCeilingReachesTheResolvedConfig` is what says so),
-  `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`.
+  `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`.
 - **Keys and defaults.** `governance.review_ratio` (N, default 5) and `governance.review_floor_calls`
   (default 20); `governance.stage_budget.implement` (default 0.7 of the per-run cap),
   `.review` (default 0.5 of the cap, **first-line and senior review together**: `review_first` counts
@@ -704,7 +704,7 @@ routine launches it: `fugaro run --recipe run-digest "periodic run review"` (R8)
   `schemas/result.schema.json` (recorded), `internal/config/defaults.go` (G§3's defaults: $0.25/10m, $1/30m, $3/1.5h, $8/4h),
   `internal/config/config.go` and `internal/policy/merge.go` (`governance.tiers.<tier>.{expected_usd,
   expected_minutes, max_subagents}` in the project layer, tighten-only per repository, D330; D332's
-  "3 on trivial and small"), `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`,
+  "3 on trivial and small"), `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`,
   `website/content/cli-reference.md`.
 - **Tests.** `TestTaskTierValidated`, `TestTierRecorded`, `TestTierNeverRaisesCap` (G6),
   `TestTierDefaultsFromProjectLayer`, `TestTierMaxSubagents`.
@@ -836,7 +836,7 @@ dependencies.
 | `internal/cli/budget.go`, `internal/cli/launch_budget.go`, `internal/watch/render.go` | T5.1 (L0) |
 | `website/content/cli-reference.md` (generated) | T2.3 (L3), T8.1 (L4), T4.2 (L5) |
 | `internal/recipe/recipe.go`, `internal/recipe/catalog/run-digest.yaml` (new), `schemas/recipe.schema.json` | T3.1 (L0) |
-| `internal/config/config.go`, `internal/policy/merge.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` | T7.1 (L0), T8.1 (L4) |
+| `internal/config/config.go`, `internal/policy/merge.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json` | T7.1 (L0), T8.1 (L4) |
 | `internal/config/policy.go`, `internal/config/validate.go`, `internal/config/layer.go` | T7.1 (L0) |
 | `internal/config/defaults.go` | T8.1 (L4) |
 | `plugin/skills/working/SKILL.md`, `reference/periodic-reviews.md` (new), the new plugin test | T4.1 (L4) |

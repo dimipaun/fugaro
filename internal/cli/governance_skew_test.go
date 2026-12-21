@@ -15,10 +15,10 @@ import (
 
 // governanceSkewLayer is a project layer that writes a top-level governance:
 // block, parsed the way repoEngine's resolution parses one.
-func governanceSkewLayer(t *testing.T) *config.ProjectLayer {
+func governanceSkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ngovernance: { review_ratio: 20 }\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ngovernance: { review_ratio: 20 }\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}

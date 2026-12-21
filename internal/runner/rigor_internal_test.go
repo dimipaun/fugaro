@@ -101,9 +101,9 @@ const workflowsYAML = "workflows:\n  server: { commands: { build: make, test: ma
 
 // rigorLayer is a project layer whose defaults.rigor sets Critical: the value
 // a run falls back to when no branch can be read.
-func rigorLayer(t *testing.T, mode rigor.Rigor) *config.ProjectLayer {
+func rigorLayer(t *testing.T, mode rigor.Rigor) *config.ProjectRepos {
 	t.Helper()
-	return &config.ProjectLayer{Defaults: config.LayerDefaults{Rigor: config.LayerRigor{Default: mode}}}
+	return &config.ProjectRepos{Defaults: config.LayerDefaults{Rigor: config.LayerRigor{Default: mode}}}
 }
 
 // openRound is the review round the section cases below leave open: the last

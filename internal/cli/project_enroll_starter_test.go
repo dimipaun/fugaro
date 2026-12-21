@@ -23,7 +23,7 @@ import (
 
 func publishedLayerAt(t *testing.T, r *addRig, text string) {
 	t.Helper()
-	p := filepath.Join(r.dir, "runs", filepath.FromSlash(config.LayerKey))
+	p := filepath.Join(r.dir, "runs", filepath.FromSlash(config.ReposKey))
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}

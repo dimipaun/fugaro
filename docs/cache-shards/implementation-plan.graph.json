@@ -40,7 +40,7 @@
         "prediction": true,
         "paths": [
           "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "schemas/schemas_test.go"
         ]
       }
@@ -111,7 +111,7 @@
           "docs/design/v1.md",
           "docs/project-layer.md",
           "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json"
+          "schemas/project-repos.schema.json"
         ]
       }
     },

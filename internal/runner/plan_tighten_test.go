@@ -22,7 +22,7 @@ func tightenPlanCfg(t *testing.T, agent string) (*config.Config, *config.Resolut
 	const layer = "version: 1\nproject: aurora\ngcp_project: aurora-fugaro\n" +
 		"defaults: { git: { provider: github } }\n" +
 		"profiles:\n  p:\n    commands: { build: make, test: make test }\ndefault_profile: p\n"
-	l, ps := config.ParseProjectLayer([]byte(layer), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte(layer), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -106,11 +106,11 @@ func TestUncheckedRoundsTakeTheMode(t *testing.T) {
 // stageBudgetLayer is a project layer that sets the two keys no mode row holds
 // (R20): the case where the reader must not judge the file's figure, because
 // the merge already did (RT1).
-func stageBudgetLayer(t *testing.T, usd, stop float64) *config.ProjectLayer {
+func stageBudgetLayer(t *testing.T, usd, stop float64) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(fmt.Sprintf(
+	l, ps := config.ParseProjectRepos([]byte(fmt.Sprintf(
 		"version: 1\nproject: aurora\ngcp_project: aurora-fugaro\ndefaults: { git: { provider: github }, agent: { max_budget_usd: %v, review_stop_fraction: %v } }\nprofiles:\n  p:\n    commands: { build: make, test: make test }\ndefault_profile: p\n", usd, stop)),
-		config.LayerAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
+		config.ReposAnchor{Project: "aurora", GCPProject: "aurora-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}

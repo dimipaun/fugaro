@@ -37,8 +37,8 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 ## Tasks
 
 ### B1: the catalog types
-- Acceptance: `config.Engine`, `config.Engines`, `config.LayerEngine` and `config.EngineArea` decode from `defaults.engines` and `defaults.engine` in the project layer and the local config; `schemas/project-layer.schema.json` carries both; the settings registry knows every new field, so `TestRegistryCoversEveryConfigField` passes, and `schemas/settings.schema.json` follows; `engine.Config`, `engine.Request`, `engine.Resolved` and the sources `default|project|area|repo|request|carried` exist; a document without these keys decodes unchanged.
-- Files: `internal/config/engines.go` (new; `EngineArea` reuses `rigor.Member`), `internal/engine/engine.go` (new: types only), `internal/config/layer.go`, `internal/localcfg/localcfg.go` (fields only), `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `schemas/project-layer.schema.json`, `internal/config/engines_test.go` (new: decode only). Eight files, because the registry test makes the fields and their registry entries one change.
+- Acceptance: `config.Engine`, `config.Engines`, `config.LayerEngine` and `config.EngineArea` decode from `defaults.engines` and `defaults.engine` in the project layer and the local config; `schemas/project-repos.schema.json` carries both; the settings registry knows every new field, so `TestRegistryCoversEveryConfigField` passes, and `schemas/settings.schema.json` follows; `engine.Config`, `engine.Request`, `engine.Resolved` and the sources `default|project|area|repo|request|carried` exist; a document without these keys decodes unchanged.
+- Files: `internal/config/engines.go` (new; `EngineArea` reuses `rigor.Member`), `internal/engine/engine.go` (new: types only), `internal/config/layer.go`, `internal/localcfg/localcfg.go` (fields only), `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `schemas/project-repos.schema.json`, `internal/config/engines_test.go` (new: decode only). Eight files, because the registry test makes the fields and their registry entries one change.
 - Interfaces: produces the types every catalog and run task codes against.
 - Tests: `TestEnginesDecodeFromTheLayer`, `TestEnginesAbsentDecodesAsBefore`, `TestRegistryCoversEveryConfigField`.
 - Command: `go test ./internal/config/ ./internal/localcfg/ ./internal/settings/ ./schemas/... -run 'Engines|RegistryCovers|Schema' -count=1`
@@ -213,13 +213,13 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Reviewer tier: opus (`SECURITY.md` under `.claude/rules/credentials-service.md`).
 
 ### T15: reword the old "engine" in the schemas and the settings registry
-- Acceptance: the descriptions in `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` and `schemas/runs-show.schema.json`, the settings registry's "the engine's floor alone" (`internal/settings/registry.go`) with the `schemas/settings.schema.json` it generates, and `console/docs/json-contract.md` no longer use "engine" for Fugaro itself.
+- Acceptance: the descriptions in `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json` and `schemas/runs-show.schema.json`, the settings registry's "the engine's floor alone" (`internal/settings/registry.go`) with the `schemas/settings.schema.json` it generates, and `console/docs/json-contract.md` no longer use "engine" for Fugaro itself.
 - Files: the six above.
 - Interfaces: none.
 - Tests: the schema tests, the settings registry tests, the Docs tests and the console's unit suite.
 - Command: `go test ./schemas/... ./internal/settings/ -count=1 && go test ./internal/cli/ -run Docs -count=1 && (cd console && npm run test:unit -- --maxWorkers=2)`
 - Red step: none (wording only); the pinned tests must stay green.
-- Depends on: B1 (both edit `schemas/project-layer.schema.json` and `schemas/settings.schema.json`); T10 (both edit `console/docs/json-contract.md`).
+- Depends on: B1 (both edit `schemas/project-repos.schema.json` and `schemas/settings.schema.json`); T10 (both edit `console/docs/json-contract.md`).
 - Commit: `docs(schemas): "engine" stops meaning Fugaro itself (T15)`
 - Reviewer tier: standard.
 
@@ -268,7 +268,7 @@ Edges kept, each with its reason:
 - T4 and T5 → B2; T4, T5, T8, T9 and T10 → B3: the fields they read or write. T8, T9 and T10 need only the field, so they wait on B3 and not on T5.
 - T4, T5 and T6 → T3, T7 → T1: they call the resolver and the validator, and their tests check what those answer.
 - T4 → T11, T6 → T4, T7 → T6, T9 → T7: each regenerates `website/content/cli-reference.md`. T7 → T6 also because T6 owns `internal/cli/engines.go`, and both register in `root.go` and `report_exempt.go`.
-- T15 → B1 and T15 → T10: shared files (`schemas/project-layer.schema.json`, `schemas/settings.schema.json`, `console/docs/json-contract.md`).
+- T15 → B1 and T15 → T10: shared files (`schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `console/docs/json-contract.md`).
 - T12 → T13: both edit `docs/project-layer.md`. T12 → T4, T7, T9: it documents what they add.
 - E1 → T2, T4, T5, T6, T7: its end-to-end test drives them.
 
@@ -295,7 +295,7 @@ Shared files (no level holds two writers of one file, and every pair of writers 
 | `website/content/cli-reference.md` | T11, T4, T6, T7, T9 | 0, 2, 3, 4, 5 |
 | `internal/cli/engines.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go` | T6, T7 | 3, 4 |
 | `docs/project-layer.md` | T13, T12 | 0, 6 |
-| `schemas/project-layer.schema.json`, `schemas/settings.schema.json` | B1, T15 | 0, 2 |
+| `schemas/project-repos.schema.json`, `schemas/settings.schema.json` | B1, T15 | 0, 2 |
 | `console/docs/json-contract.md` | T10, T15 | 1, 2 |
 | `internal/config/layer.go`, `internal/localcfg/localcfg.go` | B1, T1 | 0, 1 |
 | `internal/settings/meta_layer.go` | B1 | 0 |

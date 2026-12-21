@@ -490,11 +490,11 @@ func layerExecutableGate(cmd *cobra.Command, target settingsTarget, o settingsWr
 	// The old document is untrusted and unvalidated — it may hold what a hand
 	// edit put there — so one this Fugaro cannot read leaves prev nil and counts
 	// every executable key as changed: config publish's own fail-closed default.
-	prev, problems := config.ParseProjectLayer(old, target.anchor)
+	prev, problems := config.ParseProjectRepos(old, target.anchor)
 	if len(problems) > 0 {
 		prev = nil
 	}
-	nextLayer, problems := config.ParseProjectLayer(next, target.anchor)
+	nextLayer, problems := config.ParseProjectRepos(next, target.anchor)
 	if len(problems) > 0 {
 		// A backstop and not a live path: settingsReparse read the edit back
 		// before this, in the same words. It is here so a document that cannot

@@ -1,0 +1,294 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gocloud.dev/gcerrors"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+// The names the repo settings had before this release: the local file's
+// suffix, the bucket object and the per-repository copies.
+const (
+	legacyReposFileSuffix = ".layer.yaml"
+	legacyReposKey        = "fugaro/project-layer.yaml"
+)
+
+func legacyReposCopyKey(slug string) string { return "builds/" + slug + "/project-layer.yaml" }
+
+// reposMoveStage moves the repo settings from the names an older release used
+// (R20). Nothing is deleted before its replacement is written, and a run in
+// flight carries its settings in its task, so no run reads what is removed.
+type reposMoveStage struct {
+	e *initEngine
+	// pending is set while the published object is still under its old name:
+	// the layer stage then leaves the project's settings alone, because
+	// publishing a stale local file over the missing new object would drop
+	// what the old one holds.
+	pending bool
+}
+
+// reposMoveBeforeDelete is a seam for the test that fails between the copy and
+// the delete.
+var reposMoveBeforeDelete = func() error { return nil }
+
+// moveReposObject is a seam for the test that fails the move.
+var moveReposObject = (*reposMoveStage).moveObject
+
+func newReposMoveStage(e *initEngine) *reposMoveStage {
+	s := &reposMoveStage{e: e}
+	e.reposMove = s
+	return s
+}
+
+func (*reposMoveStage) Name() string { return initflow.ReposMove }
+
+// SelfConfirming: the move asks nothing; it loses no data and copies before it deletes.
+func (*reposMoveStage) SelfConfirming() {}
+func (*reposMoveStage) Left() initflow.Left {
+	return initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}
+}
+
+type reposMovePlan struct {
+	newPath, oldPath   string
+	fileMove, fileBoth bool
+	url                string
+	object             bool // an old object is left in the bucket
+}
+
+func (s *reposMoveStage) plan(ctx context.Context) (*reposMovePlan, error) {
+	lc := s.e.r.lc
+	p := &reposMovePlan{}
+	np, err := localcfg.ReposFile(os.Getenv, lc.Name)
+	if err != nil {
+		return nil, userErr("the repo settings: %v", err)
+	}
+	p.newPath = np
+	p.oldPath = strings.TrimSuffix(np, ".repos.yaml") + legacyReposFileSuffix
+	if _, oerr := os.Lstat(p.oldPath); oerr == nil {
+		if _, nerr := os.Lstat(np); nerr == nil {
+			p.fileBoth = true
+		} else {
+			p.fileMove = true
+		}
+	}
+	if projectLayerBucketNote(lc) == "" && !fakeEndpointsOnGS(lc, recordReadURL(lc)) {
+		p.url = recordReadURL(lc)
+		b, berr := openRecordBucket(ctx, p.url)
+		// An open error leaves the layer stage unable to read the bucket too, so it
+		// publishes nothing; a read error on the old key alone is owed.
+		if berr == nil {
+			defer b.Close()
+			_, _, rerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
+			p.object = !errors.Is(rerr, blobx.ErrNotExist)
+		}
+	}
+	return p, nil
+}
+
+func (s *reposMoveStage) Check(ctx context.Context) (initflow.Status, error) {
+	p, err := s.plan(ctx)
+	if err != nil {
+		return initflow.Status{}, err
+	}
+	if !p.fileMove && !p.fileBoth && !p.object {
+		return initflow.Status{State: initflow.Skipped, Detail: "the repo settings are where this release reads them", Idle: true}, nil
+	}
+	return initflow.Status{State: initflow.Todo, Detail: "the repo settings are under their old names"}, nil
+}
+
+func (s *reposMoveStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	st, err := s.Check(ctx)
+	if err != nil {
+		return initflow.Plan{}, err
+	}
+	if st.State == initflow.Skipped {
+		return initflow.Plan{NothingToDo: true, Detail: st.Detail}, nil
+	}
+	return initflow.Plan{Detail: "move the repo settings file and object to their new names"}, nil
+}
+
+func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+	r := s.e.r
+	p, err := s.plan(ctx)
+	if err != nil {
+		return initflow.Outcome{}, err
+	}
+	changed := false
+	switch {
+	case p.fileMove:
+		if err := os.Rename(p.oldPath, p.newPath); err != nil {
+			return initflow.Outcome{}, userErr("moving %s to %s: %v", p.oldPath, p.newPath, oneLineCLI(err.Error()))
+		}
+		fmt.Fprintf(r.w, "moved %s to %s\n", p.oldPath, p.newPath)
+		changed = true
+	case p.fileBoth:
+		fmt.Fprintf(r.w, "warning: kept %s; compare it with %s, then delete the old file\n", p.newPath, p.oldPath)
+	}
+	if p.object {
+		if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+			s.pending = true
+			s.forgetLayer()
+			return initflow.Outcome{Changed: changed, Detail: "the published object waits for the owner", Left: &initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}}, nil
+		}
+		if err := settingsAccessGate(ctx, r.lc, "moving the published repo settings"); err != nil {
+			s.pending = true
+			s.forgetLayer()
+			fmt.Fprintf(r.w, "warning: the published repo settings stay under their old name: %s\n", oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: ")))
+			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
+		}
+		if err := moveReposObject(s, ctx, p); err != nil {
+			s.pending = true
+			s.forgetLayer()
+			if de, ok := err.(reposDifferErr); ok {
+				fmt.Fprintf(r.w, "warning: %s\n", de.Error())
+				return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
+			}
+			fmt.Fprintf(r.w, "warning: %s was not moved: %s; the next update retries\n", legacyReposKey, oneLineCLI(err.Error()))
+			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
+		}
+		changed = true
+		s.e.layer.forget()
+	}
+	return initflow.Outcome{Changed: changed, Detail: "moved the repo settings", Summary: "moved the repo settings"}, nil
+}
+
+// reposDifferErr is the move's refusal when the new object holds other bytes
+// than the old one: it is its own whole line, not a step's error wrapped.
+type reposDifferErr struct{ gen int64 }
+
+func (e reposDifferErr) Error() string {
+	return fmt.Sprintf("project-repos.yaml differs from project-layer.yaml (generation %d); compare, keep one", e.gen)
+}
+
+// moveObject merges this machine's file with the old object when the bucket
+// moved past the generation the file was written from, copies the object and
+// the per-repository copies to their new keys, and only then deletes the old
+// ones. A failure leaves the old objects for the next update.
+func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error {
+	r := s.e.r
+	lc := r.lc
+	b, err := openRecordBucket(ctx, p.url)
+	if err != nil {
+		return remote(fmt.Errorf("opening %s to move the repo settings: %w", p.url, err))
+	}
+	defer b.Close()
+	old, oldGen, err := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes)
+	if err != nil {
+		return remote(fmt.Errorf("reading %s: %w", legacyReposKey, err))
+	}
+	cur, _, nerr := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	switch {
+	case nerr == nil:
+		// An older CLI's publish after the move lands here: deleting the old object
+		// would let the next merge drop that edit, so differing bytes keep both.
+		if !bytes.Equal(cur, old) {
+			return reposDifferErr{oldGen}
+		}
+	case !errors.Is(nerr, blobx.ErrNotExist):
+		return remote(fmt.Errorf("reading %s: %w", config.ReposKey, nerr))
+	default:
+		if err := reposMergeBeforeMove(ctx, r.w, b, lc, p.newPath, old, oldGen, r.o.layerMerge); err != nil {
+			return err
+		}
+		newGen, err := b.Create(ctx, config.ReposKey, old, "application/yaml")
+		if err != nil && !errors.Is(err, blobx.ErrExists) {
+			return remote(fmt.Errorf("writing %s: %w", config.ReposKey, err))
+		}
+		if err == nil {
+			if lc.LayerGeneration != "" && newGen != 0 {
+				if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, newGen); err != nil {
+					return err
+				}
+			}
+			if failed := fanOutLayerSplit(ctx, nil, r.w, r.w, &cloudEnv{lc: lc, bucket: b}, &config.ProjectRepos{Raw: old}, newGen); failed > 0 {
+				return remote(fmt.Errorf("%d repository copy(ies) of the repo settings were not written; run %s again", failed, selfCommand()+" update"))
+			}
+		}
+	}
+	env := &cloudEnv{lc: lc, bucket: b}
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		slug, serr := env.repoSlug(repo, checkoutOf(ctx, repo))
+		if serr != nil {
+			continue
+		}
+		if derr := b.Delete(ctx, legacyReposCopyKey(slug)); derr != nil && gcerrors.Code(derr) != gcerrors.NotFound {
+			return remote(fmt.Errorf("removing %s: %w", legacyReposCopyKey(slug), derr))
+		}
+	}
+	if err := reposMoveBeforeDelete(); err != nil {
+		return err
+	}
+	switch derr := b.DeleteIf(ctx, legacyReposKey, oldGen, old); {
+	case derr == nil, gcerrors.Code(derr) == gcerrors.NotFound && !errors.Is(derr, blobx.ErrForbidden):
+	case errors.Is(derr, blobx.ErrConflict):
+		return userErr("%s changed while it was moved; the next update retries", legacyReposKey)
+	default:
+		return remote(fmt.Errorf("removing %s: %w", legacyReposKey, derr))
+	}
+	fmt.Fprintf(r.w, "moved %s to %s\n", legacyReposKey, config.ReposKey)
+	return nil
+}
+
+// reposMergeBeforeMove is today's pull-merge, against the old object: a file
+// written from an older generation takes in what was published since, so the
+// move carries no edit away.
+func reposMergeBeforeMove(ctx context.Context, w io.Writer, b *blobx.Bucket, lc *localcfg.Config, file string, old []byte, oldGen int64, resolve configmerge.Resolution) error {
+	rec, rerr := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	if rerr != nil || oldGen == 0 || rec == oldGen {
+		return nil
+	}
+	local, err := readReposFile(file)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return userErr("reading %s to merge it: %s", file, oneLineCLI(err.Error()))
+	case bytes.Equal(local, old):
+		return nil
+	}
+	l, ps := projectLayerProblems(local, lc)
+	if len(ps) > 0 {
+		return userErr("%s is invalid and older than the published settings; fix it, then run %s update", file, selfCommand())
+	}
+	lr := layerRecord{path: policyConfigPath(lc), lc: lc, file: file, resolve: resolve}
+	next, merged, err := layerToWrite(ctx, w, b, legacyReposKey, l, old, oldGen, nil, lr)
+	if err != nil {
+		return err
+	}
+	if merged {
+		return writeMergedLayer(w, file, local, next.Raw)
+	}
+	return nil
+}
+
+func (s *reposMoveStage) Verify(ctx context.Context) error {
+	p, err := s.plan(ctx)
+	if err != nil {
+		return err
+	}
+	if p.fileMove {
+		return fmt.Errorf("%s is still there", p.oldPath)
+	}
+	return nil
+}
+
+func (s *reposMoveStage) forgetLayer() {
+	if s.e.layer != nil {
+		s.e.layer.forget()
+	}
+}
