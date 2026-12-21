@@ -2480,6 +2480,13 @@ var runAccountGrants = setOf(
 	`google_cloud_run_v2_job_iam_member | google_project_iam_custom_role.job_runner.name | name=google_cloud_run_v2_job.history[0].name | google_service_account.scheduler.member | for_each= | perms=run.jobs.run,run.jobs.runWithOverrides`,
 	`google_cloud_run_v2_job_iam_member | google_project_iam_custom_role.job_runner.name | name=google_cloud_run_v2_job.coordinator[0].name | google_service_account.scheduler.member | for_each= | perms=run.jobs.run,run.jobs.runWithOverrides`,
 
+	// The credentials service's launch grant on each profile job: the job
+	// runner role is run.jobs.run and run.jobs.runWithOverrides on that one
+	// job, with no storage permission, no IAM and no actAs, so it reaches
+	// nothing of the runs bucket's root. The role is a literal path, which is
+	// why the scan cannot resolve its permissions.
+	`google_cloud_run_v2_job_iam_member | "projects/${var.project}/roles/fugaroJobRunner" | name=google_cloud_run_v2_job.this.name | var.launch_member | for_each= | perms=?`,
+
 	// The deployer account's (D75, Task 1.5): the identity an agent-authored
 	// root is applied as, and the only project-level grant of a storage write
 	// role this test admits. The unconditioned role holds no storage

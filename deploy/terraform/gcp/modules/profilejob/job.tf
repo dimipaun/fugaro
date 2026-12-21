@@ -2,7 +2,7 @@
 # J2b): the job of one (profile, catalog entry), on the one service account
 # every profile job runs as.
 #
-# It holds nothing. There is no secret_env loop, no bucket condition and no
+# It holds no secret. There is no secret_env loop, no bucket condition and no
 # service account of its own: a run claims its identity before it reads
 # anything and then opens the bucket, the forge, the model and the secrets on
 # tokens that identity is served (contract-run-scope.md, F18), so what a job
@@ -98,4 +98,19 @@ resource "google_cloud_run_v2_job" "this" {
       error_message = "the job must not set FUGARO_RUN: it is the launch override that says which run an execution is, so a job that carried one would run every execution as that run"
     }
   }
+}
+
+# The one right on the job: to start it. The credentials service's launch route
+# holds it, so a launcher who is not a project owner starts a run through the
+# service and not with a grant of their own. It is the role's literal path, as
+# no output of the installation module reaches this one without a cycle, and it
+# is one binding per job, to one member, with no condition.
+resource "google_cloud_run_v2_job_iam_member" "launch" {
+  count = var.launch_member == "" ? 0 : 1
+
+  project  = var.project
+  location = var.region
+  name     = google_cloud_run_v2_job.this.name
+  role     = "projects/${var.project}/roles/fugaroJobRunner"
+  member   = var.launch_member
 }
