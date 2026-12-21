@@ -7,7 +7,7 @@ Owner: Dimi Paun. `spec.md` holds issue #6121, unchanged. It was reconciled and 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F7, decisions D4720–D4723 with the owner's answers, resolutions R1–R3. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F7, decisions D4720–D4723 with the owner's answers (D4722 amended after review), resolutions R1–R3, open item O1. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 2 tasks in one level (C1, D1), in the 0.45.0 gate. None approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

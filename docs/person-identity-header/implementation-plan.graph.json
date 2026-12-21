@@ -15,9 +15,8 @@
         "paths": [
           "internal/creds/personcheck.go",
           "internal/creds/personact.go",
-          "internal/creds/personcheck_test.go",
-          "internal/creds/personact_test.go",
-          "internal/credsvc/wire.go"
+          "internal/credsvc/wire.go",
+          "internal/cli/person_identity_header_test.go"
         ]
       }
     },
