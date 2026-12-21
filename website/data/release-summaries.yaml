@@ -117,3 +117,4 @@ summaries:
   v0.43.0: Adding a repository to a project is one command that asks nothing, removals and policy changes no longer ask you to type a name and are refused while a run needs them, a launch's credential comes from the project's routing table, and fugaro update repairs more of an installation by itself.
   v0.44.0: fugaro update, fugaro doctor and config writes print a short screen with a summary and the log kept aside, a merge judge can run its own model, and a URL with a password is never printed.
   v0.45.0: Launches go through the credentials service, grades become engines in one fugaro update, and the project repo settings have a clearer name and file.
+  v0.45.1: fugaro update no longer stops at Rebuilding the catalog images on a catalog entry that is a prebuilt image.

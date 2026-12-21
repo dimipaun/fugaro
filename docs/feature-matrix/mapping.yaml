@@ -598,4 +598,16 @@ excluded:
     reason: "Changes how existing commands print their result, not a capability of their own."
   - spec: merge-judge-slot
     reason: "Lets the merge judge run any model the project allows: a setting of an existing step, not a capability of its own."
+  - spec: catalog-build-converge-cycle
+    reason: "Orders the catalog image build and the converge so a new project comes up in one pass: a fix to update and launch, not a capability of its own."
+  - spec: person-identity-header
+    reason: "Fixes the person calls to the credentials service behind Cloud Run: not a capability of its own."
+  - spec: job-launch-grant
+    reason: "Not shipped whole: its feature row is written when the last task, which ends the direct start, ships."
+  - spec: fixes-after-0-45-0-batch
+    reason: "A batch of fixes after 0.45.0, not a capability of its own."
+  - spec: followups-after-0-44-0
+    reason: "A batch of fixes after 0.44.0, not a capability of its own."
+  - spec: craft-effort
+    reason: "Not built yet: its feature row is written when its tasks land."
 retired: []
