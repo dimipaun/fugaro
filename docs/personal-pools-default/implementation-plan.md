@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
+**Status: nothing is implemented; all 15 tasks approved by the owner on 2026-12-21, none launched, scheduled for 0.46.0.** Answers that shaped the plan:
 - D4760, R1, R2, R3a, R8a: a person's only non-empty personal pool serves their runs with no designation (S1).
 - D4762, R3: two or more pools and no designation are refused at the slip grant (S2) and at the call (S1).
 - D4770, R3b: the grant pins the pool it resolved in the slip, so a pool added mid-run never disturbs a running or resumed run (S2). R3c: a launcher with no pool is not counted as a fallback (S1).
