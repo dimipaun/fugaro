@@ -29,7 +29,7 @@ func askLaunchRoute(t *testing.T, status int, body []byte, callErr error) (docto
 		return status, body, callErr
 	}
 	t.Cleanup(func() { launchRouteCall = prev })
-	out := doctorLaunchRoute(context.Background(), launchRouteConfig())
+	out := doctorLaunchRouteProbe(context.Background(), launchRouteConfig())
 	if len(out) != 1 {
 		t.Fatalf("checks = %d, want 1", len(out))
 	}
@@ -43,14 +43,14 @@ func wireErr(typ string) []byte {
 	return jsonBody(map[string]string{"error": typ, "message": identitywire.LaunchRefusalMessage("x")})
 }
 
-func TestDoctorLaunchRouteAdmitted(t *testing.T) {
+func TestDoctorLaunchProbeAdmitted(t *testing.T) {
 	c, _ := askLaunchRoute(t, http.StatusOK, jsonBody(identitywire.LaunchResponse{Admitted: true}), nil)
 	if !c.OK || c.Severity != "info" || c.ID != "launch-route" {
 		t.Fatalf("admitted = %+v", c)
 	}
 }
 
-func TestDoctorLaunchRouteNotServedIsInfoNotAFailure(t *testing.T) {
+func TestDoctorLaunchProbeNotServedIsInfoNotAFailure(t *testing.T) {
 	for name, status := range map[string]int{"404": http.StatusNotFound, "405": http.StatusMethodNotAllowed, "503": http.StatusServiceUnavailable} {
 		body := []byte("{}")
 		if status == http.StatusServiceUnavailable {
@@ -63,7 +63,7 @@ func TestDoctorLaunchRouteNotServedIsInfoNotAFailure(t *testing.T) {
 	}
 }
 
-func TestDoctorLaunchRouteRefusalWarns(t *testing.T) {
+func TestDoctorLaunchProbeRefusalWarns(t *testing.T) {
 	c, _ := askLaunchRoute(t, credsvc.StatusRequestRefused, wireErr(identitywire.LaunchNotAdmitted), nil)
 	reason, _ := identitywire.LaunchReason(identitywire.LaunchNotAdmitted)
 	if c.Severity != "warning" || !strings.Contains(c.Problem, reason) || c.Fix == "" {
@@ -71,7 +71,7 @@ func TestDoctorLaunchRouteRefusalWarns(t *testing.T) {
 	}
 }
 
-func TestDoctorLaunchRouteUnreachableAndUnusableWarn(t *testing.T) {
+func TestDoctorLaunchProbeUnreachableAndUnusableWarn(t *testing.T) {
 	c, _ := askLaunchRoute(t, 0, nil, errors.New("the credentials service did not answer"))
 	if c.Severity != "warning" || !strings.Contains(c.Problem, "did not answer") {
 		t.Fatalf("unreachable = %+v", c)
@@ -86,19 +86,19 @@ func TestDoctorLaunchRouteUnreachableAndUnusableWarn(t *testing.T) {
 	}
 }
 
-func TestDoctorLaunchRouteNoServiceAsksNothing(t *testing.T) {
+func TestDoctorLaunchProbeNoServiceAsksNothing(t *testing.T) {
 	prev := launchRouteCall
 	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
 		t.Error("asked a service that is not configured")
 		return 0, nil, nil
 	}
 	t.Cleanup(func() { launchRouteCall = prev })
-	if out := doctorLaunchRoute(context.Background(), &localcfg.Config{}); len(out) != 0 {
+	if out := doctorLaunchRouteProbe(context.Background(), &localcfg.Config{}); len(out) != 0 {
 		t.Fatalf("checks = %+v", out)
 	}
 }
 
-func TestDoctorLaunchRouteLinesAreShort(t *testing.T) {
+func TestDoctorLaunchProbeLinesAreShort(t *testing.T) {
 	cases := []struct {
 		status int
 		body   []byte
