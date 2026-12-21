@@ -63,9 +63,17 @@ type resolvedFile struct {
 // passes the same name.
 var getenvOS = os.Getenv
 
-// layerRead reads the canonical object; tests replace it.
+// layerRead reads the canonical object, or the one under its old name while
+// the move is owed, so a resolve sees the profiles and floors until then; tests
+// replace it.
 var layerRead = func(ctx context.Context, b *blobx.Bucket) ([]byte, int64, error) {
-	return b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	data, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	if errors.Is(err, blobx.ErrNotExist) {
+		if od, og, oerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes); oerr == nil {
+			return od, og, nil
+		}
+	}
+	return data, gen, err
 }
 
 // layerBucketOpener opens the runs bucket; tests replace it.

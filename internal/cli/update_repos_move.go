@@ -137,13 +137,13 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		fmt.Fprintf(r.w, "moved %s to %s\n", p.oldPath, p.newPath)
 		changed = true
 	case p.fileBoth:
-		fmt.Fprintf(r.w, "warning: kept %s; delete the old repo settings file %s\n", p.newPath, p.oldPath)
+		fmt.Fprintf(r.w, "warning: kept %s; compare it with %s, then delete the old file\n", p.newPath, p.oldPath)
 	}
 	if p.object {
 		if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
 			s.pending = true
 			s.forgetLayer()
-			return initflow.Outcome{Changed: changed, Detail: "moved the file; the published object waits for the owner", Left: &initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}}, nil
+			return initflow.Outcome{Changed: changed, Detail: "the published object waits for the owner", Left: &initflow.Left{Stage: initflow.ReposMove, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}}, nil
 		}
 		if err := settingsAccessGate(ctx, r.lc, "moving the published repo settings"); err != nil {
 			s.pending = true
@@ -179,10 +179,14 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	if err != nil {
 		return remote(fmt.Errorf("reading %s: %w", legacyReposKey, err))
 	}
-	_, _, nerr := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	cur, _, nerr := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
 	switch {
 	case nerr == nil:
-		fmt.Fprintf(r.w, "kept %s; removing the old %s\n", config.ReposKey, legacyReposKey)
+		// An older CLI's publish after the move lands here: deleting the old object
+		// would let the next merge drop that edit, so differing bytes keep both.
+		if !bytes.Equal(cur, old) {
+			return userErr("%s differs from %s (generation %d); compare them, keep one, delete the other", config.ReposKey, legacyReposKey, oldGen)
+		}
 	case !errors.Is(nerr, blobx.ErrNotExist):
 		return remote(fmt.Errorf("reading %s: %w", config.ReposKey, nerr))
 	default:

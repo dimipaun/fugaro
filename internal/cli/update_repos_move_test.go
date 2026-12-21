@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
 func legacyPath(t *testing.T) string {
@@ -331,5 +332,75 @@ func TestUpdateWithAnUnreadableOldObjectDoesNotFirstPublish(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); !os.IsNotExist(err) {
 		t.Errorf("the layer stage first-published with the old key unreadable: %v", err)
+	}
+}
+
+// An older CLI's publish after the move lands at the new key beside a leftover
+// old object; the next update must not delete the old one over it.
+func TestUpdateKeepsBothWhenAnOlderCLIPublishedAfterTheMove(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	theirs := layerWithRigor("critical")
+	if _, err := rig.b.Create(context.Background(), config.ReposKey, []byte(theirs), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != testProjectLayer {
+		t.Errorf("the old object was deleted or changed (%v):\n%s", gerr, got)
+	}
+	if got, _ := rig.text(t, config.ReposKey); got != theirs {
+		t.Errorf("the teammate's publish was replaced:\n%s", got)
+	}
+	if !strings.Contains(out+errOut, config.ReposKey+" differs from "+legacyReposKey) {
+		t.Errorf("the owed move is not named:\n%s%s", out, errOut)
+	}
+}
+
+// A write to the old key between the copy and the delete leaves the move owed.
+func TestUpdateConcurrentWriteToTheOldKeyLeavesTheMoveOwed(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, _ := legacyOnGCS(t)
+	changed := layerWithRigor("critical")
+	prev := reposMoveBeforeDelete
+	reposMoveBeforeDelete = func() error { rig.putLegacy(t, changed); return nil }
+	t.Cleanup(func() { reposMoveBeforeDelete = prev })
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if got, gerr := rig.text(t, legacyReposKey); gerr != nil || got != changed {
+		t.Errorf("the old object was deleted over a concurrent write (%v):\n%s", gerr, got)
+	}
+	if !strings.Contains(out+errOut, "changed while it was moved") {
+		t.Errorf("the owed move is not named:\n%s%s", out, errOut)
+	}
+}
+
+// The move asks nothing: a stage that is not self-confirming waits for a
+// typed confirmation, which a pipe or an agent cannot give.
+func TestUpdateMoveAsksNothing(t *testing.T) {
+	var st any = &reposMoveStage{}
+	if _, ok := st.(initflow.SelfConfirming); !ok {
+		t.Fatal("the move would ask for a typed confirmation")
+	}
+}
+
+// Until the move is done a resolve reads the settings under their old name.
+func TestLayerReadFallsBackToTheOldObject(t *testing.T) {
+	r := newLayerRig(t, "")
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(legacyReposKey)), testProjectLayer)
+	b, err := blobx.Open(context.Background(), "file://"+r.runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	data, _, err := layerRead(context.Background(), b)
+	if err != nil || string(data) != testProjectLayer {
+		t.Fatalf("layerRead = %q, %v; want the old object", data, err)
 	}
 }

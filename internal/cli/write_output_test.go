@@ -103,7 +103,7 @@ func TestModelsUseOneKeyIsThreeLines(t *testing.T) {
 		layer := localLayerPath(t)
 		if lines[0] != "vision → claude-opus-5" ||
 			!strings.HasPrefix(lines[1], "  ✔ saved") || !strings.Contains(lines[1], layer) ||
-			!strings.HasPrefix(lines[2], "✔ Publishing the project layer") {
+			!strings.HasPrefix(lines[2], "✔ Publishing the repo settings") {
 			t.Errorf("the three lines are not What, saved, publish:\n%s", strings.Join(lines, "\n"))
 		}
 	}
@@ -169,14 +169,14 @@ func TestModelsUseFailedPublishHasNoTable(t *testing.T) {
 	if lines[0] != "vision → claude-opus-5" || !strings.HasPrefix(lines[1], "  ✔ saved") {
 		t.Errorf("the failure does not open on What and saved:\n%s", all)
 	}
-	for _, want := range []string{"✖ Publishing the project layer", "Error: ", "stopped at layer"} {
+	for _, want := range []string{"✖ Publishing the repo settings", "Error: ", "stopped at layer"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the failure block lacks %q:\n%s", want, all)
 		}
 	}
 	// Once each: a refusal inside the write that prints its collected lines
 	// and then hands them on prints them twice.
-	for _, once := range []string{"✔ saved", "✖ Publishing the project layer", "Error: ", "stopped at layer"} {
+	for _, once := range []string{"✔ saved", "✖ Publishing the repo settings", "Error: ", "stopped at layer"} {
 		if n := strings.Count(all, once); n != 1 {
 			t.Errorf("%q printed %d times, want once:\n%s", once, n, all)
 		}

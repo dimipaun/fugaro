@@ -1469,7 +1469,7 @@ func TestTheLayerStageAfterAWriteWithNoRepos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
-	if !strings.Contains(screen, "Publishing the project layer published\n") {
+	if !strings.Contains(screen, "Publishing the repo settings published\n") {
 		t.Errorf("no repositories should leave a bare published:\n%s", screen)
 	}
 	if strings.Contains(screen, "read it") {

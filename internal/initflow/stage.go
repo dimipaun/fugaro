@@ -572,7 +572,7 @@ var displayNames = map[string]string{
 	WorkspaceProject:   "Creating the workspace project",
 	ReposMove:          "Moving the repo settings",
 	Lift:               "Migrating the repository settings",
-	Layer:              "Publishing the project layer",
+	Layer:              "Publishing the repo settings",
 	Checkout:           "Updating the checkout",
 	Unit:               "Installing the login unit",
 	Compute:            "Provisioning the compute backend",
