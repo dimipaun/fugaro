@@ -4,8 +4,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. #5985 items 1 and 4 have no task here; they are grade-engines L1, X1b, R1 and U1 (D4646). Answers that shaped the plan:
 - D4640, D4641: `project use` saves a default project; an agent session never reads it and cannot set it (P1, P2, P3).
-- D4642, D4643: a repository entry leaves out `base_branch` and `provider` when they equal the project's. Readers fall back to the entry, then `defaults.git.provider`, then the project's only forge (E1 to E4b).
-- D4644, D4647: the service and the launcher share one per-workflow rule; the refusal is short and has a fix line (W1 to W3).
+- D4642, D4643 (both amended after review): `localcfg` fills an entry's missing `provider` from the layer's `defaults.git.provider`, and its missing `base_branch` from the config's own `base_branch`, when it loads. `Marshal` leaves out a value equal to the fill (E1, E2).
+- D4644, D4647: the service and the launcher share one per-workflow rule; the refusal is short and has a fix line (W1 to W4).
 - D4645: the ADC quota project pays for the first enables, after a preflight (C1, C2).
 
 ## Conventions
@@ -23,8 +23,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A `dockerfile:` or `image:` workflow's key, a pinned workflow's key and a key under an unread repository are never dropped (K1).
 - `doctor` never reports a false OK because a key is gone (K1's `TestDoctorBrokeringChecksTheMarkedDefaultsJob`).
 - The service admits exactly the job `JobEntryFor` names for the ask's repository and workflow, and nothing wider (W2). The launcher never launches a job the service would refuse (W3).
-- No entry is written without `provider` before every reader falls back (E4a and E4b wait on E2 and E3).
-- An agent session never reads or writes the saved default (P1's `TestSelectIgnoresTheDefaultInAnAgentSession`, P2's `TestProjectUseRefusedInAnAgentSession`).
+- No reader ever sees an entry without `provider` that it saw with one before: the fill happens at load, in the same change that leaves the key out (E1's `TestLoadFillsAndMarshalLeavesOut`). Changing `defaults.git.provider` later moves every entry that has no `provider` of its own; that is the point of leaving it out.
+- An agent session never reads or writes the saved default (P1's `TestSelectIgnoresTheDefaultInAnAgentSession`, P2's `TestProjectUseRefusedInAnAgentSession`). The owner's own IDE terminal is not an agent session (P1's `TestSelectReadsTheDefaultInAnIDETerminal`). The default never beats `byOrigin` (P1's `TestSelectByOriginBeatsTheDefault`).
 - `setup --create-project` sends no `services enable` billed to the new project before Service Usage is on there (C2's `TestCreateProjectFirstEnablesBillTheQuotaProject`).
 
 ## Slices and tasks
@@ -32,11 +32,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice K: `wi-keys` (#5901)
 
 #### K1: `update` drops redundant and stale `workflow_images` keys
-- Acceptance: in `jobModelPlans`'s `!jobModelWorkflow(w)` branch, a key whose workflow pins no entry and resolves to the plan's default entry is dropped, as a `base` key is today. A key under a repository `update` read, whose workflow is not in that view's `Cfg.Workflows`, is dropped. A key under an unread repository, a pinned key and an own-image workflow's key are kept. The "until T5" comments go. `doctor_brokering.go` checks the jobs of `Policy.ProfileJobEntries`, not only those `lc.WorkflowImages` names. The redundancy test is one exported-in-package predicate, `workflowKeyRedundant`, which K2 reuses.
+- Acceptance: in `jobModelPlans`'s `!jobModelWorkflow(w)` branch, a key whose workflow pins no entry and resolves to an entry equal to both the plan's default entry and the published node's `DefaultEntry()` is dropped, as a `base` key is today (F3). A key under a repository `update` read, whose workflow is not in that view's `Cfg.Workflows`, is dropped. A key under an unread repository, a pinned key and an own-image workflow's key are kept. The "until T5" comments go. `doctor_brokering.go` checks the jobs of `Policy.ProfileJobEntries`, not only those `lc.WorkflowImages` names. The redundancy test is one exported-in-package predicate, `workflowKeyRedundant`, which K2 reuses.
 - Files: `internal/cli/update_job_model_migrate.go`, `internal/cli/update_job_model_migrate_test.go`, `internal/cli/update_base_mapping_test.go`, `internal/cli/doctor_brokering.go`, `internal/cli/doctor_brokering_test.go`.
-- Interfaces: produces `workflowKeyRedundant(w config.Workflow, entry, defaultEntry string) bool`.
-- Tests: `TestUpdateDropsAKeyNamingTheMarkedDefault`, `TestUpdateDropsTheKeyOfARemovedWorkflow`, `TestUpdateKeepsAnOwnImageWorkflowsDefaultKey`, `TestUpdateMarkedDefaultAgreesWithPolicyDefault` (U1), `TestDoctorBrokeringChecksTheMarkedDefaultsJob` (all new); `TestUpdateKeepsMarkedDefaultMapping`, `TestUpdateKeepsTheResolvedEntrysJobDeclared` and `TestCloneWorkflowMapsToTheDefaultEntry` change to the new rule; `TestUpdateKeepsAPublishedWorkflowImageForAnUnreadRepository` and `TestUpdateKeepsBaseKeyBesideOtherDefault` stay as they are.
-- Command: `go test ./internal/cli/ -run 'TestUpdateDrops|TestUpdateKeeps|TestUpdateMarkedDefault|TestCloneWorkflow|TestDoctorBrokering' -count=1`
+- Interfaces: produces `workflowKeyRedundant(w config.Workflow, entry, planDefault, nodeDefault string) bool`.
+- Tests: `TestUpdateDropsAKeyNamingTheMarkedDefault`, `TestUpdateDropsTheKeyOfARemovedWorkflow`, `TestUpdateKeepsAnOwnImageWorkflowsDefaultKey`, `TestUpdateKeepsAKeyWhenTheTwoDefaultsDiffer`, `TestDoctorBrokeringChecksTheMarkedDefaultsJob` (all new); `TestUpdateKeepsMarkedDefaultMapping`, `TestUpdateKeepsTheResolvedEntrysJobDeclared` and `TestCloneWorkflowMapsToTheDefaultEntry` change to the new rule; `TestUpdateKeepsAPublishedWorkflowImageForAnUnreadRepository` and `TestUpdateKeepsBaseKeyBesideOtherDefault` stay as they are.
+- Command: `go test ./internal/cli/ -run 'TestUpdateDrops|TestUpdateKeeps|TestCloneWorkflow|TestDoctorBrokering' -count=1`
 - Red step: `TestUpdateDropsAKeyNamingTheMarkedDefault` fails today, because the key is kept.
 - Depends on: none.
 - Commit: `update: drop workflow_images keys the launch resolves anyway, and keys of removed workflows (#5901)`
@@ -50,96 +50,66 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Red step: `TestReposAddWritesNoKeyForTheMarkedDefault` fails today.
 - Depends on: K1 (it reuses `workflowKeyRedundant`, and the parity test compares with `update`'s new rule).
 - Commit: `repos add: write a workflow_images key only where it differs from the default (#5901)`
-- Reviewer tier: security (it touches a plugin skill reference).
+- Reviewer tier: opus with an independent review (it touches a plugin skill reference).
 
 ### Slice C: `create-project` (#5915)
 
 #### C1: infra: a quota-project preflight, Service Usage first, and the propagation retry
-- Acceptance: `infra.QuotaProjectAPIsOff(ctx, pc, quota string) ([]string, error)` (new) returns, of the APIs F10 names (Cloud Resource Manager, Firebase, Cloud Billing, Service Usage), those that are off on `quota`. `serviceusage.googleapis.com` is enabled before `ProjectBillingAPIs`. `EnableService` retries a `USER_PROJECT_DENIED` on the schedule `resourceManagerRetries` uses, and gives up with the error it last saw. The package comment's quota paragraph says who pays for the first enables.
+- Acceptance: `infra.QuotaProjectAPIsOff(ctx, pc, quota string) ([]string, error)` (new) returns, of the APIs F10 names (Cloud Resource Manager, Firebase, Cloud Billing, Service Usage), those that are off on `quota`. `serviceusage.googleapis.com` is enabled before `ProjectBillingAPIs`. A `SERVICE_DISABLED` for Service Usage on the quota project itself counts as "off". `infra.PropagationRetries` (new) holds the schedule `resourceManagerRetries` uses today (5s, 10s, 15s, then 30s five times), and `EnableService` retries a `USER_PROJECT_DENIED` on it, giving up with the error it last saw. The package comment's quota paragraph says who pays for the first enables.
 - Files: `internal/infra/projectcreate.go`, `internal/infra/apis.go`, `internal/infra/projectcreate_test.go`, `internal/infra/apis_test.go`.
-- Interfaces: produces `QuotaProjectAPIsOff` and `EnableForProject`'s new order.
-- Tests: `TestQuotaProjectAPIsOffNamesEachOne`, `TestEnableServiceRetriesUserProjectDenied`, `TestEnableForProjectStartsWithServiceUsage` (all new); `TestCreateSequence`.
-- Command: `go test ./internal/infra/ -run 'TestQuotaProject|TestEnableService|TestEnableForProject|TestCreateSequence' -count=1`
+- Interfaces: produces `QuotaProjectAPIsOff`, `PropagationRetries` and `EnableForProject`'s new order.
+- Tests: `TestQuotaProjectAPIsOffNamesEachOne`, `TestQuotaProjectServiceUsageOffCountsAsOff`, `TestEnableServiceRetriesUserProjectDenied`, `TestEnableForProjectStartsWithServiceUsage` (all new); `TestCreateSequence`, `TestAPIDisabledNamesQuotaProject`.
+- Command: `go test ./internal/infra/ -run 'TestQuotaProject|TestEnableService|TestEnableForProject|TestCreateSequence|TestAPIDisabled' -count=1`
 - Red step: `TestEnableServiceRetriesUserProjectDenied` fails today, on the first 403.
 - Depends on: none.
 - Commit: `infra: preflight the ADC quota project, enable Service Usage first, retry a propagating owner binding (#5915)`
 - Reviewer tier: standard.
 
 #### C2: setup: run the preflight before anything is created; the quota project pays for the first enables
-- Acceptance: `projectStage.Apply` runs the preflight before `ReadProject` on a create. Any API off prints one line naming `gcloud services enable <apis> --project <quota>` and stops, with nothing created. With no ADC quota project at all, it names `gcloud auth application-default set-quota-project`. `billToProject` enables Service Usage and `ProjectBillingAPIs` through the clients with no quota override (the ADC quota project pays), then switches `s.pc` to the new project. Check 27's prerequisite names all four APIs, and Check 1470 is added.
-- Files: `internal/cli/init_project.go`, `internal/cli/init_project_test.go`, `docs/gcp-live-checklist.md`.
-- Tests: `TestCreateProjectPreflightNamesTheQuotaProjectLine`, `TestCreateProjectWithNoQuotaProjectNamesSetQuotaProject`, `TestCreateProjectFirstEnablesBillTheQuotaProject` (all new); `TestCreatedProjectIsEnabledForItsOwnBilling` (the enable paths stay under `/projects/<new>/`); `TestAPIDisabledNamesQuotaProject`.
-- Command: `go test ./internal/cli/ -run 'TestCreateProject|TestCreatedProject|TestAPIDisabled|Docs' -count=1`
+- Acceptance: `projectStage.Apply` runs the preflight before `ReadProject` on a create. Any API off prints one line naming `gcloud services enable <apis> --project <quota>` and stops, with nothing created. With no ADC quota project at all, it names `gcloud auth application-default set-quota-project`. The quota project is read with `adcInfo` (`GOOGLE_CLOUD_QUOTA_PROJECT`, then the ADC file's `quota_project_id`); tests point `GOOGLE_APPLICATION_CREDENTIALS` at a file in `t.TempDir()`. `resourceManagerRetries` is replaced by `infra.PropagationRetries`. `billToProject` enables Service Usage and `ProjectBillingAPIs` through the clients with no quota override (the ADC quota project pays), then switches `s.pc` to the new project. Check 27's prerequisite names all four APIs, and Check 1470 is added.
+- Files: `internal/cli/init_project.go`, `internal/cli/init_project_test.go`, `internal/cli/init.go`, `internal/cli/init_apis_test.go`, `docs/gcp-live-checklist.md`.
+- Tests: `TestCreateProjectPreflightNamesTheQuotaProjectLine`, `TestCreateProjectWithNoQuotaProjectNamesSetQuotaProject`, `TestCreateProjectFirstEnablesBillTheQuotaProject` (all new); `TestCreatedProjectIsEnabledForItsOwnBilling` (the enable paths stay under `/projects/<new>/`); the `resourceManager` tests in `init_apis_test.go`.
+- Command: `go test ./internal/cli/ -run 'TestCreateProject|TestCreatedProject|TestResourceManager|Docs' -count=1`
 - Red step: `TestCreateProjectFirstEnablesBillTheQuotaProject` fails today: the enables carry the new project as their quota project.
-- Depends on: C1 (it calls `QuotaProjectAPIsOff` and relies on the new enable order).
+- Depends on: C1 (it calls `QuotaProjectAPIsOff` and `PropagationRetries`, and relies on the new enable order).
 - Commit: `setup: --create-project reaches billing with no manual enable (#5915)`
 - Reviewer tier: standard.
 - Owner-run: Check 1470 (below).
 
 ### Slice E: `entry-keys` (#5917)
 
-#### E1: one provider fallback
-- Acceptance: `repoProvider(lc *localcfg.Config, layerDefault, repo string) (string, error)` (new) returns, in order: the entry's `provider`; the layer's `defaults.git.provider`; the project's only forge (F18: every `allow_repos` entry names one literal provider, and every entry that states a provider states it). With none of them it returns an error that names `repos.<name>.provider`. It is pure: the caller passes the layer value.
-- Files: `internal/cli/repo_provider.go` (new), `internal/cli/repo_provider_test.go` (new).
-- Interfaces: produces `repoProvider`.
-- Tests: `TestRepoProviderOrder`, `TestRepoProviderSoleForge`, `TestRepoProviderWildcardProviderIsNotSole`, `TestRepoProviderNoneRefuses` (all new).
-- Command: `go test ./internal/cli/ -run 'TestRepoProvider' -count=1`
-- Red step: the tests do not compile until the function exists.
+#### E1: `localcfg` fills what the project says, and leaves it out on write
+- Acceptance: `Load` and `LoadProject` read `defaults.git.provider` from the layer file beside the config (`LayerFile`). They fill each entry's empty `Provider` with it, and each entry's empty `BaseBranch` with the config's own `BaseBranch` when that is set, and they remember both values. `(*Config).Marshal` leaves out an entry's `provider` equal to the remembered layer default, and its `base_branch` equal to the config's `BaseBranch`. A layer file that is missing or unreadable means no provider fill and no provider strip: the config loads and writes as today. A config never loaded (built in memory) is written in full. An entry whose provider differs from the default keeps it. `Repo.Provider`'s doc states the order.
+- Files: `internal/localcfg/localcfg.go`, `internal/localcfg/repo_defaults.go` (new), `internal/localcfg/repo_defaults_test.go` (new).
+- Interfaces: produces the load-time fill and the `Marshal` strip; no new exported name is needed by another task.
+- Tests: `TestLoadFillsAndMarshalLeavesOut`, `TestLoadWithNoLayerFileChangesNothing`, `TestMarshalKeepsADifferentProvider`, `TestMarshalKeepsABranchWhenTheConfigNamesNone`, `TestLoadMarshalRoundTripIsStable`, `TestMarshalOfAnUnloadedConfigIsFull` (all new).
+- Command: `go test ./internal/localcfg/ -run 'TestLoad|TestMarshal' -count=1`
+- Red step: `TestLoadFillsAndMarshalLeavesOut` fails today: the provider stays empty after load.
 - Depends on: none.
-- Commit: `cli: one provider fallback for a repository entry with none (#5917)`
+- Commit: `localcfg: an entry states only the provider and base branch that differ from the project's (#5917)`
 - Reviewer tier: standard.
 
-#### E2: launches and `config publish` read the fallback
-- Acceptance: `cloudEnv.repoSlug` and `providerFix` fall back through `repoProvider` before the checkout's `git.provider`. The `config publish` fan-out uses `env.repoSlug`, and its "never guessed" comment goes. A `--repo` launch outside a checkout of an entry without `provider` resolves its slug.
-- Files: `internal/cli/cloud.go`, `internal/cli/config_publish.go`, `internal/cli/repo_provider_readers_test.go` (new).
-- Tests: `TestRepoSlugFallsBackToTheLayerDefault`, `TestRepoSlugFallsBackToTheSoleForge`, `TestConfigPublishFanOutUsesTheFallback` (all new).
-- Command: `go test ./internal/cli/ -run 'TestRepoSlug|TestConfigPublishFanOut' -count=1`
-- Red step: `TestRepoSlugFallsBackToTheLayerDefault` fails today, with the "not known here" refusal.
-- Depends on: E1 (it calls `repoProvider`; a stub would be the same size as E1).
-- Commit: `cli: a launch and config publish resolve an entry's provider from the project (#5917)`
-- Reviewer tier: standard.
-
-#### E3: accounts and `repos ls` read the fallback
-- Acceptance: `localcfg.(*Config).PolicyRepos` takes the fallback provider and uses it for an entry without one, so `DeriveOwnAccounts` gets every repository's provider. `reposViewLocalOf` spells an entry without `provider` through `repoProvider`.
-- Files: `internal/localcfg/localcfg.go`, `internal/localcfg/policy_repos_test.go` (new), `internal/cli/repos_view.go`, `internal/cli/repos_view_test.go`, plus each caller of `PolicyRepos` that the compiler names.
-- Tests: `TestPolicyReposFillsTheFallbackProvider` (new), `TestReposViewSpellsAnEntryWithNoProvider` (new).
-- Command: `go test ./internal/localcfg/ ./internal/cli/ -run 'TestPolicyRepos|TestReposView' -count=1`
-- Red step: `TestReposViewSpellsAnEntryWithNoProvider` fails today: the entry "cannot be spelled".
-- Depends on: E1 (as E2).
-- Commit: `cli: accounts and repos ls resolve an entry's provider from the project (#5917)`
-- Reviewer tier: standard.
-
-#### E4a: `repos add` leaves out what the project already says
-- Acceptance: `reposEnrolmentEntry` and the bulk add leave `base_branch` out when it equals the project's (or `main` when the project names none), and `provider` out when it equals `repoProvider`'s fallback. `reposEntryMerge` and `reposEntryEqual` treat an absent key as the fallback, so re-adding is idempotent. `projectGitHubAppID` reads the provider through `repoProvider`. The `repos add` row in `docs/project-layer.md` says so.
-- Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_converge_test.go`, `internal/cli/project_enroll_bulk.go`, `docs/project-layer.md`.
-- Tests: `TestReposAddLeavesOutTheProjectBaseBranch`, `TestReposAddLeavesOutTheProjectProvider`, `TestReposAddKeepsADifferentProvider`, `TestReposAddAgainIsANoOp` (all new); the `enrolledRigLocal` fixtures change.
-- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestProjectEnroll|Docs' -count=1`
-- Red step: `TestReposAddLeavesOutTheProjectBaseBranch` fails today.
-- Depends on: E2 and E3 (no entry loses `provider` before every reader falls back); K2 (one file, `project_enroll_converge.go` and its test).
-- Commit: `repos add: an entry states only the provider and base branch that differ from the project's (#5917)`
-- Reviewer tier: standard.
-
-#### E4b: `update` leaves out what the project already says
-- Acceptance: `repoEntryFrom` and `recordCredentialsServiceReady` apply E4a's rule. `localcfg.Repo.Provider`'s doc states the fallback order. An installation whose entries all state both keys converges: one `update` leaves out the redundant ones and changes nothing else.
-- Files: `internal/cli/init.go`, `internal/cli/init_credentials.go`, `internal/localcfg/localcfg.go`, `internal/cli/init_repo_entry_test.go` (new).
-- Tests: `TestUpdateLeavesOutTheProjectBaseBranch`, `TestUpdateLeavesOutTheProjectProvider`, `TestUpdateConvergesAnEntryStatingBothKeys` (all new).
-- Command: `go test ./internal/cli/ -run 'TestUpdateLeavesOut|TestUpdateConvergesAnEntry' -count=1`
-- Red step: `TestUpdateLeavesOutTheProjectBaseBranch` fails today.
-- Depends on: E2 and E3 (as E4a); E3 (one file, `localcfg.go`).
-- Commit: `update: an entry states only the provider and base branch that differ from the project's (#5917)`
+#### E2: the writers and their tests follow
+- Acceptance: `repos add` (single and bulk) and `update` leave out the keys E1 strips, through `Marshal`, and re-adding a repository is a no-op. An installation whose entries all state both keys converges on its next `update`: the redundant keys go and nothing else changes. The "never guessed" comment in `config_publish.go` goes, and the `repos add` row in `docs/project-layer.md` says what an entry states. Any writer found to bypass `Marshal` is routed through it.
+- Files: `internal/cli/project_enroll_converge_test.go`, `internal/cli/repos_entry_defaults_test.go` (new), `internal/cli/config_publish.go`, `docs/project-layer.md`.
+- Tests: `TestReposAddLeavesOutTheLayerProvider`, `TestReposAddLeavesOutTheProjectBaseBranch`, `TestReposAddAgainIsANoOp`, `TestUpdateConvergesAnEntryStatingBothKeys` (all new); the `enrolledRigLocal` fixtures change.
+- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestProjectEnroll|TestUpdateConvergesAnEntry|Docs' -count=1`
+- Red step: `TestReposAddLeavesOutTheLayerProvider` fails before E1.
+- Depends on: E1 (behaviour: the writers rely on its strip); K2 (one file, `project_enroll_converge_test.go`).
+- Commit: `repos add, update: write only what differs from the project's (#5917)`
 - Reviewer tier: standard.
 
 ### Slice P: `project-default` (#5919)
 
 #### P1: the saved default in the selection order
-- Acceptance: `localcfg.DefaultProjectPath` (new) is `state/default-project.json` under the config directory. `ReadDefaultProject` and `WriteDefaultProject` (new) read and write `{"project": "<name>"}`, and the write refuses a name with no project config. `selector.run` takes it after `$FUGARO_CONFIG` and before the only config, with `From` set to `"default project"`. A default naming a missing config is skipped and leaves a `Note`. `SelectInput` carries whether this is an agent session (`agentenv.Present`), and then the default is never read. An agent session's several-configs refusal names `--project` only.
+- Acceptance: `localcfg.DefaultProjectPath` (new) is `state/default-project.json` under the config directory. `ReadDefaultProject` and `WriteDefaultProject` (new) read and write `{"project": "<name>"}`, and the write refuses a name with no project config. `selector.run` reads it only in the several-configs branch, after `byOrigin` and before the refusal, with `From` set to `"default project"`. A default naming a missing config is skipped and leaves a `Note`. The selector decides the agent session itself, from `in.Getenv`, with `agentenv.Session(in.Getenv, true) != ""` (agent-set markers only, so an IDE terminal is not one), and then the default is never read: every caller of `Select` gets it with no change. An agent session's refusal names `--project <name>` or `FUGARO_PROJECT=<name>`.
 - Files: `internal/localcfg/select.go`, `internal/localcfg/default_project.go` (new), `internal/localcfg/select_test.go`, `internal/localcfg/default_project_test.go` (new).
 - Interfaces: produces `DefaultProjectPath`, `ReadDefaultProject`, `WriteDefaultProject`, and the `From` value `"default project"`.
-- Tests: `TestSelectDefaultProjectRanksAfterFugaroConfig`, `TestSelectDefaultProjectBeforeTheOnlyConfig`, `TestSelectIgnoresTheDefaultInAnAgentSession`, `TestSelectDanglingDefaultLeavesANote`, `TestWriteDefaultProjectRefusesAnUnknownName` (all new); the existing `TestSelect*` pass unchanged.
+- Tests: `TestSelectByOriginBeatsTheDefault`, `TestSelectDefaultProjectAfterFugaroConfig`, `TestSelectDefaultProjectInsteadOfTheRefusal`, `TestSelectIgnoresTheDefaultInAnAgentSession`, `TestSelectReadsTheDefaultInAnIDETerminal`, `TestSelectDanglingDefaultLeavesANote`, `TestWriteDefaultProjectRefusesAnUnknownName` (all new); the existing `TestSelect*` pass unchanged.
 - Command: `go test ./internal/localcfg/ -run 'TestSelect|TestWriteDefaultProject|TestReadDefaultProject' -count=1`
-- Red step: `TestSelectDefaultProjectBeforeTheOnlyConfig` fails today: several configs still refuse.
+- Red step: `TestSelectDefaultProjectInsteadOfTheRefusal` fails today: several configs still refuse.
 - Depends on: none.
-- Commit: `localcfg: a saved default project, after every explicit selector, never in an agent session (#5919)`
+- Commit: `localcfg: a saved default project, after every other selector, never in an agent session (#5919)`
 - Reviewer tier: standard.
 
 #### P2: `fugaro project use`
@@ -148,7 +118,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests: `TestProjectUseWritesTheDefault`, `TestProjectUseWithNoNamePrintsTheSource`, `TestProjectUseRefusedInAnAgentSession`, `TestProjectUseRefusesAnUnknownProject` (all new); `TestCliReferenceNamesEveryCommandAndFlag`, `TestCliReferenceInventsNothing`, the plugin tests.
 - Command: `go test ./internal/cli/ -run 'TestProjectUse|TestCliReference|Docs' -count=1 && go test ./internal/localcfg/ -run TestSelect -count=1 && go test ./plugin/ -count=1`
 - Red step: `TestProjectUseWritesTheDefault` fails: there is no such command.
-- Depends on: P1 (it writes what P1 reads, and edits P1's refusal); K2 (one file, `cli-reference.md`); E2 (one file, `cloud.go`).
+- Depends on: P1 (it writes what P1 reads, and edits P1's refusal); K2 (one file, `cli-reference.md`).
 - Commit: `project use: set the default project for commands outside a checkout (#5919)`
 - Reviewer tier: standard.
 
@@ -158,7 +128,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests: `TestDoctorNamesTheDefaultProject`, `TestDoctorWarnsOnADanglingDefault` (both new).
 - Command: `go test ./internal/cli/ -run 'TestDoctorNamesTheDefault|TestDoctorWarnsOnADangling' -count=1`
 - Red step: both fail: doctor prints nothing about it.
-- Depends on: P1 (it reads `ReadDefaultProject`; a stub would be most of P1).
+- Depends on: P1 (it reads `ReadDefaultProject`; P1 is a small task off the critical path, so a contract gains nothing).
 - Commit: `doctor: name the saved default project, and warn when it is dangling (#5919)`
 - Reviewer tier: standard.
 
@@ -166,7 +136,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### W1: one rule for a workflow's entry
 - Acceptance: `(*projectpolicy.Policy).JobEntryFor(provider, repo, workflow string) string` (new) returns `WorkflowImages[WorkflowImageKey(provider, repo, workflow)]` when the key is present and non-empty, else the `repo_images` (or `image_map`) member, else `DefaultEntry()`. An empty workflow skips the first step.
-- Files: `internal/projectpolicy/workflowimages.go`, `internal/projectpolicy/workflowimages_test.go`.
+- Files: `internal/projectpolicy/workflowimages.go`, `internal/projectpolicy/workflowimages_test.go` (new).
 - Interfaces: produces `JobEntryFor`.
 - Tests: `TestJobEntryForWorkflowKeyWins`, `TestJobEntryForFallsBackToRepoImages`, `TestJobEntryForFallsBackToTheDefault`, `TestJobEntryForEmptyWorkflow` (all new).
 - Command: `go test ./internal/projectpolicy/ -run TestJobEntryFor -count=1`
@@ -177,7 +147,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### W2: the service admits the workflow's job
 - Acceptance: `repoEntriesFor` takes the workflow and returns `JobEntryFor`'s one entry. The ticket path passes `TicketRequest.Workflow`; the run-scoped path in `github.go` passes `RunScope.Workflow`. The stale "left to RS7 and IM7" comment goes. Both refusals carry D4647's text, and the ticket's is under 140 characters including `requestRefused`. Each refusal writes one audit line and never echoes the job's name. A dropped key falls through to the old rule.
-- Files: `internal/credsvc/identity_scope.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/github.go`, `internal/credsvc/identity_ticket_test.go`.
+- Files: `internal/credsvc/identity_scope.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/github.go`, `internal/credsvc/identity_ticket_test.go`, and the call sites `export_test.go`, `deployed_jobs_test.go` and `server_test.go` in `internal/credsvc` (compile fixes only).
 - Tests: `TestTicketAdmitsTheWorkflowImagesJob`, `TestTicketRefusesAnotherWorkflowsJob`, `TestTicketFallsThroughADroppedWorkflowKey`, `TestTicketRefusesAProfileThatDoesNotAdmitTheRepo` (profile `elsewhere`), `TestRunScopeAdmitsTheWorkflowImagesJob`, `TestTicketRefusalIsShortAndNamesUpdate` (all new); `TestTicketRefusesJobNotMapped` and `TestProfileJobsForAreDeployedJobs`.
 - Command: `go test ./internal/credsvc/ -run 'TestTicket|TestRunScope|TestProfileJobsFor' -count=1`
 - Red step: `TestTicketAdmitsTheWorkflowImagesJob` fails today: the service refuses it.
@@ -195,13 +165,23 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `launch: refuse a profile job the published policy does not map, naming fugaro update (#5958)`
 - Reviewer tier: opus with an independent review: it sits in front of the service's admission.
 
+#### W4: the security documents say "repository and workflow"
+- Acceptance: `SECURITY.md`'s "The launcher chooses the job" paragraph, and `website/content/security.md` with it, say the ticket and every credentials call refuse a job that is not the (profile, entry) the policy gives that repository and workflow, and that the workflow is the launcher's word like the job.
+- Files: `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go`.
+- Tests: the Docs tests; `npm run check` in `website/`.
+- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`
+- Red step: none; a documents task.
+- Depends on: W2 (the documents state shipped behaviour).
+- Commit: `security: the service maps a repository's workflow to its job (#5958)`
+- Reviewer tier: opus with an independent review (`SECURITY.md`); landed only on the owner's word.
+
 ### Slice J: `judge-nits` (#5985)
 
 #### J1: the stale `mergeJudgeSince` comments
-- Acceptance: no comment and no test name says `mergeJudgeSince`. The two tests in `recipes_skew_test.go` are renamed for what they check.
+- Acceptance: no comment says `mergeJudgeSince`. The comment blocks in `recipes_skew_test.go` that describe the removed `TestMergeJudgeSince…` and `TestMergeJudgeCraftSince…` tests go.
 - Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/resolve.go`, `internal/cli/recipes_skew_test.go`.
-- Tests: the renamed tests.
-- Command: `go build ./... && go test ./internal/cli/ -run 'TestMergeJudge' -count=1 && ! git grep -n mergeJudgeSince -- internal`
+- Tests: none new; the build and vet.
+- Command: `go build ./... && go vet ./internal/config/ ./internal/cli/ && ! git grep -n mergeJudgeSince -- internal`
 - Red step: the `git grep` finds matches today.
 - Depends on: none.
 - Commit: `config: drop comments that name mergeJudgeSince (#5985)`
@@ -211,7 +191,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: `config.PinWarnings` warns for an unpinned diagnose model, and the runner warns for an unpinned judge model. The bootstrap `catalogStale` check gets every model `modelAgents` gathers (levels, diagnose, judge), not only `PinnedModels()`.
 - Files: `internal/config/pins.go`, `internal/config/pins_test.go`, `internal/runner/gateway.go`, `internal/runner/judgemodel_test.go`.
 - Tests: `TestPinWarningsCoverTheDiagnoseModel`, `TestBootstrapStaleCatalogCoversTheJudgeModel` (both new); `TestPinWarningsCoverALevelModel`.
-- Command: `go test ./internal/config/ -run TestPinWarnings -count=1 && go test ./internal/runner/ -run 'TestBootstrapStaleCatalog|TestCraftJudgeModel' -count=1`
+- Command: `go test ./internal/config/ -run TestPinWarnings -count=1 && go test ./internal/runner/ -run 'TestBootstrapStaleCatalog|TestJudge' -count=1`
 - Red step: `TestPinWarningsCoverTheDiagnoseModel` fails today.
 - Depends on: none.
 - Commit: `runner: pin and stale-catalog warnings cover the diagnose and judge models (#5985)`
@@ -231,46 +211,40 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 Edges kept (each has its reason in the graph):
 - K2 needs K1: it reuses `workflowKeyRedundant`, and the parity test reads `update`'s new rule.
-- C2 needs C1; E2 and E3 need E1; P3 needs P1; W2 and W3 need W1: each needs a small function the other builds. That function is the whole of the provider task, so a contract and its stub would be the same size and shorten nothing.
-- E4a and E4b need E2 and E3: behaviour, not interface. An entry written without `provider` before every reader falls back breaks launches and account derivation.
+- C2 needs C1; P3 needs P1; W2 and W3 need W1: each needs a small function the other builds. That function is the whole of the provider task, so a contract and its stub would be the same size and shorten nothing.
+- E2 needs E1, and W4 needs W2: behaviour. The writers rely on E1's strip, and the documents state shipped behaviour.
 - P2 needs P1: it writes the file P1 reads, and edits P1's refusal.
-- File edges: E4a needs K2 (`project_enroll_converge.go` and its test); E4b needs E3 (`localcfg.go`); P2 needs K2 (`cli-reference.md`) and E2 (`cloud.go`).
+- File edges: E2 needs K2 (`project_enroll_converge_test.go`); P2 needs K2 (`cli-reference.md`).
 
-Levels: **1** K1, C1, E1, P1, W1, J1, J2, J3. **2** K2, C2, E2, E3, P3, W2, W3. **3** E4a, E4b, P2. That is 18 tasks in three levels. The critical path is three tasks long, and there are three such paths: E1, E3, E4b; K1, K2, E4a; P1 or E1, then E2 or K2, then P2.
+Levels: **1** K1, C1, E1, P1, W1, J1, J2, J3. **2** K2, C2, P3, W2, W3. **3** E2, P2, W4. That is 16 tasks in three levels. The critical path is three tasks long: K1, K2, then E2 or P2; and W1, W2, W4.
 
-Edges broken: none. The decoupling pass ran on every edge. Each interface-only edge's provider is one small function with its own tests, so a contract task would cost as much as the task it splits; each other edge is behaviour or a shared file. `fugaro plan graph` reads three levels and a critical path of three tasks (E1, E2, E4a), with E1 as the bottleneck. Contract changes anticipated: none.
+Edges broken: none. The decoupling pass ran on every edge. Each interface-only edge's provider is one small function with its own tests, so a contract task would cost as much as the task it splits; each other edge is behaviour or a shared file. `fugaro plan graph` reads three levels and a critical path of three tasks. Contract changes anticipated: none.
 
-If all 18 are launched, that is 18 runs. Four are opus-reviewed: W1, W2 and W3 on the credentials path, and K2 for its plugin skill reference.
+If all 16 are launched, that is 16 runs. Five are opus-reviewed: W1, W2, W3 and W4 on the credentials path, and K2 for its plugin skill reference.
 
 ### Shared files
 
 | File | Writer |
 | --- | --- |
 | `internal/cli/update_job_model_migrate.go`, `update_job_model_migrate_test.go`, `update_base_mapping_test.go`, `doctor_brokering.go`, `doctor_brokering_test.go` | K1 |
-| `internal/cli/project_enroll_converge.go`, `project_enroll_converge_test.go` | K2, then E4a |
-| `internal/cli/project_enroll_apply_parity_test.go`, `project_enroll.go`, `plugin/skills/working/reference/repos.md` | K2 |
+| `internal/cli/project_enroll_converge.go`, `project_enroll_apply_parity_test.go`, `project_enroll.go`, `plugin/skills/working/reference/repos.md` | K2 |
+| `internal/cli/project_enroll_converge_test.go` | K2, then E2 |
 | `website/content/cli-reference.md` | K2, then P2 |
 | `internal/infra/projectcreate.go`, `apis.go`, `projectcreate_test.go`, `apis_test.go` | C1 |
-| `internal/cli/init_project.go`, `init_project_test.go`, `docs/gcp-live-checklist.md` | C2 |
-| `internal/cli/repo_provider.go`, `repo_provider_test.go` | E1 |
-| `internal/cli/cloud.go` | E2, then P2 |
-| `internal/cli/config_publish.go`, `repo_provider_readers_test.go` | E2 |
-| `internal/localcfg/localcfg.go` | E3, then E4b |
-| `internal/localcfg/policy_repos_test.go`, `internal/cli/repos_view.go`, `repos_view_test.go` | E3 |
-| `internal/cli/project_enroll_bulk.go`, `docs/project-layer.md` | E4a |
-| `internal/cli/init.go`, `init_credentials.go`, `init_repo_entry_test.go` | E4b |
+| `internal/cli/init_project.go`, `init_project_test.go`, `init.go`, `init_apis_test.go`, `docs/gcp-live-checklist.md` | C2 |
+| `internal/localcfg/localcfg.go`, `repo_defaults.go`, `repo_defaults_test.go` | E1 |
+| `internal/cli/repos_entry_defaults_test.go`, `config_publish.go`, `docs/project-layer.md` | E2 |
 | `internal/localcfg/select.go` | P1, then P2 |
 | `internal/localcfg/default_project.go`, `select_test.go`, `default_project_test.go` | P1 |
-| `internal/cli/project_use.go`, `project_use_test.go`, `project_cmd.go` | P2 |
+| `internal/cli/project_use.go`, `project_use_test.go`, `project_cmd.go`, `cloud.go` | P2 |
 | `internal/cli/doctor.go`, `doctor_project_default_test.go` | P3 |
 | `internal/projectpolicy/workflowimages.go`, `workflowimages_test.go` | W1 |
-| `internal/credsvc/identity_scope.go`, `identity_ticket.go`, `github.go`, `identity_ticket_test.go` | W2 |
+| `internal/credsvc/identity_scope.go`, `identity_ticket.go`, `github.go`, `identity_ticket_test.go`, `export_test.go`, `deployed_jobs_test.go`, `server_test.go` | W2 |
 | `internal/cli/project_job.go`, `project_job_backed_test.go`, `launch_identity_test.go` | W3 |
+| `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go` | W4 |
 | `internal/config/config.go`, `layer.go`, `resolve.go`, `internal/cli/recipes_skew_test.go` | J1 |
 | `internal/config/pins.go`, `pins_test.go`, `internal/runner/gateway.go`, `judgemodel_test.go` | J2 |
 | `internal/runner/budget_session.go`, `budget_entry_internal_test.go` | J3 |
-
-The callers of `PolicyRepos` that E3 updates are found by the compiler. If one is in a file another level-2 task writes, E3 waits for that task.
 
 ## Checks
 
@@ -280,4 +254,4 @@ Checks 1471 to 1479 are reserved and unused.
 
 ## After deploy
 
-`### For operators` is "run `fugaro update`". E4b's `update` leaves out the redundant keys, and K1's drops the redundant `workflow_images` keys. W2 and W3 ship in the same release, so the launcher never sends the service an ask the service would refuse.
+`### For operators` is "run `fugaro update`". Its write leaves out the redundant entry keys (E1), and K1 drops the redundant `workflow_images` keys. W2 and W3 ship in the same release, so the launcher never sends the service an ask the service would refuse.
