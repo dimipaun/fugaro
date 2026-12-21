@@ -31,7 +31,8 @@
         "paths": [
           "internal/credsvc/launcherpool.go",
           "internal/credsvc/personalpool_route.go",
-          "internal/credsvc/launcherpool_test.go"
+          "internal/credsvc/launcherpool_test.go",
+          "internal/credsvc/chain.go"
         ]
       }
     },
@@ -62,7 +63,9 @@
         "paths": [
           "internal/credsvc/personalpool_route.go",
           "internal/credsvc/server.go",
-          "internal/credsvc/personalpool_route_test.go"
+          "internal/credsvc/personalpool_route_test.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/mobile_e2e_test.go"
         ]
       }
     },
@@ -101,8 +104,8 @@
       }
     },
     {
-      "id": "L3",
-      "title": "next-step messages name --shared",
+      "id": "L3a",
+      "title": "account commands' next steps name --shared",
       "run": null,
       "version": null,
       "tier": "small",
@@ -111,11 +114,30 @@
         "prediction": true,
         "paths": [
           "internal/cli/accounts_switch.go",
-          "internal/cli/creds.go",
+          "internal/cli/accounts_rm.go",
+          "internal/cli/accounts_craft.go",
+          "internal/cli/accounts_managed.go",
+          "internal/cli/creds.go"
+        ]
+      }
+    },
+    {
+      "id": "L3b",
+      "title": "the other next steps and descriptions name --shared",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/cli/initsecrets.go",
           "internal/cli/update_routing_migrate.go",
-          "internal/cli/accounts_managed.go",
-          "internal/cli/doctor.go"
+          "internal/cli/doctor.go",
+          "internal/cli/workspace_project_status.go",
+          "internal/cli/writers_pools.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go"
         ]
       }
     },
@@ -136,6 +158,21 @@
       }
     },
     {
+      "id": "V1",
+      "title": "launcher-pool reaches Vertex only through a pool that holds it",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/chain_spec.go",
+          "internal/infra/chain_spec_test.go"
+        ]
+      }
+    },
+    {
       "id": "B1",
       "title": "enforce the budget for a chain that needs it",
       "run": null,
@@ -146,7 +183,8 @@
         "prediction": true,
         "paths": [
           "internal/cli/update_budget_mode.go",
-          "internal/cli/update_budget_mode_test.go"
+          "internal/cli/update_budget_mode_test.go",
+          "internal/cli/update_in_flight.go"
         ]
       }
     },
@@ -240,11 +278,6 @@
       "reason": "the same three CLI files"
     },
     {
-      "task": "L3",
-      "needs": "L1",
-      "reason": "the next-step lint needs the --shared flag to exist"
-    },
-    {
       "task": "U1",
       "needs": "B1",
       "reason": "U1 calls B1's enforce function"
@@ -306,13 +339,43 @@
     },
     {
       "task": "D2",
-      "needs": "L3",
-      "reason": "the text names L3's lines"
+      "needs": "U1",
+      "reason": "the release note states U1's update step"
+    },
+    {
+      "task": "L3a",
+      "needs": "L1",
+      "reason": "the next-step lint needs the --shared flag to exist"
+    },
+    {
+      "task": "L3b",
+      "needs": "L1",
+      "reason": "the next-step lint needs the --shared flag to exist"
+    },
+    {
+      "task": "X1",
+      "needs": "L1",
+      "reason": "the doctor line names --shared, which must exist for the lint"
+    },
+    {
+      "task": "U1",
+      "needs": "V1",
+      "reason": "the insert must not turn Vertex on"
     },
     {
       "task": "D2",
-      "needs": "U1",
-      "reason": "the release note states U1's update step"
+      "needs": "L3a",
+      "reason": "the text names L3a's lines"
+    },
+    {
+      "task": "D2",
+      "needs": "L3b",
+      "reason": "the text names L3b's lines"
+    },
+    {
+      "task": "D2",
+      "needs": "X1",
+      "reason": "the text drops the retired check"
     }
   ],
   "decoupling": [
