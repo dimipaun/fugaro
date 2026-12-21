@@ -1220,7 +1220,9 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 func continueSteps(p *projectpolicy.Pause) map[string]time.Time {
 	out := map[string]time.Time{}
 	for _, st := range p.OnExhaustedSteps() {
-		if tok, exp, ok := projectpolicy.ContinueStep(st); ok {
+		// The latest expiry per token: a list may name a token twice, and the
+		// widest step is what a check must judge.
+		if tok, exp, ok := projectpolicy.ContinueStep(st); ok && exp.After(out[tok]) {
 			out[tok] = exp
 		}
 	}

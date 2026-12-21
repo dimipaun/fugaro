@@ -53,6 +53,8 @@ func TestAContinueStepIsAWidening(t *testing.T) {
 		{"an earlier expiry", continuePolicy(later, "pause"), continuePolicy(soon, "pause"), 0},
 		{"the same step", continuePolicy(soon, "pause"), continuePolicy(soon, "pause"), 0},
 		{"a removal", continuePolicy(soon, "pause"), continuePolicy("pause"), 0},
+		{"a token named twice, the far one first", continuePolicy(soon, "pause"),
+			continuePolicy("continue:alice@2099-01-01T00:00:00Z", soon, "pause"), 1},
 		{"no old node block", &projectpolicy.Policy{}, continuePolicy(soon, "halt"), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,6 +73,10 @@ func TestAContinueExpiryIsCappedAtPublish(t *testing.T) {
 	}
 	if err := continueExpiryRefusal(far, far.Pause, now); err != nil {
 		t.Errorf("a step already published that far out was refused: %v", err)
+	}
+	twice := continuePolicy("continue:alice@2027-06-01T00:00:00Z", "continue:alice@2027-01-01T00:00:00Z", "pause")
+	if err := continueExpiryRefusal(nil, twice.Pause, now); err == nil {
+		t.Error("a far step listed before a near one for the same token was not refused")
 	}
 	if err := continueExpiryRefusal(nil, continuePolicy("continue:alice@2027-02-01T00:00:00Z", "pause").Pause, now); err != nil {
 		t.Errorf("an expiry inside the cap was refused: %v", err)

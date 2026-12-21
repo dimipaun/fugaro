@@ -355,6 +355,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := refuseWidenedFollowupInAnAgentSession(agent, old, pol); err != nil {
 			return err
 		}
+		if err := refuseContinueInAnAgentSession(agent, old, pol); err != nil {
+			return err
+		}
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -490,6 +493,21 @@ func refuseWidenedFollowupInAnAgentSession(agent string, old, new *projectpolicy
 		return nil
 	}
 	return userErr("nothing was published: this publish widens the project's follow-up trust (%s), which is the owner's own step: %s",
+		policyCeilingNames(widening), initflow.AgentRefusal(agent))
+}
+
+// refuseContinueInAnAgentSession is the follow-up fence's sibling for a
+// continue step: it spends the account's extra usage outside the budget, so an
+// agent session never adds or renews one, managed project or not.
+func refuseContinueInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	widening := policyContinueWidening(old, new)
+	if len(widening) == 0 {
+		return nil
+	}
+	return userErr("nothing was published: this publish adds extra-usage spend (%s), which is the owner's own step: %s",
 		policyCeilingNames(widening), initflow.AgentRefusal(agent))
 }
 
