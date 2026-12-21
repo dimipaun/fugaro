@@ -127,10 +127,10 @@ func claimCfgMixed(t *testing.T) string {
 	return cfg
 }
 
-// mustLayer is layer text as config.ParseProjectLayer reads it.
-func mustLayer(t *testing.T, text string) *config.ProjectLayer {
+// mustLayer is layer text as config.ParseProjectRepos reads it.
+func mustLayer(t *testing.T, text string) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte(text), config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	l, ps := config.ParseProjectRepos([]byte(text), config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}

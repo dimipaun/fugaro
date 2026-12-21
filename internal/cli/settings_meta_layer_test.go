@@ -273,7 +273,7 @@ func settingsMetaLayerNumber(t *testing.T, typ settings.MetaType, raw string, st
 // settingsMetaLayerReparse writes value at key's path in a document of the kind
 // the key lives in and runs the strict decode over the bytes. It is the write
 // path's own reader: `settings set` re-reads a repository's fugaro.yaml with
-// config.Parse and a project layer with config.ParseProjectLayer, which is
+// config.Parse and a project layer with config.ParseProjectRepos, which is
 // exactly what settingsReparse does.
 func settingsMetaLayerReparse(t *testing.T, key string, value any) error {
 	t.Helper()
@@ -322,7 +322,7 @@ func settingsMetaLayerDoc(t *testing.T, key string, value any) (settingsTarget, 
 			kind:    settingsDocLayer,
 			path:    "/home/layer.yaml",
 			keyPath: path,
-			anchor:  config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"},
+			anchor:  config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"},
 			project: "aurora",
 		}
 	}

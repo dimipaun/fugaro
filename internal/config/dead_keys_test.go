@@ -30,7 +30,7 @@ func TestRepoModelGradesModelDropped(t *testing.T) {
 	const grades = "model_grades:\n  strong: {model: repo-9, access: pool-b}\n  strongest: {model: repo-10}\n"
 	for _, arm := range []struct {
 		what  string
-		layer *ProjectLayer
+		layer *ProjectRepos
 	}{
 		{"without a layer", nil},
 		{"with a layer that still writes grades", mustLayer(t, liftLayerHead+"defaults: {model_grades: {strong: {model: proj-5}}}\n")},

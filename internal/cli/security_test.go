@@ -757,7 +757,7 @@ func TestSecurityPathsCarriesTheProjectLayersRows(t *testing.T) {
 	// The checkout first: it isolates the cache, so the layer is written into the
 	// same cache the command will read.
 	securityCheckout(t, "acme/app", securityAnchoredYAML)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: securityProjectLayerYAML,
 	}); err != nil {
 		t.Fatal(err)
@@ -838,7 +838,7 @@ var securityOtherGCPYAML = "version: 1\nproject: aurora\ngcp_project: proj-9999\
 // TestSecurityPathsDoesNotApplyALayerTheFileIsNotAnchoredTo: this machine reads
 // a cached layer by project name, and a run applies it only to a file whose
 // project: and gcp_project: are the layer's (internal/runner/runner.go's
-// ResolveConfig, whose Applied is config.ProjectLayer.Applies — the one spelling
+// ResolveConfig, whose Applied is config.ProjectRepos.Applies — the one spelling
 // of the rule both reads ask). A file that names the project and no GCP project,
 // or another one, is not that file, so the cached layer is not in force here
 // either: the command prints the floor's rows and the repository's alone, says
@@ -851,7 +851,7 @@ func TestSecurityPathsDoesNotApplyALayerTheFileIsNotAnchoredTo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			securityCheckout(t, "acme/app", tc.yaml)
-			if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+			if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 				GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: securityProjectLayerYAML,
 			}); err != nil {
 				t.Fatal(err)
@@ -892,7 +892,7 @@ func TestSecurityPathsDoesNotApplyALayerTheFileIsNotAnchoredTo(t *testing.T) {
 // `project`, and the repository's narrower glob appears nowhere in it.
 func TestSecurityPathsSaysWhenARowIsDropped(t *testing.T) {
 	securityCheckout(t, "acme/app", securityOwnRepeatYAML)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: securityProjectPaymentsLayerYAML,
 	}); err != nil {
 		t.Fatal(err)

@@ -107,7 +107,7 @@ func TestEnginesAbsentDecodesAsBefore(t *testing.T) {
 		"defaults:\n  engine: {}\n",
 		"defaults:\n  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n",
 	} {
-		if _, ps := ParseProjectLayer([]byte(enginesHead+body), testAnchor); len(ps) > 0 {
+		if _, ps := ParseProjectRepos([]byte(enginesHead+body), testAnchor); len(ps) > 0 {
 			t.Errorf("%s: %v, want a layer this reader admits", body, ps)
 		}
 	}

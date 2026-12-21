@@ -2564,21 +2564,16 @@ func ProjectPath(getenv func(string) string, name string) (string, error) {
 	return filepath.Join(d, name+".yaml"), nil
 }
 
-// LayerFile is the local project layer file of project name: the project's
+// ReposFile is the local repo settings file of project name: the project's
 // own name under the config home's projects/ directory, beside its project
-// config (D830). The path is a convention and nothing records it — there is no
-// --layer flag and no config key for it — so the file the owner edits and the
-// file `fugaro update` publishes are the same one by construction.
+// config. The path is a convention and nothing records it, so the file the
+// owner edits and the file `fugaro update` publishes are the same one.
 //
-// The name is `<project>.layer.yaml`, and the dot is the whole of why: a
+// The name is `<project>.repos.yaml`, and the dot is the whole of why: a
 // project name is a-z, 0-9 and '-' (config.ProjectNameRE), so a file this one
-// names can never be read back as a project config. `Projects()` lists every
-// projects/<name>.yaml whose <name> is a project name, and a `-layer.yaml` file
-// would be listed as a project of its own — a phantom second project for a
-// single-project installation, and a real collision for a project actually
-// named foo-layer, whose own layer file would then be project `foo`'s
-// (docs/rigor-command/reconciliation.md, D830 amendment of 2026-11-01).
-func LayerFile(getenv func(string) string, name string) (string, error) {
+// names can never be read back as a project config, and `Projects()` never
+// lists it as a project of its own.
+func ReposFile(getenv func(string) string, name string) (string, error) {
 	if !config.ProjectNameRE.MatchString(name) {
 		return "", fmt.Errorf("%q is not a project name (1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit)", name)
 	}
@@ -2586,7 +2581,7 @@ func LayerFile(getenv func(string) string, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, name+".layer.yaml"), nil
+	return filepath.Join(d, name+".repos.yaml"), nil
 }
 
 // legacyPath is where the local config lived before project configs; it

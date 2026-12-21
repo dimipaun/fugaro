@@ -71,7 +71,7 @@ func TestConfigShowNamesEverySource(t *testing.T) {
 		t.Fatalf("doc = %+v", doc)
 	}
 	text, _, err := execute(t, "config", "show")
-	if err != nil || !strings.Contains(text, "workflows.default.commands.test") || !strings.Contains(text, "profile svc") || !strings.Contains(text, "project layer:") {
+	if err != nil || !strings.Contains(text, "workflows.default.commands.test") || !strings.Contains(text, "profile svc") || !strings.Contains(text, "repo settings:") {
 		t.Fatalf("text %q, %v", text, err)
 	}
 }
@@ -161,7 +161,7 @@ func TestConfigShowNamesSourceOfAnUnsetGCPProject(t *testing.T) {
 func TestConfigShowProjectLayerFileOmitsGenerationAndAge(t *testing.T) {
 	isolateCache(t)
 	dir := bareLayerCheckout(t, minimalAnchored)
-	layerPath := filepath.Join(dir, "project-layer.yaml")
+	layerPath := filepath.Join(dir, "project-repos.yaml")
 	if err := os.WriteFile(layerPath, []byte(testProjectLayer), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestConfigShowJSONRawKeysLayerUnknownAndCheckedAt(t *testing.T) {
 	// o.File case sets no CheckedAt): checked_at must be entirely absent
 	// from the raw text, not present as null or a zero time.
 	dir := bareLayerCheckout(t, minimalAnchored)
-	layerPath := filepath.Join(dir, "project-layer.yaml")
+	layerPath := filepath.Join(dir, "project-repos.yaml")
 	if err := os.WriteFile(layerPath, []byte(testProjectLayer), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestConfigShowJSONRawKeysLayerUnknownAndCheckedAt(t *testing.T) {
 func TestConfigShowOfflineUsesTheCacheWithoutTheBucket(t *testing.T) {
 	isolateCache(t)
 	bareLayerCheckout(t, minimalAnchored)
-	if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 		GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234", CheckedAt: time.Now(), YAML: testProjectLayer,
 	}); err != nil {
 		t.Fatal(err)
@@ -360,8 +360,8 @@ func TestConfigShowWorkflowFilter(t *testing.T) {
 	}
 }
 
-// Item 7: a value a repository controls (not the project layer, which
-// config.ParseProjectLayer already refuses a hostile rune in) can still
+// Item 7: a value a repository controls (not the repo settings, which
+// config.ParseProjectRepos already refuses a hostile rune in) can still
 // carry one — fugaro.yaml is reviewed, but config show must print a
 // branch's commands before that review lands. printConfigShow's table
 // JSON-encodes each value before printing it, which already escapes an
@@ -409,7 +409,7 @@ func TestConfigShowPrintsNotes(t *testing.T) {
 		return nil, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
 	out, _, err := execute(t, "config", "show")
-	if err != nil || !strings.Contains(out, "note: using the cached project layer") {
+	if err != nil || !strings.Contains(out, "note: using the cached repo settings") {
 		t.Fatalf("out %q, err %v", out, err)
 	}
 	jsonOut, _, err := execute(t, "config", "show", "--json")
@@ -425,7 +425,7 @@ func TestConfigShowPrintsNotes(t *testing.T) {
 	}
 }
 
-// Item 3: config layer --json's shape is a typed struct now, not an
+// Item 3: config repos --json's shape is a typed struct now, not an
 // ad-hoc map, so its keys are pinned.
 //
 // Mutation (run, restore): add an extra field to configLayerDoc
@@ -435,7 +435,7 @@ func TestConfigLayerJSONShape(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, minimalAnchored)
-	out, _, err := execute(t, "config", "layer", "--json")
+	out, _, err := execute(t, "config", "repos", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,22 +465,22 @@ func TestConfigLayerJSONShape(t *testing.T) {
 	}
 }
 
-// Item 7: the "no project layer applies" error, for a project that
+// Item 7: the "no repo settings applies" error, for a project that
 // publishes none.
 func TestConfigLayerErrorsWhenNoneApplies(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	layerCheckout(t, f, minimalAnchored)
-	_, _, err := execute(t, "config", "layer")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no project layer applies to this checkout") {
+	_, _, err := execute(t, "config", "repos")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no repo settings applies to this checkout") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// Item 7: printableLines (config layer's own escaping of the published
+// Item 7: printableLines (config repos's own escaping of the published
 // layer's raw text) has no direct test anywhere yet. A published layer
-// itself can never carry a hostile rune (config.ParseProjectLayer refuses
+// itself can never carry a hostile rune (config.ParseProjectRepos refuses
 // one, in a value or even a comment — verified directly), so this pins
 // the helper itself rather than trying to smuggle one through a command.
 //
@@ -505,13 +505,13 @@ func TestConfigLayerPrintsThePublishedLayer(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, minimalAnchored)
-	out, _, err := execute(t, "config", "layer")
+	out, _, err := execute(t, "config", "repos")
 	if err != nil || !strings.Contains(out, "default_profile: svc") || !strings.Contains(out, "generation") {
 		t.Fatalf("out %q, %v", out, err)
 	}
 }
 
-// Item 1: the published project layer is keyed by the project's own
+// Item 1: the published repo settings is keyed by the project's own
 // project: and gcp_project:, and the selected project config names them.
 // A machine that holds no checkout of any repository can still read it from
 // the config alone — the layer lives in the installation, not in a working
@@ -522,11 +522,11 @@ func TestConfigLayerOutsideACheckout(t *testing.T) {
 	testutil.IsolateGit(t)
 	publishedLayer(t, f, testProjectLayer)
 	t.Chdir(t.TempDir())
-	out, _, err := execute(t, "config", "layer")
+	out, _, err := execute(t, "config", "repos")
 	if err != nil || !strings.Contains(out, "default_profile: svc") || !strings.Contains(out, "generation") {
 		t.Fatalf("outside a checkout: out %q, err %v", out, err)
 	}
-	if _, _, err := execute(t, "config", "layer", "--json"); err != nil {
+	if _, _, err := execute(t, "config", "repos", "--json"); err != nil {
 		t.Fatalf("outside a checkout, --json: %v", err)
 	}
 }
@@ -567,7 +567,7 @@ func TestConfigInitRefusesWithoutALayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, err := execute(t, "config", "init", "--project", "aurora")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "publishes no project layer") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "publishes no repo settings") {
 		t.Fatalf("err = %v", err)
 	}
 }

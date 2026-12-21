@@ -50,7 +50,7 @@ import (
 // yet — it is silent, because a line there would be noise about a check that
 // had no question to ask and every --repo launch and every follow-up takes
 // that path.
-func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte, l *config.ProjectLayer, haveCheckout bool, spec *task.Spec, warn io.Writer) error {
+func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte, l *config.ProjectRepos, haveCheckout bool, spec *task.Spec, warn io.Writer) error {
 	// Two launch shapes are exempt, each because the run they start is not one
 	// this check is about: a diagnosis runs on the review-only job to read why
 	// a run failed, and refusing it over the very secret whose fetch failed

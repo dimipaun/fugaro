@@ -87,7 +87,7 @@ names every one.
 | `internal/runner/prompts.go` | V0 (L0) | the coder's `SystemPrompt` line |
 | `internal/config/config.go`, `pins.go`, `scope.go`, `validate.go`, `providers.go` | V1 (L0) | `ModelRoles.Vision`, `pinPaths`, the scope row, `validateAgentModels`' list, and the three role lists in `providers.go` (`:936`, `:974`, `:1025`) |
 | `schemas/fugaro.schema.json` | V1 (L0), V3 (L2) | the key's row, then the release its description names |
-| `schemas/project-layer.schema.json` | V1 (L0), V3 (L2) | the same pair |
+| `schemas/project-repos.schema.json` | V1 (L0), V3 (L2) | the same pair |
 | `schemas/settings.schema.json` | V1 (L0), V2 (L1), V3 (L2) | the project config's key (V1), `model_prices.*.image_tokens` (V2), the two releases' descriptions (V3) — **three levels, one row each** |
 | `internal/pricing/overrides.go`, `internal/pricing/pricing.go` | V2 (L1) | the wire member and `Table.With`'s row (`:362`) |
 | `internal/localcfg/localcfg.go` | V2 (L1) | `ModelPrice.ImageTokens` and `Overrides()` (`:918`) |
@@ -215,7 +215,7 @@ permission, and the deny list is the one that already exists (F8).
   `internal/config/scope.go`, `internal/config/validate.go`, `internal/config/providers.go`,
   `internal/config/config_test.go`, `internal/config/pins_test.go`, `internal/config/validate_test.go`,
   `internal/config/scope_test.go`, `internal/config/model_providers_test.go`, `schemas/fugaro.schema.json`,
-  `schemas/settings.schema.json`, `schemas/project-layer.schema.json`.
+  `schemas/settings.schema.json`, `schemas/project-repos.schema.json`.
 - **Interface:** `ModelRoles.Vision string` (`yaml:"vision"`), `Agent.VisionModel() string` (the slot,
   else `""` — it never falls back to `agent.model`: a coder model is exactly what must not answer),
   `Agent.PinnedModels()` gains it as a fourth entry, `config.pinPaths` gains
@@ -273,7 +273,7 @@ would have worked.
   `internal/cli/recipes_skew_test.go`, `internal/cli/init_policy_publish.go` (the publish-time check
   beside `layeredSince`'s, `config_publish.go:695`), `internal/cli/init_policy_publish_test.go`,
   `docs/release.md` (the Before-you-tag bullet), `schemas/fugaro.schema.json`,
-  `schemas/project-layer.schema.json`, `schemas/settings.schema.json` (the release each description
+  `schemas/project-repos.schema.json`, `schemas/settings.schema.json` (the release each description
   names — V1's row and V2's, one sentence each).
 - **Interface:** `const visionSince = "X.Y.0"`, a `checkImageSince`-shaped refusal at launch naming the
   key and the image to move, and the publish-time refusal that keeps a policy carrying the price member

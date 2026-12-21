@@ -38,13 +38,13 @@ profiles:
 // as unknown keys; the repository's own file is a separate question
 // (TestABRepoMayOnlyOptOut).
 func TestABStrictDecode(t *testing.T) {
-	l, ps := ParseProjectLayer([]byte(testLayerAB), testAnchor)
+	l, ps := ParseProjectRepos([]byte(testLayerAB), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
 	a := l.AB
 	if a == nil {
-		t.Fatal("ProjectLayer.AB is nil: the ab: block did not decode")
+		t.Fatal("ProjectRepos.AB is nil: the ab: block did not decode")
 	}
 	if a.Rate != 0.05 || a.MaxPairsPerDay != 2 || a.JudgeModel != "anthropic/claude-opus-5-5" {
 		t.Errorf("ab = %+v, want rate 0.05, 2 pairs a day, the judge model", a)
@@ -115,14 +115,14 @@ func TestABRateBounds(t *testing.T) {
 		{"a negative exchange rate", "ab:\n  exchange_rate: { pro: -1 }\n", "ab.exchange_rate.pro: must be a finite number, not negative"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, ps := ParseProjectLayer([]byte(head+tc.body), testAnchor)
+			_, ps := ParseProjectRepos([]byte(head+tc.body), testAnchor)
 			if len(ps) != 1 || !bytes.Contains([]byte(ps[0].String()), []byte(tc.want)) {
 				t.Fatalf("problems = %v, want one holding %q", ps, tc.want)
 			}
 		})
 	}
 	for _, ok := range []string{"ab: { rate: 0 }\n", "ab: { rate: 0.10 }\n", "ab: { max_pairs_per_day: 0 }\n"} {
-		if _, ps := ParseProjectLayer([]byte(head+ok), testAnchor); len(ps) > 0 {
+		if _, ps := ParseProjectRepos([]byte(head+ok), testAnchor); len(ps) > 0 {
 			t.Errorf("%s: problems = %v, want none", ok, ps)
 		}
 	}
@@ -149,8 +149,8 @@ func TestABRepoMayOnlyOptOut(t *testing.T) {
 	}
 	for _, rate := range []string{"0.05", "0.1"} {
 		_, _, ps := Resolve(body("ab:\n  rate: "+rate+"\n"), l)
-		if len(ps) != 1 || ps[0].Path != "ab.rate" || !bytes.Contains([]byte(ps[0].Message), []byte(LayerKey)) {
-			t.Fatalf("rate %s: problems = %v, want one at ab.rate naming %s", rate, ps, LayerKey)
+		if len(ps) != 1 || ps[0].Path != "ab.rate" || !bytes.Contains([]byte(ps[0].Message), []byte(ReposKey)) {
+			t.Fatalf("rate %s: problems = %v, want one at ab.rate naming %s", rate, ps, ReposKey)
 		}
 	}
 }
@@ -172,8 +172,8 @@ func TestABRepoCannotNameChallengers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, ps := Parse(body(tc.body))
-			if len(ps) != 1 || ps[0].Path != tc.path || !bytes.Contains([]byte(ps[0].Message), []byte(LayerKey)) {
-				t.Fatalf("problems = %v, want one at %s naming %s", ps, tc.path, LayerKey)
+			if len(ps) != 1 || ps[0].Path != tc.path || !bytes.Contains([]byte(ps[0].Message), []byte(ReposKey)) {
+				t.Fatalf("problems = %v, want one at %s naming %s", ps, tc.path, ReposKey)
 			}
 		})
 	}
@@ -229,7 +229,7 @@ func TestABExchangeRateDefaults(t *testing.T) {
 // `ab.rate` — the one key the decoder still reads there — while the decoder
 // takes it and the resolution drops it.
 func TestABSchemasMatchDecoder(t *testing.T) {
-	layerSchema := compileABSchema(t, "project-layer.schema.json")
+	layerSchema := compileABSchema(t, "project-repos.schema.json")
 	repoSchema := compileABSchema(t, "fugaro.schema.json")
 	const head = "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	const repoHead = minimalRepo + "git: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
@@ -249,12 +249,12 @@ func TestABSchemasMatchDecoder(t *testing.T) {
 		{"an unknown block key", head + "ab: { rat: 0.05 }\n", false},
 	} {
 		t.Run("layer/"+tc.name, func(t *testing.T) {
-			_, ps := ParseProjectLayer([]byte(tc.text), testAnchor)
+			_, ps := ParseProjectRepos([]byte(tc.text), testAnchor)
 			if got := len(ps) == 0; got != tc.ok {
 				t.Fatalf("the decoder accepted = %v, want %v (problems: %v)", got, tc.ok, ps)
 			}
 			if got := abSchemaAccepts(t, layerSchema, tc.text); got != tc.ok {
-				t.Errorf("project-layer.schema.json accepted = %v, want %v: the schema and the decoder disagree", got, tc.ok)
+				t.Errorf("project-repos.schema.json accepted = %v, want %v: the schema and the decoder disagree", got, tc.ok)
 			}
 		})
 	}
@@ -313,11 +313,11 @@ func TestABSchemasMatchDecoder(t *testing.T) {
 		{"a prefix too broad to name", head + "ab: { judge_model: 'a*' }\n", "CheckModelPattern refuses a one-character prefix"},
 	} {
 		t.Run("layer/schema looser/"+tc.name, func(t *testing.T) {
-			if _, ps := ParseProjectLayer([]byte(tc.text), testAnchor); len(ps) == 0 {
+			if _, ps := ParseProjectRepos([]byte(tc.text), testAnchor); len(ps) == 0 {
 				t.Errorf("the decoder accepted it, want a refusal: %s", tc.why)
 			}
 			if !abSchemaAccepts(t, layerSchema, tc.text) {
-				t.Errorf("project-layer.schema.json refused it, and the schema is the looser side here: %s", tc.why)
+				t.Errorf("project-repos.schema.json refused it, and the schema is the looser side here: %s", tc.why)
 			}
 		})
 	}

@@ -53,10 +53,10 @@ cmd	config diff
 cmd	config example
 cmd	config history
 cmd	config init
-cmd	config layer
 cmd	config list
 cmd	config publish
 cmd	config pull
+cmd	config repos
 cmd	config rollback
 cmd	config show
 cmd	config status
@@ -550,8 +550,6 @@ flag	config init	value		--gcp-project
 flag	config init	value		--profile
 flag	config init	value		--project
 flag	config init	value		--region
-flag	config layer	bool		--json
-flag	config layer	bool	-h	--help
 flag	config list	bool		--json
 flag	config list	bool	-h	--help
 flag	config publish	bool		--executable-changes
@@ -567,6 +565,8 @@ flag	config pull	bool		--ours
 flag	config pull	bool		--theirs
 flag	config pull	bool	-h	--help
 flag	config pull	value	-m	--message
+flag	config repos	bool		--json
+flag	config repos	bool	-h	--help
 flag	config rollback	bool		--executable-changes
 flag	config rollback	bool	-h	--help
 flag	config rollback	value		--document
@@ -801,9 +801,9 @@ flag	image refresh	value		--workflow
 flag	image render	bool	-h	--help
 flag	image render	value		--cloud-outputs
 flag	image render	value		--key
-flag	image render	value		--layer-bucket
-flag	image render	value		--layer-sha256
-flag	image render	value		--layer-slug
+flag	image render	value		--repos-bucket
+flag	image render	value		--repos-sha256
+flag	image render	value		--repos-slug
 flag	image render	value		--workflow
 flag	image rm	bool		--no-apply
 flag	image rm	bool	-h	--help

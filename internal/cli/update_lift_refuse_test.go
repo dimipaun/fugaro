@@ -86,7 +86,7 @@ var liftStale = []string{"policy-rules-skew", "repo-plugin-pin"}
 func liftStillWrittenRig(t *testing.T, repos ...string) (*convergeRig, string) {
 	t.Helper()
 	r := newConvergeRig(t, currentNode())
-	records[config.LayerKey] = testProjectLayer
+	records[config.ReposKey] = testProjectLayer
 	dir := liftConvergeBucket(t)
 	layerRigFile(t, filepath.Join(dir, filepath.FromSlash(recipe.ObjectKey(liftRecipeName))), liftRecipeText)
 	list := make([]lift.Repo, 0, len(repos))
@@ -174,7 +174,7 @@ func TestUpdateNamesALiftedKeyStillWritten(t *testing.T) {
 			t.Errorf("the run took the migration up again (%q):\n%s", said, out)
 		}
 	}
-	for _, key := range []string{config.LayerKey, recipe.ObjectKey(liftRecipeName)} {
+	for _, key := range []string{config.ReposKey, recipe.ObjectKey(liftRecipeName)} {
 		if got, ok := liftBucketFile(t, dir, key); ok && strings.Contains(got, "acme-repository-model") {
 			t.Errorf("the repository's own value reached the project's %s:\n%s", key, got)
 		}
@@ -209,7 +209,7 @@ func TestReleaseBMigratesNothing(t *testing.T) {
 	if !ok {
 		t.Fatalf("this run left no local layer file, so the layer stage of this release did not run:\n%s", out)
 	}
-	published, ok := liftBucketFile(t, dir, config.LayerKey)
+	published, ok := liftBucketFile(t, dir, config.ReposKey)
 	if !ok {
 		t.Fatalf("this run left no published project layer:\n%s", out)
 	}
@@ -220,7 +220,7 @@ func TestReleaseBMigratesNothing(t *testing.T) {
 		if tc.text != converged {
 			t.Errorf("%s is not the document the project published:\n%s\nwant\n%s", tc.what, tc.text, converged)
 		}
-		layer, ps := config.ParseProjectLayer([]byte(tc.text), config.LayerAnchor{Project: initProjectName, GCPProject: initProject})
+		layer, ps := config.ParseProjectRepos([]byte(tc.text), config.ReposAnchor{Project: initProjectName, GCPProject: initProject})
 		if len(ps) > 0 {
 			t.Fatalf("%s does not read back: %s\n%s", tc.what, pluginwire.Printable(layerProblemsText(ps)), tc.text)
 		}

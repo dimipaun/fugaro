@@ -59,7 +59,7 @@ defaults:
   agent:
     compression: headroom
 `
-	_, ps := ParseProjectLayer([]byte(doc), LayerAnchor{Project: "example", GCPProject: "example-1a2b3c"})
+	_, ps := ParseProjectRepos([]byte(doc), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"})
 	if len(ps) == 0 {
 		t.Fatal("the project layer accepted defaults.agent.compression")
 	}
@@ -81,7 +81,7 @@ func TestGitAuthorIsRepoOnly(t *testing.T) {
 	if Scopes[i].In != InRepo {
 		t.Errorf("git.author scope = %v, want InRepo alone", Scopes[i].In)
 	}
-	_, ps := ParseProjectLayer([]byte("defaults:\n  git:\n    author: launcher\n"), LayerAnchor{Project: "example", GCPProject: "example-1a2b3c"})
+	_, ps := ParseProjectRepos([]byte("defaults:\n  git:\n    author: launcher\n"), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"})
 	if !slices.ContainsFunc(ps, func(p Problem) bool { return strings.Contains(p.Message, "may only be set in") }) {
 		t.Errorf("the project layer refused defaults.git.author for the wrong reason: %+v", ps)
 	}
@@ -136,7 +136,7 @@ profiles:
 	if !ok || row.In&InProfile != 0 {
 		t.Errorf("ScopeOf(agent.models.vision) = %v %v, want a row without the profile scope", row.In, ok)
 	}
-	_, ps := ParseProjectLayer([]byte(doc), LayerAnchor{Project: "example", GCPProject: "example-1a2b3c"})
+	_, ps := ParseProjectRepos([]byte(doc), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"})
 	if len(ps) != 1 || ps[0].Path != "profiles.p.agent" {
 		t.Fatalf("a profile that sets a vision model: problems = %v, want one at profiles.p.agent", ps)
 	}
@@ -255,7 +255,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"agent.compression": InOverride,
 		// The triage stage's switch (docs/post-review-triage, T-TR5, D1854) is
 		// repo-only, and not even a task flag: a launcher writes the task, and
-		// the project layer travels inside it (task.Spec.ProjectLayer), so a
+		// the project layer travels inside it (task.Spec.ProjectRepos), so a
 		// layer key would be a second home for the switch — reachable from
 		// whatever revision the launcher read, including the checkout under
 		// review, which could put the stage back after the base branch took it

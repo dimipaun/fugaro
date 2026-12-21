@@ -14,10 +14,10 @@ import (
 
 // rigorSkewLayer is a project layer that writes defaults.rigor, parsed the way
 // repoEngine's resolution parses one.
-func rigorSkewLayer(t *testing.T) *config.ProjectLayer {
+func rigorSkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor: { default: critical }\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor: { default: critical }\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
@@ -184,10 +184,10 @@ func validateRigor(t *testing.T, rigorLines string) (validateOutput, error) {
 // spellingSkewLayer is a project layer whose rigor block carries one area rule
 // written with this release's key, parsed the way repoEngine's resolution
 // parses one.
-func spellingSkewLayer(t *testing.T) *config.ProjectLayer {
+func spellingSkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor:\n    areas:\n      - {name: db, match: \"db/*\", level: pro}\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor:\n    areas:\n      - {name: db, match: \"db/*\", level: pro}\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}

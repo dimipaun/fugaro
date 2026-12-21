@@ -17,6 +17,6 @@ func newConfigCmd() *cobra.Command {
 			return err
 		},
 	})
-	cmd.AddCommand(newConfigShowCmd(), newConfigListCmd(), newConfigLayerCmd(), newConfigInitCmd(), newConfigPublishCmd(), newConfigStatusCmd(), newConfigDiffCmd(), newConfigPullCmd(), newConfigHistoryCmd(), newConfigRollbackCmd())
+	cmd.AddCommand(newConfigShowCmd(), newConfigListCmd(), newConfigReposCmd(), newConfigInitCmd(), newConfigPublishCmd(), newConfigStatusCmd(), newConfigDiffCmd(), newConfigPullCmd(), newConfigHistoryCmd(), newConfigRollbackCmd())
 	return cmd
 }

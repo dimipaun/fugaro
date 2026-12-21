@@ -18,7 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 )
 
-// layerOptions say where findLayer takes the project layer from.
+// layerOptions say where findLayer takes the repo settings from.
 type layerOptions struct {
 	File    string // --project-layer: read this file, not the bucket
 	Offline bool   // --offline: the cache only
@@ -39,10 +39,10 @@ type layerOptions struct {
 	Found *foundLayer
 }
 
-// foundLayer is the project layer that applies to a checkout's fugaro.yaml.
+// foundLayer is the repo settings that applies to a checkout's fugaro.yaml.
 type foundLayer struct {
-	Layer      *config.ProjectLayer // nil: none applies
-	Where      string               // gs://fugaro-runs-<gcp>/fugaro/project-layer.yaml, or the file
+	Layer      *config.ProjectRepos // nil: none applies
+	Where      string               // gs://fugaro-runs-<gcp>/fugaro/project-repos.yaml, or the file
 	Generation int64
 	CheckedAt  time.Time // when the bucket was read (the cache's stamp when cached)
 	// Unknown: whether one applies could not be told (--offline with
@@ -51,7 +51,7 @@ type foundLayer struct {
 	Note    string // a warning: a cached copy, or why none applies
 }
 
-// resolvedFile is a checkout's fugaro.yaml resolved over its project layer.
+// resolvedFile is a checkout's fugaro.yaml resolved over its repo settings.
 type resolvedFile struct {
 	Cfg      *config.Config // nil when there are Problems
 	Res      *config.Resolution
@@ -63,9 +63,19 @@ type resolvedFile struct {
 // passes the same name.
 var getenvOS = os.Getenv
 
-// layerRead reads the canonical object; tests replace it.
+// layerRead reads the canonical object, or the one under its old name while
+// the move is owed, so a resolve sees the profiles and floors until then; tests
+// replace it.
 var layerRead = func(ctx context.Context, b *blobx.Bucket) ([]byte, int64, error) {
-	return b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
+	data, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	if errors.Is(err, blobx.ErrNotExist) {
+		// Only a missing old key falls through to "no settings": any other read
+		// failure there must not resolve as no layer.
+		if od, og, oerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes); !errors.Is(oerr, blobx.ErrNotExist) {
+			return od, og, oerr
+		}
+	}
+	return data, gen, err
 }
 
 // layerBucketOpener opens the runs bucket; tests replace it.
@@ -82,7 +92,7 @@ var layerBucketTimeout = 15 * time.Second
 
 // anchorOf is data's project: and gcp_project:, and whether they are
 // shaped like a real anchor (decision L9: config.ProjectNameRE and
-// config.GCPProjectRE). A project layer, and the check job's copy of one,
+// config.GCPProjectRE). A repo settings, and the check job's copy of one,
 // applies only to a file this reports anchored for; a malformed or absent
 // gcp_project: makes it false, and the parse (not this helper) is what
 // reports the file malformed.
@@ -106,19 +116,19 @@ func isAnchoredFile(data []byte) bool {
 // anchorOfProject is the fugaro.yaml anchor an installation's own config
 // stands in for when a read has no checkout to take one from: its project
 // and gcp_project, which is the anchor every layer read keyed by the
-// config alone anchors on (fugaro config layer outside a checkout, and
-// api.go's ProjectLayerOf).
+// config alone anchors on (fugaro config repos outside a checkout, and
+// api.go's ProjectReposOf).
 func anchorOfProject(lc *localcfg.Config) ([]byte, error) {
 	return yaml.Marshal(map[string]string{"project": lc.Name, "gcp_project": lc.GCPProject})
 }
 
-// projectLayerOf is api.go's ProjectLayerOf: findLayer under a project
+// projectLayerOf is api.go's ProjectReposOf: findLayer under a project
 // config's own anchor, with the strict options a launch and `fugaro config
 // layer` read with. The note is findLayer's own, so a caller that prints it
 // reports which copy stood in for an unreachable bucket and how old it is.
-func projectLayerOf(ctx context.Context, lc *localcfg.Config) (*config.ProjectLayer, string, error) {
+func projectLayerOf(ctx context.Context, lc *localcfg.Config) (*config.ProjectRepos, string, error) {
 	if lc == nil || lc.Name == "" || lc.GCPProject == "" {
-		return nil, "this installation's config names no project and gcp_project, so no project layer applies to it", nil
+		return nil, "this installation's config names no project and gcp_project, so no repo settings applies to it", nil
 	}
 	anchor, err := anchorOfProject(lc)
 	if err != nil {
@@ -131,7 +141,7 @@ func projectLayerOf(ctx context.Context, lc *localcfg.Config) (*config.ProjectLa
 	return fl.Layer, fl.Note, nil
 }
 
-// findLayer is the project layer that applies to the fugaro.yaml data
+// findLayer is the repo settings that applies to the fugaro.yaml data
 // (docs/layered-config/spec.md §3 and §7). None applies to a file
 // without gcp_project: (decision L9), or to an installation whose runs
 // bucket is not default-named. Otherwise it is the bucket's object, read
@@ -143,9 +153,9 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	if !ok {
 		return foundLayer{}, nil // not anchored; the parse reports a malformed file
 	}
-	anchor := config.LayerAnchor{Project: project, GCPProject: gcp}
-	parse := func(text []byte, where string) (*config.ProjectLayer, error) {
-		l, ps := config.ParseProjectLayer(text, anchor)
+	anchor := config.ReposAnchor{Project: project, GCPProject: gcp}
+	parse := func(text []byte, where string) (*config.ProjectRepos, error) {
+		l, ps := config.ParseProjectRepos(text, anchor)
 		if paths, ok := onlyRetiredPaths(ps); ok {
 			return nil, userErr("%s still writes %s, which this release retired: run %s update to migrate it", where, pluginwire.Printable(paths), selfCommand())
 		}
@@ -159,7 +169,7 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		l, err := parse(o.Data, o.Where)
 		return foundLayer{Layer: l, Where: o.Where}, err
 	case o.File != "":
-		text, err := readLayerFile(o.File)
+		text, err := readReposFile(o.File)
 		if err != nil {
 			return foundLayer{}, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
 		}
@@ -184,7 +194,7 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	// name, keyed by gcp_project alone, regardless of which project is
 	// locally selected. What actually refuses a repository and a layer
 	// whose project fields disagree is the anchor check inside
-	// config.ParseProjectLayer (which parse, above, runs with an anchor
+	// config.ParseProjectRepos (which parse, above, runs with an anchor
 	// built from this repository's own project: and gcp_project:) and,
 	// for every other caller of config.Resolve (such as the runner,
 	// against a different ref), config.Resolve's own anchorProblems.
@@ -194,8 +204,8 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		}
 		bucketURL = lc.BucketURL()
 	}
-	where := "gs://" + bucketName + "/" + config.LayerKey
-	cached, ok := localcfg.LoadLayerCache(getenv, project)
+	where := "gs://" + bucketName + "/" + config.ReposKey
+	cached, ok := localcfg.LoadReposCache(getenv, project)
 	matches := ok && cached.GCPProject == gcp && cached.Bucket == bucketName
 	ours := matches && cached.UsableOffline(now)
 	// fromCache parses a cached copy. Unlike the published object, this is
@@ -205,10 +215,10 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	// it is deleted and the caller is told to rerun, which reads the
 	// bucket's own copy fresh.
 	fromCache := func(note string) (foundLayer, error) {
-		l, ps := config.ParseProjectLayer([]byte(cached.YAML), anchor)
+		l, ps := config.ParseProjectRepos([]byte(cached.YAML), anchor)
 		if len(ps) > 0 {
-			_ = localcfg.DropLayerCache(getenv, project)
-			return foundLayer{}, userErr("the local cache of %s's project layer is invalid, so it was deleted: %s; rerun to read the bucket's copy", project, pluginwire.Printable(layerProblemsText(ps)))
+			_ = localcfg.DropReposCache(getenv, project)
+			return foundLayer{}, userErr("the local cache of %s's repo settings is invalid, so it was deleted: %s; rerun to read the bucket's copy", project, pluginwire.Printable(layerProblemsText(ps)))
 		}
 		return foundLayer{Layer: l, Where: where, Generation: cached.Generation, CheckedAt: cached.CheckedAt, Note: note}, nil
 	}
@@ -218,7 +228,7 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 			prefix = "--offline: "
 		}
 		if ours {
-			return fromCache(prefix + fmt.Sprintf("using the cached project layer of %s, %s old", project, ageDays(now.Sub(cached.CheckedAt))))
+			return fromCache(prefix + fmt.Sprintf("using the cached repo settings of %s, %s old", project, ageDays(now.Sub(cached.CheckedAt))))
 		}
 		// Each sentence says its own true reason: a config selected but
 		// --offline passed names no project (never "no project config is
@@ -227,9 +237,9 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		var reason string
 		switch {
 		case matches:
-			reason = fmt.Sprintf("the cached project layer of %s is %s old, over the 7-day offline limit", project, ageDays(now.Sub(cached.CheckedAt)))
+			reason = fmt.Sprintf("the cached repo settings of %s is %s old, over the 7-day offline limit", project, ageDays(now.Sub(cached.CheckedAt)))
 		default:
-			reason = fmt.Sprintf("no project layer of %s is cached", project)
+			reason = fmt.Sprintf("no repo settings of %s is cached", project)
 		}
 		if !o.Offline {
 			reason = "no project config is selected and " + reason
@@ -240,14 +250,14 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	}
 	unread := func(err error) (foundLayer, error) {
 		if o.Lenient {
-			return foundLayer{Unknown: true, Note: fmt.Sprintf("the project layer of %s could not be read (%s), so it was not checked", project, oneLineCLI(err.Error()))}, nil
+			return foundLayer{Unknown: true, Note: fmt.Sprintf("the repo settings of %s could not be read (%s), so it was not checked", project, oneLineCLI(err.Error()))}, nil
 		}
 		return foundLayer{}, err
 	}
 	// unreachableNote is the cache-fallback note (decision L13), shared by
 	// a bucket that fails to open at all and one that opens but whose read
 	// fails: either way the bucket "cannot be reached".
-	unreachableNote := fmt.Sprintf("using the cached project layer of %s, %s old: %s is unreachable", project, ageDays(now.Sub(cached.CheckedAt)), bucketURL)
+	unreachableNote := fmt.Sprintf("using the cached repo settings of %s, %s old: %s is unreachable", project, ageDays(now.Sub(cached.CheckedAt)), bucketURL)
 	if lc != nil && fakeEndpointsOnGS(lc, bucketURL) {
 		// This installation's endpoints are fakes (a test, or a developer
 		// pointed everything else at an emulator or no_auth): the gs://
@@ -261,7 +271,7 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		if ours {
 			return fromCache(unreachableNote)
 		}
-		return unread(fmt.Errorf("the project layer's bucket (%s) is a fake endpoint in this installation, so it is not read for real", bucketURL))
+		return unread(fmt.Errorf("the repo settings' bucket (%s) is a fake endpoint in this installation, so it is not read for real", bucketURL))
 	}
 	// Opened with ctx, never a derived, cancellable one: gocloud's gcsblob
 	// driver loads default credentials once per process (a sync.Once in
@@ -281,12 +291,12 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 		// different from a read failure here. Anything else (including a
 		// 403 opening the bucket, or credentials Open could not find)
 		// goes through bucketErrFor, which both names what was being done
-		// ("the project layer of %s") and reports access denied as
+		// ("the repo settings of %s") and reports access denied as
 		// "no access", not a generic remote failure.
 		if isUnreachable(err) && ours {
 			return fromCache(unreachableNote)
 		}
-		return unread(bucketErrFor(bucketURL, "opening the bucket", "the project layer of "+project, err))
+		return unread(bucketErrFor(bucketURL, "opening the bucket", "the repo settings of "+project, err))
 	}
 	defer b.Close()
 	rctx, rcancel := context.WithTimeout(ctx, layerBucketTimeout)
@@ -295,30 +305,30 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	switch {
 	case err == nil:
 	case errors.Is(err, blobx.ErrNotExist):
-		_ = localcfg.DropLayerCache(getenv, project)
+		_ = localcfg.DropReposCache(getenv, project)
 		return foundLayer{}, nil
 	case errors.Is(err, blobx.ErrTooLarge):
 		// Always an error, in both strict and lenient mode (unlike
 		// unread's other failures): an object too large to read is
 		// present and published, never "no layer", and never silently
 		// swallowed by a lenient command.
-		return foundLayer{}, userErr("%s is over the %d KiB limit; ask an operator to publish it again (fugaro config publish)", where, config.LayerMaxBytes>>10)
+		return foundLayer{}, userErr("%s is over the %d KiB limit; ask an operator to publish it again (fugaro config publish)", where, config.ReposMaxBytes>>10)
 	case isUnreachable(err) && ours:
 		return fromCache(unreachableNote)
 	default:
-		return unread(bucketErrFor(bucketURL, "reading "+config.LayerKey, "the project layer of "+project, err))
+		return unread(bucketErrFor(bucketURL, "reading "+config.ReposKey, "the repo settings of "+project, err))
 	}
 	l, err := parse(text, where)
 	if err != nil {
-		_ = localcfg.DropLayerCache(getenv, project)
+		_ = localcfg.DropReposCache(getenv, project)
 		return foundLayer{}, err
 	}
-	_ = localcfg.SaveLayerCache(getenv, project, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucketName, Generation: gen, CheckedAt: now, YAML: string(text)})
+	_ = localcfg.SaveReposCache(getenv, project, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucketName, Generation: gen, CheckedAt: now, YAML: string(text)})
 	return foundLayer{Layer: l, Where: where, Generation: gen, CheckedAt: now}, nil
 }
 
 // resolveFugaroYAML resolves data, a checkout's fugaro.yaml, exactly as the
-// runner will (decision L16): over the project layer findLayer finds for
+// runner will (decision L16): over the repo settings findLayer finds for
 // it. Every in-checkout command goes through here.
 func resolveFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config, o layerOptions) (resolvedFile, error) {
 	var fl foundLayer
@@ -342,7 +352,7 @@ func resolveFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config, o 
 }
 
 // layerRoutes are the two route tables an in-checkout command reads when a
-// project layer applies: routes, the repository's runs' own with the checkout
+// repo settings applies: routes, the repository's runs' own with the checkout
 // layer's claude_models merged in (config.ApplyClaudeClaims, design
 // mixed-credentials.md §4 and P8), and claimed, the owner's whole table with
 // those same claimed models written over it. Without them a pin the layer
@@ -395,7 +405,7 @@ func resolveFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config, o 
 // carry, and this command holds the whole table, which is where that name can
 // be told apart from one written for another repository (config.
 // UnknownClaimNames, over lc.Providers).
-func layerRoutes(lc *localcfg.Config, l *config.ProjectLayer, repo string) (routes, claimed map[string]config.ModelProvider, problems []config.Problem) {
+func layerRoutes(lc *localcfg.Config, l *config.ProjectRepos, repo string) (routes, claimed map[string]config.ModelProvider, problems []config.Problem) {
 	if lc == nil {
 		return nil, nil, nil
 	}
@@ -441,7 +451,7 @@ func claimsOverCarried(providers, merged map[string]config.ModelProvider) map[st
 }
 
 // parseCheckoutFugaroYAML is config.Parse for a checkout's fugaro.yaml over
-// its project layer, for the commands that want only the config and its
+// its repo settings, for the commands that want only the config and its
 // problems. A failure to read the layer is one problem.
 func parseCheckoutFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config) (*config.Config, []config.Problem) {
 	return parseCheckoutFugaroYAMLWith(ctx, data, lc, layerOptions{Lenient: true})
@@ -450,19 +460,19 @@ func parseCheckoutFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Conf
 func parseCheckoutFugaroYAMLWith(ctx context.Context, data []byte, lc *localcfg.Config, o layerOptions) (*config.Config, []config.Problem) {
 	rf, err := resolveFugaroYAML(ctx, data, lc, o)
 	if err != nil {
-		return nil, []config.Problem{{Path: "project layer", Message: oneLineCLI(err.Error())}}
+		return nil, []config.Problem{{Path: "repo settings", Message: oneLineCLI(err.Error())}}
 	}
 	return rf.Cfg, rf.Problems
 }
 
-// readLayerFile reads a project layer file the user names (--project-layer
+// readReposFile reads a repo settings file the user names (--project-layer
 // FILE): config.ReadRegular, the one reader of an untrusted path in this
 // codebase (readFugaroYAML is its other caller) — never a symlink, which
 // could name any file the user can read, nor a FIFO or a device, which
-// could block the read or never end; at most config.LayerMaxBytes, checked
+// could block the read or never end; at most config.ReposMaxBytes, checked
 // before the file is opened. A missing file is os.ErrNotExist.
-func readLayerFile(path string) ([]byte, error) {
-	return config.ReadRegular(path, config.LayerMaxBytes)
+func readReposFile(path string) ([]byte, error) {
+	return config.ReadRegular(path, config.ReposMaxBytes)
 }
 
 // layerProblemsText is ps as one line.
@@ -487,11 +497,11 @@ func layerProblemsText(ps []config.Problem) string {
 	return strings.Join(msgs, "; ")
 }
 
-// projectLayerBucketNote is why lc's project layer is neither read nor
+// projectLayerBucketNote is why lc's repo settings is neither read nor
 // published, or "": the layer lives only in the default-named runs bucket.
 func projectLayerBucketNote(lc *localcfg.Config) string {
 	if want := "fugaro-runs-" + lc.GCPProject; lc.RunsBucketName() != want {
-		return fmt.Sprintf("the project layer needs the default runs bucket name %s (this installation's is %q), so none applies", want, lc.RunsBucketName())
+		return fmt.Sprintf("the repo settings needs the default runs bucket name %s (this installation's is %q), so none applies", want, lc.RunsBucketName())
 	}
 	return ""
 }

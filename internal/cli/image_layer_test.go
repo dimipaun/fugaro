@@ -22,14 +22,14 @@ import (
 // step; it names the fix (fugaro config publish), the same as a repository
 // that was never published to in the first place.
 //
-// Mutation (run, restore): drop readLayerCopy's errors.Is(err,
+// Mutation (run, restore): drop readReposCopy's errors.Is(err,
 // blobx.ErrNotExist) case (fall through to the generic remote wrap), and
 // this test fails: the message no longer names fugaro config publish.
 func TestReadLayerCopyMissingSaysPublish(t *testing.T) {
 	f := newCloudFixture(t)
 	slug := mustSlug("github", "acme/other")
-	_, err := readLayerCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer copy "+config.LayerCopyKey(slug)+" is missing: run fugaro config publish, then the build again") {
+	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer copy "+config.ReposCopyKey(slug)+" is missing: run fugaro config publish, then the build again") {
 		t.Fatalf("a missing copy: %v", err)
 	}
 }
@@ -44,8 +44,8 @@ func TestReadLayerCopyMissingSaysPublish(t *testing.T) {
 func TestReadLayerCopyMismatchSuggestsPublish(t *testing.T) {
 	f := newCloudFixture(t)
 	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.LayerCopyKey(slug), testProjectLayer)
-	_, err := readLayerCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
+	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
+	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "run the build again, or run fugaro config publish if it is stale") {
 		t.Fatalf("a mismatched copy: %v", err)
 	}
@@ -57,13 +57,13 @@ func TestImageRenderReadsTheCopyAndChecksItsSum(t *testing.T) {
 	publishedLayer(t, f, "")
 	layerCheckout(t, f, minimalAnchored)
 	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.LayerCopyKey(slug), testProjectLayer)
+	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
 	sum := config.LayerSum([]byte(testProjectLayer))
-	out, _, err := execute(t, "image", "render", "--layer-bucket", f.bucket, "--layer-slug", slug, "--layer-sha256", sum)
+	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", sum)
 	if err != nil || !strings.Contains(out, "FROM") {
 		t.Fatalf("out %q, err %v", out, err)
 	}
-	_, _, err = execute(t, "image", "render", "--layer-bucket", f.bucket, "--layer-slug", slug, "--layer-sha256", strings.Repeat("0", 64))
+	_, _, err = execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", strings.Repeat("0", 64))
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "changed while the build was queued") {
 		t.Fatalf("a stale sum: %v", err)
 	}

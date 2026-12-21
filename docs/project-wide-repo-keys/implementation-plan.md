@@ -155,9 +155,9 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
     - the job shape's `profiles.<p>.secrets`, qualified (R9);
     - an explicit `trusted: []` (R5);
     - §8's "The project layer cannot hold … `secrets`" and its "What already bounds it" paragraph, which gain the record-rule bound (F19).
-  - `schemas/project-layer.schema.json` `$defs/profile` allows `secrets`.
+  - `schemas/project-repos.schema.json` `$defs/profile` allows `secrets`.
   - The tests that the flip breaks change with it: `layer_test.go`'s "secrets are repo-only" and hostile-name cases move their repo-only probe to `followup.trusted` (R11), and `scope_test.go` expects profile or repo.
-- Files: `internal/config/layer.go`, `internal/config/scope.go`, `internal/config/resolve.go`, `internal/config/validate.go`, `internal/config/layer_test.go`, `internal/config/scope_test.go`, `schemas/project-layer.schema.json`, `docs/project-layer.md`. Eight files: the scope flip breaks the two test files and the pinned §5 row in the same commit, and the checks it reuses live in `validate.go`.
+- Files: `internal/config/layer.go`, `internal/config/scope.go`, `internal/config/resolve.go`, `internal/config/validate.go`, `internal/config/layer_test.go`, `internal/config/scope_test.go`, `schemas/project-repos.schema.json`, `docs/project-layer.md`. Eight files: the scope flip breaks the two test files and the pinned §5 row in the same commit, and the checks it reuses live in `validate.go`.
 - Interfaces: produces the field, its checks and its scope, which B2, B5 and B6 consume.
 - Tests: `TestScopeTableMatchesDocs`, `TestProfileSecretsMergeIntoTheWorkflow`, `TestProfileSecretsRefuseAReservedName`, `TestProfileSecretsRefuseAReservedVariable` the updated `layer_test.go` and `scope_test.go` cases, the schema test, and the Docs filter.
 - Command: `go test ./internal/config/ ./schemas/ -count=1 && go test ./internal/cli/ -run Docs -count=1`.

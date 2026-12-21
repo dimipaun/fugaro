@@ -24,7 +24,7 @@ func TestABReposBounds(t *testing.T) {
 		{"two segments that are not two", "ab:\n  rate: 0.05\n  repos: { 'acme/../web': 0.01 }\n", "ab.repos.acme/../web: must be a repository name, owner/name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, ps := ParseProjectLayer([]byte(head+tc.body), testAnchor)
+			_, ps := ParseProjectRepos([]byte(head+tc.body), testAnchor)
 			if len(ps) != 1 || !bytes.Contains([]byte(ps[0].String()), []byte(tc.want)) {
 				t.Fatalf("problems = %v, want one holding %q", ps, tc.want)
 			}
@@ -35,11 +35,11 @@ func TestABReposBounds(t *testing.T) {
 		"ab:\n  repos: { acme/web: 0 }\n",
 		"ab:\n  rate: 0.05\n  repos: {}\n",
 	} {
-		if _, ps := ParseProjectLayer([]byte(head+ok), testAnchor); len(ps) > 0 {
+		if _, ps := ParseProjectRepos([]byte(head+ok), testAnchor); len(ps) > 0 {
 			t.Errorf("%s: problems = %v, want none", ok, ps)
 		}
 	}
-	if _, ps := ParseProjectLayer([]byte(head+"ab: { repos: null }\n"), testAnchor); len(ps) > 0 {
+	if _, ps := ParseProjectRepos([]byte(head+"ab: { repos: null }\n"), testAnchor); len(ps) > 0 {
 		t.Errorf("ab.repos: null: problems = %v, want none", ps)
 	}
 
@@ -68,7 +68,7 @@ func TestABReposBounds(t *testing.T) {
 			}
 		})
 	}
-	var none *ProjectLayer
+	var none *ProjectRepos
 	if none.SetsABRepos() {
 		t.Error("a nil layer writes ab.repos")
 	}
@@ -129,12 +129,12 @@ func TestABReposRefusedInARepoFile(t *testing.T) {
 	// Schema of this shape does not carry — so a value over the block's rate
 	// but inside ABMaxRate is a pinned asymmetry, judged by the decoder
 	// alone, rather than an omission.
-	layerSchema := compileABSchema(t, "project-layer.schema.json")
+	layerSchema := compileABSchema(t, "project-repos.schema.json")
 	text := "version: 1\nproject: acme\ngcp_project: acme-fugaro\nab:\n  rate: 0.02\n  repos: { acme/web: 0.05 }\n"
-	if _, ps := ParseProjectLayer([]byte(text), testAnchor); len(ps) != 1 {
+	if _, ps := ParseProjectRepos([]byte(text), testAnchor); len(ps) != 1 {
 		t.Fatalf("the decoder accepted it, want the refusal above: %v", ps)
 	}
 	if !abSchemaAccepts(t, layerSchema, text) {
-		t.Error("project-layer.schema.json refused it, and the schema is the looser side here: it states [0, ABMaxRate] and only the decoder holds a value to the block's own rate")
+		t.Error("project-repos.schema.json refused it, and the schema is the looser side here: it states [0, ABMaxRate] and only the decoder holds a value to the block's own rate")
 	}
 }

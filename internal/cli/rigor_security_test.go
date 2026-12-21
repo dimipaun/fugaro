@@ -88,7 +88,7 @@ func securityLayerFile(t *testing.T) string {
 // what a run of every repository of the project sees.
 func securityLayerBlock(t *testing.T, path string) config.LayerSecurity {
 	t.Helper()
-	l, problems := config.ParseProjectLayer([]byte(readFileString(t, path)), rigorAnchor)
+	l, problems := config.ParseProjectRepos([]byte(readFileString(t, path)), rigorAnchor)
 	if len(problems) > 0 {
 		t.Fatalf("the layer file does not read after the write: %s", problems[0].String())
 	}

@@ -173,7 +173,7 @@ func TestSetsRigorReadsTheKeyNotTheValue(t *testing.T) {
 			t.Errorf("SetsRigor() = %v, want %v for\n%s", got, c.want, c.text)
 		}
 	}
-	if (*ProjectLayer)(nil).SetsRigor() {
+	if (*ProjectRepos)(nil).SetsRigor() {
 		t.Error("a nil layer sets nothing")
 	}
 }
@@ -294,7 +294,7 @@ func TestRigorReadsTheOldModeKey(t *testing.T) {
 		t.Fatalf("an unknown level beside the old key: %q, want the vocabulary refusal", got)
 	}
 	const text = "version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor:\n    areas:\n      - {name: docs, match: \"docs/**\", mode: pro}\n"
-	l, ps := ParseProjectLayer([]byte(text), testAnchor)
+	l, ps := ParseProjectRepos([]byte(text), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("the project layer's old key: %s", problemsText(ps))
 	}
@@ -306,7 +306,7 @@ func TestRigorReadsTheOldModeKey(t *testing.T) {
 // TestRigorSpellingsAreReadFromTheText: the two spellings this release adds to
 // the rigor configuration — an area rule's `level:` key and the scalar
 // `rigor: <level>` shorthand — are what the image-skew gate judges, and
-// neither the parsed block nor ProjectLayer.SetsRigor can answer it:
+// neither the parsed block nor ProjectRepos.SetsRigor can answer it:
 // Area.UnmarshalYAML folds `level:` and the released `mode:` into the rule's
 // level, and Rigor.UnmarshalYAML reads the shorthand as the same block a
 // `default:` line writes. Both answers are taken from the document's own text,
@@ -360,7 +360,7 @@ func TestRigorSpellingsAreReadFromTheText(t *testing.T) {
 		{"a default alone", "version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  rigor: { default: critical }\n", false},
 	} {
 		t.Run("layer: "+c.name, func(t *testing.T) {
-			l, ps := ParseProjectLayer([]byte(c.text), testAnchor)
+			l, ps := ParseProjectRepos([]byte(c.text), testAnchor)
 			if len(ps) > 0 {
 				t.Fatalf("%s: %s", c.text, problemsText(ps))
 			}

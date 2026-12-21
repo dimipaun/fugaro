@@ -72,7 +72,7 @@ the sum of the item's own run records (the chain where there is one); the ledger
 
 **F8 (Gap). No model grades.** `models.strong` would also read next to `agent.models`, a different thing (per-role). Consequence:
 D2039 (resolution): the grades are `model_grades.strong` and `model_grades.strongest` in the project layer
-(`schemas/project-layer.schema.json`, `defaults`) and are resolved by the runner to a model plus credential/pool exactly as a
+(`schemas/project-repos.schema.json`, `defaults`) and are resolved by the runner to a model plus credential/pool exactly as a
 craft's model is; roles point at a grade name. The spec's example names are kept only in `spec.md`. The default coder
 "DeepSeek Flash" and the grade defaults "Sonnet 5.5" and "Opus 5.5" are **configuration examples** (`docs/multi-model.md`), not
 built-in defaults; the plan ships no model default (a grade that is unset makes the rung refuse, D2039).

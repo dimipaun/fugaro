@@ -2013,22 +2013,22 @@ func TestReviewFloorNotInShared(t *testing.T) {
 }
 
 // TestLayerFileIsTheProjectNameUnderProjects: the one local layer file is the
-// project's own name, with .layer.yaml, beside its config (D830) — the path is
+// project's own name, with .repos.yaml, beside its config (D830) — the path is
 // a convention and nothing records it.
 func TestLayerFileIsTheProjectNameUnderProjects(t *testing.T) {
 	dir := t.TempDir()
 	env := map[string]string{"XDG_CONFIG_HOME": filepath.Join(dir, "xdg")}
 	get := func(k string) string { return env[k] }
-	p, err := LayerFile(get, "aurora")
-	if err != nil || p != filepath.Join(dir, "xdg", "fugaro", "projects", "aurora.layer.yaml") {
-		t.Fatalf("LayerFile = %q, %v", p, err)
+	p, err := ReposFile(get, "aurora")
+	if err != nil || p != filepath.Join(dir, "xdg", "fugaro", "projects", "aurora.repos.yaml") {
+		t.Fatalf("ReposFile = %q, %v", p, err)
 	}
 	// A name that is not a single path element would put the file, which
 	// `fugaro update` writes as the owner's own layer, anywhere on the
 	// machine — the same refusal ProjectPath makes.
 	for _, name := range []string{"../x", "a/b", "", "Aurora", "-x", "x-", strings.Repeat("a", 41)} {
-		if _, err := LayerFile(get, name); err == nil {
-			t.Errorf("LayerFile accepted %q", name)
+		if _, err := ReposFile(get, name); err == nil {
+			t.Errorf("ReposFile accepted %q", name)
 		}
 	}
 }
@@ -2051,7 +2051,7 @@ func TestTheLayerFileIsNeverAProject(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projects, "aurora.yaml"), []byte("name: aurora\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	layer, err := LayerFile(get, "aurora")
+	layer, err := ReposFile(get, "aurora")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2091,18 +2091,18 @@ func TestAProjectNamedLayerIsNotTheLayerFile(t *testing.T) {
 	if len(got) != 1 || got[0] != "foo-layer" {
 		t.Fatalf("Projects = %q, want [foo-layer]", got)
 	}
-	foo, err := LayerFile(get, "foo")
+	foo, err := ReposFile(get, "foo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	named, err := LayerFile(get, "foo-layer")
+	named, err := ReposFile(get, "foo-layer")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if foo == named || foo == filepath.Join(projects, "foo-layer.yaml") {
 		t.Errorf("project foo's layer file is %q, which is project foo-layer's config", foo)
 	}
-	if named != filepath.Join(projects, "foo-layer.layer.yaml") {
+	if named != filepath.Join(projects, "foo-layer.repos.yaml") {
 		t.Errorf("project foo-layer's layer file is %q", named)
 	}
 }

@@ -57,7 +57,7 @@ type RecipeFile struct {
 // repositories already have a migration record.
 type Project struct {
 	// Layer is the local project layer file's tree (docs/layered-config):
-	// the decoded YAML of localcfg.LayerFile, which a planner reads to find
+	// the decoded YAML of localcfg.ReposFile, which a planner reads to find
 	// the value the project already sets, and which update edits by path and
 	// the Layer stage publishes.
 	Layer map[string]any

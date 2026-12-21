@@ -548,7 +548,7 @@ func troubleshootID(getenv func(string) string, ref string) (cmdlog.ID, error) {
 // exists to explain (F23), and the agent can say so from the log alone.
 type troubleshootResolution struct {
 	cfg   *config.Config
-	layer *config.ProjectLayer
+	layer *config.ProjectRepos
 	notes []string
 }
 
@@ -639,11 +639,11 @@ func readTroubleshootResolution(ctx context.Context) troubleshootResolution {
 	if lc == nil {
 		return r
 	}
-	path, err := localcfg.LayerFile(getenvOS, lc.Name)
+	path, err := localcfg.ReposFile(getenvOS, lc.Name)
 	if err != nil {
 		return r
 	}
-	data, err := readLayerFile(path)
+	data, err := readReposFile(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			r.notes = append(r.notes, oneLine(err.Error()))

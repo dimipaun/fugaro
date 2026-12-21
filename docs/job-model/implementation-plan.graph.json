@@ -204,7 +204,7 @@
      "internal/config/config.go",
      "internal/projectpolicy/profiles.go",
      "internal/projectpolicy/profiles_test.go",
-     "schemas/project-layer.schema.json"
+     "schemas/project-repos.schema.json"
     ]
    }
   },
@@ -253,7 +253,7 @@
      "internal/cli/update_job_model_migrate_test.go",
      "internal/cli/image_catalog.go",
      "internal/projectpolicy/policy.go",
-     "schemas/project-layer.schema.json"
+     "schemas/project-repos.schema.json"
     ]
    }
   },
@@ -1158,7 +1158,7 @@
      "internal/cli/init_policy_migrate.go",
      "internal/projectpolicy/profiles.go",
      "internal/runner/projectjob.go",
-     "schemas/project-layer.schema.json",
+     "schemas/project-repos.schema.json",
      "docs/releases/**"
     ]
    }
@@ -1190,7 +1190,7 @@
      "internal/credsvc/dynamicsecrets.go",
      "internal/credsvc/githubread.go",
      "internal/credsvc/github.go",
-     "schemas/project-layer.schema.json",
+     "schemas/project-repos.schema.json",
      "docs/project-layer.md",
      "docs/releases/**"
     ]

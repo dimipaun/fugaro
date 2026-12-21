@@ -638,7 +638,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro budget show":       "prints the no-project-config refusal",
 	"fugaro config example":    "prints the example fugaro.yaml",
 	"fugaro config init":       "refuses outside a git checkout, which is what the world is",
-	"fugaro config layer":      "refuses with no checkout and no selected project config",
+	"fugaro config repos":      "refuses with no checkout and no selected project config",
 	"fugaro config diff":       "refuses with no selected project config",
 	"fugaro config pull":       "refuses with no selected project config",
 	"fugaro config history":    "refuses with no selected project config",

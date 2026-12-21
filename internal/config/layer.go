@@ -28,10 +28,10 @@ import (
 // in the runs bucket, published by fugaro config publish, holding the
 // defaults and the workflow profiles of every repository of the project.
 const (
-	// LayerKey is the project layer's object in the runs bucket.
-	LayerKey = "fugaro/project-layer.yaml"
-	// LayerMaxBytes caps the object, as the shared config is capped.
-	LayerMaxBytes = 64 << 10
+	// ReposKey is the project layer's object in the runs bucket.
+	ReposKey = "fugaro/project-repos.yaml"
+	// ReposMaxBytes caps the object, as the shared config is capped.
+	ReposMaxBytes = 64 << 10
 	// ImplicitWorkflow is the workflow a fugaro.yaml with no workflows:
 	// gets from its profile.
 	ImplicitWorkflow = "default"
@@ -41,23 +41,23 @@ const (
 
 // buildsPrefix is where everything a build reads out of the runs bucket
 // lives, one directory per writer: the per-repository copies
-// (LayerCopyKey) and the catalog's Dockerfiles (CatalogDockerfileKey). The
+// (ReposCopyKey) and the catalog's Dockerfiles (CatalogDockerfileKey). The
 // build and check accounts hold their grants conditioned on it, so a key
 // outside it is one they cannot read.
 const buildsPrefix = "builds/"
 
-// LayerCopyKey is the per-repository copy of the project layer, under the
+// ReposCopyKey is the per-repository copy of the project layer, under the
 // build account's own prefix, which the daily image check and Cloud Build
 // read (decision L4).
-func LayerCopyKey(slug string) string { return buildsPrefix + slug + "/project-layer.yaml" }
+func ReposCopyKey(slug string) string { return buildsPrefix + slug + "/project-repos.yaml" }
 
-// LayerAnchor is what a project layer must name: the project and GCP
+// ReposAnchor is what a project layer must name: the project and GCP
 // project of the repository (or local config) it is read for. An empty
 // field is not checked.
-type LayerAnchor struct{ Project, GCPProject string }
+type ReposAnchor struct{ Project, GCPProject string }
 
-// ProjectLayer is a parsed, validated project layer.
-type ProjectLayer struct {
+// ProjectRepos is a parsed, validated project layer.
+type ProjectRepos struct {
 	Version        int                `yaml:"version"`
 	Project        string             `yaml:"project"`
 	GCPProject     string             `yaml:"gcp_project"`
@@ -126,7 +126,7 @@ type ProjectLayer struct {
 // Applies reports whether l is the layer in force for a fugaro.yaml that
 // names project as its project: and gcpProject as its gcp_project: — the
 // two keys read leniently out of the file (ProjectOf, GCPProjectOf), which
-// are the same two a LayerAnchor is built from. Nothing but a file that
+// are the same two a ReposAnchor is built from. Nothing but a file that
 // names both of the layer's own applies: a file that writes neither, or
 // one of them, keeps the layer's rows out of what a run resolves
 // (docs/layered-config/spec.md §8).
@@ -137,7 +137,7 @@ type ProjectLayer struct {
 // readers that hold a repository's bytes and a cached layer read by
 // project name (internal/cli's security paths and its security check)
 // ask it before they resolve the file over that layer.
-func (l *ProjectLayer) Applies(project, gcpProject string) bool {
+func (l *ProjectRepos) Applies(project, gcpProject string) bool {
 	return l != nil && project == l.Project && gcpProject == l.GCPProject
 }
 
@@ -214,7 +214,7 @@ type LayerSecurity struct {
 // true (paused) wherever it wrote none — no jobs: block, no reports: block, no
 // paused: key, and no layer at all. It is nil-safe in both hops, so a caller
 // holding no layer file reads the default.
-func (l *ProjectLayer) ReportsPaused() bool {
+func (l *ProjectRepos) ReportsPaused() bool {
 	return jobPaused(l, true, func(j *Jobs) *JobState { return j.Reports })
 }
 
@@ -223,7 +223,7 @@ func (l *ProjectLayer) ReportsPaused() bool {
 // publishes a catalog gets its nightly rebuild with nothing written about it.
 // An operator who wants it off writes jobs.catalog_check.paused: true, which
 // this reads like every other value the layer states.
-func (l *ProjectLayer) CatalogCheckPaused() bool {
+func (l *ProjectRepos) CatalogCheckPaused() bool {
 	return jobPaused(l, false, func(j *Jobs) *JobState { return j.CatalogCheck })
 }
 
@@ -232,7 +232,7 @@ func (l *ProjectLayer) CatalogCheckPaused() bool {
 // default is a fact of one place rather than of each caller, because "the layer
 // wrote nothing" and "the layer wrote false" are one bool apart and which of
 // them a job takes is a decision about that job (D3444).
-func jobPaused(l *ProjectLayer, def bool, job func(*Jobs) *JobState) bool {
+func jobPaused(l *ProjectRepos, def bool, job func(*Jobs) *JobState) bool {
 	if l == nil || l.Jobs == nil {
 		return def
 	}
@@ -273,7 +273,7 @@ type LayerPlanning struct {
 // so the key alone is what it refuses, and LayerPlanning's zero value cannot
 // tell an absent block from one written with decoupling: true — and the skew
 // gate judges both files by the key, not by the value.
-func (l *ProjectLayer) SetsPlanning() bool {
+func (l *ProjectRepos) SetsPlanning() bool {
 	if l == nil {
 		return false
 	}
@@ -286,7 +286,7 @@ func (l *ProjectLayer) SetsPlanning() bool {
 // value: a runner before 0.11.0 decodes the layer with KnownFields, so the key
 // alone is what it refuses, and LayerRigor's zero value cannot tell an empty
 // block from none.
-func (l *ProjectLayer) SetsRigor() bool {
+func (l *ProjectRepos) SetsRigor() bool {
 	if l == nil {
 		return false
 	}
@@ -308,7 +308,7 @@ func (l *ProjectLayer) SetsRigor() bool {
 // The scalar shorthand has no half here: LayerRigor is a plain struct with no
 // unmarshaler, so `defaults.rigor: critical` is a value no release reads, and
 // the shorthand is the repository's own file's alone (config.Rigor).
-func (l *ProjectLayer) SetsRigorLevel() bool {
+func (l *ProjectRepos) SetsRigorLevel() bool {
 	if l == nil {
 		return false
 	}
@@ -334,7 +334,7 @@ func (l *ProjectLayer) SetsRigorLevel() bool {
 // reach this question: an area that names no member is refused at load
 // (Area.ValidateProject), so a layer a gate ever sees writes members with a
 // repository in it or writes no members at all.
-func (l *ProjectLayer) SetsRigorMembers() bool {
+func (l *ProjectRepos) SetsRigorMembers() bool {
 	if l == nil {
 		return false
 	}
@@ -349,7 +349,7 @@ func (l *ProjectLayer) SetsRigorMembers() bool {
 // reads its own: the question is what the text says, and the gate needs it
 // because a runner older than noneModelSince reads the literal as a model ID
 // rather than skipping the level.
-func (l *ProjectLayer) SetsLevelsNoneModel() bool {
+func (l *ProjectRepos) SetsLevelsNoneModel() bool {
 	if l == nil {
 		return false
 	}
@@ -365,7 +365,7 @@ func (l *ProjectLayer) SetsLevelsNoneModel() bool {
 // answers true for the key written as a null leaf, which SetsDefault would
 // not: an older decoder refuses `models: { vision: }` exactly as it refuses a
 // model ID.
-func (l *ProjectLayer) SetsVision() bool {
+func (l *ProjectRepos) SetsVision() bool {
 	if l == nil {
 		return false
 	}
@@ -386,7 +386,7 @@ func (l *ProjectLayer) SetsVision() bool {
 // layer carrying the key is a layer every repository of the project whose job
 // image predates the release fails at bootstrap on, which is why the gate
 // reads it whether or not the repository's own file writes the craft.
-func (l *ProjectLayer) SetsMergeJudgeCraft() bool {
+func (l *ProjectRepos) SetsMergeJudgeCraft() bool {
 	if l == nil {
 		return false
 	}
@@ -401,7 +401,7 @@ func (l *ProjectLayer) SetsMergeJudgeCraft() bool {
 // abReposSince gate (internal/cli/recipes_skew.go) judges the job image
 // against. The key sits in the top-level ab: block beside the rest of the
 // block, and the tree is read for that reason.
-func (l *ProjectLayer) SetsABRepos() bool {
+func (l *ProjectRepos) SetsABRepos() bool {
 	if l == nil {
 		return false
 	}
@@ -415,7 +415,7 @@ func (l *ProjectLayer) SetsABRepos() bool {
 // so the key alone is what it refuses, and Governance's zero value cannot
 // tell an empty block from none. The key is top-level, not under defaults:
 // (TestProjectLayerGovernanceIsTopLevel), so the tree is read at the root.
-func (l *ProjectLayer) SetsGovernance() bool {
+func (l *ProjectRepos) SetsGovernance() bool {
 	if l == nil {
 		return false
 	}
@@ -430,7 +430,7 @@ func (l *ProjectLayer) SetsGovernance() bool {
 // top-level, not under defaults: (TestProjectLayerJobsIsTopLevel), like
 // governance: and for the same reason: the block is a policy the project sets
 // for every one of its repositories rather than a default a branch may replace.
-func (l *ProjectLayer) SetsJobs() bool {
+func (l *ProjectRepos) SetsJobs() bool {
 	if l == nil {
 		return false
 	}
@@ -446,7 +446,7 @@ func (l *ProjectLayer) SetsJobs() bool {
 // (TestProjectLayerSecurityIsInTheTopKeyAllowList), like jobs: and for the same
 // reason: the block is a policy the project sets for every one of its
 // repositories rather than a default a branch may replace (D1501).
-func (l *ProjectLayer) SetsSecurity() bool {
+func (l *ProjectRepos) SetsSecurity() bool {
 	if l == nil {
 		return false
 	}
@@ -464,7 +464,7 @@ func (l *ProjectLayer) SetsSecurity() bool {
 // a full one"). It is what the gates judge the job images against, beside the
 // repository's half (setsStopFraction), and it is the layer's because that
 // refusal reaches every repository of the project.
-func (l *ProjectLayer) SetsStopFraction() bool {
+func (l *ProjectRepos) SetsStopFraction() bool {
 	if l == nil {
 		return false
 	}
@@ -483,7 +483,7 @@ func (l *ProjectLayer) SetsStopFraction() bool {
 // line to that decoder as one writing `false`. It is what the gates judge the
 // job images against, beside the repository's half (setsWorkspaceBeat), and it
 // is the layer's because that refusal reaches every repository of the project.
-func (l *ProjectLayer) SetsWorkspaceBeat() bool {
+func (l *ProjectRepos) SetsWorkspaceBeat() bool {
 	if l == nil {
 		return false
 	}
@@ -503,7 +503,7 @@ func (l *ProjectLayer) SetsWorkspaceBeat() bool {
 // 0 and agent.model: "" decode to the same fields as keys the layer never
 // wrote — so a reader that took the zero for a value would print a 0 or a
 // blank for a key the layer does not set.
-func (l *ProjectLayer) SetsDefault(key string) bool {
+func (l *ProjectRepos) SetsDefault(key string) bool {
 	if l == nil {
 		return false
 	}
@@ -561,7 +561,7 @@ type LayerRigor struct {
 // the layer's own validation refuses a name that is not owner/name, and
 // whether the name is a repository of the project is the policy's answer, not
 // a file's.
-func RigorRepoNamesOf(l *ProjectLayer) []string {
+func RigorRepoNamesOf(l *ProjectRepos) []string {
 	if l == nil {
 		return nil
 	}
@@ -662,7 +662,7 @@ type Profile struct {
 	Inputs Inputs `yaml:"inputs"`
 	// Checkout is workflows.*.checkout's value through this profile. The key
 	// retires (D3440): it still loads and validation still judges it, but the
-	// runner fetches a usable bake or clones, so ParseProjectLayer drops it
+	// runner fetches a usable bake or clones, so ParseProjectRepos drops it
 	// from the tree Resolve merges and it decides nothing downstream.
 	Checkout string `yaml:"checkout,omitempty"`
 }
@@ -722,15 +722,15 @@ func badRune(r rune) bool {
 // badKeyRune is badRune for keys, which hold no tab or newline either.
 func badKeyRune(r rune) bool { return r == '\t' || r == '\n' || badRune(r) }
 
-// ParseProjectLayer parses and validates a project layer. Anyone holding
+// ParseProjectRepos parses and validates a project layer. Anyone holding
 // objectAdmin on the runs bucket can write it, so, like the shared config,
-// it refuses (never repairs) anything off: over LayerMaxBytes, more than
+// it refuses (never repairs) anything off: over ReposMaxBytes, more than
 // one document, anchors, aliases, merge keys, tags, repeated keys, unknown
 // or reserved keys, a key outside its scope, a credential-shaped value, a
 // project or GCP project other than a's, and invalid values.
-func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
-	if len(data) > LayerMaxBytes {
-		return nil, []Problem{{Message: fmt.Sprintf("is over the %d KiB limit", LayerMaxBytes>>10)}}
+func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
+	if len(data) > ReposMaxBytes {
+		return nil, []Problem{{Message: fmt.Sprintf("is over the %d KiB limit", ReposMaxBytes>>10)}}
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
@@ -785,7 +785,7 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 			// empty Profile, usable as default_profile, with no scope
 			// check ever run on it; Resolve's own tree has no such profile
 			// (null, not a mapping), so it would then refuse to find a
-			// profile ParseProjectLayer just accepted. Fail closed instead.
+			// profile ParseProjectRepos just accepted. Fail closed instead.
 			if prs[name] == nil {
 				ps = append(ps, Problem{Path: "profiles." + showKey(name), Message: "must be a mapping of profile keys, not null"})
 				continue
@@ -810,7 +810,7 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 			return nil, ps
 		}
 	}
-	var l ProjectLayer
+	var l ProjectRepos
 	strict := yaml.NewDecoder(bytes.NewReader(decoded))
 	strict.KnownFields(true)
 	if err := strict.Decode(&l); err != nil {
@@ -1137,7 +1137,7 @@ func layerShape(n *yaml.Node) *Problem {
 	return nil
 }
 
-func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
+func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 	var ps []Problem
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})

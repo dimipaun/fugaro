@@ -91,8 +91,8 @@ func mirrorRig(t *testing.T, svc *mirrorService, configured bool) (*layerMergeRi
 
 func (r *layerMergeRig) publishRounds(t *testing.T, w *strings.Builder, n string) int64 {
 	t.Helper()
-	l, _ := config.ParseProjectLayer([]byte(layerWithRounds(n)), config.LayerAnchor{})
-	gen, err := publishLayer(withPublishMessage(context.Background(), "raise rounds"), w, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil)
+	l, _ := config.ParseProjectRepos([]byte(layerWithRounds(n)), config.ReposAnchor{})
+	gen, err := publishRepos(withPublishMessage(context.Background(), "raise rounds"), w, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil)
 	if err != nil {
 		t.Fatalf("the publish failed: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestMirrorFailureLeavesThePublishAndOwesTheStep(t *testing.T) {
 		svc.status = status
 		r, w := mirrorRig(t, svc, true)
 		gen := r.publishRounds(t, w, "4")
-		if _, got, err := r.b.ReadMaxStrict(context.Background(), config.LayerKey, config.LayerMaxBytes); err != nil || got != gen {
+		if _, got, err := r.b.ReadMaxStrict(context.Background(), config.ReposKey, config.ReposMaxBytes); err != nil || got != gen {
 			t.Fatalf("status %d: the publish did not stand (%d, %v)", status, got, err)
 		}
 		lines := strings.Split(strings.TrimSpace(w.String()), "\n")
@@ -191,7 +191,7 @@ func TestPublishMirrorsEndToEnd(t *testing.T) {
 		if doc != creds.ConfigMirrorLayer {
 			return nil, errors.New("not the layer")
 		}
-		return r.b.ReadGeneration(context.Background(), config.LayerKey, gen)
+		return r.b.ReadGeneration(context.Background(), config.ReposKey, gen)
 	})
 	r, w := mirrorRig(t, svc, true)
 	r.publishRounds(t, w, "4")
@@ -239,9 +239,9 @@ func TestMirrorIsOwedWhenTheRecordsBesideTheWriteFail(t *testing.T) {
 	svc := newMirrorService(t, nil)
 	svc.status = http.StatusServiceUnavailable
 	r, w := mirrorRig(t, svc, true)
-	l, _ := config.ParseProjectLayer([]byte(layerWithRounds("4")), config.LayerAnchor{})
+	l, _ := config.ParseProjectRepos([]byte(layerWithRounds("4")), config.ReposAnchor{})
 	rec := layerRecord{lc: r.lc, file: r.file, path: t.TempDir() + "/missing.yaml"}
-	_, err := publishLayer(context.Background(), w, r.b, l, false, nil, rec, nil)
+	_, err := publishRepos(context.Background(), w, r.b, l, false, nil, rec, nil)
 	if !errors.Is(err, errLayerWritten) {
 		t.Fatalf("the record write did not fail after the object landed: %v", err)
 	}
@@ -268,7 +268,7 @@ func TestApplyRunsTheOwedMirror(t *testing.T) {
 	rig, _ := applyWorld(t)
 	rig.appendConfig(t, "credentials_service: { url: "+svc.srv.URL+" }\n")
 	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-"+initProject)
-	if _, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml"); err != nil {
+	if _, err := b.Create(context.Background(), config.ReposKey, []byte(testProjectLayer), "application/yaml"); err != nil {
 		t.Fatal(err)
 	}
 	old, oldPub := sharedBucketOpener, configMirrorPublished

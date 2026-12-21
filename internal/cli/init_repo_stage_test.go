@@ -339,7 +339,7 @@ func stageAccountEngine(t *testing.T, mix string) (*initEngine, *syncBuf, *fakeB
 	// which is also what D721's guard asks of a layer naming both (they differ).
 	layer := layerWithAgent("model: deepseek/deepseek-v4-flash, " +
 		"models: { reviewer: claude-opus-5-5, background: deepseek/deepseek-v4-flash }")
-	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(layer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-repos.yaml"), []byte(layer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	openLayer := layerBucketOpener
@@ -483,7 +483,7 @@ func repoBuildRig(t *testing.T, extra string) *initRig {
 	if err := os.MkdirAll(filepath.Join(layerDir, "fugaro"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-layer.yaml"), []byte(testProjectLayer), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(layerDir, "fugaro", "project-repos.yaml"), []byte(testProjectLayer), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	openLayer := layerBucketOpener

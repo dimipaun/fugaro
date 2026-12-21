@@ -107,7 +107,7 @@ Reviewer tier is **standard** unless stated. Every task's tests are targeted; no
 
 ### E2. Model grades in the project layer
 
-- **Files:** `schemas/project-layer.schema.json`, `internal/projectpolicy/` (the decoded layer, its validator and `version.go`),
+- **Files:** `schemas/project-repos.schema.json`, `internal/projectpolicy/` (the decoded layer, its validator and `version.go`),
   `internal/policy/merge.go` (a grade is project-only: a later layer that names one goes to `Ignored`),
   `internal/settings/registry.go` (the key and its description), tests beside each.
 - **Interfaces:** produces `ModelGrades{Strong, Strongest}` (each a model plus its credential or pool, validated exactly as a

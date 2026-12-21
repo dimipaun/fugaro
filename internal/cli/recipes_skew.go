@@ -1087,7 +1087,7 @@ func launchLayerConfig(spec *task.Spec) *config.Config {
 	if spec.ProjectLayer == nil {
 		return &config.Config{}
 	}
-	l, ps := config.ParseProjectLayer([]byte(spec.ProjectLayer.YAML), config.LayerAnchor{})
+	l, ps := config.ParseProjectRepos([]byte(spec.ProjectLayer.YAML), config.ReposAnchor{})
 	if len(ps) > 0 {
 		return &config.Config{}
 	}
@@ -1467,7 +1467,7 @@ func refuseClonesNotShipped(repo, cmd, verb string, names []string) error {
 
 // layeredSince is the first fugaro release whose runner reads a task's
 // project layer and fugaro.yaml's profile keys, and whose base image's
-// fugaro renders with --layer-bucket; an older one refuses all of them.
+// fugaro renders with --repos-bucket; an older one refuses all of them.
 // docs/release.md ("Before you tag") has the checklist verify it.
 const layeredSince = "0.6.0"
 

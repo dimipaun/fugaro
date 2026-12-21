@@ -84,7 +84,7 @@ func TestCatalogSchemaAcceptsTheNewKeys(t *testing.T) {
 //
 // Both files that may write the key are read, each against its own decoder and
 // its own published schema (fugaro.yaml against Parse and fugaro.schema.json,
-// a project layer against ParseProjectLayer and project-layer.schema.json): the
+// a project layer against ParseProjectRepos and project-repos.schema.json): the
 // layer's key resolves into the same Agent.ReviewStopFraction the repository's
 // does, so a 0 there asks for the same default, and the surfaces an author
 // checks the file with have to admit it for the same reason the repository's
@@ -103,14 +103,14 @@ func TestStopFractionSchemaAgreesOnZero(t *testing.T) {
 			parse:  func(b []byte) []Problem { _, ps := Parse(b); return ps },
 		},
 		{
-			name:   "project-layer.yaml",
-			schema: "project-layer.schema.json",
+			name:   "project-repos.yaml",
+			schema: "project-repos.schema.json",
 			// A sibling key of the same block, so the row under test is the
 			// only thing a case changes and an absent one is a block the
 			// decoder still reads as a mapping.
 			head:   layerHead + "defaults:\n  agent:\n    review_rounds: 3\n",
 			indent: "    ",
-			parse:  func(b []byte) []Problem { _, ps := ParseProjectLayer(b, testAnchor); return ps },
+			parse:  func(b []byte) []Problem { _, ps := ParseProjectRepos(b, testAnchor); return ps },
 		},
 	} {
 		sch := compileABSchema(t, s.schema)
@@ -227,7 +227,7 @@ workflows:
 }
 
 // TestSecurityFloorNamesAgreeWithGo holds $defs.securityFloorName's enum, in
-// fugaro.schema.json and in project-layer.schema.json, to sensitivity.Floor,
+// fugaro.schema.json and in project-repos.schema.json, to sensitivity.Floor,
 // the one table that decides which names a layer may not spend again (D1505,
 // D1506). The enum is a copy of a Go list, the way the routing sources' is of
 // the binary's own source set: a copy that lags refuses at authoring time, in an editor
@@ -247,7 +247,7 @@ func TestSecurityFloorNamesAgreeWithGo(t *testing.T) {
 	// Both schemas carry the copy: the repository's block and the project
 	// layer's are judged by the same table, so a name either one may not
 	// spend is a name neither may.
-	for _, name := range []string{"fugaro.schema.json", "project-layer.schema.json"} {
+	for _, name := range []string{"fugaro.schema.json", "project-repos.schema.json"} {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", "schemas", name))
 			if err != nil {
@@ -348,7 +348,7 @@ func TestCraftBlockDescriptionsNameTheCraftTheyFollow(t *testing.T) {
 		path []string
 	}{
 		{"fugaro.schema.json", []string{"properties", "agent", "properties", "crafts"}},
-		{"project-layer.schema.json", []string{"properties", "defaults", "properties", "agent", "properties", "crafts"}},
+		{"project-repos.schema.json", []string{"properties", "defaults", "properties", "agent", "properties", "crafts"}},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", "schemas", tc.file))
@@ -420,11 +420,11 @@ func TestRigorAreaKeySchemaAgreesWithTheDecoder(t *testing.T) {
 		parse                    func([]byte) []Problem
 	}{
 		{
-			name:   "project-layer.yaml",
-			schema: "project-layer.schema.json",
+			name:   "project-repos.yaml",
+			schema: "project-repos.schema.json",
 			head:   layerHead + "defaults:\n  rigor:\n    areas:\n",
 			line:   "      - RULE\n",
-			parse:  func(b []byte) []Problem { _, ps := ParseProjectLayer(b, testAnchor); return ps },
+			parse:  func(b []byte) []Problem { _, ps := ParseProjectRepos(b, testAnchor); return ps },
 		},
 	} {
 		sch := compileABSchema(t, s.schema)

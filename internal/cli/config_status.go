@@ -100,9 +100,9 @@ func cfgSessionFor(ctx context.Context, lc *localcfg.Config) (*cfgSession, error
 		return nil, remote(err)
 	}
 	s := &cfgSession{lc: lc, b: b, anchor: SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: bucket, ImageSource: lc.ImageSource}}
-	s.layer = &cfgDoc{name: docLayer, key: config.LayerKey, limit: config.LayerMaxBytes, baseGen: lc.LayerGeneration}
-	if file, ferr := localcfg.LayerFile(os.Getenv, lc.Name); ferr == nil {
-		if data, rerr := readLayerFile(file); rerr == nil {
+	s.layer = &cfgDoc{name: docLayer, key: config.ReposKey, limit: config.ReposMaxBytes, baseGen: lc.LayerGeneration}
+	if file, ferr := localcfg.ReposFile(os.Getenv, lc.Name); ferr == nil {
+		if data, rerr := readReposFile(file); rerr == nil {
 			s.layer.ours, s.layer.hasOurs = data, true
 		} else if !errors.Is(rerr, os.ErrNotExist) {
 			_ = b.Close()
@@ -183,7 +183,7 @@ func (s *cfgSession) check(d *cfgDoc, data []byte) error {
 		return nil
 	}
 	if _, ps := projectLayerProblems(data, s.lc); len(ps) > 0 {
-		return userErr("the published project layer is invalid; fugaro config rollback restores a valid one")
+		return userErr("the published repo settings is invalid; fugaro config rollback restores a valid one")
 	}
 	return nil
 }
@@ -402,7 +402,7 @@ func newConfigPullCmd() *cobra.Command {
 	var merge mergeFlags
 	cmd := &cobra.Command{
 		Use:   "pull",
-		Short: "Merge the published project layer and project config into this machine's files",
+		Short: "Merge the published repo settings and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
 			"A key of this machine's own <project>.local.yaml is never touched.",
@@ -523,7 +523,7 @@ func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
 	if p.d.name == docProject {
 		return recordProjectConfig(s.lc, p.ours, p.merged, p.d.gen, w)
 	}
-	file, err := localcfg.LayerFile(os.Getenv, s.lc.Name)
+	file, err := localcfg.ReposFile(os.Getenv, s.lc.Name)
 	if err != nil {
 		return userErr("nothing was pulled: %v", err)
 	}

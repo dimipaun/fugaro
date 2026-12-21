@@ -239,7 +239,7 @@ the publish work.
   `--repos-slug` and `--repos-sha256`, and `images/derived/cloudbuild.yaml` passes the new flags. The
   layer cache directory is `project-repos/`. Go identifiers say `Repos` where they named this artifact
   (`ParseProjectLayer`, `LayerMaxBytes`, `readLayerFile`, `publishLayer`, …), never where "layer" is a
-  rank of the merge (R21). `schemas/project-layer.schema.json` is `schemas/project-repos.schema.json`.
+  rank of the merge (R21). `schemas/project-repos.schema.json` is `schemas/project-repos.schema.json`.
   The D4481 wire names are unchanged. `fugaro update` moves the file and the objects (R20). The IAM
   condition and the config mirror file follow (R23). User-facing lines say "repo settings".
 - Files: `internal/config/layer.go`, `internal/config/resolve.go`, `internal/config/ab.go`,

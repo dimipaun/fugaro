@@ -35,7 +35,7 @@ func levelAgent() Agent {
 // only way a level the mode's row runs is really off, since a switch a
 // repository writes stands down in favour of that row where the project itself
 // says nothing about the level (spec §5.2, R20, RT2).
-func levelOffLayer(t *testing.T, level string) *ProjectLayer {
+func levelOffLayer(t *testing.T, level string) *ProjectRepos {
 	t.Helper()
 	return tightenLayer(t, "{ git: { provider: github }, agent: { levels: { "+level+": { none: true } } } }")
 }
@@ -965,7 +965,7 @@ func TestResolveLevelsWarnsEffortIgnoredModel(t *testing.T) {
 // above the merged configuration's, so a task that names a key of a level
 // turns it on over a configuration that wrote `none`, and a task that writes
 // `none` turns off a level the configuration set. It is the order
-// config.LayerCopyKey gives the layers, moved one level up.
+// config.ReposCopyKey gives the layers, moved one level up.
 func TestResolveLevelsTaskBlockBeatsTheConfigsNone(t *testing.T) {
 	in := LevelInputs{
 		Config: &Config{Agent: Agent{

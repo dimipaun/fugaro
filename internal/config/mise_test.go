@@ -114,7 +114,7 @@ func TestBadBaseMessageConsistency(t *testing.T) {
 	if workflowMsg == "" {
 		t.Fatalf("no workflows.app.base problem in %v", ps)
 	}
-	_, lps := ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p: { base: bogus }\n"), testAnchor)
+	_, lps := ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p: { base: bogus }\n"), testAnchor)
 	profileMsg := ""
 	for _, p := range lps {
 		if p.Path == "profiles.p.base" {

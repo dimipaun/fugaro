@@ -602,7 +602,7 @@ func repoWorkTreeLine(repo string) string {
 // and swaps against a file it re-reads, which is why the caller takes it away
 // again wherever the write does not land.
 func rigorCreateLayerFile(ctx context.Context, lc *localcfg.Config) (string, []byte, error) {
-	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
 		// A path that cannot be derived is settingsResolveTarget's own refusal.
 		return "", nil, nil
@@ -639,7 +639,7 @@ func rigorCreateLayerFile(ctx context.Context, lc *localcfg.Config) (string, []b
 // makes (config.ReadRegular), so a file swapped for a symlink or a FIFO in the
 // meantime is left alone rather than removed through.
 func rigorDiscardCreatedLayer(path string, shell []byte) {
-	cur, err := config.ReadRegular(path, config.LayerMaxBytes)
+	cur, err := config.ReadRegular(path, config.ReposMaxBytes)
 	if err != nil || !bytes.Equal(cur, shell) {
 		return
 	}
@@ -665,11 +665,11 @@ type rigorBlock struct {
 // door's own widening sentence reads (layerRigorRules, D1026).
 type rigorDocument struct {
 	block rigorBlock
-	layer *config.ProjectLayer
+	layer *config.ProjectRepos
 }
 
 // rigorReadDocument reads the document a write is about in that document's own
-// loader and answers the rigor block it carries: config.ParseProjectLayer, read
+// loader and answers the rigor block it carries: config.ParseProjectRepos, read
 // against the anchor the write path reads it against, so a layer file that is
 // not a layer file is refused before any rule below is asked.
 //
@@ -679,7 +679,7 @@ type rigorDocument struct {
 // zero block, which is a mode of "" and no rules — exactly what the resolver
 // reads a document that names none as (rigor.Config's own "sets none").
 func rigorReadDocument(target settingsTarget, data []byte) (rigorDocument, []config.Problem) {
-	l, ps := config.ParseProjectLayer(data, target.anchor)
+	l, ps := config.ParseProjectRepos(data, target.anchor)
 	if len(ps) > 0 {
 		return rigorDocument{}, ps
 	}

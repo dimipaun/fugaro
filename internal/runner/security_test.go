@@ -134,7 +134,7 @@ func TestRunEscalatesOnTheRepositorysOwnRow(t *testing.T) {
 func TestRunEscalatesOnTheProjectLayersRow(t *testing.T) {
 	const layerPath = "internal/settlements/batch.go"
 	r, repo := securityRun(t, rigor.Pro)
-	r.cfg.Layer = &config.ProjectLayer{Security: &config.LayerSecurity{Patterns: []sensitivity.Pattern{
+	r.cfg.Layer = &config.ProjectRepos{Security: &config.LayerSecurity{Patterns: []sensitivity.Pattern{
 		{Name: "settlements", Match: "internal/settlements/**", Category: sensitivity.Credentials},
 	}}}
 	change(t, repo, map[string]string{layerPath: "package settlements\n"}, "work on the settlements tree")
@@ -613,7 +613,7 @@ func TestAlwaysLevelThreeRaisesEveryRun(t *testing.T) {
 			if levelOn(r.levels, policy.LevelL3) {
 				t.Fatalf("mode %s runs level 3 by itself, so the switch proves nothing", mode)
 			}
-			r.cfg.Layer = &config.ProjectLayer{Security: &config.LayerSecurity{AlwaysLevel3: true}}
+			r.cfg.Layer = &config.ProjectRepos{Security: &config.LayerSecurity{AlwaysLevel3: true}}
 			resolveAgain(t, r)
 			if !levelOn(r.levels, policy.LevelL3) {
 				t.Fatalf("a project whose layer sets always_level_3 resolved a %s run without level 3: %+v", mode, r.levels)
@@ -636,7 +636,7 @@ func TestAlwaysLevelThreeRaisesEveryRun(t *testing.T) {
 // a matched row, and this run has none to match.
 func TestSecurityAlwaysLevelThreeRaisesARunThatTouchesNothing(t *testing.T) {
 	r, repo := securityRun(t, rigor.Pro)
-	r.cfg.Layer = &config.ProjectLayer{Security: &config.LayerSecurity{AlwaysLevel3: true}}
+	r.cfg.Layer = &config.ProjectRepos{Security: &config.LayerSecurity{AlwaysLevel3: true}}
 	resolveAgain(t, r)
 	change(t, repo, map[string]string{routinePath: "routine\n"}, "work no row matches")
 	r.escalateSecurity(context.Background(), runstore.SecurityAtImplement)
@@ -704,7 +704,7 @@ func TestSecurityRequestIsNotHonouredByAReviewRecipe(t *testing.T) {
 	}{
 		{"the task's field", func(r *run) { r.spec.Security = true }},
 		{"the layer's always_level_3", func(r *run) {
-			r.cfg.Layer = &config.ProjectLayer{Security: &config.LayerSecurity{AlwaysLevel3: true}}
+			r.cfg.Layer = &config.ProjectRepos{Security: &config.LayerSecurity{AlwaysLevel3: true}}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

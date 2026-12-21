@@ -789,7 +789,7 @@
      "internal/settings/registry.go",
      "schemas/settings.schema.json",
      "schemas/fugaro.schema.json",
-     "schemas/project-layer.schema.json",
+     "schemas/project-repos.schema.json",
      "internal/config/scope.go"
     ]
    }
@@ -1362,7 +1362,7 @@
      "internal/config/layer.go",
      "internal/config/validate.go",
      "schemas/fugaro.schema.json",
-     "schemas/project-layer.schema.json"
+     "schemas/project-repos.schema.json"
     ]
    }
   },

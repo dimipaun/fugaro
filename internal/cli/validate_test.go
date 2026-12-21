@@ -461,7 +461,7 @@ func TestValidateAppliesPinsWhenBudgetOn(t *testing.T) {
 // layer pinned reads as unset. The line said "set it, or agent.model" — a pin
 // the project layer was to supply, sent back to the repository to write — and
 // nothing named the layer that did not apply. The cause is said once, first, in
-// the words `fugaro config layer` uses, and the finding it explains says so
+// the words `fugaro config repos` uses, and the finding it explains says so
 // instead.
 func TestValidateNamesTheUnappliedProjectLayer(t *testing.T) {
 	path := budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\n", "  model: sonnet")
@@ -525,7 +525,7 @@ func TestValidateDoesNotClampTheProjectLayersGovernance(t *testing.T) {
 	}
 	lc := &localcfg.Config{Name: "aurora"}
 	cfg := &config.Config{Project: "aurora", Governance: layer(5 * time.Minute),
-		Layer: &config.ProjectLayer{Governance: layer(200 * time.Millisecond)}}
+		Layer: &config.ProjectRepos{Governance: layer(200 * time.Millisecond)}}
 	_, ws, _ := budgetProblems(context.Background(), cfg, lc, lc.Providers)
 	for _, w := range ws {
 		if strings.HasPrefix(w.Path, "governance.") {
@@ -1215,8 +1215,8 @@ func TestValidateDoesNotPriceAClaimedIDFromTheCatalog(t *testing.T) {
 // the pins (the enforcing half below turns true for the file's own pins).
 func TestNeedsAnthropicKeyAnswersTheVertexArm(t *testing.T) {
 	const id = "anthropic/claude-sonnet-5.5"
-	layer, ps := config.ParseProjectLayer([]byte(testProjectLayer+"claude_models:\n  openrouter: [\""+id+"\"]\n"),
-		config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	layer, ps := config.ParseProjectRepos([]byte(testProjectLayer+"claude_models:\n  openrouter: [\""+id+"\"]\n"),
+		config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
 	if len(ps) > 0 {
 		t.Fatalf("the fixture layer is invalid: %v", ps)
 	}

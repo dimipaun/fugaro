@@ -210,7 +210,7 @@ func TestCraftModelConvergeKeepsTheModelARunResolves(t *testing.T) {
 func (r *convergeRig) craftModelLayerObject(t *testing.T) string {
 	t.Helper()
 	lc := projectConfigOf(t, r)
-	return filepath.Join(strings.TrimPrefix(lc.BucketURL(), "file://"), config.LayerKey)
+	return filepath.Join(strings.TrimPrefix(lc.BucketURL(), "file://"), config.ReposKey)
 }
 
 // TestUpdateIsIdempotentForTheModelHalf: the model half is not a write of the

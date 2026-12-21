@@ -252,7 +252,7 @@ explicit go. The owner answered D3760–D3769 on 2026-12-05: eight as recommende
 
 ### RA16: the wire descriptions name no auth
 - Acceptance: `oauth_account`'s descriptions in `result.schema.json`, `run-summary.schema.json` and `task.schema.json`, the `pending-steps.schema.json` example and the Go doc comments of `runstore.Record.OAuthAccount`, `task.Spec`'s account field, `runindex` and `runview` say "the Claude account the credentials service served"; no field is renamed or retyped (D3767).
-- Files: `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `schemas/task.schema.json`, `schemas/pending-steps.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` (their sensitivity-floor text), `internal/runstore/runstore.go`, `internal/task/task.go`, `internal/runview/runview.go`, `internal/runindex/contract.go`. Comments and descriptions only.
+- Files: `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `schemas/task.schema.json`, `schemas/pending-steps.schema.json`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json` (their sensitivity-floor text), `internal/runstore/runstore.go`, `internal/task/task.go`, `internal/runview/runview.go`, `internal/runindex/contract.go`. Comments and descriptions only.
 - Interfaces: none (descriptions only).
 - Tests: `go test ./schemas/` (schema validity).
 - Command: `go test ./schemas/ -count=1 && go test ./internal/runstore/ ./internal/task/ -count=1`

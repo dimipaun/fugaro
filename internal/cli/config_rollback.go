@@ -20,7 +20,7 @@ func newConfigRollbackCmd() *cobra.Command {
 	var merge mergeFlags
 	cmd := &cobra.Command{
 		Use:   "rollback GEN",
-		Short: "Publish an earlier generation of the project layer or project config again, as a new generation",
+		Short: "Publish an earlier generation of the repo settings or project config again, as a new generation",
 		Long: "Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: " +
 			"history is never rewritten. The project keys of this machine's working copy become the restored ones; " +
 			"a key of this machine's own <project>.local.yaml is never touched. The default document is the project config. A coding agent's session is refused.",
@@ -121,11 +121,11 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 			}
 			at = &layerAt{old: now, gen: cur, exists: true}
 		}
-		if newGen, err = publishLayer(ctx, errOut, s.b, l, executable, at, layerRecord{}, nil); err != nil {
+		if newGen, err = publishRepos(ctx, errOut, s.b, l, executable, at, layerRecord{}, nil); err != nil {
 			return err
 		}
 		if failed := fanOutLayer(ctx, nil, out, &cloudEnv{lc: s.lc, bucket: s.b}, l, newGen); failed > 0 {
-			return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run this again", failed))
+			return remote(fmt.Errorf("the repo settings is published, but %d repository copy(ies) failed (listed above); run this again", failed))
 		}
 	} else {
 		projectPublishRace(ctx, s.b)
@@ -172,7 +172,7 @@ func (s *cfgSession) restorable(d *cfgDoc, data []byte) error {
 		return nil
 	}
 	if _, ps := projectLayerProblems(data, s.lc); len(ps) > 0 {
-		return errors.New("is not a valid project layer")
+		return errors.New("is not a valid repo settings")
 	}
 	return nil
 }

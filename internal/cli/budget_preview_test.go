@@ -160,7 +160,7 @@ func (f *budgetFixture) PublishLayer(t *testing.T, text string) {
 	if data, err := os.ReadFile(os.Getenv("FUGARO_CONFIG")); err == nil && bytes.Contains(data, []byte("runs_bucket: unused-bucket")) {
 		f.DefaultRunsBucket(t)
 	}
-	testutil.WriteFiles(t, f.runsDir(), map[string]string{config.LayerKey: text})
+	testutil.WriteFiles(t, f.runsDir(), map[string]string{config.ReposKey: text})
 }
 
 // previewStage is one stage of a seeded result.json: its kind, the model it

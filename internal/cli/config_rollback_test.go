@@ -136,17 +136,17 @@ func TestRollbackOfTheLayerRefusesAnAgentAndNeedsTheExecutableFlag(t *testing.T)
 	noAgentSession(t)
 	a, _ := newCfgMachines(t)
 	a.use()
-	vs, err := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+	vs, err := a.r.bucket().ListVersions(context.Background(), config.ReposKey)
 	if err != nil || len(vs) != 1 {
 		t.Fatalf("layer versions = %v, %v", vs, err)
 	}
 	first := itoa64(vs[0].Generation)
 	a.writeLayer(strings.Replace(a.layerText(), "sh build.sh", "sh other.sh", 1))
-	if err := a.publishLayerFile(); err != nil {
+	if err := a.publishReposFile(); err != nil {
 		t.Fatal(err)
 	}
 	versions := func() int {
-		v, _ := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+		v, _ := a.r.bucket().ListVersions(context.Background(), config.ReposKey)
 		return len(v)
 	}
 	before := versions()
@@ -162,7 +162,7 @@ func TestRollbackOfTheLayerRefusesAnAgentAndNeedsTheExecutableFlag(t *testing.T)
 		t.Fatalf("the owner's rollback = %v\n%s", err, out)
 	}
 	if !strings.Contains(a.layerText(), "sh build.sh") {
-		t.Errorf("the local layer file was not rolled back:\n%s", a.layerText())
+		t.Errorf("the local repo settings file was not rolled back:\n%s", a.layerText())
 	}
 }
 
@@ -173,13 +173,13 @@ func layerRollbackRig(t *testing.T) (a *cfgMachine, first string, firstDoc strin
 	noAgentSession(t)
 	a, _ = newCfgMachines(t)
 	a.use()
-	vs, err := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+	vs, err := a.r.bucket().ListVersions(context.Background(), config.ReposKey)
 	if err != nil || len(vs) != 1 {
 		t.Fatalf("layer versions = %v, %v", vs, err)
 	}
 	firstDoc = a.layerText()
 	a.writeLayer(strings.Replace(firstDoc, "sh build.sh", "sh other.sh", 1))
-	if err := a.publishLayerFile(); err != nil {
+	if err := a.publishReposFile(); err != nil {
 		t.Fatal(err)
 	}
 	return a, itoa64(vs[0].Generation), firstDoc
@@ -202,7 +202,7 @@ func TestRollbackRefreshesTheRepositoryCopies(t *testing.T) {
 	if out, err := a.run("config", "rollback", first, "--document", "layer", "--executable-changes"); err != nil {
 		t.Fatalf("rollback: %v\n%s", err, out)
 	}
-	got, _, err := a.r.bucket().Read(context.Background(), config.LayerCopyKey(slug))
+	got, _, err := a.r.bucket().Read(context.Background(), config.ReposCopyKey(slug))
 	if err != nil || string(got) != firstDoc {
 		t.Errorf("the repository copy = %q, %v; want the restored layer", got, err)
 	}
@@ -211,14 +211,14 @@ func TestRollbackRefreshesTheRepositoryCopies(t *testing.T) {
 func TestRollbackOfTheLayerRefusesABucketThatMovedMeanwhile(t *testing.T) {
 	a, first, _ := layerRollbackRig(t)
 	versions := func() int {
-		v, _ := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+		v, _ := a.r.bucket().ListVersions(context.Background(), config.ReposKey)
 		return len(v)
 	}
 	before := versions()
 	old := layerPublishRace
 	layerPublishRace = func(ctx context.Context, b *blobx.Bucket) {
-		data, gen, _ := b.Read(ctx, config.LayerKey)
-		_, _ = b.ReplaceIfType(ctx, config.LayerKey, append(data, "# moved\n"...), "application/yaml", gen, data)
+		data, gen, _ := b.Read(ctx, config.ReposKey)
+		_, _ = b.ReplaceIfType(ctx, config.ReposKey, append(data, "# moved\n"...), "application/yaml", gen, data)
 	}
 	t.Cleanup(func() { layerPublishRace = old })
 	out, err := a.run("config", "rollback", first, "--document", "layer", "--executable-changes")

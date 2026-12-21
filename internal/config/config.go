@@ -95,7 +95,7 @@ type Config struct {
 	// Layer is the project layer Resolve resolved this config over, nil
 	// for none. It is never part of the file or of SHA256: a consumer that
 	// holds a resolved config (an image build) passes it on.
-	Layer *ProjectLayer `yaml:"-" json:"-"`
+	Layer *ProjectRepos `yaml:"-" json:"-"`
 	// RepoRigor is the rigor: block the repository's own file wrote, before
 	// the project layer's defaults.rigor merged over it, nil when the file
 	// wrote none or wrote an explicit null (`rigor:`, which decodes to a nil

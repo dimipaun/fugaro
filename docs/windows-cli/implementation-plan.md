@@ -114,7 +114,7 @@ reader, so it is per *command group* and it is stated in
 | Group | Commands | Tier at the end of this plan | Why |
 |---|---|---|---|
 | Identity | `version`, `doctor` | **Supported** | No shell, no cloud, no paths beyond the config dir; `doctor` gains the checks in F26. |
-| Reading config | `validate`, `config list`, `config show`, `config layer`, `backends ls` | **Supported** | `internal/config` + `internal/pluginwire`; the two-package fix in Slice 1 is exactly this path. |
+| Reading config | `validate`, `config list`, `config show`, `config repos`, `backends ls` | **Supported** | `internal/config` + `internal/pluginwire`; the two-package fix in Slice 1 is exactly this path. |
 | Reading state | `runs ls`, `artifacts ls`, `stats`, `budget show`, `logs`, `diagnose` | **Supported** | Read-only against the bucket, through the Go client libraries, with the ADC path fixed in Slice 1. |
 | Watching | `watch` (TUI, `--plain`, `--json`) | **Supported** | Bubble Tea supports Windows (F17, F18); the plain and JSON modes are the escape hatch. |
 | Setup | `init`, `secrets`, `accounts`, `recipes`, `backends ls`, `project` | **Supported** | The wizard reads the terminal through `x/term` (F14) and has a non-interactive mode; `secrets set` needs a real Windows hidden-prompt check (**U3**). |

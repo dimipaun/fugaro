@@ -13,10 +13,10 @@ import (
 
 // planningSkewLayer parses a layer that writes defaults.planning, the way
 // repoEngine's resolution parses one.
-func planningSkewLayer(t *testing.T) *config.ProjectLayer {
+func planningSkewLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  planning: { decoupling: false }\n"),
-		config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\ndefaults:\n  planning: { decoupling: false }\n"),
+		config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}

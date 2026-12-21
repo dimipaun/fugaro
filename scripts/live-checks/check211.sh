@@ -231,7 +231,7 @@ remove_scratch() {
 # hold them without a second parser.
 #
 # The one document that is not JSON is the published project layer, which
-# `fugaro config layer --json` hands over as YAML TEXT: `judge_model` lives in
+# `fugaro config repos --json` hands over as YAML TEXT: `judge_model` lives in
 # its `ab:` block (D553) and no command resolves the block to a value, so the
 # check reads the block here, as the owner reads it in the file they published.
 # It is a text read and the row says so.
@@ -869,14 +869,14 @@ step_layer() {
     unmeasured layer "there is no project to read the layer for: the row above says why"
     return 0
   fi
-  say "reading the published project layer: fugaro config layer --json, in ${SANDBOX}"
-  run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config layer --json
+  say "reading the published project layer: fugaro config repos --json, in ${SANDBOX}"
+  run_bounded "$CLI_TIMEOUT" layer "$SANDBOX" "$FUGARO_BIN" config repos --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured layer "fugaro config layer --json did not answer (exit ${BOUNDED_STATUS}): the published project layer is where ab.judge_model lives, and without it there is no judge model to launch a run for. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err — a project with no published layer answers here too, and then this check's premise is one 'fugaro config publish' away"
+    unmeasured layer "fugaro config repos --json did not answer (exit ${BOUNDED_STATUS}): the published project layer is where ab.judge_model lives, and without it there is no judge model to launch a run for. Its output is in $SCRATCH/layer.out and $SCRATCH/layer.err — a project with no published layer answers here too, and then this check's premise is one 'fugaro config publish' away"
     return 0
   fi
   if ! read_json layer "$SCRATCH/layer.out" "$SCRATCH/layer.txt"; then
-    unmeasured layer "fugaro config layer --json printed a document this check could not read: what it printed is in $SCRATCH/layer.out"
+    unmeasured layer "fugaro config repos --json printed a document this check could not read: what it printed is in $SCRATCH/layer.out"
     return 0
   fi
   local where judge keys
@@ -1318,7 +1318,7 @@ plan() {
   say "  [offline] fugaro version and fugaro run --help — the release ${RELEASE} gate: the build's own usage line must name the ab-judge recipe"
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to"
   say "  [network, read] fugaro recipes ls --json in ${SANDBOX} — the catalog's ab-judge recipe, launchable, one ab_judge step"
-  say "  [network, read] fugaro config layer --json in ${SANDBOX} — the published layer's ab: block, which must name judge_model"
+  say "  [network, read] fugaro config repos --json in ${SANDBOX} — the published layer's ab: block, which must name judge_model"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --recipe ab-judge --json — ONE judge run, two model calls per pair on ab.judge_model over up to ${JUDGE_MANIFEST_MAX} pairs"
   say "  [read] fugaro runs ls --repo ${SANDBOX} --json — the judge run's own row: that it ended, that it carries no pull request, and that its branch is the branch lock's key 'fugaro/<the run id>' alone and not a branch of its own"
   say "  [read] gcloud storage cat gs://fugaro-runs-<the project>/runs/<the slug>/<the run>/ab/manifest.json and ab/verdicts.json — the launcher's manifest and the run's verdicts, under the run's own prefix"

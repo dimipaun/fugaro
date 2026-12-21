@@ -243,7 +243,7 @@ func (e *initEngine) settleGrades() {
 		drop(e.path, []string{"model_grades"})
 	}
 	if g.fromLayer && e.lc != nil {
-		if path, err := localcfg.LayerFile(os.Getenv, e.lc.Name); err == nil {
+		if path, err := localcfg.ReposFile(os.Getenv, e.lc.Name); err == nil {
 			drop(path, []string{"defaults", "model_grades"})
 		}
 	}

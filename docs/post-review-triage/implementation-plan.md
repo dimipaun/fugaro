@@ -113,7 +113,7 @@ task here that writes one of those files waits for it (D1853). Tasks that touch 
 - **Files:** `internal/config/stage_accounts.go`, `internal/config/stage_accounts_test.go`, `internal/config/config.go`,
   `internal/config/layer.go`, `internal/projectpolicy/policy.go`, `internal/projectpolicy/policy_test.go`,
   `internal/policy/merge.go`, `internal/policy/merge_test.go`, `internal/settings/registry.go`,
-  `internal/settings/registry_test.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`,
+  `internal/settings/registry_test.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`,
   `schemas/settings.schema.json`, `internal/infra/spec.go` (`mixedStageAccounts` learns the stage), `internal/cli/run.go` (the
   mixed-stage messages), `internal/cli/recipes_skew.go` (a `triageSince` launcher gate). **Interfaces:** consumed `RunStages`,
   `MixedAccountStages`; produced `triage` in both lists, `agent.triage` (bool, default on in Startup and Pro, absent
@@ -287,7 +287,7 @@ first, so the verdicts can be read and tuned before they steer the loop; accepta
 | `internal/triage/*` | T-TR2 (0: verdict, prompt, personas, schema); T-TR6 (1: `apply.go`, a separate file) |
 | `internal/runstore/runstore.go`, `schemas/result.schema.json`, `schemas/schemas_test.go` | T-TR3 (1) |
 | `internal/task/task.go`, `schemas/task.schema.json`, `testdata/task/valid/follow_up_of.json` | T-TR4 (0) |
-| `internal/config/*`, `internal/projectpolicy/policy.go`, `internal/policy/merge.go`, `internal/settings/registry.go`, `internal/infra/spec.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/settings.schema.json` | T-TR5 (1) |
+| `internal/config/*`, `internal/projectpolicy/policy.go`, `internal/policy/merge.go`, `internal/settings/registry.go`, `internal/infra/spec.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json` | T-TR5 (1) |
 | `internal/cli/run.go` | T-TR5 (1) |
 | `internal/cli/recipes_skew.go` | T-TR5 (1: `triageSince`), T-TR10 (2: `followUpSince`) |
 | `internal/runner/runner.go` | T-TR7a (2), T-TR7b (3) |

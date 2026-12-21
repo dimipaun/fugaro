@@ -48,7 +48,7 @@ import (
 // command line of the session the gate judges is the session's own, so a flag
 // it can pass is not the owner's consent (D1015(e), D1021(b)). Every
 // executable change is therefore refused here, whatever the flag says, and the
-// flag is never named — the banner publishLayer prints for a person's own run
+// flag is never named — the banner publishRepos prints for a person's own run
 // is where it belongs.
 //
 // Why the gate reads the published object itself. Two of the rules are about
@@ -174,8 +174,8 @@ func configPublishConverge(ctx context.Context, env *cloudEnv, data []byte, loca
 			"), so the project's owner publishes one it can: fugaro config publish, at their own terminal")
 		return managedmode.ConvergeRefused(data, rules), nil
 	}
-	old, gen, rerr := env.bucket.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
-	var prev *config.ProjectLayer
+	old, gen, rerr := env.bucket.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
+	var prev *config.ProjectRepos
 	var at *layerAt
 	switch {
 	case rerr == nil:
@@ -188,19 +188,19 @@ func configPublishConverge(ctx context.Context, env *cloudEnv, data []byte, loca
 		// rigor rules is an admission nobody made: the document could be
 		// lowering a floor the unreadable object held, and the record would
 		// still say the rigor rule ran and passed. The count is named and the
-		// object is not echoed, for publishLayer's own reason: bytes nobody
+		// object is not echoed, for publishRepos's own reason: bytes nobody
 		// validated may hold a credential a hand edit put there.
-		if op, invalid := config.ParseProjectLayer(old, config.LayerAnchor{}); len(invalid) == 0 {
+		if op, invalid := config.ParseProjectRepos(old, config.ReposAnchor{}); len(invalid) == 0 {
 			prev = op
 		} else {
-			rules = append(rules, fmt.Sprintf("the published project layer is not a layer this program can read (%d problem(s)), so the caps, claims and rigor floors this write replaces cannot be judged against it, and the project's owner publishes from their own terminal", len(invalid)))
+			rules = append(rules, fmt.Sprintf("the published repo settings is not a layer this program can read (%d problem(s)), so the caps, claims and rigor floors this write replaces cannot be judged against it, and the project's owner publishes from their own terminal", len(invalid)))
 			return managedmode.ConvergeRefused(data, rules), at
 		}
 	case errors.Is(rerr, blobx.ErrNotExist):
 		// nothing is published yet: the diff is the whole document
 		at = &layerAt{}
 	default:
-		rules = append(rules, "the published project layer could not be read ("+oneLineCLI(rerr.Error())+
+		rules = append(rules, "the published repo settings could not be read ("+oneLineCLI(rerr.Error())+
 			"), so what this write replaces cannot be judged, and the project's owner publishes from their own terminal")
 		return managedmode.ConvergeRefused(data, rules), nil
 	}
@@ -254,7 +254,7 @@ func layerAdmittedRules(local bool, marker string) []string {
 			"the document changes no key outside the allowlist D1027 gives a coding agent's session (the settings door's own list, which admits the two round counts above and nothing else)")
 	}
 	if local {
-		rules = append(rules, "this machine's local layer file was written from the published layer's generation")
+		rules = append(rules, "this machine's local repo settings file was written from the published layer's generation")
 	}
 	return rules
 }
@@ -484,7 +484,7 @@ func layerListOfBlocks(n *yaml.Node) bool {
 }
 
 // layerPathKey is a path as the registry spells it. The prefix is the one
-// internal/settings's layer rows carry (SD14): the project layer's
+// internal/settings's layer rows carry (SD14): the repo settings'
 // `claude_models` and the local config's are different keys.
 func layerPathKey(path []string) string { return "layer." + strings.Join(path, ".") }
 
@@ -609,7 +609,7 @@ func layerReservedRunIn(runs [][]string, path []string) []string {
 //
 // Raising a floor, adding one, and adding a rigor rule are all admitted: they
 // take nothing away, and a run resolves the strictest of the floors it finds.
-func layerRigorRules(prev, next *config.ProjectLayer) []string {
+func layerRigorRules(prev, next *config.ProjectRepos) []string {
 	if prev == nil || next == nil {
 		return nil
 	}
@@ -721,7 +721,7 @@ var layerFirstLineReviewPath = []string{"defaults", "agent", "first_line_review"
 // do not settle, and a rule that guessed would move a level that may not have
 // moved: a layer that says off already, and one whose switch is set back to
 // `on` or `auto`, take nothing away and pass.
-func layerRoundsRules(prev, next *config.ProjectLayer, published []byte, marker string) []string {
+func layerRoundsRules(prev, next *config.ProjectRepos, published []byte, marker string) []string {
 	if marker == "" || next == nil {
 		return nil
 	}
@@ -813,7 +813,7 @@ func layerAllowlistRules(published, next []byte, marker string) []string {
 			// runs, and every shape this walk refuses is one that parse refuses
 			// too. Kept because the answer is the fail-closed one, and the other
 			// answer — comparing against nothing — admits the whole document.
-			return []string{"the published project layer's keys cannot be read as a document this gate compares, so no key of this write was judged against it, and the project's owner publishes from their own terminal"}
+			return []string{"the published repo settings' keys cannot be read as a document this gate compares, so no key of this write was judged against it, and the project's owner publishes from their own terminal"}
 		}
 	}
 	now, ok := layerKeyValues(next)
@@ -851,13 +851,13 @@ func layerAllowlistRules(published, next []byte, marker string) []string {
 // off without a rule (nothing moved), and a level turned back on is a raise the
 // rule admits. A level is off in either spelling — `none: true`, or its model
 // named none (config.NoneModel) — and the rule reads both. Both layers reach it
-// from config.ParseProjectLayer, which validates the block and folds the second
+// from config.ParseProjectRepos, which validates the block and folds the second
 // spelling into the first, so today the model clause answers for nothing and
 // `next.Defaults.Agent.Levels` carries the switch alone; it is kept because the
 // answer it gives is the fail-closed one, the way layerAllowlistRules keeps its
 // unreadable-document branch, and a caller that handed over a block no decoder
 // had been over would still be judged on what it wrote.
-func layerLevelOff(prev, next *config.ProjectLayer) []string {
+func layerLevelOff(prev, next *config.ProjectRepos) []string {
 	off := func(s *config.LevelSetting) bool {
 		return s != nil && (s.Off || s.Model == config.NoneModel)
 	}
@@ -899,7 +899,7 @@ func layerLevelOff(prev, next *config.ProjectLayer) []string {
 // A published object that is absent or unreadable makes prev nil, and then
 // every claim in the document is new: publishing models into a project that
 // served none is exactly the widening this refuses.
-func layerWideningRules(prev, next *config.ProjectLayer) []string {
+func layerWideningRules(prev, next *config.ProjectRepos) []string {
 	if next == nil {
 		return nil
 	}
@@ -948,7 +948,7 @@ func layerWideningRules(prev, next *config.ProjectLayer) []string {
 // A layer that lowers one of them, or that adds nothing, passes: fewer
 // challengers is the direction AG3 hands a session, like every other
 // tightening.
-func layerSamplingRules(prev, next *config.ProjectLayer) []string {
+func layerSamplingRules(prev, next *config.ProjectRepos) []string {
 	if next == nil {
 		return nil
 	}
@@ -969,7 +969,7 @@ func layerSamplingRules(prev, next *config.ProjectLayer) []string {
 // ab is a layer's A/B block, with a nil layer read as the block a project that
 // published none has: the zero value, whose MaxPairs takes the shipped default
 // exactly as a run's own resolution does.
-func ab(l *config.ProjectLayer) config.AB {
+func ab(l *config.ProjectRepos) config.AB {
 	if l == nil || l.AB == nil {
 		return config.AB{}
 	}
@@ -979,7 +979,7 @@ func ab(l *config.ProjectLayer) config.AB {
 // layerBudget is a layer's agent spend cap as a run reads it: a layer that
 // writes none starts under config.DefaultMaxBudgetUSD, so the comparison is of
 // the numbers a run would really be bounded by and not of 0 against a number.
-func layerBudget(l *config.ProjectLayer) float64 {
+func layerBudget(l *config.ProjectRepos) float64 {
 	if l == nil || l.Defaults.Agent.MaxBudgetUSD == 0 {
 		return config.DefaultMaxBudgetUSD
 	}
@@ -1033,7 +1033,7 @@ func sortedUnique(in []string) []string {
 	return slices.Compact(out)
 }
 
-// layerStaleRule is D854's check as a gate rule: the local layer file this
+// layerStaleRule is D854's check as a gate rule: the local repo settings file this
 // command would publish was written from a generation that is not the published
 // object's, so the write would replace a layer this machine cannot account for
 // (another machine published since). The refusal carries the owner's own
@@ -1046,7 +1046,7 @@ func sortedUnique(in []string) []string {
 // one way an owner seeds a layer of their own), and a local edit on top of the
 // published generation is exactly what publishing is for; doctor reports both
 // and the gate admits them.
-func layerStaleRule(lc *localcfg.Config, prev *config.ProjectLayer, gen int64) string {
+func layerStaleRule(lc *localcfg.Config, prev *config.ProjectRepos, gen int64) string {
 	st := localLayerState(lc, lc.Name, prev, gen)
 	if !st.Unpublished || st.Cause != layerLocalStale {
 		return ""

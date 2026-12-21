@@ -6,7 +6,7 @@
 # and did not do.
 #
 # The fakes are a small model of one sandbox machine: the fake `fugaro` answers
-# version, `ab --help`, `recipes ls --json`, `doctor --json`, `config layer
+# version, `ab --help`, `recipes ls --json`, `doctor --json`, `config repos
 # --json`, `models ls --json`, the launches (each one a counter, so the run IDs
 # are the case's), the one judge launch and the runs list, and it really writes
 # the project's layer file — `settings set layer.ab --add-entry` edits it and
@@ -298,7 +298,7 @@ layer_file() {
   local name
   name=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("project") or {}).get("name") or "")' \
     "$FAKE_JSON_DIR/doctor.json" 2>/dev/null || true)
-  printf '%s/fugaro/projects/%s.layer.yaml\n' "${XDG_CONFIG_HOME:-$HOME/.config}" "$name"
+  printf '%s/fugaro/projects/%s.repos.yaml\n' "${XDG_CONFIG_HOME:-$HOME/.config}" "$name"
 }
 
 # publish_layer FILE: `fugaro config publish`. The fake really publishes the
@@ -335,7 +335,7 @@ try:
 except Exception:
     pass
 doc = {
-    "where": "gs://fugaro-config-%s/projects/%s/layer.yaml" % (project, project),
+    "where": "gs://fugaro-config-%s/projects/%s/repos.yaml" % (project, project),
     "generation": generation,
     "sha256": hashlib.sha256(raw).hexdigest(),
     "yaml": raw.decode("utf-8"),
@@ -868,10 +868,10 @@ layer_text() { # layer_text STYLE RATE CHALLENGERS JUDGE MAX
 # layer_file_path DIR: the project's own layer file, at the path localcfg
 # .LayerFile names (D830) for the project the doctor document names.
 layer_file_path() { # layer_file_path DIR
-  printf '%s/home/.config/fugaro/projects/%s.layer.yaml\n' "$1" "$project_name"
+  printf '%s/home/.config/fugaro/projects/%s.repos.yaml\n' "$1" "$project_name"
 }
 
-# layer_json DIR TEXT: the document `fugaro config layer --json` answers with for
+# layer_json DIR TEXT: the document `fugaro config repos --json` answers with for
 # a layer file holding TEXT — its `yaml` the file's own bytes and its `sha256`
 # the file's own sum, which is what the setup compares the file against before it
 # writes. The generation moves with every publish, as the real one does.
@@ -888,7 +888,7 @@ try:
 except Exception:
     pass
 doc = {
-    "where": "gs://fugaro-config-%s/projects/%s/layer.yaml" % (project, project),
+    "where": "gs://fugaro-config-%s/projects/%s/repos.yaml" % (project, project),
     "generation": generation,
     "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
     "yaml": text,
@@ -906,7 +906,7 @@ write_layer_file() { # write_layer_file DIR TEXT
 
 # write_layer DIR STYLE RATE CHALLENGERS JUDGE [MAX]: the published project layer
 # and the layer file it was published from, byte for byte — the document `fugaro
-# config layer --json` hands over and the file the setup writes and the Restore
+# config repos --json` hands over and the file the setup writes and the Restore
 # puts back. CHALLENGERS "" is a block with an empty list; RATE or JUDGE "none"
 # drops the key.
 write_layer() { # write_layer DIR STYLE RATE CHALLENGERS JUDGE [MAX]
@@ -1148,7 +1148,7 @@ sha256_file() { # sha256_file FILE
   python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
 }
 
-published_sha() { # published_sha DIR: the sum `fugaro config layer --json` reads
+published_sha() { # published_sha DIR: the sum `fugaro config repos --json` reads
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sha256") or "")' "$1/json/layer.json"
 }
 
@@ -1237,7 +1237,7 @@ test_dry_run() {
   expect_contains "$err" "up to 3 sandbox runs" "dry run: the plan names the spend"
   expect_absent "$calls" "doctor" "dry run: the installation is not read"
   expect_absent "$calls" "recipes ls" "dry run: the catalog is not read"
-  expect_absent "$calls" "config layer" "dry run: the layer is not read"
+  expect_absent "$calls" "config repos" "dry run: the layer is not read"
   expect_absent "$calls" "models ls" "dry run: the model table is not read"
   expect_absent "$gcalls" "storage" "dry run: the bucket is not read"
   expect_absent "$gitcalls" "ls-remote" "dry run: the remote is not read"
@@ -1785,7 +1785,7 @@ test_a_layer_that_cannot_be_read_is_unmeasured() {
 }
 
 test_the_layer_reads_a_flow_style_ab_block() {
-  # `fugaro config layer --json` hands over the layer's own text, and the two
+  # `fugaro config repos --json` hands over the layer's own text, and the two
   # shapes a YAML `ab:` block is written in are both layers this check runs on.
   local dir=$work/flowlayer
   prepare "$dir"

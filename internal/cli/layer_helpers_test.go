@@ -66,7 +66,7 @@ func publishedLayer(t *testing.T, f *cloudFixture, text string) {
 	t.Helper()
 	projectRecipesFixture(t, f, nil)
 	if text != "" {
-		writeBucketFile(t, f, config.LayerKey, text)
+		writeBucketFile(t, f, config.ReposKey, text)
 	}
 }
 
@@ -195,7 +195,7 @@ func layerPins(body string) string {
 }
 
 // cacheLayer is the copy of a project layer this machine holds after it read
-// one (localcfg.SaveLayerCache): the fallback findLayer reaches for when the
+// one (localcfg.SaveReposCache): the fallback findLayer reaches for when the
 // bucket cannot be reached (decision L13), and the only copy a command run
 // --offline reads. The GCP project and the bucket are the layer's own, which is
 // what findLayer matches a cache entry on.
@@ -210,7 +210,7 @@ func cacheLayer(t *testing.T, project, text string) {
 func cacheLayerNow(t *testing.T, project, text string) {
 	t.Helper()
 	gcp := gcpProjectNamed(text)
-	if err := localcfg.SaveLayerCache(os.Getenv, project, localcfg.SharedCacheEntry{
+	if err := localcfg.SaveReposCache(os.Getenv, project, localcfg.SharedCacheEntry{
 		GCPProject: gcp,
 		Bucket:     "fugaro-runs-" + gcp,
 		CheckedAt:  time.Now(),
@@ -273,7 +273,7 @@ func anchoredText(body string) string {
 // refused before whatever the test is about — unless the keys it wrote are the
 // project layer's, which is where a run reads them.
 //
-// The object is written at config.LayerKey in a bucket of the test's own and
+// The object is written at config.ReposKey in a bucket of the test's own and
 // served at whatever URL findLayer computes (layerBucketOpener), which is also
 // what keeps a read off a real gs:// one (TestMain refuses one outright); the
 // same text is left in this machine's layer cache, for the readers that fall
@@ -313,7 +313,7 @@ func attachLayerHere(t *testing.T, project, text string) {
 		if url == "" {
 			continue
 		}
-		p := filepath.Join(bucketFor(url), filepath.FromSlash(config.LayerKey))
+		p := filepath.Join(bucketFor(url), filepath.FromSlash(config.ReposKey))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}

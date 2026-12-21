@@ -128,7 +128,7 @@ classified by), `internal/cli/run.go` (SC10's flag, beside every other launch fl
 `taskFlags` also pins), `internal/config/config.go` and `internal/config/scope.go` (SC7's key and its
 scope row, the two files every config change touches), `internal/runstore/runstore.go` (SC6's record
 member, a wire shape the console, mobile and history read — **additive, never a retype**),
-`schemas/fugaro.schema.json` and `schemas/project-layer.schema.json` (SC7 and SC8, each pinned to the Go
+`schemas/fugaro.schema.json` and `schemas/project-repos.schema.json` (SC7 and SC8, each pinned to the Go
 decoder by `internal/config/schema_test.go` and `schemas/schemas_test.go`),
 **`docs/gcp-live-checklist.md`** (SC6's Check 370 section and the register's row, §6 — the same file and
 the same two places `docs/console-managed-screens/implementation-plan.md` gives to its own **CM12**, which
@@ -399,7 +399,7 @@ the security-pattern floor, the matcher and the union merge`.
 
 - **Files:** `internal/config/layer.go` (`layerTopKeys` gains `security`, and the block's strict decode
   beside the existing scope checks), `internal/config/layer_test.go`,
-  `schemas/project-layer.schema.json` (the property and its `$defs`),
+  `schemas/project-repos.schema.json` (the property and its `$defs`),
   `testdata/project-layer/valid/security.yaml` (new), `docs/project-layer.md` (the layer's own table).
 - **Interface:** `security:` on `config.ProjectLayer`, the shape SC7 defines, with the same validation
   and the same closed category vocabulary — **plus** D1517's `always_level_3`, which is the only

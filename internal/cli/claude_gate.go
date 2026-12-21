@@ -180,7 +180,7 @@ func claudeGateLines(lc *localcfg.Config, views []repoView) []claudeGateLine {
 // D3237). A machine that has read no layer resolves the file alone, in which
 // no repository names a model at all — a launch of one is refused before the
 // gate could stop it.
-func claudeGateProjectLayer(lc *localcfg.Config) *config.ProjectLayer {
+func claudeGateProjectLayer(lc *localcfg.Config) *config.ProjectRepos {
 	if lc == nil || lc.Name == "" {
 		return nil
 	}
@@ -192,7 +192,7 @@ func claudeGateProjectLayer(lc *localcfg.Config) *config.ProjectLayer {
 // the resolution refuses answers no config, and a repository with no config
 // earns no pins — the gate has nothing to judge, and the refusal is its own
 // line elsewhere.
-func claudeGateCfg(v repoView, layer *config.ProjectLayer) *config.Config {
+func claudeGateCfg(v repoView, layer *config.ProjectRepos) *config.Config {
 	cfg, _, _ := config.Resolve(v.YAML, layer)
 	return cfg
 }

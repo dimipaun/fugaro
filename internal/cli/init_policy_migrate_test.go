@@ -2668,7 +2668,7 @@ func noNodeGradesRig(t *testing.T, local, layer string) (r *convergeRig, localPa
 		r.appendConfig(t, local)
 	}
 	localPath = filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
-	layerPath, err := localcfg.LayerFile(os.Getenv, initProjectName)
+	layerPath, err := localcfg.ReposFile(os.Getenv, initProjectName)
 	if err != nil {
 		t.Fatal(err)
 	}

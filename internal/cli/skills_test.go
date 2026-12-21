@@ -76,10 +76,10 @@ var skillJSONFields = []jsonFieldClaim{
 	{"secrets ls", []secretEntry{}, "[].versions"},
 	{"secrets ls", []secretEntry{}, "[].latest"},
 	{"secrets ls", []secretEntry{}, "[].missing"},
-	{"config layer", configLayerDoc{}, "where"},
-	{"config layer", configLayerDoc{}, "generation"},
-	{"config layer", configLayerDoc{}, "sha256"},
-	{"config layer", configLayerDoc{}, "yaml"},
+	{"config repos", configLayerDoc{}, "where"},
+	{"config repos", configLayerDoc{}, "generation"},
+	{"config repos", configLayerDoc{}, "sha256"},
+	{"config repos", configLayerDoc{}, "yaml"},
 	{"recipes ls", recipeRow{}, "use_when"},
 }
 
@@ -339,14 +339,14 @@ func TestProjectLayerSkillClaimsRealFields(t *testing.T) {
 	}
 	section := skill[start:end]
 	for _, c := range skillJSONFields {
-		if c.command != "config layer" {
+		if c.command != "config repos" {
 			continue
 		}
 		if !strings.Contains(section, "`"+c.path+"`") {
-			t.Errorf("the project-layer step no longer names `%s`; if config layer --json dropped it, remove it from skillJSONFields too", c.path)
+			t.Errorf("the project-layer step no longer names `%s`; if config repos --json dropped it, remove it from skillJSONFields too", c.path)
 		}
 		if !hasJSONField(reflect.TypeOf(configLayerDoc{}), c.path) {
-			t.Errorf("the project-layer step claims `%s` for fugaro config layer --json, but configLayerDoc has no such field", c.path)
+			t.Errorf("the project-layer step claims `%s` for fugaro config repos --json, but configLayerDoc has no such field", c.path)
 		}
 	}
 	// profiles and default_profile are real project-layer keys, but of the

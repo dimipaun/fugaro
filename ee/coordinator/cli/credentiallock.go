@@ -41,7 +41,7 @@ import (
 // coordinatorCredentialLockSuffix names the lock file of a project, beside its
 // own config: <config home>/fugaro/projects/<name>.coordinator.lock. The
 // projects directory is where this machine's per-project files already live
-// (<name>.pending.json, <name>.layer.yaml), and the credential is keyed by the
+// (<name>.pending.json, <name>.repos.yaml), and the credential is keyed by the
 // project's name — the keychain item is named after it — so the lock is keyed
 // by that name in the place its other files are.
 const coordinatorCredentialLockSuffix = ".coordinator.lock"

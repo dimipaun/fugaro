@@ -535,7 +535,7 @@ func dropConfigBlock(t *testing.T, path, key string) {
 // of 2 the fixture writers give it (newCloudFixture here, newBudgetFixture in
 // budget_test.go): n >= 1 raises it, or lowers it for a test that means to
 // trigger the cap, and 0 drops the line, the shape a machine whose config
-// names no cap has — the config layer then resolves its own default (20). A
+// names no cap has — the config repos then resolves its own default (20). A
 // dropped line is asked for with 0 rather than a value of its own because
 // localcfg refuses max_parallel below 1, so no test can mean a cap of none.
 func setMaxParallel(t *testing.T, n int) {

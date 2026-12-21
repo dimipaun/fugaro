@@ -52,7 +52,7 @@ defaults:
   agent:
     auth: cascade
 `
-	_, ps := ParseProjectLayer([]byte(text), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	_, ps := ParseProjectRepos([]byte(text), ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if got := problemsText(ps); !strings.Contains(got, "defaults.agent.auth") {
 		t.Fatalf("a layer defaulting agent.auth to cascade was not refused at defaults.agent.auth: %s", got)
 	}

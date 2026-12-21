@@ -547,7 +547,7 @@ func validateRigorRepos(p string, repos map[string]rigor.Rigor) []Problem {
 
 // validateSecurity reports a security block's problems, each at p.patterns[i]:
 // p is "security" for either layer's block — the repository's own on
-// config.Config and the project layer's on config.ProjectLayer are both
+// config.Config and the project layer's on config.ProjectRepos are both
 // top-level there (D1501) — so one function states the rules for both
 // (docs/project-layer.md §5 gives either layer the key).
 //

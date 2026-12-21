@@ -142,7 +142,7 @@ func TestConfigRefusesUnknownTriageKey(t *testing.T) {
 // repository's own fugaro.yaml, so its value is that file's and nothing else —
 // and the file a run reads is the base branch's (D25, the read baseRigor makes
 // for the mode). The layer in the cases below is the task's own
-// (task.Spec.ProjectLayer, the object the launcher writes into the task), which
+// (task.Spec.ProjectRepos, the object the launcher writes into the task), which
 // is the one place a checkout's own answer could reach a run without being
 // read from a branch at all: the answer follows the file's bytes in both
 // directions while that layer is in place, so what a task carries cannot move
@@ -169,7 +169,7 @@ func TestAgentTriageIsReadFromTheBaseNotTheCheckout(t *testing.T) {
 
 // TestTaskEmbeddedLayerCannotReenableTriage is T-TR5's red step, and the trust
 // boundary D1854 draws: a launcher writes the task, and the task's own project
-// layer travels with it (task.Spec.ProjectLayer), so a layer that could name
+// layer travels with it (task.Spec.ProjectRepos), so a layer that could name
 // this switch would be a second home for it — reachable from whatever revision
 // the launcher read, including the checkout under review. A run that read the
 // switch there could have the stage put back after the base branch turned it
@@ -188,7 +188,7 @@ func TestTaskEmbeddedLayerCannotReenableTriage(t *testing.T) {
 		"off":  "    triage: false\n",
 		"null": "    triage:\n",
 	} {
-		if _, ps := ParseProjectLayer([]byte(layerHead+"defaults:\n  agent:\n"+body), testAnchor); len(ps) == 0 {
+		if _, ps := ParseProjectRepos([]byte(layerHead+"defaults:\n  agent:\n"+body), testAnchor); len(ps) == 0 {
 			t.Errorf("the project layer accepted defaults.agent.triage written %s: a layer a launcher writes is not a home for the switch, whatever it says", name)
 		}
 	}

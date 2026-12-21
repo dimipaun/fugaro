@@ -651,12 +651,12 @@ func TestManagedOwnerTerminalLayerWritesWithoutAsking(t *testing.T) {
 // repository of the project resolves against, and at a managed owner's terminal
 // it is the one the owner is asked nothing for — so the diff above the sentence
 // is the whole of what they read in place of the typed name, and it has to be
-// above it. publishLayer prints what it replaces and asks the caller's
+// above it. publishRepos prints what it replaces and asks the caller's
 // confirmation after it, which is the policy stage's own order (m.print before
 // policyMigrationConfirm); a note that arrives first is an agreement to a
 // publish the owner never read.
 //
-// Mutation (run, restore): move publishLayer's confirm call above the block
+// Mutation (run, restore): move publishRepos's confirm call above the block
 // that prints the replacement, or drop the call — the note then stands before
 // the diff, or nothing asks at all, and this test fails.
 func TestManagedOwnerTerminalLayerPublishReadsTheDiffBeforeTheNote(t *testing.T) {
@@ -675,7 +675,7 @@ func TestManagedOwnerTerminalLayerPublishReadsTheDiffBeforeTheNote(t *testing.T)
 		t.Fatalf("the local layer file was not published: %q %v\n%s%s", got, ok, out, errOut)
 	}
 	all := out + errOut
-	diff := strings.Index(all, "replacing the project layer")
+	diff := strings.Index(all, "replacing the repo settings")
 	note := strings.Index(all, initflow.OwnerProceeded())
 	if diff < 0 {
 		t.Fatalf("the publish does not show what it replaces:\n%s", all)

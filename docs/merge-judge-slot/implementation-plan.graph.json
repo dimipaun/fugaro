@@ -37,7 +37,7 @@
           "internal/config/engines_validate.go",
           "internal/config/craft.go",
           "internal/config/engines_validate_test.go",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "internal/settings/registry.go"
         ]
       }

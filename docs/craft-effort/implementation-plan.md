@@ -11,7 +11,7 @@ Answers that shaped it: effort leaves the levels and the task (D4630, D4631 as a
 - Ask first: any key or field beyond D4637/D4638; any version bump (D4631 rules one out).
 - Never: a confirmation prompt; an operator step outside `fugaro update`; a refusal of a repository's committed file that `update` cannot fix (D4634); a live cloud action by an agent (Check 1460 is the owner's).
 - Messages: one line, under about 140 characters, including the D4634 note and the lifted `Why` for `agent.crafts.*.effort`.
-- Starts after grade-engines and one-project-file N1–N3 land (F10). N1–N3 rename `schemas/project-layer.schema.json`, `docs/project-layer.md`, `LayerFile` and rewrite `init_layer_stage.go`: a task naming an old path edits its renamed successor.
+- Starts after grade-engines and one-project-file N1–N3 land (F10). N1–N3 rename `schemas/project-repos.schema.json`, `docs/project-layer.md`, `LayerFile` and rewrite `init_layer_stage.go`: a task naming an old path edits its renamed successor.
 - **The release ships whole (A4)**: no cut while some of these tasks are landed and others are not. Between T7 and T4 a build would move effort into crafts that its runner does not yet read.
 
 ## Global constraints
@@ -31,8 +31,8 @@ Answers that shaped it: effort leaves the levels and the task (D4630, D4631 as a
 
 ### C1: the shape
 
-- Change: `config.Craft` gains `Effort string` (`effort,omitempty`). `runstore.Record` gains `StageEfforts map[string]string` (`stage_efforts,omitempty`). The keys land whole, because the settings registry's reflection tests (`TestRegistryCoversEveryConfigField`, `TestRegistryFugaroYAMLKeysMatchConfigScopes`) require a row for every field and scope row: `internal/config/scope.go` gains one project-only row per craft for `agent.crafts.<craft>.effort`; `LiftedKeys` gains the five `agent.crafts.<craft>.effort` entries (D4632); `internal/settings` gains their rows, including the reflected `crafts.<craft>.effort` of the local config (refused there by T2) and `layer.defaults.engines.*.crafts.*.effort`. Schemas: `effort` (enum `config.Efforts`) on `defaults.agent.crafts` and engine crafts in `schemas/project-layer.schema.json`; `effort` and `effort_from` on a `craft-ls` row; `stage_efforts` in `schemas/result.schema.json`; the rows in `schemas/settings.schema.json`. No behaviour.
-- Files: `internal/config/craft.go`, `internal/config/scope.go`, `internal/config/lifted.go`, `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/project-layer.schema.json`, `schemas/craft-ls.schema.json`, `schemas/result.schema.json`, `schemas/settings.schema.json`. Ten files, each a small addition the registry tests tie together.
+- Change: `config.Craft` gains `Effort string` (`effort,omitempty`). `runstore.Record` gains `StageEfforts map[string]string` (`stage_efforts,omitempty`). The keys land whole, because the settings registry's reflection tests (`TestRegistryCoversEveryConfigField`, `TestRegistryFugaroYAMLKeysMatchConfigScopes`) require a row for every field and scope row: `internal/config/scope.go` gains one project-only row per craft for `agent.crafts.<craft>.effort`; `LiftedKeys` gains the five `agent.crafts.<craft>.effort` entries (D4632); `internal/settings` gains their rows, including the reflected `crafts.<craft>.effort` of the local config (refused there by T2) and `layer.defaults.engines.*.crafts.*.effort`. Schemas: `effort` (enum `config.Efforts`) on `defaults.agent.crafts` and engine crafts in `schemas/project-repos.schema.json`; `effort` and `effort_from` on a `craft-ls` row; `stage_efforts` in `schemas/result.schema.json`; the rows in `schemas/settings.schema.json`. No behaviour.
+- Files: `internal/config/craft.go`, `internal/config/scope.go`, `internal/config/lifted.go`, `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/project-repos.schema.json`, `schemas/craft-ls.schema.json`, `schemas/result.schema.json`, `schemas/settings.schema.json`. Ten files, each a small addition the registry tests tie together.
 - Acceptance: `defaults.agent.crafts.coder.effort: high` round-trips through YAML and JSON and passes the layer's scope check; a repository's `agent.crafts.coder.effort` is lifted; the registry and schema tests pass.
 - Command: `go test ./internal/config/ ./internal/runstore/ ./internal/settings/ ./schemas/ -count=1`.
 - Red step: the round-trip test fails before the field exists.
@@ -128,8 +128,8 @@ Answers that shaped it: effort leaves the levels and the task (D4630, D4631 as a
 - Reviewer tier: standard.
 ### T3b: the tighten rule's effort branch goes
 
-- Change: the effort branch of `tightenRule`/`nodeRank` in `internal/config/tighten.go` and its copy in `internal/lift/tighten.go` go; the level `effort` property in `schemas/fugaro.schema.json` and `schemas/project-layer.schema.json` is described as accepted and ignored (T3a still reads it).
-- Files: `internal/config/tighten.go`, `internal/lift/tighten.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `internal/config/tighten_test.go`, `internal/lift/tighten_test.go`.
+- Change: the effort branch of `tightenRule`/`nodeRank` in `internal/config/tighten.go` and its copy in `internal/lift/tighten.go` go; the level `effort` property in `schemas/fugaro.schema.json` and `schemas/project-repos.schema.json` is described as accepted and ignored (T3a still reads it).
+- Files: `internal/config/tighten.go`, `internal/lift/tighten.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `internal/config/tighten_test.go`, `internal/lift/tighten_test.go`.
 - Acceptance: no tighten rule names effort; the schema tests pass.
 - Command: `go test ./internal/config/ ./internal/lift/ ./schemas/ -run 'Tighten|Schema' -count=1`.
 - Red step: `TestTightenHasNoEffortRule` fails while the branch exists.
@@ -200,7 +200,7 @@ Contract-first pass: on (`planning.decoupling` true); it broke no edge. C1 is an
 
 | File | Writers, by level |
 | --- | --- |
-| `schemas/project-layer.schema.json` | C1 (0), T3b (4), with an edge |
+| `schemas/project-repos.schema.json` | C1 (0), T3b (4), with an edge |
 | `internal/config/scope.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json` | C1 (0), T3c (5), with an edge |
 | `internal/config/levels.go` | T3a (3), T3d (4), with an edge |
 | `internal/cli/models_use.go`, `internal/cli/writers_models_use.go` | T5 (2), T3d (4), with an edge |

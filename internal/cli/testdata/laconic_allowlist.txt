@@ -108,7 +108,6 @@
 "--used-%s %s is below what Fugaro could read for this chain (%s): the chain's %s spend could not be measured, and the runs the read did reach are charged at that figure, so a caller may only raise it, never lower it. Pass %s or more, or leave the flag out"
 "GODEBUG sets http2debug, which makes Go print HTTP requests, credentials and secrets included, to stderr; unset it (or drop http2debug) and rerun"
 "project %s has no Firebase budget backend (budget.rtdb_url is not set in its project config): an operator runs fugaro update --firebase-project %s --name %s"
-"nothing was published: there is no local layer file at %s: run fugaro update, which seeds it from the published project layer (or pass FILE to publish a layer kept somewhere else)"
 "not inside a git checkout, and no project config is selected: run this from the repository's checkout, or set $FUGARO_PROJECT or $FUGARO_CONFIG to the installation whose published layer you want (fugaro config list names them)"
 "%s is not a realtime database URL: it must be https://<database>.firebaseio.com or https://<database>.<region>.firebasedatabase.app, with no credentials, path, query or fragment. Nothing was started and no credential was issued"
 "%s is set and the workspace it names has published no credentials node: the node is what this service binds its callers and its pool to, and the workspace owner's `fugaro update` is what publishes it. Nothing was started and no credential was issued"

@@ -269,7 +269,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 		t.Fatal(err)
 	}
 	if r.layer != "" {
-		p := filepath.Join(bucket, filepath.FromSlash(config.LayerKey))
+		p := filepath.Join(bucket, filepath.FromSlash(config.ReposKey))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}

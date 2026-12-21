@@ -69,7 +69,7 @@ func TestReadFugaroYAMLRefusesWhatIsNotARegularFile(t *testing.T) {
 // command that reads one must say what to do about it, never the raw
 // os.ErrNotExist ("lstat <path>: no such file or directory"), which reads as
 // a crash. loadCheckoutResolved is setup --repo's read; configLayerAnchor is
-// config layer's.
+// config repos's.
 func TestMissingFugaroYAMLGetsTheGuidedSentence(t *testing.T) {
 	const sentence = "this checkout has no fugaro.yaml yet: write it with /fugaro:setup in Claude Code (or start from fugaro config example), merge it, then run fugaro setup --repo again"
 	dir := repoCheckout(t, "https://github.com/acme/app.git", "")
@@ -94,7 +94,7 @@ func TestMissingFugaroYAMLGetsTheGuidedSentence(t *testing.T) {
 		_, _, err := loadCheckoutResolved(t.Context(), "", nil, layerOptions{})
 		check(t, err)
 	})
-	t.Run("config layer's anchor", func(t *testing.T) {
+	t.Run("config repos's anchor", func(t *testing.T) {
 		_, _, err := configLayerAnchor(t.Context())
 		check(t, err)
 	})

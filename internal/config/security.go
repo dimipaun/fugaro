@@ -137,7 +137,7 @@ func (r SecurityResolution) Ignored() []SecurityIgnoredRow { return r.ignored }
 // one file's own text at a ref and never resolves a config at all — the
 // resolution reads the repository's block and the layer's and nothing else of
 // either, so neither caller has to build the other half to ask.
-func SecurityPatterns(repo *Security, layer *ProjectLayer) SecurityResolution {
+func SecurityPatterns(repo *Security, layer *ProjectRepos) SecurityResolution {
 	var project, own []sensitivity.Pattern
 	if layer != nil && layer.Security != nil {
 		project = layer.Security.Patterns

@@ -42,8 +42,8 @@ func TestLayerProfileShards(t *testing.T) {
 	if c.Test != joinShards(c.Shards) {
 		t.Errorf("test = %q, want the shards' fallback join", c.Test)
 	}
-	if sch := compileABSchema(t, "project-layer.schema.json"); !abSchemaAccepts(t, sch, layerShardsV2) {
-		t.Error("project-layer.schema.json refuses the shard form the decoder accepts")
+	if sch := compileABSchema(t, "project-repos.schema.json"); !abSchemaAccepts(t, sch, layerShardsV2) {
+		t.Error("project-repos.schema.json refuses the shard form the decoder accepts")
 	}
 	got := layerProblems(t, `version: 2
 project: acme
@@ -83,8 +83,8 @@ profiles:
 	if !strings.Contains(got, "profiles.svc.commands.test") || !strings.Contains(got, "version: 2") {
 		t.Errorf("problems %q, want the shard list refused naming version 2", got)
 	}
-	if sch := compileABSchema(t, "project-layer.schema.json"); abSchemaAccepts(t, sch, text) {
-		t.Error("project-layer.schema.json accepts a shard list at version 1")
+	if sch := compileABSchema(t, "project-repos.schema.json"); abSchemaAccepts(t, sch, text) {
+		t.Error("project-repos.schema.json accepts a shard list at version 1")
 	}
 }
 

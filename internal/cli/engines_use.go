@@ -81,7 +81,7 @@ func runEnginesUse(cmd *cobra.Command, engineName string, o enginesUseOptions) e
 		project: o.project, config: o.config, ask: o.ask,
 		rowKey: rowKey, keyPath: path, subcommand: "engines use",
 		command: strings.Join(parts, " "), what: what,
-		edit: func(old []byte, prev *config.ProjectLayer) ([]byte, error) {
+		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
 			var next []byte
 			var err error
 			switch {
@@ -102,7 +102,7 @@ func runEnginesUse(cmd *cobra.Command, engineName string, o enginesUseOptions) e
 
 // enginesMemberEdit writes the member the way rigorMemberEdit does, with the
 // glob unioned into the paths of a member the rule already has for the repo.
-func enginesMemberEdit(old []byte, prev *config.ProjectLayer, path []string, engineName, rule, glob, repo string) ([]byte, error) {
+func enginesMemberEdit(old []byte, prev *config.ProjectRepos, path []string, engineName, rule, glob, repo string) ([]byte, error) {
 	var area rigor.Area
 	for _, a := range prev.Defaults.Engine.Areas {
 		if a.Name == rule {

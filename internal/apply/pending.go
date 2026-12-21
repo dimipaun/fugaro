@@ -46,7 +46,7 @@ const PendingVersion = 1
 // projects/<name>.pending.json. The dot is the whole of why it can sit there —
 // a project name is a-z, 0-9 and '-' (config.ProjectNameRE), so a file named
 // this way can never be read back as a project config by localcfg.Projects
-// (localcfg.LayerFile's rule, for its reason).
+// (localcfg.ReposFile's rule, for its reason).
 const PendingFileSuffix = ".pending.json"
 
 // maxPendingBytes bounds the read: an entry is a step name and a change, and a

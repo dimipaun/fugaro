@@ -205,7 +205,7 @@ type Options struct {
 	// means the
 	// installation's values are not passed in, which is every launch today;
 	// the values are the launcher's to read, because a backend that read them
-	// itself would be the config layer this seam deliberately is not.
+	// itself would be the config repos this seam deliberately is not.
 	JobEnv map[string]string
 	// Image is the container image a run's job runs: the workflow's derived
 	// image. New refuses an empty one -- a job with no runnable image would

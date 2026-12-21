@@ -64,7 +64,7 @@ func TestRegistryHasARowForEveryRealConfigField(t *testing.T) {
 		paths []string
 	}{
 		{"fugaro.yaml (config.Config)", yamlPaths(reflect.TypeOf(config.Config{}), "")},
-		{"the project layer (config.ProjectLayer)", yamlPaths(reflect.TypeOf(config.ProjectLayer{}), "layer")},
+		{"the project layer (config.ProjectRepos)", yamlPaths(reflect.TypeOf(config.ProjectRepos{}), "layer")},
 		{"the local config (localcfg.Config)", yamlPaths(reflect.TypeOf(localcfg.Config{}), "")},
 	} {
 		for _, path := range doc.paths {

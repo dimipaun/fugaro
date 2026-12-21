@@ -16,7 +16,7 @@ The graph holds this plan's edges only. These waits are on command-lists tasks, 
 | test-shards task | Waits on command-lists | Why |
 | --- | --- | --- |
 | T1 | T1, T3 | the version-2 decode and join; both write `schemas/fugaro.schema.json` |
-| T2 | T2, T3 | the layer's version 2; `schemas/project-layer.schema.json` |
+| T2 | T2, T3 | the layer's version 2; `schemas/project-repos.schema.json` |
 | T5, T7 | T5 | all three regenerate `website/content/cli-reference.md` |
 | T8 | T5 | `settings_read.go`, `settings_write.go`, `settings_set.go` |
 | T10 | T8 | the skills, `docs/project-layer.md`, the website |
@@ -63,7 +63,7 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 
 ### T2: the shard shape in the project layer
 - Acceptance: a version-2 layer profile's `commands.test` takes T1's shard form with the same rules; a version-1 layer refuses it, naming `version: 2`.
-- Files: `internal/config/layer.go`, `internal/config/layer_shards_test.go` (new), `schemas/project-layer.schema.json`.
+- Files: `internal/config/layer.go`, `internal/config/layer_shards_test.go` (new), `schemas/project-repos.schema.json`.
 - Interfaces: consumes T1's decode and validation.
 - Tests: `TestLayerProfileShards`, `TestLayerV1RefusesShards`.
 - Command: `go test ./internal/config/ -run 'TestLayer.*Shards' -count=1`
@@ -259,7 +259,7 @@ Edges kept:
 | --- | --- | --- |
 | `internal/config/{shards,commands,validate}.go`, `shards_test.go`, `schemas/fugaro.schema.json` | T1 | 1 |
 | `internal/gitops/changedpaths{,_test}.go` | T13 | 1 |
-| `internal/config/layer.go`, `layer_shards_test.go`, `schemas/project-layer.schema.json` | T2 | 2 |
+| `internal/config/layer.go`, `layer_shards_test.go`, `schemas/project-repos.schema.json` | T2 | 2 |
 | `internal/verify/{shards,verify}.go`, `shards_test.go`, `verify_test.go`, `schemas/result.schema.json` | T3 | 2 |
 | `internal/cli/settings_{read,write,set}.go`, `settings_shards_test.go` | T8 | 2 |
 | `internal/runner/prompts.go`, `prompts_shards_test.go` | T9 | 2 |

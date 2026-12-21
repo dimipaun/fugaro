@@ -26,7 +26,7 @@ The ask, verbatim:
 > should be free: D1490-D1499 are reserved by docs/console-managed-screens; checks: pick a fresh block
 > above every claim, and say so in the README). Verify every claim against origin/main with git grep,
 > never from memory; cite paths and symbols, not line numbers. Questions the design MUST settle: (1)
-> the shape: a project-layer key (internal/config layer, projectpolicy, schemas/project-layer.schema.json)
+> the shape: a project-layer key (internal/config layer, projectpolicy, schemas/project-repos.schema.json)
 > such as security_paths (globs) plus categories (credentials, guards, targets, infrastructure,
 > prompts, CI) and a repo-level key in fugaro.yaml that may ONLY ADD (tightening-only merge like
 > internal/policy: a repo can never remove a project pattern or the engine's built-in floor list); the

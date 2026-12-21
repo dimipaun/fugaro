@@ -472,7 +472,7 @@ type settingsTarget struct {
 	kind    settingsDocKind
 	path    string
 	keyPath []string
-	anchor  config.LayerAnchor
+	anchor  config.ReposAnchor
 	// project is the selected project's name: a repository's fugaro.yaml is
 	// refused when it is anchored to another one.
 	project string
@@ -1166,7 +1166,7 @@ var settingsLayerDefaultsBlocks = []string{"agent", "engine", "engines", "git", 
 // The table is a literal and the sweep test (TestSettingsRowsNeverWriteWhere
 // TheLayerRefusesAtReread) is what keeps it complete: a registry row whose key
 // belongs in a block the table does not name is written at the file's top
-// level, which ParseProjectLayer refuses at re-read, and that test fails.
+// level, which ParseProjectRepos refuses at re-read, and that test fails.
 func settingsLayerKeyPath(key string) []string {
 	path := strings.Split(strings.TrimPrefix(key, "layer."), ".")
 	if strings.HasPrefix(key, "layer.") || !slices.Contains(settingsLayerDefaultsBlocks, path[0]) {
@@ -1197,7 +1197,7 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		if o.repo != "" {
 			return settingsTarget{}, userErr("--repo names a repository, so it goes with --layer repo")
 		}
-		path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+		path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 		if err != nil {
 			return settingsTarget{}, userErr("%v", err)
 		}
@@ -1223,7 +1223,7 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 			kind:    settingsDocLayer,
 			path:    path,
 			keyPath: settingsLayerKeyPath(row.Key),
-			anchor:  config.LayerAnchor{Project: lc.Name, GCPProject: lc.GCPProject},
+			anchor:  config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject},
 			project: lc.Name,
 		}, nil
 	default:
@@ -1299,7 +1299,7 @@ func settingsRepoFile(ctx context.Context, repoPath, repo, project string) (stri
 // own loader requires.
 //
 // It reads a checkout's files through config.ReadRegular, the one reader of
-// them (readFugaroYAML and readLayerFile use it too), so a symlink, a FIFO or
+// them (readFugaroYAML and readReposFile use it too), so a symlink, a FIFO or
 // an oversized file is refused rather than written through; the local project
 // config stays on os.ReadFile, which is how every other reader of it in this
 // package reads the person's own file, symlinked dotfile and all. A
@@ -1313,7 +1313,7 @@ func settingsReadDocument(t settingsTarget) ([]byte, error) {
 	if t.kind == settingsDocLocal {
 		data, err = localcfg.ReadConfigFile(t.path)
 	} else {
-		data, err = config.ReadRegular(t.path, config.LayerMaxBytes)
+		data, err = config.ReadRegular(t.path, config.ReposMaxBytes)
 	}
 	if err != nil {
 		return nil, userErr("reading %s: %v", t.path, err)
@@ -1341,7 +1341,7 @@ func settingsReparse(t settingsTarget, data []byte) error {
 			return userErr("%s would not read back after the edit: %v", t.path, err)
 		}
 	case settingsDocLayer:
-		if _, ps := config.ParseProjectLayer(data, t.anchor); len(ps) > 0 {
+		if _, ps := config.ParseProjectRepos(data, t.anchor); len(ps) > 0 {
 			return userErr("%s would not read back after the edit: %s", t.path, ps[0].String())
 		}
 	case settingsDocRepo:
@@ -2521,11 +2521,11 @@ func settingsRigorBlockRules(target settingsTarget, old, next []byte) []string {
 	if target.kind != settingsDocLayer {
 		return nil
 	}
-	prev, problems := config.ParseProjectLayer(old, target.anchor)
+	prev, problems := config.ParseProjectRepos(old, target.anchor)
 	if len(problems) > 0 {
 		return nil
 	}
-	nl, problems := config.ParseProjectLayer(next, target.anchor)
+	nl, problems := config.ParseProjectRepos(next, target.anchor)
 	if len(problems) > 0 {
 		return nil
 	}
@@ -2554,11 +2554,11 @@ func settingsSamplingRefusal(key string, target settingsTarget, old, next []byte
 	if target.kind != settingsDocLayer || !settingsABBlockKey(key) {
 		return ""
 	}
-	prev, problems := config.ParseProjectLayer(old, target.anchor)
+	prev, problems := config.ParseProjectRepos(old, target.anchor)
 	if len(problems) > 0 {
 		return ""
 	}
-	nl, problems := config.ParseProjectLayer(next, target.anchor)
+	nl, problems := config.ParseProjectRepos(next, target.anchor)
 	if len(problems) > 0 {
 		return ""
 	}

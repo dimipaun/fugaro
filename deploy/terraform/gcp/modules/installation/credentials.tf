@@ -84,7 +84,7 @@ locals {
   # The config-mirror act reads the two published config documents, by exact
   # object name and nothing else. Read-only: objectViewer's list permission is
   # inert here, since a LIST names no object and the condition has no list half.
-  credentials_config_condition = "resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-layer.yaml\" || resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-config.yaml\""
+  credentials_config_condition = "resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-repos.yaml\" || resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-config.yaml\""
 
   # The published skill store (fugaro/skills/, D4545), read by object name so a
   # run's boundary token can fetch pinned objects. Read-only and no list half:

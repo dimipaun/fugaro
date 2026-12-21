@@ -128,7 +128,7 @@ func TestGovernanceReadsAndConverts(t *testing.T) {
 // convention.
 func TestProjectLayerGovernanceIsTopLevel(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
-	l, ps := ParseProjectLayer([]byte(head+"governance:\n  review_ratio: 20\n  stage_budget: { implement: 0.9 }\n"), testAnchor)
+	l, ps := ParseProjectRepos([]byte(head+"governance:\n  review_ratio: 20\n  stage_budget: { implement: 0.9 }\n"), testAnchor)
 	if len(ps) > 0 {
 		t.Fatalf("problems: %v", ps)
 	}
@@ -138,7 +138,7 @@ func TestProjectLayerGovernanceIsTopLevel(t *testing.T) {
 	// The looser-than-default values a repository may not write are valid
 	// here: the project layer is the one layer that loosens the guardrails,
 	// and the merge is what drops a repository's own loosening (G6, D330).
-	if _, ps := ParseProjectLayer([]byte(head+"defaults:\n  governance:\n    review_ratio: 3\n"), testAnchor); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte(head+"defaults:\n  governance:\n    review_ratio: 3\n"), testAnchor); len(ps) == 0 {
 		t.Error("defaults.governance was accepted: the block is a top-level key of the layer file")
 	}
 }
@@ -287,11 +287,11 @@ func TestSetsGovernanceReadsTheKeyNotTheValue(t *testing.T) {
 			t.Errorf("SetsGovernance() = %v, want %v for\n%s", got, c.want, c.text)
 		}
 	}
-	if (*ProjectLayer)(nil).SetsGovernance() {
+	if (*ProjectRepos)(nil).SetsGovernance() {
 		t.Error("a nil layer sets nothing")
 	}
 	// The placement is read at the root, not under defaults:: the layer the
-	// method is handed is one ParseProjectLayer accepted, and that one refuses
+	// method is handed is one ParseProjectRepos accepted, and that one refuses
 	// defaults.governance outright (TestProjectLayerGovernanceIsTopLevel), so
 	// the only key this can ever find is the top-level one.
 }

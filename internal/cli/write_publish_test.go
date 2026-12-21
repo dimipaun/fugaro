@@ -890,7 +890,7 @@ func TestAfterWriteSaysWhenTheLayerNeedsTheDefaultBucket(t *testing.T) {
 	if err := publishAfterWrite(t.Context(), cmd, layerHookChange()); err != nil {
 		t.Fatalf("the hook failed: %q\nstdout:\n%s\nstderr:\n%s", ErrorText(err), out, errOut)
 	}
-	if got := errOut.String(); !strings.Contains(got, "Warning: layer not published: the project layer needs the default runs bucket name") {
+	if got := errOut.String(); !strings.Contains(got, "Warning: layer not published: the repo settings needs the default runs bucket name") {
 		t.Errorf("a layer that never applies says nothing:\n%s", got)
 	}
 }

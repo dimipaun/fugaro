@@ -63,7 +63,7 @@ func TestRetiredKeysAreRejectedWithTheFix(t *testing.T) {
 			}
 		case InProject:
 			doc := retiredLayerDoc(t, rk.Key)
-			_, ps := ParseProjectLayer(doc, LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+			_, ps := ParseProjectRepos(doc, ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 			if len(ps) == 0 {
 				t.Errorf("%s: a project layer that writes it parsed, want the refusal", rk.Key)
 				continue

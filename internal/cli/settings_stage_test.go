@@ -55,7 +55,7 @@ func TestStageTimeoutProjectDefaultReachesTheRun(t *testing.T) {
 		t.Errorf("the write reached the repository's own file, which a project-layer default must not:\n%s", readFileString(t, repoPath))
 	}
 
-	l, ps := config.ParseProjectLayer([]byte(got), config.LayerAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
+	l, ps := config.ParseProjectRepos([]byte(got), config.ReposAnchor{Project: "aurora", GCPProject: "aurora-gcp"})
 	if len(ps) > 0 {
 		t.Fatalf("the layer file the write produced does not read back: %s\n%s", ps[0].String(), got)
 	}

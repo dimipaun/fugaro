@@ -860,7 +860,7 @@ func TestRestoreNamesWhatItDoesNotBringBack(t *testing.T) {
 		"secret",                 // any secret value
 		"plan file",              // the plan files that were never stored
 		"fugaro config publish",  // the project layer
-		"project-layer.yaml",     //
+		"project-repos.yaml",     //
 		"fugaro recipes publish", // and the project's recipes
 		"fugaro/recipes/",        //
 		initProject,              // the old project is named: the reader has to be able to look there

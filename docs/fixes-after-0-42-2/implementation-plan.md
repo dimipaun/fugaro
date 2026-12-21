@@ -163,7 +163,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### E1: the run's fixed variables in every stage
 - Acceptance: the bootstrap set carries `FUGARO=true`, `FUGARO_RUN_ID`, `FUGARO_REPO` (owner/name), `FUGARO_WORKFLOW`, `FUGARO_BASE_BRANCH`, `FUGARO_BRANCH`, so every stage, the agent's Bash, verify, gate, shards and render see them; an image `ENV` or a launch `--env` can't shadow them. Bare `FUGARO` joins `config.ReservedEnvNames` and both schemas that copy it.
-- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`, `internal/config/reservedenv_test.go`.
+- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `schemas/schemas_test.go`, `internal/config/reservedenv_test.go`.
 - Interfaces: produces the names D4388 fixes; E4 documents them.
 - Tests: `TestStageEnvCarriesRunVars`, `TestStageEnvRunVarsCannotBeShadowed`, `TestReservedEnvHoldsBareFugaro`, `TestProjectLayerSchemaReservesTheSameEnv` (new, in `schemas/schemas_test.go`: the project-layer copy is pinned too).
 - Command: `go test ./internal/runner/ -run 'TestStageEnv' -count=1 -timeout 20m && go test ./internal/config/ -run 'TestReservedEnv' -count=1 && go test ./schemas/ -run 'TestFugaroSchemaReservesTheSameEnv|TestProjectLayerSchemaReservesTheSameEnv' -count=1`
@@ -314,7 +314,7 @@ Edges broken: none. The pass found no edge that pays. Every kept edge is a share
 | `internal/cli/project_enroll.go` | C2, then D3 |
 | `internal/runner/runner.go`, `runenv_test.go`, `schemas/fugaro.schema.json` | E1, then E3 |
 | `internal/config/reservedenv_test.go` | E1 |
-| `schemas/project-layer.schema.json`, `schemas/schemas_test.go` | E1 |
+| `schemas/project-repos.schema.json`, `schemas/schemas_test.go` | E1 |
 | `internal/settings/` | E3 |
 | `internal/config/validate.go` | E1, then E3 |
 | `internal/runner/agentenv.go`, `gate.go`, `verifyserve.go`, `rebase.go`, `artifact.go` | E2 |

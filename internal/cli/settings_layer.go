@@ -28,7 +28,7 @@ const layerKeyPrefix = "layer."
 // so the rows read it; the published object is what a run actually resolves, so
 // the sha256 comparison between the two is what claims `unpublished` (SD3,
 // spec §2.5) — the same comparison, and the same sentence, doctor and
-// `fugaro config layer` decide that word by (localLayerState).
+// `fugaro config repos` decide that word by (localLayerState).
 type layerSide struct {
 	// ran is whether this half ran at all. --offline and a read with no project
 	// config leave the zero value, and the read then answers for the layer's rows
@@ -40,13 +40,13 @@ type layerSide struct {
 	// one this Fugaro does not read, which state.Exists and state.Unreadable
 	// tell apart. Malformed is why a file that is there did not parse.
 	file      string
-	local     *config.ProjectLayer
+	local     *config.ProjectRepos
 	malformed string
 	// published is the object read from the installation's runs bucket, nil
 	// when none is published, and unread why it was not read at all. Only the
 	// first of the two may claim `unpublished`: a comparison against an object
 	// nobody read is not a difference (spec §2.5).
-	published *config.ProjectLayer
+	published *config.ProjectRepos
 	unread    string
 	// where is what the comparison was about, for the source of a layer that
 	// was not read: the file when the file is the one that could not be read,
@@ -69,7 +69,7 @@ type layerSide struct {
 // The file comes first and not the object because the two answer different
 // questions: the object is what a run gets, and it is the STATE column
 // (`unpublished`) that says the file's value is not that yet.
-func (s layerSide) layer() *config.ProjectLayer {
+func (s layerSide) layer() *config.ProjectRepos {
 	if s.local != nil {
 		return s.local
 	}
@@ -81,7 +81,7 @@ func (s layerSide) layer() *config.ProjectLayer {
 // `stale <age>`: a value read from this machine's file or from the bucket is
 // not a copy of anything, so it has none, and only the layer the offline half
 // cached is the one that can be out of date.
-func (r *settingsRead) layers() (*config.ProjectLayer, time.Duration) {
+func (r *settingsRead) layers() (*config.ProjectRepos, time.Duration) {
 	if l := r.layerSide.layer(); l != nil {
 		return l, 0
 	}
@@ -153,7 +153,7 @@ func (s layerSide) sourceWords() (status, note string) {
 // (spec §2.5, §2.6), and readCloudLayers never reaches this with the flag set.
 //
 // Nothing here writes: the cache belongs to the commands that read the layer
-// for a run (findLayer, which a launch and `fugaro config layer` call), and a
+// for a run (findLayer, which a launch and `fugaro config repos` call), and a
 // read command that refreshed it would be a read with a side effect — the one
 // thing `fugaro settings` promises not to have.
 func (r *settingsRead) readLayerSide(ctx context.Context) {
@@ -162,7 +162,7 @@ func (r *settingsRead) readLayerSide(ctx context.Context) {
 	// The path cannot fail to resolve here: the read that selected this project
 	// already resolved a config directory and a project name, and localcfg
 	// validates the name it is given.
-	s.file, _ = localcfg.LayerFile(getenvOS, r.project)
+	s.file, _ = localcfg.ReposFile(getenvOS, r.project)
 	pub, gen, unread, where := r.readPublishedLayer(ctx)
 	s.published, s.unread, s.where = pub, unread, where
 	s.state = localLayerState(r.local, r.project, pub, gen)
@@ -170,8 +170,8 @@ func (r *settingsRead) readLayerSide(ctx context.Context) {
 		// The state owns the comparison and the sha256 (localLayerState), and
 		// the parse is this read's own: the file's bytes are read once more
 		// rather than the sha being computed a second way here.
-		if data, err := readLayerFile(s.state.Path); err == nil {
-			l, ps := config.ParseProjectLayer(data, config.LayerAnchor{Project: r.project, GCPProject: r.local.GCPProject})
+		if data, err := readReposFile(s.state.Path); err == nil {
+			l, ps := config.ParseProjectRepos(data, config.ReposAnchor{Project: r.project, GCPProject: r.local.GCPProject})
 			if len(ps) > 0 {
 				s.malformed = pluginwire.Printable(layerProblemsText(ps))
 			} else {
@@ -200,9 +200,9 @@ func (r *settingsRead) readLayerSide(ctx context.Context) {
 // name, while this read is the installation's own and asks its own bucket —
 // the one its publish writes. And the policy node's and the project recipes'
 // readers read other documents, not this object.
-func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.ProjectLayer, gen int64, unread, where string) {
+func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.ProjectRepos, gen int64, unread, where string) {
 	url := r.local.BucketURL()
-	where = url + "/" + config.LayerKey
+	where = url + "/" + config.ReposKey
 	if url == "" {
 		return nil, 0, "this installation's config names no runs bucket", "the installation's config"
 	}
@@ -230,11 +230,11 @@ func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.Projec
 		// `unpublished` — readPolicyLayer's own reading of an absent node.
 		return nil, 0, "", where
 	case errors.Is(err, blobx.ErrTooLarge):
-		return nil, 0, fmt.Sprintf("%s is over the %d KiB limit", where, config.LayerMaxBytes>>10), where
+		return nil, 0, fmt.Sprintf("%s is over the %d KiB limit", where, config.ReposMaxBytes>>10), where
 	default:
-		return nil, 0, oneLineCLI(bucketErrFor(url, "reading "+config.LayerKey, "the project layer of "+r.project, err).Error()), where
+		return nil, 0, oneLineCLI(bucketErrFor(url, "reading "+config.ReposKey, "the project layer of "+r.project, err).Error()), where
 	}
-	parsed, ps := config.ParseProjectLayer(text, config.LayerAnchor{Project: r.project, GCPProject: r.local.GCPProject})
+	parsed, ps := config.ParseProjectRepos(text, config.ReposAnchor{Project: r.project, GCPProject: r.local.GCPProject})
 	if len(ps) > 0 {
 		return nil, 0, fmt.Sprintf("%s is invalid: %s; ask an operator to publish a valid one (%s), or upgrade Fugaro", where, pluginwire.Printable(layerProblemsText(ps)), selfCommand()+" config publish"), where
 	}
@@ -253,7 +253,7 @@ func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.Projec
 //
 // The keys are the registry's and not the file's: a row is what a consumer
 // reads, and a key of the file no row carries has no row to mark.
-func layerDriftKeys(local, published *config.ProjectLayer, read bool) map[string]bool {
+func layerDriftKeys(local, published *config.ProjectRepos, read bool) map[string]bool {
 	if local == nil || !read {
 		return nil
 	}

@@ -110,14 +110,14 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 		},
 		// The two schedules (R13), with the defaults the rows claim (D3444):
 		// the reports job paused, the catalog check not.
-		"layer.jobs.reports.paused":       func() string { return strconv.FormatBool((&config.ProjectLayer{}).ReportsPaused()) },
-		"layer.jobs.catalog_check.paused": func() string { return strconv.FormatBool((&config.ProjectLayer{}).CatalogCheckPaused()) },
+		"layer.jobs.reports.paused":       func() string { return strconv.FormatBool((&config.ProjectRepos{}).ReportsPaused()) },
+		"layer.jobs.catalog_check.paused": func() string { return strconv.FormatBool((&config.ProjectRepos{}).CatalogCheckPaused()) },
 		// The level-3 switch (D1517, SC8): a layer with no security: block —
 		// and a block that writes no always_level_3 — forces nothing, which is
 		// the false the row claims. The reader is the one a run has: the
 		// block's field, read off a layer that has none.
 		"layer.security.always_level_3": func() string {
-			l := &config.ProjectLayer{}
+			l := &config.ProjectRepos{}
 			return strconv.FormatBool(l.Security != nil && l.Security.AlwaysLevel3)
 		},
 	}

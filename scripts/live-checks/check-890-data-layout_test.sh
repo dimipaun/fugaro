@@ -225,7 +225,7 @@ runs/$slug_a/pr-index/12/$run1.json
 runs/$slug_b/$run2/task.json
 builds/$slug_a/implement/image.json
 builds/$slug_a/implement/check.json
-builds/$slug_a/project-layer.yaml
+builds/$slug_a/project-repos.yaml
 builds/$slug_a/catalog/node/record.json
 cache/$slug_a/deps.tar
 locks/$slug_a/lock.json
@@ -333,7 +333,7 @@ test_a_known_layout_passes() {
     "RC50 firestore spendDaily/<date>_<slug>" \
     "RC52 gcs runs/<slug>/<run>" "RC52 gcs runs/<slug>/pr-index" \
     "RC53 gcs cache/<slug>" "RC53 gcs locks/<slug>" "RC53 gcs tokens/<slug>" "RC53 gcs reports/<slug>" \
-    "RC54 gcs builds/<slug>/implement" "RC55 gcs builds/<slug>/catalog" "RC56 gcs builds/<slug>/project-layer.yaml"; do
+    "RC54 gcs builds/<slug>/implement" "RC55 gcs builds/<slug>/catalog" "RC56 gcs builds/<slug>/project-repos.yaml"; do
     expect_contains "$out" "[slug] $row" "a known layout: the path is marked and matched"
   done
   expect_absent "$out" "UNNAMED" "a known layout: nothing is outside the report"

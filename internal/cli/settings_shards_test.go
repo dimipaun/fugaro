@@ -75,7 +75,7 @@ func TestSettingsShowsShards(t *testing.T) {
 
 	t.Run("layer profile", func(t *testing.T) {
 		settingsFixture(t, "")
-		if err := localcfg.SaveLayerCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
+		if err := localcfg.SaveReposCache(os.Getenv, "aurora", localcfg.SharedCacheEntry{
 			GCPProject: "proj-1234", Bucket: "fugaro-runs-proj-1234",
 			CheckedAt: time.Now(), YAML: settingsShardLayer,
 		}); err != nil {

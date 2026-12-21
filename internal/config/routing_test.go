@@ -179,7 +179,7 @@ func TestRepoCannotWriteRouting(t *testing.T) {
 	// The project layer is the other site D1a names, and it is not open in this
 	// release either: the layer's own decode is strict, so a layer that writes
 	// routing fails closed instead of half-applying.
-	if _, ps := ParseProjectLayer([]byte("version: 1\nproject: aurora\nrouting: {claude: {via: openrouter, models: [claude-sonnet-5-5]}}\n"), LayerAnchor{}); len(ps) == 0 {
+	if _, ps := ParseProjectRepos([]byte("version: 1\nproject: aurora\nrouting: {claude: {via: openrouter, models: [claude-sonnet-5-5]}}\n"), ReposAnchor{}); len(ps) == 0 {
 		t.Error("a project layer carrying routing: was accepted")
 	}
 }

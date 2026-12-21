@@ -88,12 +88,12 @@ type enrolledIn struct {
 	// repository's fugaro.yaml is parsed over so that the parse makes no
 	// bucket read of its own (R13). Nil is no layer, or a caller that read
 	// none.
-	Layer *config.ProjectLayer
-	// LayerFile is a local project layer file (`--project-layer FILE`) read
+	Layer *config.ProjectRepos
+	// ReposFile is a local project layer file (`--project-layer FILE`) read
 	// in place of the bucket, which `update --check` passes: with it and no
 	// Layer, the check reads the local config's repositories and writes
 	// nothing (R13, R17). It is ignored when Layer is set.
-	LayerFile string
+	ReposFile string
 	// Memo is the run's own list. The first read answers every later call of
 	// the same command, so the stages of one run read the repositories once
 	// (R21). Nil reads fresh every time, which is what a caller outside a run

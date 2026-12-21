@@ -133,7 +133,7 @@ func TestRunnerReadsEnginesFromTheNodeOnly(t *testing.T) {
 	// name the task carries is refused, and no model of the layer's reaches a
 	// slot.
 	r := runOnEngine(t, craftAgent(config.Crafts{}), config.Engines{}, nil)
-	r.cfg.Layer = &config.ProjectLayer{Defaults: config.LayerDefaults{
+	r.cfg.Layer = &config.ProjectRepos{Defaults: config.LayerDefaults{
 		Engines: coderEngine(),
 		Engine:  config.LayerEngine{Default: "V8"},
 	}}
@@ -149,7 +149,7 @@ func TestRunnerReadsEnginesFromTheNodeOnly(t *testing.T) {
 	// The project's own pick from the layer is not read either: with the node
 	// silent, a layer that names a default resolves no engine at all.
 	quiet := runOnEngine(t, craftAgent(config.Crafts{}), config.Engines{}, nil)
-	quiet.cfg.Layer = &config.ProjectLayer{Defaults: config.LayerDefaults{
+	quiet.cfg.Layer = &config.ProjectRepos{Defaults: config.LayerDefaults{
 		Engines: coderEngine(),
 		Engine:  config.LayerEngine{Default: "V8"},
 	}}

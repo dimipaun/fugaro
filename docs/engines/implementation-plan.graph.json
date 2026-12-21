@@ -19,7 +19,7 @@
           "internal/localcfg/localcfg.go",
           "internal/settings/meta_layer.go",
           "schemas/settings.schema.json",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "internal/config/engines_test.go"
         ]
       }
@@ -362,7 +362,7 @@
         "prediction": true,
         "paths": [
           "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "schemas/runs-show.schema.json",
           "internal/settings/registry.go",
           "schemas/settings.schema.json",
@@ -530,7 +530,7 @@
     {
       "task": "T15",
       "needs": "B1",
-      "reason": "both edit schemas/project-layer.schema.json and schemas/settings.schema.json"
+      "reason": "both edit schemas/project-repos.schema.json and schemas/settings.schema.json"
     },
     {
       "task": "T15",

@@ -193,7 +193,7 @@ func validateRepoAB(a *AB) []Problem {
 		return nil
 	}
 	var ps []Problem
-	const owner = "only the project layer (" + LayerKey + ") may set it"
+	const owner = "only the project layer (" + ReposKey + ") may set it"
 	add := func(path, msg string) { ps = append(ps, Problem{Path: path, Message: msg}) }
 	if len(a.Challengers) > 0 {
 		add("ab.challengers", "names challenger model "+showKey(a.Challengers[0])+": "+owner+" (D556, F18)")
@@ -211,7 +211,7 @@ func validateRepoAB(a *AB) []Problem {
 		add("ab.exchange_rate", "carries mode "+showKey(string(modes[0]))+": "+owner+" (D565)")
 	}
 	if a.Rate != 0 {
-		add("ab.rate", fmt.Sprintf("is %v: only the project layer (%s) may raise sampling above 0, and a repository may only set 0, which never samples it (D557)", a.Rate, LayerKey))
+		add("ab.rate", fmt.Sprintf("is %v: only the project layer (%s) may raise sampling above 0, and a repository may only set 0, which never samples it (D557)", a.Rate, ReposKey))
 	}
 	return ps
 }

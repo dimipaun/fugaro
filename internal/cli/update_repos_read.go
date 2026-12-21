@@ -181,7 +181,7 @@ var enrolledReadOpener = enrolledProvider
 // still read, and a failed read of the policy is not a failure of the project's
 // repositories (liftProjectRead's rule).
 func readEnrolledAdmits(ctx context.Context, in enrolledIn) []string {
-	if in.LC == nil || (in.LayerFile != "" && in.Layer == nil) {
+	if in.LC == nil || (in.ReposFile != "" && in.Layer == nil) {
 		return nil
 	}
 	p, found, err := policyReadWith(ctx, in.LC, projectpolicy.ReadCarriedForward)
@@ -247,7 +247,7 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 // A layer file that cannot be read or parsed is no layer, which the parse then
 // reports as the repository's own problem. A failed published read is returned
 // so a repository that needed the layer is blamed on it and not on its file.
-func enrolledLayer(ctx context.Context, in enrolledIn) (*config.ProjectLayer, error) {
+func enrolledLayer(ctx context.Context, in enrolledIn) (*config.ProjectRepos, error) {
 	if in.Layer != nil {
 		return in.Layer, nil
 	}
@@ -255,14 +255,14 @@ func enrolledLayer(ctx context.Context, in enrolledIn) (*config.ProjectLayer, er
 		l, _, err := enrolledLayerRead(ctx, in.LC)
 		return l, err
 	}
-	if in.LayerFile == "" {
+	if in.ReposFile == "" {
 		return nil, nil
 	}
-	data, err := readLayerFile(in.LayerFile)
+	data, err := readReposFile(in.ReposFile)
 	if err != nil {
 		return nil, nil
 	}
-	l, problems := config.ParseProjectLayer(data, config.LayerAnchor{Project: in.LC.Name, GCPProject: in.LC.GCPProject})
+	l, problems := config.ParseProjectRepos(data, config.ReposAnchor{Project: in.LC.Name, GCPProject: in.LC.GCPProject})
 	if len(problems) > 0 {
 		return nil, nil
 	}
@@ -272,7 +272,7 @@ func enrolledLayer(ctx context.Context, in enrolledIn) (*config.ProjectLayer, er
 // layerFor is the layer r's file takes: only a file anchored on this
 // installation's project and gcp_project, because Resolve refuses any other
 // against the layer and such a file is read without one today.
-func layerFor(r repofiles.Repo, lc *localcfg.Config, layer *config.ProjectLayer) *config.ProjectLayer {
+func layerFor(r repofiles.Repo, lc *localcfg.Config, layer *config.ProjectRepos) *config.ProjectRepos {
 	if !layerApplies(r, lc) {
 		return nil
 	}
@@ -298,7 +298,7 @@ func layerApplies(r repofiles.Repo, lc *localcfg.Config) bool {
 
 // enrolledView is one repository as a stage sees it: the read shape, or the one
 // reason it could not be read and nothing else (C1's two whole shapes).
-func enrolledView(r repofiles.Repo, layer *config.ProjectLayer, layerErr error) repoView {
+func enrolledView(r repofiles.Repo, layer *config.ProjectRepos, layerErr error) repoView {
 	unread := func(reason string) repoView {
 		return repoView{
 			Repo:     enrolledRepoName(r.Repo),

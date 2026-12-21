@@ -44,7 +44,7 @@ func ownEarlierRig(t *testing.T) *convergeRig {
 	mayCreate(t, r.fbRig)
 	noDatabaseYet(t, r.fbRig)
 	updating(t, r.initRig)
-	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	r.src.publishRepos("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
 	return r
 }
 
@@ -199,7 +199,7 @@ func TestUpdateReplacesAnEarlierReleasesRewrittenHistoryImage(t *testing.T) {
 func TestUpdateRecognisesAHistoryImageMoreThanFortyReleasesBehind(t *testing.T) {
 	r := ownEarlierRig(t)
 	for i := 0; i < 45; i++ {
-		r.src.publishLayer("dimipaun/fugaro-history", fmt.Sprintf("0.1.%d", i), fmt.Sprintf("history of 0.1.%d", i))
+		r.src.publishRepos("dimipaun/fugaro-history", fmt.Sprintf("0.1.%d", i), fmt.Sprintf("history of 0.1.%d", i))
 	}
 	old := r.holdAsCopied(t, "0.1.0")
 	run := startRunInFlight(t, r)
@@ -294,7 +294,7 @@ func TestUpdateRepoWithOwnerNameSaysTheFix(t *testing.T) {
 // release behind the root that deploys it.
 func TestUpdateMovesTheHistoryImageOfAConvergedInstallation(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
-	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	r.src.publishRepos("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
 	prev := r.holdAsCopied(t, convergePrev)
 	run := startRunInFlight(t, r)
 

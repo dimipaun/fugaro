@@ -60,7 +60,7 @@ func levelsOf(t *testing.T, rcp *recipe.Recipe, derived bool, mode rigor.Rigor, 
 // only where the project layer states it, since a repository's own off stands
 // down in favour of the baseline the run would have taken without it (spec
 // §5.2, R3, R20, RT2).
-func levelsOfIn(t *testing.T, layer *config.ProjectLayer, rcp *recipe.Recipe, derived bool, mode rigor.Rigor, a config.Agent, providers map[string]config.ModelProvider, floor []policy.Level, task *config.ReviewLevels) config.Levels {
+func levelsOfIn(t *testing.T, layer *config.ProjectRepos, rcp *recipe.Recipe, derived bool, mode rigor.Rigor, a config.Agent, providers map[string]config.ModelProvider, floor []policy.Level, task *config.ReviewLevels) config.Levels {
 	t.Helper()
 	levels, _, err := config.ResolveLevels(config.LevelInputs{
 		Config: &config.Config{Agent: a, Layer: layer}, Mode: mode, Floor: floor, Task: task,
@@ -76,10 +76,10 @@ func levelsOfIn(t *testing.T, layer *config.ProjectLayer, rcp *recipe.Recipe, de
 // the only switch that does it: agent.first_line_review is tighten-only, so a
 // repository's off where the project says nothing reads as applyDefaults' auto
 // (spec §5.2, R3, R20, RT2).
-func firstLineOffLayer(t *testing.T) *config.ProjectLayer {
+func firstLineOffLayer(t *testing.T) *config.ProjectRepos {
 	t.Helper()
-	l, ps := config.ParseProjectLayer([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\n"+
-		"defaults: { agent: { first_line_review: off } }\n"), config.LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	l, ps := config.ParseProjectRepos([]byte("version: 1\nproject: acme\ngcp_project: acme-fugaro\n"+
+		"defaults: { agent: { first_line_review: off } }\n"), config.ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"})
 	if len(ps) > 0 {
 		t.Fatalf("layer problems: %v", ps)
 	}
