@@ -116,3 +116,4 @@ summaries:
   v0.42.2: fugaro update no longer stops while publishing the policy when a model cache price is written per million tokens, and fixes an installation already published that way.
   v0.43.0: Adding a repository to a project is one command that asks nothing, removals and policy changes no longer ask you to type a name and are refused while a run needs them, a launch's credential comes from the project's routing table, and fugaro update repairs more of an installation by itself.
   v0.44.0: fugaro update, fugaro doctor and config writes print a short screen with a summary and the log kept aside, a merge judge can run its own model, and a URL with a password is never printed.
+  v0.45.0: Launches go through the credentials service, grades become engines in one fugaro update, and the project repo settings have a clearer name and file.
