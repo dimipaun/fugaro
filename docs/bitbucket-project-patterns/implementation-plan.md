@@ -13,7 +13,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ## Conventions
 
 - `CLAUDE.md` and the rules it loads:
-  - `.claude/rules/credentials-service.md`: S1–S4, S2a (it owns `internal/gitproxy/rules.go`), D1;
+  - `.claude/rules/credentials-service.md`: C1 and R1 (`internal/creds`), S1–S4, S2a (it owns `internal/gitproxy/rules.go`), D1;
   - `.claude/rules/terraform.md`: L2 (`internal/infra`);
   - `.claude/rules/tests.md`: every test file; a new test file in an opted-in package carries its `//fugaro:labels`;
   - `.claude/rules/website.md`: D1, D2.
@@ -22,6 +22,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Ask first: any new prompt, any version bump.
 - Never: a stored list of a project's repositories, a wider token spent on a project read (R3), or a tightened reader validator (R9).
 - Targeted tests, never a whole package: name them with `-run`.
+- **Release fence:** no release is cut between S1's merge and the merge of both I1 and U1. Until then the service admits by key with no pins (the C1 stub), against D4746. Slice 1 alone is inert and may ship.
 
 ## Global constraints and review focus
 
@@ -263,14 +264,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### U1: pins, the managed gate, the notice and the `@KEY` rewrite
 - Acceptance:
-  - **Pins.** The policy publish (`project_cmd.go`, `init_policy_publish.go`) writes a missing `bitbucket_project_pins` row for every `<ws>/<key>` any list names, from S4's key→UUID answer only, and never rewrites one. It drops an orphan row (R5).
+  - **Pins.** The policy publish (`project_cmd.go`, `init_policy_publish.go`) publishes the lists, then asks S4 for each new `<ws>/<key>` any list names, naming one repository of that project from the inventory, then writes the missing `bitbucket_project_pins` rows in a second compare-and-swap in the same command (R5, R12). It never rewrites a row and drops an orphan. If the ask fails it prints the reason, and `doctor` names the unpinned entry.
   - **Managed gate.** `widenedAllowList` follows R10, using `access.PatternInside`. A first pin equal to the service's current UUID is a narrowing. Changing or removing a pin an entry still names is a loosening, and dropping an orphan is neither.
   - **Notice.** `update` prints one line per reinterpreted entry and publishes (R7, D4747).
   - **`@KEY` rewrite.** `update` rewrites `exclude_repos` `@KEY` to the plain form with its UUID row, in place (R8). `localcfg.ProjectForm` reads both spellings. The `project_cmd.go` matcher sites are converted.
-  - **Write path and release.** The commands that write a list refuse what R9 refuses. UV2 is verified. The PR's release notes entry is "run `fugaro update`", plus one line saying project patterns admit runs after the next nightly image rebuild (D4748) and that every CLI that enrols should be upgraded.
+  - **Write path and release.** The commands that write a list refuse what R9 refuses. UV2 is verified. The PR's release notes entry is "run `fugaro update`", plus one line saying project patterns admit runs after the next nightly image rebuild (D4748) and that every CLI that enrols or validates the project config should be upgraded (UV3).
 - Files: `internal/localcfg/exclude.go`, `internal/cli/project_cmd.go`, `internal/cli/init_policy_publish.go`, `internal/cli/project_policy_managed.go`, `internal/cli/update_project_pins.go` (new; holds the notice and the rewrite), `internal/cli/update_project_pins_test.go` (new).
-- Tests: `TestPublishPinsProjectUUID`, `TestPinNeverRederived`, `TestOrphanPinDropIsNeither`, `TestWidenedAllowListProjectUnchanged`, `TestPinChangeIsLoosening`, `TestUpdateRewritesAtKey`, `TestUpdateNamesReinterpretedEntry`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ ./internal/localcfg/ -run 'TestPublishPinsProjectUUID|TestPinNeverRederived|TestOrphanPinDrop|TestWidenedAllowListProject|TestPinChangeIsLoosening|TestUpdateRewritesAtKey|TestUpdateNamesReinterpreted|TestUpdateLeavesARunInFlightRunning|TestExclude' -count=1`
+- Tests: `TestPublishPinsProjectUUID`, `TestFirstPublishOfNewKeyPins`, `TestBitbucketTokenDerivesProjectPattern`, `TestPinNeverRederived`, `TestOrphanPinDropIsNeither`, `TestWidenedAllowListProjectUnchanged`, `TestPinChangeIsLoosening`, `TestUpdateRewritesAtKey`, `TestUpdateNamesReinterpretedEntry`, `TestUpdateLeavesARunInFlightRunning`.
+- Command: `go test ./internal/cli/ ./internal/localcfg/ -run 'TestPublishPinsProjectUUID|TestFirstPublishOfNewKey|TestBitbucketTokenDerivesProjectPattern|TestPinNeverRederived|TestOrphanPinDrop|TestWidenedAllowListProject|TestPinChangeIsLoosening|TestUpdateRewritesAtKey|TestUpdateNamesReinterpreted|TestUpdateLeavesARunInFlightRunning|TestExclude' -count=1`
 - Red step: `TestWidenedAllowListProjectUnchanged` fails once P1's matcher is in. `TestUpdateRewritesAtKey` finds `@CORE` unchanged.
 - Depends on: L1 (the resolver; C1's types reach it through L1), P1 (`ValidWritePattern`), P3 (`access.PatternInside` for R10).
 - Commit: `feat(update): pin project UUIDs, judge them, and rewrite @KEY exclusions (D4742, D4746, D4747)`
@@ -345,7 +346,7 @@ Critical path (as `fugaro plan graph` reads it): C1 → P3 → L1 → I1 → D1,
 
 ### Shared files
 
-No level holds two writers of one file. The files that come closest:
+No level holds two writers of one file among the tasks. The anticipated contract-change nodes R-pins and R-wire both name `contract.md`; they run only if raised, one at a time. The files that come closest:
 
 | File | Writer |
 | --- | --- |
