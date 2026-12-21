@@ -29921,11 +29921,11 @@ fugaro doctor --all | grep launch-route
 
 1. **Starts.** **FACT:** `fugaro run` prints the run's ID and its log link, and `fugaro runs ls` lists it as running. **The failure is a refusal line, or a 403 from Cloud Run.**
 2. **Admitted.** **FACT:** `launch-route` reads "the credentials service can start runs for you", and none of `launch-route-grant`, `launch-route-public` or `launch-route-unread` is listed.
-3. **After an update that added a profile job.** Add a workflow or an entry to a repository (a new profile job), run `fugaro update`, then launch at once with step 1's command. **FACT:** the launch starts. **The failure is a Cloud Run 403 on the new job** (U2).
+3. **After an update that added a profile job.** `fugaro image ls` shows a ready image reference `<ref>`; then `fugaro image add chk1451 --image <ref> --tags node`, `fugaro image map set <owner/name> chk1451` and `fugaro update`, then launch at once with step 1's command. **FACT:** the launch starts. **The failure is a Cloud Run 403 on the new job** (U2).
 
 **Passes when** steps 1 to 3 hold. **Fails when** a launch is refused or a job returns 403. If the service's start is refused for `actAs` (U1), the fallback is `roles/iam.serviceAccountUser` for the service's account on `fugaro-profile-job`, added to TF1's module **before CL3 lands**. Record the run's short ID.
 
-**Restore.** Close the run's pull request; `rm /tmp/chk1451-brief.md`; remove the workflow step 3 added.
+**Restore.** Close the run's pull request; `rm /tmp/chk1451-brief.md`; `fugaro image map set <owner/name> <the entry it had>`, `fugaro image rm chk1451` and `fugaro update`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
@@ -29943,7 +29943,7 @@ echo "Check 1452 ready"
 ```
 
 1. `fugaro doctor --all | grep orchestrator-identity`, and `gcloud run jobs get-iam-policy <job> --region <region> --project <gcp-project>` for one profile job. **FACT:** the policy names the credentials service's account and no orchestrator account.
-2. `fugaro orchestrator state --json`: take an approved, queued item. **FACT:** one exists; if none, approve one of a sandbox plan (`fugaro orchestrator import`, then `fugaro orchestrator patch -f <approve patch>`).
+2. `fugaro orchestrator state --json`: take an approved, queued item. **FACT:** one exists; if none, import a sandbox plan with `fugaro orchestrator import --plan <plan>` (or a session dump with `fugaro orchestrator import -f <dump>`), then approve an item with `fugaro orchestrator patch -f <approve patch>`.
 3. `fugaro orchestrator run --once`, then `fugaro orchestrator state --json`. **FACT:** the item's attempt has a run ID, and `fugaro runs ls` lists that run.
 4. `fugaro doctor --all | grep orchestrator-identity`. **FACT:** it shows no extra row.
 
