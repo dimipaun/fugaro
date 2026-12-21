@@ -1265,6 +1265,7 @@ probe account carries predefined grants only).
 | 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, NOT RUN.** |
 | 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
+| 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
 | 1340 | **`repos add` enrols a Bitbucket workspace pattern and never reads its archive project** ([`docs/repos-add-bulk/`](repos-add-bulk/implementation-plan.md), its **Check 1340** and task **T4**; **T1**, **T2**, **T3**, U2): after the release and `fugaro update`, `fugaro project repos add 'bitbucket/<ws>/*'` with an archive project in `exclude_repos` enrols every admitted repository that has a `fugaro.yaml`, `repos status` shows no layer-copy failure for them, and no `fugaro.yaml` in the archive project is read; it also settles U2 live | See "Check 1340" below; **you** run it, at your own terminal; **no agent runs any step of it** | No paid run: one listing, one publish and one apply. **OWNER-RUN, NOT RUN.** |
 | 1320 | **The hidden prompts draw stars and a line count on real terminals** ([`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md), its **Check 1320** and task **T3**; **T1**, **T2**, U1, #5500): after the release, on a sandbox installation, in Terminal.app, iTerm2 and one Linux terminal, the one-line prompt draws one `*` per character, the stars wrap, Backspace across the wrap leaves no stray star, Ctrl-U clears every row, Ctrl-C restores the terminal and stores nothing, the App key's prompt shows a line count that rises with the paste, and a pasted tail the prompt did not read never reaches the shell | See "Check 1320" below; **you** run it, at your own terminal; **no script**, because what a screen draws only a person sees, and **no agent runs any step of it** | A dummy value and no cloud spend beyond a throwaway installation. **OWNER-RUN, NOT RUN.** |
@@ -29893,6 +29894,42 @@ Pick a repository `<repo>`, the engine `<engine>` it runs now (`fugaro engines l
 **Passes when** steps 1 to 3 hold. **Fails when** the engine is refused for a judge that differs from its coder, the judge run is refused at bootstrap or launch, or `merge_judge.model` names `<coder>`. Record the run's short ID.
 
 **Restore.** `fugaro engines use <engine> --repo <repo>`, `fugaro engines rm check1450`, then `fugaro update`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1490: a catalog image built from one of the project's own repositories comes up in three commands (a sandbox project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md) task **D1** (issue #6116). **Owner-run**, on the real 0.45.0 after the release. Two parts; `<ws>/<tools-repo>` is the repository the default entry's Dockerfile is built from, `<entry>` that entry.
+
+```bash
+# === Check 1490: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1490 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1490 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1490 stopped: never belong" >&2; exit 1; }
+echo "Check 1490 ready"
+```
+
+**(a) Fresh project.** A sandbox project whose local config has `profiles` and a default entry built from `<ws>/<tools-repo>`. Run outside any checkout:
+
+```sh
+fugaro update
+fugaro project repos add bitbucket/<ws>/<tools-repo>
+fugaro image build <entry>
+fugaro update
+gcloud run jobs list --project=<sandbox project> --region=<region>
+```
+
+1. **The update names the build.** **FACT:** the first `fugaro update` applies and prints `jobs of catalog entry <entry> not deployed: image not built; run fugaro image build <entry>, then fugaro update`, once.
+2. **The repository is enrolled.** **FACT:** `repos add` enrols it and is not refused for the unbuilt entry.
+3. **The image builds.** **FACT:** `image build <entry>` succeeds.
+4. **The jobs deploy.** **FACT:** the second `fugaro update` deploys the profile jobs, and `gcloud run jobs list` shows them.
+
+**(b) Upgrade.** On a project where 0.44.x failed with `Image … not found`: `brew upgrade`, then `fugaro update`. **FACT:** it applies and prints the line of step 1. Then steps 2 to 4 of (a). (`fugaro accounts add` before that update is refused with `run fugaro update`, as expected.)
+
+**Passes when** (a) steps 1 to 4 and (b) hold. **Fails when** any step errors with `Image … not found`, any step is refused, or the jobs need a command beyond these.
+
+**Restore.** Nothing to undo; `fugaro project repos rm bitbucket/<ws>/<tools-repo>` if the sandbox should not keep it.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
