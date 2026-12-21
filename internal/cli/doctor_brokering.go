@@ -1107,36 +1107,20 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Problem: fmt.Sprintf("%s is proxied, and the Cloud Run API could not be reached (%s), so whether a job still mounts %s could not be checked", printable, oneLineCLI(err.Error()), config.BitbucketSecret),
 			Fix:     "rerun doctor with your credentials available"}}
 	}
-	// The profile jobs a run of this repository lands on (J1, J2b): one per
-	// profile the project declares × the catalog entry each of this repository's
-	// workflows maps to. A job is shared by every repository its profile admits
-	// (spec item 2), so a mount left on one is a mount left on the job every run
-	// of this repository lands on — and a profile job carries no repository, no
-	// account and no review twin, so nothing here derives one of those names
-	// (JX6, J5d-a: `fugaro update` retires them by listing, not by deriving).
-	//
-	// The mapping is the project layer's (workflow_images, IM7), published by
-	// `fugaro update` and read here off the local config the way bitbucketAdmits
-	// reads the proxy's own node: the local config is the document the policy is
-	// published from. A workflow the mapping does not name has no profile job at
-	// all, which is the migration `fugaro update` still owes it. The workflows
-	// are the local config's own record of what was deployed, unioned with the
-	// checkout's, since a mapping outlives the fugaro.yaml entry that made it.
-	workflows := slices.Clone(lc.Repos[repo].Workflows)
-	for _, w := range slices.Sorted(maps.Keys(facts.jobs)) {
-		if !slices.Contains(workflows, w) {
-			workflows = append(workflows, w)
-		}
-	}
+	// The profile jobs the project declares (J1, J2b): one per profile × the
+	// project's whole entry set, which includes the default entry whether a
+	// workflow_images key names it or not. A job is shared by every repository
+	// its profile admits, so a mount left on any of them is a mount a run of
+	// this repository can land on; the set may hold a job this repository does
+	// not use, and it never misses one. A profile job carries no repository,
+	// account or review twin, so nothing here derives one of those names (JX6).
 	entries := map[string]bool{}
-	for _, w := range workflows {
-		key, err := projectpolicy.WorkflowImageKey(provider, repo, w)
-		if err != nil {
-			continue
-		}
-		if entry, ok := lc.WorkflowImages[key]; ok {
-			entries[entry] = true
-		}
+	for _, entry := range (&projectpolicy.Policy{
+		ImageCatalog:   lc.ImageCatalogEffective(nil),
+		RepoImages:     projectpolicy.RepoImages(lc.RepoImages),
+		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
+	}).ProfileJobEntries() {
+		entries[entry] = true
 	}
 	jobs := map[string]bool{}
 	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {

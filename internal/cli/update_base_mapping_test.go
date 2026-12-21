@@ -170,3 +170,75 @@ func TestBothPublishDoorsDropDeletedMapping(t *testing.T) {
 		t.Errorf("the project door wrote %v", pol.WorkflowImages)
 	}
 }
+
+const jobModelOwnImageYAML = "version: 1\nproject: " + initProjectName + "\n" +
+	"git: { provider: bitbucket }\n" +
+	"workflows:\n  web:\n    dockerfile: Dockerfile\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+
+// publishedDefault stands in the node the policy stage published before this
+// run: its catalog marks entry as the default.
+func publishedDefault(e *initEngine, entry string) {
+	e.r.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+		ImageCatalog: &config.Catalog{Entries: []config.Entry{jobModelInlineEntry(entry, nil, true)}},
+	}}
+}
+
+// TestUpdateDropsAKeyNamingTheMarkedDefault: ProfileJobEntries declares the
+// marked default's job, so a plain workflow's key naming it is redundant once
+// the published node and this run's catalog agree on that default.
+func TestUpdateDropsAKeyNamingTheMarkedDefault(t *testing.T) {
+	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{baseKeyPlain: "tools", "bitbucket/acme/o/web": "docker-x"},
+		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
+	publishedDefault(e, "tools")
+
+	e.migrateJobModelImages(t.Context())
+
+	if _, ok := e.lc.WorkflowImages[baseKeyPlain]; ok {
+		t.Errorf("the marked default's key stays: %v", e.lc.WorkflowImages)
+	}
+	if e.lc.WorkflowImages["bitbucket/acme/o/web"] != "docker-x" {
+		t.Errorf("a key under an unread repository went: %v", e.lc.WorkflowImages)
+	}
+}
+
+// A default the node does not publish yet has no job declared without the key.
+func TestUpdateKeepsAKeyWhenTheTwoDefaultsDiffer(t *testing.T) {
+	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{baseKeyPlain: "tools"},
+		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
+	publishedDefault(e, "other")
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages[baseKeyPlain]; got != "tools" {
+		t.Errorf("the key is %q, want tools kept", got)
+	}
+}
+
+func TestUpdateDropsTheKeyOfARemovedWorkflow(t *testing.T) {
+	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{
+		baseKeyPlain:                 config.DefaultCatalogEntry,
+		"bitbucket/acme/plain/gone":  "docker-y",
+		"bitbucket/acme/unread/gone": "docker-z",
+	}, nil)
+
+	e.migrateJobModelImages(t.Context())
+
+	if _, ok := e.lc.WorkflowImages["bitbucket/acme/plain/gone"]; ok {
+		t.Errorf("the removed workflow's key stays: %v", e.lc.WorkflowImages)
+	}
+	if e.lc.WorkflowImages["bitbucket/acme/unread/gone"] != "docker-z" {
+		t.Errorf("a key under an unread repository went: %v", e.lc.WorkflowImages)
+	}
+}
+
+// A workflow with an image of its own is mapped to its own entry: never dropped.
+func TestUpdateKeepsAnOwnImageWorkflowsDefaultKey(t *testing.T) {
+	e := baseMappingEngine(t, jobModelOwnImageYAML, nil, nil)
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelOwnImageYAML, map[string]string{"Dockerfile": "FROM scratch\n"}))
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages[baseKeyPlain]; got == "" {
+		t.Errorf("no key for the own-image workflow: %v %s", e.lc.WorkflowImages, e.r.w.(*syncBuf).String())
+	}
+}
