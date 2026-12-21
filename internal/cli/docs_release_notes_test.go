@@ -635,7 +635,7 @@ var publishedReleaseLinks = map[string][]string{
 // release may name are linked.
 //
 // Mutations (each verified, planted and reverted): put
-// `[docs/project-layer.md](../project-layer.md)` back into the 0.9.0 notes'
+// `[docs/repo-settings.md](../repo-settings.md)` back into the 0.9.0 notes'
 // known limits — the link this test was written for — and it fails on v0.9.0.md;
 // delete the excused link from v0.8.6.md and it fails on the stale exemption.
 func TestReleaseFilesCarryNoMarkdownLinks(t *testing.T) {

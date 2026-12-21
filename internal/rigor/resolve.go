@@ -64,7 +64,7 @@ func KnownLayer(l Layer) bool { return slices.Contains(Layers, l) }
 // are in effect at once (D20c): a repository rule and a project rule that
 // both match resolve by D23's strictest rule, and the repository's list does
 // not replace the project's the way a list in a narrower layer otherwise
-// does (docs/project-layer.md §4). Resolve is where they are read together.
+// does (docs/repo-settings.md §4). Resolve is where they are read together.
 type Config struct {
 	// Project is defaults.rigor.default; "" sets none.
 	Project Rigor
@@ -318,7 +318,7 @@ type Resolved struct {
 // answer.
 //
 // It is the only place any of that is decided: no other package orders levels,
-// and this function is what docs/project-layer.md §2's one rule states for a
+// and this function is what docs/repo-settings.md §2's one rule states for a
 // reader.
 func Resolve(cfg Config, req Request) Resolved {
 	level, from := Default, FromDefault

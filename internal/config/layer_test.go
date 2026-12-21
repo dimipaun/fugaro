@@ -175,11 +175,11 @@ func TestProfileCheckout(t *testing.T) {
 }
 
 // TestProfileArtifactKeys pins that a profile may set 0.8.0's artifact keys
-// (scope InProfile|InRepo: config.Scopes and docs/project-layer.md's table):
+// (scope InProfile|InRepo: config.Scopes and docs/repo-settings.md's table):
 // commands.render, commands.probe, timeouts.render and inputs: decode onto
 // Profile rather than failing the strict decode as unknown fields. Without
 // the field a profile carrying inputs: was refused with yaml.v3's raw
-// KnownFields error, while the scope table, docs/project-layer.md and
+// KnownFields error, while the scope table, docs/repo-settings.md and
 // docs/layered-config/spec.md all say a profile may set it.
 func TestProfileArtifactKeys(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"

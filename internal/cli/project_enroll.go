@@ -103,7 +103,7 @@ func newProjectReposLsCmd() *cobra.Command {
 	// is `project show`'s list — the run registry's runs in flight — while
 	// what is printed here is the durable seen, the runs bucket's
 	// runs/<slug>/ prefixes and spendDaily, which outlive every run.
-	// docs/project-layer.md §7 words the contrast ("the durable answer is one
+	// docs/repo-settings.md §7 words the contrast ("the durable answer is one
 	// command away rather than in that output") and the sibling add/rm
 	// commands point at it.
 	cmd := &cobra.Command{

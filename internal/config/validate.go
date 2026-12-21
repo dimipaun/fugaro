@@ -456,7 +456,7 @@ func validateReadonlyPaths(globs []string) []Problem {
 // validateRigor reports a rigor block's problems, each at p.<key> or
 // p.areas[i].<key>: p is "rigor" for the repository's own block and
 // "defaults.rigor" for the project layer's, so one function states the rules
-// for both layers (docs/project-layer.md §5 gives either layer both keys).
+// for both layers (docs/repo-settings.md §5 gives either layer both keys).
 //
 // project says which of the two blocks it is, and it is the one thing that
 // differs between them: a repository's rule names a path glob of its own tree
@@ -549,7 +549,7 @@ func validateRigorRepos(p string, repos map[string]rigor.Rigor) []Problem {
 // p is "security" for either layer's block — the repository's own on
 // config.Config and the project layer's on config.ProjectRepos are both
 // top-level there (D1501) — so one function states the rules for both
-// (docs/project-layer.md §5 gives either layer the key).
+// (docs/repo-settings.md §5 gives either layer the key).
 //
 // It reads sensitivity.Pattern.Validate, which is the whole point of the
 // vocabulary and the pattern rule living in internal/orchestrator/sensitivity

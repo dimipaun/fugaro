@@ -180,7 +180,7 @@ const routingOwnerToken = "routing"
 var yamlMeta = map[string]Row{
 	// The four keys a checkout's `fugaro.yaml` is opened with. The command
 	// that writes them is `fugaro config init`, which writes exactly these
-	// lines and nothing else (minimalFugaroYAML, docs/project-layer.md §3);
+	// lines and nothing else (minimalFugaroYAML, docs/repo-settings.md §3);
 	// the generic path refuses all four, because its allowlist is the keys a
 	// repository is *edited* into and the file's header is written once, when
 	// the checkout has none. The default owner would say `settings set`
@@ -351,7 +351,7 @@ var yamlMeta = map[string]Row{
 	"governance.tiers":              {Merge: Tighten, Default: unset("Fugaro's own tiers")},
 
 	"workflows.*.profile":                  {Default: unset("the project layer's default_profile")},
-	"workflows.*.job_profile":              {Default: unset("the project policy's default job profile"), Doc: "docs/project-layer.md"},
+	"workflows.*.job_profile":              {Default: unset("the project policy's default job profile"), Doc: "docs/repo-settings.md"},
 	"workflows.*.base":                     {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
 	"workflows.*.checkout":                 {Default: value(config.CheckoutBaked, "config.CheckoutBaked")},
 	"workflows.*.image.node":               {Default: unset("none; the key was removed in 0.7.0"), Doc: config.MigrationDoc},
@@ -531,7 +531,7 @@ func buildRows() []Row {
 // A key yamlMeta does not hold takes the ordinary rule for every field: a
 // missed lookup answers the zero Row, and the assignments below are what turn
 // that into one — the merge rule Replace, the default `unset = none`, the owner
-// `settings set` and docs/project-layer.md. They cover every field a yamlMeta
+// `settings set` and docs/repo-settings.md. They cover every field a yamlMeta
 // entry can leave empty, Key and Layers being written here either way and
 // Sensitive by buildRows, so a Row field added without a fallback below is a
 // field a yamlMeta-less key would carry as its zero value. That is the contract
@@ -557,7 +557,7 @@ func yamlRow(s config.ScopeRow) Row {
 		r.Owner = "settings set"
 	}
 	if r.Doc == "" {
-		r.Doc = "docs/project-layer.md"
+		r.Doc = "docs/repo-settings.md"
 	}
 	return r
 }
@@ -585,7 +585,7 @@ func scopeLayers(in config.Scope) []string {
 // names it in full.
 const (
 	docSetup = "docs/gcp-setup.md"
-	docLayer = "docs/project-layer.md"
+	docLayer = "docs/repo-settings.md"
 	// docLocations is the record's own document (LP0 of
 	// docs/location-preference/, D3087): what the block is, that it is one
 	// machine's own, and that nothing reads it as an input (R5).

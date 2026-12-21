@@ -455,7 +455,7 @@ type runOptions struct {
 	// moment (bootstrap). Nil (the default) is no declaration, and a
 	// declared path that matches no rule changes nothing. A path that does
 	// match replaces the repository's value with the area's, which may be
-	// lower: areas are defaults, not floors (docs/project-layer.md §2), and
+	// lower: areas are defaults, not floors (docs/repo-settings.md §2), and
 	// finalize resolves again from the paths the run really changed.
 	paths []string
 	// contextRepos is --context, repeated: the repositories this run reads

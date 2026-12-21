@@ -758,7 +758,7 @@ func TestStopAcceptanceIsWithdrawnByARaiseAtFinalize(t *testing.T) {
 
 // TestRaisedModeByLayerAfterARoundStaysReady: the moment the mode rose decides,
 // not the shape of the block that records it. Areas are defaults and not floors
-// (docs/project-layer.md §2), so a declared path can start a run *below* the
+// (docs/repo-settings.md §2), so a declared path can start a run *below* the
 // repository's own mode; a later moment whose paths match no area then resolves
 // that mode, which is a raise the block records with no rule of its own and an
 // `at` of round. The round that follows such a raise was held at the raised

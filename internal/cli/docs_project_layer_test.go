@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// docsProjectLayerFuture lists the commands docs/project-layer.md deliberately
+// docsProjectLayerFuture lists the commands docs/repo-settings.md deliberately
 // names as not yet built (section 10, "Not yet"): a reference to real work that
 // does not exist yet, not a typo to flag. `fugaro project policy publish` and
 // the rest of the group left this list when they shipped (phase 1 task 1.6);
@@ -36,13 +36,13 @@ func cmdHasFlag(c *cobra.Command, name string) bool {
 }
 
 // TestDocsProjectLayerCommandsExist keeps every `fugaro <command...>` and
-// every --flag docs/project-layer.md shows real: the command must resolve
+// every --flag docs/repo-settings.md shows real: the command must resolve
 // in the cobra tree, and the flag must belong to that command or one of
 // its ancestors. Renaming or dropping a flag or a subcommand that the doc
 // still names fails this test, instead of leaving the doc describing a
 // command line nobody can actually run.
 func TestDocsProjectLayerCommandsExist(t *testing.T) {
-	data, err := os.ReadFile("../../docs/project-layer.md")
+	data, err := os.ReadFile("../../docs/repo-settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +71,12 @@ func TestDocsProjectLayerCommandsExist(t *testing.T) {
 		named := strings.Join(path, " ")
 		c, _, err := root.Find(path)
 		if err != nil || c.Name() != path[len(path)-1] {
-			t.Errorf("docs/project-layer.md names %q, which is not a command", m[1])
+			t.Errorf("docs/repo-settings.md names %q, which is not a command", m[1])
 			continue
 		}
 		for _, fm := range flagRE.FindAllStringSubmatch(m[1], -1) {
 			if !cmdHasFlag(c, fm[1]) {
-				t.Errorf("docs/project-layer.md's %q names --%s, which fugaro %s has no such flag", m[1], fm[1], named)
+				t.Errorf("docs/repo-settings.md's %q names --%s, which fugaro %s has no such flag", m[1], fm[1], named)
 			}
 		}
 	}
@@ -91,7 +91,7 @@ func TestDocsProjectLayerCommandsExist(t *testing.T) {
 // project's policy" paragraph from §7 and put back the "doctor does not yet
 // report the policy's state" clause in §10: this test fails, both ways.
 func TestDocsProjectLayerSaysWhatDoctorReports(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"It also reports the project's policy",
 		"a policy **newer than this Fugaro**",
@@ -106,7 +106,7 @@ func TestDocsProjectLayerSaysWhatDoctorReports(t *testing.T) {
 		"`model_prices` one line per model",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q", want)
+			t.Errorf("docs/repo-settings.md lacks %q", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -114,7 +114,7 @@ func TestDocsProjectLayerSaysWhatDoctorReports(t *testing.T) {
 		"`upgrade` does not yet say that a job's environment copy of the ceiling is inert",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q, which shipped", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which shipped", notWant)
 		}
 	}
 }
@@ -176,7 +176,7 @@ func TestDocsMultiModelSaysThePolicyGovernsPrices(t *testing.T) {
 // "this release reads and keeps it; phase 1b writes it", or the
 // "nothing applies them yet" bullet in §10 — and this test fails, naming it.
 func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"`routing` is **applied**",
 		"the run rewrites the Claude pins the published switch names",
@@ -188,7 +188,7 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 		"**applied on a shared job**: there a run holds no route table of its own, so it routes by the node's block cut to the repository the run is for",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q", want)
+			t.Errorf("docs/repo-settings.md lacks %q", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -199,7 +199,7 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 		"nothing applies them yet",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q, which this release made false: a published routing switch is applied by every run of the project", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which this release made false: a published routing switch is applied by every run of the project", notWant)
 		}
 	}
 }
@@ -231,7 +231,7 @@ func TestDocsProjectLayerSaysRoutingIsApplied(t *testing.T) {
 // "**0.22.0 decodes and validates both halves; no run reads them yet.**" — and
 // the file where the layer is sketched, and this fails naming both.
 func TestDocsProjectLayerSaysTheSecurityListIsResolved(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"the readers resolve them",
 		"what a run matches a change against, what `fugaro security paths` prints and what `fugaro doctor` counts are that one resolution",
@@ -244,7 +244,7 @@ func TestDocsProjectLayerSaysTheSecurityListIsResolved(t *testing.T) {
 		"Writing `always_level_3` needs one release more: 0.22.0 decodes the key and acts on nothing",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q: the page is where a reader learns that both halves are read, and by whom", want)
+			t.Errorf("docs/repo-settings.md lacks %q: the page is where a reader learns that both halves are read, and by whom", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -258,7 +258,7 @@ func TestDocsProjectLayerSaysTheSecurityListIsResolved(t *testing.T) {
 		"the per-run request that goes with the switch arrives with the escalation below",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q, which the resolution made false: the floor, the project's rows and the repository's are one list, and a run, `fugaro security paths` and `fugaro doctor` all read it", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which the resolution made false: the floor, the project's rows and the repository's are one list, and a run, `fugaro security paths` and `fugaro doctor` all read it", notWant)
 		}
 	}
 }
@@ -266,7 +266,7 @@ func TestDocsProjectLayerSaysTheSecurityListIsResolved(t *testing.T) {
 // TestDocsProjectLayerShowsEveryFlagOfTheCommandsItShows is the other half of
 // TestDocsProjectLayerCommandsExist: that one checks the docs' flags are real,
 // and this one checks a real flag is in the docs. A flag an operator needs is
-// otherwise invisible — `--remove-routing` was in neither docs/project-layer.md
+// otherwise invisible — `--remove-routing` was in neither docs/repo-settings.md
 // nor README.md, and the direction the old test covered cannot see that (review
 // finding on this change; CONTRIBUTING requires the docs to move when a flag
 // does).
@@ -286,10 +286,10 @@ func TestDocsProjectLayerShowsEveryFlagOfTheCommandsItShows(t *testing.T) {
 	// The selection flags addCloudFlags puts on every cloud command: documented
 	// once, in docs/gcp-setup.md, not per row here.
 	sharedSelectionFlags := map[string]bool{"config": true, "project": true, "gcp-project": true, "region": true, "help": true}
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	i := strings.Index(doc, heading)
 	if i < 0 {
-		t.Fatalf("docs/project-layer.md has no %q section", heading)
+		t.Fatalf("docs/repo-settings.md has no %q section", heading)
 	}
 	section, _, _ := strings.Cut(doc[i+len(heading):], "\n## ")
 	root := NewRootCmd()
@@ -314,7 +314,7 @@ func TestDocsProjectLayerShowsEveryFlagOfTheCommandsItShows(t *testing.T) {
 		}
 		c, _, err := root.Find(path)
 		if err != nil {
-			t.Errorf("docs/project-layer.md's %q is not a command: %v", m[1], err)
+			t.Errorf("docs/repo-settings.md's %q is not a command: %v", m[1], err)
 			continue
 		}
 		var flags []string
@@ -325,7 +325,7 @@ func TestDocsProjectLayerShowsEveryFlagOfTheCommandsItShows(t *testing.T) {
 		})
 		for _, name := range slices.Sorted(slices.Values(flags)) {
 			if !strings.Contains(line, "--"+name) {
-				t.Errorf("docs/project-layer.md's %q row does not show --%s: a flag the operator cannot find is a flag they cannot use", m[1], name)
+				t.Errorf("docs/repo-settings.md's %q row does not show --%s: a flag the operator cannot find is a flag they cannot use", m[1], name)
 			}
 		}
 	}
@@ -347,7 +347,7 @@ func TestDocsProjectLayerShowsEveryFlagOfTheCommandsItShows(t *testing.T) {
 func TestProjectPolicyPublishSaysTheDiffFollowsTheWrite(t *testing.T) {
 	for _, tc := range []struct{ what, text string }{
 		{"the publish command's help", newProjectPolicyPublishCmd().Long},
-		{"the publish row of docs/project-layer.md", readDoc(t, "docs/project-layer.md")},
+		{"the publish row of docs/repo-settings.md", readDoc(t, "docs/repo-settings.md")},
 	} {
 		if strings.Contains(tc.text, "printing what changes first") {
 			t.Errorf("%s still says the diff is printed before the write: the diff follows the write, so a write that failed prints no diff", tc.what)
@@ -362,7 +362,7 @@ func TestProjectPolicyPublishSaysTheDiffFollowsTheWrite(t *testing.T) {
 }
 
 // TestDocsProjectLayerStatesTheFailClosedAdmission: the two sentences of
-// docs/project-layer.md that describe the phase-1 review's fail-closed
+// docs/repo-settings.md that describe the phase-1 review's fail-closed
 // behaviour, which the code implements and the prose did not.
 //
 // §5 said "A run with no Cloud Run execution — a local `fugaro exec --provider
@@ -387,14 +387,14 @@ func TestProjectPolicyPublishSaysTheDiffFollowsTheWrite(t *testing.T) {
 // Mutation (verified, run and restored): restore either old sentence and this
 // test fails naming it.
 func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"Only a local invocation",
 		"a process in the cloud that no backend claims",
 		"a policy published under them **is** read",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q: the doc must state the fail-closed admission and what Read does with newer rules", want)
+			t.Errorf("docs/repo-settings.md lacks %q: the doc must state the fail-closed admission and what Read does with newer rules", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -402,12 +402,12 @@ func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
 		"cannot read a policy written under them",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q, which is the fail-open reading the code does not implement", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which is the fail-open reading the code does not implement", notWant)
 		}
 	}
 }
 
-// TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch: docs/project-layer.md
+// TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch: docs/repo-settings.md
 // is the operator-facing reference for what a repository may set, and its
 // `agent.oauth_token` row and shared-job section said, until this change, that
 // no profile may mount a Claude OAuth token "in this release", that every
@@ -426,7 +426,7 @@ func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
 // OAuth token (`fugaro update` refuses it), so every project job runs as no
 // account" — and this test fails on both the missing wants and the notWant.
 func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		// A profile serves no account, and a launch selects none: the routing
 		// table picks the credential, and --token is refused naming --pool.
@@ -435,7 +435,7 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 		"`fugaro run --token` is refused naming `--pool`",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q: the reference must name the shipped gate and the condition an OAuth launch is admitted on", want)
+			t.Errorf("docs/repo-settings.md lacks %q: the reference must name the shipped gate and the condition an OAuth launch is admitted on", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -453,7 +453,7 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 		"no profile may mount one yet",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q: that was true before named accounts shipped, and the gate it names is gone", notWant)
+			t.Errorf("docs/repo-settings.md still says %q: that was true before named accounts shipped, and the gate it names is gone", notWant)
 		}
 	}
 }
@@ -462,7 +462,7 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 // (plan task 3 replaced it with the account gate), and a shipped file that
 // still names it in prose sends a reader looking for a function that does not
 // exist — the review found exactly that in internal/projectpolicy/version.go's
-// version-3 note and in docs/project-layer.md's `agent.oauth_token` row. What
+// version-3 note and in docs/repo-settings.md's `agent.oauth_token` row. What
 // is scanned is what a reader of the binary is pointed at: every non-test Go
 // file under internal/ and cmd/, and the operator-facing docs directly under
 // docs/ (docs/design and docs/plans are excluded on purpose: they record what
@@ -512,7 +512,7 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 	}
 }
 
-// TestDocsProjectLayerStatesThePolicyVersionItShips: docs/project-layer.md's
+// TestDocsProjectLayerStatesThePolicyVersionItShips: docs/repo-settings.md's
 // reference paragraph said, in the present tense, that "the policy is version 2
 // from fugaro 0.8.5" — and the bumps raise `projectpolicy.Version` (VersionSince
 // [8] = "0.26.0", the release whose own config states the binaries block, AR1,
@@ -541,22 +541,22 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // "the release whose account record states `allow_data_to` alone" — and this
 // test fails naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
 	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release whose account record states `allow_data_to` alone**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
-		t.Errorf("docs/project-layer.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
+		t.Errorf("docs/repo-settings.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}
 	// The stale sentence, and the table it disagrees with.
 	if stale := "The policy is version 2 from fugaro 0.8.5"; strings.Contains(doc, stale) {
-		t.Errorf("docs/project-layer.md still says %q: version 3 ships in 0.9.0, and a page naming 0.8.5's node as the current one sends an operator to the wrong release", stale)
+		t.Errorf("docs/repo-settings.md still says %q: version 3 ships in 0.9.0, and a page naming 0.8.5's node as the current one sends an operator to the wrong release", stale)
 	}
 	for v, r := range projectpolicy.VersionSince {
 		if !strings.Contains(doc, r) {
-			t.Errorf("docs/project-layer.md names no release for policy version %d (%s): every version's row is what a refusal quotes, and the page is where an operator reads them", v, r)
+			t.Errorf("docs/repo-settings.md names no release for policy version %d (%s): every version's row is what a refusal quotes, and the page is where an operator reads them", v, r)
 		}
 	}
 }
@@ -617,7 +617,7 @@ func TestDocsReleaseChecklistNamesEveryPolicyVersion(t *testing.T) {
 // "(a project with no Firebase backend, or a read that failed, says so …)"
 // clause, or drop the App-scope sentence — this test fails, naming it.
 func TestDocsProjectLayerSaysWhatTiesARepositoryToAProject(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"### What ties a repository to a project",
 		"**Three things, all of them data**",
@@ -638,7 +638,7 @@ func TestDocsProjectLayerSaysWhatTiesARepositoryToAProject(t *testing.T) {
 		"a read that **fails** is an error, and the command then prints nothing at all",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md lacks %q", want)
+			t.Errorf("docs/repo-settings.md lacks %q", want)
 		}
 	}
 	for _, notWant := range []string{
@@ -651,7 +651,7 @@ func TestDocsProjectLayerSaysWhatTiesARepositoryToAProject(t *testing.T) {
 		"each with its canonical name and its provider",
 	} {
 		if strings.Contains(doc, notWant) {
-			t.Errorf("docs/project-layer.md still says %q, which task 4.1 made false", notWant)
+			t.Errorf("docs/repo-settings.md still says %q, which task 4.1 made false", notWant)
 		}
 	}
 }
@@ -713,10 +713,10 @@ func TestDocsProjectLayerSaysWhatTiesARepositoryToAProject(t *testing.T) {
 // `reports_commit` row — it fails naming it.
 func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 	const header = "| Policy key | What the run does with it today |"
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	i := strings.Index(doc, header)
 	if i < 0 {
-		t.Fatalf("docs/project-layer.md's §5 has no %q table: the reference for the node's keys has moved", header)
+		t.Fatalf("docs/repo-settings.md's §5 has no %q table: the reference for the node's keys has moved", header)
 	}
 	// The `|---|` separator sits between the header and the first key row.
 	rows := strings.Split(doc[i+len(header):], "\n")
@@ -747,7 +747,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"reports_commit",
 	}
 	if !slices.Equal(keys, want) {
-		t.Errorf("docs/project-layer.md's policy table lists %v, want %v: every key of the node the page describes has a row, and a member that ships without one is invisible to the operator reading what a run does with it", keys, want)
+		t.Errorf("docs/repo-settings.md's policy table lists %v, want %v: every key of the node the page describes has a row, and a member that ships without one is invisible to the operator reading what a run does with it", keys, want)
 	}
 	for _, want := range []string{
 		"| `binaries` | decoded, validated and accepted, **applied at finalize**",
@@ -766,7 +766,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"A version-5 reader lists the key as unknown and enforces no rule at all, which is why the node is version 6",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's `binaries` row lacks %q: the row is where an operator reads what the member does today and what writing an empty one means", want)
+			t.Errorf("docs/repo-settings.md's `binaries` row lacks %q: the row is where an operator reads what the member does today and what writing an empty one means", want)
 		}
 	}
 	for _, want := range []string{
@@ -776,7 +776,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"A version-6 reader lists the key as unknown and runs every rung on whatever its own configuration said, which is why the node is version 7",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's `model_grades` row lacks %q: the row is where an operator reads that the grades are retired and what fugaro update does with a node that still carries them", want)
+			t.Errorf("docs/repo-settings.md's `model_grades` row lacks %q: the row is where an operator reads that the grades are retired and what fugaro update does with a node that still carries them", want)
 		}
 	}
 	for _, want := range []string{
@@ -793,7 +793,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"**The three members are the ones 0.24.0 published and version 9 adds no member**",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's crafts row lacks %q: the row is where an administrator editing the node reads what a pool's members may be and where a crossing one is refused", want)
+			t.Errorf("docs/repo-settings.md's crafts row lacks %q: the row is where an administrator editing the node reads what a pool's members may be and where a crossing one is refused", want)
 		}
 	}
 	for _, want := range []string{
@@ -813,13 +813,13 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 		"A version-9 reader lists the key as unknown and decodes past it, which is why the node is version 10",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's `reports_commit` row lacks %q: the row is where an operator reads what the member does today, who may write it, and what writing an empty one means", want)
+			t.Errorf("docs/repo-settings.md's `reports_commit` row lacks %q: the row is where an operator reads what the member does today, who may write it, and what writing an empty one means", want)
 		}
 	}
 }
 
 // TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning: the publish row of
-// docs/project-layer.md is the operator's only description of what a publish
+// docs/repo-settings.md is the operator's only description of what a publish
 // writes, and C1.2 added two things to it that the row did not carry before —
 // the per-repository admissions (O4) and the direction their two writes take,
 // and the warning the diff prints for the two members an older Fugaro refuses
@@ -835,7 +835,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 // record); delete the cascade-refusal clause — it fails naming it (security
 // review M-1's behaviour is described here too).
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
-	doc := readDoc(t, "docs/project-layer.md")
+	doc := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{
 		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a profile or a repository names narrows it",
 		"The diff also **warns** when the node it wrote carries a member an older",
@@ -843,7 +843,7 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 		"refuses to **turn the credentials cascade off**",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("docs/project-layer.md's publish row lacks %q: the row is where an operator reads what a publish writes and what it costs", want)
+			t.Errorf("docs/repo-settings.md's publish row lacks %q: the row is where an operator reads what a publish writes and what it costs", want)
 		}
 	}
 	// The command's own help is the other text an operator reads before running

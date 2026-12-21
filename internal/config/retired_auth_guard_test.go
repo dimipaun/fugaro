@@ -78,7 +78,7 @@ var currentStateDocs = map[string]bool{
 	"docs/git-providers.md":                  true,
 	"docs/multi-model.md":                    true,
 	"docs/project-claude-accounts.md":        true,
-	"docs/project-layer.md":                  true, // its scope-table row is allow-listed by line below
+	"docs/repo-settings.md":                  true, // its scope-table row is allow-listed by line below
 	"docs/recipes.md":                        true,
 	"docs/release.md":                        true,
 	"docs/credentials-service/README.md":     true,
@@ -137,7 +137,7 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/routing/testdata/migrate/", why: "the migration's own fixtures write the old key"},
 	{path: "internal/cli/testdata/craft_model_checkout.yaml", why: "the crafts migration's fixture"},
 	{path: "internal/cli/testdata/writer_gaps.golden", why: "the retired rows the settings registry still carries (D3766)"},
-	{path: "docs/project-layer.md", line: "agent.auth", why: "the scope table's row for the retired layer key (TestScopeTableMatchesDocs, D3761)"},
+	{path: "docs/repo-settings.md", line: "agent.auth", why: "the scope table's row for the retired layer key (TestScopeTableMatchesDocs, D3761)"},
 
 	// -- The settings rows (D3766): the two retired keys stay rows with no
 	//    default, published in the schema.

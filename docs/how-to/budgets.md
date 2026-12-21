@@ -29,4 +29,4 @@ Day to day: `fugaro budget show`, `fugaro budget preview --recipe <name> --runs 
 
 **There is no off.** Every job carries the backend and every run opens a session, so to stop refusing calls set the mode back to `observe`; the database, its data and the caps stay.
 
-Detail, and what the guard does and does not protect against: [project-layer.md](../project-layer.md) §5, [m9-budget-and-dashboard/spec.md](../m9-budget-and-dashboard/spec.md).
+Detail, and what the guard does and does not protect against: [repo-settings.md](../repo-settings.md) §5, [m9-budget-and-dashboard/spec.md](../m9-budget-and-dashboard/spec.md).

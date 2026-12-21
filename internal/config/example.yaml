@@ -1,7 +1,7 @@
 # fugaro.yaml — how Fugaro builds and tests this repository.
 # Schema: https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/fugaro.schema.json
 # Check it with: fugaro validate
-# If your project publishes a project layer, three lines are enough: version, project and gcp_project (fugaro config init). See docs/project-layer.md.
+# If your project publishes a project layer, three lines are enough: version, project and gcp_project (fugaro config init). See docs/repo-settings.md.
 # version 2 writes each of a workflow's six commands as a list of lines, run in sequence and stopping at the first that fails.
 version: 2
 # the Fugaro project; fugaro update --config-only writes your project config

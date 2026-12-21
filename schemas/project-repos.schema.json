@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/project-repos.schema.json",
   "title": "fugaro/project-repos.yaml",
-  "description": "A Fugaro project's layer: project-wide defaults and workflow profiles for every repository whose fugaro.yaml names the project and its gcp_project. See docs/project-layer.md.",
+  "description": "A Fugaro project's layer: project-wide defaults and workflow profiles for every repository whose fugaro.yaml names the project and its gcp_project. See docs/repo-settings.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "project", "gcp_project"],
@@ -157,7 +157,7 @@
     "default_profile": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" },
     "claude_models": {
       "type": "object",
-      "description": "Explicit Claude model IDs a route the installation config defines also serves (docs/mixed-credentials/spec.md §4, docs/project-layer.md §6): provider name -> one explicit \"anthropic/<id>\" per entry, never a pattern and never a class. A name the installation config does not define, an empty list, or an entry overlapping another route's pattern is refused by `fugaro validate` and `fugaro config publish`, the surfaces that hold the installation's whole route table. A run does not refuse it: a claim naming a route the job's own table does not carry (a repository the provider's allow_data_to does not list has no such route in its job) is dropped, so the claim enables nothing and a pin on that ID is refused as a model no provider serves, before any call. Each entry is a route's own model entry once merged, so it is judged by the route-entry rule too: at most 100 characters (config.CheckModelPattern), the same bound the gateway's routes apply.",
+      "description": "Explicit Claude model IDs a route the installation config defines also serves (docs/mixed-credentials/spec.md §4, docs/repo-settings.md §6): provider name -> one explicit \"anthropic/<id>\" per entry, never a pattern and never a class. A name the installation config does not define, an empty list, or an entry overlapping another route's pattern is refused by `fugaro validate` and `fugaro config publish`, the surfaces that hold the installation's whole route table. A run does not refuse it: a claim naming a route the job's own table does not carry (a repository the provider's allow_data_to does not list has no such route in its job) is dropped, so the claim enables nothing and a pin on that ID is refused as a model no provider serves, before any call. Each entry is a route's own model entry once merged, so it is judged by the route-entry rule too: at most 100 characters (config.CheckModelPattern), the same bound the gateway's routes apply.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,19}$" },
       "additionalProperties": {
         "type": "array",
@@ -195,7 +195,7 @@
     "governance": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "description": "The guardrails every repository of this project runs under (docs/task-governance/spec.md §2, §5). A top-level key of the layer file, like claude_models and unlike defaults: the block is a policy the project sets for all its repositories, and a repository's own governance: block can only tighten it (docs/project-layer.md §5). This is the one layer that may loosen Fugaro's defaults, up to the per-run cap, which stays the ceiling: a stage budget is a fraction under it (G6). A null block, or a key written as null or 0, sets nothing and takes the default.",
+      "description": "The guardrails every repository of this project runs under (docs/task-governance/spec.md §2, §5). A top-level key of the layer file, like claude_models and unlike defaults: the block is a policy the project sets for all its repositories, and a repository's own governance: block can only tighten it (docs/repo-settings.md §5). This is the one layer that may loosen Fugaro's defaults, up to the per-run cap, which stays the ceiling: a stage budget is a fraction under it (G6). A null block, or a key written as null or 0, sets nothing and takes the default.",
       "properties": {
         "review_ratio": { "type": ["integer", "null"], "minimum": 0, "maximum": 1000, "description": "N, the ratio guardrail: review calls above N times the implement stage's calls stop the stage. Fugaro's default is 5." },
         "review_floor_calls": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000, "description": "The review-call count below which the ratio is not applied at all, so a short implementation is still reviewed. Fugaro's default is 20." },
