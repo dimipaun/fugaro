@@ -268,6 +268,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	layerPath, _ := localcfg.LayerFile(os.Getenv, lc.Name)
 	migrated, grades, gradeWarns := migrateGradesForPublish(lc, configPath, layerPath, raw)
 	if !found {
+		gradesMigrated := firstPublishCarriesGrades(migrated, lc)
 		lc = migrated
 		// #1656: a project that has never published a node is not always a
 		// project with nothing to do. The local config can state something only
@@ -277,10 +278,10 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		// had just written, in a file no run reads, with
 		// `fugaro project policy publish` as the second command `fugaro update`'s
 		// one command must not need.
-		if !firstPublishCarriesANodeOnlyMember(lc) {
+		if !gradesMigrated && !firstPublishCarriesANodeOnlyMember(lc) {
 			return nil, false, nil
 		}
-		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities)
+		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns)
 	}
 	node, derivedWarns, derr := withDerivedMembers(raw, lc, identities)
 	moved, changes, err := projectpolicy.Migrate(node)
@@ -752,6 +753,14 @@ func firstPublishNodeOnlyMembers(lc *localcfg.Config) []string {
 	return out
 }
 
+// firstPublishCarriesGrades is whether the grades' migration added engines to
+// the config the first node is built from: engines are no node-only member, but
+// the grades they came from must leave the files, and only a publish that
+// lands lets the tail take them out (R7).
+func firstPublishCarriesGrades(migrated, orig *localcfg.Config) bool {
+	return len(migrated.Engines) > len(orig.Engines)
+}
+
 // firstPublishCarriesANodeOnlyMember is whether the local config states
 // something only the node can carry, which is what a first publish is made for:
 // an image catalog (D1156), the repo-to-image map (D1906), the bake switch
@@ -802,7 +811,7 @@ func firstPublishCarriesANodeOnlyMember(lc *localcfg.Config) bool {
 // config states is a member the node does not carry yet — which is what the
 // operator's diff is a diff OF. policyConfigDrift reads a nil node as "nothing
 // to differ from" and would print no diff at all.
-func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string) (*policyMigration, bool, error) {
+func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string, grades *gradeMigration, gradeWarns []string) (*policyMigration, bool, error) {
 	// The project has never published a node, so there is no published half of
 	// the map to serve: a file that still spells the old member is migrated here
 	// too (U1b, R14), and the first node this run creates carries repo_images
@@ -813,7 +822,9 @@ func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 		return nil, false, err
 	}
 	m := &policyMigration{lc: next, db: db, etag: etag, path: configPath,
-		recorded: lc.PolicyGeneration, firstPublish: true, identities: identities}
+		recorded: lc.PolicyGeneration, firstPublish: true, identities: identities,
+		grades: grades}
+	m.derivedWarns = append(m.derivedWarns, gradeWarns...)
 	if migrated {
 		m.next, m.dropped = next, dropped
 	}

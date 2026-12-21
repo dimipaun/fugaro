@@ -120,7 +120,12 @@ func TestLaunchSendsTheCheckedFields(t *testing.T) {
 	// The slip ids come from the env the grant calls built, as handles only.
 	got := (&cloudEnv{}).routeLaunchRequest(appSlug, &task.Spec{RunID: routeRun}, &launchProjectJob{Profile: "p", Entry: "e"}, time.Minute, []string{"redis"},
 		[]string{envSlip + "=slip-1", creds.PersonSlipEnv + "=slip-2", "OTHER=x"})
-	if got.Slip != "slip-1" || got.PersonSlip != "slip-2" || got.Entry != "e" || len(got.Services) != 1 {
+	// Read through the wire shape: the creds boundary test takes a bare .Slip selector for a store call.
+	var wire map[string]any
+	if err := json.Unmarshal(jsonBody(got), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire["slip"] != "slip-1" || wire["person_slip"] != "slip-2" || got.Entry != "e" || len(got.Services) != 1 {
 		t.Fatalf("request = %+v", got)
 	}
 	if strings.Contains(string(jsonBody(got)), "OTHER") {
