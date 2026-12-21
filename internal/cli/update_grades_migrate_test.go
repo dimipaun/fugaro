@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -686,5 +687,73 @@ func TestInsertPairAfterReadsBackWithoutPanicking(t *testing.T) {
 	data := []byte("a: 1\n")
 	if got := insertPairAfter(data, "a", []byte("b: {1: 2, <<: {? [x]: 1}}\n")); string(got) != string(data) {
 		t.Errorf("insertPairAfter = %q, want data unchanged", got)
+	}
+}
+
+// TestWithoutTopLevelRefusesNotPanics: a grades block the splice refuses (an
+// anchor on it) is cut by re-rendering, and another key holding a merged
+// mapping with a list key panics that render's decode; the cut answers
+// errNoReadBack instead.
+func TestWithoutTopLevelRefusesNotPanics(t *testing.T) {
+	doc := []byte("name: belong\ndefaults: {strong: {1: 2, <<: {? [y]: 1}}}\nmodel_grades: &g {strong: {model: m}}\n")
+	if _, _, err := withoutTopLevel(doc, retiredProjectKey); !errors.Is(err, errNoReadBack) {
+		t.Errorf("withoutTopLevel = %v, want errNoReadBack", err)
+	}
+}
+
+// TestUpdateSettlesAGradesBlockTheSpliceRefuses: a tag inside the block, or an
+// anchor or tag on it, makes the line splice refuse to cut it; update still
+// removes it on the first run, with no hand step, and the second is silent.
+func TestUpdateSettlesAGradesBlockTheSpliceRefuses(t *testing.T) {
+	for name, block := range map[string]string{
+		"tag inside":      "model_grades:\n  strong:\n    model: !!str mine/local\n",
+		"bad tag":         "model_grades:\n  strong:\n    model: mine/local\n  note: !!int \"x\"\n",
+		"anchor on block": "model_grades: &g\n  strong:\n    model: mine/local\n",
+		"tag on block":    "model_grades: !!map\n  strong:\n    model: mine/local\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newConvergeRig(t, currentNode())
+			registerInstallation(t, r.initRig)
+			convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+			convergeOn(t, r, nil)
+			local := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
+			if err := os.WriteFile(local, []byte(readFileString(t, local)+block), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := convergeOn(t, r, nil)
+			if strings.Contains(out, "left in place") {
+				t.Errorf("the first update left the block for a hand edit:\n%s", out)
+			}
+			if f := readFileString(t, local); strings.Contains(f, "model_grades") {
+				t.Fatalf("the first update did not remove the block:\n%s", f)
+			}
+			if _, err := localcfg.Load(local); err != nil {
+				t.Errorf("the settled file does not load: %v", err)
+			}
+			before := nodeJSONOf(t, r)
+			if again := convergeOn(t, r, nil); strings.Contains(again, "model_grades") || strings.Contains(again, "grade ") {
+				t.Errorf("the second update spoke of grades:\n%s", again)
+			}
+			if nodeJSONOf(t, r) != before {
+				t.Error("the second update changed the node")
+			}
+		})
+	}
+}
+
+// TestKeepNeverWrittenAppendsOnlyTheGradesAsTheyAre: the append that keeps a
+// grades block which does not read back as plain data is for that key alone,
+// and never after a flow mapping, whose trailing text no reader sees.
+func TestKeepNeverWrittenAppendsOnlyTheGradesAsTheyAre(t *testing.T) {
+	const odd = "model_grades:\n  strong:\n    model: mine/local\n  note: {? [x]: 1}\n"
+	if got := string(keepNeverWritten([]byte("name: belong\n"+odd), []byte("name: belong\n"))); !strings.Contains(got, "mine/local") {
+		t.Errorf("the grades block was lost:\n%s", got)
+	}
+	if got := string(keepNeverWritten([]byte("name: belong\nbucket_url: {? [x]: 1}\n"), []byte("name: belong\n"))); strings.Contains(got, "bucket_url") {
+		t.Errorf("another key that does not read back was appended:\n%s", got)
+	}
+	flow := []byte("{name: belong}\n")
+	if got := keepNeverWritten([]byte("name: belong\n"+odd), flow); string(got) != string(flow) {
+		t.Errorf("the block went after a flow mapping:\n%s", got)
 	}
 }

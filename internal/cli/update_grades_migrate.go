@@ -217,6 +217,18 @@ func (e *initEngine) settleGrades() {
 			return
 		}
 		next, err := yamledit.RemoveKey(old, key)
+		if err != nil {
+			// The splice refuses a tag or an anchor in or on the block: the
+			// file is re-rendered without it, which costs its comments but
+			// needs no hand edit. Only a file that would not read back the
+			// same stays as it is.
+			var doc yaml.Node
+			if yaml.Unmarshal(old, &doc) == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
+				if out, rerr := renderedWithout(&doc, func(p []string) bool { return slices.Equal(p, key) }); rerr == nil {
+					next, err = out, nil
+				}
+			}
+		}
 		if err == nil && yamledit.Changed(old, next) {
 			err = writeFileAtomic(path, next)
 		}

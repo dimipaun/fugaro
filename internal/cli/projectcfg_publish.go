@@ -779,7 +779,7 @@ func renderedWithout(doc *yaml.Node, drop func(path []string) bool) ([]byte, err
 	}
 	cut(doc.Content[0], nil)
 	var want any
-	if err := doc.Decode(&want); err != nil {
+	if err := yamledit.SafeDecode(func() error { return doc.Decode(&want) }); err != nil {
 		return nil, errNoReadBack
 	}
 	for _, restyle := range []bool{false, true} {
@@ -787,7 +787,7 @@ func renderedWithout(doc *yaml.Node, drop func(path []string) bool) ([]byte, err
 			literalFolded(doc)
 		}
 		var got any
-		if out, err := yaml.Marshal(doc); err == nil && yaml.Unmarshal(out, &got) == nil && localcfg.SameValues(got, want) {
+		if out, err := yaml.Marshal(doc); err == nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) }) == nil && localcfg.SameValues(got, want) {
 			return out, nil
 		}
 	}
@@ -996,10 +996,11 @@ func keepNeverWritten(prev, project []byte) []byte {
 			after = pm.Content[i-2].Value
 		}
 		next := insertPairAfter(out, after, rendered)
-		if bytes.Equal(next, out) && retiredProjectKey(pm.Content[i].Value) {
+		if bytes.Equal(next, out) && retiredProjectKey(pm.Content[i].Value) && blockMapping(out) {
 			// insertPairAfter keeps only what reads back as plain data; a grades
 			// block that does not still holds what update migrates, so it goes
-			// at the end as it is rather than being lost.
+			// at the end as it is rather than being lost. Not after a flow
+			// mapping: a reader ignores text after one.
 			next = bytes.Clone(out)
 			if len(next) > 0 && next[len(next)-1] != '\n' {
 				next = append(next, '\n')
@@ -1015,6 +1016,13 @@ func keepNeverWritten(prev, project []byte) []byte {
 // the pair whose key is after ("" for the top), or at the end when after is
 // not there. The result must read back as data's values and the pair's; data
 // comes back unchanged only when no placement does.
+// blockMapping is whether data is one top-level mapping in block style.
+func blockMapping(data []byte) bool {
+	var doc yaml.Node
+	return yaml.Unmarshal(data, &doc) == nil && len(doc.Content) == 1 &&
+		doc.Content[0].Kind == yaml.MappingNode && doc.Content[0].Style&yaml.FlowStyle == 0
+}
+
 func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	var doc yaml.Node
