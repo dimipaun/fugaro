@@ -261,11 +261,8 @@ resource "google_project_iam_member" "orchestrator_state_read" {
   depends_on = [google_service_account.orchestrator, google_project_iam_custom_role.state_read]
 }
 
-# The table's `run.jobs.run` and `run.jobs.runWithOverrides` row is the ONE row
-# this file cannot carry, and it is one row of the table rather than a gap in
-# it: the account must be able to start the installation's jobs, and the jobs
-# are not created here. No Terraform grants it since modules/project went (#5670),
-# so an update never applies this row; doctor says the gcloud grant.
+# The orchestrator holds no run.jobs.run row: it launches through the credentials
+# service, which holds the job runner role on each profile job (modules/profilejob).
 #
 # The launcher's write: runs/, tokens/ and issues/ of the runs bucket, under
 # the launchers' own condition — the SAME title and expression every launcher
