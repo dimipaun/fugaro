@@ -278,7 +278,7 @@ func TestComputedRoleWithCreatedCustomRoleIsTableChecked(t *testing.T) {
 		covered     bool
 		reason      string // for a stop: the text the stop must carry
 	}{
-		{"google_cloud_run_v2_job_iam_member", person, true, ""},
+		{"google_cloud_run_v2_job_iam_member", person, false, computedRole}, // the row is the service's and the jobs'
 		{"google_cloud_run_v2_job_iam_member", account, true, ""},
 		{"google_project_iam_member", person, true, ""},
 		{"google_service_account_iam_member", account, false, computedRole}, // its only custom role is for people
@@ -473,7 +473,7 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		{repo, "projects/proj-1/roles/fugaroTagMover", account, true},
 		{secret, "roles/secretmanager.secretVersionAdder", person, true},
 		{secret, "roles/secretmanager.secretAccessor", account, true},
-		{runjob, "projects/proj-1/roles/fugaroJobRunner", person, true},
+		{runjob, "projects/proj-1/roles/fugaroJobRunner", person, false},
 		{runjob, "roles/run.invoker", account, true},
 		// The project's build identity's four cells (B5, D2301; the registry
 		// roles added by B6): the invoker bit on the SERVICE type, the class
@@ -827,6 +827,9 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// the reach a run is refused, and the boundary is what keeps a run
 		// off another repository's objects.
 		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true, "roles/storage.objectViewer": true},
+		// The profile job's launch binding (D4612): the one job-level role
+		// the service holds, because every launch goes through it.
+		"google_cloud_run_v2_job_iam_member": {customKey + "fugaroJobRunner": true},
 		"google_project_iam_member": {
 			customKey + CredentialsDatabaseRole: true,
 			// The dynamic-delivery pair (D1931, DS2.2): the prefix accessor,
@@ -3181,7 +3184,6 @@ func TestOrchestratorAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// the principal kind and the role, and orchestratorStateReadGrant is
 		// what closes it to that role on the project the module declares it in.
 		"google_project_iam_member|" + customKey + MCPStateReadRole,
-		"google_cloud_run_v2_job_iam_member|" + customKey + "fugaroJobRunner",
 		"google_service_account_iam_member|" + customKey + "fugaroTokenMinter",
 		"google_storage_bucket_iam_member|roles/storage.objectUser",
 		"google_storage_bucket_iam_member|roles/storage.objectViewer",
@@ -3215,7 +3217,7 @@ func TestOrchestratorAccountIsItsOwnPrincipalKind(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("the cells carrying toOrchestrator are %v, want exactly %v: the account holds the design's §4.3 table — the launcher's role, the job runner's, the token minter's, the runs bucket's two grants, and P5.1e's per-secret accessor on the pairing key's one container — and a cell beside them is a grant the never-list has not priced (design §6 rule 11)", got, want)
+		t.Errorf("the cells carrying toOrchestrator are %v, want exactly %v: the account holds the design's §4.3 table — the launcher's role, the token minter's, the runs bucket's two grants, and P5.1e's per-secret accessor on the pairing key's one container — and a cell beside them is a grant the never-list has not priced (design §6 rule 11)", got, want)
 	}
 
 	launcherCond := []any{map[string]any{"title": gcp.LauncherBucketConditionTitle, "expression": gcp.LauncherBucketCondition(bucketName), "description": nil}}
@@ -3241,8 +3243,8 @@ func TestOrchestratorAccountIsItsOwnPrincipalKind(t *testing.T) {
 			map[string]any{"member": member, "role": "projects/fp-2/roles/" + MCPStateReadRole, "project": "proj-1"}, map[string]any{}, false},
 		{"the database read under a condition", "google_project_iam_member",
 			map[string]any{"member": member, "role": "projects/proj-1/roles/" + MCPStateReadRole, "project": "proj-1", "condition": launcherCond}, map[string]any{}, false},
-		{"the job runner's role on an installation job, as the root writes it", "google_cloud_run_v2_job_iam_member",
-			map[string]any{"member": member, "role": "projects/proj-1/roles/fugaroJobRunner"}, map[string]any{}, true},
+		{"the job runner's role on an installation job, which the service holds", "google_cloud_run_v2_job_iam_member",
+			map[string]any{"member": member, "role": "projects/proj-1/roles/fugaroJobRunner"}, map[string]any{}, false},
 		// A role the plan leaves UNKNOWN is refused where no custom role is
 		// created with it in the same module: nobody reading the plan can name
 		// the role, and the root spells it out as a literal for exactly this
