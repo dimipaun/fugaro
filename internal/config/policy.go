@@ -124,7 +124,7 @@ func PolicyOf(data []byte) (Policy, error) {
 			MaxRunTokens    int64      `yaml:"max_run_tokens"`
 			MaxOutputTokens RoleTokens `yaml:"max_output_tokens"`
 		}
-		if err := agentNode.Decode(&only); err != nil {
+		if err := yamledit.SafeDecode(func() error { return agentNode.Decode(&only) }); err != nil {
 			return Policy{}, fmt.Errorf("policy: agent: %w", err)
 		}
 		a.MaxRunTokens, a.MaxOutputTokens = only.MaxRunTokens, only.MaxOutputTokens

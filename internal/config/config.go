@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // Config is a parsed fugaro.yaml.
@@ -1844,7 +1845,10 @@ func decodeBytes(data []byte) (*Config, []Problem) {
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&c); err != nil {
+	if err := yamledit.SafeDecode(func() error { return dec.Decode(&c) }); err != nil {
+		if errors.Is(err, yamledit.ErrUnreadable) {
+			return nil, []Problem{{Message: err.Error()}}
+		}
 		if errors.Is(err, io.EOF) {
 			return nil, []Problem{{Message: "file is empty"}}
 		}

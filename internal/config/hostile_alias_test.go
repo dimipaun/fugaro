@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +171,11 @@ func TestHostileMergesRefusedBeforeExpanding(t *testing.T) {
 var unhashableKeys = map[string]string{
 	"merged list key": "a: {1: 2, <<: {? [x]: 1}}\n",
 	"budget list key": "budget: {<<: [x, -3], test: {test: x, true: !custom v}, ? [a]: x}\n",
+	// A top-level merge key hashes every key of the document, even into a
+	// typed struct: the version read and the strict decode meet it first.
+	"top list key":    "<<: {y: 1}\n? [x] : 1\n",
+	"top mapping key": "a0: &a0 {x: 1}\n<<: {y: 1}\n? *a0 : 1\n",
+	"agent list key":  "agent: {? [x] : 1, <<: {max_run_tokens: 5}}\n",
 }
 
 // TestUnhashableKeysAreRefusedNotAPanic: every reader of a repository file
@@ -183,8 +189,19 @@ func TestUnhashableKeysAreRefusedNotAPanic(t *testing.T) {
 			if _, ok := RepoOf([]byte(liftFileHead + doc)); ok {
 				t.Error("RepoOf accepted it")
 			}
-			if _, err := PolicyOf([]byte(liftFileHead + doc)); err == nil && strings.HasPrefix(doc, "budget") {
+			if _, ok := AgentOf([]byte(liftFileHead + doc)); ok {
+				t.Error("AgentOf accepted it")
+			}
+			if _, ps := Parse([]byte(liftFileHead + doc)); len(ps) == 0 {
+				t.Error("Parse accepted it")
+			}
+			VersionOf([]byte(liftFileHead + doc))
+			_, err := PolicyOf([]byte(liftFileHead + doc))
+			if err == nil && (strings.HasPrefix(doc, "budget") || strings.HasPrefix(doc, "agent")) {
 				t.Error("PolicyOf accepted it")
+			}
+			if err != nil && len(err.Error()) > 140 {
+				t.Errorf("PolicyOf's refusal is %d characters: %v", len(err.Error()), err)
 			}
 		})
 	}
@@ -203,4 +220,45 @@ func TestALargeMappingIsReadInLinearTime(t *testing.T) {
 	data := []byte(b.String())
 	within(t, "RepoOf", 2*time.Second, func() { RepoOf(data) })
 	within(t, "Resolve", 2*time.Second, func() { Resolve(data, nil) })
+}
+
+// TestEachDecodeRefusesUnhashableKeysOnItsOwn: the version read and the strict
+// decode each survive the panic shape themselves, not only behind the other.
+func TestEachDecodeRefusesUnhashableKeysOnItsOwn(t *testing.T) {
+	for name, doc := range unhashableKeys {
+		t.Run(name, func(t *testing.T) {
+			VersionOf([]byte(doc))
+			if c, ps := decodeBytes([]byte(liftFileHead + doc)); c != nil || len(ps) == 0 {
+				t.Error("decodeBytes accepted it")
+			}
+		})
+	}
+}
+
+// budgetFile names one anchor, a list of 1000 scalars, uses times: each use
+// is read as about 1001 nodes.
+func budgetFile(uses int) []byte {
+	return []byte(liftFileHead + "a: &a [" + strings.Repeat("1, ", 999) + "1]\nb: [" + strings.Repeat("*a, ", uses-1) + "*a]\n")
+}
+
+// TestTheExpansionBudgetIs250k: a file read as just under 250,000 nodes is
+// within the walk's budget, and one just over is refused before any reader
+// expands it. A larger budget lets a small file cost hundreds of megabytes.
+func TestTheExpansionBudgetIs250k(t *testing.T) {
+	walk := func(data []byte) error {
+		var doc yaml.Node
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return yamledit.CheckAliases(&doc, yamledit.MaxExpandedNodes)
+	}
+	if err := walk(budgetFile(247)); err != nil {
+		t.Errorf("a file just under the budget is refused: %v", err)
+	}
+	if err := walk(budgetFile(252)); !errors.Is(err, yamledit.ErrAliasBudget) {
+		t.Errorf("a file just over the budget = %v, want the budget refusal", err)
+	}
+	if _, _, ps := Resolve(budgetFile(252), nil); !slices.Contains(ps, aliasProblem) {
+		t.Errorf("Resolve of a file just over the budget = %v", ps)
+	}
 }
