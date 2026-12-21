@@ -1,0 +1,43 @@
+{
+  "schema_version": 3,
+  "plan": "docs/person-identity-header/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the two person clients send the identity header",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/creds/personcheck.go",
+          "internal/creds/personact.go",
+          "internal/creds/personcheck_test.go",
+          "internal/creds/personact_test.go",
+          "internal/credsvc/wire.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "the release note and Check 1500",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/v0.45.0.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "decoupling": [],
+  "contract_changes": []
+}
