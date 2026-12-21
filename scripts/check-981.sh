@@ -1335,7 +1335,7 @@ step_storage() {
 MINT_PATH="/v1/github/installation-token"
 step_mint() {
   say "asking the git route as a run of ${SLUG} (${MINT_PATH})"
-  local own="" own_repo="" other_status="" other_repo="" fence=""
+  local own_repo="" other_status="" other_repo="" fence=""
   if [ "${REPO_NAME%%/*}" != github ]; then
     step_mint_fence
     if [ "$FENCE_BAD" = yes ]; then
@@ -1362,8 +1362,8 @@ step_mint() {
     return 0
   fi
   own_repo=$(field_of repository "$ans")
-  own=${own_repo#*/}
-  if [ "$own" = "$own_repo" ] || [ "$own" != "$REPO_NAME" ]; then
+  # Both are the canonical <provider>/<owner>/<name> (credsvc.MintResponse).
+  if [ "$own_repo" != "$REPO_NAME" ]; then
     fact mint FAIL "the git route answered a token for ${own_repo} while the run identity is a run of ${REPO_NAME} (slug ${SLUG}), with the caller ${PROFILE_JOB_ACCOUNT}: the service minted for a repository the run is not of. The token is in a shell variable and is not printed"
     return 0
   fi
@@ -1379,8 +1379,7 @@ step_mint() {
         local yans
         yans=$(printf '%s' "$ANSWER" | reader mint 2>/dev/null) || yans=""
         other_repo=$(field_of repository "$yans")
-        local ytail=${other_repo#*/}
-        if [ "$ytail" = "$other_repo" ] || [ "$ytail" != "$OTHER_REPO" ]; then
+        if [ "$other_repo" != "$OTHER_REPO" ]; then
           fact mint FAIL "the git route answered a run identity of ${OTHER_SLUG} a token for ${other_repo}, which is neither the repository that run is of (${OTHER_REPO}) nor the first run's (${REPO_NAME}): the repository a mint is for is the identity's own, and this answer is neither. Both tokens are in shell variables and are not printed"
           return 0
         fi
