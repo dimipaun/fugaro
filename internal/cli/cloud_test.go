@@ -91,6 +91,9 @@ type cloudFixture struct {
 	// takes it away (noCredentialsService), and one that means a service of its
 	// own stands its own server there (ticketWorld).
 	service string
+	// route is the fake of the service's launch route once a test asks for it
+	// (serveRoute); every other fixture's launch finds the route absent.
+	route *fixtureRoute
 }
 
 // newCloudFixture writes a local config whose endpoints point at the Run and

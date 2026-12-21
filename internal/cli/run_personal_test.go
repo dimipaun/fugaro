@@ -76,6 +76,7 @@ func newPersonalLaunchRig(t *testing.T, route creds.Route, on bool) *personalLau
 	env := memEnv(t, f.cloudFixture)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
+	f.serveRoute(t).via(env)
 	var warned strings.Builder
 	prevWarn := launchWarn
 	launchWarn = noSlipNote{&warned}

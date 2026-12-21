@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -83,6 +84,7 @@ func newSlipLaunchRigOver(t *testing.T, setup func(*testing.T, *launchBudgetFixt
 	env := memEnv(t, f.cloudFixture)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
+	f.serveRoute(t).via(env)
 	var warned strings.Builder
 	prevWarn := launchWarn
 	launchWarn = &warned
@@ -112,6 +114,12 @@ func (r *slipLaunchRig) launch(t *testing.T, answer func(credsvc.SlipGrantReques
 func TestReviewOnAProfileJobReachesTheService(t *testing.T) {
 	r := newSlipLaunchRig(t)
 	r.spec.ReviewClass = true
+	// The route reads the class from the stored task, as the service does, and
+	// a stored task carries the class only on an artifact run (task.Validate).
+	r.spec.Mode = recipe.ModeArtifact
+	if err := runstore.Open(r.env.bucket.Bucket, appSlug, r.spec.RunID).WriteTask(context.Background(), r.spec); err != nil {
+		t.Fatal(err)
+	}
 	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
 	})
