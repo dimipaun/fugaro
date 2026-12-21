@@ -142,7 +142,7 @@ func (e *cloudEnv) routeLaunchRequest(slug string, spec *task.Spec, job *launchP
 // yet serving it leaves the launch on the direct path until that path goes.
 func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, deployedReview bool, now time.Time) (bool, error) {
 	service := e.ticketServiceURL()
-	if service == "" || job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) == backend.CloudBatch {
+	if service == "" || job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) != backend.CloudRun {
 		return false, nil
 	}
 	if err := checkSlipServiceURL(service); err != nil {
@@ -170,23 +170,25 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 // launchViaRoute asks the service to start the run. A refusal is final: one
 // POST, no retry. A refused launch is a nil ref with a refusal error and
 // dropped=true, so the caller releases its claim; an ambiguous one keeps it.
-func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, dropClaim bool, err error) {
+func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
 	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
 	if cerr != nil {
-		return ref, false, cerr
+		return ref, "", cerr
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
 	case kind == lrOK && ans.Execution != "":
-		return backend.ExecutionRef{Name: ans.Execution, Job: ans.Job, LogURL: ans.LogURL}, false, nil
+		return backend.ExecutionRef{Name: ans.Execution, Job: ans.Job, LogURL: ans.LogURL}, "", nil
 	case kind == lrAbsent:
-		return ref, true, errLaunchRouteAbsent()
+		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
-		// launched means an execution exists, so its claim stays.
-		return ref, typ != identitywire.LaunchLaunched, routeRefusalErr(typ)
+		if typ == identitywire.LaunchRejectedForbidden {
+			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
+		}
+		return ref, typ, routeRefusalErr(typ)
 	}
-	return ref, false, errors.New("the credentials service's answer is unusable")
+	return ref, "", errors.New("the credentials service's answer is unusable")
 }
 
 // routeRunTimeout is the run's bound the probe and the launch both send: the

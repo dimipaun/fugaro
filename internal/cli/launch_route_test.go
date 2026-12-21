@@ -14,6 +14,7 @@ import (
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -107,6 +108,9 @@ func TestLaunchSendsTheCheckedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := r.reqs[1]
+	if r.reqs[0].TimeoutSeconds != req.TimeoutSeconds {
+		t.Fatalf("probe timeout %d, launch %d: one run bound", r.reqs[0].TimeoutSeconds, req.TimeoutSeconds)
+	}
 	if req.Slug != appSlug || req.Run != routeRun || req.Profile == "" || req.TimeoutSeconds <= 0 {
 		t.Fatalf("request = %+v, want slug, run, profile and a positive timeout", req)
 	}
@@ -128,7 +132,7 @@ func TestLaunchRefusalReasonsAreFixed(t *testing.T) {
 	for _, typ := range []string{identitywire.LaunchNotAdmitted, identitywire.LaunchNoScope, identitywire.LaunchBadAsk,
 		identitywire.LaunchNoTitle, identitywire.LaunchLaunched, identitywire.LaunchNotDeployed, identitywire.LaunchRejected} {
 		reason, _ := identitywire.LaunchReason(typ)
-		_, kind, got := readRouteAnswer(http.StatusForbidden, jsonBody(credsvc.WireError{Error: typ, Message: "SERVICE-TEXT"}))
+		_, kind, got := readRouteAnswer(http.StatusBadRequest, jsonBody(credsvc.WireError{Error: typ, Message: "SERVICE-TEXT"}))
 		if kind != lrRefused || got != typ {
 			t.Fatalf("%s: kind %d, %q", typ, kind, got)
 		}
@@ -147,7 +151,7 @@ func TestLaunchRefusalReasonsAreFixed(t *testing.T) {
 func TestLaunchRefusalIsFinal(t *testing.T) {
 	f := newCloudFixture(t)
 	r := serveRoute(t, func() (int, []byte) {
-		return http.StatusForbidden, jsonBody(credsvc.WireError{Error: identitywire.LaunchNoScope})
+		return http.StatusBadRequest, jsonBody(credsvc.WireError{Error: identitywire.LaunchNoScope})
 	})
 	err := routeLaunch(t, f)
 	reason, _ := identitywire.LaunchReason(identitywire.LaunchNoScope)
@@ -226,6 +230,9 @@ func TestLaunchedKeepsTheClaim(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), identitywire.LaunchRefusalMessage(reason)) {
 		t.Fatalf("err = %v, want the fixed launched line", err)
 	}
+	if len(err.Error()) > 140 || strings.Contains(err.Error(), "unknown") {
+		t.Fatalf("err = %q, want the one fixed line", err)
+	}
 	if !claimHeld(t, f) {
 		t.Fatal("the claim was dropped although an execution exists")
 	}
@@ -263,5 +270,53 @@ func TestLaunchResumesIsTheOrchestratorsAlone(t *testing.T) {
 	}
 	if got := (&cloudEnv{}).routeLaunchRequest(appSlug, spec, job, time.Minute, nil, nil); got.Resumes != spec.Resumes {
 		t.Fatalf("resumes = %q, want it sent", got.Resumes)
+	}
+}
+
+func TestLaunchProbeThatIsNotAnAdmissionRefuses(t *testing.T) {
+	for name, answer := range map[string]func() (int, []byte){
+		"state unavailable": func() (int, []byte) {
+			return http.StatusServiceUnavailable, jsonBody(credsvc.WireError{Error: "state_unavailable"})
+		},
+		"not admitted": func() (int, []byte) { return http.StatusOK, jsonBody(identitywire.LaunchResponse{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			r := serveRoute(t, okStart)
+			r.probe = answer
+			err := routeLaunch(t, f)
+			if err == nil || !strings.Contains(err.Error(), "nothing started") || len(f.run.Executions()) != 0 || len(r.reqs) != 1 {
+				t.Fatalf("err = %v, %d executions, %d requests: want a refusal, no direct path", err, len(f.run.Executions()), len(r.reqs))
+			}
+		})
+	}
+}
+
+func TestLaunchBatchIsNotRouted(t *testing.T) {
+	f := newCloudFixture(t)
+	r := serveRoute(t, okStart)
+	env := deployedLaunchEnv(t, f, backend.BatchCodec(), "", "ghcr.io/acme/x:1")
+	got, err := env.launchRouteFor(context.Background(), appSlug, &task.Spec{RunID: routeRun}, &launchProjectJob{ProfileJob: true, Profile: "p", Entry: "e"}, false, time.Now())
+	if got || err != nil || len(r.reqs) != 0 {
+		t.Fatalf("routed = %v, %v, %d requests: Batch keeps its own launch", got, err, len(r.reqs))
+	}
+}
+
+func TestLaunchRefusedResumeLeavesThePauseResumable(t *testing.T) {
+	for _, typ := range []string{identitywire.LaunchNoScope, identitywire.LaunchBadAsk, identitywire.LaunchNotAdmitted, identitywire.LaunchNoTitle} {
+		t.Run(typ, func(t *testing.T) {
+			r := newResumeRig(t)
+			serveRoute(t, func() (int, []byte) {
+				return http.StatusBadRequest, jsonBody(credsvc.WireError{Error: typ})
+			})
+			const paused = "20261206-000100-abd0"
+			pausedRunDue(t, r.f, paused, time.Now().UTC().Add(-time.Minute))
+			if _, _, err := execute(t, "resume", paused); err == nil {
+				t.Fatal("a refused resume succeeded")
+			}
+			if ids := runIDsInBucket(t, r.f); len(ids) != 1 || ids[0] != paused {
+				t.Fatalf("the bucket holds runs %v, want the paused run alone: the task of a refused resume strands the pause", ids)
+			}
+		})
 	}
 }

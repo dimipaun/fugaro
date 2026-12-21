@@ -6003,13 +6003,20 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if routed {
 		cancel()
 		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
-		var drop bool
-		ref, drop, err = env.launchViaRoute(rctx, slug, spec, job, routeRunTimeout(spec, job), entry.Services, lspec.Env, now)
+		var refusal string
+		ref, refusal, err = env.launchViaRoute(rctx, slug, spec, job, routeRunTimeout(spec, job), entry.Services, lspec.Env, now)
 		rcancel()
-		if drop {
+		switch {
+		case refusal == identitywire.LaunchLaunched:
+			// An execution exists: its claim stays, and the line is the fixed one.
+			return res, err
+		case refusal != "":
 			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			releaseClaim(dctx, env, s, holder)
 			dcancel()
+			// As the platform's own refusal leaves it: only rejected and
+			// not_deployed reached Cloud Run, so only they keep a resume's task.
+			atBackend = refusal == identitywire.LaunchRejected || refusal == identitywire.LaunchNotDeployed
 			return res, err
 		}
 	} else {
