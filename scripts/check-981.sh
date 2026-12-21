@@ -857,7 +857,9 @@ elif what == "refusal":
     kv("error", (doc or {}).get("error") or "")
     kv("message", (doc or {}).get("message") or "")
 elif what == "mintbody":
-    body = {"app_id": sys.argv[2]}
+    # No App ID is what a profile job's run sends: the service resolves its own
+    # per-repository ID for the identity's repository (FUGARO_GITHUB_APP_IDS).
+    body = {"app_id": sys.argv[2]} if sys.argv[2] else {}
     if len(sys.argv) > 3 and sys.argv[3]:
         # A field this contract does not have (credsvc.MintRequest carries the
         # App ID alone): a body naming a repository is the shape the strict
@@ -1210,7 +1212,7 @@ step_premise() {
   [ -n "$FIREKEY" ] || stop "${CFG} carries no firebase_api_key, so this check cannot exchange a run identity: run 'fugaro update --firebase-project <id>'"
   [ -n "$FB" ] || stop "${CFG} carries no firebase_project, so this check cannot delete the Auth users its exchanges create: run 'fugaro update --firebase-project <id>'"
 
-  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying NO GitHub App ID, so the git route cannot mint for it'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
+  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying no GitHub App ID of its own, so the git route resolves the repository'"'"'s from its own list'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
 }
 
 # iam_retry ERRFILE CMD...: runs CMD, its stderr in ERRFILE, again every 10 s
@@ -1334,13 +1336,13 @@ MINT_PATH="/v1/github/installation-token"
 step_mint() {
   say "asking the git route as a run of ${SLUG} (${MINT_PATH})"
   local own="" own_repo="" other_status="" other_repo="" fence=""
-  if [ -z "$APPID" ]; then
+  if [ "${REPO_NAME%%/*}" != github ]; then
     step_mint_fence
     if [ "$FENCE_BAD" = yes ]; then
       fact mint FAIL "the git route SERVED a call whose body names a repository (${OTHER_REPO}) to a run of ${SLUG}: the request carries the App ID and nothing else (credsvc.MintRequest), and a body naming a repository has to be refused rather than served under a value the caller chose. This is the one call that could mint across repositories, and the token it answered is in a shell variable and is not printed"
       return 0
     fi
-    fact mint UNVERIFIED "the git route was asked for a body that names ANOTHER repository (${OTHER_REPO}), and $(fence_clause). The half that reads which repository a mint is FOR was NOT measured: the profile job ${JOB} carries no GitHub App ID, which is the one thing a GitHub mint needs and a Bitbucket repository's job has none of, so the claim is unverified rather than held"
+    fact mint UNVERIFIED "the git route was asked for a body that names ANOTHER repository (${OTHER_REPO}), and $(fence_clause). The half that reads which repository a mint is FOR was NOT measured: ${REPO_NAME} is not a GitHub repository, and the git route mints GitHub installation tokens only, so the claim is unverified rather than held"
     return 0
   fi
   reader mintbody "$APPID" >"$SCRATCH/mint.json"
