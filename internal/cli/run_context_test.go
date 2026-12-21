@@ -4,7 +4,6 @@ package cli
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 
@@ -145,9 +144,10 @@ func TestTheAskNamesTheTasksContextRepos(t *testing.T) {
 			t.Fatalf("the stored task names %v, want %v", spec.ContextRepos, contextRepos)
 		}
 	}
-	ask := oneAskedTicket(t, f.cloudFixture)
-	if !slices.Equal(ask.ContextRepos, spec.ContextRepos) {
-		t.Fatalf("the ask names the context repositories %v, want the task's %v: the run's identity carries what the run is allowed to read", ask.ContextRepos, spec.ContextRepos)
+	// The request names the run, and the service reads the context repositories
+	// the run's identity carries off that run's task (checked above).
+	if req := f.route.oneLaunch(t); req.Run != budgetRun {
+		t.Fatalf("the request names run %q, want the run whose task names the context repositories (%s)", req.Run, budgetRun)
 	}
 	// A launch that names none asks for a run with no context repository.
 	plain := contextLaunchFixture(t)
@@ -155,8 +155,8 @@ func TestTheAskNamesTheTasksContextRepos(t *testing.T) {
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatal(err)
 	}
-	if repos := oneAskedTicket(t, plain.cloudFixture).ContextRepos; len(repos) != 0 {
-		t.Fatalf("an ask for a run naming no context repository names %v, want none", repos)
+	if got := readSpec(t, plain.cloudFixture, budgetRun); len(got.ContextRepos) != 0 || len(plain.route.launches()) != 1 {
+		t.Fatalf("a launch naming no context repository stored %v and sent %d requests, want none and one", got.ContextRepos, len(plain.route.launches()))
 	}
 }
 
@@ -242,8 +242,8 @@ func TestRunContextReposAreStoredCanonical(t *testing.T) {
 	if len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib" {
 		t.Fatalf("the stored task names %v, want [acme/lib]", spec.ContextRepos)
 	}
-	if repos := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(repos) != 1 || repos[0] != "acme/lib" {
-		t.Fatalf("the ask names the context repositories %v, want [acme/lib]", repos)
+	if req := f.route.oneLaunch(t); req.Run != budgetRun {
+		t.Fatalf("the request names run %q, want the run whose task names [acme/lib] (%s)", req.Run, budgetRun)
 	}
 }
 

@@ -152,6 +152,7 @@ var doctorShorts = map[string]doctorShort{
 	"bitbucket-direct":            {"a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.", ""},
 	"launch-route":                {"the credentials service refuses your launches or could not be asked.", "run `fugaro update`"},
 	"launch-route-jobs":           {"which Cloud Run jobs a launcher can start could not be checked.", ""},
+	"launch-route-grant":          {"the credentials service cannot start some profile jobs.", "run `fugaro update`"},
 	"launch-route-public":         {"a Cloud Run job can be started by allUsers or allAuthenticatedUsers, which is anyone.", ""},
 	"launch-route-unread":         {"some Cloud Run jobs' IAM could not be read, so who can start them is unknown.", ""},
 	"batch-launcher-iam":          {"the launchers' Batch jobsEditor grant is not the one Fugaro writes, or could not be read.", ""},

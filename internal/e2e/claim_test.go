@@ -112,6 +112,10 @@ func (s *claimStandIn) reply(req *http.Request, body []byte) (anthropicfake.Repl
 		return s.claim(body), true
 	case credsvc.StorageTokenPath:
 		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no storage route"}, true
+	case identitywire.LaunchPath:
+		// Absent, as a service a release behind answers: the launcher then takes
+		// the direct path the rig's fake Cloud Run plays.
+		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no launch route"}, true
 	}
 	return anthropicfake.Reply{}, false
 }
