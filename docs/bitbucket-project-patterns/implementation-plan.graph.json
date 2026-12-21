@@ -37,15 +37,13 @@
         "paths": [
           "internal/projectpolicy/match.go",
           "internal/projectpolicy/match_project.go",
-          "internal/projectpolicy/tokens_shape.go",
-          "internal/projectpolicy/accounts.go",
           "internal/projectpolicy/match_project_test.go"
         ]
       }
     },
     {
       "id": "P2",
-      "title": "the owner/name lists",
+      "title": "the two secret lists",
       "run": null,
       "version": null,
       "tier": "small",
@@ -55,21 +53,23 @@
         "paths": [
           "internal/config/project_secrets.go",
           "internal/config/workflow_secrets.go",
+          "internal/config/validate.go",
           "internal/config/project_secrets_project_test.go"
         ]
       }
     },
     {
       "id": "P3",
-      "title": "grants inside grants",
+      "title": "the person access scope",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 0.5,
+      "tier": "medium",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/access/scope.go",
+          "internal/access/resolve.go",
           "internal/access/scope_project_test.go"
         ]
       }
@@ -156,8 +156,23 @@
         "prediction": true,
         "paths": [
           "internal/credsvc/repoprojectroute.go",
-          "internal/credsvc/repoprojectroute_test.go",
-          "internal/credsvc/routes.go"
+          "internal/credsvc/server.go",
+          "internal/credsvc/repoprojectroute_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S4",
+      "title": "the person project route",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/personprojects.go",
+          "internal/credsvc/personprojects_test.go"
         ]
       }
     },
@@ -262,8 +277,8 @@
         "paths": [
           "internal/cli/doctor_brokering.go",
           "internal/cli/doctor_layer.go",
+          "internal/cli/doctor_bitbucket_shared.go",
           "internal/cli/user_ls.go",
-          "internal/cli/project_cmd.go",
           "internal/cli/initsecrets.go",
           "internal/cli/init_policy_migrate.go"
         ]
@@ -271,7 +286,7 @@
     },
     {
       "id": "U1",
-      "title": "pins, notice and the `@KEY` rewrite",
+      "title": "pins, the managed gate, the notice and the `@KEY` rewrite",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -280,10 +295,11 @@
         "prediction": true,
         "paths": [
           "internal/localcfg/exclude.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/init_policy_publish.go",
           "internal/cli/project_policy_managed.go",
-          "internal/cli/update_exclude_migrate.go",
-          "internal/cli/update_project_pins_test.go",
-          "internal/localcfg/exclude_test.go"
+          "internal/cli/update_project_pins.go",
+          "internal/cli/update_project_pins_test.go"
         ]
       }
     },
@@ -300,7 +316,7 @@
           "internal/projectpolicy/repoproject_stub.go",
           "internal/projectpolicy/repoproject_admit.go",
           "internal/cli/project_pattern_e2e_test.go",
-          "internal/projectpolicy/old_matcher_test.go"
+          "internal/projectpolicy/prechange_matcher_test.go"
         ]
       },
       "kind": "integration"
@@ -349,12 +365,17 @@
     {
       "task": "L1",
       "needs": "C1",
-      "reason": "the admit signature"
+      "reason": "the signature, the person route's wire and client"
     },
     {
       "task": "R1",
       "needs": "C1",
-      "reason": "the route's wire and client signature"
+      "reason": "the run route's wire and client"
+    },
+    {
+      "task": "P3",
+      "needs": "C1",
+      "reason": "the signature"
     },
     {
       "task": "S2a",
@@ -377,9 +398,19 @@
       "reason": "the resolver"
     },
     {
+      "task": "S4",
+      "needs": "S1",
+      "reason": "the resolver"
+    },
+    {
       "task": "S2b",
       "needs": "P2",
       "reason": "calls AllowsDataIn"
+    },
+    {
+      "task": "S2c",
+      "needs": "P3",
+      "reason": "calls the scope functions that take a resolver"
     },
     {
       "task": "R2",
@@ -404,7 +435,17 @@
     {
       "task": "U1",
       "needs": "L1",
-      "reason": "the listing"
+      "reason": "the resolver"
+    },
+    {
+      "task": "U1",
+      "needs": "P1",
+      "reason": "ValidWritePattern"
+    },
+    {
+      "task": "U1",
+      "needs": "P3",
+      "reason": "R4's subset"
     },
     {
       "task": "I1",
@@ -414,6 +455,16 @@
     {
       "task": "I1",
       "needs": "P2",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "P3",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "S1",
       "reason": "wires it"
     },
     {
@@ -438,6 +489,16 @@
     },
     {
       "task": "I1",
+      "needs": "S4",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "R1",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
       "needs": "R2",
       "reason": "wires it"
     },
@@ -452,19 +513,24 @@
       "reason": "documents behaviour"
     },
     {
+      "task": "D1",
+      "needs": "U1",
+      "reason": "documents pins and the notice"
+    },
+    {
       "task": "D2",
       "needs": "I1",
       "reason": "documents behaviour"
     },
     {
-      "task": "I1",
-      "needs": "S1",
-      "reason": "wires it"
+      "task": "D2",
+      "needs": "U1",
+      "reason": "documents the plain form and pins"
     },
     {
-      "task": "I1",
-      "needs": "R1",
-      "reason": "wires it"
+      "task": "D2",
+      "needs": "L3b",
+      "reason": "documents doctor's lines"
     }
   ],
   "decoupling": [
@@ -489,11 +555,29 @@
     {
       "contract": "C1",
       "was": {
+        "task": "L1",
+        "needs": "S4"
+      },
+      "integration": "I1",
+      "reason": "L1 needs the person route's wire; a fake route stands in"
+    },
+    {
+      "contract": "C1",
+      "was": {
         "task": "R1",
         "needs": "S3"
       },
       "integration": "I1",
-      "reason": "R1 needs the route's wire shape; a fake route stands in"
+      "reason": "R1 needs the run route's wire; a fake route stands in"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "P3",
+        "needs": "P1"
+      },
+      "integration": "I1",
+      "reason": "P3 needs the admit signature, not the matcher"
     }
   ],
   "contract_changes": []
