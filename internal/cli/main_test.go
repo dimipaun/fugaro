@@ -18,6 +18,7 @@ import (
 	"gocloud.dev/blob/driver"
 	"gocloud.dev/gcerrors"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -285,6 +286,10 @@ func TestMain(m *testing.M) {
 	// leaves the launch on the direct path (a test about the route replaces this).
 	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
 		return http.StatusNotFound, nil, nil
+	}
+	// No test opens a real Cloud Run backend for the credentials service.
+	openLaunchBackendFn = func(context.Context, string, string) (backend.Backend, error) {
+		return nil, errors.New("no backend in a hermetic test")
 	}
 	// The fake gh of the watch tests links to one wrapper, run once here
 	// before any test can fork (testutil.FakeCommand).

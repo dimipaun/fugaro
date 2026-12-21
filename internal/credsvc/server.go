@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/backend"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -488,6 +489,11 @@ type Config struct {
 	// carries whatever it was built with, and an attr or a group on an audit
 	// line is a field the contract does not have.
 	AuditLog slog.Handler
+	// Backend starts a launch's profile job (SV2). nil is a service that serves
+	// no launch: the route answers not_served. A seam, so a test stands in for
+	// Cloud Run; the deployment wires the Cloud Run backend on the service's own
+	// account, which holds the job-runner role.
+	Backend backend.Backend
 	// GCPProject is the GCP project this installation's job service accounts
 	// live in, spelled by the deployment (the same value AuthConfig.GCPProject
 	// carries). It is what the ticket route holds an ask's account domain to

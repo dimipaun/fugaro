@@ -24,6 +24,7 @@ import (
 	secretmanager "google.golang.org/api/secretmanager/v1"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -462,6 +463,26 @@ func openConfigObjects(ctx context.Context, bucket string, errw io.Writer) creds
 	return r
 }
 
+// openLaunchBackendFn is a seam: the default is the Cloud Run backend on the
+// service's own account, which a hermetic test has none of.
+var openLaunchBackendFn = func(ctx context.Context, project, region string) (backend.Backend, error) {
+	return gcp.New(ctx, gcp.Options{GCPProject: project, Region: region})
+}
+
+// openLaunchBackend is nil when it cannot open, and the launch route then
+// answers not_served rather than the service failing to start.
+func openLaunchBackend(ctx context.Context, project, region string, errw io.Writer) backend.Backend {
+	if project == "" || region == "" {
+		return nil
+	}
+	be, err := openLaunchBackendFn(ctx, project, region)
+	if err != nil {
+		fmt.Fprintln(errw, "launch: the Cloud Run backend did not open, so the launch route answers not_served:", err)
+		return nil
+	}
+	return be
+}
+
 // credentialsServiceConfig builds the service's configuration out of the
 // deployment's environment, and it is the whole of this task's wiring.
 //
@@ -871,6 +892,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// Unset bucket, or one that does not open: nil, so the config-mirror
 		// act answers 503 and nothing is read.
 		ConfigObjects: openConfigObjects(ctx, runsBucket, errw),
+		Backend:       openLaunchBackend(ctx, env[envGCPProject], env[envRegion], errw),
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).

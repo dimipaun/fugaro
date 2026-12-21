@@ -23,6 +23,7 @@ import (
 	"golang.org/x/oauth2"
 	secretmanager "google.golang.org/api/secretmanager/v1"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -1874,3 +1875,35 @@ func TestCredentialsServiceIgnoresTheJobDocuments(t *testing.T) {
 		t.Fatalf("credentialsServiceConfig: %v", err)
 	}
 }
+
+// The launch route starts a job through a backend the service opens on its own
+// account; one that does not open leaves it nil, so the route answers not_served
+// and the service still starts.
+func TestCredentialsServeWiresTheLaunchBackend(t *testing.T) {
+	old := openLaunchBackendFn
+	t.Cleanup(func() { openLaunchBackendFn = old })
+	var project, region string
+	openLaunchBackendFn = func(_ context.Context, p, r string) (backend.Backend, error) {
+		project, region = p, r
+		return stubLaunchBackend{}, nil
+	}
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envGCPProject, "proj-1")
+	t.Setenv(envRegion, "us-east5")
+	fakeCredentialsService(t)
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil || cfg.Backend == nil || project != "proj-1" || region != "us-east5" {
+		t.Fatalf("the backend: err %v, %v, opened on %q %q, want one on the installation's project and region", err, cfg.Backend, project, region)
+	}
+	openLaunchBackendFn = func(context.Context, string, string) (backend.Backend, error) {
+		return nil, errors.New("no credentials")
+	}
+	cfg, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil || cfg.Backend != nil {
+		t.Fatalf("a backend that does not open: err %v, %v, want nil and the service still starting", err, cfg.Backend)
+	}
+}
+
+type stubLaunchBackend struct{ backend.Backend }
