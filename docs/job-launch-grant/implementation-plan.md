@@ -34,6 +34,7 @@ The answers that shaped it:
 | --- | --- |
 | No caller chooses a job name, an `args` or an env name | SV1 (`TestLaunchJobMustBeMapped`), SV2 (`TestLaunchSetsNoArgs`) |
 | One POST per task ID starts at most one execution | SV2 (`TestLaunchTwiceStartsOnce`), I-launch |
+| A ticket ask never replaces a launched record | SVM (`TestTicketRecordPutRacingALaunchMark`) |
 | Every refusal line ≤140 characters, with a fixed reason per type | CL1 (`TestLaunchRefusalReasonsAreFixed`) |
 | The ticket is never answered to the caller | SV2 (`TestLaunchTicketIsNotAnswered`) |
 | A refusal is final | CL1 (`TestLaunchRefusalIsFinal`) |
@@ -118,42 +119,62 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 - Acceptance:
   - `internal/credsvc/launch_mark.go` declares `launchMarkPath` (`creds/launch/<slug>/<run>`, outside the issuance
     record's node), `ErrLaunched` and `launchMarkLease`. Nothing changes in `identitywire` (D4609).
-  - The node holds `{caller, state, at}`, with create-only, ETag-update and ETag-conditioned delete writes. It decodes
-    leniently. A state it does not know reads as `started`.
-  - `Put` reads the mark before its ETag write and refuses to replace a marked record with `ErrLaunched`.
-  - `PutLaunch(rec, mark)` admits the mark only when `mark.caller == rec.Caller` and the state is not `started`, and
-    it keeps `Put`'s `ErrClaimed`, caller and `JobID` checks inside the compare-and-set.
+  - The node holds `{caller, state, at, nonce}`, with create-only, ETag-update and ETag-conditioned delete writes. It
+    decodes leniently: a state it does not recognise reads as `started`. A mark it cannot decode fails closed as a
+    store error.
+  - It states D4609's state table as one function, which the tests drive row by row.
+  - Inside each attempt of `update`, `Put` and `PutLaunch` read the record's ETag (`GetETag`) first, then the mark,
+    then write. `Put` refuses with `ErrLaunched` whenever a mark exists, with or without a record.
+  - `PutLaunch(rec, mark)` reads the stored mark inside the compare-and-set, never trusting its argument. It admits
+    it only when its nonce is the POST's, its caller is `rec.Caller` and its state is not `started`; a superseded mark
+    is `ErrLaunched`. It keeps `Put`'s `ErrClaimed`, caller and `JobID` checks inside the same compare-and-set.
+  - `PutLaunch` is declared on a side interface in `launch_mark.go`, as `JobRegistration` is
+    (`batchclaim_register.go`), and implemented there for the database store. A store without it answers "not
+    served". `identity_config.go` and its stub are untouched.
   - A failed read of the mark fails closed as a store error, in both `Put` and `PutLaunch`.
-  - `identity_ticket.go` answers `ErrLaunched` with D4609's fixed refusal and one audit line. It is not a 503 or a
-    store-error line.
+  - `identity_ticket.go` answers `ErrLaunched` with the existing `identitywire.RefusalRecordTaken` code, D4609's fixed
+    message and one audit line. It is not a 503 or a store-error line.
 - Files: `internal/credsvc/launch_mark.go` (new), `internal/credsvc/launch_mark_test.go` (new),
   `internal/credsvc/identity_record.go`, `internal/credsvc/identity_record_test.go`, `internal/credsvc/identity_ticket.go`.
 - Tests:
-  - `TestLaunchMarkIsCreateOnly`, `TestLaunchMarkUnknownStateIsLaunched`, `TestLaunchMarkReadFailureFailsClosed`;
+  - `TestLaunchMarkIsCreateOnly`, `TestLaunchMarkUnrecognisedStateIsLaunched`, `TestLaunchMarkAmbiguousIsRelaunchable`;
+  - `TestLaunchMarkReadFailureFailsClosed`, `TestLaunchMarkUndecodableFailsClosed`;
   - `TestTicketRecordRefusesToReplaceALaunchedRecord`, `TestTicketRecordPutLaunchAdmitsItsOwnMark`,
-    `TestTicketRecordPutLaunchKeepsTheClaimAndCallerChecks`, `TestTicketRefusesALaunchedRun`;
+    `TestTicketRecordPutLaunchKeepsTheClaimAndCallerChecks`, `TestTicketRecordPutLaunchRefusesASupersededMark`;
+  - `TestTicketRecordPutRacingALaunchMark`: a hook DB like `countingDB` (`identity_record_test.go`) writes the mark
+    and the launch's record between `Put`'s `GetETag` and its write, and `Put` ends `ErrLaunched`;
+  - `TestTicketRefusesALaunchedRun`;
   - the existing `TestTicketRecord*` and `TestTicket*`.
 - Command: `go test ./internal/credsvc/ -run 'TestLaunchMark|TestTicket' -count=1`.
 - Red step: a ticket-route re-issue after a mark replaces the record.
 - Depends on: none. SVM declares its own path and error and uses nothing of C-launch's, so it needs no edge. The
   graph would refuse one anyway, as it does for SV1.
 - Commit: `feat(credsvc): a launch mark the ticket route respects (D4609)`.
-- Reviewer tier: opus, with an independent review. **Before its run starts**, its design gets a security review (O7).
+- Reviewer tier: opus, with an independent review. Its design passed O7's review once the plan was fixed.
 
 ### SV2: the service starts the profile job
 - Acceptance:
   - For a validated launch, the service mints the ticket through the ticket route's own issuance, from the same read
-    of the task.
-  - It runs D4609's state machine for one POST: create or take over the mark (ETag), `PutLaunch`, `Launch`, then
-    ETag-conditioned terminal writes. A POST that loses the create or the takeover answers `launched`. `starting` is
-    relaunchable only past `launchMarkLease`.
-  - `PutLaunch` failures follow D4609: `ErrClaimed` sets `started`; another caller or a registered job deletes the
-    mark and refuses; a store error leaves the mark `starting`.
-  - Its `Launch` call is bounded to 2 minutes.
+    of the task. The record's `ExpectedAccount` is `identitywire.ProfileJobAccount(cfg.GCPProject)`, from the
+    service's config, never from the request.
+  - It runs D4609's state machine for one POST: create the mark with a fresh nonce, or take it over (ETag), then
+    `PutLaunch`, `Launch` and the terminal write. A POST that loses the create or the takeover answers `launched`.
+    `starting` is relaunchable only past `launchMarkLease`.
+  - A takeover, of `ambiguous` or of `starting` past the lease, is allowed only when `mark.caller` is this caller.
+    Any other caller gets `launched`.
+  - Every terminal write reads the mark, checks the nonce, then calls `PutIfMatch` with the ETag it just read. A
+    changed nonce means a takeover, and the write yields.
+  - `PutLaunch` failures follow D4609: `ErrClaimed` sets `started`; `ErrLaunched` answers `launched`; another caller
+    or a registered job deletes the mark only if this POST created it, and refuses; a store error leaves the mark
+    `starting`. A definitive refusal deletes only a mark this POST created, and sets one it took over `ambiguous`.
+  - Everything from the mark write to the terminal write runs under one deadline of 3 minutes, on
+    `context.WithoutCancel(r.Context())`, with `Launch` bounded to 2 minutes inside it. `launchMarkLease` (5 minutes)
+    is strictly greater than the deadline.
   - It gives `LaunchEnvFor` its body: D4609's env. The timeout is `timeout_seconds`, and `Launch` adds the slack.
-  - It starts the job with `gcp.Backend.Launch`, never setting `args`, and maps errors as D4610 says.
+  - It starts the job with `backend.Backend.Launch`, never setting `args`, and maps errors as D4610 says.
   - The ticket is never in the answer and never logged.
-  - `server.go`'s `Config` and `credentials_serve.go` give the server a Cloud Run backend.
+  - `server.go`'s `Config` takes a `backend.Backend`, not the concrete Cloud Run type, so a test fake stands in;
+    `credentials_serve.go` gives it the Cloud Run backend.
   - It settles U3: it reads the provider-keys marker from what the service holds, or raises R-launch-fields.
 - Files: `internal/credsvc/launch_start.go` (new), `internal/credsvc/launch_start_test.go` (new),
   `internal/credsvc/server.go` (`Config`), `internal/credsvc/identity_ticket.go` (the issuance callable in process),
@@ -161,14 +182,18 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 - Tests:
   - `TestLaunchBuildsTodaysEnv`, `TestLaunchSetsNoArgs`, `TestLaunchTicketIsNotAnswered`, `TestLaunchAddsNoSlack`;
   - `TestLaunchTwiceStartsOnce`, `TestLaunchTwoInterleavedPostsStartOne`, `TestLaunchRefusedClearsTheMark`;
-  - `TestLaunchAmbiguousRelaunchesOnce`, `TestLaunchStartingWithinTheLeaseIsLaunched`, `TestLaunchPutLaunchFailure`;
-  - `TestTicketReissueAfterLaunchKeepsTheMarkAndStartsNothing`, `TestLaunchMapsRejectedAndUnknown`;
+  - `TestLaunchAmbiguousRelaunchesOnce`, `TestLaunchStartingWithinTheLeaseIsLaunched`,
+    `TestLaunchStartingPastTheLeaseIsTakenOver`, `TestLaunchTakeoverByAnotherCallerIsLaunched`;
+  - `TestLaunchTerminalWriteYieldsToATakeover`, `TestLaunchDeadlineCoversThePost` (a client that disconnects still
+    gets the terminal write), `TestLaunchPutLaunchFailure`;
+  - `TestLaunchRecordNamesTheProfileJobAccount`, `TestTicketReissueAfterLaunchKeepsTheMarkAndStartsNothing`,
+    `TestLaunchMapsRejectedAndUnknown`;
   - the existing `TestTicket*` and `TestCredentialsServe*`.
 - Command: `go test ./internal/credsvc/ -run 'TestLaunch|TestTicket' -count=1 && go test ./internal/cli/ -run 'TestCredentialsServe' -count=1`.
 - Red step: a validated launch is answered "not served".
 - Depends on: SV1 (the validated launch it continues; same handler); SVM (the mark and `PutLaunch`).
 - Commit: `feat(credsvc): the credentials service starts the profile job it validated (D4609, D4610)`.
-- Reviewer tier: opus, with an independent review. **Before its run starts**, its design gets a security review (O7).
+- Reviewer tier: opus, with an independent review. Its design passed O7's review once the plan was fixed.
 
 ### CL1: the launcher uses the route
 - Acceptance:
@@ -180,13 +205,15 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   - On success it records `launch.json` as today.
   - On a refusal it drops the claim and prints D4618's line, with the reason fixed for its type.
   - On `unknown` it keeps the claim and points at `--retry`.
+  - Its POST timeout is longer than the service's 3-minute launch deadline (D4609), so the CLI does not read a
+    launch still in progress as `unknown`.
   - The direct path stays only where the route is absent, so the existing tests stay green until CL3.
   - Batch launches are untouched (O3).
 - Files: `internal/cli/run.go`, `internal/cli/launch_route.go` (new), `internal/cli/launch_route_test.go` (new).
 - Tests: `TestLaunchThroughTheRoute`, `TestLaunchRefusalIsFinal`, `TestLaunchUnknownKeepsTheClaim`,
   `TestLaunchSendsTheCheckedFields`, `TestLaunchRefusalReasonsAreFixed` (one case per type, each line ≤140),
-  `TestLaunchDockerIsRefusedBeforeThePost`, and the existing `TestRunTitle*`.
-- Command: `go test ./internal/cli/ -run 'TestLaunchThrough|TestLaunchRefusal|TestLaunchUnknown|TestLaunchSends|TestLaunchDocker|TestRunTitle' -count=1`.
+  `TestLaunchDockerIsRefusedBeforeThePost`, `TestLaunchPostOutlastsTheServiceDeadline`, and the existing `TestRunTitle*`.
+- Command: `go test ./internal/cli/ -run 'TestLaunchThrough|TestLaunchRefusal|TestLaunchUnknown|TestLaunchSends|TestLaunchDocker|TestLaunchPost|TestRunTitle' -count=1`.
 - Red step: a launch against the stub's server still calls `env.be.Launch`.
 - Depends on: C-launch (the wire).
 - Commit: `feat(run): launches go through the credentials service (D4601, D4602)`.
@@ -380,7 +407,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 
 | Level | Tasks |
 | --- | --- |
-| L0 | C-launch, SV1, SVM, TF1, TF2, UP1, DR2 (SV1 starts only after C-launch merges; SVM and SV2 wait on O7's design review) |
+| L0 | C-launch, SV1, SVM, TF1, TF2, UP1, DR2 (SV1 starts only after C-launch merges) |
 | L1 | SV2, CL1, DR1 |
 | L2 | CL2a |
 | L3 | CL2b, I-launch |
