@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
+As of 2026-12-21 (US Eastern), read from `main` at `3c877d0424`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -35,6 +35,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
 | cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | cache-shards | 9/9 | owner-run Check 1270 (its script merged, #5758); decisions D4300–D4305; docs/cache-shards |
 | catalog-build-context | not counted | owner Check 292 (run 2026-12-08: failed at `fugaro update`, which wanted a terminal confirmation; the script now runs it at a pseudo-terminal, #5084; rerun it; waits on a release that carries `agent.auth`'s removal), on the sandbox installation only (issue #1738) |
+| catalog-build-converge-cycle | 6/6 | owner-run Check 1490 on the real 0.45.0; in 0.45.0; D4700–D4704 answered; docs/catalog-build-converge-cycle |
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | cloud-skills-plugins | 17/17 | owner-run Checks 1430, 1431 and 1432; the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; in 0.45.0; docs/cloud-skills-plugins |
@@ -85,8 +86,10 @@ As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
 | model-credentials-routing | 80/83 | owner: after the CLI release carrying #4765, #4796 and #4797 (the credentials service's rate-limit relay and pause fixes), run `fugaro update`, then rerun Checks 521 (attempted 2026-12-04, blocked by #4765), 520, 550, 631, 50 and 580 (failed at the run row 2026-11-26); the owner defers Check 880 (2026-11-26); PL8 (#4574) withdrawn by the owner; X6, X7 and X9 handed to job-model whole (D3604), the three conditional amendments R-chain-answer, R-designation and R-pause-record never raised, not counted; release 1 is 0.32.0, release 2 is complete (X8 dropped vertex auth, owner-accepted); PL2: `accounts add` writes a lone account (D3198); `agent.auth` is removed (#4395, #4394); supersedes credentials-belong-to-models (docs/model-credentials-routing) |
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | no-repo-credential-tie | 18/18 | owner Checks 1020 and 1021; D3800 to D3809 answered by the owner 2026-12-08; every task was a security path |
+| one-project-file | 13/13 | owner-run Checks 1380 and 1381, after the release; the failed record of `project_config_generation` into a local file the editor refuses is a follow-up (#6064); in 0.45.0; docs/one-project-file |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
+| person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
@@ -131,6 +134,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
 | Spec | Merged | Left |
 | --- | --- | --- |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
+| job-launch-grant | 13/16 | CL3 (the direct path goes) and DOC1 and DOC2 are built on local branches, not on `main`, moved to 0.46.0; owner-run Check 1451 on the real 0.45.0 as a non-owner launcher, then Check 1452; the rest is in 0.45.0; docs/job-launch-grant |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -138,15 +142,15 @@ As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| grade-engines | 0/18 | built locally on a branch (29 commits), in Opus review round 4 (a parser crash guard and a rebase being fixed); nothing landed; D4570–D4589 answered; in 0.45.0; docs/grade-engines |
-| one-project-file | 10/13 | N1 (rename the project layer to the repo settings), N2 (docs and website) and N3 (plugin skills) approved, not launched; the failed record of `project_config_generation` into a local file the editor refuses is a follow-up (#6064); in 0.45.0; docs/one-project-file |
-
+| fixes-after-0-45-0-batch | 1/26 | 25 tasks approved by the owner 2026-12-21, not launched, scheduled for 0.46.0 with the #6064 carry-overs; G1 landed (#6096) and is in 0.45.0; docs/fixes-after-0-45-0-batch |
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
+| craft-effort | plan only, 0/14 merged (#6080); D4630–D4642; all approved by the owner, none launched, scheduled for 0.46.0; docs/craft-effort |
+| followups-after-0-44-0 | plan only, 0/19 merged (#6083); D4660–D4669; all approved by the owner, none launched, scheduled for 0.46.0; docs/followups-after-0-44-0 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, not in 0.45.0; docs/local-runs |
+| local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -187,6 +191,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `07e0e3b124`.
 | feature-matrix | CR1 is not raised, so it is not counted; D2440–D2449 answered; no check taken; no after-deploy step |
 | forge-labels | owner Check 640 passed on 2026-11-22 (U1 and U3 answered YES; #3649 is closed) — nothing of the plan is left; the stale `fugaro:failed` label fix merged (#5059) |
 | generic-tool | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| grade-engines | none (18/18; in 0.45.0; D4570–D4589 answered); docs/grade-engines |
 | ground-rules | none (51/51; UO6 merged, #4929; always-shared AS4 shipped in 0.34.0) |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | how-to | not a spec |
