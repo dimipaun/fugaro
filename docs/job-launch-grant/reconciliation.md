@@ -55,7 +55,8 @@ and doctor. No capability map is needed.
   - the person slip is granted by the workspace's service on the person's own token (`runPersonalEnv`).
 
   None of these is a command, and every one is a name or a public handle. A slip id is public (G3, `slip.go`). D4602
-  sends a task ID only, so these must reach the service as a stored object (D4607). See O1.
+  sends a task ID only, so these had to reach the service some other way. O1 settled it: they travel in the request,
+  and D4602 is amended.
 - **F5. Rule: nothing new may go into `task.json`.** `task.Parse` is strict (`internal/task/task.go:1862`). A job
   image of the release before would refuse a task with a new member. So the launch inputs of F4 go into an object of
   their own, which no runner reads. The service is a separately deployed reader of a task the CLI writes, so it
@@ -72,10 +73,11 @@ and doctor. No capability map is needed.
 - **F8. Rule: D4603 contradicts the last clause of L3.** A binding per profile job scales with jobs, and L3 says "the
   grant does not scale with jobs". CLAUDE.md's orthogonality rule names secrets, users and credentials, not jobs. The
   binding lives in the job's own module and is applied in the same apply, so no step is added. The owner's answer
-  wins over the spec, and L3 is amended (D4612, O4).
+  wins over the spec, and L3 is amended (D4612, O4, answered).
 - **F9. Gap: the binding depends on the service.** Every resource of `credentials.tf` is under `count =
   credentials_service_on`. CLAUDE.md says `fugaro update` deploys the service on every installation. With the
-  service off, the binding is not planned and launches take the direct path (D4611).
+  service off, the binding is not planned. Since O2 there is no direct path, so such an installation cannot launch
+  until `fugaro update` deploys the service (D4611).
 - **F10. Gap: the cover table does not name the new grantee.** `internal/infra/tf/cover.go:603` admits
   `fugaroJobRunner` for `toPeople | toAccounts | toOrchestrator`, not `toCredentials`. The table is a tripwire
   (D1545), so the new binding would apply with a warning. The row must name the new grantee on purpose.
@@ -90,7 +92,7 @@ and doctor. No capability map is needed.
   job for `runs reindex` and is not a profile-job launch. One change in `launchRun` reaches every path.
 - **F13. Gap: Cloud Batch.** A Batch launch (`internal/backend/batch`) creates a Batch job and never calls
   `jobs.run`. Under D4601's "every launch", the service would need `batch.jobs.create` and `actAs` on the profile
-  account, which is a wider grant than this spec asks for (O3).
+  account, which is a wider grant than this spec asks for. O3 declined it.
 - **F14. Stale texts (L5).** These texts still describe the old grant:
   - `docs/design/v1.md` §3.4 "Launch IAM", the operators line in §6.1, the workflow module list and the
     implementation-plan line;
@@ -108,7 +110,7 @@ and doctor. No capability map is needed.
 | # | Question | Recommendation | Answer (2026-12-20) |
 | --- | --- | --- | --- |
 | D4601 | How do launchers and the orchestrator get the right to start a profile job? | Every launch goes through the credentials service, which alone holds the right: people, the local and resident orchestrator ("behaves like a regular launcher") and the console. Alternatives: a separate launch service; direct conditioned IAM | As recommended. Owner: "How about we give the credsrv the ability to launch and everyone funnels launches through it" |
-| D4602 | What does a caller send? | A task ID only. The CLI writes the task to the runs bucket as today; the service reads it, validates it and builds the overrides, so no caller chooses a command | As recommended |
+| D4602 | What does a caller send? | A task ID only. The CLI writes the task to the runs bucket as today; the service reads it, validates it and builds the overrides, so no caller chooses a command | As recommended. **Amended by O1 (2026-12-20):** the task ID plus checked launch fields, never a command |
 | D4603 | How does the service get the right? | Per profile job: `modules/profilejob` binds `fugaroJobRunner` to the service's one account. This reverses "a job holds no grant", and that test changes to allow exactly this binding. Alternative: a conditioned project grant, unmeasured (Check 68 NOT RUN) | As recommended |
 | D4604 | Cancelling a run | As today: the launcher's own `run.executions.cancel` | As recommended |
 
@@ -123,17 +125,18 @@ and doctor. No capability map is needed.
   at the next `fugaro update`, as it does for slips. The launch scope is the ticket route's R16 check. For the
   orchestrator class, the run must be a recorded, unstarted attempt (D3136). The service finds the attempt by its run
   id (U4).
-- **D4607. What the service reads.**
-  - `runs/<slug>/<run>/task.json`, decoded for the fields it reads (F5).
-  - A new object `runs/<slug>/<run>/launch-ask.json`, written by the CLI after the task and before the call (F4). It
-    holds `profile`, `entry`, `timeout_seconds`, `services`, `slip` and `person_slip`: names, bounds and public
-    handles, never a command or a value. The runner never reads it.
+- **D4607. What the service reads.** ~~A second object, `runs/<slug>/<run>/launch-ask.json`~~ (withdrawn by O1).
+  - `runs/<slug>/<run>/task.json`, decoded for the fields it reads (F5), through the service's existing `runs/`
+    grant (`credentials_runs`, `credentials.tf`). No grant is widened.
+  - The request: the task ID and the launch fields `profile`, `entry`, `timeout_seconds`, `services`, `slip`,
+    `person_slip`, `named_pool` and `resumes`. These are names, bounds and public handles, never a command, an env or
+    `args`.
 
-  Both objects are read through the service's existing `runs/` grant (`credentials_runs`, `credentials.tf`). No grant
-  is widened. Any launcher can write any run's objects today, and a launch ask it forges buys no reach the direct path
-  did not give it: the job is limited to the repository's admitted profile, and the credentials to its own slip.
+  Each field is checked against policy (D4608). A forged field buys no reach: the job is limited to the repository's
+  admitted profile, and the credentials to the caller's own slip.
 - **D4608. What the service validates.** In this order, and nothing starts until every check passes:
-  1. the ask's shape: slug and run (`task.ValidRunID`), and the task's own slug and run match the path;
+  1. the request's shape: slug and run (`task.ValidRunID`), every launch field's shape, and the task's own slug and
+     run match the request;
   2. the title: `TitleLine()` is not empty (the HARD RULE);
   3. no `launch.json` exists for the run;
   4. the launch scope (D4606);
@@ -164,15 +167,13 @@ and doctor. No capability map is needed.
 
   A 403 from Cloud Run on a profile job is `rejected`, with the fix "retry in a minute; if it persists, run `fugaro
   update`" (F15, U2).
-- **D4611. Mixed versions.** The CLI takes the direct `env.be.Launch` path, as today, in exactly three cases:
-  - the installation has no service URL;
-  - the route answers 404 (an older service);
-  - the route answers the contract's "not served" (no issuer yet).
-
-  It prints one info line. Unknown is not older: none of the three is a refusal. A refusal from the route is final,
-  and the CLI never falls back on one. An old CLI against a new installation also takes the direct path, which works
-  for an owner and fails for anyone else, as it does today. The CLI gates no release. The job images and the
-  runner's env names do not change. When the direct path goes is O2.
+- **D4611. Mixed versions** (as amended by O2). The CLI has no direct path. `launchRun` starts a Cloud Run run only
+  through the route. If the installation has no service URL, the route answers 404 (an older service), or the route
+  answers "not served" (no issuer yet), the launch is refused at once with `this installation can't take launches
+  yet: run fugaro update`. That message says the real cause and is under 140 characters. The claim is dropped and
+  nothing starts. An old CLI against a new installation still calls `jobs.run` itself, which works for an owner and
+  fails for anyone else, as today. The CLI gates no release. The job images and the runner's env names do not change.
+  Cloud Batch keeps `env.be.Launch` (O3).
 - **D4612. Terraform.**
   - `modules/profilejob` gains `launch_member` (a string, `""` when the service is off) and one
     `google_cloud_run_v2_job_iam_member` (`count`). The member is `fugaroJobRunner` by its literal role path, given to
@@ -207,11 +208,11 @@ and doctor. No capability map is needed.
   - The console reaches the route through `fugaro run` (F12).
   - `ee/ab` launches nothing yet.
   - The mobile service holds no launcher (U5).
-  - Batch launches stay as today (O3).
+  - Batch launches stay as today (O3, declined).
 - **D4618. Messages.** Each is one line under 140 characters:
   - `launched <short> through the credentials service`: the info line, in the log only. The screen keeps today's
     lines.
-  - `the credentials service has no launch route; launching directly`: an info line.
+  - `this installation can't take launches yet: run fugaro update`: the refusal of D4611 (O2).
   - `the credentials service refused the launch: <reason>; nothing started`.
   - Doctor's warning: `the credentials service cannot start N profile jobs; run fugaro update`.
 - **D4619. Tests.** Every test is hermetic:
@@ -228,16 +229,29 @@ and doctor. No capability map is needed.
 
   The release's `### For operators` says "run `fugaro update`".
 
-## Open tensions and items
+## The owner's answers to the open items
 
-- **O1. D4602 against F4.** "A task ID only" makes the CLI store the launch ask as a second object (D4607). The
-  equally safe alternative is to send its names and handles in the request. The plan follows the answer; the owner
-  may amend it.
-- **O2. When the direct path goes.** D4611 keeps `env.be.Launch` for an installation without the route. Removing it
-  is a later release's task, once no supported installation lacks the route.
-- **O3. Cloud Batch (F13).** Should Batch launches go through the service too? That needs `batch.jobs.create` and
-  `actAs` on the profile account. Recommendation: no, keep them as today, and state it in `SECURITY.md`.
-- **O4. L3 amended by D4603 (F8).** The owner confirms that a grant scaling with jobs is acceptable.
+| # | Question | Recommendation | Answer (2026-12-20) |
+| --- | --- | --- | --- |
+| O1 | Where do the launch fields go (F4, F5)? | In the request, each checked against policy | As recommended. The caller writes these values either way, so a second object adds no safety. D4602 and D4607 are amended |
+| O2 | When does the CLI's direct `jobs.run` path go? | Later, once no supported installation lacks the route | **Not the recommendation:** it goes at once. A CLI ahead of `fugaro update` is refused with the fix `fugaro update` (D4611). See F17 |
+| O3 | Should Cloud Batch launches go through the service (F13)? | No, out of scope | As recommended. Considered and declined, because it would need `batch.jobs.create` and `actAs` on the profile account. Follow-up: decide whether Batch launches go through the service, in their own spec |
+| O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
+
+- **F17. What O2's "at once" reaches.**
+  - **Unaffected:** every launch path goes through `launchRun`. That covers `fugaro run`, `--retry`, `--pr`
+    follow-ups, reviews, the local and resident orchestrators, `resume`, pause and `troubleshoot_launch.go`. Every
+    review now runs on a profile job, because `reviewJobFor` returns the coding job and `jobFor` refuses a launch that
+    names no job. `ee/ab` launches nothing, and `fugaro run` has no `--local` flag. `docs/local-runs` is approved but
+    not launched, so its relay must use the route when it is built (UNVERIFIED for that plan).
+  - **Changed:**
+    - A person who upgrades the CLI before `fugaro update` cannot launch until the update runs.
+    - Every CLI test that launches through `backendtest`'s fake needs a fake route, so CL1 is split (CL2).
+    - `fugaroLauncher` keeps every permission, because the CLI still uses them:
+      - `run.jobs.get`: `JobImage` in `projectJobMissingRefusal`, and `deployedCatalogEntry`;
+      - `run.jobs.list`: listing for `watch` and `runs ls`, and doctor;
+      - executions `get` and `list`: `watch` and `logs`;
+      - `run.executions.cancel`: D4604.
 
 ## UNVERIFIED
 

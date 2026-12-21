@@ -24,22 +24,11 @@
   ],
   "contract_changes": [
     {
-      "change": "R-launch-ask",
+      "change": "R-launch-fields",
       "contract": "C-launch",
       "raised_by": "SV2",
       "reason": "if U3 finds the service cannot read the provider-keys marker",
       "affects": [
-        "CL1",
-        "I-launch"
-      ]
-    },
-    {
-      "change": "R-launch-request",
-      "contract": "C-launch",
-      "raised_by": "SV1",
-      "reason": "if the owner answers O1 the other way",
-      "affects": [
-        "SV1",
         "CL1",
         "I-launch"
       ]
@@ -58,7 +47,6 @@
         "paths": [
           "internal/identitywire/launch.go",
           "internal/identitywire/wire.go",
-          "internal/runstore/launch_ask.go",
           "internal/credsvc/launch_stub.go",
           "docs/job-launch-grant/contract-launch.md"
         ]
@@ -110,6 +98,59 @@
       "version": null,
       "tier": "large",
       "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/launch_route.go",
+          "internal/cli/launch_route_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CL2a",
+      "title": "the env tests move to the request",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run_credentials_env_test.go",
+          "internal/cli/services_test.go",
+          "internal/cli/run_slip_test.go",
+          "internal/cli/run_personal_test.go",
+          "internal/cli/launch_identity_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CL2b",
+      "title": "the other launch tests use a fake route",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run_test.go",
+          "internal/cli/lifecycle_test.go",
+          "internal/cli/extend_test.go",
+          "internal/cli/launch_budget_test.go",
+          "internal/cli/project_job_gone_test.go",
+          "internal/cli/run_allowlist_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CL3",
+      "title": "the direct path goes",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -251,24 +292,8 @@
       }
     },
     {
-      "id": "R-launch-ask",
-      "title": "amend the contract: a provider-keys member in the launch ask",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/runstore/launch_ask.go",
-          "docs/job-launch-grant/contract-launch.md"
-        ]
-      },
-      "kind": "contract_change"
-    },
-    {
-      "id": "R-launch-request",
-      "title": "amend the contract: the ask's members move into the request (O1)",
+      "id": "R-launch-fields",
+      "title": "amend the contract: a provider-keys field in the request",
       "run": null,
       "version": null,
       "tier": "trivial",
@@ -277,7 +302,6 @@
         "prediction": true,
         "paths": [
           "internal/identitywire/launch.go",
-          "internal/runstore/launch_ask.go",
           "docs/job-launch-grant/contract-launch.md"
         ]
       },
@@ -288,7 +312,7 @@
     {
       "task": "CL1",
       "needs": "C-launch",
-      "reason": "the wire and LaunchAsk"
+      "reason": "the wire"
     },
     {
       "task": "DR1",
@@ -301,6 +325,31 @@
       "reason": "continues the launch SV1 validated, in the same handler"
     },
     {
+      "task": "CL2a",
+      "needs": "CL1",
+      "reason": "the route call they fake"
+    },
+    {
+      "task": "CL2b",
+      "needs": "CL1",
+      "reason": "the route call they fake"
+    },
+    {
+      "task": "CL3",
+      "needs": "CL2a",
+      "reason": "the tests the removal would break"
+    },
+    {
+      "task": "CL3",
+      "needs": "CL2b",
+      "reason": "the tests the removal would break"
+    },
+    {
+      "task": "CL3",
+      "needs": "CL1",
+      "reason": "the same function"
+    },
+    {
       "task": "I-launch",
       "needs": "SV2",
       "reason": "joins the real route"
@@ -308,6 +357,11 @@
     {
       "task": "I-launch",
       "needs": "CL1",
+      "reason": "joins the launcher's route call"
+    },
+    {
+      "task": "I-launch",
+      "needs": "CL3",
       "reason": "joins the launcher"
     },
     {
@@ -336,12 +390,7 @@
       "reason": "describes the grant"
     },
     {
-      "task": "R-launch-ask",
-      "needs": "C-launch",
-      "reason": "amends a file C-launch creates"
-    },
-    {
-      "task": "R-launch-request",
+      "task": "R-launch-fields",
       "needs": "C-launch",
       "reason": "amends a file C-launch creates"
     }
