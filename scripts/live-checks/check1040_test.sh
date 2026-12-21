@@ -169,6 +169,14 @@ test_headers_that_disagree_read_unknown() {
   expect_contains "$out" "the headers disagree" "the reading says the headers disagree"
 }
 
+test_a_disabled_overage_is_incomplete() {
+  run_case capped 429 "$HDRS_429"$'anthropic-ratelimit-unified-overage-status: rejected\r\nanthropic-ratelimit-unified-overage-disabled-reason: org_spend_cap_reached\r\n' '{"error":{"type":"rate_limit_error"}}' CLAUDE_CODE_OAUTH_TOKEN=$TOKEN
+  expect_status "$status_code" 2 "no extra usage to spend settles nothing"
+  expect_contains "$out" "overage-disabled-reason: org_spend_cap_reached" "the reason header is printed"
+  expect_contains "$err" "extra usage is not available (org_spend_cap_reached)" "the refusal names the reason"
+  expect_absent "$out" "billed class" "no class is read off an unarranged state"
+}
+
 test_a_429_with_a_unified_reset_is_reported() {
   run_case limited 429 "$HDRS_429" '{"error":{"type":"rate_limit_error"}}' CLAUDE_CODE_OAUTH_TOKEN=$TOKEN
   expect_status "$status_code" 0 "a 429 is a finding, not a failure of the check"
@@ -254,6 +262,7 @@ t test_a_missing_token_is_refused
 t test_extra_usage_is_served_and_reported
 t test_an_allowed_overage_status_reads_extra_whatever_the_claim
 t test_headers_that_disagree_read_unknown
+t test_a_disabled_overage_is_incomplete
 t test_a_429_with_a_unified_reset_is_reported
 t test_an_answer_that_is_neither_a_serve_nor_a_429_is_incomplete
 t test_no_unified_headers_reads_unknown
