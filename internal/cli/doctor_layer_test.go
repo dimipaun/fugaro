@@ -287,7 +287,7 @@ func TestDoctorLayerShowsTheCachedNote(t *testing.T) {
 		t.Fatalf("expected a cached layer, got none: %+v", rf.Layer)
 	}
 	c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "project-layer")
-	if c == nil || c.Severity != "info" || !strings.Contains(c.Problem, "project layer aurora generation") || !strings.Contains(c.Problem, "using the cached project layer of aurora") {
+	if c == nil || c.Severity != "info" || !strings.Contains(c.Problem, "project layer aurora generation") || !strings.Contains(c.Problem, "using the cached repo settings of aurora") {
 		t.Fatalf("check %+v", c)
 	}
 }

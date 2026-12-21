@@ -468,7 +468,7 @@ func owedStepsAfterTheHook(t *testing.T) []string {
 }
 
 // TestAfterWriteRunsTheLayerStageForAProjectLayerKey is the other stage of
-// D2615's rule: a key the project layer file carries is one the policy stage has
+// D2615's rule: a key the repo settings file carries is one the policy stage has
 // nothing to say about, so the run is the layer stage and the layer stage is
 // what runs.
 func TestAfterWriteRunsTheLayerStageForAProjectLayerKey(t *testing.T) {
@@ -483,10 +483,10 @@ func TestAfterWriteRunsTheLayerStageForAProjectLayerKey(t *testing.T) {
 	// a fake, so the stage's own answer is the skip naming the bucket it may not
 	// read — a line no other stage of the run prints. A skipped step has no
 	// line on the screen, so it is read in the run's log.
-	if got := afterWriteLogs(t); !strings.Contains(got, "the project layer's bucket") {
+	if got := afterWriteLogs(t); !strings.Contains(got, "the repo settings' bucket") {
 		t.Errorf("the layer stage's own line is not in the run's log:\n%s\nscreen:\n%s", got, out.String())
 	}
-	if got := out.String(); !strings.Contains(got, "Warning: ") || !strings.Contains(got, "not published: the project layer's bucket") {
+	if got := out.String(); !strings.Contains(got, "Warning: ") || !strings.Contains(got, "not published: the repo settings' bucket") {
 		t.Errorf("a publish the stage skipped says nothing on the screen:\n%s", got)
 	}
 	if strings.Contains(out.String(), "– Publishing") {
@@ -508,7 +508,7 @@ func TestAfterWriteStagesFollowTheRegistryRow(t *testing.T) {
 		{"a key the machine's own config carries", "budget.mode", settings.StoreLocal, []string{initflow.Policy}},
 		{"a pool, written locally and served by the node", "pools.dev.members", settings.StoreLocal, []string{initflow.Policy}},
 		{"a key the command wrote into the node itself", "budget.mode", settings.StoreNode, []string{initflow.Policy}},
-		{"a key only the project layer file carries", "layer.defaults.agent.model", settings.StoreProject, []string{initflow.Layer}},
+		{"a key only the repo settings file carries", "layer.defaults.agent.model", settings.StoreProject, []string{initflow.Layer}},
 		{"a project-layer row a command wrote in a checkout", "agent.model", settings.StoreRepo, nil},
 		{"a key the registry knows nothing about", "no.such.key", settings.StoreLocal, nil},
 	} {
@@ -527,7 +527,7 @@ func TestAfterWriteStagesFollowTheRegistryRow(t *testing.T) {
 	// No command writes one that way today — a key the machine's own config
 	// carries is refused `--layer project`, because that layer is not one of its
 	// own — so the case is reached from here: the machine's own key written into
-	// the project layer file, which is what the store half of the rule is for.
+	// the repo settings file, which is what the store half of the rule is for.
 	t.Run("a key that touches both layers", func(t *testing.T) {
 		names := apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: "budget.mode"}, settings.StoreProject)
 		if !slices.Equal(names, []string{initflow.Policy, initflow.Layer}) {
@@ -890,7 +890,7 @@ func TestAfterWriteSaysWhenTheLayerNeedsTheDefaultBucket(t *testing.T) {
 	if err := publishAfterWrite(t.Context(), cmd, layerHookChange()); err != nil {
 		t.Fatalf("the hook failed: %q\nstdout:\n%s\nstderr:\n%s", ErrorText(err), out, errOut)
 	}
-	if got := errOut.String(); !strings.Contains(got, "Warning: layer not published: the project layer needs the default runs bucket name") {
+	if got := errOut.String(); !strings.Contains(got, "Warning: layer not published: the repo settings needs the default runs bucket name") {
 		t.Errorf("a layer that never applies says nothing:\n%s", got)
 	}
 }

@@ -42,7 +42,7 @@ func TestFindLayerReadsTheBucketEveryTime(t *testing.T) {
 }
 
 // TestProjectLayerOfAnchorsOnTheConfig: the seam a moved command reads the
-// project layer through is findLayer under the selected config's own anchor (the
+// repo settings through is findLayer under the selected config's own anchor (the
 // anchor `fugaro config repos` builds when it runs outside a checkout), so a
 // caller gets the bucket's own object with no note, the line that says what
 // stood in when the read fell back, and an error rather than "no layer" for an
@@ -71,7 +71,7 @@ func TestProjectLayerOfAnchorsOnTheConfig(t *testing.T) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
 	layer, note, err = ProjectReposOf(context.Background(), lc)
-	if err != nil || layer == nil || !strings.Contains(note, "using the cached project layer") || !strings.Contains(note, "old") {
+	if err != nil || layer == nil || !strings.Contains(note, "using the cached repo settings") || !strings.Contains(note, "old") {
 		t.Fatalf("unreachable = %+v, %q, %v", layer, note, err)
 	}
 	layerRead = read
@@ -95,7 +95,7 @@ func TestFindLayerCacheOnlyWhenUnreachable(t *testing.T) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
 	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(3*24*time.Hour))
-	if err != nil || got.Layer == nil || !strings.Contains(got.Note, "using the cached project layer of aurora, 3 days old") {
+	if err != nil || got.Layer == nil || !strings.Contains(got.Note, "using the cached repo settings of aurora, 3 days old") {
 		t.Fatalf("unreachable: %+v, %v", got, err)
 	}
 	if _, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(8*24*time.Hour)); err == nil {
@@ -128,7 +128,7 @@ func TestFindLayerCacheOnlyWhenBucketCannotBeOpened(t *testing.T) {
 		return nil, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
 	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow.Add(3*24*time.Hour))
-	if err != nil || got.Layer == nil || !strings.Contains(got.Note, "using the cached project layer of aurora, 3 days old") {
+	if err != nil || got.Layer == nil || !strings.Contains(got.Note, "using the cached repo settings of aurora, 3 days old") {
 		t.Fatalf("unreachable to open: %+v, %v", got, err)
 	}
 }
@@ -396,7 +396,7 @@ func TestFindLayerOfflineRefusesACacheOfAnotherInstallation(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow.Add(time.Minute))
-			if err != nil || !got.Unknown || got.Layer != nil || !strings.Contains(got.Note, "no project layer of aurora is cached") {
+			if err != nil || !got.Unknown || got.Layer != nil || !strings.Contains(got.Note, "no repo settings of aurora is cached") {
 				t.Fatalf("%s: got %+v, %v", tc.name, got, err)
 			}
 		})
@@ -533,7 +533,7 @@ func TestFindLayerOfflineNoteOnlySaysOfflineWhenPassed(t *testing.T) {
 	}
 }
 
-// Message (2): the "no project layer is cached" note gives its own true
+// Message (2): the "no repo settings is cached" note gives its own true
 // reason in each of its three cases, never the same sentence for all.
 func TestFindLayerOfflineNoteNamesItsTrueReason(t *testing.T) {
 	f := newCloudFixture(t)
@@ -542,12 +542,12 @@ func TestFindLayerOfflineNoteNamesItsTrueReason(t *testing.T) {
 	lc := fileEnv(t, f).lc
 
 	got, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), nil, layerOptions{Lenient: true}, layerNow)
-	if err != nil || !strings.Contains(got.Note, "no project config is selected and no project layer of aurora is cached") {
+	if err != nil || !strings.Contains(got.Note, "no project config is selected and no repo settings of aurora is cached") {
 		t.Fatalf("no config selected, nothing cached: got %+v, %v", got, err)
 	}
 
 	got, err = findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow)
-	if err != nil || strings.Contains(got.Note, "no project config is selected") || !strings.Contains(got.Note, "no project layer of aurora is cached") {
+	if err != nil || strings.Contains(got.Note, "no project config is selected") || !strings.Contains(got.Note, "no repo settings of aurora is cached") {
 		t.Fatalf("--offline with a config selected: got %+v, %v", got, err)
 	}
 
@@ -557,13 +557,13 @@ func TestFindLayerOfflineNoteNamesItsTrueReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{Offline: true}, layerNow.Add(8*24*time.Hour))
-	if err != nil || strings.Contains(got.Note, "no project layer of aurora is cached") || !strings.Contains(got.Note, "days old, over the 7-day offline limit") {
+	if err != nil || strings.Contains(got.Note, "no repo settings of aurora is cached") || !strings.Contains(got.Note, "days old, over the 7-day offline limit") {
 		t.Fatalf("a stale cache: got %+v, %v", got, err)
 	}
 }
 
 // Message (4): a bucket open failure that is not an unreachable network
-// (here, access denied) carries the project layer's context and the
+// (here, access denied) carries the repo settings' context and the
 // bucket, and reads as "no access" through bucketErrFor, not a generic
 // remote failure.
 func TestFindLayerOpenFailureGoesThroughBucketErrFor(t *testing.T) {
@@ -577,7 +577,7 @@ func TestFindLayerOpenFailureGoesThroughBucketErrFor(t *testing.T) {
 		return nil, &googleapi.Error{Code: 403, Message: "forbidden"}
 	}
 	_, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow)
-	if err == nil || !strings.Contains(err.Error(), "no access") || !strings.Contains(err.Error(), "the project layer of aurora") {
+	if err == nil || !strings.Contains(err.Error(), "no access") || !strings.Contains(err.Error(), "the repo settings of aurora") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -762,7 +762,7 @@ func TestReadLayerFile(t *testing.T) {
 // parseCheckoutFugaroYAML converts a findLayer/resolveFugaroYAML error
 // (here, an invalid published object, which is always an error, even in
 // the lenient mode parseCheckoutFugaroYAML always uses) into a single
-// Problem naming "project layer", with a nil Cfg.
+// Problem naming "repo settings", with a nil Cfg.
 func TestParseCheckoutFugaroYAMLConvertsAnErrorToAProblem(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
@@ -771,7 +771,7 @@ func TestParseCheckoutFugaroYAMLConvertsAnErrorToAProblem(t *testing.T) {
 	if cfg != nil {
 		t.Fatalf("cfg = %+v, want nil", cfg)
 	}
-	if len(ps) != 1 || ps[0].Path != "project layer" || !strings.Contains(ps[0].Message, "is invalid") {
+	if len(ps) != 1 || ps[0].Path != "repo settings" || !strings.Contains(ps[0].Message, "is invalid") {
 		t.Fatalf("ps = %+v", ps)
 	}
 }
