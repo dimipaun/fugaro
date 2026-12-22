@@ -146,6 +146,27 @@ func TestUnadmittedHonoursProject(t *testing.T) {
 	}
 }
 
+// A repository a plain entry admits costs no read of the budget.
+func TestBBProjectsWantSkipsPlainlyAdmitted(t *testing.T) {
+	const only = "bitbucket/ws/zz"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	var listed []string
+	for i := range 60 {
+		listed = append(listed, fmt.Sprintf("bitbucket/ws/r%02d", i))
+	}
+	p.AllowRepos = append(p.AllowRepos, listed...)
+	f := &fakeProjects{keys: map[string]string{only: "core"}}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	got, err := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, append(listed, only), p)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("refused %v, %v; want none", got, err)
+	}
+	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{only}) {
+		t.Fatalf("asked %v, want %s alone", f.asked, only)
+	}
+}
+
 // A name that is not canonical is judged by name alone and never sent.
 func TestBBProjectsNeverAsksNonCanonical(t *testing.T) {
 	const good = "bitbucket/ws/a"
