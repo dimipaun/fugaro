@@ -267,14 +267,14 @@ func equalStrings(a, b []string) bool {
 // (loudly, in CI) rather than only discovered on a live publish.
 func TestExecutableKeyValuesCoversEveryExecutableKey(t *testing.T) {
 	p := parseLayerOrFatal(t, layerPreamble+
-		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\n    cache:\n      - { key: [go.sum], paths: [/c], warm: go mod download }\ndefault_profile: svc\n",
+		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\n    cache:\n      - { key: [go.sum], paths: [/c], warm: go mod download }\n    publications:\n      - {names: [api], build: [echo build], version: [echo 1]}\ndefault_profile: svc\n",
 	).Profiles["svc"]
 	for _, key := range config.ExecutableKeys {
 		out := map[string]string{}
 		if err := executableKeyValues(out, p, key); err != nil {
 			t.Errorf("key %s: %v", key, err)
 		}
-		if key == "workflows.*.cache.warm" && len(out) == 0 {
+		if (key == "workflows.*.cache.warm" && len(out) == 0) || (key == "workflows.*.publications" && !strings.Contains(out["publications"], "echo build")) {
 			t.Errorf("key %s rendered nothing", key)
 		}
 	}
