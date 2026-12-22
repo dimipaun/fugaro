@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/billing"
@@ -832,6 +833,30 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 		detail = strings.Join(did, ", ") + "; billing pending"
 	}
 	return &initflow.BillingPausedError{Left: s.billingForAdminBecause(why), Detail: detail}
+}
+
+// writeFirstApplyPending arms the write a creating first run makes just before
+// its first apply: the config with setup_pending: installation and the run's
+// members, so a rerun after a failed apply resumes as a first run
+// (resumesFirstApply). A run that is not a creating first run arms nothing.
+func (e *initEngine) writeFirstApplyPending() {
+	if e.old != nil || e.path == "" || e.r.res.Created == "" {
+		return
+	}
+	e.r.beforeFirstApply = func() error {
+		next := *e.lc
+		next.SetupPending = "installation"
+		next.Terraform.Operators = slices.Clone(e.spec.Launchers)
+		next.Terraform.Admins = slices.Clone(e.spec.Operators)
+		carried := e.r.carryBakeAnswer(&next)
+		if err := e.r.writeLocalConfig(&next, e.path, nil, true); err != nil {
+			return err
+		}
+		if carried {
+			e.r.noteBakeRebuild()
+		}
+		return nil
+	}
 }
 
 // refusedLinkWhy is the refused link in one sentence, for the pause's block.
