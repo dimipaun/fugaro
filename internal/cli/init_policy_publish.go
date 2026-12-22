@@ -170,7 +170,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// carries no mode at all is a member this file states and the node does not,
 	// which is what the settings read marks unpublished. The file itself loses
 	// the word in AB8b, not here.
-	add("budget.mode", publishedMode(lc.Budget.Mode), p.Budget.Mode, true)
+	add("budget.mode", publishedMode(lc.BudgetMode()), p.Budget.Mode, true)
 	add("budget.per_run_usd", lc.Budget.PerRunUSD, p.Budget.PerRunUSD, true)
 	add("budget.max_run_tokens", lc.Budget.MaxRunTokens, p.Budget.MaxRunTokens, true)
 	add("budget.allowed_models", lc.Budget.AllowedModels, p.Budget.AllowedModels, false)

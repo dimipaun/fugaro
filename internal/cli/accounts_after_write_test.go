@@ -56,7 +56,7 @@ func accountsAfterWriteTwoLines(t *testing.T, screen string, handed []afterWrite
 
 func TestAccountsPoolAfterWriteIsTwoLines(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
-	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "claude", "--owner", "owner@example.com")
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "--shared", "claude", "--owner", "owner@example.com")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
@@ -121,7 +121,7 @@ func TestAccountsPoolFailedWriteDoesNotPrintTheDetailsTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "claude", "--owner", "owner@example.com")
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "--shared", "claude", "--owner", "owner@example.com")
 	if err == nil {
 		t.Fatal("the write into a read-only directory succeeded")
 	}
@@ -138,7 +138,7 @@ func TestAccountsPoolFailedWriteDoesNotPrintTheDetailsTwice(t *testing.T) {
 
 func TestAccountsPoolAddWithAMemberAfterWriteIsTwoLines(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
-	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "fresh", "oauth-one", "--owner", "owner@example.com")
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "--shared", "fresh", "oauth-one", "--owner", "owner@example.com")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}

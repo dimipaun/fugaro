@@ -39,7 +39,11 @@ const (
 	// ModeSet values below when a person or an update set it. It is written
 	// beside the mode with operator credentials, and nothing under config is
 	// writable by a run token.
-	PathModeSet    = "config/modeSet"
+	PathModeSet = "config/modeSet"
+	// PathCapsSet records who wrote the caps: ChosenByUpdate when `fugaro update`
+	// seeded them for a launcher-pool chain, ChosenByOwner once `fugaro budget set`
+	// writes one. Absent means no update wrote any.
+	PathCapsSet    = "config/capsSet"
 	PathKillGlobal = "config/kill/global"
 	PathMark       = "fugaro/mark"
 	PathProject    = "fugaro/project"

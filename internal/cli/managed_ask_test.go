@@ -759,7 +759,7 @@ func TestManagedAskIsOnTheCommandsItBelongsTo(t *testing.T) {
 		{[]string{"update", "--help"}, true},
 		{[]string{"settings", "set", "--help"}, true},
 		{[]string{"settings", "unset", "--help"}, true},
-		{[]string{"accounts", "add", "--help"}, true},
+		{[]string{"accounts", "add", "--shared", "--help"}, true},
 		{[]string{"image", "refresh", "--help"}, true},
 		{[]string{"setup", "--help"}, false}, // declared, hidden and refused by name
 		{[]string{"image", "build", "--help"}, false},
