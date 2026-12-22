@@ -51,7 +51,7 @@ func TestDoctorProgressOnlyOnATerminal(t *testing.T) {
 
 func TestTroubleshootDoctorCaptureHasNoProgress(t *testing.T) {
 	newDoctorRig(t)
-	out, err := troubleshootDoctor(context.Background())
+	out, err := troubleshootDoctor(context.Background(), cloudOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

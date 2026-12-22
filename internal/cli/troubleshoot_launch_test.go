@@ -58,7 +58,7 @@ func tcLaunchFixture(t *testing.T) (*projectJobFixture, troubleshootCloudJob) {
 // the seam the tier calls.
 func tcLaunchPlan(t *testing.T) troubleshootCloudJob {
 	t.Helper()
-	job, err := troubleshootCloudPlan(t.Context(), tcEvidence())
+	job, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{})
 	if err != nil {
 		t.Fatalf("planning the cloud diagnosis: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestTroubleshootLaunchRefusedForAViewer(t *testing.T) {
 func TestTroubleshootLaunchOutsideACheckoutDeclines(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	_, err := troubleshootCloudPlan(t.Context(), tcEvidence())
+	_, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{})
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a plan outside a checkout: err = %v (exit %d), want a refusal", err, ExitCode(err))
 	}
