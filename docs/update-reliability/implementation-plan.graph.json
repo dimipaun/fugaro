@@ -1,0 +1,447 @@
+{
+ "schema_version": 3,
+ "plan": "docs/update-reliability/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "G1",
+   "title": "one gcloud runner that never waits on a terminal",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gcloudexec/gcloudexec.go",
+     "internal/gcloudexec/gcloudexec_test.go",
+     "internal/billing/gcloud.go",
+     "internal/cli/reviewverify.go",
+     "ee/licence/mint/kms.go"
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "title": "an expired gcloud login refuses once, naming gcloud auth login",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/personid.go",
+     "internal/cli/personid_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "the person route answers a throttle with 429 and its reset",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy_person.go",
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_person_test.go",
+     "internal/credsvc/bitbucketproxy_person_contract_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the CLI names a throttle and its wait",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/httpjson/httpjson.go",
+     "internal/gitprov/httpjson/httpjson_test.go",
+     "internal/repofiles/reader.go",
+     "internal/repofiles/reader_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "one read per repository per update",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_lift.go",
+     "internal/cli/update_repos.go",
+     "internal/initflow/stage.go",
+     "internal/cli/update_repos_test.go",
+     "internal/cli/update_lift_refuse_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "advisory reads stop at a throttle; a throttled rebuild names the wait",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_lift.go",
+     "internal/cli/update_repos_read.go",
+     "internal/cli/init_images_catalog.go",
+     "internal/cli/update_throttle_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "publish the shared config once, at the end",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/update_screen_summary.go",
+     "internal/cli/sharedcfg_test.go",
+     "internal/cli/update_shared_config_test.go"
+    ]
+   }
+  },
+  {
+   "id": "Q1",
+   "title": "a retirement with nothing to retire stays quiet",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_retire.go",
+     "internal/cli/update_retire_root_test.go"
+    ]
+   }
+  },
+  {
+   "id": "Q2",
+   "title": "one line for a note that repeats across repositories",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/update_screen_summary.go",
+     "internal/cli/init_retire.go",
+     "internal/cli/update_repo_records.go",
+     "internal/cli/update_warn_group_test.go"
+    ]
+   }
+  },
+  {
+   "id": "Q3",
+   "title": "the summary block opens with a SUMMARY rule",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/report/summary.go",
+     "internal/report/summary_test.go",
+     "internal/cli/doctor_render.go",
+     "internal/cli/doctor_render_test.go",
+     "internal/cli/update_screen_budget_test.go",
+     "isRule"
+    ]
+   }
+  },
+  {
+   "id": "N1",
+   "title": "repos add compares against the default it is about to publish",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FS1",
+   "title": "setup names a resumed answer and the right source (S1, S2, S4)",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/setup.go",
+     "internal/cli/setup_resume_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FS3",
+   "title": "a model_grades that update cannot remove names the hand edit",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_grades_migrate.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/update_grades_migrate_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FE1",
+   "title": "level-effort rows are one type and name the craft key",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/settings/meta_agent.go",
+     "internal/settings/meta_layer.go",
+     "internal/config/scope.go",
+     "docs/repo-settings.md"
+    ]
+   }
+  },
+  {
+   "id": "FE2",
+   "title": "settings set on a level effort points at the craft key",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/settings_set.go",
+     "internal/cli/settings_set_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FE3",
+   "title": "project-pool pointers say --shared",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/setup/reference/decisions.md",
+     "docs/multi-model.md",
+     "internal/cli/accounts_add.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "FR1",
+   "title": "run-branch helpers exclude review mode",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/launch_budget.go",
+     "internal/credsvc/launch_start.go",
+     "internal/cli/launch_budget_test.go",
+     "internal/credsvc/launch_start_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FR2",
+   "title": "a fan-out context ref on Bitbucket goes through the proxy",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run_context_bitbucket_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FR3",
+   "title": "the working skill and status.md name a draft kept on request",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/working/SKILL.md",
+     "plugin/skills/working/reference/launch.md",
+     "docs/status.md"
+    ]
+   }
+  },
+  {
+   "id": "FD1",
+   "title": "the docs owed from 0.46.0 (R4, O3)",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/config-management/reconciliation.md",
+     "docs/releases/v0.46.0.md",
+     "docs/job-launch-grant/README.md"
+    ]
+   }
+  },
+  {
+   "id": "FK1",
+   "title": "the context progress line keeps the log and ends its frame (K1\u2013K4)",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/catalog_copy.go",
+     "internal/cli/catalog_copy_progress_test.go",
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/image_build_catalog_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FM1",
+   "title": "an argv element is redacted as one token",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/providers.go",
+     "internal/cli/report_invocation_log.go",
+     "internal/config/redact_url_fuzz_test.go",
+     "internal/cli/url_leaks_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FM2",
+   "title": "no raw RTDB value in an error",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/credentials_mobile.go",
+     "internal/cli/credentials_mobile_test.go",
+     "internal/firestore/client.go",
+     "internal/firestore/client_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FO1",
+   "title": "a stage's effort pin is always in managed settings",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/agentenv.go",
+     "internal/runner/stageeffort_test.go"
+    ]
+   }
+  },
+  {
+   "id": "FO2",
+   "title": "a two-pool launch is refused",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/personal_pools_default_end_to_end_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "G2",
+   "needs": "G1",
+   "reason": "classifies the stderr line G1's runner starts returning"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "consumes repofiles.Throttled; a contract for one struct gains nothing"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "one file: internal/cli/update_lift.go"
+  },
+  {
+   "task": "Q2",
+   "needs": "P1",
+   "reason": "two files: internal/cli/init.go, internal/cli/update_screen_summary.go"
+  },
+  {
+   "task": "Q2",
+   "needs": "Q1",
+   "reason": "one file: internal/cli/init_retire.go"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
