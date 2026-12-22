@@ -148,6 +148,10 @@ type projectStage struct {
 	started bool
 }
 
+// projectClientsSeen is told the quota project of each client set built: a
+// test's view of who pays, since the fakes send no quota header.
+var projectClientsSeen func(quota string)
+
 func newProjectStage(e *initEngine) *projectStage {
 	return &projectStage{e: e, id: e.r.o.cloud.gcpProject}
 }
@@ -194,6 +198,9 @@ func (s *projectStage) clients(ctx context.Context) error {
 }
 
 func (s *projectStage) newClients(ctx context.Context, quota string) (*infra.ProjectClients, error) {
+	if projectClientsSeen != nil {
+		projectClientsSeen(quota)
+	}
 	ep := s.e.lc.Endpoints
 	pc, err := infra.NewProjectClients(ctx, infra.ProjectEndpoints{ResourceManager: ep.ResourceManager, Firebase: ep.FirebaseManagement, Billing: ep.CloudBilling,
 		ServiceUsage: ep.ServiceUsage, QuotaProject: quota}, ep.NoAuth, nil)
@@ -203,21 +210,49 @@ func (s *projectStage) newClients(ctx context.Context, quota string) (*infra.Pro
 	return pc, nil
 }
 
-// billToProject makes the project the quota of every call from here on, once
-// it exists (before that there is no project to bill, and the credentials' own
-// quota project answers). Each API it is billed through is turned on first,
-// one line each.
+// billToProject turns on the APIs the project is billed through, one line
+// each, on clients with no quota override: the credentials' quota project
+// pays, because the new project cannot yet (a preflight checked it can). Only
+// then does the project become the quota of every call from here on.
 func (s *projectStage) billToProject(ctx context.Context) error {
-	pc, err := s.newClients(ctx, s.id)
+	first, err := s.newClients(ctx, "")
 	if err != nil {
 		return err
 	}
-	if err := infra.EnableForProject(ctx, pc, s.id, func(api string) {
+	if err := infra.EnableForProject(ctx, first, s.id, func(api string) {
 		fmt.Fprintf(s.e.r.w, "enabled %s in %s\n", api, s.id)
 	}); err != nil {
 		return s.fail(err)
 	}
+	pc, err := s.newClients(ctx, s.id)
+	if err != nil {
+		return err
+	}
 	s.pc = pc
+	return nil
+}
+
+// quotaPreflight stops a creation whose first enables the quota project cannot
+// pay for, before anything exists. A read it cannot make only warns.
+func (s *projectStage) quotaPreflight(ctx context.Context) error {
+	quota := os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")
+	if quota == "" {
+		_, quota = adcInfo()
+	}
+	if quota == "" {
+		return userErr("no quota project in your credentials: run gcloud auth application-default set-quota-project <project>. Nothing was created")
+	}
+	if err := s.clients(ctx); err != nil {
+		return err
+	}
+	off, err := infra.QuotaProjectAPIsOff(ctx, s.pc, quota)
+	if err != nil {
+		fmt.Fprintf(s.e.r.w, "warning: could not check the APIs on quota project %s: going on\n", sanitized(quota))
+		return nil
+	}
+	if len(off) > 0 {
+		return userErr("quota project %s has APIs off: run gcloud services enable %s --project %s and rerun. Nothing was created", sanitized(quota), strings.Join(off, " "), sanitized(quota))
+	}
 	return nil
 }
 
@@ -608,6 +643,11 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 		return initflow.Outcome{}, &initflow.NeedsYouError{Left: s.Left()}
 	}
 	s.started = true
+	if s.create {
+		if err := s.quotaPreflight(ctx); err != nil {
+			return initflow.Outcome{}, err
+		}
+	}
 	if err := s.read(ctx); err != nil {
 		return initflow.Outcome{}, s.fail(err)
 	}
@@ -681,10 +721,10 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 		fmt.Fprintf(r.w, "adopted existing project %s (it held nothing of Fugaro's)\n", s.id)
 	}
 	if s.addFirebase {
-		if err := infra.AddFirebase(ctx, s.pc, s.id); err != nil {
+		if err := infra.RetryUserProjectDenied(ctx, func() error { return infra.AddFirebase(ctx, s.pc, s.id) }); err != nil {
 			return initflow.Outcome{}, s.fail(err)
 		}
-		if err := infra.VerifyFirebase(ctx, s.pc, s.id); err != nil {
+		if err := infra.RetryUserProjectDenied(ctx, func() error { return infra.VerifyFirebase(ctx, s.pc, s.id) }); err != nil {
 			return initflow.Outcome{}, s.fail(err)
 		}
 		did = append(did, "added Firebase")
@@ -713,7 +753,7 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 		if !ok {
 			return initflow.Outcome{}, s.declined("linking billing account " + acct)
 		}
-		if err := infra.LinkBilling(ctx, s.pc, s.id, acct, !created); err != nil {
+		if err := infra.RetryUserProjectDenied(ctx, func() error { return infra.LinkBilling(ctx, s.pc, s.id, acct, !created) }); err != nil {
 			var pe *infra.ProjectError
 			if errors.As(err, &pe) && pe.Kind == infra.ProjectLinkGuard {
 				fmt.Fprintln(r.w, pe.Error())
@@ -729,7 +769,7 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 			}
 			return initflow.Outcome{}, s.fail(err)
 		}
-		if err := infra.VerifyBilling(ctx, s.pc, s.id); err != nil {
+		if err := infra.RetryUserProjectDenied(ctx, func() error { return infra.VerifyBilling(ctx, s.pc, s.id) }); err != nil {
 			return initflow.Outcome{}, s.fail(err)
 		}
 		did = append(did, "linked billing")

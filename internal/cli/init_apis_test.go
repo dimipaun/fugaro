@@ -19,9 +19,9 @@ const enableCommand = "gcloud services enable cloudresourcemanager.googleapis.co
 // noEnableWait makes the retries after an enable immediate.
 func noEnableWait(t *testing.T, n int) {
 	t.Helper()
-	old := resourceManagerRetries
-	resourceManagerRetries = make([]time.Duration, n)
-	t.Cleanup(func() { resourceManagerRetries = old })
+	old := infra.PropagationRetries
+	infra.PropagationRetries = make([]time.Duration, n)
+	t.Cleanup(func() { infra.PropagationRetries = old })
 }
 
 // With Cloud Resource Manager disabled, the project's name typed at a terminal
