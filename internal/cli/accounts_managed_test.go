@@ -207,7 +207,7 @@ const (
 		"Name only this checkout's repository, or run without --repos."
 	// accountsAddRefusalToken is the step no gate admits, reached by a session
 	// the gate admitted the declaration to.
-	accountsAddRefusalAgent = "an agent session can't add a Claude account here: run fugaro accounts add team-a in your own terminal"
+	accountsAddRefusalAgent = "an agent session can't add a Claude account here: run fugaro accounts add team-a --shared in your own terminal"
 	accountsAddRefusalToken = "No token was stored for Claude account team-a: a session may write the declaration, and never the token.\n" +
 		"Run this in your own terminal, not in an agent session."
 	// accountsAddRefusalKey is the same step for a name the config already

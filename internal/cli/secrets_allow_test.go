@@ -768,7 +768,7 @@ func TestAgentSessionCannotStoreAnAccountToken(t *testing.T) {
 	t.Setenv(accountsAddAgent, "1")
 
 	for name, want := range map[string]string{
-		"claude-oauth-token":        "an agent session can't add a Claude account here: run fugaro accounts add default in your own terminal",
+		"claude-oauth-token":        "an agent session can't add a Claude account here: run fugaro accounts add default --shared in your own terminal",
 		"claude-oauth-token-team-a": accountsAddRefusalAgent,
 	} {
 		_, _, err := executeStdin(t, addToken()+"\n", "secrets", "set", name, "--project-wide")
