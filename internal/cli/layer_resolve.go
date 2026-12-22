@@ -149,6 +149,18 @@ func projectLayerOf(ctx context.Context, lc *localcfg.Config) (*config.ProjectRe
 // all does a cached copy up to 7 days old stand in, with a note. A present
 // but invalid object is an error; it never counts as none.
 func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc *localcfg.Config, o layerOptions, now time.Time) (foundLayer, error) {
+	fl, err := readLayer(ctx, getenv, data, lc, o, now)
+	if err == nil && fl.Layer != nil && fl.Layer.HadModelGrades {
+		note := "the repo settings still hold defaults.model_grades, which is ignored: run " + selfCommand() + " update to remove it"
+		if fl.Note != "" {
+			note = fl.Note + "; " + note
+		}
+		fl.Note = note
+	}
+	return fl, err
+}
+
+func readLayer(ctx context.Context, getenv func(string) string, data []byte, lc *localcfg.Config, o layerOptions, now time.Time) (foundLayer, error) {
 	project, gcp, ok := anchorOf(data)
 	if !ok {
 		return foundLayer{}, nil // not anchored; the parse reports a malformed file
