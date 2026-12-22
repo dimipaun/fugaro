@@ -612,6 +612,9 @@ type Pause struct {
 	// deciding pool for the reason Slip.Pool and Slip.NamedPool are: which pool
 	// decided a grant and which pool a launch asked for are two facts.
 	Pool string `json:"pool,omitempty"`
+	// ResolvedPool is the slip's pinned sole personal pool (SlipChain), which the
+	// resume grant pins again (D4770).
+	ResolvedPool string `json:"resolved_pool,omitempty"`
 	// ResumeAt is the instant the service decided the pause ends, in epoch
 	// milliseconds UTC — the unit the wire's resume_at and the node's resume_at
 	// are in. It is this service's figure, computed when the run's call was

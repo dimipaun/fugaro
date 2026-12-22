@@ -949,6 +949,9 @@ func grantOf(binding *slipBinding) *creds.SlipChain {
 // namedPoolOf is the pool the run's launch asked for, "" when it named none.
 func namedPoolOf(binding *slipBinding) string {
 	if g := grantOf(binding); g != nil {
+		if g.NamedPool == "" {
+			return g.ResolvedPool
+		}
 		return g.NamedPool
 	}
 	return ""

@@ -612,6 +612,7 @@ func (s *Server) pauseRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	rec := creds.Pause{
 		Launcher:      b.slip.Launcher,
 		Pool:          b.slip.NamedPool,
+		ResolvedPool:  b.slip.ResolvedPool,
 		ResumeAt:      asked.resumeAt.UnixMilli(),
 		Chain:         asked.chain.root,
 		PausedSeconds: asked.chain.pausedSeconds + asked.seconds,
@@ -892,7 +893,11 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 	// The pool the resumed run's credentials are decided from is the one the
 	// PAUSED run's launcher resolves for this project, out of the pool its own
 	// launch named (PL6, D3191): the orchestrator's designation decides nothing.
-	pool, _, err := designatedPool(ctx, rec.Launcher, rec.Pool)
+	named := rec.Pool
+	if named == "" {
+		named = rec.ResolvedPool
+	}
+	pool, _, err := designatedPool(ctx, rec.Launcher, named)
 	if err != nil {
 		refuse(StatusUnavailable, ErrorStateUnavailable,
 			"the pool a resumed run draws on could not be resolved")
@@ -940,8 +945,9 @@ func (s *Server) resumeGrant(ctx context.Context, w http.ResponseWriter, ask pau
 		Pool:            pool.Pool,
 		Resumes:         req.Resumes,
 		SlipChain: creds.SlipChain{
-			Sources:   append([]creds.GrantSource(nil), req.Sources...),
-			NamedPool: rec.Pool,
+			Sources:      append([]creds.GrantSource(nil), req.Sources...),
+			NamedPool:    rec.Pool,
+			ResolvedPool: rec.ResolvedPool,
 		},
 		MaxRuntime: runtime,
 	}
