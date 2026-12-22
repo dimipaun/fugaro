@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // update_orchestrator.go is the resident orchestrator's writer (mobile plan
@@ -60,10 +64,8 @@ func (e *initEngine) orchestratorVerdict(doc []byte, image string) (write bool, 
 	if b := e.lc.Budget; b != nil {
 		names = append(names, b.FirebaseProject)
 	}
-	for _, n := range names {
-		if orchestrator.NeverBelong(n) != nil {
-			return false, n + " is the owner's own installation"
-		}
+	if n := orchestratorNeverHere(names...); n != "" {
+		return false, n + " is the owner's own installation"
 	}
 	held, err := infra.OrchestratorRecorded(doc)
 	switch {
@@ -223,4 +225,38 @@ func orchestratorInstallLabel(wrote bool) string {
 		return " (this release's credentials service and the resident orchestrator)"
 	}
 	return " (this release's credentials service)"
+}
+
+// orchestratorNeverHere is the first of names the orchestrator's never-list
+// covers, or "" when it covers none.
+func orchestratorNeverHere(names ...string) string {
+	for _, n := range names {
+		if n != "" && orchestrator.NeverBelong(n) != nil {
+			return n
+		}
+	}
+	return ""
+}
+
+// forgetOrchestratorPairingKey takes the pairing-key secret out of the state on
+// an installation the never-list covers, before the plan that drops the block:
+// its prevent_destroy refuses that plan otherwise. The secret stays in Secret
+// Manager, as every secret Fugaro stops managing does.
+func (r *initRun) forgetOrchestratorPairingKey(ctx context.Context, t *tf.TF) {
+	st, err := t.ShowState(ctx)
+	if err != nil {
+		r.warn(fmt.Sprintf("the orchestrator's pairing key stays in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+		return
+	}
+	if !slices.Contains(st.Addresses(), infra.OrchestratorPairingKeyAddress) {
+		return
+	}
+	removed, _, err := infra.RemoveFromState(ctx, t.StateRm, []string{infra.OrchestratorPairingKeyAddress})
+	if err != nil {
+		r.warn(fmt.Sprintf("the orchestrator's pairing key stays in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+		return
+	}
+	if len(removed) > 0 {
+		fmt.Fprintln(r.w, "retiring the resident orchestrator, which never runs on this installation; its pairing-key secret is kept")
+	}
 }

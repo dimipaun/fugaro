@@ -244,3 +244,43 @@ func holdOrchestratorBlock(t *testing.T, r *convergeRig) {
 		t.Fatal(err)
 	}
 }
+
+// The never-list's installation drops the block a failed update recorded, so
+// the next plan retires the orchestrator instead of starting a service that
+// refuses to run there. Mutation: carry the block unconditionally and this
+// test reports it in the document.
+func TestPrepareDropsTheOrchestratorBlockOnANeverListInstallation(t *testing.T) {
+	for _, spec := range []infra.InstallationSpec{
+		{Project: "fugaro-belong", FugaroProject: "belong"},
+		{Project: "proj-1234", FugaroProject: "belong"},
+	} {
+		dir := t.TempDir()
+		const held = `{"project": "fugaro-belong", "orchestrator": {"account_id": "fugaro-orch", "firebase_project": "fugaro-belong", "signer_account_id": "fugaro-token-signer"}}`
+		path := infra.WorkdirVarsPath(dir, "installation")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(held), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wd, err := infra.PrepareWorkdir(dir, "installation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Region, spec.RunsBucket, spec.StateBucket = "us-east5", "fugaro-runs-x", "fugaro-state-x"
+		if _, err := prepare(wd, spec, infra.Imports{}, nil, false); err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		now, err := wd.Vars()
+		if err != nil {
+			t.Fatal(err)
+		}
+		held2, err := infra.OrchestratorRecorded(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held2 {
+			t.Errorf("project %s/%s: the never-list covers it and the orchestrator block was carried:\n%s", spec.FugaroProject, spec.Project, now)
+		}
+	}
+}

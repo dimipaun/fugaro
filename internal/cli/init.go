@@ -4651,9 +4651,15 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 	// data-bearing under D1551, so the run is refused and the installation stops
 	// converging — the same shape as the four above, and the same one missed
 	// update.
-	for _, prev := range documents {
-		if vars, err = infra.CarriedOrchestrator(vars, prev); err != nil {
-			return nil, userErr("reading the installation's tfvars: %v", err)
+	//
+	// Except where the never-list covers the installation: the service refuses
+	// to start there, so a carried block fails every apply. Dropping it retires
+	// the orchestrator (installRoot forgets the pairing key and admits the rest).
+	if orchestratorNeverHere(spec.FugaroProject, spec.Project) == "" {
+		for _, prev := range documents {
+			if vars, err = infra.CarriedOrchestrator(vars, prev); err != nil {
+				return nil, userErr("reading the installation's tfvars: %v", err)
+			}
 		}
 	}
 	// And the licence renewal job's block (K4.2), the last of the keys this spec
@@ -5214,6 +5220,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err != nil {
 		return outs, false, err
 	}
+	orchestratorRetiring := orchestratorNeverHere(spec.FugaroProject, spec.Project) != ""
+	if orchestratorRetiring {
+		r.forgetOrchestratorPairingKey(ctx, t)
+	}
 	// What the installation already is: its name may not change, and an
 	// unnamed one is named only on request. Before any plan.
 	var prior infra.InstallationOutputs
@@ -5333,6 +5343,11 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// infra.CatalogCheckRecordsRowsAllowDelete).
 		identity = append(identity, infra.BuildIdentityRecordsRowsAllowDelete(plan)...)
 		identity = append(identity, infra.CatalogCheckRecordsRowsAllowDelete(plan)...)
+		// The resident orchestrator retired from an installation its never-list
+		// covers: the account, its grants, the service and the tick go.
+		if orchestratorRetiring {
+			identity = append(identity, infra.OrchestratorRetireAllowDelete(plan)...)
+		}
 		// The addresses of the project jobs this run retired on the way in:
 		// their instances are out of the state, so the plan's own deletes at
 		// them are the service accounts and grants the retired jobs owned, and
