@@ -268,11 +268,8 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 	// whole invocation rather than a call to a helper.
 	t.Run("apply", func(t *testing.T) {
 		applyWorldUnmanaged(t)
-		out, errOut, err := executeStdin(t, "", "apply")
+		_, _, err := executeStdin(t, "", "apply")
 		checkFenceRefusal(t, err, "apply")
-		if said := out + errOut + err.Error(); !strings.Contains(said, managedFencedCommands["apply"]) {
-			t.Errorf("the refusal does not say what apply declines:\n%s", said)
-		}
 	})
 }
 
@@ -304,7 +301,7 @@ func TestFencedCommandWritesNothingOnUnmanaged(t *testing.T) {
 }
 
 // checkFenceRefusal is the one sentence, checked on the refusal of one command:
-// the clause its own entry in the table holds, the project and the read's
+// the project and the read's
 // reason, and the command that flags a project managed — plain, so nothing is
 // typed at a prompt and no flag stands in for the declaration.
 func checkFenceRefusal(t *testing.T, err error, path string) {
@@ -317,9 +314,8 @@ func checkFenceRefusal(t *testing.T, err error, path string) {
 	}
 	said := err.Error()
 	for _, want := range []string{
-		managedFencedCommands[path],
 		initProject, "is not managed",
-		"`" + managedFlagCommand() + "`, run by its owner at their own terminal",
+		"" + managedFlagCommand() + " at your own terminal",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, said)
@@ -552,5 +548,27 @@ func TestFenceReadFailsWarns(t *testing.T) {
 		if req.Method != http.MethodGet {
 			t.Errorf("the warned run wrote through the fence: %s %s", req.Method, req.Path)
 		}
+	}
+}
+
+func TestManagedRefusalIsOneLine(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	project := strings.Repeat("p", 30)
+
+	err := managedRequired(nil, project, "the project carries no fugaro_managed label, so it is not managed")
+	want := project + " is not managed (no fugaro_managed label): run fugaro managed flag at your own terminal"
+	if err.Error() != want {
+		t.Errorf("refusal = %q, want %q", err.Error(), want)
+	}
+	if len(err.Error()) >= 140 {
+		t.Errorf("refusal is %d characters, want under 140", len(err.Error()))
+	}
+
+	err = managedRequired(nil, project, "a reason nobody knows")
+	want = project + " is not managed: run fugaro managed flag at your own terminal"
+	if err.Error() != want {
+		t.Errorf("refusal with no short reason = %q, want %q", err.Error(), want)
 	}
 }

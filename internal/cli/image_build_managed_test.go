@@ -967,7 +967,7 @@ func TestImageBuildUnmanagedIsRefused(t *testing.T) {
 				t.Fatalf("a project that is not managed submitted a build:\n%s%s", out, errOut)
 			}
 			said := out + errOut + err.Error()
-			for _, want := range []string{initProject, "is not managed", "`" + managedFlagCommand() + "`, run by its owner at their own terminal"} {
+			for _, want := range []string{initProject, "is not managed", "" + managedFlagCommand() + " at your own terminal"} {
 				if !strings.Contains(said, want) {
 					t.Errorf("the refusal does not say %q:\n%s", want, said)
 				}

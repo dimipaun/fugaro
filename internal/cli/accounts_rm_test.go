@@ -117,7 +117,7 @@ func TestAccountsRmRefusesUnmanagedWithoutABudgetURL(t *testing.T) {
 	// without the fence here this state writes the removal, meets the fence at
 	// the delete, puts the file back and reports the delete — a sentence about
 	// the wrong thing.
-	if said := err.Error(); !strings.HasPrefix(said, managedFencedCommands["accounts rm"]+": ") {
+	if said := err.Error(); !strings.HasPrefix(said, initProject+" is not managed") {
 		t.Errorf("the refusal is not the fence's own sentence:\n%s", said)
 	}
 	if after := readFileString(t, r.cfg); after != before {
