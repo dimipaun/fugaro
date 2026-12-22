@@ -36,7 +36,7 @@ func (s *svc) personProjectsCall(t *testing.T, req creds.PersonProjectsRequest) 
 
 func personProjectsSvc(t *testing.T, fake *projectsFake) *svc {
 	t.Helper()
-	return projectsSvc(t, fake, func(s *svc, cfg *Config) {
+	s := projectsSvc(t, fake, func(s *svc, cfg *Config) {
 		ac := s.auth.cfg
 		ac.PersonAccounts = []string{testPersonAccount}
 		a, err := NewAuthenticator(ac)
@@ -45,6 +45,9 @@ func personProjectsSvc(t *testing.T, fake *projectsFake) *svc {
 		}
 		cfg.Auth, s.auth = a, a
 	})
+	// The fixture's default selector has no status store, so it answers no "none".
+	s.server.cfg.Selector = NewBitbucketTokenStore(s.pairs, &http.Client{Transport: fake})
+	return s
 }
 
 func personRepos(repos ...string) creds.PersonProjectsRequest {
@@ -184,8 +187,6 @@ func TestPersonProjectsRefusedOnWorkspaceService(t *testing.T) {
 func projectTokenSvc(t *testing.T, fake *projectsFake) *svc {
 	t.Helper()
 	s := personProjectsSvc(t, fake)
-	// The fixture's default selector reads no token record.
-	s.server.cfg.Selector = NewBitbucketTokenStore(s.pairs, &http.Client{Transport: fake})
 	key := config.BitbucketTokenKey("core")
 	s.src.docs = [][]byte{append(s.src.docs[0], []byte(key+": "+fakeCred(t, "core")+"\n")...)}
 	s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
@@ -245,6 +246,7 @@ func TestPersonProjectsHiddenLikeMissing(t *testing.T) {
 func TestPersonProjectsNonesDroppedOnNewTokens(t *testing.T) {
 	fake := newProjectsFake()
 	s := personProjectsSvc(t, fake)
+	s.src.docs = [][]byte{append(s.src.docs[0], []byte(config.BitbucketTokenKey("core")+": "+fakeCred(t, "core")+"\n")...)}
 	s.personProjectsCall(t, personRepos("bitbucket/acme/gone"))
 	s.policy.shared = projectTokenSvc(t, fake).policy.shared
 	s.personProjectsCall(t, personRepos("bitbucket/acme/gone"))
@@ -286,6 +288,43 @@ func TestPersonProjectsHeldTokenHiddenLikeMissing(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A token that is dead and not marked yet, beside a working one, leaves a name
+// out, hidden or missing.
+func TestPersonProjectsDeadTokenHiddenLikeMissing(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		for name, dead := range map[string]string{"legacy token": "bb", "project token": "core"} {
+			t.Run(fmt.Sprintf("%s %d", name, status), func(t *testing.T) {
+				var got [2]int
+				for i, repo := range []string{"bitbucket/acme/other", "bitbucket/acme/gone"} {
+					fake := newProjectsFake()
+					s := projectTokenSvc(t, fake)
+					rt := deadToken{fake, fakeCred(t, dead), status}
+					s.server.cfg.Selector = NewBitbucketTokenStore(s.pairs, &http.Client{Transport: rt})
+					s.policy.shared.BitbucketToken.AllowRepos = []string{"bitbucket/acme/*"}
+					got[i] = len(s.personProjectsCall(t, personRepos(repo)).Repositories)
+				}
+				if got != [2]int{} {
+					t.Errorf("hidden answered %d, missing %d, want both left out", got[0], got[1])
+				}
+			})
+		}
+	}
+}
+
+// deadToken answers status to one token's reads.
+type deadToken struct {
+	next   http.RoundTripper
+	value  string
+	status int
+}
+
+func (d deadToken) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("Authorization") == "Bearer "+d.value {
+		return &http.Response{StatusCode: d.status, Body: http.NoBody}, nil
+	}
+	return d.next.RoundTrip(r)
 }
 
 func TestHeldNonesDropsStaleHold(t *testing.T) {
