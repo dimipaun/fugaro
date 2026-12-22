@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -277,7 +278,13 @@ func defaultBranchParse(ctx context.Context, root string) defaultBranchResult {
 	var result defaultBranchResult
 	result.ref = defaultBranchRef(ctx, root)
 	if result.ref != "" {
-		if data, err := gitCmd(ctx, root, "cat-file", "blob", "refs/remotes/"+result.ref+":fugaro.yaml").Output(); err == nil {
+		blob := "refs/remotes/" + result.ref + ":fugaro.yaml"
+		sz, serr := gitRead(ctx, root, "cat-file", "-s", blob)
+		n, perr := strconv.ParseInt(sz, 10, 64)
+		if serr == nil && perr == nil && config.CheckFugaroYAMLSize(n) != nil {
+			result.read = true
+			result.problems = []config.Problem{{Message: config.ErrFugaroYAMLTooLarge.Error()}}
+		} else if data, err := gitCmd(ctx, root, "cat-file", "blob", blob).Output(); err == nil {
 			result.read, result.data = true, data
 			// The default branch's bytes as this run's own removal offer leaves
 			// them, the way loadCheckoutResolved reads the working tree

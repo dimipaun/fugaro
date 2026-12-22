@@ -440,3 +440,26 @@ func TestAResumeOfAnUnreadableRecordIsNamed(t *testing.T) {
 		})
 	}
 }
+
+// The paths the paused run's guard restored stay on the record of the run that
+// resumes it, so its pull-request footer still names them.
+func TestAResumedRunKeepsTheRestoredReadonlyPaths(t *testing.T) {
+	h := followUpHarness(t, "", nil, implement("feature"), review("ship", 0))
+	ctx := context.Background()
+	store := runstore.Open(h.bucket, repoSlug, runID)
+	prev, err := store.ReadRecord(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev.ReadonlyRestored = []string{"graph/a.json"}
+	if err := store.WriteRecord(ctx, prev); err != nil {
+		t.Fatal(err)
+	}
+	paused(t, h, "implement")
+	h.followUpSpec(t, resumeTask(h, "Carry the change on"))
+	rec, err := h.run(t, implement("resumed"), review("ship", 0))
+	mustReady(t, rec, err)
+	if len(rec.ReadonlyRestored) != 1 || rec.ReadonlyRestored[0] != "graph/a.json" {
+		t.Fatalf("ReadonlyRestored = %q, want the paused run's", rec.ReadonlyRestored)
+	}
+}

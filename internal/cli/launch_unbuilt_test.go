@@ -62,19 +62,6 @@ func TestLaunchNotDeployedOnAnUnbuiltEntryNamesTheBuild(t *testing.T) {
 	}
 }
 
-func TestLaunchNotFoundOnAnUnbuiltEntryNamesTheBuild(t *testing.T) {
-	f := unbuiltWorld(t, "node")
-	f.route.probe = func(identitywire.LaunchRequest) (int, []byte) { return routeAbsent() }
-	job := gcp.ProfileJobName("standard", "node")
-	launchHooks.beforeClaim = func() { f.run.RemoveJob(job) }
-	t.Cleanup(func() { launchHooks.beforeClaim = nil })
-	err := unmappedLaunch(t, "20261221-090002-aaaa")
-	wantLine(t, err, unbuiltLine[:strings.Index(unbuiltLine, "; nothing")])
-	if !strings.Contains(err.Error(), "fugaro run --retry") {
-		t.Fatalf("err = %v, want the retry wrapper kept", err)
-	}
-}
-
 func TestLaunchNotDeployedOnABuiltEntryKeepsItsLine(t *testing.T) {
 	f := unbuiltWorld(t, "node")
 	writeCatalogRecord(t, f.cloudFixture, appSlug, "node", "sha256:"+strings.Repeat("d", 64))

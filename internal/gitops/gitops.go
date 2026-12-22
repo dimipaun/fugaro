@@ -913,10 +913,26 @@ func (r *Repo) CommitAllExcept(ctx context.Context, msg string, except []string)
 // relative to the root, as ChangedPaths returns them. A submodule path is
 // refused, so the push it guards fails rather than carry the change.
 func (r *Repo) RestorePaths(ctx context.Context, rev, msg string, paths []string) error {
-	if !IsFullSHA(rev) {
-		return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+	from := make([]PathRev, len(paths))
+	for i, p := range paths {
+		from[i] = PathRev{Path: p, Rev: rev}
 	}
-	for _, p := range paths {
+	return r.RestorePathsFrom(ctx, msg, from)
+}
+
+// PathRev names a path and the commit RestorePathsFrom puts it back to.
+type PathRev struct{ Path, Rev string }
+
+// RestorePathsFrom is RestorePaths with a commit of its own for each path, all
+// in one commit.
+func (r *Repo) RestorePathsFrom(ctx context.Context, msg string, from []PathRev) error {
+	paths := make([]string, len(from))
+	for i, f := range from {
+		paths[i] = f.Path
+		rev, p := f.Rev, f.Path
+		if !IsFullSHA(rev) {
+			return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+		}
 		if entry, err := r.TreeEntry(ctx, rev, p); err != nil {
 			return err
 		} else if strings.HasPrefix(entry, "160000 ") {
@@ -1426,6 +1442,19 @@ func (r *Repo) ShowFile(ctx context.Context, rev, path string) ([]byte, error) {
 		return nil, fmt.Errorf("refusing to read %q: the path must be relative and clean, without ..", path)
 	}
 	return r.gitRaw(ctx, "--no-replace-objects", "show", "--no-textconv", rev+":"+path)
+}
+
+// ShowFugaroYAML is ShowFile of the repository's fugaro.yaml, refused as
+// config.ErrFugaroYAMLTooLarge by its size, before its bytes are read.
+func (r *Repo) ShowFugaroYAML(ctx context.Context, rev string) ([]byte, error) {
+	n, err := r.BlobSize(ctx, rev, "fugaro.yaml")
+	if err != nil {
+		return nil, err
+	}
+	if err := config.CheckFugaroYAMLSize(n); err != nil {
+		return nil, err
+	}
+	return r.ShowFile(ctx, rev, "fugaro.yaml")
 }
 
 // TrackedPaths returns the paths the index holds under dir, relative to the

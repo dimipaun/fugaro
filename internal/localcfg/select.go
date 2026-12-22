@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
@@ -48,6 +50,10 @@ type SelectInput struct {
 	// checkout's project still has to agree.
 	Creating bool
 	Getenv   func(string) string
+	// Terminal is whether stdin is a terminal. Its zero value counts as none,
+	// so a caller that does not set it fails closed: an IDE marker reads as an
+	// agent.
+	Terminal bool
 	// GCPProject is the GCP project the checkout's fugaro.yaml names, or
 	// --gcp-project: the only way a shared config is found. Never guessed.
 	GCPProject string
@@ -64,7 +70,8 @@ type Selection struct {
 	// may be "".
 	Path, Name string
 	// From is what selected it: "--config", "--project", "checkout",
-	// "FUGARO_PROJECT", "FUGARO_CONFIG", "only project config" or "shared
+	// "FUGARO_PROJECT", "FUGARO_CONFIG", "only project config", "default
+	// project" (saved by the owner, never read in an agent session) or "shared
 	// config" (the one published to the runs bucket: Path is "" then, and
 	// nothing may write it).
 	From string
@@ -91,7 +98,9 @@ func (e *SelectError) Error() string { return e.Msg }
 //  4. $FUGARO_PROJECT;
 //  5. $FUGARO_CONFIG;
 //  6. exactly one project config (unless fugaro setup's --name names another
-//     project: that project's first run).
+//     project: that project's first run);
+//  7. with several, the one whose config lists the checkout's origin
+//     repository, then the saved default project.
 //
 // Two selectors naming different projects are refused (the checkout
 // against --config, --project or $FUGARO_PROJECT; --config against
@@ -265,10 +274,28 @@ func (s *selector) run() (Selection, *Config, error) {
 				}
 			}
 		}
+		if !s.agentSession() {
+			def, derr := ReadDefaultProject(in.Getenv)
+			switch {
+			case derr != nil:
+				note += fmt.Sprintf(" (the saved default project is unreadable: %v)", derr)
+			case def != "" && slices.Contains(names, def):
+				return s.named(def, "default project")
+			case def != "":
+				note += fmt.Sprintf(" (the saved default project %s has no config)", def)
+			}
+		}
 		return Selection{}, nil, &SelectError{Projects: names, Msg: fmt.Sprintf(
 			"several project configs (%s) and nothing selects one%s: run `export FUGARO_PROJECT=<name>` (or pass --project <name>), or run from a checkout whose fugaro.yaml names its project",
 			strings.Join(names, ", "), note)}
 	}
+}
+
+// agentSession is whether the saved default is off limits (D4660): a marked
+// agent session, or a nil Getenv, which fails closed (agentenv.Session reads
+// it as no marker).
+func (s *selector) agentSession() bool {
+	return s.in.Getenv == nil || agentenv.Session(s.in.Getenv, s.in.Terminal) != ""
 }
 
 // named selects project name's config, which from named: its

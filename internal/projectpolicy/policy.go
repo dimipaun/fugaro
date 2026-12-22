@@ -110,6 +110,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1788,12 +1789,47 @@ const (
 // PauseStepHalt and PauseStepPause are the two steps `pause.on_exhausted` is
 // spelled with in this release (D3853): the steps a run may finish on. A list
 // ends in one of them, and the credentials service reads the list in order and
-// takes the first step it reaches. A `continue:<token>` step is the sequence
-// T6 adds; this release refuses it (ValidPause).
+// takes the first step it reaches. A `continue:<token>@<expiry>` step
+// (ContinueStep) comes before them and never ends a list.
 const (
-	PauseStepHalt  = "halt"
-	PauseStepPause = "pause"
+	PauseStepHalt     = "halt"
+	PauseStepPause    = "pause"
+	PauseStepContinue = "continue:"
 )
+
+var continueToken = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// ContinueStep reads a `continue:<token>@<expiry>` step: the service keeps
+// serving that subscription token past its included usage, which the account
+// bills as extra usage, until the RFC 3339 expiry (O2). A step with no expiry
+// or a malformed one is not a continue step: only a token marked for extra
+// usage with an expiry may continue.
+func ContinueStep(step string) (token string, expires time.Time, ok bool) {
+	rest, found := strings.CutPrefix(step, PauseStepContinue)
+	if !found {
+		return "", time.Time{}, false
+	}
+	token, at, found := strings.Cut(rest, "@")
+	if !found || !continueToken.MatchString(token) {
+		return "", time.Time{}, false
+	}
+	expires, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	return token, expires, true
+}
+
+// LeadingContinueSteps is the `continue:` steps that lead the list, before the
+// first step of any other kind: the only ones the credentials service serves, so
+// the one place that says which continue steps are live.
+func LeadingContinueSteps(steps []string) []string {
+	n := 0
+	for n < len(steps) && strings.HasPrefix(steps[n], PauseStepContinue) {
+		n++
+	}
+	return steps[:n]
+}
 
 // Pause is the project's pause settings block (R11): whether pausing is on at
 // all, the in-job floor, the minimum and the maximum. Every member is optional
@@ -1975,7 +2011,13 @@ func validOnExhausted(steps []string, at string) error {
 		switch step {
 		case PauseStepHalt, PauseStepPause:
 		default:
-			return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: %q is not a step this release serves; write %q or %q",
+			if strings.HasPrefix(step, PauseStepContinue) {
+				if _, _, ok := ContinueStep(step); !ok {
+					return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: write continue:<token>@<RFC 3339 expiry>; a continue step needs an expiry", at, i)
+				}
+				continue
+			}
+			return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: %q is not a step this release serves; write %q, %q or continue:<token>@<expiry>",
 				at, i, step, PauseStepHalt, PauseStepPause)
 		}
 	}
@@ -2462,7 +2504,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		if err := dec.Decode(&cs); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: crafts: %w", err)
 		}
-		for _, prob := range config.ValidateCrafts(cs) {
+		for _, prob := range append(config.ValidateCrafts(cs), config.ValidateCraftEfforts(cs)...) {
 			return nil, true, fmt.Errorf("projectpolicy: %s: %s", prob.Path, prob.Message)
 		}
 		// A block that sets no craft is no block, exactly as an empty
@@ -2513,6 +2555,20 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		var cat config.Engines
 		if err := dec.Decode(&cat); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		// An effort outside config.Efforts is refused by the writer and dropped
+		// by every other reader, the engines' own tolerance rule above.
+		for name, e := range cat {
+			for craft, c := range e.Crafts {
+				if c.Effort == "" || config.ValidEffort(c.Effort) {
+					continue
+				}
+				if strict {
+					return nil, true, fmt.Errorf("projectpolicy: engines.%s.crafts.%s.effort: %q must be one of %s", name, craft, c.Effort, strings.Join(config.Efforts, ", "))
+				}
+				c.Effort = ""
+				e.Crafts[craft] = c
+			}
 		}
 		if len(cat) > 0 {
 			p.Engines = cat

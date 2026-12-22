@@ -1159,6 +1159,7 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// that names the account the run used last.
 		OAuthAccount:  "team-a",
 		StageAccounts: map[string]string{"implement": "team-b", "review": "team-a"},
+		StageEfforts:  map[string]string{"implement": "high", "adversarial": "max", "merge_judge": "medium"},
 		// And the owner of the token the run was served with (F16,
 		// docs/secrets-brokering/dynamic-delivery): a launcher's account id
 		// beside the credential's name and the per-stage accounts, which keep
@@ -1369,6 +1370,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		{"a key outside the stage vocabulary", `"implement":"team-b"`, `"deploy":"team-b"`},
 		{"a value longer than the bound", `"review":"team-a"`, `"review":"` + strings.Repeat("a", 65) + `"`},
 		{"a value that is not text", `"implement":"team-b"`, `"implement":5`},
+		{"an effort outside the set", `"adversarial":"max"`, `"adversarial":"banana"`},
+		{"an effort stage outside the vocabulary", `"adversarial":"max"`, `"deploy":"max"`},
 	} {
 		if !bytes.Contains(data, []byte(tc.old)) {
 			t.Fatalf("fixture lacks the literal this test replaces (%s): %s", tc.name, data)
@@ -1380,6 +1383,16 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		if err := sch.Validate(bad); err == nil {
 			t.Errorf("schema accepts %s: %s", tc.name, tc.new)
 		}
+	}
+	// triage is a stage key a run records beside the others (the runner's
+	// stageTriage), and the fixture's own substring checks keep it out of the
+	// record itself.
+	triage, err := jsonschema.UnmarshalJSON(bytes.NewReader(bytes.Replace(data, []byte(`"adversarial":"max"`), []byte(`"triage":"max"`), 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(triage); err != nil {
+		t.Errorf("schema rejects a triage stage effort: %v", err)
 	}
 	// The bound's other side, so the refusal above is the bound and not a rule
 	// that refuses any long name: 64 runes are what the field holds.

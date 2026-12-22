@@ -719,10 +719,9 @@ type run struct {
 	// ref than its base branch (--ref develop with base_branch main).
 	baseSHA, startSHA string
 	// readonly is readonly_paths as the start commit's fugaro.yaml names it,
-	// read once (readonlyRead); readonlyRestored is what the guard put back.
-	readonly         []string
-	readonlyRead     bool
-	readonlyRestored []string
+	// read once (readonlyRead); what the guard put back is on the record.
+	readonly     []string
+	readonlyRead bool
 	// verifySettings is the verify settings bootstrap resolved from the
 	// workflow, handed to this run's own verifies from memory so a workflow.json
 	// the agent rewrites reaches neither the command nor the shard selection
@@ -4070,7 +4069,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// so what the guard compared against is in the record.
 		r.startSHA, startErr = repo.CommitOf(ctx, "refs/heads/"+branch)
 		r.rec.StartSHA = r.startSHA
-		data, err := os.ReadFile(filepath.Join(r.d.WorkDir, "fugaro.yaml"))
+		data, err := config.ReadFugaroYAML(filepath.Join(r.d.WorkDir, "fugaro.yaml"))
 		if err != nil {
 			return fmt.Errorf("reading fugaro.yaml at %s: %w", spec.Ref, err)
 		}

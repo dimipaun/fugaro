@@ -12,6 +12,45 @@ import (
 // a checkout is somebody else's until it is trusted.
 const MaxCheckoutFile = 1 << 20
 
+// MaxFugaroYAML is the most a repository's fugaro.yaml may hold, in every
+// reader of it: a larger file is refused with ErrFugaroYAMLTooLarge.
+const MaxFugaroYAML = 256 << 10
+
+// ErrFugaroYAMLTooLarge is the one line every reader of a fugaro.yaml refuses
+// an oversize file with.
+var ErrFugaroYAMLTooLarge = errors.New("fugaro.yaml is larger than 256 KiB: shorten it")
+
+// CheckFugaroYAMLSize refuses a fugaro.yaml of n bytes when it is over the cap.
+func CheckFugaroYAMLSize(n int64) error {
+	if n > MaxFugaroYAML {
+		return ErrFugaroYAMLTooLarge
+	}
+	return nil
+}
+
+// ReadFugaroYAML is ReadRegular capped at MaxFugaroYAML, which refuses an
+// oversize file as ErrFugaroYAMLTooLarge before reading more than the cap.
+func ReadFugaroYAML(path string) ([]byte, error) {
+	data, err := ReadRegular(path, MaxFugaroYAML)
+	if errors.Is(err, errTooLarge) {
+		return nil, ErrFugaroYAMLTooLarge
+	}
+	return data, err
+}
+
+type tooLargeError struct {
+	path string
+	max  int64
+}
+
+func (e *tooLargeError) Error() string {
+	return fmt.Sprintf("%s is larger than %d bytes: not read", e.path, e.max)
+}
+
+func (e *tooLargeError) Is(target error) bool { return target == errTooLarge }
+
+var errTooLarge = errors.New("file too large")
+
 // ReadRegular reads a file of a checkout: only a regular file (never a
 // symlink, which could name any file the user can read, nor a FIFO or a
 // device, which could block the read or never end), of at most max bytes. A
@@ -32,7 +71,7 @@ func ReadRegular(path string, max int64) ([]byte, error) {
 	case !m.IsRegular():
 		return nil, fmt.Errorf("%s is not a regular file: not read", path)
 	case fi.Size() > max:
-		return nil, fmt.Errorf("%s is larger than %d bytes: not read", path, max)
+		return nil, &tooLargeError{path, max}
 	}
 	f, err := openRegular(path)
 	if err != nil {
@@ -49,7 +88,7 @@ func ReadRegular(path string, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(data)) > max {
-		return nil, fmt.Errorf("%s is larger than %d bytes: not read", path, max)
+		return nil, &tooLargeError{path, max}
 	}
 	return data, nil
 }

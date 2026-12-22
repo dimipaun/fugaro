@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1367,6 +1368,12 @@ func checkoutFugaroYAMLAtRef(ctx context.Context, root, ref string) ([]byte, err
 	}
 	if listed == "" {
 		return nil, fmt.Errorf("%s has %w", at, errNoConfigAtRef)
+	}
+	sz, err := gitRead(ctx, root, "cat-file", "-s", at+":fugaro.yaml")
+	if n, perr := strconv.ParseInt(sz, 10, 64); err == nil && perr == nil {
+		if err := config.CheckFugaroYAMLSize(n); err != nil {
+			return nil, err
+		}
 	}
 	out, err := gitCmd(ctx, root, "cat-file", "blob", at+":fugaro.yaml").CombinedOutput()
 	if err != nil {

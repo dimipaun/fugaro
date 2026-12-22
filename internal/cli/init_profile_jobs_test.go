@@ -111,7 +111,7 @@ func TestRefinedJobsSkipsAnUnbuiltEntry(t *testing.T) {
 	if len(s.spec.ProfileJobs) != 2 {
 		t.Fatal("the caller's spec was changed in place")
 	}
-	want := "image tools not built: run " + selfCommand() + " image build tools, then update"
+	want := "image tools not built: " + selfCommand() + " image build tools, then update"
 	if w := s.warnings(); w != want {
 		t.Errorf("warnings = %q, want %q", w, want)
 	}
@@ -129,7 +129,7 @@ func TestRefinedJobsLinesStayShortAtTheLongestEntry(t *testing.T) {
 	check := func(what string) {
 		t.Helper()
 		for _, w := range s.r.res.Warnings {
-			if n := len(strings.ReplaceAll(w, selfCommand(), "fugaro")); n > 140 {
+			if n := len("Warning: " + strings.ReplaceAll(w, selfCommand(), "fugaro")); n > 140 {
 				t.Errorf("%s: %d characters: %q", what, n, w)
 			}
 		}
@@ -184,7 +184,7 @@ func TestRefinedJobsPlansAsTodayWhenTheReadFails(t *testing.T) {
 		if len(got.ProfileJobs) != 2 {
 			t.Fatalf("a failed record read dropped jobs: %v", got.ProfileJobs)
 		}
-		if w := s.warnings(); !(strings.Contains(w, "not read") && strings.Contains(w, "its jobs are planned")) {
+		if w := s.warnings(); !(strings.Contains(w, "not read") && strings.Contains(w, "; jobs planned")) {
 			t.Errorf("no warning: %q", w)
 		}
 		s.refine(t)
@@ -211,6 +211,56 @@ func TestRefinedJobsPlansAsTodayWhenTheReadFails(t *testing.T) {
 			t.Errorf("no warning: %q", s.warnings())
 		}
 	})
+}
+
+func deniedRun(t *testing.T) *infra.Clients {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"denied"}}`, http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+	svc, err := run.NewService(t.Context(), option.WithEndpoint(srv.URL+"/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &infra.Clients{Run: svc}
+}
+
+// The listing warning names the unbuilt entries only, and says itself once
+// however many calls and however different their specs.
+func TestRefinedJobsListingWarningNamesOnlyUnbuiltAndOnce(t *testing.T) {
+	s := newSkipRig(t)
+	s.lc.ImageCatalog = unbuiltCat(builtEntry(skipEntry), builtEntry("other"), builtEntry("zzbuilt"))
+	s.build(t)
+	key, err := gcp.CatalogRecordKey("zzbuilt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(s.dir, filepath.FromSlash(key))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"entry":"zzbuilt"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []string{"other", "zzbuilt"} {
+		n := gcp.ProfileJobName("standard", e)
+		s.spec.ProfileJobs[n] = infra.ProfileJob{Profile: "standard", Entry: e, Job: n, Env: map[string]string{infra.ImageNameEnv: e}}
+	}
+	s.c = deniedRun(t)
+	s.refine(t)
+	only := s.spec
+	only.ProfileJobs = map[string]infra.ProfileJob{}
+	n := gcp.ProfileJobName("standard", "other")
+	only.ProfileJobs[n] = s.spec.ProfileJobs[n]
+	s.r.skipUnbuiltProfileJobs(t.Context(), s.c, s.lc, only)
+	s.refine(t)
+	if len(s.r.res.Warnings) != 1 {
+		t.Fatalf("warnings = %q, want one", s.r.res.Warnings)
+	}
+	if w := s.warnings(); !strings.Contains(w, "jobs of other not listed") || strings.Contains(w, "zzbuilt") || strings.Contains(w, skipEntry) {
+		t.Errorf("warning = %q, want the unbuilt entry only", w)
+	}
 }
 
 func TestRefinedJobsRunAPIOffCountsNoLiveJob(t *testing.T) {

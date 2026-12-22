@@ -937,7 +937,8 @@ var propertyAgentSites = map[string]string{
 	"init_images.go copyHistoryFirst": "TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy",
 	// The base pin read before the first plan is the same shape: it skips under
 	// a marker, so the session's first plan keeps the recorded pin.
-	"init_images.go pinBaseFirst": "TestPinBaseFirstKeepsItsGuards (an agent session makes no pin before the first plan)",
+	"init_images.go pinBaseFirst":      "TestPinBaseFirstKeepsItsGuards (an agent session makes no pin before the first plan)",
+	"init_stages.go fillAudienceFirst": "TestFillAudienceFirstKeepsItsGuards (an agent session writes no URL before the first plan)",
 }
 
 // The policy tail (init_policy_migrate.go policyMigrationConfirm) is not in
@@ -959,7 +960,6 @@ var outsideAgentSites = map[string]string{
 	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
 	"initsecrets.go gitInBundle":          "OUTSIDE: the read is fenced before anything is read; under a marker it answers unknown with its cause, never stored or missing, and the stage says so once; the delete is retireGitCopies's, held by TestUpdateGitRetireFence",
 	"init_stages.go moveCredentialsImage": "OUTSIDE: unreachable under a marker through the loop — the credentials-service stage's own skip answers first (newCredentialsStage, in propertyAgentSites) and the loop never runs a stage it skipped, so this is the second of the two guards and no test drives it under one. It stays because what it guards is the resolve (cosign and the registry on the operator's ADC) and the tfvars write after it, which a session must not do even if a caller reaches the method by another route",
-	"init_stages.go fillAudienceFirst":    "OUTSIDE: a skip, not a confirmation: under a marker it writes no URL into the tfvars before the first plan, and fillCredentialsAudience (in propertyAgentSites) is the guard a test drives; no test drives this one under a marker",
 	"init_repo_gate.go convergeOptIn":     "OUTSIDE: the wording of the repository gate's detail — it says whether --yes is named as a way in; whether the run may onboard at all is authState/onboardCovered (inline sites)",
 }
 

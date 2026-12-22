@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
 // update_orchestrator.go is the resident orchestrator's writer (mobile plan
@@ -52,6 +53,17 @@ import (
 func (e *initEngine) orchestratorVerdict(doc []byte, image string) (write bool, why string) {
 	if doc == nil {
 		return false, "the installation has no credentials service, which is the orchestrator's caller class"
+	}
+	// The service refuses these names at start (never-list rule 6), so a block
+	// written for one fails the Cloud Run health check and the whole apply.
+	names := []string{e.lc.Name, e.lc.GCPProject}
+	if b := e.lc.Budget; b != nil {
+		names = append(names, b.FirebaseProject)
+	}
+	for _, n := range names {
+		if orchestrator.NeverBelong(n) != nil {
+			return false, n + " is the owner's own installation"
+		}
 	}
 	held, err := infra.OrchestratorRecorded(doc)
 	switch {

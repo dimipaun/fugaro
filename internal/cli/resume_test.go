@@ -61,6 +61,7 @@ type resumeRig struct {
 func newResumeRig(t *testing.T) *resumeRig {
 	t.Helper()
 	f := newCloudFixture(t)
+	f.serveRoute(t)
 	projectJobCheckoutYAML(t, cascadeLaunchYAML)
 	r := &resumeRig{f: f}
 	prev := slipGrant
@@ -181,12 +182,10 @@ func TestResumeStartsTheRunThatContinuesThePause(t *testing.T) {
 	if r.req.Resumes != paused {
 		t.Errorf("the grant call named resumes %q, want %q: the reference is what makes the slip a resume's, and the route it is asked on", r.req.Resumes, paused)
 	}
-	// The identity ticket: the launcher's own, and carrying no resume reference,
-	// which the ticket route admits to the orchestrator's class alone (D3189).
-	// A ticket that named the pause here would be this CLI claiming a class it is
-	// not, and the service refuses it in its own words.
-	if ask := oneAskedTicket(t, r.f); ask.Run != doc.RunID || ask.Resumes != "" {
-		t.Errorf("the ticket ask names run %q and resumes %q, want the new run and no resume reference: the pause is the slip route's to check against its own record",
+	// The launch request to the service: this run's own, carrying no resume
+	// reference, which the launch route admits to the orchestrator's class alone.
+	if ask := r.f.route.oneLaunch(t); ask.Run != doc.RunID || ask.Resumes != "" {
+		t.Errorf("the launch request names run %q and resumes %q, want the new run and no resume reference: the pause is the slip route's to check against its own record",
 			ask.Run, ask.Resumes)
 	}
 	if n := len(r.f.run.Executions()); n != 1 {

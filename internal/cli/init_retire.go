@@ -24,6 +24,7 @@ import (
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	run "google.golang.org/api/run/v2"
 )
 
 // This file is the retirement: the one flow in fugaro that deletes a cloud
@@ -1805,6 +1806,12 @@ func (e *stillDeletingError) Error() string {
 //     own credentials may not have it. The error carries the gcloud command
 //     that finishes the work by hand.
 func deleteOrphanedJob(ctx context.Context, c *infra.Clients, project, region, job string, want map[string]string) error {
+	return deleteOrphanedJobIf(ctx, c, project, region, job, want, nil)
+}
+
+// deleteOrphanedJobIf is deleteOrphanedJob that also asks keep(live) of the
+// job it just read: a false answer leaves the job and is success.
+func deleteOrphanedJobIf(ctx context.Context, c *infra.Clients, project, region, job string, want map[string]string, keep func(*run.GoogleCloudRunV2Job) bool) error {
 	name := "projects/" + project + "/locations/" + region + "/jobs/" + job
 	live, err := c.Run.Projects.Locations.Jobs.Get(name).Context(ctx).Do()
 	if isNotFound(err) {
@@ -1816,6 +1823,9 @@ func deleteOrphanedJob(ctx context.Context, c *infra.Clients, project, region, j
 	if !infra.HasMarks(live.Labels, want) {
 		return fmt.Errorf("it does not carry %s; it is not this repository's job to delete. Check it by hand, and delete it only if it is yours: %s",
 			missingLabels(live.Labels, want), gcloudJobDelete(project, region, job))
+	}
+	if keep != nil && !keep(live) {
+		return nil
 	}
 	op, err := c.Run.Projects.Locations.Jobs.Delete(name).Context(ctx).Do()
 	if err != nil {

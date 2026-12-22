@@ -1264,9 +1264,14 @@ probe account carries predefined grants only).
 | 1410 | **The update screen's length** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1410**): after the release, `fugaro update` on project `fugaro` twice with no run in flight; the first screen is at most 25 lines and the second at most 12, besides warnings and To do items, both ending with the summary and a log path that opens | See "Check 1410" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two updates. **OWNER-RUN, NOT RUN.** |
 | 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, NOT RUN.** |
 | 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
+| 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
+| 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1430 | **A run uses a published project skill** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1430**, task **I1**): a run on a project with a published skill invokes it and commits what it writes | See "Check 1430" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1451 | **A launcher who is not an owner starts a run through the credentials service** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1451**; U1, U2): on a build of `main` after **I-launch** and **TF1**, with `fugaro update` from that build, `fugaro run` starts, `launch-route` reads admitted, and the first launch after an update that added a profile job also starts. **Steps 1–2 PASSED on 2026-12-22 (run 43e3, the launcher an owner), accepted for CL3's landing; step 3 and a launcher who is not an owner are still owed, and do not gate it.** | See "Check 1451" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, PARTLY RUN.** |
+| 1452 | **The resident orchestrator starts a queued attempt with no hand grant** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1452**): after the release and `fugaro update`, the daemon starts an approved item's attempt, and `orchestrator-identity` shows no extra row | See "Check 1452" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One run the item launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
 | 1340 | **`repos add` enrols a Bitbucket workspace pattern and never reads its archive project** ([`docs/repos-add-bulk/`](repos-add-bulk/implementation-plan.md), its **Check 1340** and task **T4**; **T1**, **T2**, **T3**, U2): after the release and `fugaro update`, `fugaro project repos add 'bitbucket/<ws>/*'` with an archive project in `exclude_repos` enrols every admitted repository that has a `fugaro.yaml`, `repos status` shows no layer-copy failure for them, and no `fugaro.yaml` in the archive project is read; it also settles U2 live | See "Check 1340" below; **you** run it, at your own terminal; **no agent runs any step of it** | No paid run: one listing, one publish and one apply. **OWNER-RUN, NOT RUN.** |
 | 1320 | **The hidden prompts draw stars and a line count on real terminals** ([`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md), its **Check 1320** and task **T3**; **T1**, **T2**, U1, #5500): after the release, on a sandbox installation, in Terminal.app, iTerm2 and one Linux terminal, the one-line prompt draws one `*` per character, the stars wrap, Backspace across the wrap leaves no stray star, Ctrl-U clears every row, Ctrl-C restores the terminal and stores nothing, the App key's prompt shows a line count that rises with the paste, and a pasted tail the prompt did not read never reaches the shell | See "Check 1320" below; **you** run it, at your own terminal; **no script**, because what a screen draws only a person sees, and **no agent runs any step of it** | A dummy value and no cloud spend beyond a throwaway installation. **OWNER-RUN, NOT RUN.** |
@@ -1806,7 +1811,7 @@ So the row above, this heading, this prose and the results table all say the sam
 
 **And the rewritten text cannot run yet, because the code it names does not exist on this tree.** The setup-wizard implementation plan is *"approved to build; implementation in progress"* (`docs/setup-wizard/implementation-plan.md:13`, the owner's approval of 2026-10-20), and the tree bears that out: `internal/cli/root.go` registers `init`, `upgrade` and `update-skills` and **no `setup` and no `update`**; `internal/billing/` holds only the read-only account-list client (W4.1): there is **no picker** and no pty test for one; and `internal/gcpfake/billing.go` fakes only `/v1/projects/<id>/billingInfo` (`billing.go:33`) — a project's billing link, not an account list. **Nothing about `setup`, `update`, the two-phase wizard or the billing picker has been run at all, against fakes or against a service.** This section is written now because the plan says so — the checks' text is W0.3's, the code that answers it is W1.x to W5.x's, and the owner runs the check at **W6.1**, against a release that carries them. Four facts about Claude Code (V1 to V4 of the plan) have only ever been checked from the agent's side. The design's §14 items 2 to 6 and 1(a) to 1(d) are what it settles.
 
-**Rules.** Use a throwaway GCP project whose ID you choose (`P`, for example `fugaro-live-20261020`), a throwaway GitHub repository (`R`, `<owner>/<sandbox>`) and its own GitHub App (named `<yourname>-fugaro-sandbox`: App names are unique across GitHub), never `belong` (the installation on project `edge-devel-dimi`), `fugaro-dev` or `edge-devel-dimi` itself. The installation this check sets up is **named `fugaro`** (`N`) on that throwaway project — which is what lets every later step write `--project fugaro` — and its config lives in this check's own `XDG_CONFIG_HOME`, so the machine's own `fugaro` installation is never read and never written. Run every command in your own terminal: typed confirmations, hidden prompts, the billing picker and Claude Code's UI all need one, and no value you type reaches an agent. Use a **release build** of `fugaro` that carries `setup`, `update` and the picker — **0.10.0 or later**: a development build (`fugaro version` prints `dev`) writes no plugin pin and copies no images. Record `fugaro version`, `claude --version`, the date and the OS first. Before starting: `gcloud auth application-default login`, an existing project of yours as the ADC quota project with the Cloud Billing API on it (`gcloud services enable cloudbilling.googleapis.com --project <quota-project>`, then `gcloud auth application-default set-quota-project <quota-project>`), `terraform` 1.9+ on `PATH`, and a billing account ID you may link (`gcloud billing accounts list`). Do not set `GOOGLE_CLOUD_PROJECT` to anything but `P`.
+**Rules.** Use a throwaway GCP project whose ID you choose (`P`, for example `fugaro-live-20261020`), a throwaway GitHub repository (`R`, `<owner>/<sandbox>`) and its own GitHub App (named `<yourname>-fugaro-sandbox`: App names are unique across GitHub), never `belong` (the installation on project `edge-devel-dimi`), `fugaro-dev` or `edge-devel-dimi` itself. The installation this check sets up is **named `fugaro`** (`N`) on that throwaway project — which is what lets every later step write `--project fugaro` — and its config lives in this check's own `XDG_CONFIG_HOME`, so the machine's own `fugaro` installation is never read and never written. Run every command in your own terminal: typed confirmations, hidden prompts, the billing picker and Claude Code's UI all need one, and no value you type reaches an agent. Use a **release build** of `fugaro` that carries `setup`, `update` and the picker — **0.10.0 or later**: a development build (`fugaro version` prints `dev`) writes no plugin pin and copies no images. Record `fugaro version`, `claude --version`, the date and the OS first. Before starting: `gcloud auth application-default login`, an existing project of yours as the ADC quota project with Service Usage, Cloud Resource Manager, Firebase and Cloud Billing on it (`gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com firebase.googleapis.com cloudbilling.googleapis.com --project <quota-project>`, then `gcloud auth application-default set-quota-project <quota-project>`), `terraform` 1.9+ on `PATH`, and a billing account ID you may link (`gcloud billing accounts list`). Do not set `GOOGLE_CLOUD_PROJECT` to anything but `P`.
 
 **The script is how you run it.** `scripts/live-checks/check27.sh` is steps 1 to 4, step 11's `--plan-only`, step 2's deliberate negative and the Restore below, made runnable — one command, run by you at your own terminal:
 
@@ -29902,6 +29907,30 @@ Pick a repository `<repo>`, the engine `<engine>` it runs now (`fugaro engines l
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
+## Check 1470: `fugaro setup --create-project` reaches billing with no manual enable (a throwaway project ID, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md) tasks **C1** and **C2**; it settles U2. **Owner-run**, after the release. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1470: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1470 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1470 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1470 stopped: never belong" >&2; exit 1; }
+echo "Check 1470 ready"
+```
+
+Pick a fresh project ID `<new>` and your ADC quota project `<quota>`.
+
+1. Turn the four APIs on in `<quota>` (`gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com firebase.googleapis.com cloudbilling.googleapis.com --project <quota>`). Run `fugaro setup --create-project --gcp-project <new>` at your own terminal. **FACT:** it reaches the billing step with no `gcloud services enable` and no rerun.
+2. Turn `firebase.googleapis.com` off in `<quota>`, pick another fresh ID `<new2>`, and run the same command. **FACT:** it prints one `gcloud services enable firebase.googleapis.com --project <quota>` line and creates nothing (`gcloud projects describe <new2>` finds none).
+
+**Passes when** steps 1 and 2 hold. **Fails when** step 1 needs a manual enable or a rerun, or step 2 creates a project or prints no line.
+
+**Restore.** Delete `<new>` (`gcloud projects delete <new>`) and turn the APIs back on in `<quota>` if you want them.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
 ## Check 1490: a catalog image built from one of the project's own repositories comes up in three commands (a sandbox project, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** [`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md) task **D1** (issue #6116). **Owner-run**, on the real 0.45.0 after the release. Two parts; `<ws>/<tools-repo>` is the repository the default entry's Dockerfile is built from, `<entry>` that entry.
@@ -29925,7 +29954,7 @@ fugaro update
 gcloud run jobs list --project=<sandbox project> --region=<region>
 ```
 
-1. **The update names the build.** **FACT:** the first `fugaro update` applies and prints `image <entry> not built: run fugaro image build <entry>, then update`, once.
+1. **The update names the build.** **FACT:** the first `fugaro update` applies and prints `image <entry> not built: fugaro image build <entry>, then update`, once.
 2. **The repository is enrolled.** **FACT:** `repos add` enrols it and is not refused for the unbuilt entry.
 3. **The image builds.** **FACT:** `image build <entry>` succeeds.
 4. **The jobs deploy.** **FACT:** the second `fugaro update` deploys the profile jobs, and `gcloud run jobs list` shows them.
@@ -29958,6 +29987,61 @@ echo "Check 1500 ready"
 **Passes when** steps 1 to 3 hold. **Fails when** any step is refused with `not a bearer token`, the warning of step 2 or 3 appears, or the mirror gains no commit.
 
 **Restore.** `fugaro project repos rm <name>` for each repository step 1 enrolled that the sandbox should not keep, and close any starter `fugaro.yaml` pull request it opened.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1451: a launcher who is not an owner starts a run through the credentials service (a sandbox installation, never `belong`; run by you; steps 1–2 passed, the rest owed)
+
+**PARTLY RUN.** [`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), the plan's own check. **Owner-run**. **Steps 1–2 passed on 2026-12-22** (run 43e3): `fugaro run` started, `launch-route` read admitted and `launch-route-jobs` read 0 grants over 8 jobs. The launcher was an owner, and the owner accepted steps 1–2 for CL3's landing. **Still owed, and not a gate for landing:** step 3 (a profile job added, mapped, updated and launched) and a run by a launcher who is not an owner. Run it on a build of `main` after **I-launch** and **TF1**, with `fugaro update` from that build. The caller is a launcher who is not an owner. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1451: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1451 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1451 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1451 stopped: never belong" >&2; exit 1; }
+echo "Check 1451 ready"
+```
+
+From a checkout of a sandbox repository, as the launcher:
+
+```sh
+printf '# Task: Check 1451 launch through the service\nAppend one line to CHECK1451.txt, commit it and stop.\n' > /tmp/chk1451-brief.md
+fugaro run --title "check 1451" --task-file /tmp/chk1451-brief.md
+fugaro doctor --all | grep launch-route
+```
+
+1. **Starts.** **FACT:** `fugaro run` prints the run's ID and its log link, and `fugaro runs ls` lists it as running. **The failure is a refusal line, or a 403 from Cloud Run.**
+2. **Admitted.** **FACT:** `launch-route` reads "the credentials service can start runs for you", and none of `launch-route-grant`, `launch-route-public` or `launch-route-unread` is listed.
+3. **After an update that added a profile job.** `fugaro image ls` shows a ready image reference `<ref>`; then `fugaro image add chk1451 --image <ref> --tags node`, `fugaro image map set <owner/name> chk1451` and `fugaro update`, then launch at once with step 1's command. **FACT:** the launch starts. **The failure is a Cloud Run 403 on the new job** (U2).
+
+**Passes when** steps 1 to 3 hold. **Fails when** a launch is refused or a job returns 403. If the service's start is refused for `actAs` (U1), the fallback is `roles/iam.serviceAccountUser` for the service's account on `fugaro-profile-job`, added to TF1's module. Record the run's short ID.
+
+**Restore.** Close the run's pull request; `rm /tmp/chk1451-brief.md`; `fugaro image map set <owner/name> <the entry it had>`, `fugaro image rm chk1451` and `fugaro update`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. PARTLY RUN: steps 1–2 passed on 2026-12-22.**
+
+## Check 1452: the resident orchestrator starts a queued attempt with no hand grant (a sandbox installation with the resident orchestrator, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), the plan's own check. **Owner-run**, after the release and `fugaro update`. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1452: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1452 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1452 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1452 stopped: never belong" >&2; exit 1; }
+echo "Check 1452 ready"
+```
+
+1. `fugaro doctor --all | grep orchestrator-identity`, and `gcloud run jobs get-iam-policy <job> --region <region> --project <gcp-project>` for one profile job. **FACT:** the policy names the credentials service's account and no orchestrator account.
+2. `fugaro orchestrator state --json`: take an approved, queued item. **FACT:** one exists; if none, import a sandbox plan with `fugaro orchestrator import --plan <plan>` (or a session dump with `fugaro orchestrator import -f <dump>`), then approve an item with `fugaro orchestrator patch -f <approve patch>`.
+3. `fugaro orchestrator run --once`, then `fugaro orchestrator state --json`. **FACT:** the item's attempt has a run ID, and `fugaro runs ls` lists that run.
+4. `fugaro doctor --all | grep orchestrator-identity`. **FACT:** it shows no extra row.
+
+**Passes when** steps 1 to 4 hold. **Fails when** the attempt is refused, or the orchestrator's account holds a grant on a job, or doctor lists an extra row. Record the run's short ID.
+
+**Restore.** `fugaro orchestrator patch -f <cancel patch>` for the item if it is still queued.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
@@ -30008,6 +30092,33 @@ Pick the workspace `<ws>` that `allow_repos` admits as `bitbucket/<ws>/*`, and i
 **Passes when** steps 2 to 4 hold and the plan says the allow-list is unchanged. **Fails when** a repository in `<KEY>` gets a line of its own, a run is refused, or the allow-list changes. Record the counts of each line.
 
 **Restore.** Nothing to undo: the entries are the enrolment this check makes. `fugaro project repos rm <name>` removes one.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1530: `--pool` names your own personal pool and the grant admits it (the sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/own-pool-grant/`](own-pool-grant/implementation-plan.md) task **G1**. **Owner-run**, after the release carrying it and `fugaro update`, on an installation where you ran `fugaro accounts add` (so the personal pool `mine` exists) and a Claude chain starts with `launcher-pool`.
+
+```bash
+# === Check 1530: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1530 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1530 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1530 ready"
+```
+
+```sh
+printf '# Task: Check 1530 run on my own pool\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1530-brief.md
+fugaro run --pool mine --title "Check 1530 run on my own pool" /tmp/chk1530-brief.md
+gcloud storage cat gs://<bucket>/runs/<slug>/<run>/result.json
+```
+
+1. **No refusal at launch.** **FACT:** the launch prints no `this run's slip was not granted` warning. **The failure is that warning.**
+2. **The stages are served from `mine`.** **FACT:** `result.json` has stages whose `source` is of kind `launcher-pool` on pool `mine` (Check 883 reads the same file). **The failure is no such stage.**
+
+**Passes when:** both pass.
+
+**Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1530-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

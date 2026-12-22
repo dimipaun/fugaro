@@ -1113,7 +1113,15 @@ func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	fillFromLayer(c)
 	return c, nil
+}
+
+// fillFromLayer fills c's entries the way Load does, from this machine's layer.
+// The published copy states no provider the layer already says, so a reader of
+// it must fill to see what a reader of the local file sees.
+func fillFromLayer(c *localcfg.Config) {
+	c.FillRepoDefaults(localcfg.LayerProvider(os.Getenv, c.Name, c.GCPProject))
 }
 
 // checkMarker reads the project marker the way checkCloudName does (at most

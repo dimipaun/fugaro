@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,7 @@ func newProjectRig(t *testing.T) *projectRig {
 	for _, k := range agentMarkers {
 		t.Setenv(k, "")
 	}
+	adcQuota(t, "adc-quota-1")
 	r.crm.PendingPolls = 1
 	fb, bill := gcpfake.NewFirebaseMgmt(t), gcpfake.NewBilling(t)
 	fb.UseCRM(r.crm)
@@ -87,6 +89,23 @@ func newProjectRig(t *testing.T) *projectRig {
 	infra.Suffix = func() string { return "ab12" }
 	t.Cleanup(func() { infra.Suffix = oldSuffix })
 	return &projectRig{initRig: r, fb: fb, bill: bill}
+}
+
+// adcQuota points the Application Default Credentials at a file in the test's
+// own directory naming quota ("" names none), and clears the variable that
+// would override it.
+func adcQuota(t *testing.T, quota string) {
+	t.Helper()
+	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "")
+	body := `{"type":"authorized_user"}`
+	if quota != "" {
+		body = `{"type":"authorized_user","quota_project_id":"` + quota + `"}`
+	}
+	f := filepath.Join(t.TempDir(), "adc.json")
+	if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", f)
 }
 
 // existing makes the project exist with Firebase, and billing as given: a
@@ -1575,5 +1594,111 @@ func TestCreatedProjectIsEnabledForItsOwnBilling(t *testing.T) {
 		if strings.HasSuffix(q.Path, ":enable") && !strings.Contains(q.Path, "/projects/"+newProj+"/") {
 			t.Errorf("enable outside the created project: %s", q.Path)
 		}
+	}
+}
+
+func TestCreateProjectPreflightNamesTheQuotaProjectLine(t *testing.T) {
+	r := newProjectRig(t)
+	r.su.Disable("firebase.googleapis.com")
+	r.su.Disable("cloudbilling.googleapis.com")
+	out, errOut, err := r.run(t, true, "", "--create-project", "--display-name", "Fugaro New")
+	if err == nil || !strings.Contains(err.Error()+errOut+out, "gcloud services enable firebase.googleapis.com cloudbilling.googleapis.com --project adc-quota-1") {
+		t.Fatalf("no line naming the quota project: %v\n%s%s", err, out, errOut)
+	}
+	if n := len(r.crm.Creates()); n != 0 {
+		t.Errorf("%d creates", n)
+	}
+}
+
+func TestCreateProjectWithNoQuotaProjectNamesSetQuotaProject(t *testing.T) {
+	r := newProjectRig(t)
+	adcQuota(t, "")
+	out, errOut, err := r.run(t, true, "", "--create-project", "--display-name", "Fugaro New")
+	if err == nil || !strings.Contains(err.Error()+errOut+out, "gcloud auth application-default set-quota-project") {
+		t.Fatalf("no set-quota-project line: %v\n%s%s", err, out, errOut)
+	}
+	if n := len(r.crm.Creates()); n != 0 {
+		t.Errorf("%d creates", n)
+	}
+}
+
+// The first enables are billed to the credentials' quota project: the client
+// they go through is built with no quota override, and the new project becomes
+// the quota only afterwards.
+func TestCreateProjectFirstEnablesBillTheQuotaProject(t *testing.T) {
+	r := newProjectRig(t)
+	var quotas []string
+	old := infra.PropagationRetries
+	infra.PropagationRetries = nil
+	t.Cleanup(func() { infra.PropagationRetries = old })
+	projectClientsSeen = func(q string) { quotas = append(quotas, q) }
+	t.Cleanup(func() { projectClientsSeen = nil })
+	r.run(t, true, "", "--create-project", "--display-name", "Fugaro New") // pauses at billing
+	i := slices.Index(quotas, newProj)
+	if i < 1 || quotas[i-1] != "" || slices.Index(quotas[i+1:], newProj) >= 0 {
+		t.Fatalf("clients were built with quota %q: the enables need one built with none, right before the new project's", quotas)
+	}
+}
+
+func TestCreateProjectPreflightRefusedReadCarriesOn(t *testing.T) {
+	r := newProjectRig(t)
+	r.su.RefusePath("projects/adc-quota-1/services", 403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "denied")
+	out, errOut, _ := r.run(t, true, "", "--create-project", "--display-name", "Fugaro New") // pauses at billing
+	if !strings.Contains(out+errOut, "warning: could not check the APIs on quota project adc-quota-1") || len(r.crm.Creates()) != 1 {
+		t.Errorf("no warning, or no project:\n%s%s", out, errOut)
+	}
+}
+
+func TestCreateProjectRetriesUserProjectDeniedOnFirebase(t *testing.T) {
+	r := newProjectRig(t)
+	old := infra.PropagationRetries
+	infra.PropagationRetries = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { infra.PropagationRetries = old })
+	r.fb.RefusePath("addFirebase", 403, "PERMISSION_DENIED", "USER_PROJECT_DENIED", "not usable yet")
+	_, _, err := r.run(t, true, "", "--create-project", "--display-name", "Fugaro New")
+	if err == nil {
+		t.Fatal("a permanent USER_PROJECT_DENIED passed")
+	}
+	n := 0
+	for _, q := range r.fb.Requests() {
+		if strings.Contains(q.Path, "addFirebase") {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("addFirebase tried %d times, want 3", n)
+	}
+}
+
+// Adopt and resume turn on the same APIs a creation does, so they are refused
+// the same way when the quota project cannot pay, before anything is written.
+func TestAdoptAndResumeRunTheQuotaPreflight(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(*projectRig)
+		args  []string
+	}{
+		"adopt": {func(r *projectRig) { r.foreign(true) }, []string{"--create-project"}},
+		"resume": {func(r *projectRig) {
+			r.crm.AddProject(newProj, 424242)
+			r.gcs.AddProject(newProj, 424242)
+			r.bill.SetBilling(newProj, true)
+			r.crm.SetLabels(newProj, map[string]string{infra.CreatedLabelKey: infra.CreatedLabelValue})
+		}, []string{"--create-project"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newProjectRig(t)
+			tc.setup(r)
+			r.su.Disable("firebase.googleapis.com")
+			out, errOut, err := r.run(t, true, newProj+"\n", tc.args...)
+			if err == nil || !strings.Contains(err.Error()+errOut+out, "gcloud services enable firebase.googleapis.com --project adc-quota-1") {
+				t.Fatalf("no line naming the quota project: %v\n%s%s", err, out, errOut)
+			}
+			if strings.Contains(out, "enabled ") || r.su.Enabled("firebase.googleapis.com") {
+				t.Errorf("an API was enabled before the refusal:\n%s", out)
+			}
+			if n := len(r.fb.Adds()); n != 0 {
+				t.Errorf("Firebase added %d time(s)", n)
+			}
+		})
 	}
 }

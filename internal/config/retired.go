@@ -238,7 +238,30 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 			})
 		}
 	}
-	return out, notes
+	return out, append(notes, dropCraftEffort(out, "")...)
+}
+
+// dropCraftEffort removes every craft's effort from tree's agent.crafts and
+// notes each: a craft's effort is the local config's and reaches a run through
+// the published node alone (D4643), so a repository's file or a layer's
+// defaults (prefix "defaults.") never decides one, and is never refused for it
+// either, which would end the default branch's runs.
+func dropCraftEffort(tree map[string]any, prefix string) []IgnoredKeyNote {
+	agent, _ := tree["agent"].(map[string]any)
+	crafts, _ := agent["crafts"].(map[string]any)
+	var notes []IgnoredKeyNote
+	for _, name := range sortedKeys(crafts) {
+		c, ok := crafts[name].(map[string]any)
+		if _, has := c["effort"]; !ok || !has {
+			continue
+		}
+		delete(c, "effort")
+		notes = append(notes, IgnoredKeyNote{
+			Path: prefix + "agent.crafts." + name + ".effort",
+			Why:  prefix + "agent.crafts." + name + ".effort is ignored: set crafts." + name + ".effort in the local config",
+		})
+	}
+	return notes
 }
 
 // checkoutKind reports whether a tree's checkout: value is one of the three

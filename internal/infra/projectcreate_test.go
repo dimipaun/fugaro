@@ -252,3 +252,89 @@ func TestLinkBillingGuard(t *testing.T) {
 		t.Errorf("%d write(s) attempted", n)
 	}
 }
+
+func withServiceUsage(t *testing.T, f *projectFakes) *gcpfake.ServiceUsage {
+	t.Helper()
+	su := gcpfake.NewServiceUsage(t)
+	pc, err := NewProjectClients(t.Context(), ProjectEndpoints{ResourceManager: f.crm.URL + "/", Firebase: f.fb.URL + "/", Billing: f.bill.URL + "/", ServiceUsage: su.URL + "/"}, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pc = pc
+	return su
+}
+
+func TestQuotaProjectAPIsOffNamesEachOne(t *testing.T) {
+	f := newProjectFakes(t)
+	su := withServiceUsage(t, f)
+	su.Disable("firebase.googleapis.com")
+	su.Disable("cloudbilling.googleapis.com")
+	off, err := QuotaProjectAPIsOff(t.Context(), f.pc, "qp-1")
+	if err != nil || strings.Join(off, ",") != "firebase.googleapis.com,cloudbilling.googleapis.com" {
+		t.Errorf("off = %v, err = %v", off, err)
+	}
+}
+
+func TestQuotaProjectServiceUsageOffCountsAsOff(t *testing.T) {
+	f := newProjectFakes(t)
+	su := withServiceUsage(t, f)
+	su.Consumer = "projects/qp-1"
+	su.Disable(ServiceUsageAPI, su.Server)
+	off, err := QuotaProjectAPIsOff(t.Context(), f.pc, "qp-1")
+	if err != nil || len(off) != 4 || off[0] != ServiceUsageAPI {
+		t.Errorf("off = %v, err = %v", off, err)
+	}
+}
+
+func TestQuotaProjectPermissionDeniedIsNotOff(t *testing.T) {
+	f := newProjectFakes(t)
+	su := withServiceUsage(t, f)
+	su.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "denied")
+	off, err := QuotaProjectAPIsOff(t.Context(), f.pc, "qp-1")
+	var pe *ProjectError
+	if off != nil || !errors.As(err, &pe) || pe.Kind != ProjectDenied {
+		t.Errorf("off = %v, err = %v", off, err)
+	}
+}
+
+func TestRetryUserProjectDeniedGivesUp(t *testing.T) {
+	old := PropagationRetries
+	PropagationRetries = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { PropagationRetries = old })
+	f := newProjectFakes(t)
+	f.crm.Refuse(403, "PERMISSION_DENIED", "USER_PROJECT_DENIED", "no")
+	calls := 0
+	err := RetryUserProjectDenied(t.Context(), func() error {
+		calls++
+		_, err := ReadProject(t.Context(), f.pc, "fugaro-up-1")
+		return err
+	})
+	if calls != 3 || errorReason(err) != "USER_PROJECT_DENIED" {
+		t.Errorf("calls = %d, err = %v", calls, err)
+	}
+	calls = 0
+	if err := RetryUserProjectDenied(t.Context(), func() error {
+		if calls++; calls < 2 {
+			return f.crmDenied()
+		}
+		return nil
+	}); err != nil || calls != 2 {
+		t.Errorf("calls = %d, err = %v", calls, err)
+	}
+}
+
+func (f *projectFakes) crmDenied() error {
+	_, err := f.pc.CRM.Projects.Get("projects/x").Do()
+	return err
+}
+
+func TestEnableForProjectStartsWithServiceUsage(t *testing.T) {
+	f := newProjectFakes(t)
+	su := withServiceUsage(t, f)
+	if err := EnableForProject(t.Context(), f.pc, "fugaro-new-1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(su.Enables(), ","); got != ServiceUsageAPI+",cloudresourcemanager.googleapis.com,firebase.googleapis.com,cloudbilling.googleapis.com" {
+		t.Errorf("enables = %s", got)
+	}
+}

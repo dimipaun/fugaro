@@ -622,11 +622,17 @@
         "crafts.coder.access": {
           "default": "unset = required: the coder's calls go out on a credential or a pool"
         },
+        "crafts.coder.effort": {
+          "default": "unset = the engine's, else none"
+        },
         "crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model"
         },
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
+        },
+        "crafts.merge-judge.effort": {
+          "default": "unset = the coder's effort"
         },
         "crafts.merge-judge.model": {
           "default": "unset = the coder's model"
@@ -634,17 +640,26 @@
         "crafts.review.access": {
           "default": "unset = the coder's access"
         },
+        "crafts.review.effort": {
+          "default": "unset = the coder's effort"
+        },
         "crafts.review.model": {
           "default": "unset = the coder's model"
         },
         "crafts.security-review.access": {
           "default": "unset = the senior review's access"
         },
+        "crafts.security-review.effort": {
+          "default": "unset = the senior review's effort"
+        },
         "crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
         "crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool"
+        },
+        "crafts.senior-review.effort": {
+          "default": "unset = none"
         },
         "crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs"
@@ -723,6 +738,9 @@
         },
         "engines.*.crafts.*.access": {
           "default": "unset = none: refused, an engine names models and never a credential"
+        },
+        "engines.*.crafts.*.effort": {
+          "default": "unset = the engine it extends, else the craft's"
         },
         "engines.*.crafts.*.model": {
           "default": "unset = the engine it extends, or none"

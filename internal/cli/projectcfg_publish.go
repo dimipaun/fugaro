@@ -233,14 +233,14 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	var merged []byte
 	if !exists {
 		if merged, err = projectFirstDocument(ctx, b, a, ours, o); err != nil {
-			return res, gen, false, err
+			return res, gen, false, fmt.Errorf("nothing was published: %w", err)
 		}
-	} else if merged, err = mergeProject(base, ours, theirs, resolve, o.Out, baseBad, o.ConvergeRead); err != nil {
+	} else if merged, err = mergeProject(base, ours, theirs, resolve, o.Out, baseBad, o.ConvergeRead, false); err != nil {
 		if o.DryRun && errors.As(err, new(*projectConflictError)) {
 			res.Pending = true
 			return res, gen, false, nil
 		}
-		return res, gen, false, err
+		return res, gen, false, fmt.Errorf("nothing was published: %w", err)
 	}
 	// theirs may hold the retired grades a release behind published: the merge
 	// keeps a key only theirs added, so it is cut from the result as well.
@@ -327,7 +327,7 @@ func projectFirstDocument(ctx context.Context, b *blobx.Bucket, a SharedAnchor, 
 	if o.OptIn == "" {
 		res.Keys = map[string]configmerge.Side{"batch.opt_in": configmerge.SideTheirs}
 	}
-	return mergeProject([]byte("{}\n"), ours, theirs, res, nil, false, nil)
+	return mergeProject([]byte("{}\n"), ours, theirs, res, nil, false, nil, false)
 }
 
 // projectConflictError is a merge that left keys unresolved.
@@ -340,7 +340,7 @@ func (e *projectConflictError) Error() string {
 		more = fmt.Sprintf(" and %d more", len(keys)-5)
 		keys = keys[:5]
 	}
-	return fmt.Sprintf("nothing was published: another publisher changed %s%s too; settle with --ours or --theirs", strings.Join(keys, ", "), more)
+	return fmt.Sprintf("another publisher changed %s%s too; settle with --ours or --theirs", strings.Join(keys, ", "), more)
 }
 
 // mergeProject merges and settles the conflicts as resolve says. Conflicts it
@@ -352,7 +352,7 @@ func (e *projectConflictError) Error() string {
 // under one resolves to ours (R5). A moved key the base lacks that both sides
 // hold with different values resolves to theirs, the value this machine had
 // listed (R15). A --ours or --theirs naming the key comes first.
-func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool) ([]byte, error) {
+func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
 	// A working copy with no change of its own takes the published bytes whole,
 	// comments and spelling included (R1, R6).
 	mbase, mtheirs := matchCacheSpellings(base, ours, theirs)
@@ -361,7 +361,7 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	}
 	r, err := configmerge.Merge3(mbase, ours, mtheirs)
 	if err != nil {
-		return nil, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	if len(r.Conflicts) == 0 {
 		return r.Merged, nil
@@ -385,11 +385,15 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	}
 	merged, err := configmerge.Resolve(r, resolve)
 	if err == nil {
+		fate := "not published"
+		if pull {
+			fate = "replaced"
+		}
 		for _, c := range r.Conflicts {
 			switch {
 			case out == nil:
 			case firstShared[c.Key()]:
-				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was not published", c.Key(), c.Ours))))
+				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.Key(), c.Ours, fate))))
 			case resolve.All == configmerge.SideTheirs:
 				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.Key())))
 			}

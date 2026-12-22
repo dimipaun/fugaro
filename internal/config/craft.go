@@ -74,6 +74,9 @@ type Craft struct {
 	// Access names the credential or the pool this craft's calls go out on, ""
 	// for the craft it inherits from.
 	Access string `yaml:"access,omitempty" json:"access,omitempty"`
+	// Effort is the effort this craft's stages run at, "" for the craft it
+	// inherits from; project-only (D4632), one of Efforts.
+	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
 }
 
 // Crafts is fugaro.yaml's `agent.crafts` and the project layer's
@@ -110,7 +113,7 @@ func (c Crafts) Of(name string) Craft {
 	return Craft{}
 }
 
-// Inherited is the craft name's model and access with inheritance applied
+// Inherited is the craft name's model, access and effort with inheritance applied
 // inside one block: each half the craft does not set is the half it inherits,
 // model and access separately, so a craft may change only its model and keep
 // the access it follows (spec §3's own example, the security review).
@@ -140,7 +143,10 @@ func (c Crafts) Inherited(name string) Craft {
 		if out.Access == "" {
 			out.Access = p.Access
 		}
-		if out.Model != "" && out.Access != "" {
+		if out.Effort == "" {
+			out.Effort = p.Effort
+		}
+		if out.Model != "" && out.Access != "" && out.Effort != "" {
 			break
 		}
 	}
@@ -921,6 +927,20 @@ func ValidateCrafts(c Crafts) []Problem {
 		}
 		if msg := ValidCredentialRef(craft.Access); msg != "" {
 			ps = append(ps, Problem{Path: "agent.crafts." + name + ".access", Message: msg})
+		}
+	}
+	return ps
+}
+
+// ValidateCraftEfforts holds each craft's effort to Efforts. It is apart from
+// ValidateCrafts because a repository's file is validated by that one before
+// its lifted keys are dropped, and a repository's effort is ignored, not
+// refused (D4632); only the published node refuses one.
+func ValidateCraftEfforts(c Crafts) []Problem {
+	var ps []Problem
+	for _, name := range CraftNames {
+		if e := c.Of(name).Effort; e != "" && !ValidEffort(e) {
+			ps = append(ps, Problem{Path: "agent.crafts." + name + ".effort", Message: fmt.Sprintf("%q must be one of %s", e, strings.Join(Efforts, ", "))})
 		}
 	}
 	return ps

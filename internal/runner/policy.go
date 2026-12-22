@@ -51,7 +51,7 @@ func (r *run) defaultBranchFile(ctx context.Context) ([]byte, string, error) {
 		d.err = fmt.Errorf("fetching default branch %s: %w", def, err)
 		return nil, def, d.err
 	}
-	if d.data, err = r.repo.ShowFile(ctx, "refs/remotes/origin/"+def, "fugaro.yaml"); err != nil {
+	if d.data, err = r.repo.ShowFugaroYAML(ctx, "refs/remotes/origin/"+def); err != nil {
 		d.err = fmt.Errorf("reading fugaro.yaml at origin/%s: %w", def, err)
 		d.data = nil
 	}

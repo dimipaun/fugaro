@@ -1535,3 +1535,60 @@ func TestLeftoversAreLookedForOncePerRun(t *testing.T) {
 	// A nil terraform would panic on the first read the guard must prevent.
 	r.deleteFailedCreateLeftovers(t.Context(), &infra.Clients{Run: svc}, nil, infra.InstallationSpec{ProfileJobs: map[string]infra.ProfileJob{"j": {}}})
 }
+
+func leftoverFake(t *testing.T, condition string) (*gcpfake.Run, *infra.Clients, string, map[string]string) {
+	t.Helper()
+	fake := gcpfake.NewRun(t)
+	svc, err := run.NewService(t.Context(), option.WithEndpoint(fake.URL+"/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := gcp.ProfileJobName("standard", "base")
+	fake.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"base"},"terminalCondition":{"type":"Ready","state":"`+condition+`"}}`)
+	want := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard", gcp.LabelEntry: "base"}
+	return fake, &infra.Clients{Run: svc}, job, want
+}
+
+// The delete is conditional on the job as the delete's own read sees it: one
+// that became Ready after the listing judged it Failed is left alone.
+func TestLeftoverDeleteLeavesAJobThatBecameReady(t *testing.T) {
+	fake, c, job, want := leftoverFake(t, "CONDITION_SUCCEEDED")
+	if err := deleteOrphanedJobIf(t.Context(), c, "proj-1234", "us-east5", job, want, failedCreate); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(fake.JobDeletes(), job) || !fake.HasJob(job) {
+		t.Errorf("a Ready job was deleted: %v", fake.JobDeletes())
+	}
+}
+
+func TestLeftoverDeleteDeletesAJobStillFailed(t *testing.T) {
+	fake, c, job, want := leftoverFake(t, "CONDITION_FAILED")
+	if err := deleteOrphanedJobIf(t.Context(), c, "proj-1234", "us-east5", job, want, failedCreate); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(fake.JobDeletes(), job) {
+		t.Error("a Failed leftover was kept")
+	}
+}
+
+// A job gone between the listing and the delete is not counted as removed.
+func TestLeftoverDeleteOfAGoneJobIsNotJudged(t *testing.T) {
+	fake, c, job, want := leftoverFake(t, "CONDITION_FAILED")
+	fake.RemoveJob(job)
+	asked := false
+	err := deleteOrphanedJobIf(t.Context(), c, "proj-1234", "us-east5", job, want, func(*run.GoogleCloudRunV2Job) bool { asked = true; return true })
+	if err != nil || asked || slices.Contains(fake.JobDeletes(), job) {
+		t.Errorf("err=%v asked=%v deletes=%v; a gone job is skipped silently", err, asked, fake.JobDeletes())
+	}
+}
+
+// Only the update deletes leftovers: a nil terraform panics if another door
+// gets past the guard.
+func TestLeftoversAreLeftToTheUpdateDoor(t *testing.T) {
+	r := &initRun{o: &initOptions{door: accountsSwitchDoor}}
+	svc, err := run.NewService(t.Context(), option.WithEndpoint("http://127.0.0.1:1/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.deleteFailedCreateLeftovers(t.Context(), &infra.Clients{Run: svc}, nil, infra.InstallationSpec{ProfileJobs: map[string]infra.ProfileJob{"j": {}}})
+}

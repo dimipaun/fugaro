@@ -43,6 +43,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -185,6 +186,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	// these runs are not meant to make one.
 	r.svc = newClaimStandIn(t)
 	r.svc.next = idleUpstream(t)
+	r.svc.launch = r.startLaunch
 	r.meta = newMetadataStandIn(t)
 	r.cert = r.svc.certFile(t, dir)
 	// The launch mints its own Google ID token with gcloud, and presents it to
@@ -1578,4 +1580,39 @@ func cloneRewrite(t *testing.T, dir, remote string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// startLaunch is the service's start of a launched run: the execution goes on
+// the rig's fake Cloud Run with the environment the service builds from the
+// request and the ticket it issued.
+func (r *cloudRig) startLaunch(req identitywire.LaunchRequest, ticket string) anthropicfake.Reply {
+	ctx := context.Background()
+	fail := func(msg string) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusInternalServerError, Body: msg}
+	}
+	b, err := blob.OpenBucket(ctx, r.bucket)
+	if err != nil {
+		return fail("the rig's bucket did not open")
+	}
+	defer b.Close()
+	spec, err := runstore.Open(b, req.Slug, req.Run).ReadTask(ctx)
+	if err != nil {
+		return fail("the rig found no task for the run")
+	}
+	be, err := gcp.New(ctx, gcp.Options{GCPProject: cloudProject, Region: cloudRegion,
+		Endpoints: gcp.Endpoints{Run: r.run.URL + "/", Logging: r.logging.URL + "/", NoAuth: true}})
+	if err != nil {
+		return fail("the rig's backend did not open")
+	}
+	ref, err := be.Launch(ctx, backend.LaunchSpec{
+		Repo: backend.RepoRef{Repo: spec.Repo, Slug: req.Slug}, Workflow: spec.Workflow, RunID: req.Run,
+		Job: gcp.ProfileJobName(req.Profile, req.Entry), Timeout: time.Duration(req.TimeoutSeconds) * time.Second,
+		Env: credsvc.LaunchEnvFor(req, credsvc.Launched{Ticket: ticket, URL: r.svc.URL, KeysServed: true,
+			Review: spec.Mode == recipe.ModeReview || spec.ReviewClass}),
+	})
+	if err != nil {
+		return anthropicfake.Reply{Status: http.StatusServiceUnavailable, Body: `{"error":"` + identitywire.LaunchUnknown + `"}`}
+	}
+	out, _ := json.Marshal(identitywire.LaunchResponse{Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL})
+	return anthropicfake.Reply{Header: jsonHeader(), Body: string(out)}
 }

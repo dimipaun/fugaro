@@ -42,7 +42,7 @@ func TestSkillsPinValidate(t *testing.T) {
 }
 
 func TestSkillsPinRefusesUnsafePluginAndMode(t *testing.T) {
-	for _, name := range []string{"", "..", ".", "a/b", "../x", ".hidden", "a..b", strings.Repeat("x", 65)} {
+	for _, name := range []string{"", "..", ".", "a/b", "../x", ".hidden", "fugaro", "a..b", strings.Repeat("x", 65)} {
 		p := goodPin()
 		p.Files[0].Plugin = name
 		if err := p.Validate(); err == nil {

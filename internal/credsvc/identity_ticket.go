@@ -281,7 +281,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
-	admitted, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Workflow, req.Account, req.ProfileJob)
+	admitted, why, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Workflow, req.Account, req.ProfileJob)
 	if err != nil {
 		// The published policy could not be read, so F4's arm could not be
 		// judged. It is this service's own failure and never a caller who is
@@ -298,8 +298,10 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// R4, F12. The account is what the claim proves (F11: the job and not
 		// the execution), so a ticket bound to another account would be one no
 		// run could claim — or one another job could.
-		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"the account and profile job the ask names are not ones this repository's runs are launched on")
+		if why == "" {
+			why = "the account and profile job the ask names are not ones this repository's runs are launched on"
+		}
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+why)
 		return
 	}
 	if maxSeconds := int64(s.cfg.Identity.MaxRuntime / time.Second); int64(req.MaxRuntimeSeconds) > maxSeconds {
@@ -675,13 +677,13 @@ func noPublishedPolicyForName() error {
 // way their console spells it and a Google ID token carries it the way the
 // account's owner registered it, and a comparison of the two spellings byte for
 // byte would admit nobody whose case differs (R10).
-func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, account, job string) (bool, error) {
+func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, account, job string) (bool, string, error) {
 	folded := foldedAddress(account)
 	if folded == "" {
 		// An account this service cannot fold names nobody: no roster of the
 		// installation can hold it, so it admits nothing rather than matching a
 		// row by accident.
-		return false, nil
+		return false, "", nil
 	}
 	return s.profileJobAccountAdmitted(ctx, sc, canonical, workflow, folded, job)
 }
@@ -711,45 +713,46 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical,
 // The node is read through the scope, as a run's outcome is (ticketRunEnded):
 // a deployment's scope is what answers the policy of the caller's own
 // installation, and a workspace member's is the member's own published node.
-func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, folded, job string) (bool, error) {
+func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, workflow, folded, job string) (bool, string, error) {
 	local, domain, ok := strings.Cut(folded, "@")
 	if !ok || local == "" || domain == "" {
 		// Not an address, so no job of this installation is called by it. It is
 		// the ask's own shape and not a fault of the service's.
-		return false, nil
+		return false, "", nil
 	}
 	if domain != s.installationAccountDomain() {
 		// An installation whose own rows do not agree on one project answers
 		// "": nothing is placed at a project this service cannot name, which is
 		// the fail-closed answer for the one arm that is new.
-		return false, nil
+		return false, "", nil
 	}
 	if local != ProfileJobAccountID {
 		// Another account of this project — a shared job's, or one
 		// of no class of this installation's at all: no profile job is called
 		// by it, and it is answered without reading the node, exactly as the
 		// three older arms are.
-		return false, nil
+		return false, "", nil
 	}
 	reader := sc.Policy()
 	if reader == nil {
 		// A deployment whose scope answers no policy reader has no mapping to
 		// read, which is the "the project maps nothing" state and not a fault.
-		return false, nil
+		return false, "", nil
 	}
 	p, found, err := reader.Shared(ctx)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if !found {
 		// No policy published: no profiles and no catalog, and a profile job is
 		// a job of exactly those two (J2b deploys what this node implies), so
 		// no launch of this release reaches one.
-		return false, nil
+		return false, "", nil
 	}
 	// The policy maps this repository to no profile job of that name, or to
 	// none at all: no ticket for a job its run's calls would be refused on.
-	return profileJobMapped(p, canonical, workflow, job), nil
+	why := profileJobRefusal(p, canonical, workflow, job)
+	return why == "", why, nil
 }
 
 // installationAccountDomain is the domain every service account address of this

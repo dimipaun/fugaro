@@ -391,6 +391,18 @@ func TestUnsetOnExhaustedIsPause(t *testing.T) {
 // rule names it) and earlier in a list (the membership rule names its place);
 // the reader and the writer refuse the same bad values, because a known member
 // with a bad value is refused by both (the block's pair, TestPauseSettingsAreOrdered).
+func TestContinueStepNeedsATokenAndAnExpiry(t *testing.T) {
+	tok, exp, ok := ContinueStep("continue:team-1@2027-01-31T00:00:00Z")
+	if !ok || tok != "team-1" || exp.Year() != 2027 {
+		t.Fatalf("a well-formed step was read as %q %v %v", tok, exp, ok)
+	}
+	for _, bad := range []string{"continue:team-1", "continue:@2027-01-31T00:00:00Z", "continue:a b@2027-01-31T00:00:00Z", "continue:t@2027-01-31", "halt"} {
+		if _, _, ok := ContinueStep(bad); ok {
+			t.Errorf("%q was read as a continue step", bad)
+		}
+	}
+}
+
 func TestOnExhaustedMustEndInHaltOrPause(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -399,7 +411,9 @@ func TestOnExhaustedMustEndInHaltOrPause(t *testing.T) {
 	}{
 		{"a continue step alone", `{"on_exhausted": ["continue:next"]}`, []string{"pause.on_exhausted", "must end in", `"halt"`, `"pause"`}},
 		{"a continue step after a halt", `{"on_exhausted": ["halt", "continue:next"]}`, []string{"pause.on_exhausted", "must end in"}},
-		{"a continue step out of place", `{"on_exhausted": ["continue:next", "halt"]}`, []string{"pause.on_exhausted[0]", "not a step this release serves"}},
+		{"a continue step with no expiry", `{"on_exhausted": ["continue:next", "halt"]}`, []string{"pause.on_exhausted[0]", "needs an expiry"}},
+		{"a continue step with a bad expiry", `{"on_exhausted": ["continue:next@soon", "pause"]}`, []string{"pause.on_exhausted[0]", "needs an expiry"}},
+		{"a continue step alone with an expiry", `{"on_exhausted": ["continue:next@2027-01-31T00:00:00Z"]}`, []string{"must end in"}},
 		{"a word that is no step", `{"on_exhausted": ["wait", "halt"]}`, []string{"pause.on_exhausted[0]", "not a step this release serves"}},
 		{"an empty step", `{"on_exhausted": [""]}`, []string{"pause.on_exhausted", "must end in"}},
 	} {
@@ -429,6 +443,8 @@ func TestOnExhaustedMustEndInHaltOrPause(t *testing.T) {
 		`{"on_exhausted": ["pause"]}`,
 		`{"on_exhausted": ["halt", "pause"]}`,
 		`{"on_exhausted": ["pause", "halt"]}`,
+		`{"on_exhausted": ["continue:next@2027-01-31T00:00:00Z", "pause"]}`,
+		`{"on_exhausted": ["continue:next@2027-01-31T00:00:00Z", "halt"]}`,
 	} {
 		if _, _, err := DecodeStrict([]byte(pauseNode(block))); err != nil {
 			t.Errorf("the writer refuses a list that obeys the rule, %s: %v", block, err)

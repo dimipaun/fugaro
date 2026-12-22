@@ -1334,14 +1334,19 @@ var localRows = []Row{
 	},
 	locLocal("crafts.coder.model", "required: the coder implements, so a run needs its model", "models", docCrafts),
 	locLocal("crafts.coder.access", "required: the coder's calls go out on a credential or a pool", routingOwnerToken, docCrafts),
+	locLocal("crafts.coder.effort", "the engine's, else none", "models", docCrafts),
 	locLocal("crafts.review.model", "the coder's model", "models", docCrafts),
 	locLocal("crafts.review.access", "the coder's access", routingOwnerToken, docCrafts),
+	locLocal("crafts.review.effort", "the coder's effort", "models", docCrafts),
 	locLocal("crafts.senior-review.model", "required: the senior review is the second opinion a run needs", "models", docCrafts),
 	locLocal("crafts.senior-review.access", "required: the senior review's calls go out on a credential or a pool", routingOwnerToken, docCrafts),
+	locLocal("crafts.senior-review.effort", "none", "models", docCrafts),
 	locLocal("crafts.security-review.model", "the senior review's model", "models", docCrafts),
 	locLocal("crafts.security-review.access", "the senior review's access", routingOwnerToken, docCrafts),
+	locLocal("crafts.security-review.effort", "the senior review's effort", "models", docCrafts),
 	locLocal("crafts.merge-judge.model", "the coder's model", "models", docCrafts),
 	locLocal("crafts.merge-judge.access", "the coder's access", routingOwnerToken, docCrafts),
+	locLocal("crafts.merge-judge.effort", "the coder's effort", "models", docCrafts),
 	// The same catalog and pick, stated in this file (D4120, D4124): the local
 	// config carries the block the publish copies onto the policy node, which
 	// is the only document a run reads a model choice from (D4130). It is
@@ -1355,6 +1360,7 @@ var localRows = []Row{
 	locLocal("engines.*.strength", "none: never escalated to", "project", docEngines),
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
+	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "project", docEngines),
 	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),
 	locLocal("engine.repos", "none: every repository starts from the project's own default", "project", docEngines),
 	locLocal("engine.areas.*.name", "none", "project", docEngines),

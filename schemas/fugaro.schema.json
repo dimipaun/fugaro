@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/fugaro.schema.json",
   "title": "fugaro.yaml",
-  "description": "Per-repository Fugaro configuration. See docs/design/v1.md §5.1.",
+  "description": "Per-repository Fugaro configuration. See docs/design/v1.md §5.1. A file over 256 KiB is refused.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "project"],

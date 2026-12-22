@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // A checkout can be hostile: its fugaro.yaml may be a link to a file outside
@@ -38,11 +40,11 @@ func TestReadFugaroYAMLRefusesWhatIsNotARegularFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	big := filepath.Join(dir, "big.yaml")
-	if err := os.WriteFile(big, []byte(strings.Repeat("a", maxFugaroYAML+1)), 0o644); err != nil {
+	if err := os.WriteFile(big, []byte(strings.Repeat("a", config.MaxFugaroYAML+1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	atCap := filepath.Join(dir, "cap.yaml")
-	if err := os.WriteFile(atCap, []byte(strings.Repeat("a", maxFugaroYAML)), 0o644); err != nil {
+	if err := os.WriteFile(atCap, []byte(strings.Repeat("a", config.MaxFugaroYAML)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for name, path := range map[string]string{"symlink": link, "fifo": fifo, "device": "/dev/null", "directory": dir, "too big": big} {

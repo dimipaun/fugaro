@@ -294,6 +294,7 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 	if r.cmd != nil {
 		ctx = r.cmd.Context()
 	}
+	fillFromLayer(lc)
 	pub, gen, data, found, err := agentViewRead(ctx, lc)
 	switch {
 	case err != nil:
@@ -325,6 +326,7 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 	if lc.GCPProject == "" {
 		return nil
 	}
+	fillFromLayer(lc)
 	pub, gen, _, found, err := agentViewRead(ctx, lc)
 	if err != nil {
 		return viewReadErr(err, "run it in your own terminal")
@@ -366,6 +368,7 @@ func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	fillFromLayer(cur) // so the base strips what next (a filled config's text) strips
 	base, err := r.agentViewOf(cur).Marshal()
 	if err != nil {
 		return nil, err

@@ -1685,6 +1685,9 @@ type Record struct {
 	// version does not move (schemas/result.schema.json declares the
 	// property).
 	StageAccounts map[string]string `json:"stage_accounts,omitempty"`
+	// StageEfforts is the effort each stage ran at, keyed like StageAccounts
+	// (D4637): the value that reached the stage, so a stage with none is absent.
+	StageEfforts map[string]string `json:"stage_efforts,omitempty"`
 	// CredentialOwner names the owner of the token this run's model calls
 	// were served with (F16 of docs/secrets-brokering/dynamic-delivery): the
 	// account id of the person whose credential answered, which the service
@@ -2103,6 +2106,10 @@ type Record struct {
 	// written before this field existed, so an old reader sees the record it
 	// always saw.
 	ConflictPaths []string `json:"conflict_paths,omitempty"`
+	// ReadonlyRestored is the readonly_paths matches the run's guard put back to
+	// their start content, so a resumed run's pull-request footer still names
+	// them. Bounded as ConflictPaths is; absent for a run that restored none.
+	ReadonlyRestored []string `json:"readonly_restored,omitempty"`
 	// Messages is the run's part in the message channel
 	// (docs/run-messages, F13, F24, F25): whether this run reads messages at
 	// all, the format and the flags its runner knows, and what became of each
