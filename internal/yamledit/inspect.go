@@ -145,19 +145,23 @@ func hasTabIndent(line []byte) bool {
 // indent is the scalar's own text, so those lines are skipped.
 func (d *doc) checkIndentationTabs() error {
 	content := map[int]bool{}
-	var walk func(n *yaml.Node)
-	walk = func(n *yaml.Node) {
+	var walk func(n *yaml.Node, base int)
+	walk = func(n *yaml.Node, base int) {
 		if n == nil || n.Kind == yaml.AliasNode {
 			return
 		}
 		if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-			d.blockScalarLines(n, content)
+			d.blockScalarLines(n, base, content)
 		}
-		for _, c := range n.Content {
-			walk(c)
+		for i, c := range n.Content {
+			b := n.Column - 1
+			if n.Kind == yaml.MappingNode {
+				b = n.Content[i&^1].Column - 1
+			}
+			walk(c, b)
 		}
 	}
-	walk(d.root)
+	walk(d.root, 0)
 	for line := 1; line <= d.lines.count(); line++ {
 		if !content[line] && hasTabIndent(d.src[d.lines.start(line):d.lines.contentEnd(line)]) {
 			return &Error{Reason: ReasonTabIndentation}
@@ -169,16 +173,14 @@ func (d *doc) checkIndentationTabs() error {
 // blockScalarLines marks the lines after a block scalar's indicator that are
 // its content: blank lines, and lines indented to the content indent, which an
 // explicit digit on the indicator sets and otherwise the first non-blank line
-// does. shortcut: the digit is counted from the indicator line's own indent, so
-// a `- key: |2` item measures one level short; upgrade if that ever misreads.
-func (d *doc) blockScalarLines(n *yaml.Node, out map[int]bool) {
+// does; base is the parent node's indent, from the walk.
+func (d *doc) blockScalarLines(n *yaml.Node, base int, out map[int]bool) {
 	start, err := d.offset(n)
 	if err != nil {
 		return
 	}
 	line := d.lines.lineOf(start)
 	head := d.src[start:d.lines.contentEnd(line)]
-	base := leadingSpaces(d.src[d.lines.start(line):d.lines.contentEnd(line)])
 	content := 0
 	for _, b := range head[1:] {
 		if b >= '1' && b <= '9' {

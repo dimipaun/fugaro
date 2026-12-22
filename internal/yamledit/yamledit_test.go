@@ -1270,6 +1270,36 @@ func TestRefusals(t *testing.T) {
 			yamledit.ReasonTabIndentation,
 		},
 		{
+			"a tab after a block scalar item, in a sibling plain scalar",
+			"l:\n- key: |\n  other: foo\n   \tbar\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling quoted scalar after a block scalar item",
+			"l:\n- key: |\n  other: \"foo\n  \tbar\"\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling after an explicit-indent block scalar item",
+			"l:\n- key: |2\n      x\n  other: foo\n   \tbar\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling flow sequence after an explicit-indent item",
+			"l:\n- key: |2\n      x\n  other: [1,\n  \t2]\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling of a nested block scalar item",
+			"l:\n  - k: |\n    o: foo\n     \tbar\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
 			"a merge key where a key would be created",
 			"base: &base\n  x: 1\nprod:\n  <<: *base\n",
 			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"prod", "replicas"}, "2") },
@@ -2284,6 +2314,10 @@ func TestTabInsideABlockScalarIsAccepted(t *testing.T) {
 		"literal":         "a: |\n  x\n  \ty\nc: 1\n",
 		"explicit indent": "a: |2\n   \tx\n  y\nc: 1\n",
 		"keep":            "a: |+\n  x\n  \ty\n\nc: 1\n",
+		"dash key":        "l:\n- key: |\n    x\n    \ty\nc: 1\n",
+		"dash key digit":  "l:\n- key: |2\n    \tx\nc: 1\n",
+		"dash scalar":     "l:\n- |2\n   \tx\nc: 1\n",
+		"nested folded":   "l:\n  - k:\n      m: >\n        a\n        \tb\nc: 1\n",
 		"folded strip":    "a: >-\n  x\n  \ty\nc: 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
