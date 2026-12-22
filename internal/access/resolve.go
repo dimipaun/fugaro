@@ -36,6 +36,9 @@ type Input struct {
 	// documents, and the caller decides whether it is holding a published
 	// deny-all policy or no policy at all.
 	AllowRepos []string
+	// ProjectPins is the published bitbucket_project_pins, which the project
+	// patterns of AllowRepos and of a grant's scope are matched against.
+	ProjectPins map[string]string
 	// Lapse is the licence-gate input (D1582): true while a subscription has
 	// lapsed. No role rule in this package reads it — a lapse limits the
 	// Subscription surfaces (ee/, RS9), never the MIT core the resolver
@@ -62,28 +65,41 @@ type Input struct {
 // it, and an answer of "admin" there would be a role in a repository the
 // project does not have (F27).
 func Effective(in Input, caller, repo string) Role {
+	role, _ := EffectiveIn(context.Background(), nil, in, caller, repo) // no resolver, no error
+	return role
+}
+
+// EffectiveIn is Effective with project patterns decided by r. A resolver's
+// error is returned with RoleNone, so a caller can say the lookup failed
+// rather than that nobody holds a role.
+func EffectiveIn(ctx context.Context, r projectpolicy.ProjectResolver, in Input, caller, repo string) (Role, error) {
 	if caller == "" || repo == "" {
-		return RoleNone
+		return RoleNone, nil
 	}
-	if !projectpolicy.AdmitRepo(in.AllowRepos, repo) {
-		return RoleNone
+	admitted, err := projectpolicy.AdmitRepoIn(ctx, r, in.AllowRepos, in.ProjectPins, repo)
+	if err != nil || !admitted {
+		return RoleNone, err
 	}
 	if isImplicit(in, caller) {
-		return RoleAdmin
+		return RoleAdmin, nil
 	}
 	best := RoleNone
 	for _, grant := range in.Grants {
 		if grant.User != caller || !grant.Role.Valid() || !grant.Scope.Valid() {
 			continue
 		}
-		if !scopeCovers(grant.Scope, repo) {
+		covers, err := scopeCovers(ctx, r, in.ProjectPins, grant.Scope, repo)
+		if err != nil {
+			return RoleNone, err
+		}
+		if !covers {
 			continue
 		}
 		if grant.Role.Rank() > best.Rank() {
 			best = grant.Role
 		}
 	}
-	return best
+	return best, nil
 }
 
 // Action is one thing a caller may do, named so a command asks about the thing
@@ -157,6 +173,17 @@ func Allowed(in Input, caller string, action Action, repo string) bool {
 		return false
 	}
 	return held.AtLeast(rule.min)
+}
+
+// AllowedIn is Allowed with project patterns decided by r; a resolver's error
+// refuses and is returned.
+func AllowedIn(ctx context.Context, r projectpolicy.ProjectResolver, in Input, caller string, action Action, repo string) (bool, error) {
+	rule, known := actionRules[action]
+	if !known || rule.project {
+		return Allowed(in, caller, action, repo), nil
+	}
+	held, err := EffectiveIn(ctx, r, in, caller, repo)
+	return err == nil && held.AtLeast(rule.min), err
 }
 
 // roleFor resolves one action for one caller: the role they hold for it, the
