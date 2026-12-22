@@ -561,6 +561,9 @@ func TestReposAddGuardsHoldOnTheConvergePath(t *testing.T) {
 // prints for an entry the list holds, because the two paths are one group.
 func TestReposAddIsIdempotentOverACompletedEnrolment(t *testing.T) {
 	r := enrolRig(t)
+	// The workflow pins its entry: a key the launch resolves anyway (the catalog default) is
+	// dropped by the next update (followups-44 K1), which is not an enrolment gone incomplete.
+	enrolCheckout(t, strings.Replace(enrolCheckoutYAML, "web: {", "web: { image_name: team,", 1))
 	if _, _, err := r.enrol(t, enrolRepo); err != nil {
 		t.Fatal(err)
 	}
