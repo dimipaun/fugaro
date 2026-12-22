@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -385,6 +386,98 @@ type TreeFile struct {
 type TreeLimit struct {
 	MaxFiles int
 	MaxBytes int64
+	// Progress, when set, is called after each file is read with the files
+	// read so far and the total; calls never overlap.
+	Progress func(done, total int)
+}
+
+// treeReadWorkers is how many files a tree read fetches at once: enough to
+// hide the round trip, few enough to stay under a host's rate limit.
+const treeReadWorkers = 8
+
+// TreeItem is one file a tree read is about to fetch, with the size the
+// host's listing gave for it.
+type TreeItem struct {
+	Path string
+	Size int64
+}
+
+// ReadTreeFiles reads every item with read, treeReadWorkers at a time, and
+// answers the contents in items' order. A read reserves its listed size
+// against the byte ceiling before it starts and is handed what the ceiling
+// has left (max), so reads in flight together cannot fetch past it; one that
+// returns more than max, or a total over the ceiling, ends the read with
+// over(), as does a negative listed size. With understated positive sizes up
+// to treeReadWorkers reads in flight can each fetch up to MaxBytes minus what
+// has arrived; the result is still refused. The first error cancels the
+// reads still running.
+func ReadTreeFiles(ctx context.Context, items []TreeItem, limit TreeLimit,
+	read func(ctx context.Context, i int, max int64) ([]byte, error), over func() error) ([][]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for _, it := range items {
+		if it.Size < 0 {
+			return nil, over()
+		}
+	}
+	out := make([][]byte, len(items))
+	var (
+		mu       sync.Mutex
+		wg       sync.WaitGroup
+		first    error
+		done     int64
+		reserved int64
+		count    int
+	)
+	fail := func(err error) {
+		mu.Lock()
+		if first == nil {
+			first = err
+			cancel()
+		}
+		mu.Unlock()
+	}
+	sem := make(chan struct{}, treeReadWorkers)
+	for i := range items {
+		sem <- struct{}{}
+		if ctx.Err() != nil {
+			<-sem
+			break
+		}
+		mu.Lock()
+		left := max(min(limit.MaxBytes-done, limit.MaxBytes-done-reserved), 0)
+		reserved += items[i].Size
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			data, err := read(ctx, i, left)
+			mu.Lock()
+			reserved -= items[i].Size
+			if err == nil {
+				done += int64(len(data))
+				if int64(len(data)) > left || done > limit.MaxBytes {
+					err = over()
+				}
+			}
+			if err == nil {
+				out[i] = data
+				count++
+				if limit.Progress != nil {
+					limit.Progress(count, len(items))
+				}
+			}
+			mu.Unlock()
+			if err != nil {
+				fail(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if first != nil {
+		return nil, first
+	}
+	return out, ctx.Err()
 }
 
 // ErrTreeTooLarge means a Tree read was refused because the tree is over the
