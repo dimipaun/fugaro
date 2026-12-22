@@ -155,7 +155,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `b32bac3c8a`.
 | fixes-after-0-45-1 | plan only, 0/15 merged (#6182); D4800–D4809; all approved by the owner 2026-12-21, none launched, in the 0.46.0 list, not its gate; docs/fixes-after-0-45-1 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
-| more-fixes-after-0-45-1 | plan only, 0/20 merged (#6192); D4820–D4832; 19 approved by the owner 2026-12-22, RM1 added and not approved, none launched; in the 0.46.0 list, not its gate; docs/more-fixes-after-0-45-1 |
+| more-fixes-after-0-45-1 | plan only, 0/20 merged (#6192); D4820–D4832; all approved by the owner 2026-12-22 (RM1 added and approved the same day), none launched; in the 0.46.0 list, not its gate; docs/more-fixes-after-0-45-1 |
 | personal-pools-default | plan only, 0/15 merged (#6165); D4760–D4770; all approved by the owner 2026-12-21, none launched, scheduled for 0.46.0; docs/personal-pools-default |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
