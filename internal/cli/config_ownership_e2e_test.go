@@ -241,7 +241,7 @@ var ownershipSteps = []struct {
 }{
 	{
 		what: "fugaro accounts pool add",
-		args: []string{"accounts", "pool", "add", "claude-pool", "team-a", "team-b", "--owner", ownershipOwner},
+		args: []string{"accounts", "pool", "add", "--shared", "claude-pool", "team-a", "team-b", "--owner", ownershipOwner},
 		wrote: func(lc *localcfg.Config) bool {
 			return len(lc.Pools) == 1 && lc.Pools[0].Name == "claude-pool" &&
 				lc.Pools[0].Owner == ownershipOwner && slices.Equal(lc.Pools[0].Members, []string{"team-a", "team-b"})

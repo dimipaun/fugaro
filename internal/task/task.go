@@ -41,9 +41,10 @@ var releaseVersionRE = regexp.MustCompile(`^v?(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]
 // BatchRE is the form of a task's batch label.
 var BatchRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-// BranchRE is the form of a Fugaro run's branch, fugaro/<run-id>: the only
-// branch a follow-up may continue.
-var BranchRE = regexp.MustCompile(`^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$`)
+// BranchRE is the form of a Fugaro run's branch, fugaro/<run-id> or
+// fugaro/<run-id>--<slug> (RunBranch): the only branch a follow-up may
+// continue. The run ID is a fixed 20 characters, so no slug can name another run.
+var BranchRE = regexp.MustCompile(`^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}(--[a-z0-9]+(-[a-z0-9]+)*)?$`)
 
 // mutateTestRE is the form of the test a mutation check names (Mutate.Test):
 // a Go test name, which is what `go test -run` is given. The runner quotes it
@@ -73,8 +74,10 @@ func BranchRunID(branch string) (string, bool) {
 	if !BranchRE.MatchString(branch) {
 		return "", false
 	}
-	return strings.TrimPrefix(branch, "fugaro/"), true
+	return strings.TrimPrefix(branch, "fugaro/")[:runIDLen], true
 }
+
+const runIDLen = len("20060102-150405-abcd")
 
 // Spec is the task spec stored as runs/<repo-slug>/<run-id>/task.json.
 type Spec struct {
@@ -180,8 +183,17 @@ type Spec struct {
 	// task, the daemon drops it there rather than refusing the launch
 	// (internal/cli's externalSkew): what is lost is one `Fixes` line, and
 	// the approved attempt is worth more than the link.
-	External    string `json:"external,omitempty"`
-	Branch      string `json:"branch,omitempty"`
+	External string `json:"external,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	// RunBranch is the one branch this first run owns, written by the launcher
+	// (RunBranch) and minted into the run's identity by the credentials service.
+	// Parse decodes with DisallowUnknownFields, so a runner older than the
+	// release that ships the field refuses the task at bootstrap: the loud
+	// failure is accepted (D4827).
+	RunBranch string `json:"run_branch,omitempty"`
+	// Draft keeps the run's pull request a draft on request (fugaro run
+	// --draft). An older runner refuses the task for the unknown field (D4828).
+	Draft       bool   `json:"draft,omitempty"`
 	PR          int    `json:"pr,omitempty"`
 	PreviousRun string `json:"previous_run,omitempty"`
 	// Resumes is the run whose pause this one picks up
@@ -1822,7 +1834,10 @@ func Slug(provider, repo string) (string, error) {
 	return readable + "-" + hex.EncodeToString(sum[:])[:slugHashHex], nil
 }
 
-// Parse decodes and validates a task spec, rejecting unknown fields.
+// Parse decodes and validates a task spec, rejecting unknown fields: the
+// task's writer, the launcher, can be newer than an older runner, and the loud
+// refusal at bootstrap is accepted over a runner that silently drops a field
+// (D4827, D4828).
 func Parse(data []byte) (*Spec, error) {
 	var s Spec
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -2067,6 +2082,14 @@ func (s *Spec) Validate() error {
 	}
 	if s.Branch != "" && !BranchRE.MatchString(s.Branch) {
 		bad("task spec: branch %q must be fugaro/<run-id>", s.Branch)
+	}
+	if s.RunBranch != "" {
+		if id, ok := BranchRunID(s.RunBranch); !ok || id != s.RunID || !strings.Contains(s.RunBranch, "--") {
+			bad("task spec: run_branch %q must be fugaro/<run_id>--<slug>", s.RunBranch)
+		}
+		if s.Branch != "" || s.ReviewPRs != nil || s.Mode == recipe.ModeArtifact || s.Mode == recipe.ModeEvaluate || s.Mode == recipe.ModeReview {
+			bad("task spec: run_branch is only for a first coding run")
+		}
 	}
 	if s.BaseBranch != "" && !config.ValidBranchName(s.BaseBranch) {
 		bad("task spec: base_branch %q must be a plain git branch name", s.BaseBranch)

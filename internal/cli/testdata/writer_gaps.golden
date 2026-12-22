@@ -91,14 +91,19 @@ compute_prices.conformance.vcpu_second_usd	label:file
 config_mirror.dir	open:no-writer
 config_mirror.repo	open:no-writer
 crafts.coder.access	open:writer-unproven
+crafts.coder.effort	open:no-writer
 crafts.coder.model	open:no-writer
 crafts.merge-judge.access	open:writer-unproven
+crafts.merge-judge.effort	open:no-writer
 crafts.merge-judge.model	open:no-writer
 crafts.review.access	open:writer-unproven
+crafts.review.effort	open:no-writer
 crafts.review.model	open:no-writer
 crafts.security-review.access	open:writer-unproven
+crafts.security-review.effort	open:no-writer
 crafts.security-review.model	open:no-writer
 crafts.senior-review.access	open:writer-unproven
+crafts.senior-review.effort	open:no-writer
 crafts.senior-review.model	open:no-writer
 credential_cascade.backoff.cap	open:writer-unproven
 credential_cascade.backoff.initial	open:writer-unproven
@@ -146,6 +151,7 @@ engine.default	open:no-writer
 engine.repos	open:no-writer
 engines	open:no-writer
 engines.conformance.crafts.conformance.access	open:no-writer
+engines.conformance.crafts.conformance.effort	open:no-writer
 engines.conformance.crafts.conformance.model	open:no-writer
 engines.conformance.description	open:no-writer
 engines.conformance.extends	open:no-writer
