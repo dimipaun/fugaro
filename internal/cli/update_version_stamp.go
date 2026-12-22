@@ -30,7 +30,37 @@ import (
 // published" answers: the stamp is left where it is, and the run says so in one
 // line rather than writing a fence it cannot vouch for.
 var publishedRelease = func(ctx context.Context, version string) (bool, error) {
+	ok, err := updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, version)
+	var le *updatecheck.LookupError
+	// One retry, and only for a limit that lifts while a person would still wait.
+	if !errors.As(err, &le) || !le.RateLimited || le.Reset.IsZero() || time.Until(le.Reset) > stampRetryMax {
+		return ok, err
+	}
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-time.After(time.Until(le.Reset)):
+	}
 	return updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, version)
+}
+
+const stampRetryMax = 30 * time.Second
+
+// stampNotRaised is the summary's line for a lookup that failed: the cause and
+// what to do. The error whole goes to the run's log, never here.
+func stampNotRaised(ver string, err error) string {
+	cause, after := "the releases API could not be read", ""
+	var le *updatecheck.LookupError
+	if errors.As(err, &le) {
+		cause = fmt.Sprintf("the releases API answered %d", le.Status)
+		if le.RateLimited {
+			cause = fmt.Sprintf("GitHub rate limit (%d)", le.Status)
+			if !le.Reset.IsZero() {
+				after = " after " + le.Reset.Local().Format("15:04")
+			}
+		}
+	}
+	return fmt.Sprintf("required CLI not raised to %s: %s; run %s again%s", ver, cause, selfCommand()+" update", after)
 }
 
 // stampReleaseEndpoint is the endpoint the bound asks, and a package variable
@@ -292,15 +322,10 @@ func (s *versionStampStage) promised(ctx context.Context, p *versionStampPlan) (
 	}
 	published, err := publishedRelease(ctx, p.ver)
 	if err != nil {
-		// One line for the person and the reason whole for the run's own log
-		// (D1352): what a lookup failure carries is a URL, a proxy and a
-		// dial error, and none of that belongs on the screen of an update
-		// that did the rest of its work. The line is not a withheld write
-		// (initRun.withheld): nothing is left for the operator to finish
-		// here — the next `fugaro update` raises the stamp — so this is a
-		// state of the run's own read and not a warning about the project.
-		fmt.Fprintf(s.e.r.stageDetail(), "the required CLI was not raised: the release lookup failed: %s\n", oneLineCLI(err.Error()))
-		return false, fmt.Sprintf("the required CLI is left as it is: whether fugaro %s is a published release could not be read (the reason is in this run's log)", p.ver)
+		line := stampNotRaised(p.ver, err)
+		s.e.r.withheld(line, "the release lookup failed: "+oneLineCLI(err.Error()))
+		s.e.r.owe(line)
+		return false, line
 	}
 	if !published {
 		// A version nobody can install may not be required of the project, and

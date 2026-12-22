@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ReleasesEndpoint is Repo's releases collection, the endpoint Published
@@ -15,6 +17,38 @@ import (
 // release published") have different answers, and an older-line hotfix is
 // the case that tells them apart.
 const ReleasesEndpoint = "https://api.github.com/repos/" + Repo + "/releases"
+
+// LookupError is a releases API answer that settles nothing. RateLimited is
+// GitHub's own limit, and Reset is when it says to ask again (zero: unsaid).
+type LookupError struct {
+	Tag         string
+	Status      int
+	RateLimited bool
+	Reset       time.Time
+}
+
+func (e *LookupError) Error() string {
+	// The status code alone, never resp.Status: the reason phrase is whatever
+	// the responder wrote.
+	return fmt.Sprintf("checking whether fugaro %s is a published release: the releases API answered %d", e.Tag, e.Status)
+}
+
+func lookupError(tag string, resp *http.Response) *LookupError {
+	e := &LookupError{Tag: tag, Status: resp.StatusCode}
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return e
+	}
+	if n, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && n >= 0 {
+		e.RateLimited, e.Reset = true, time.Now().Add(time.Duration(n)*time.Second)
+	} else if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		e.RateLimited = true
+		if n, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			e.Reset = time.Unix(n, 0)
+		}
+	}
+	e.RateLimited = e.RateLimited || resp.StatusCode == http.StatusTooManyRequests
+	return e
+}
 
 // Published reports whether version is a published release of Repo: the tag
 // v<version> exists and its release is neither a draft nor a pre-release
@@ -66,9 +100,7 @@ func Published(ctx context.Context, client Client, endpoint, version string) (bo
 		return false, nil
 	case http.StatusOK:
 	default:
-		// The status code alone, never resp.Status: the reason phrase is
-		// whatever the responder wrote.
-		return false, fmt.Errorf("checking whether fugaro %s is a published release: the releases API answered %d", tag, resp.StatusCode)
+		return false, lookupError(tag, resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(data) > maxBody {

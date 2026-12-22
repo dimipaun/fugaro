@@ -275,7 +275,7 @@ func TestStampStaysWhenTheReleaseLookupFails(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"the API cannot be read", http.StatusInternalServerError, "could not be read"},
+		{"the API cannot be read", http.StatusInternalServerError, "answered 500"},
 		{"the release is not published", http.StatusNotFound, "is not a published release"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -290,7 +290,7 @@ func TestStampStaysWhenTheReleaseLookupFails(t *testing.T) {
 			if !strings.Contains(line, tc.want) {
 				t.Errorf("the line is %q, want %q in it", line, tc.want)
 			}
-			if !strings.Contains(line, "the required CLI is left as it is") {
+			if !strings.Contains(line, "required CLI not raised") && !strings.Contains(line, "the required CLI is left as it is") {
 				t.Errorf("the line does not say the node was left where it was: %q", line)
 			}
 			if n := len(line); n > withheldLineMax {
@@ -333,5 +333,50 @@ func TestPolicyDeleteKeepsTheStamp(t *testing.T) {
 	}
 	if v := f.db.Value(versionstamp.Path); v == nil {
 		t.Error("--delete took the project's required CLI away with the policy: the fence is not the policy's")
+	}
+}
+
+// A lookup GitHub refuses is named in the summary with its cause (#6382), and a
+// rate limit that lifts at once is retried.
+func TestStampLookupFailureIsSaid(t *testing.T) {
+	calls := 0
+	header := http.Header{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		if calls > 1 && header.Get("Retry-After") == "0" {
+			_, _ = w.Write([]byte(`{"tag_name":"v0.2.0"}`))
+			return
+		}
+		for k := range header {
+			w.Header().Set(k, header.Get(k))
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+	old := stampReleaseEndpoint
+	stampReleaseEndpoint = srv.URL
+	t.Cleanup(func() { stampReleaseEndpoint = old })
+
+	for _, c := range []struct {
+		name, key, value, want string
+		calls                  int
+	}{
+		{"plain 403", "", "", "answered 403;", 1},
+		{"limit for an hour", "Retry-After", "3600", "GitHub rate limit (403)", 1},
+		{"limit lifted at once", "Retry-After", "0", "", 2},
+	} {
+		calls, header = 0, http.Header{}
+		if c.key != "" {
+			header.Set(c.key, c.value)
+		}
+		ok, err := publishedRelease(context.Background(), "0.2.0")
+		if calls != c.calls || ok != (c.want == "") {
+			t.Errorf("%s: published %t after %d calls (%v)", c.name, ok, calls, err)
+		}
+		if c.want != "" {
+			if line := stampNotRaised("0.2.0", err); !strings.Contains(line, c.want) || len(strings.ReplaceAll(line, selfCommand(), "fugaro")) > 140 {
+				t.Errorf("%s: line %q, want %q in it", c.name, line, c.want)
+			}
+		}
 	}
 }
