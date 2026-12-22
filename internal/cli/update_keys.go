@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -572,6 +573,8 @@ type copyPlan struct {
 	// held is every container this read looked at, by Secret Manager ID.
 	held map[string]*copyHold
 	rows []copyRow
+	// projects answers projectKeyReaches, made at its first need.
+	projects *bbProjects
 	// accounts are the Claude accounts this run works on, read after the pairs
 	// (readAccounts): each is a plain scalar entry that is copied only where the
 	// bundle holds none (D4150). They are kept apart from rows because nothing
@@ -704,7 +707,7 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 		p.release()
 		return nil, err
 	}
-	if err := p.converge(held); err != nil {
+	if err := p.converge(ctx, held); err != nil {
 		p.release()
 		return nil, err
 	}
@@ -829,7 +832,7 @@ func (p *copyPlan) holdHome(ctx context.Context, e *initEngine, pair keyCopy, id
 // Anthropic half it is the cascade's own ownKeyBeforeTheProjects /
 // ProjectSecretReaches pair, so a repository whose own key is the last one that
 // serves it keeps it (T1, M3).
-func (p *copyPlan) converge(held *credsvc.Bundle) error {
+func (p *copyPlan) converge(ctx context.Context, held *credsvc.Bundle) error {
 	var order []string
 	groups := map[string][]int{}
 	var own []int
@@ -883,7 +886,7 @@ func (p *copyPlan) converge(held *credsvc.Bundle) error {
 	// repository (T1, M3).
 	for _, i := range own {
 		row := rows[i]
-		row.state, row.why = p.convergeOwnKey(row, held)
+		row.state, row.why = p.convergeOwnKey(ctx, row, held)
 		out = append(out, row)
 	}
 	p.rows = out
@@ -1216,13 +1219,13 @@ func (p *copyPlan) providerServesRepo(pair keyCopy) bool {
 // runs are served while it holds one — so an installation whose project entry
 // does not reach this repository keeps its own entry rather than losing the
 // last key that serves it.
-func (p *copyPlan) convergeOwnKey(row copyRow, held *credsvc.Bundle) (copyRowState, string) {
+func (p *copyPlan) convergeOwnKey(ctx context.Context, row copyRow, held *credsvc.Bundle) (copyRowState, string) {
 	own, ok := row.ownValue(p)
 	if !ok {
 		return copyAbsent, row.why
 	}
 	project, found := p.heldEntryValue(config.AnthropicSecret)
-	reaches := config.ProjectSecretReaches(p.lc.ProjectSecrets, config.AnthropicSecret, row.pair.repo)
+	reaches, lookup := p.projectKeyReaches(ctx, row.pair.repo)
 	equal := found && own == project
 	if !equal || !reaches {
 		// Differing, or the project entry does not serve this repository: the
@@ -1235,6 +1238,9 @@ func (p *copyPlan) convergeOwnKey(row copyRow, held *credsvc.Bundle) (copyRowSta
 			return copyDecide(held, row.pair, row.pair.repoID, row.repoHeld.value, row.repoHeld.version)
 		}
 		if _, found := p.heldEntryValue(row.pair.entry); found {
+			if lookup != nil {
+				return copyUnchanged, fmt.Sprintf("the entry is kept: %v", lookup)
+			}
 			if !equal {
 				return copyUnchanged, fmt.Sprintf("the entry holds this repository's own Anthropic key, which differs from the project's %s, and there is no container to copy it from", config.AnthropicSecret)
 			}
@@ -1246,6 +1252,31 @@ func (p *copyPlan) convergeOwnKey(row copyRow, held *credsvc.Bundle) (copyRowSta
 		return copyServed, fmt.Sprintf("the project entry %s serves %s, so no Anthropic key of its own is written", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
 	}
 	return copyCollapse, fmt.Sprintf("the entry holds what the project's own %s holds and the project entry serves %s, so the entry is redundant", config.AnthropicSecret, pluginwire.Printable(row.pair.repo))
+}
+
+// projectKeyReaches is ProjectSecretReaches for the project's Anthropic key,
+// a Bitbucket project entry included. A failed lookup is false with its cause,
+// so the repository's own entry is kept.
+func (p *copyPlan) projectKeyReaches(ctx context.Context, repo string) (bool, error) {
+	if config.ProjectSecretReaches(p.lc.ProjectSecrets, config.AnthropicSecret, repo) {
+		return true, nil
+	}
+	entry, listed := p.lc.ProjectSecrets[config.AnthropicSecret]
+	if !listed {
+		return false, nil
+	}
+	if p.projects == nil {
+		p.projects = newBBProjects(p.lc)
+		// One ask for every repository the config lists.
+		for _, e := range entry.AllowDataTo {
+			for r, c := range p.lc.Repos {
+				if c.Provider == gitprov.KindBitbucket {
+					p.projects.Want([]string{gitprov.KindBitbucket + "/" + strings.ToLower(e)}, gitprov.KindBitbucket+"/"+strings.ToLower(r))
+				}
+			}
+		}
+	}
+	return secretListAdmits(ctx, p.lc, p.projects, entry, p.lc.Repos[repo].Provider, repo)
 }
 
 // projectEntryName is the project entry name of a provider, or the empty string
