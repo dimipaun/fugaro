@@ -214,6 +214,9 @@ const (
 	// a slip before it holds any secret — so a call is answered here and a
 	// claim is not.
 	ErrorSlipOwnerRemoved = "slip_owner_removed"
+	// ErrorRunEnded is a call of a run whose outcome is already written
+	// (credsvc.ErrorRunEnded).
+	ErrorRunEnded = "run_ended"
 )
 
 // Why a credential was not used, in a refusal's tried list
@@ -1600,6 +1603,8 @@ func refusalDetail(typ string) string {
 		return "the credentials service cannot read the state it must read (state_unavailable)"
 	case ErrorUnverifiedRunIdentity:
 		return "the credentials service refused this run's identity (unverified_run_identity)"
+	case ErrorRunEnded:
+		return "the credentials service says this run has already ended (run_ended)"
 	case ErrorUnverifiedJobIdentity:
 		return "the credentials service refused this job's identity (unverified_job_identity)"
 	case ErrorRequestRefused:

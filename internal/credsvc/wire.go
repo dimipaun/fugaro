@@ -9,12 +9,15 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -517,7 +520,54 @@ const (
 	// ErrorMultiplePersonalPools is a slip grant to a person with two or more
 	// pools of their own and none designated (D4846); Pools names them.
 	ErrorMultiplePersonalPools = "multiple_personal_pools"
+	// ErrorRunEnded is a call of a run whose outcome is already written: the
+	// runner stops and exits (D4529).
+	ErrorRunEnded = "run_ended"
 )
+
+// LocalRunRoutes are the routes a local record may call (D4520): the relay
+// forwards these and no others. A path ending in "/" is a prefix.
+// WorkflowSecretsPath is admitted only under local_runs.mode "all".
+func LocalRunRoutes() []string {
+	return []string{
+		identitywire.ClaimPath,
+		StorageTokenPath,
+		MintPath,
+		ContextTokenPath,
+		SlipClaimPath,
+		MessagesPath,
+		CountTokensPath,
+		ProviderRoutePath,
+		ProviderCountTokensPath,
+		WorkspaceKeepWarmPath,
+		BitbucketProxyPrefix,
+		RunProjectsPath,
+		runstore.PausePath,
+		WorkflowSecretsPath,
+	}
+}
+
+// LocalRunRoute reports whether a local record of a repository in this mode may
+// call path, which is the request's decoded URL path. Under a prefix a "." or
+// ".." segment is refused, so it cannot name a route off the list.
+func LocalRunRoute(path string, mode projectpolicy.LocalRunsMode) bool {
+	if path == WorkflowSecretsPath && mode != projectpolicy.LocalRunsAll {
+		return false
+	}
+	for _, route := range LocalRunRoutes() {
+		if !strings.HasSuffix(route, "/") {
+			if path == route {
+				return true
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(path, route); ok {
+			segments := strings.Split(rest, "/")
+			return !slices.Contains(segments, ".") && !slices.Contains(segments, "..")
+		}
+	}
+	return false
+}
 
 // The classes of a refusal: which of the causes the service can answer a
 // state_unavailable with produced it. They are written BESIDE the type and
