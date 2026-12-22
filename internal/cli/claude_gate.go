@@ -2,14 +2,19 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // claude_gate.go is KS20 of docs/keys-through-service, in the state the owner
@@ -127,6 +132,54 @@ func claudeGatePins(lc *localcfg.Config, cfg *config.Config, repo string) []clau
 	}{{"l1", cfg.Agent.Levels.L1}, {"l2", cfg.Agent.Levels.L2}, {"l3", cfg.Agent.Levels.L3}} {
 		if l.set != nil {
 			add("agent.levels."+l.name+".model", l.set.Model)
+		}
+	}
+	for _, m := range runCraftModels(lc, cfg, repo) {
+		add(m.Path, m.Model)
+	}
+	add("agent.models.diagnose", cfg.Agent.Models.Diagnose)
+	return out
+}
+
+// runCraftModels is every model the crafts resolve to for a run of cfg — the
+// merge judge's, a craft's role or level model and an engine's — as the launch
+// resolves them (craftsOf, launchEngineCrafts): this machine's own crafts and
+// engines stand for the published node, which is that config published. A model
+// carries the key that wrote it, and an inherited one the key of the craft it
+// follows.
+//
+// The whole engine catalog is read after the picked engine, which keeps the
+// first key: an area rule or --engine can pick any of them. Doctor shows this
+// machine's view, which differs from the published node until the next publish.
+// Diagnose is read only when written (agent.models.diagnose), like diagnosePins.
+func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []config.CraftModel {
+	if lc == nil || cfg == nil {
+		return nil
+	}
+	node := &projectpolicy.Policy{Crafts: &lc.Crafts, Engines: lc.Engines, Engine: &lc.Engine}
+	cr := craftsOf(launchCraftLayers(cfg, node, true))
+	name, lineup, err := launchEngine(node, true, &task.Spec{Repo: repo}, false)
+	if err == nil {
+		launchEngineCrafts(&cr, name, lineup, lc.Engines)
+	}
+	var out []config.CraftModel
+	for _, c := range cr.crafts {
+		if c.Model == "" {
+			continue
+		}
+		if c.Path == "" {
+			c.Path = "agent.crafts." + c.Craft + ".model"
+		}
+		out = append(out, c)
+	}
+	for _, n := range slices.Sorted(maps.Keys(lc.Engines)) {
+		_, lineup := engine.Resolve(engine.Config{Catalog: lc.Engines}, engine.Request{Engine: n})
+		raw := engineRawCrafts(lc.Engines, n)
+		for _, cn := range config.CraftNames {
+			if m := lineup.Of(cn).Model; m != "" {
+				out = append(out, config.CraftModel{Craft: cn, Model: m,
+					Path: "defaults.engines." + n + ".crafts." + engineModelOwner(raw, cn) + ".model"})
+			}
 		}
 	}
 	return out
