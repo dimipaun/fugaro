@@ -66,6 +66,14 @@ func (p ProjectSecret) AllowsData(repo string) bool {
 	return slices.ContainsFunc(p.AllowDataTo, func(r string) bool { return matchRepoPattern(r, repo) })
 }
 
+// RepoProject is the Bitbucket project a repository is in, as Bitbucket
+// answers it. The zero value is "no known project" and matches no pattern.
+// It lives here because projectpolicy imports this package.
+type RepoProject struct {
+	Key  string
+	UUID string
+}
+
 // matchRepoPattern reports whether one allow_data_to entry admits repo
 // (owner/name): segment against segment, case-folded, with config.MatchSegment
 // as the segment matcher, so a "*" never crosses "/". A pattern with a
