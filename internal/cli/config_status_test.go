@@ -244,6 +244,17 @@ func TestPullConflictLeavesTheWorkingCopy(t *testing.T) {
 	}
 }
 
+func TestPullRefusalSaysNothingWasPulled(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	_, err := b.run("config", "pull")
+	if err == nil || !strings.HasPrefix(err.Error(), "nothing was pulled: ") || strings.Contains(err.Error(), "published:") {
+		t.Fatalf("a pull refusal = %v", err)
+	}
+}
+
 func TestPullLeavesPersonalKeys(t *testing.T) {
 	a, b := newCfgMachines(t)
 	a.edit("max_parallel: 20", "max_parallel: 40")
