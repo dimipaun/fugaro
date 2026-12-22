@@ -200,6 +200,8 @@ var managedFencedCommands = map[string]string{
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",
 	"pair revoke":                 "nothing was revoked: the pairing record is dropped from the project's own database",
 	"project lease break":         "nothing was removed: the update lease is an object of the project's state bucket",
+	"project orchestrator off":    "nothing was published: the policy node is the project's own",
+	"project orchestrator on":     "nothing was published: the policy node is the project's own",
 	"project policy publish":      "nothing was published: the policy node is the project's own",
 	"project repos add":           "nothing was enrolled: the enrolment converges the repository's cloud resources in the project",
 	"project repos rm":            "nothing was un-enrolled: the enrolment's jobs and its allow-list entry live in the project",

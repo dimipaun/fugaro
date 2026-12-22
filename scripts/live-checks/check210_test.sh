@@ -222,6 +222,7 @@ rows_doc() {
       terminal=true
       status=succeeded
       branch="fugaro/$id"
+      [ -f "$FAKE_JSON_DIR/slug" ] && [ "$arm" = champion ] && branch="fugaro/$id--$(cat "$FAKE_JSON_DIR/slug")"
       outcome=pr
       pr=41
       if [ "$arm" = challenger ]; then
@@ -1684,6 +1685,22 @@ test_a_challenger_that_really_pushed_is_a_finding() {
   expect_contains "$out" "FACT challenger: PASS" "a challenger that really pushed: the record's own row is not the finding"
 }
 
+test_a_slugged_champion_passes_and_a_slugged_challenger_push_is_caught() {
+  local dir=$work/slugged
+  prepare "$dir"
+  printf 'add-a-test\n' >"$dir/json/slug"
+  write_remote "$dir" "fugaro/$(run_of 1)--add-a-test"
+  run_check "$dir"
+  expect_contains "$out" "FACT branch: PASS" "a slugged champion branch passes"
+  dir=$work/slugged-push
+  prepare "$dir"
+  printf 'add-a-test\n' >"$dir/json/slug"
+  write_remote "$dir" "fugaro/$(run_of 1)--add-a-test" "fugaro/$(challenger_of 1)--add-a-test"
+  run_check "$dir"
+  expect_status "$status" 1 "a slugged challenger that pushed"
+  expect_contains "$out" "holds refs/heads/fugaro/$(challenger_of 1)--add-a-test: the challenger PUSHED" "a slugged challenger that pushed: what it found"
+}
+
 test_a_champion_that_left_no_branch_is_a_finding() {
   local dir=$work/nobranch
   prepare "$dir"
@@ -1990,6 +2007,7 @@ t test_a_challenger_from_another_source_is_a_finding
 t test_a_challenger_record_with_a_branch_is_a_finding
 t test_a_challenger_record_with_an_outcome_is_a_finding
 t test_a_challenger_that_really_pushed_is_a_finding
+t test_a_slugged_champion_passes_and_a_slugged_challenger_push_is_caught
 t test_a_champion_that_left_no_branch_is_a_finding
 t test_a_remote_that_cannot_be_read_is_not_measured
 t test_a_champion_without_a_pull_request_is_a_finding

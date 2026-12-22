@@ -170,8 +170,8 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s Sta
 // what the run on it now ended with, not the failure a later run superseded
 // (R8). The run id is NOT the newest one's, and that is the whole point of this
 // function being a merge rather than a replacement: the credentials service
-// refuses a write whose pull request's head branch is not exactly
-// `fugaro/<the run id the write carries>` (F17, O3), and the branch is the one
+// refuses a write whose pull request's head branch does not carry
+// the run id the write carries (`fugaro/<run id>[--<slug>]`) (F17, O3), and the branch is the one
 // the run that OPENED the pull request pushed. A newer run that names the same
 // pull request — a follow-up, whose push goes to its parent's branch (F21) — is
 // by construction not the opener, so a write sent with its id is refused and the

@@ -82,7 +82,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 		repo, name, id = args[0], args[1], args[2]
 	}
 	if lvl, craft, ok := levelEffortCraft(name); ok {
-		return userErr("agent.levels.%s.effort is retired; the craft's is agent.crafts.%s.effort: fugaro models use crafts.%s.effort %s", lvl, craft, craft, id)
+		return userErr("agent.levels.%s.effort is retired: fugaro models use crafts.%s.effort %s", lvl, craft, id)
 	}
 	if craftEffortLayerKey(name) {
 		return userErr("a craft's effort is set in this machine's config: fugaro models use %s %s", craftEffortLocalKey(name), id)

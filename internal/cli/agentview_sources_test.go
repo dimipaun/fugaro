@@ -193,6 +193,7 @@ var loaderReadAllow = map[string]string{
 	"settings_set.go:settingsReparse":                     "validates bytes it is about to write, or just wrote; steers nothing",
 	"sharedcfg.go:fetchSharedConfig":                      "reads the machine's own config for a cache decision; feeds no converge",
 	"sharedcfg.go:parseSharedDoc":                         "parses a shared document's bytes; no file",
+	"update_launcher_pool.go:saveLauncherPoolTable":       "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_model_prices.go:legacyModelPriceKeys":         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_model_prices.go:modelPricesPlanFor":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_model_prices.go:renameModelPriceKeys":         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",

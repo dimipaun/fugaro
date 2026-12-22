@@ -35,7 +35,7 @@ fugaro runs ls --pr N --repo <owner/name> --json
 The rows are the PR's runs, newest first: its first run and any follow-ups. `--repo` is needed unless the local config lists exactly one repository. Check that:
 - there is at least one row. None means Fugaro didn't open this PR, or its runs are over 90 days old. Offer a new run instead.
 - no row's `status` is `launching`, `pending` or `running`. If one is, tell the user and stop (step 6).
-- the rows agree on `branch`. It is `fugaro/<run-id>` of the first run.
+- the rows agree on `branch`. It is `fugaro/<run-id>[--<slug>]` of the first run.
 
 The `totals` line is what the PR has cost so far.
 

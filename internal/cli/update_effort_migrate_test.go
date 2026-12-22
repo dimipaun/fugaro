@@ -311,3 +311,19 @@ func TestUpdateHoldsEffortWhileACatalogImageIsStale(t *testing.T) {
 		t.Errorf("the update does not say the effort is held:\n%s%s", out, errOut)
 	}
 }
+
+// A publish from a config no stage decided the hold for is held: the T7 fence.
+func TestEffortHeldUndecidedIsHeld(t *testing.T) {
+	var lc localcfg.Config
+	if !effortHeld(&lc) {
+		t.Error("an undecided hold must count as held")
+	}
+	lc.SetEffortHold("")
+	if effortHeld(&lc) {
+		t.Error("a decided, empty hold must not hold")
+	}
+	lc.SetEffortHold("images move after")
+	if !effortHeld(&lc) {
+		t.Error("a decided hold with a reason must hold")
+	}
+}
