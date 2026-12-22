@@ -49,7 +49,8 @@
 //     that carries `<<`. There the meaning comes partly from another mapping,
 //     so what a key resolves to cannot be read from these bytes. Replacing the
 //     value of a key that is written explicitly is fine, merge key or not.
-//   - ReasonTabIndentation: a line's indentation holds a tab, which leaves the
+//   - ReasonTabIndentation: a line's indentation holds a tab (a tab inside a
+//     block scalar's content is text, not indentation), which leaves the
 //     column yaml.v3 reports with no byte offset to map to.
 //   - ReasonFlowCollection: the edit would go inside, or would have to measure,
 //     a flow collection this package cannot splice into. A flow mapping written

@@ -6350,7 +6350,7 @@ byte and the key order are kept.
 
 A role name is the shorthand for agent.models.<role> — coder, reviewer,
 background, vision and diagnose — and a key may be named in full
-(agent.model, agent.recipe, agent.levels.l2.model, agent.levels.l2.effort).
+(agent.model, agent.recipe, agent.levels.l2.model).
 --layer project, the default for a model key, writes this machine's project
 layer file, where the key is the layer.defaults.agent.<same> one and
 applies to every repository of the project — a model is the project's
@@ -6358,9 +6358,9 @@ choice, so agent.model, agent.models.* and agent.levels.<l>.model
 are stated there and nowhere else, and a write of one into a repository
 (its name, or --layer repo) is refused. --layer repo writes the
 repository's own fugaro.yaml in the checkout's working tree for the owner
-to review and commit, which is where agent.recipe and a level's effort
-still live. layer.claude_models, the Claude models a project's routes may
-serve, is written as provider=anthropic/<id> at --layer project alone.
+to review and commit, which is where agent.recipe still lives.
+layer.claude_models, the Claude models a project's routes may serve, is
+written as provider=anthropic/<id> at --layer project alone.
 
 A switch is judged the way a launch judges it: where the project's routing table
 governs the repository it must route the model to a source the repository may
@@ -6381,7 +6381,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for use |
-| `--layer` | string | "" | no | where the write lands: project (this machine's project layer file, the default for a model key) or repo (a repository's own fugaro.yaml, for agent.recipe and a level's effort); local is no layer these keys have |
+| `--layer` | string | "" | no | where the write lands: project (this machine's project layer file, the default for a model key) or repo (a repository's own fugaro.yaml, for agent.recipe); local is no layer these keys have |
 
 Subcommands:
 
