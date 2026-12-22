@@ -194,6 +194,11 @@ func (s *reposState) readOnce(ctx context.Context, in repofiles.Input, open gitp
 			if err != nil {
 				return nil, nil, err
 			}
+			// A wider read that failed must not replace a good one.
+			if ok && one[0].Unread != "" {
+				list[i] = one[0]
+				continue
+			}
 			r = one[0]
 			if s.reads == nil {
 				s.reads = map[string]repofiles.Repo{}
@@ -414,7 +419,7 @@ func (e *initEngine) serviceMoves() {
 	e.reposState.forget()
 	// Lift's plan is read again only where it holds a repository it could not
 	// read: any other would print the same lines.
-	if e.lift != nil && (e.lift.p == nil || e.lift.p.unread) {
+	if e.lift != nil && (e.lift.p == nil || e.lift.p.unread || e.lift.p.skip != "") {
 		e.lift.forget()
 	}
 }

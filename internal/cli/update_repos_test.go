@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/report"
 )
 
@@ -611,6 +612,42 @@ func TestRereadFetchesOnlyRefusedRepositories(t *testing.T) {
 	}
 	if fresh := e.reposState.unseen(views); len(fresh) != 1 || fresh[0].Repo != "acme/web" {
 		t.Errorf("the re-checks would see %v, want acme/web alone", reposOf(fresh))
+	}
+}
+
+// A read asking for more paths that fails leaves the good one in the memo.
+func TestFailedWiderReadKeepsTheGoodOne(t *testing.T) {
+	e, repos := onceEngine(t)
+	ctx := context.Background()
+	in := repofiles.Input{Repos: []repofiles.Listed{{Repo: "acme/web", Provider: "github"}}}
+	open := enrolledReadOpener(nil)
+	read := func(extra ...string) repofiles.Repo {
+		in.ExtraPaths = extra
+		out, _, err := e.reposState.readOnce(ctx, in, open)
+		if err != nil || len(out) != 1 {
+			t.Fatalf("readOnce = %+v, %v", out, err)
+		}
+		return out[0]
+	}
+	read()
+	repos["acme/web"].refuse = true
+	if r := read("x.yaml"); r.Unread == "" {
+		t.Fatal("the wider read did not fail")
+	}
+	if r := read(); r.Unread != "" || repos["acme/web"].reads != 2 {
+		t.Errorf("after the failure: unread %q, %d reads", r.Unread, repos["acme/web"].reads)
+	}
+}
+
+// Lift plans again after the service moved where its plan could not read.
+func TestServiceMoveReplansAnUnreadLift(t *testing.T) {
+	for name, p := range map[string]*liftPlan{"unread": {unread: true}, "skipped": {skip: "no list"}} {
+		e, _ := onceEngine(t)
+		e.lift.p, e.lift.planned = p, true
+		e.serviceMoves()
+		if e.lift.planned {
+			t.Errorf("%s: the plan was kept", name)
+		}
 	}
 }
 
