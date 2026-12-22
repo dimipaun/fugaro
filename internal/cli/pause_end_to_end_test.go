@@ -1354,6 +1354,9 @@ func testOnExhaustedOutcomes(t *testing.T) {
 		{"continue", func(token string, now time.Time) []string {
 			return []string{"continue:" + token + "@" + now.Add(time.Hour).UTC().Format(time.RFC3339), "pause"}
 		}, runstore.StatusSucceeded, "", true},
+		{"a continue behind a halt", func(token string, now time.Time) []string {
+			return []string{"halt", "continue:" + token + "@" + now.Add(time.Hour).UTC().Format(time.RFC3339), "pause"}
+		}, runstore.StatusHalted, "halt", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := pauseWorldUp(t)
