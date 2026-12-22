@@ -3,13 +3,16 @@ package credsvc
 // The person project route (D4745, R12, D4749).
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 )
@@ -247,5 +250,51 @@ func TestPersonProjectsNonesDroppedOnNewTokens(t *testing.T) {
 	s.personProjectsCall(t, personRepos("bitbucket/acme/gone"))
 	if n := len(fake.calls()); n < 2 {
 		t.Errorf("%d reads: a new token record must drop the held answer", n)
+	}
+}
+
+// A held token that covers a name leaves it out, hidden or missing, even where
+// a healthy token could answer "none" for the hidden one.
+func TestPersonProjectsHeldTokenHiddenLikeMissing(t *testing.T) {
+	libs := config.BitbucketTokenKey("libs")
+	for name, held := range map[string]string{"project token": libs, "legacy token": config.BitbucketSecret} {
+		for _, state := range []bbtokens.State{bbtokens.StateBroken, bbtokens.StateBackedOff} {
+			t.Run(name+" "+string(state), func(t *testing.T) {
+				for _, repo := range []string{"bitbucket/acme/other", "bitbucket/acme/gone"} {
+					s := projectTokenSvc(t, newProjectsFake())
+					core := config.BitbucketTokenKey("core")
+					s.src.docs = [][]byte{append(s.src.docs[0], []byte(libs+": "+fakeCred(t, "libs")+"\n")...)}
+					s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
+						"bitbucket_token": {"allow_repos": ["bitbucket/acme/*"]},
+						"bitbucket_tokens": {"entries": [
+							{"name": "`+core+`", "type": "project", "project_uuid": "{p3}", "coverage": ["bitbucket/acme/*"]},
+							{"name": "`+libs+`", "type": "project", "project_uuid": "{p2}", "coverage": ["bitbucket/acme/*"]}]}}`)
+					_, err := s.pairs.UpdateTokenStatus(context.Background(), held, func(st creds.TokenStatus, _ bool) (creds.TokenStatus, error) {
+						st.State = creds.State(state)
+						if state == bbtokens.StateBackedOff {
+							st.Until = time.Now().Add(time.Hour)
+						}
+						return st, nil
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := s.personProjectsCall(t, personRepos(repo)).Repositories; len(got) != 0 {
+						t.Errorf("%s answered %+v, want it left out", repo, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestHeldNonesDropsStaleHold(t *testing.T) {
+	var h heldNones
+	old, now := [32]byte{1}, time.Now()
+	h.keep(old)
+	h.keep([32]byte{2})
+	h.hold("x", old, now)
+	if h.has("x", now) {
+		t.Error("a none decided before the change was held")
 	}
 }

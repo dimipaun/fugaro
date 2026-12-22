@@ -107,7 +107,8 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 		tokens = bundleTokensOf(bundle)
 	}
 	records := tokenRecords(bbtokens.Snapshot{Policy: shared})
-	s.personNones.keep(decidedBy(shared, records, tokens))
+	decided := decidedBy(shared, records, tokens)
+	s.personNones.keep(decided)
 	// lookup is repo's project where allow_repos admits it under pins, and the
 	// zero one where it does not; ok is false where neither can be said. A
 	// "none" comes only from the held map or a question whose worst case was
@@ -145,8 +146,8 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 				s.projectReads.refund(at, n-used)
 			}
 			return p, true
-		case reserved:
-			s.personNones.hold(held, s.now())
+		case reserved && !s.coveringTokenHeld(ctx, shared, records, repo):
+			s.personNones.hold(held, decided, s.now())
 			return none, true
 		}
 		return none, false
@@ -207,11 +208,14 @@ func (h *heldNones) has(name string, now time.Time) bool {
 	return now.Before(h.until[name])
 }
 
-// hold keeps one answer. Only a reserved question is held, so the budget bounds
-// the map.
-func (h *heldNones) hold(name string, now time.Time) {
+// hold keeps one answer, unless what decided it has changed since. Only a
+// reserved question is held, so the budget bounds the map.
+func (h *heldNones) hold(name string, key [sha256.Size]byte, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.key != key {
+		return
+	}
 	maps.DeleteFunc(h.until, func(_ string, t time.Time) bool { return !now.Before(t) })
 	h.until[name] = now.Add(bbtokens.ProjectLookupTTL)
 }
@@ -244,6 +248,36 @@ func worstReads(shared *projectpolicy.Policy, records []bbtokens.Record, repo st
 		}
 	}
 	return n
+}
+
+// coveringTokenHeld reports a token that could reach repo and is broken or
+// throttled, or whose status cannot be read: a "none" got without it could be a
+// hidden repository's while a missing one is left out (R12).
+func (s *Server) coveringTokenHeld(ctx context.Context, shared *projectpolicy.Policy, records []bbtokens.Record, repo string) bool {
+	store, ok := scopeOfCall(ctx, s).Forge().Bitbucket().(bbtokens.StatusStore)
+	if !ok {
+		return false
+	}
+	legacy := bbtokens.Record{Name: bbtokens.LegacyName}
+	if shared.BitbucketToken != nil {
+		legacy.Coverage = shared.BitbucketToken.AllowRepos
+	}
+	ws := strings.Split(repo, "/")[1]
+	for _, rec := range append(records[:len(records):len(records)], legacy) {
+		if !slices.ContainsFunc(rec.Coverage, func(pattern string) bool {
+			if w, _, _, ok := projectpolicy.ProjectPattern(pattern); ok {
+				return w == ws
+			}
+			return projectpolicy.MatchRepo(pattern, repo)
+		}) {
+			continue
+		}
+		st, err := store.Read(ctx, rec.Name)
+		if err != nil || !st.Available() && (st.Until.IsZero() || s.now().Before(st.Until)) {
+			return true
+		}
+	}
+	return false
 }
 
 // askedOnce keeps one question's answer, so admitting a repository and then
