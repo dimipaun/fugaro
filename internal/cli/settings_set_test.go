@@ -3280,3 +3280,40 @@ func TestSettingsSetFailureDoesNotPrintTheDetailsTwice(t *testing.T) {
 		t.Errorf("the diff prints %d times after a failed write:\n%s", n, out)
 	}
 }
+
+// TestSettingsContinueAddedJudgesEveryWriteSpelling: a continue step spends the
+// account's extra usage outside the budget, so the keep rule refuses a write
+// that leaves one the list did not hold — a new token or a later expiry, by
+// --add, an entry or a whole-list set — and lets a removal or an unchanged step
+// through. It is the unit because the loader refuses a list ending in a
+// continue step before the fence is asked, so --add alone cannot reach it yet.
+func TestSettingsContinueAddedJudgesEveryWriteSpelling(t *testing.T) {
+	const had = "continue:tok@2099-01-01T00:00:00Z,halt"
+	for _, c := range []struct {
+		name, key, old, next, mode string
+		want                       bool
+	}{
+		{"add a token", "pause.on_exhausted", had, "continue:tok@2099-01-01T00:00:00Z,continue:b@2099-01-01T00:00:00Z,halt", "set", true},
+		{"renew an expiry", "pause.on_exhausted", had, "continue:tok@2099-02-01T00:00:00Z,halt", "set", true},
+		{"whole list from nothing", "pause.on_exhausted", "", "continue:tok@2099-01-01T00:00:00Z,halt", "set", true},
+		{"entry", "pause.on_exhausted", "pause", "continue:x@2099-01-01T00:00:00Z,pause", "add-entry", true},
+		{"a dead step added behind a halt", "pause.on_exhausted", "halt", "halt,continue:x@2099-01-01T00:00:00Z,pause", "add", false},
+		{"removing the halt wakes a dead step", "pause.on_exhausted", "halt,continue:x@2099-01-01T00:00:00Z,pause", "continue:x@2099-01-01T00:00:00Z,pause", "remove", true},
+		{"removing a pause wakes a dead step", "pause.on_exhausted", "pause,continue:x@2099-01-01T00:00:00Z,halt", "continue:x@2099-01-01T00:00:00Z,halt", "remove", true},
+		{"a step moved behind a halt", "pause.on_exhausted", had, "halt,continue:tok@2099-01-01T00:00:00Z", "set", false},
+		{"a leading step ends sooner", "pause.on_exhausted", had, "continue:tok@2098-01-01T00:00:00Z,halt", "set", false},
+		{"a dead step renewed", "pause.on_exhausted", "halt,continue:x@2099-01-01T00:00:00Z,pause", "halt,continue:x@2099-02-01T00:00:00Z,pause", "set", false},
+		{"adding pause elsewhere", "pause.on_exhausted", had, had + ",pause", "add", false},
+		{"unchanged step", "pause.on_exhausted", had, had + ",halt", "add", false},
+		{"remove", "pause.on_exhausted", had, "halt", "remove", false},
+		{"unset", "pause.on_exhausted", had, "", "unset", false},
+		{"another key", "agent.model", "", "continue:x@2099-01-01T00:00:00Z", "set", false},
+	} {
+		if got := settingsContinueAdded(c.key, c.old, c.next, c.mode); got != c.want {
+			t.Errorf("%s: settingsContinueAdded = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if keep := settingsAgentKeepRefusal("pause.on_exhausted", "pause", "continue:x@2099-01-01T00:00:00Z,pause", "add-entry"); !strings.Contains(keep, "continue step") || len(keep) > 140 {
+		t.Errorf("the keep sentence = %q: want one naming a continue step, within 140 characters", keep)
+	}
+}

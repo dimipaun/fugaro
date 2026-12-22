@@ -311,10 +311,7 @@ func (s *Server) continueCredential(ctx context.Context, sel *creds.Selector, id
 	if perr != nil || until.At.Sub(s.now()) <= set.waitInJob {
 		return creds.Credential{}, false
 	}
-	for _, st := range set.steps {
-		if !strings.HasPrefix(st, projectpolicy.PauseStepContinue) {
-			break
-		}
+	for _, st := range projectpolicy.LeadingContinueSteps(set.steps) {
 		token, expires, ok := projectpolicy.ContinueStep(st)
 		if !ok || !s.now().Before(expires) || sent[token] {
 			continue

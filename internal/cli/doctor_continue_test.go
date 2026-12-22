@@ -55,6 +55,11 @@ func TestAContinueStepIsAWidening(t *testing.T) {
 		{"a removal", continuePolicy(soon, "pause"), continuePolicy("pause"), 0},
 		{"a token named twice, the far one first", continuePolicy(soon, "pause"),
 			continuePolicy("continue:alice@2099-01-01T00:00:00Z", soon, "pause"), 1},
+		{"removing the halt wakes a dead step", continuePolicy("halt", soon, "pause"), continuePolicy(soon, "pause"), 1},
+		{"a step added behind a halt", continuePolicy("halt", "pause"), continuePolicy("halt", soon, "pause"), 0},
+		{"a dead step renewed", continuePolicy("halt", soon, "pause"), continuePolicy("halt", later, "pause"), 0},
+		{"a live step moved behind a halt", continuePolicy(soon, "halt"), continuePolicy("halt", soon), 0},
+		{"adding a pause", continuePolicy(soon, "halt"), continuePolicy(soon, "pause", "halt"), 0},
 		{"no old node block", &projectpolicy.Policy{}, continuePolicy(soon, "halt"), 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
