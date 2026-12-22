@@ -145,7 +145,7 @@ func newProjectReposAddCmd() *cobra.Command {
 			"     request for the starter on a branch of its own; merge it, run again:\n" +
 			"     until it is merged a second run finds that pull request, writes nothing)\n" +
 			"  2. this machine's project config: the repository's repos: entry\n" +
-			"  3. this machine's project config: its workflow_images keys, one per workflow\n" +
+			"  3. this machine's project config: its workflow_images keys, only where a workflow differs from the default\n" +
 			"  4. the published policy's allow_repos\n" +
 			"  5. the publish of the policy node (fugaro update's policy stage)\n" +
 			"  6. the repository's job set and its roles/run.invoker grant\n" +

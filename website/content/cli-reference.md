@@ -7858,7 +7858,7 @@ will change, and then does each step as far as it can, asking nothing:
      request for the starter on a branch of its own; merge it, run again:
      until it is merged a second run finds that pull request, writes nothing)
   2. this machine's project config: the repository's repos: entry
-  3. this machine's project config: its workflow_images keys, one per workflow
+  3. this machine's project config: its workflow_images keys, only where a workflow differs from the default
   4. the published policy's allow_repos
   5. the publish of the policy node (fugaro update's policy stage)
   6. the repository's job set and its roles/run.invoker grant
