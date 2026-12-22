@@ -776,7 +776,7 @@ func budgetBranch(spec *task.Spec) (string, error) {
 	root, ok := task.BranchRunID(spec.Branch)
 	switch {
 	case !ok:
-		return "", userErr("the run follows up on %q, which is not a branch of this installation (fugaro/<run id>), so its identity could name no branch it may push", spec.Branch)
+		return "", userErr("the run follows up on %q, which is not a branch of this installation (fugaro/<run id>[--<slug>]), so its identity could name no branch it may push", spec.Branch)
 	case root > spec.RunID:
 		return "", userErr("the run id %s sorts before %s, the run of the branch %s it continues, so the run would carry an identity naming a branch created after the run itself and the credentials service would refuse every call of it; launch the follow-up under a run id after %s, or without --run-id", spec.RunID, root, spec.Branch, root)
 	}

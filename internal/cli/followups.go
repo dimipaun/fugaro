@@ -349,10 +349,8 @@ func followUpsRepo(ctx context.Context, env *cloudEnv, slug, runID string, paren
 }
 
 // followUpsBranch is the branch the parent's pull request is looked up by: the
-// branch its launcher-written task carries for a follow-up, and the run's own
-// fugaro/<run id> for a first run — derived from the argument alone, so a
-// forged task cannot point the lookup at a branch of somebody else's run
-// (F30).
+// branch its launcher-written task carries (a follow-up's, or a first run's
+// fugaro/<run id>--<slug>), and the bare fugaro/<run id> when it carries none.
 //
 // A branch the launcher would not have written is refused rather than asked
 // about: task.Validate holds the field to BranchRE, and a task.json a hand has
@@ -363,7 +361,7 @@ func followUpsBranch(slug, runID string, parent *task.Spec) (string, error) {
 		return gitops.RunBranchPrefix + runID, nil
 	}
 	if !task.BranchRE.MatchString(branch) {
-		return "", userErr("run %s/%s's task names branch %q, which is not the fugaro/<run id> shape the launcher writes; the pull request this run's findings belong to cannot be looked up",
+		return "", userErr("run %s/%s's task names branch %q, which is not a fugaro/<run id>[--<slug>] branch the launcher writes; the pull request this run's findings belong to cannot be looked up",
 			slug, task.ShortRun(runID), pluginwire.Printable(branch))
 	}
 	return branch, nil

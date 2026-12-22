@@ -1264,12 +1264,14 @@ probe account carries predefined grants only).
 | 1410 | **The update screen's length** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1410**): after the release, `fugaro update` on project `fugaro` twice with no run in flight; the first screen is at most 25 lines and the second at most 12, besides warnings and To do items, both ending with the summary and a log path that opens | See "Check 1410" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two updates. **OWNER-RUN, NOT RUN.** |
 | 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, NOT RUN.** |
 | 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
+| 1460 | **An engine's coder effort reaches the implement stage and the record** ([`docs/craft-effort/`](craft-effort/implementation-plan.md), task **D1**): after the release and `fugaro update`, `engines set --effort coder=high` and a policy publish put `high` on the node, and the run's JSON shows `stage_efforts.implement: high` | See "Check 1460" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
 | 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
-| 1552 | **A run's branch may carry a subject slug, and its pull request and follow-up work** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **B5** and **B7**): the first run's branch is `fugaro/<run-id>--<slug>`, its pull request opens and takes its status labels, and a follow-up pushes to the same branch | See "Check 1552" below; **you** run it, at your own terminal; **no agent runs any step of it** | Three short runs. **OWNER-RUN, NOT RUN.** |
+| 1552 | **A run's branch may carry a subject slug, and its pull request and follow-up work** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **B5** and **B7**): the first run's branch is `fugaro/<run-id>--<slug>`, its pull request opens and takes its status labels, and a follow-up pushes to the same branch | See "Check 1552" below; **you** run it, at your own terminal; **no agent runs any step of it** | Four short runs. **OWNER-RUN, NOT RUN.** |
+| 1551 | **`fugaro image build` reads a context fast and says so** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **K1** and **K2**, issue #6126): the progress line moves, the build succeeds, the context read takes under a fifth of the old time, and the credentials service log shows no 429 | See "Check 1551" below; **you** run it, at your own terminal; **no agent runs any step of it** | One image build. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
@@ -30053,13 +30055,36 @@ fugaro config show 2>&1 | grep -qi belong && { echo "Check 1552 stopped: never b
 echo "Check 1552 ready"
 ```
 
-1. `fugaro run --repo <bb> --title "Slug check" --task-file brief.md`. **FACT:** the branch is `fugaro/<run-id>--slug-check`, its pull request opens and takes its status labels.
-2. `fugaro run --pr <N> --task-file brief.md` on that pull request. **FACT:** the follow-up pushes to the same branch.
-3. The same two steps on `<gh>`. **FACT:** the same.
+1. `fugaro run --repo <bb> --title "Slug check" --task-file brief.md`. **FACT:** the branch is `fugaro/<run-id>--slug-check` and its pull request opens.
+2. `fugaro run --repo <bb> --pr <N> --task-file brief.md` on that pull request. **FACT:** the follow-up pushes to the same branch.
+3. The same two steps on `<gh>`, with `--repo <gh>`. **FACT:** the same, and the pull request takes its status labels.
 
-**Passes when** steps 1 to 3 hold. **Fails when** a branch is the bare `fugaro/<run-id>` although the title gives a slug, a pull request does not open, or a follow-up pushes to another branch.
+**Passes when** steps 1 to 3 hold. **Fails when** a branch is the bare `fugaro/<run-id>` although the title gives a slug, a pull request does not open, the GitHub pull request takes no status labels, or a follow-up pushes to another branch.
 
 **Restore.** Close the pull requests and delete the branches.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1551: `image build` reads a context in parallel and prints its progress (the sandbox, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md) tasks **K1** and **K2** (issue #6126). **Owner-run**, on the release carrying both. `<entry>` is a catalog entry of the sandbox Bitbucket repository with `context: .`.
+
+```bash
+# === Check 1551: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1551 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1551 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1551 stopped: never belong" >&2; exit 1; }
+echo "Check 1551 ready"
+```
+
+1. `fugaro image build <entry>`. **FACT:** stderr shows `reading context <repo>@<short commit>: <done>/<total> files`, rewritten in place on a terminal, and the build succeeds.
+2. Note the context read's time against the same build on the release before K1. **FACT:** it is under a fifth of it.
+3. Read the credentials service log for the window. **FACT:** it shows no 429 (U2: eight concurrent `src` reads).
+
+**Passes when** all three hold. **Fails when** a 429 appears, or the line does not move.
+
+**Restore.** Nothing to restore: the build is the entry's own.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
@@ -30312,6 +30337,7 @@ echo "Check 1380 ready"
 set -u
 [ -z "${CLAUDECODE:-}" ] || { echo "Check 1460 stopped: you run this, not a coding agent" >&2; exit 1; }
 command -v fugaro >/dev/null || { echo "Check 1460 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1460 stopped: never belong" >&2; exit 1; }
 echo "Check 1460 ready"
 ```
 

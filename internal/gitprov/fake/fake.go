@@ -548,6 +548,11 @@ func (p *Provider) Tree(_ context.Context, path, ref string, limit gitprov.TreeL
 		return nil, fmt.Errorf("fake provider: %s holds %d files under %s, %d bytes: %w", p.Repo, len(files), path, total, gitprov.ErrTreeTooLarge)
 	}
 	slices.SortFunc(files, func(a, b gitprov.TreeFile) int { return strings.Compare(a.Path, b.Path) })
+	if limit.Progress != nil {
+		for i := range files {
+			limit.Progress(i+1, len(files))
+		}
+	}
 	return files, nil
 }
 
