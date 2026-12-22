@@ -97,4 +97,4 @@ Follow-ups, not blocking:
 
 - UV1. That a repository token can read its own repository's `project` (R3 for a repository-token installation). Task S1 settles it from Bitbucket's documentation, and Check 1510 proves it live.
 - UV2. That `update` deploys the service before it publishes the policy (R6). Task U1 verifies it and, if not, says so in R6.
-- UV3. Whether an older CLI that validates a published project config holding a 3-segment `project_secrets` entry refuses the whole config (`localcfg.go` validation). Task P2 checks it; if it does, the reader follows the rule "independent components ignore what they do not know".
+- UV3. Settled by task P2: no. A published project config never holds `project_secrets` or `workflow_secrets` (`localcfg.Shared` drops both), so no older CLI validates one from it. Only the owner's own local config, a strict file, can hold the entry, and an older CLI refuses that file.

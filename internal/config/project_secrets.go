@@ -66,11 +66,44 @@ func (p ProjectSecret) AllowsData(repo string) bool {
 	return slices.ContainsFunc(p.AllowDataTo, func(r string) bool { return matchRepoPattern(r, repo) })
 }
 
+// RepoProject is the Bitbucket project a repository is in, as Bitbucket
+// answers it. The zero value is "no known project" and matches no pattern.
+// It lives here because projectpolicy imports this package.
+type RepoProject struct {
+	Key  string
+	UUID string
+}
+
+// AllowsDataIn is AllowsData for a caller that knows repo's project: on
+// bitbucket, an entry <ws>/<key>/<repo> also admits it (D4740, R1). pins maps
+// "<ws>/<key>" to a project UUID; a pinned key matches that UUID only (R5).
+func (p ProjectSecret) AllowsDataIn(repo, provider string, project RepoProject, pins map[string]string) bool {
+	return p.AllowsData(repo) || provider == "bitbucket" && slices.ContainsFunc(p.AllowDataTo, func(r string) bool {
+		return matchProjectEntry(r, repo, project, pins)
+	})
+}
+
+// matchProjectEntry reports whether one <ws>/<key>/<repo> entry admits repo
+// (ws/slug) in project. The workspace and key are literal.
+func matchProjectEntry(pattern, repo string, project RepoProject, pins map[string]string) bool {
+	ps := strings.Split(pattern, "/")
+	if len(ps) != 3 || strings.Contains(ps[0]+ps[1], "*") || !matchRepoPattern(ps[0]+"/"+ps[2], repo) {
+		return false
+	}
+	for k, uuid := range pins {
+		if strings.EqualFold(k, ps[0]+"/"+ps[1]) {
+			return project.UUID != "" && strings.EqualFold(uuid, project.UUID)
+		}
+	}
+	return ps[1] != "" && strings.EqualFold(ps[1], project.Key)
+}
+
 // matchRepoPattern reports whether one allow_data_to entry admits repo
 // (owner/name): segment against segment, case-folded, with config.MatchSegment
 // as the segment matcher, so a "*" never crosses "/". A pattern with a
 // different number of segments than the repository admits nothing, which is
-// why "myworkspace/*" does not admit the nested path "myworkspace/a/b".
+// why "myworkspace/*" does not admit the nested path "myworkspace/a/b". A
+// three-segment entry names a project (matchProjectEntry), never a path.
 //
 // The owner segment must be literal, and that is checked here as well as in
 // ValidateProjectSecrets: a pattern like "*/*" would otherwise admit every
@@ -81,7 +114,7 @@ func matchRepoPattern(pattern, repo string) bool {
 		return false
 	}
 	ps, cs := strings.Split(strings.ToLower(pattern), "/"), strings.Split(strings.ToLower(repo), "/")
-	if len(ps) != len(cs) {
+	if len(ps) != len(cs) || len(ps) == 3 {
 		return false
 	}
 	if strings.Contains(ps[0], "*") {
@@ -106,6 +139,12 @@ func matchRepoPattern(pattern, repo string) bool {
 func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string) bool {
 	p, ok := secrets[name]
 	return ok && p.AllowsData(repo)
+}
+
+// AllowedForProjectSecretIn is AllowedForProjectSecret through AllowsDataIn.
+func AllowedForProjectSecretIn(secrets map[string]ProjectSecret, name, repo, provider string, project RepoProject, pins map[string]string) bool {
+	p, ok := secrets[name]
+	return ok && p.AllowsDataIn(repo, provider, project, pins)
 }
 
 // ProjectSecretReaches reports whether repo may use the project-wide copy of a
@@ -228,7 +267,7 @@ func ValidateProjectSecrets(secrets map[string]ProjectSecret) []Problem {
 			if name == BitbucketSecret && (r == "*" || r == "*/*") {
 				continue
 			}
-			if msg := invalidAllowDataToEntry(r); msg != "" {
+			if msg := invalidSecretAllowDataTo(r); msg != "" {
 				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}
 		}
@@ -289,6 +328,28 @@ func invalidAllowDataToEntry(r string) string {
 	}
 	if n := strings.Count(r, "*"); n > maxAllowDataToStars {
 		return fmt.Sprintf("%q has %d \"*\"; at most %d are allowed (a pattern with more is a typo, not an intent)", pluginwire.Printable(r), n, maxAllowDataToStars)
+	}
+	return ""
+}
+
+// invalidSecretAllowDataTo is the entry rule of project_secrets and
+// workflow_secrets alone (R11): invalidAllowDataToEntry's, plus
+// <ws>/<key>/<repo>, a Bitbucket project's repositories.
+func invalidSecretAllowDataTo(r string) string {
+	segs := strings.Split(r, "/")
+	if len(segs) != 3 {
+		return invalidAllowDataToEntry(r)
+	}
+	for _, s := range segs {
+		if s == "" || s == "." || s == ".." || !repoPatternSegmentRE.MatchString(s) {
+			return fmt.Sprintf("%q must be a Bitbucket project's repositories, as \"myworkspace/KEY/*\"", pluginwire.Printable(r))
+		}
+	}
+	if strings.Contains(segs[0]+segs[1], "*") {
+		return fmt.Sprintf("%q: the workspace and project key take no \"*\"; for every project use \"myworkspace/*\"", pluginwire.Printable(r))
+	}
+	if strings.Count(r, "*") > maxAllowDataToStars {
+		return fmt.Sprintf("%q: at most %d \"*\" are allowed", pluginwire.Printable(r), maxAllowDataToStars)
 	}
 	return ""
 }

@@ -213,7 +213,7 @@ func TestBitbucketTokenAcceptsEveryRepository(t *testing.T) {
 // TestValidateProjectSecretsRefusesWideningWildcards: the three shapes the
 // ruling keeps out, each narrower than a published policy's allow_repos: a
 // wildcard owner segment (which refuses the bare "*" and "*/*" with it), a
-// pattern with more than two "*", and anything that is not owner/name. The
+// pattern with more than two "*", and anything that is neither owner/name nor a project's. The
 // problem names the field the owner has to edit and says why.
 func TestValidateProjectSecretsRefusesWideningWildcards(t *testing.T) {
 	for _, tc := range []struct {
@@ -223,7 +223,7 @@ func TestValidateProjectSecretsRefusesWideningWildcards(t *testing.T) {
 		{"*/api", "owner segment must be literal"},
 		{"my*space/api", "owner segment must be literal"},
 		{"myworkspace/a*b*c*d", "at most 2"},
-		{"myworkspace/a/b", "owner/name"},
+		{"myworkspace/a/b/c", "owner/name"},
 		{"myworkspace/", "owner/name"},
 		{"/api", "owner/name"},
 		{"myworkspace/..", "owner/name"},
