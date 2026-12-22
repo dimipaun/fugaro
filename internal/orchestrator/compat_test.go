@@ -40,6 +40,10 @@ import (
 // applies — schemas/orchestrator-state.schema.json as it stood, whose
 // `additionalProperties` is false everywhere — and the lease's is the two
 // fields its leaseDoc carries, read with DisallowUnknownFields.
+//
+// The frozen state shape carries this release's version number: schema 6 added
+// fields a work item carries only when set, and a release behind stops at it.
+// What stays held is that a node using none of them gained no field.
 
 // The ids, the holder and the server time every node below is written with.
 // compatProject is a project's name, which is also its default orchestrator's
