@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // LocalRunsMode is what a local run may hold on the person's machine (D4539).
@@ -94,6 +97,10 @@ func decodeLocalRuns(raw json.RawMessage, strict bool) (*LocalRuns, error) {
 		return nil, fmt.Errorf("projectpolicy: local_runs.mode %q: use off, no-secrets or all", l.Mode)
 	}
 	for repo, mode := range l.Repos {
+		// repo_images' key rule: a key no lookup reaches would lose its tightening.
+		if provider, path, ok := strings.Cut(repo, "/"); !ok || !task.ValidProvider(provider) || !canonicalRepoPath(path) {
+			return nil, fmt.Errorf("projectpolicy: local_runs.repos[%s]: use <provider>/<owner>/<name>, as github/acme/app", repo)
+		}
 		if _, ok := localRunsRank[mode]; !ok {
 			return nil, fmt.Errorf("projectpolicy: local_runs.repos[%s] %q: use off, no-secrets or all", repo, mode)
 		}

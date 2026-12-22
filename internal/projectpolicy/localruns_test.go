@@ -35,6 +35,15 @@ func TestLocalRunsDefaultOff(t *testing.T) {
 	}
 }
 
+func TestLocalRunsRepoKeyRefused(t *testing.T) {
+	for _, key := range []string{"github/Acme/App", "acme/app", "github/acme/app.git"} {
+		raw := fmt.Appendf(nil, `{"version":%d,"local_runs":{"mode":"all","repos":{%q:"off"}}}`, Version, escKey(key))
+		if _, _, err := Decode(raw); err == nil {
+			t.Errorf("the key %s was accepted", key)
+		}
+	}
+}
+
 func TestLocalRunsRepoOnlyTightens(t *testing.T) {
 	const repo = "github/acme/app"
 	for _, c := range []struct{ project, own, want LocalRunsMode }{

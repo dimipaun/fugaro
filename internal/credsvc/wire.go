@@ -547,6 +547,14 @@ func LocalRunRoutes() []string {
 	}
 }
 
+// LocalRunRefusedHeaders are the headers the relay refuses a request for
+// carrying: each names a caller that is not this run (the Bitbucket proxy's
+// person and build halves). The relay also refuses an empty HeaderRunIdentity
+// on every route but identitywire.ClaimPath.
+func LocalRunRefusedHeaders() []string {
+	return []string{HeaderPersonProxy, HeaderPersonIdentity, HeaderBuild}
+}
+
 // LocalRunRoute reports whether a local record of a repository in this mode may
 // call path, which is the request's decoded URL path. Under a prefix a "." or
 // ".." segment is refused, so it cannot name a route off the list.

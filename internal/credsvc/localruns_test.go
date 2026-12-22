@@ -1,10 +1,26 @@
 package credsvc
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
+
+func TestLocalRunsListsPinned(t *testing.T) {
+	routes := []string{
+		"/v1/identity/claim", "/v1/storage/token", "/v1/github/installation-token", "/v1/github/context-tokens", "/v1/slip/claim",
+		"/v1/messages", "/v1/messages/count_tokens", "/v1/provider/v1/messages", "/v1/provider/v1/messages/count_tokens",
+		"/v1/workspace/keep-warm", "/v1/bitbucket/proxy/", "/v1/bitbucket/run-projects", "/pause", "/v1/workflow-secrets",
+	}
+	if got := LocalRunRoutes(); !slices.Equal(got, routes) {
+		t.Errorf("routes = %q", got)
+	}
+	headers := []string{"X-Fugaro-Person-Proxy", "X-Fugaro-Person-Identity", "X-Fugaro-Build"}
+	if got := LocalRunRefusedHeaders(); !slices.Equal(got, headers) {
+		t.Errorf("headers = %q", got)
+	}
+}
 
 func TestLocalRunsRoutes(t *testing.T) {
 	for _, path := range []string{"/v1/identity/claim", "/v1/messages", "/pause", BitbucketProxyPrefix + "acme/app.git/info/refs"} {
