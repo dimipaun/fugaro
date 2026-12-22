@@ -2150,6 +2150,13 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades
+			if m.grades != nil {
+				for _, l := range m.grades.all {
+					if !slices.Contains(s.e.r.res.Warnings, l) {
+						s.e.r.res.Warnings = append(s.e.r.res.Warnings, l)
+					}
+				}
+			}
 		}
 	}
 	return s.m, s.published, s.err

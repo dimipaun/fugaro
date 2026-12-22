@@ -3877,7 +3877,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// this run talks to Bitbucket -- the git environment built below points
 	// every Bitbucket URL at it, so the clone, every fetch and the final push
 	// go through it.
-	if err := r.startProxiedGit(ctx); err != nil {
+	if err := r.startGit(ctx); err != nil {
 		return err
 	}
 
@@ -8588,6 +8588,25 @@ func clipBody(body string, limit int) string {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}
 	return body
+}
+
+// startGit is bootstrap's git setup: the forwarder, then the check that the
+// identity it holds names the branch this run will push, before any clone.
+func (r *run) startGit(ctx context.Context) error {
+	if err := r.startProxiedGit(ctx); err != nil {
+		return err
+	}
+	return r.refuseUnmintedRunBranch()
+}
+
+// refuseUnmintedRunBranch stops a first run whose identity names another
+// branch than its task's run_branch: a service that predates the field mints
+// the bare branch, and the run would do all its work to be refused at push.
+func (r *run) refuseUnmintedRunBranch() error {
+	if fb := r.branchClaim(); r.spec.RunBranch != "" && fb != "" && fb != r.spec.RunBranch {
+		return fmt.Errorf("the installation predates this CLI (its identity allows %s, the run needs %s); run `fugaro update`", fb, r.spec.RunBranch)
+	}
+	return nil
 }
 
 // firstRunBranch is the branch a first run pushes: the launcher's slugged

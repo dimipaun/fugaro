@@ -43,7 +43,7 @@ func TestRunLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 	var res launchResult
-	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Status != "launched" || res.Branch != "fugaro/20260927-100000-abcd" {
+	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Status != "launched" || res.Branch != "fugaro/20260927-100000-abcd--add-a-feature" {
 		t.Fatalf("result = %+v (%s), %v", res, out, err)
 	}
 	if env["FUGARO_RUN"] != appSlug+"/20260927-100000-abcd" {
@@ -102,7 +102,7 @@ func TestRunHumanOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := markDone + " launch " + task.ShortRun("20260927-100000-abcd") + "\n  branch fugaro/20260927-100000-abcd cut from main\n  logs https://"
+	want := markDone + " launch " + task.ShortRun("20260927-100000-abcd") + "\n  branch fugaro/20260927-100000-abcd--add-a-feature cut from main\n  logs https://"
 	if !strings.HasPrefix(out, want) {
 		t.Fatalf("output:\n%s\nwant prefix:\n%s", out, want)
 	}
