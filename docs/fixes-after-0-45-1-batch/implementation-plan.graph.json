@@ -1,0 +1,316 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-45-1-batch/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "L1",
+   "title": "the rigor label says (standard)",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/setup.go",
+     "internal/cli/setup_rigor_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "troubleshoot takes --project and --config",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/troubleshoot.go",
+     "internal/cli/troubleshoot_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R1",
+   "title": "repos add prints the count and one line per repository",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/project_enroll_bulk_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "title": "apply names unpublished config",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/apply.go",
+     "internal/cli/config_status.go",
+     "schemas/apply-status.schema.json",
+     "internal/cli/apply_unpublished_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "setup removes the default accounts' primitive roles on a created project",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/defaultaccounts.go",
+     "internal/infra/defaultaccounts_test.go",
+     "internal/cli/init.go",
+     "internal/cli/init_default_accounts_test.go",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "both providers read a tree with bounded parallel reads",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/gitprov.go",
+     "internal/gitprov/bitbucket/commits.go",
+     "internal/gitprov/github/commits.go",
+     "internal/gitprov/bitbucket/tree_parallel_test.go",
+     "internal/gitprov/github/tree_parallel_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F-draft",
+   "title": "the draft fields",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/runstore/runstore.go",
+     "schemas/task.schema.json",
+     "schemas/result.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "K2",
+   "title": "image build prints the context progress line",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/catalog/fetch.go",
+     "internal/cli/catalog_copy.go",
+     "internal/cli/catalog_copy_progress_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "run --draft writes the task field",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/run_draft_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D2",
+   "title": "the runner keeps a draft on request",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/runner.go",
+     "internal/runner/prflow.go",
+     "internal/runner/draft_request_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-draft",
+   "title": "the words name a draft kept on request",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/working/SKILL.md",
+     "plugin/skills/landing/SKILL.md",
+     "CLAUDE.md",
+     "internal/runner/draft_request_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "the fences accept an owned slugged branch",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_slug_test.go",
+     "internal/credsvc/labelroute.go",
+     "internal/credsvc/labelroute_slug_test.go",
+     "internal/orchestrator/labelplan.go"
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "readers take the recorded branch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/diagnose.go",
+     "internal/cli/followups.go",
+     "ee/coordinator/cli/declare.go",
+     "internal/cli/branch_readers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "the runner pushes the slugged branch",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/branch.go",
+     "internal/task/branch_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/branch_slug_test.go",
+     "internal/gitops/gitops_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B4",
+   "title": "the slugged form is a run branch everywhere",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/cli/run.go",
+     "internal/cli/followup_slug_test.go",
+     "docs/design/v1.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "K2",
+   "needs": "K1",
+   "reason": "K2 consumes the Progress field K1 adds and the calls the providers make"
+  },
+  {
+   "task": "D1",
+   "needs": "F-draft",
+   "reason": "writes the task field"
+  },
+  {
+   "task": "D2",
+   "needs": "F-draft",
+   "reason": "reads and writes the draft fields"
+  },
+  {
+   "task": "D2",
+   "needs": "B1",
+   "reason": "one file: internal/runner/runner.go"
+  },
+  {
+   "task": "I-draft",
+   "needs": "D1",
+   "reason": "documents the flag D1 adds"
+  },
+  {
+   "task": "I-draft",
+   "needs": "D2",
+   "reason": "its end-to-end test runs D2's ending"
+  },
+  {
+   "task": "B2",
+   "needs": "B1",
+   "reason": "calls OwnsBranch, which B1 adds"
+  },
+  {
+   "task": "B3",
+   "needs": "B1",
+   "reason": "calls RunIDOfBranch, which B1 adds"
+  },
+  {
+   "task": "B4",
+   "needs": "B1",
+   "reason": "switches task.go to B1's functions"
+  },
+  {
+   "task": "B4",
+   "needs": "B2",
+   "reason": "its end-to-end test crosses the fences"
+  },
+  {
+   "task": "B4",
+   "needs": "B3",
+   "reason": "its end-to-end test runs the follow-up lookup"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
