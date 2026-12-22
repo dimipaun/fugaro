@@ -768,6 +768,9 @@ func budgetBranch(spec *task.Spec) (string, error) {
 		return "", nil
 	}
 	if spec.Branch == "" {
+		if spec.RunBranch != "" {
+			return spec.RunBranch, nil
+		}
 		return "fugaro/" + spec.RunID, nil
 	}
 	root, ok := task.BranchRunID(spec.Branch)
