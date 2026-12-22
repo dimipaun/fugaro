@@ -123,13 +123,16 @@ func TestPluginMCPDropped(t *testing.T) {
 	}
 }
 
-// A review or artifact run never loads the pinned folders, so it neither
-// downloads the set nor needs the bucket for it.
-func TestLayOutSkillsSkipsReviewAndArtifactRuns(t *testing.T) {
+// A review, artifact or evaluate run never loads the pinned folders, so it
+// neither downloads the set nor needs the bucket for it; a coding or rebase
+// run still lays it out.
+func TestLayOutSkillsSkipsReviewArtifactAndEvaluateRuns(t *testing.T) {
 	for name, edit := range map[string]func(*run){
 		"review":   func(r *run) { r.review = true },
 		"artifact": func(r *run) { r.artifact = true },
+		"evaluate": func(r *run) { r.evaluate = true },
 		"coding":   func(*run) {},
+		"rebase":   func(r *run) { r.rebase = true },
 	} {
 		r := svcRun(t, func(r *run) {
 			r.spec = &task.Spec{Version: 1, Skills: &skillset.Pin{ManifestSHA256: strings.Repeat("a", 64)}}
@@ -137,7 +140,7 @@ func TestLayOutSkillsSkipsReviewAndArtifactRuns(t *testing.T) {
 			edit(r)
 		})
 		err := r.layOutSkills(t.Context())
-		if skipped := name != "coding"; skipped != (err == nil) {
+		if skipped := name != "coding" && name != "rebase"; skipped != (err == nil) {
 			t.Errorf("%s: layOutSkills = %v", name, err)
 		}
 	}
