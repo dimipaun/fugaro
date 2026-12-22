@@ -102,7 +102,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
 			kinds[g] = kind
 		}
-		// Two Terraform stages in one group read as one total, not "1 resource changed, 1 resource changed".
+		// Two Terraform stages in one group read as one total, not "1 resource, 1 resource".
 		if n, ok := resourcesCount(text); ok {
 			if i, seen := resAt[g]; seen {
 				resN[g] += n
@@ -139,9 +139,9 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 
 // resourcesCount reads back the count resourcesText wrote.
 func resourcesCount(s string) (int, bool) {
-	num, ok := strings.CutSuffix(s, " resources changed")
+	num, ok := strings.CutSuffix(s, " resources")
 	if !ok {
-		num, ok = strings.CutSuffix(s, " resource changed")
+		num, ok = strings.CutSuffix(s, " resource")
 	}
 	if !ok {
 		return 0, false
