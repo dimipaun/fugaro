@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mobileauth"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -372,6 +373,11 @@ func userPairScope(s string) (accesslib.Scope, error) {
 	scope, err := accesslib.ParseScope(s)
 	if err != nil {
 		return accesslib.Scope{}, userErr("--scope: %v", err)
+	}
+	for _, p := range scope.Repos {
+		if err := projectpolicy.ValidWritePattern(p); err != nil {
+			return accesslib.Scope{}, userErr("--scope: %v", err)
+		}
 	}
 	return scope, nil
 }
