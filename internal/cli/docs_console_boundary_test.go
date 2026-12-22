@@ -954,7 +954,7 @@ func TestConsoleIsOutsideTheGoModule(t *testing.T) {
 		// from the map builder's own output); the tenth and eleventh are the CI selector and its test, which name the console/ tree to pick a job; this number is what makes a twelfth
 		// one impossible to add quietly.
 		if len(consoleBoundaryAllowList) != 11 {
-			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check and the map builder's console fixture, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
+			t.Errorf("consoleBoundaryAllowList carries %d entries, %v: it holds the console contract's own docs tests, the moved halves of the coordinator's and the report's commands, the two halves of the settings fixture's check, the sensitivity floor's row naming the console's main process, the security paths read's §6.23 check, the live tab's watch-parity check the map builder's console fixture and the CI selector and its test, and a further entry is a widening of the boundary that must be argued for in the commit that adds it (plan Task 0.3 a3)", len(consoleBoundaryAllowList), consoleBoundaryAllowList)
 		}
 	})
 

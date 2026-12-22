@@ -195,7 +195,7 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 				"agent: { models: { coder: "+gatePinModel+" } }", 1), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cacheLayerNow(t, "aurora", tc.layer)
+			cacheLayer(t, "aurora", tc.layer)
 			yaml := []byte(tc.yaml)
 			cfg, _, _ := config.Resolve(yaml, nil)
 			lines := claudeGateLines(tc.lc, []repoView{{Repo: "acme/app", Provider: "github", YAML: yaml, Cfg: cfg}})
@@ -244,7 +244,7 @@ func TestDoctorReadsTheEnrolledListOnce(t *testing.T) {
 // holds and whose crafts and engines are the machine's own (lc).
 func gateLinesFor(t *testing.T, lc *localcfg.Config, layer string) []claudeGateLine {
 	t.Helper()
-	cacheLayerNow(t, "aurora", layer)
+	cacheLayer(t, "aurora", layer)
 	yaml := []byte(claudeGateYAML())
 	cfg, _, _ := config.Resolve(yaml, nil)
 	return claudeGateLines(lc, []repoView{{Repo: "acme/app", Provider: "github", YAML: yaml, Cfg: cfg}})
