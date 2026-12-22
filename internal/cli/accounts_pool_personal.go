@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
@@ -137,6 +138,83 @@ var accountsPoolPersonalReadDo = func(ctx context.Context, serviceURL, pool stri
 	return rec, true, nil
 }
 
+// accountsPoolPersonalListDo and accountsPoolPersonalRmDo are the list and remove
+// calls (D4767, D4768); package variables for the same reason.
+var accountsPoolPersonalListDo = func(ctx context.Context, serviceURL string) ([]credsvc.PersonalPoolRecord, error) {
+	var a credsvc.PersonalPoolListAnswer
+	err := personalPoolCall(ctx, serviceURL, credsvc.PersonalPoolListPath, credsvc.PersonalPoolListRequest{}, "read", &a, "a list of personal pools")
+	return a.Pools, err
+}
+
+var accountsPoolPersonalRmDo = func(ctx context.Context, serviceURL, pool string) (bool, error) {
+	var a credsvc.PersonalPoolRmAnswer
+	err := personalPoolCall(ctx, serviceURL, credsvc.PersonalPoolRmPath, credsvc.PersonalPoolRmRequest{Pool: pool}, "removed", &a, "a removal")
+	return a.Removed, err
+}
+
+// personalPoolsRead is the caller's own pools for `ls`; why is the one line that
+// says they were not read, and never a failure of the listing itself.
+func personalPoolsRead(ctx context.Context, lc *localcfg.Config) (pools []credsvc.PersonalPoolRecord, why string) {
+	if err := secretsIntakeRefusal(os.Getenv, "read"); err != nil {
+		return nil, "run it at your own terminal"
+	}
+	url, err := personalPoolServiceURL(lc)
+	if err != nil {
+		return nil, "this installation has no credentials service"
+	}
+	pools, err = accountsPoolPersonalListDo(ctx, url)
+	if err != nil {
+		if why := oneLine(err.Error()); len(why) <= 100 {
+			return nil, why
+		}
+		return nil, "the credentials service could not list them: try fugaro update"
+	}
+	return pools, ""
+}
+
+func writePersonalPoolsLs(w io.Writer, pools []credsvc.PersonalPoolRecord, why string) {
+	fmt.Fprintln(w)
+	if why != "" {
+		fmt.Fprintf(w, "your own pools were not read: %s\n", why)
+		return
+	}
+	if len(pools) == 0 {
+		fmt.Fprintln(w, "you have no pool of your own: add a token with fugaro accounts add")
+		return
+	}
+	fmt.Fprintln(w, "your own pools")
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tRULE\tMEMBERS")
+	for _, p := range pools {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", cellOneLine(p.Pool), personalPoolRuleWord(p.Rule), cellOneLine(personalPoolMembersText(p.Members)))
+	}
+	tw.Flush()
+}
+
+// runAccountsPoolRmPersonal removes the caller's own pool; the service drops a
+// designation that named it in the same patch.
+func runAccountsPoolRmPersonal(cmd *cobra.Command, name string, lc *localcfg.Config) error {
+	if secretsIntakeRefusal(os.Getenv, "removed") != nil {
+		return userErr("nothing was removed: your own pools are changed by you at your own terminal, not in an agent session")
+	}
+	if msg := config.ValidCredentialRef(name); msg != "" {
+		return userErr("accounts pool rm needs a pool's name: %s", msg)
+	}
+	url, err := personalPoolServiceURL(lc)
+	if err != nil {
+		return err
+	}
+	removed, err := accountsPoolPersonalRmDo(cmd.Context(), url, name)
+	if err != nil {
+		return err
+	}
+	if !removed {
+		return userErr("you have no pool %s: nothing was removed", pluginwire.Printable(name))
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "removed your pool %s; the tokens in it stay\n", pluginwire.Printable(name))
+	return nil
+}
+
 // accountsPoolPersonalIdentity mints the caller's own Google ID token, the one
 // mint every caller of the installation's services presents (personIdentity):
 // the service verifies that token and keys the record on the subject in it.
@@ -152,16 +230,23 @@ var accountsPoolPersonalIdentity = func(ctx context.Context, serviceURL, what st
 // into one, the body is a pool's name and the names of containers, and a refusal
 // is read for its status and its shape alone.
 func personalPoolPost(ctx context.Context, serviceURL, path string, req any, did string) (credsvc.PersonalPoolRecord, error) {
+	var rec credsvc.PersonalPoolRecord
+	err := personalPoolCall(ctx, serviceURL, path, req, did, &rec, "a personal pool")
+	return rec, err
+}
+
+// personalPoolCall is personalPoolPost for any answer shape: out is what the body is read into.
+func personalPoolCall(ctx context.Context, serviceURL, path string, req any, did string, out any, what string) error {
 	if err := checkDesignateServiceURL(serviceURL); err != nil {
-		return credsvc.PersonalPoolRecord{}, err
+		return err
 	}
 	identity, err := accountsPoolPersonalIdentity(ctx, serviceURL, "a pool of your own is "+did)
 	if err != nil {
-		return credsvc.PersonalPoolRecord{}, err
+		return err
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
-		return credsvc.PersonalPoolRecord{}, errors.New("the personal-pool call's request could not be built")
+		return errors.New("the personal-pool call's request could not be built")
 	}
 	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
 		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+path, bytes.NewReader(body))
@@ -176,24 +261,23 @@ func personalPoolPost(ctx context.Context, serviceURL, path string, req any, did
 		return designateClient().Do(hreq)
 	})
 	if err != nil {
-		return credsvc.PersonalPoolRecord{}, errors.New("the installation's credentials service could not be reached")
+		return errors.New("the installation's credentials service could not be reached")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return credsvc.PersonalPoolRecord{}, personalPoolRefusal(resp)
+		return personalPoolRefusal(resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPersonalPoolAnswerBytes+1))
 	if err != nil {
-		return credsvc.PersonalPoolRecord{}, errors.New("the credentials service's answer could not be read")
+		return errors.New("the credentials service's answer could not be read")
 	}
 	if len(data) > maxPersonalPoolAnswerBytes {
-		return credsvc.PersonalPoolRecord{}, errors.New("the credentials service's answer is larger than a personal pool's")
+		return errors.New("the credentials service's answer is larger than a personal pool's")
 	}
-	var rec credsvc.PersonalPoolRecord
-	if err := json.Unmarshal(data, &rec); err != nil {
-		return credsvc.PersonalPoolRecord{}, errors.New("the credentials service's answer is not a personal pool")
+	if err := json.Unmarshal(data, out); err != nil {
+		return errors.New("the credentials service's answer is not " + what)
 	}
-	return rec, nil
+	return nil
 }
 
 // personalPoolRefused is a refusal the service itself wrote, kept as a type so

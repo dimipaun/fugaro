@@ -55,7 +55,7 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 	}
 	sums["runner (the task's embedded text)"] = rc.Res.ConfigSHA256
 
-	data, err := readReposCopy(ctx, f.bucket, slug, config.LayerSum([]byte(testProjectLayer)))
+	data, err := readReposCopy(ctx, f.bucket, slug)
 	if err != nil {
 		t.Fatal(err)
 	}

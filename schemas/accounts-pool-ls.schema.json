@@ -19,6 +19,13 @@
       "items": {
         "$ref": "#/$defs/pool"
       }
+    },
+    "personal_pools": {
+      "type": "array",
+      "description": "The caller's own pools in this project (D4768). Absent where they were not read: an agent session, no credentials service, a failed read.",
+      "items": {
+        "$ref": "#/$defs/pool"
+      }
     }
   },
   "$defs": {

@@ -136,16 +136,6 @@ func TestPlanTightenNamesEveryValueTheProjectDrops(t *testing.T) {
 		})
 	})
 
-	t.Run("a level's effort follows config.Efforts", func(t *testing.T) {
-		p := Project{Layer: layerOf(t, "version: 1\ndefaults:\n  agent:\n    levels:\n      l1:\n        effort: high\n")}
-		got := planTighten(t, p, []Repo{
-			repoAt(t, "acme/app", "agent:\n  levels:\n    l1:\n      effort: low\n"),
-		})
-		checkChange(t, got, nil, []string{
-			"acme/app: agent.levels.l1.effort low dropped; the project's high stands",
-		})
-	})
-
 	t.Run("a level the project runs", func(t *testing.T) {
 		p := Project{Layer: layerOf(t, "version: 1\ndefaults:\n  agent:\n    levels:\n      l3:\n        effort: high\n")}
 		got := planTighten(t, p, []Repo{
@@ -210,9 +200,9 @@ func TestPlanTightenNamesTheStopFraction(t *testing.T) {
 func TestPlanTightenJudgesEveryTightenKey(t *testing.T) {
 	want := []string{
 		"agent.adversarial_rounds", "agent.first_line_review", "agent.first_line_rounds",
-		"agent.levels.l1.effort", "agent.levels.l1.none",
-		"agent.levels.l2.effort", "agent.levels.l2.none",
-		"agent.levels.l3.effort", "agent.levels.l3.none",
+		"agent.levels.l1.none",
+		"agent.levels.l2.none",
+		"agent.levels.l3.none",
 		"agent.max_budget_usd", "agent.review_rounds", "agent.review_stop_fraction",
 	}
 	var got []string
@@ -270,5 +260,11 @@ func TestPlanTightenLinesDoNotMove(t *testing.T) {
 		if !strings.HasPrefix(first.Lines[i], want) {
 			t.Errorf("Lines[%d] = %q, want %s", i, first.Lines[i], want)
 		}
+	}
+}
+
+func TestTightenHasNoEffortRule(t *testing.T) {
+	if tightenKindOf("agent.levels.l2.effort") != tightenReplace {
+		t.Fatal("a level's effort is ignored, not tightened")
 	}
 }

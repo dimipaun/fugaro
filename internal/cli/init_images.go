@@ -1205,9 +1205,6 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 			want[p.item.kind] = p
 		}
 	}
-	if len(want) == 0 {
-		return nil
-	}
 	old, err := localcfg.ReadConfigFile(s.e.path)
 	if err != nil {
 		return userErr("reading the local config to record the base images: %v", err)
@@ -1218,6 +1215,9 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	}
 	if r.agentPub != nil {
 		cur = r.agentViewOf(cur)
+	}
+	if len(want) == 0 && cur.ImageSource != "" {
+		return nil
 	}
 	next := *cur
 	next.BaseImages = maps.Clone(cur.BaseImages)

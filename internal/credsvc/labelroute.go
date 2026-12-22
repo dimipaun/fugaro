@@ -89,14 +89,6 @@ import (
 // either cannot quietly move the route.
 const LabelPath = "/v1/github/labels"
 
-// labelRunBranchPrefix is the branch prefix every run's pull request is opened
-// from (gitops.RunBranchPrefix), spelled here rather than imported: this
-// service holds no git and must not grow one for a string, and
-// TestLabelRouteRunBranchPrefixMatchesRunner holds the two spellings to each
-// other so the runner cannot move the branches out from under the
-// corroboration below.
-const labelRunBranchPrefix = "fugaro/"
-
 // The two label names of D2437 and the namespace a spec label is spelled with.
 //
 // They are constants of THIS service and not fields of the call (F26): the
@@ -723,8 +715,11 @@ func (s *Server) labelCorroborate(ctx context.Context, p *github.Provider, numbe
 	if err != nil {
 		return fmt.Errorf("%w: the pull request's author could not be read: %w", ErrLabelGitHub, err)
 	}
+	// The head names the run by the fixed-length ID in it, and no task.json is
+	// read: a run can rewrite its own (F21).
+	headRun, _ := task.BranchRunID(info.SourceBranch)
 	switch {
-	case info.SourceBranch != labelRunBranchPrefix+runID:
+	case headRun != runID:
 		return fmt.Errorf("%w: its head branch is not the branch the run id the call carries pushes to", ErrLabelNotCorroborated)
 	case !strings.EqualFold(info.SourceRepo, base):
 		return fmt.Errorf("%w: its head repository is not the repository the label is written in", ErrLabelNotCorroborated)
