@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -250,7 +251,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	if ps := anchorProblems(repo, l); len(ps) > 0 {
 		return nil, nil, ps
 	}
-	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: ignored}
+	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: append(slices.Clone(ignored), l.ignored...)}
 	m := &mergeState{sources: res.Sources}
 	merged, profileOf, ps := layerMerge(tree, repo, l, m)
 	if len(ps) > 0 {

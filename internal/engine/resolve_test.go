@@ -284,3 +284,25 @@ func TestResolveFromNamesTheRank(t *testing.T) {
 		})
 	}
 }
+
+func TestLineupEffortOnlyCraftKeepsParentModel(t *testing.T) {
+	cat := config.Engines{
+		"base": {Crafts: map[string]config.Craft{
+			config.CraftCoder:  {Model: "vendor/model-a", Effort: "low"},
+			config.CraftReview: {Model: "vendor/model-r"},
+		}},
+		"kid": {Extends: "base", Crafts: map[string]config.Craft{
+			config.CraftCoder: {Effort: "high"},
+		}},
+	}
+	_, l := Resolve(Config{Catalog: cat}, Request{Engine: "kid"})
+	if l.Coder.Model != "vendor/model-a" || l.Coder.Effort != "high" {
+		t.Errorf("coder = %+v", l.Coder)
+	}
+	if l.Review.Model != "vendor/model-r" || l.Review.Effort != "high" {
+		t.Errorf("review = %+v, want its own model and the coder's effort", l.Review)
+	}
+	if l.MergeJudge.Effort != "high" {
+		t.Errorf("merge-judge effort = %q", l.MergeJudge.Effort)
+	}
+}

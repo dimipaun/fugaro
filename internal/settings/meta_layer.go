@@ -190,12 +190,6 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
-	each("layer.defaults.agent.crafts.coder.effort", Meta{
-		Label:       "Coder craft effort",
-		Description: "The effort the coder craft runs at for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
 	each("layer.defaults.agent.crafts.review.model", Meta{
 		Label:       "Review craft model",
 		Description: "The model the review craft runs on for every repository of the project.",
@@ -205,12 +199,6 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.crafts.review.access", Meta{
 		Label:       "Review craft credential",
 		Description: "The credential or pool the review craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.agent.crafts.review.effort", Meta{
-		Label:       "Review craft effort",
-		Description: "The effort the review craft runs at for every repository of the project.",
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
@@ -226,12 +214,6 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
-	each("layer.defaults.agent.crafts.senior-review.effort", Meta{
-		Label:       "Senior review craft effort",
-		Description: "The effort the senior review craft runs at for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
 	each("layer.defaults.agent.crafts.security-review.model", Meta{
 		Label:       "Security review craft model",
 		Description: "The model the security review craft runs on for every repository of the project.",
@@ -244,12 +226,6 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
-	each("layer.defaults.agent.crafts.security-review.effort", Meta{
-		Label:       "Security review craft effort",
-		Description: "The effort the security review craft runs at for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
 	each("layer.defaults.agent.crafts.merge-judge.model", Meta{
 		Label:       "Merge judge craft model",
 		Description: "The model the merge-judge craft runs on for every repository of the project.",
@@ -259,12 +235,6 @@ func registerLayerMeta() {
 	each("layer.defaults.agent.crafts.merge-judge.access", Meta{
 		Label:       "Merge judge craft credential",
 		Description: "The credential or pool the merge-judge craft's calls go out on, which no project layer may name.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.agent.crafts.merge-judge.effort", Meta{
-		Label:       "Merge judge craft effort",
-		Description: "The effort the merge judge craft runs at for every repository of the project.",
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
@@ -429,12 +399,6 @@ func registerLayerMeta() {
 	each("layer.defaults.engines.*.crafts.*.access", Meta{
 		Label:       "Engine craft access",
 		Description: "Refused: an engine names models only, and the routing table serves them with the project's own access.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.engines.*.crafts.*.effort", Meta{
-		Label:       "Engine craft effort",
-		Description: "The effort one craft of an engine runs at, in place of the engine it extends.",
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})

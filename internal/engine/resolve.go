@@ -184,11 +184,13 @@ func matchesAny(pattern string, paths []string) bool {
 
 // lineupOf is the named engine's crafts with `extends` applied once and craft
 // inheritance filled in: the parent's crafts first, the child's over them craft
-// by craft, then config.Crafts.Inherited over the result so a craft neither set
-// takes the craft it follows. A name the catalog does not hold yields the empty
-// lineup; an `extends` naming no engine it holds is read as no parent, so the
-// lineup is the child's own crafts — a shape validation refuses at publish
-// (T1), and the fail-closed reading of a catalog that reached here anyway.
+// by craft and field by field (so an effort-only craft keeps the parent's
+// model, D4633), then config.Crafts.Inherited over the result so a craft
+// neither set takes the craft it follows. A name the catalog does not hold
+// yields the empty lineup; an `extends` naming no engine it holds is read as no
+// parent, so the lineup is the child's own crafts — a shape validation refuses
+// at publish (T1), and the fail-closed reading of a catalog that reached here
+// anyway.
 func lineupOf(cat config.Engines, name string) config.Crafts {
 	e, ok := cat[name]
 	if !ok {
@@ -201,32 +203,41 @@ func lineupOf(cat config.Engines, name string) config.Crafts {
 		}
 	}
 	for craft, c := range e.Crafts {
-		merged[craft] = c
+		m := merged[craft]
+		if c.Model != "" {
+			m.Model = c.Model
+		}
+		if c.Effort != "" {
+			m.Effort = c.Effort
+		}
+		merged[craft] = m
 	}
 	var out config.Crafts
 	for _, craft := range config.CraftNames {
-		setCraftModel(&out, craft, merged[craft].Model)
+		setCraft(&out, craft, config.Craft{Model: merged[craft].Model, Effort: merged[craft].Effort})
 	}
+	filled := out
 	for _, craft := range config.CraftNames {
-		setCraftModel(&out, craft, out.Inherited(craft).Model)
+		in := out.Inherited(craft)
+		setCraft(&filled, craft, config.Craft{Model: in.Model, Effort: in.Effort})
 	}
-	return out
+	return filled
 }
 
-// setCraftModel sets one craft's model in the lineup. A craft name outside the
-// closed set is ignored: validation refuses such a key where the catalog is
-// written, and a lineup has no field for it.
-func setCraftModel(c *config.Crafts, craft, model string) {
+// setCraft sets one craft's model and effort in the lineup. A craft name
+// outside the closed set is ignored: validation refuses such a key where the
+// catalog is written, and a lineup has no field for it.
+func setCraft(c *config.Crafts, craft string, v config.Craft) {
 	switch craft {
 	case config.CraftCoder:
-		c.Coder.Model = model
+		c.Coder = v
 	case config.CraftReview:
-		c.Review.Model = model
+		c.Review = v
 	case config.CraftSeniorReview:
-		c.SeniorReview.Model = model
+		c.SeniorReview = v
 	case config.CraftSecurityReview:
-		c.SecurityReview.Model = model
+		c.SecurityReview = v
 	case config.CraftMergeJudge:
-		c.MergeJudge.Model = model
+		c.MergeJudge = v
 	}
 }

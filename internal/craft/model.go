@@ -100,6 +100,18 @@ func ModelFor(crafts map[string]Effective, stage string) (string, string) {
 	return crafts[name].Model, name
 }
 
+// EffortFor answers a stage's effort the way ModelFor answers its model: the
+// effort the stage's craft resolved to, "" when none is set, and the craft. The
+// engine, being the narrowest layer, has already beaten every other layer
+// inside Resolve (D4635).
+func EffortFor(crafts map[string]Effective, stage string) (string, string) {
+	name := stageCraft(stage)
+	if name == "" {
+		return "", ""
+	}
+	return crafts[name].Effort, name
+}
+
 // stageCraft is the craft a stage's model belongs to (F13, D1663): the
 // contract's statement of the map for the model half. The run's own copy is the
 // runner's, which the walk, the stage's checks and the bootstrap write read

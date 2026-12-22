@@ -971,7 +971,7 @@ func TestRetryKeepsTimeoutOverride(t *testing.T) {
 	f := newCloudFixture(t)
 	f.run.FailRunWith = 400
 	const id = "20260927-100000-abcd"
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "--total-timeout", "45m", "A task"); !errors.Is(err, backend.ErrRejected) {
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "--total-timeout", "45m", "A task"); err == nil || !strings.Contains(err.Error(), "Cloud Run refused it") {
 		t.Fatalf("first launch: %v", err)
 	}
 	f.run.FailRunWith = 0

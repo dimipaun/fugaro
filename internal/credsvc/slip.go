@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -472,8 +473,11 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	pool, err := s.grantPool(ctx, req, caller.Account)
+	pool, err := s.grantPool(ctx, req, caller)
 	switch {
+	case errors.Is(err, errPersonalPoolUnread):
+		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
+		return
 	case errors.Is(err, errPolicyUnreadable):
 		// A roster that cannot be read is not an empty roster, and it is not a
 		// refusal of what the launcher sent either: it is this service's state,
@@ -917,9 +921,16 @@ var errPolicyUnreadable = errors.New("the project's policy could not be read, so
 // where it hands over a list of them.
 var errGrantNotInPool = errors.New("a pool and the credentials it lists are served to its owner and to the users it allows, and this launcher is neither (D1936)")
 
+// errPersonalPoolUnread is a store that could not be read for a launch's own
+// pool: this service's state, never a refusal and never an admission. The
+// answer is the fixed personalPoolStoreUnread line, and the store's error,
+// which names the subject's node path, is logged only.
+var errPersonalPoolUnread = errors.New("the personal pool store could not be read")
+
 // errGrantNoPool is the refusal of a grant naming a pool the project's published
-// policy does not hold: a `pool` source's pool, or a pool a launch named with
-// `--pool` (D3176). It is a refusal of the REQUEST and not of the launcher — the
+// policy does not hold and the caller does not own: a `pool` source's pool, or a
+// pool a launch named with `--pool` (D3176), which may also be the caller's own
+// personal pool (grantPersonalPool). It is a refusal of the REQUEST and not of the launcher — the
 // name is one this installation has no pool to resolve, whoever is asking — and
 // it is its own sentinel rather than errGrantNotInPool's, because the two are
 // different facts with different fixes: an unpublished name is a launch that
@@ -935,7 +946,7 @@ var errGrantNotInPool = errors.New("a pool and the credentials it lists are serv
 //
 // It names no value of the call — not the pool, not the launcher — for
 // errGrantNotInPool's reason: the names of a grant are the caller's own bytes.
-var errGrantNoPool = errors.New("no pool of the project's published policy has that name, so no such source could ever be served")
+var errGrantNoPool = errors.New("no published pool or pool of yours has that name")
 
 // grantPool holds a grant's names to the pools of the project's published
 // policy, and answers the pool that decided it: the empty string for a grant no
@@ -994,7 +1005,12 @@ var errGrantNoPool = errors.New("no pool of the project's published policy has t
 //     served from. Naming a pool therefore still never widens what a run may be
 //     served from: the name is either a pool that serves this launcher or a
 //     refusal.
-func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, account string) (string, error) {
+//
+// The one exception to "published" is the `--pool` name alone: a name neither
+// block holds may be the caller's own personal pool, which the walk serves
+// (grantPersonalPool). A `pool` source never resolves to one.
+func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, caller grantCaller) (string, error) {
+	account := caller.Account
 	shared, found, err := s.cfg.Policy.Shared(ctx)
 	if err != nil {
 		return "", errPolicyUnreadable
@@ -1010,6 +1026,8 @@ func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, account st
 	var pools []config.Pool
 	if found && shared != nil {
 		pools = shared.CraftPools
+	} else {
+		shared = nil
 	}
 	launcher := foldedAddress(account)
 	admitted := ""
@@ -1033,9 +1051,15 @@ func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, account st
 			return "", errGrantNotInPool
 		}
 	}
-	for _, name := range grantNamedPools(req) {
+	for i, name := range grantNamedPools(req) {
 		pool, ok := publishedPool(pools, name)
 		if !ok {
+			if i == 0 && req.NamedPool != "" {
+				if err := s.grantPersonalPool(ctx, shared, caller, name); err != nil {
+					return "", err
+				}
+				continue
+			}
 			return "", errGrantNoPool
 		}
 		if !foldedPool(pool).Serves(launcher) {
@@ -1043,6 +1067,31 @@ func (s *Server) grantPool(ctx context.Context, req SlipGrantRequest, account st
 		}
 	}
 	return admitted, nil
+}
+
+// grantPersonalPool admits a `--pool` name that no craft_pools entry holds when
+// it is a pool the verified caller declared in this project. It admits only what
+// the walk resolves (LauncherPool): a migrated node, a name neither block holds,
+// and the store read keyed on the verified principal, never on the call's bytes.
+// The name is the caller's own bytes and part of a store path, so it is held to
+// the credential grammar before the read, as the personal-pool routes hold it.
+func (s *Server) grantPersonalPool(ctx context.Context, shared *projectpolicy.Policy, caller grantCaller, name string) error {
+	if !migrated(shared) || poolHeldByNode(name, shared) || config.ValidCredentialRef(name) != "" {
+		return errGrantNoPool
+	}
+	project, ok := installationProject(s)
+	if !ok {
+		return errGrantNoPool
+	}
+	_, found, err := personalPoolFor(ctx, s, caller.Principal, name, project)
+	if err != nil {
+		s.log.Error("credsvc: a personal pool could not be read", "error", err)
+		return errPersonalPoolUnread
+	}
+	if !found {
+		return errGrantNoPool
+	}
+	return nil
 }
 
 // grantNamedPools is the pools a grant names OUTRIGHT, in the order this route
