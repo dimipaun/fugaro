@@ -207,7 +207,6 @@
 "a build lease already exists at /%s: a build id names one submission, so this build is not submitted under it; give the build another id, or give the first one back if its CLI died"
 "%w\nthe build lease at /%s is written as %s and the day's counters are not, so the day still counts what this build gave back: `fugaro budget show` says what it holds, and the counters of %s are /%s and /%s"
 "this image build is not submitted: %s; raise it with `fugaro budget set --global --max-reserve <usd>` once you have read what a %s build can cost, or build images on a machine type whose %d s timeout fits under the limit"
-"the project layer changed while the build was queued (its copy %s has sha256 %s, the build was submitted with %s): run the build again, or run fugaro config publish if it is stale"
 "note: this machine's project config names no image catalog, so the entry %s is not checked against one here: a job of %s runs that entry's image once fugaro update has published it, and fugaro image ls lists the entries this project has\n"
 "this project's image catalog has no entry named %s, so the mapping would put %s on an image nothing describes: fugaro image add %s writes the entry, and fugaro image ls lists the entries the project has"
 "note: this machine's project config names no repo-to-image map of its own, so this file states the project's map from here on: the map the project serves today is carried into it, and this mapping is added to that"

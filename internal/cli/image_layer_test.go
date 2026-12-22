@@ -13,59 +13,33 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release060 (a build with a project layer may start from it) is defined in
 // run_layer_test.go.
 
-// Review fix (2): a missing copy is not "reading ... failed" with no next
-// step; it names the fix (fugaro config publish), the same as a repository
-// that was never published to in the first place.
-//
-// Mutation (run, restore): drop readReposCopy's errors.Is(err,
-// blobx.ErrNotExist) case (fall through to the generic remote wrap), and
-// this test fails: the message no longer names fugaro config publish.
-func TestReadLayerCopyMissingSaysPublish(t *testing.T) {
-	f := newCloudFixture(t)
-	slug := mustSlug("github", "acme/other")
-	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer copy "+config.ReposCopyKey(slug)+" is missing: run fugaro config publish, then the build again") {
-		t.Fatalf("a missing copy: %v", err)
+// Mutation (run, restore): return an error for blobx.ErrNotExist in
+// readReposCopy, and this test fails.
+func TestImageRenderWithoutACopyBuildsWithoutIt(t *testing.T) {
+	checkoutWith(t, npmFiles())
+	testutil.Git(t, ".", "remote", "set-url", "origin", "https://github.com/acme/app.git")
+	out, errOut, err := execute(t, "image", "render", "--workflow", "app", "--repos-bucket", "file://"+t.TempDir(), "--repos-slug", "acme-app")
+	if err != nil || !strings.Contains(out, "FROM") || !strings.Contains(errOut, "no repo settings copy for acme-app: building without it") {
+		t.Fatalf("out %q, stderr %q, err %v", out, errOut, err)
 	}
 }
 
-// Review fix (2): the daily check job's rebuilds read the copy without ever
-// writing it (Task 15), so a mismatch there is not fixed by "run the build
-// again" alone: the copy itself may be the stale thing, which only fugaro
-// config publish (re-copying every repository) corrects.
-//
-// Mutation (run, restore): drop the ", or run fugaro config publish if it
-// is stale" suffix from the mismatch message, and this test fails.
-func TestReadLayerCopyMismatchSuggestsPublish(t *testing.T) {
-	f := newCloudFixture(t)
-	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
-	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "run the build again, or run fugaro config publish if it is stale") {
-		t.Fatalf("a mismatched copy: %v", err)
-	}
-}
-
-func TestImageRenderReadsTheCopyAndChecksItsSum(t *testing.T) {
+func TestImageRenderReadsTheCopy(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	layerCheckout(t, f, minimalAnchored)
 	slug := mustSlug("github", "acme/other")
 	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
-	sum := config.LayerSum([]byte(testProjectLayer))
-	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", sum)
+	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug)
 	if err != nil || !strings.Contains(out, "FROM") {
 		t.Fatalf("out %q, err %v", out, err)
-	}
-	_, _, err = execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "changed while the build was queued") {
-		t.Fatalf("a stale sum: %v", err)
 	}
 }
 
