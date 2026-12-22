@@ -15,10 +15,10 @@ func TestMatchRepoBitbucketProjectNeverByPath(t *testing.T) {
 
 func TestProjectPatternPinWinsOverKey(t *testing.T) {
 	const repo = "bitbucket/acme/app"
-	pins := map[string]string{"acme/core": "{aaaa}"}
+	pins := ProjectPins{"acme/core": "{aaaa}"}
 	for _, tc := range []struct {
 		name, pattern, canonical string
-		pins                     map[string]string
+		pins                     ProjectPins
 		project                  RepoProject
 		want                     bool
 	}{
@@ -27,7 +27,10 @@ func TestProjectPatternPinWinsOverKey(t *testing.T) {
 		{"no project", "bitbucket/acme/core/*", repo, nil, RepoProject{}, false},
 		{"pinned uuid", "bitbucket/acme/core/*", repo, pins, RepoProject{Key: "RENAMED", UUID: "{AAAA}"}, true},
 		{"reused key", "bitbucket/acme/core/*", repo, pins, RepoProject{Key: "CORE", UUID: "{bbbb}"}, false},
-		{"empty pin", "bitbucket/acme/core/*", repo, map[string]string{"acme/core": ""}, RepoProject{Key: "CORE"}, false},
+		{"empty pin", "bitbucket/acme/core/*", repo, ProjectPins{"acme/core": ""}, RepoProject{Key: "CORE"}, false},
+		{"pin in another case", "bitbucket/acme/core/*", repo, ProjectPins{"Acme/CORE": "{aaaa}"}, RepoProject{Key: "CORE", UUID: "{bbbb}"}, false},
+		{"wildcard key, pinned", "bitbucket/acme/*/app", repo, ProjectPins{"acme/*": "{aaaa}"}, RepoProject{Key: "*", UUID: "{aaaa}"}, false},
+		{"empty key", "bitbucket/acme//app", repo, ProjectPins{"acme/": "{aaaa}"}, RepoProject{UUID: "{aaaa}"}, false},
 		{"repo glob", "bitbucket/acme/core/svc-*", repo, nil, RepoProject{Key: "CORE"}, false},
 		{"other workspace", "bitbucket/other/core/*", repo, nil, RepoProject{Key: "CORE"}, false},
 		{"github", "bitbucket/acme/core/*", "github/acme/app", nil, RepoProject{Key: "CORE"}, false},

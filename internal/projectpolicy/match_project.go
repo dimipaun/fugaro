@@ -5,13 +5,6 @@ import (
 	"strings"
 )
 
-// RepoProject is the Bitbucket project a repository is in; the zero value is
-// "in no project", which no project pattern matches.
-type RepoProject struct {
-	Key  string
-	UUID string
-}
-
 // isProjectShape reports whether a split pattern names a project rather than a
 // path: Bitbucket never nests, so its third of four segments is a project key.
 // A wildcard provider counts, since it could stand for Bitbucket.
@@ -23,19 +16,24 @@ func isProjectShape(segs []string) bool {
 // canonical repository that Bitbucket says is in project. A pin ("<ws>/<key>"
 // to UUID) is the only thing matched when there is one, so a reused key never
 // widens admission. A wildcard provider, workspace or key matches nothing.
-func MatchProjectPattern(pattern string, pins map[string]string, canonical string, project RepoProject) bool {
-	ps, cs := strings.Split(pattern, "/"), strings.Split(canonical, "/")
-	if len(ps) != 4 || len(cs) != 3 || ps[0] != "bitbucket" || cs[0] != "bitbucket" {
+func MatchProjectPattern(pattern string, pins ProjectPins, canonical string, project RepoProject) bool {
+	ws, key, repo, ok := ProjectPattern(pattern)
+	cs := strings.Split(canonical, "/")
+	if !ok || len(cs) != 3 || cs[0] != "bitbucket" || ws != cs[1] || !matchSeg(repo, cs[2]) {
 		return false
 	}
-	ws, key := ps[1], ps[2]
-	if ws == "" || key == "" || strings.Contains(ws+key, "*") || ws != cs[1] || !matchSeg(ps[3], cs[2]) {
-		return false
+	// Any case, since a hand edit can write "acme/CORE" and a missed pin would
+	// fall back to the key, which widens.
+	pinned := false
+	for name, uuid := range pins {
+		if strings.EqualFold(name, ws+"/"+key) {
+			if uuid == "" || !strings.EqualFold(uuid, project.UUID) {
+				return false
+			}
+			pinned = true
+		}
 	}
-	if uuid, pinned := pins[strings.ToLower(ws+"/"+key)]; pinned {
-		return uuid != "" && strings.EqualFold(uuid, project.UUID)
-	}
-	return strings.EqualFold(key, project.Key)
+	return pinned || strings.EqualFold(key, project.Key)
 }
 
 // ValidWritePattern is ValidPattern for a command that writes a list: it also
@@ -45,8 +43,7 @@ func ValidWritePattern(pattern string) error {
 	if err := ValidPattern(pattern); err != nil {
 		return err
 	}
-	segs := strings.Split(pattern, "/")
-	if isProjectShape(segs) && strings.Contains(segs[0]+segs[1]+segs[2], "*") {
+	if _, _, _, ok := ProjectPattern(pattern); !ok && isProjectShape(strings.Split(pattern, "/")) {
 		return fmt.Errorf("pattern %q: a project is spelled bitbucket/<workspace>/<key>/<repo>, with no \"*\" before <repo>", pattern)
 	}
 	return nil
