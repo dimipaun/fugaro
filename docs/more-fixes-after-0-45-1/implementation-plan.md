@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; all 19 tasks approved by the owner on 2026-12-22, none launched; in the 0.46.0 list, not its gate.** Answers that shaped the plan:
+**Status: nothing is implemented; 19 tasks approved by the owner on 2026-12-22 and RM1 added the same day, not yet approved; none launched; in the 0.46.0 list, not its gate.** Answers that shaped the plan:
 - D4820: `pro`'s note in the rigor question becomes `(standard)` (L1).
 - D4821: setup removes the default accounts' primitive roles on a project it is creating, and only then (S1).
 - D4822: `repos add`'s count and progress lines go to stderr; stdout and `--json` stay unchanged (R1).
@@ -13,6 +13,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4829: the label route checks the head branch's run ID (B2).
 - D4830 (not the recommendation): the follow-ups join the plan (B2, B3, B8).
 - D4831: the daemon leaves a draft kept on request alone (D3).
+- D4832: `repos rm` removes a repository's local entry, image mapping and jobs even when the allow-list does not admit it (RM1).
 
 ## Conventions
 
@@ -82,6 +83,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Red step: the layer test sees only "Nothing to apply."
 - Depends on: none. First, check that the console's reader of the apply-status JSON ignores an unknown field (`console/src`). If it is strict, stop and raise it.
 - Commit: `feat(apply): say when config has unpublished changes and name config publish (#6162)`
+- Reviewer tier: standard.
+
+#### RM1: repos rm removes what it finds for a repository the allow-list does not admit
+- Acceptance: `fugaro project repos rm <repo>` over a repository that is not on the published allow-list no longer stops at "nothing to remove" when this machine's config still holds its `repos:` entry, its `repo_images` mapping or its jobs: it removes each of those, leaves the allow-list alone and says in one line that the repository was not on it. With none of the four it says "nothing to remove", as today. The order, the idempotence and the "keeps the Terraform state" lines are unchanged.
+- Files: `internal/cli/project_repos_rm.go`, `internal/cli/project_repos_rm_test.go`.
+- Interfaces: none.
+- Tests: `TestReposRmRemovesALocalEntryTheAllowListNeverHeld`, `TestReposRmUnlistedWithNothingLeftSaysNothingToRemove`, `TestReposRmUnlistedLeavesTheAllowListAlone`.
+- Command: `go test ./internal/cli/ -run 'TestReposRm' -count=1`
+- Red step: the first test fails at "is not on the allow-list ...: nothing to remove" before the task.
+- Depends on: none.
+- Commit: `fix(repos): repos rm removes a local entry the allow-list never held (D4832)`
 - Reviewer tier: standard.
 
 ### Slice 2: setup cleans the default accounts (#6113)
@@ -279,7 +291,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 | Level | Tasks |
 | --- | --- |
-| 0 | L1, P1, R1, A1, S1, K1, F1 |
+| 0 | L1, P1, R1, A1, RM1, S1, K1, F1 |
 | 1 | K2, D1, D3, B2, B3, B4 |
 | 2 | D2, B5 |
 | 3 | I-draft, B6, B7, B8 |

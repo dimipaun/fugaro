@@ -90,6 +90,7 @@ One capability per issue, and the eight are independent of each other: no capabi
 | D4830 | The follow-ups round 3 left outside the plan | File one issue | **Add them to this plan** (2026-12-22, owner, not the recommendation): `resume_task.go` stops trusting `rec.Branch` (B3), the claims-size error allows a longer `fb` (B2), and the three live-check scripts name the slugged branch (B8). |
 | D4831 | #6140: the daemon and a draft kept on request | Skip it: no follow-up, no landing, one line saying why | As recommended. 2026-12-22, owner (D3). |
 | D4826 | #6162: where the unpublished line shows | `apply` and `apply --status`, text and `--json`, for both config documents, best-effort | As recommended. 2026-12-21, owner. |
+| D4832 | `repos rm` over a repository the allow-list does not admit (found on `belong` 2026-12-22: `edgeappinc/edgekioskapp` stayed in the local config) | Refuse: nothing to remove | **Remove what it finds** (its `repos:` entry, image mapping and jobs), leave the allow-list alone, say so in one line (2026-12-22, owner; RM1). |
 
 ## Resolutions
 
