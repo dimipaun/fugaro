@@ -699,6 +699,10 @@ func (k RTDBKills) Stop(ctx context.Context, slug string) (bool, string, error) 
 
 // Server is the credentials service: one http.Handler.
 type Server struct {
+	// projects holds admission's project answers for a scope whose token store
+	// keeps none (admit.go).
+	projects bitbucketTokens
+
 	cfg   Config
 	log   *slog.Logger
 	now   func() time.Time
@@ -893,7 +897,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now), projects: bitbucketTokens{client: upstreamClient(cfg.Client)}}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the
