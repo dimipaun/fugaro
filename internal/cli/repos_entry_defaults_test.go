@@ -23,14 +23,25 @@ func defaultsRig(t *testing.T, local string) *addRig {
 	return r
 }
 
-// entryLine is the file's own line for the enrolled repository: the written
-// text, not a loaded config, which would fill what the write left out.
+// entryLine is the file's own block for the enrolled repository (its key and the
+// deeper-indented lines under it): the written text, not a loaded config, which
+// would fill what the write left out.
 func entryLine(t *testing.T, r *addRig) string {
 	t.Helper()
-	for _, l := range strings.Split(readFileString(t, r.cfg), "\n") {
-		if strings.Contains(l, enrolRepo+":") {
-			return l
+	lines := strings.Split(readFileString(t, r.cfg), "\n")
+	for i, l := range lines {
+		if !strings.Contains(l, enrolRepo+":") {
+			continue
 		}
+		indent := len(l) - len(strings.TrimLeft(l, " "))
+		block := []string{l}
+		for _, n := range lines[i+1:] {
+			if len(n)-len(strings.TrimLeft(n, " ")) <= indent && n != "" {
+				break
+			}
+			block = append(block, n)
+		}
+		return strings.Join(block, "\n")
 	}
 	t.Fatalf("no %s entry in:\n%s", enrolRepo, readFileString(t, r.cfg))
 	return ""
