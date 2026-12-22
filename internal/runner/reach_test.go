@@ -56,13 +56,13 @@ func admitsByReach(t *testing.T, p *projectpolicy.Policy) {
 	if admits, err := r.accountAdmitsRepo(ctx, config.DefaultClaudeAccount); err != nil || !admits {
 		t.Fatalf("accountAdmitsRepo = %v, %v: the account's own list admits this repository", admits, err)
 	}
-	if err := r.admitStageAccount(p, "review", config.DefaultClaudeAccount, "team-b"); err != nil {
+	if err := r.admitStageAccount(ctx, p, "review", config.DefaultClaudeAccount, "team-b"); err != nil {
 		t.Fatalf("admitStageAccount = %v: a repointed stage keeps the account its launch resolved while that account's own list admits this repository", err)
 	}
 	if err := r.checkProjectJobAccount(ctx); err != nil {
 		t.Fatalf("checkProjectJobAccount = %v: the job's token account admits this repository", err)
 	}
-	if walk := stageAccountCandidates(p, "github/acme/app", false); !slices.Contains(walk, reachNamed) {
+	if walk, err := stageAccountCandidates(ctx, p, nil, "github/acme/app", false); err != nil || !slices.Contains(walk, reachNamed) {
 		t.Fatalf("the account walk's list %v omits %q: a node that carries the account's own list alone still admits it", walk, reachNamed)
 	}
 }
