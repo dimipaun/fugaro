@@ -54,6 +54,10 @@ type claimStandIn struct {
 	// model API behind the service, reached over HTTP so the fake that answers
 	// it keeps its own record of what it saw.
 	next string
+	// launch, when set, starts the run a launch route POST names, as the
+	// service does; until it is, the route is absent, as a service a release
+	// behind answers it.
+	launch func(identitywire.LaunchRequest, string) anthropicfake.Reply
 }
 
 // newClaimStandIn starts the stand-in over TLS, because
@@ -113,11 +117,34 @@ func (s *claimStandIn) reply(req *http.Request, body []byte) (anthropicfake.Repl
 	case credsvc.StorageTokenPath:
 		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no storage route"}, true
 	case identitywire.LaunchPath:
-		// Absent, as a service a release behind answers: the launcher then takes
-		// the direct path the rig's fake Cloud Run plays.
-		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no launch route"}, true
+		return s.launchRoute(body), true
 	}
 	return anthropicfake.Reply{}, false
+}
+
+// launchRoute answers the launch route: a probe is admitted, and a launch is
+// handed to the rig with the ticket this stand-in issues for the run.
+func (s *claimStandIn) launchRoute(body []byte) anthropicfake.Reply {
+	s.mu.Lock()
+	start := s.launch
+	s.mu.Unlock()
+	if start == nil {
+		return anthropicfake.Reply{Status: http.StatusNotFound, Body: "this stand-in serves no launch route"}
+	}
+	var req identitywire.LaunchRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return anthropicfake.Reply{Status: http.StatusBadRequest, Body: "the launch could not be read"}
+	}
+	if req.Probe {
+		b, _ := json.Marshal(identitywire.LaunchResponse{Admitted: true})
+		return anthropicfake.Reply{Header: jsonHeader(), Body: string(b)}
+	}
+	s.mu.Lock()
+	s.seq++
+	value := "fixture-ticket-" + strconv.Itoa(s.seq) + "-not-a-credential"
+	s.issued[value] = identitywire.TicketRequest{Slug: req.Slug, Run: req.Run}
+	s.mu.Unlock()
+	return start(req, value)
 }
 
 // ticket is the ticket route's answer: one value of the stand-in's own, which
