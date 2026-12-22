@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.45.1
+as_of: v0.46.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ as_of: v0.45.1
 | Reviews check the change against the task | A review is given the task the pull request was written for, so it can say that part of the task is unmet or that the change differs from it, and a review of a pull request no run produced can be given a task by hand. | Available | ✓ | ✓ | ✓ |
 | Review a pull request on its own, at a chosen depth | A pull request can be reviewed by a separate review job, with the review depth chosen for the project and a second model offered as the reviewer. | Available | ✓ | ✓ | ✓ |
 | Choose the model and the account behind every stage | Each stage of a run can use a different model and a different account, with named accounts, aliases that can be repointed, and a vision model that reads pictures for a coder that cannot. | Available | ✓ | ✓ | ✓ |
+| Run on your own Claude account | A person stores their own Claude token in their own pool, and the runs they launch are served from it. | Available | ✓ | ✓ | ✓ |
 | Change any setting with a command | Every setting at every level — local, repository and project — is read and changed by a command, so no configuration file is edited by hand. | Available | ✓ | ✓ | ✓ |
 | One write path behind every setting | A setting is changed through one write path, whichever command owns the field, so a field with invariants or a publish step is written only by the command that understands it. A generic write to a field another command owns is refused, naming the command to use. | Available | ✓ | ✓ | ✓ |
 | Choose how thorough a run is | A project picks a rigor mode, from a quick proof of concept to a change that must not break anything, and every stage of a run follows it. | Available | ✓ | ✓ | ✓ |
@@ -59,7 +60,7 @@ as_of: v0.45.1
 ```json
 {
   "version": 1,
-  "as_of": "v0.45.1",
+  "as_of": "v0.46.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -175,6 +176,17 @@ as_of: v0.45.1
       "id": "model-access",
       "name": "Choose the model and the account behind every stage",
       "explanation": "Each stage of a run can use a different model and a different account, with named accounts, aliases that can be repointed, and a vision model that reads pictures for a coder that cannot.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "your-own-claude-account",
+      "name": "Run on your own Claude account",
+      "explanation": "A person stores their own Claude token in their own pool, and the runs they launch are served from it.",
       "status": "available",
       "plans": {
         "community": true,

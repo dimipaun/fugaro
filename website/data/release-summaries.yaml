@@ -118,3 +118,4 @@ summaries:
   v0.44.0: fugaro update, fugaro doctor and config writes print a short screen with a summary and the log kept aside, a merge judge can run its own model, and a URL with a password is never printed.
   v0.45.0: Launches go through the credentials service, grades become engines in one fugaro update, and the project repo settings have a clearer name and file.
   v0.45.1: fugaro update no longer stops at Rebuilding the catalog images on a catalog entry that is a prebuilt image.
+  v0.46.0: Runs can use your own Claude account, effort is set per craft, a run can leave its pull request a draft, and a new project sets up with fewer stops.
