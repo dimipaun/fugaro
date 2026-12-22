@@ -511,6 +511,7 @@ func (f *daemonFixture) seedResumerTask(t *testing.T, p pauseRun) string {
 	next := *spec
 	next.RunID = resumer
 	next.Branch = p.branch
+	next.RunBranch = "" // only a first coding run carries one
 	next.PR = p.pr
 	next.PreviousRun = p.run
 	next.Resumes = p.run

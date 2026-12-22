@@ -8311,6 +8311,8 @@
         "internal/cache/**",
         "internal/catalog/**",
         "internal/ciselect/**",
+        "internal/ciselect/select.go",
+        "internal/ciselect/select_test.go",
         "internal/claudeplugin/**",
         "internal/cli/*",
         "internal/cli/**",
