@@ -49,6 +49,7 @@ func (r *initRun) reloadWritten(b []byte, keep *localcfg.Config) *localcfg.Confi
 	if err != nil {
 		return keep
 	}
+	fillFromLayer(cur)
 	if v, err := r.viewOf(cur); err == nil {
 		return v
 	}
