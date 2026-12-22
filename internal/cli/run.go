@@ -2471,7 +2471,7 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 	if rec.ImageDigest == "" {
 		return
 	}
-	live, err := checkRegistry().Digest(ctx, image+":latest")
+	live, err := checkRegistry().AMD64Digest(ctx, image+":latest")
 	switch {
 	// A launchers-only identity holds no artifactregistry read (the
 	// operator role has it): every launch would otherwise warn about a
