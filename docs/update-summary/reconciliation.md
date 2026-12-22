@@ -1,0 +1,93 @@
+# Update summary: reconciliation
+
+Checked on 2026-12-22 against `origin/main` at `fa76edc5db`, and against `origin/integration/0.47.0` where the two differ. **Where this file and [spec.md](spec.md) disagree, this file wins.**
+
+## Scope
+
+One spec, two modules. Neither depends on the other.
+
+| Id | Owns |
+| --- | --- |
+| `true-summary` | Issue 1: false changes, hidden to-dos, wording |
+| `stamp-raise` | Issue 2: the release lookup and what a missed raise shows |
+
+## Assumptions
+
+- A1. Only the update's closing summary and step lines change. `--json` fields keep their meaning, and the log keeps every line.
+- A2. "Next" is `SummaryBlock.Todo`. A Next item does not change the exit code.
+- A3. Converting `fugaro-rehearsal`'s `fugaro.yaml` to version 2 is not part of this work.
+
+## What the repository already has
+
+| Spec concept | What exists |
+| --- | --- |
+| The Next list | `initRun.owe` (`internal/cli/update_access.go`) adds a line; `summaryBlock` (`update_screen_summary.go`) also reads each step's `Todo` |
+| A warning on a group's line | `StageResult.Warned`: `summaryBlock` gives the group the warning mark even when the step's state is not "changed" |
+| A step's short result | `Outcome.Summary` (D4445); without one the step's title prints |
+| "A no-op step leaves no line" | D4441, D4447: the false lines break an existing rule, not a new one |
+
+## Findings
+
+### true-summary
+
+- **F1. Wrong, the cause of "locations".** `writeRecordedLocations` (`internal/cli/init_stages.go`) compares the file as `localcfg.ReadConfigFile` returns it with `next.Marshal()`. The config is two files, so the joined read has another key order than a fresh render. The two never match, and the step reports a change every time. `writeLocalConfig` compares through `localcfg.CanonicalConfig` and correctly says "up to date". Confirmed on copies of the owner's two configs: same length, bytes differ; through `CanonicalConfig` they are equal.
+- **F2. Wrong, the cause of "named the values…".** `tailStep` (`init_stages.go`) marks a step changed when it printed anything to `r.w`. `noticeRepoValues` (`repo_notices.go`), `noticeClaudeGate` (`claude_gate.go`) and `noticeConfigVersions` (`doctor_config_version.go`) write nothing but print `needs you` lines there.
+- **F3. Gap.** Three more tail steps print without changing anything:
+  - `rewriteLayerRouting` (`update_layer_routing.go`): a diff the repository's owner must commit, summarised as "moved retired routing keys";
+  - `reportOrchestratorSize` (`update_orchestrator_size.go`): a problem and its fix, summarised as "checked the orchestrator state";
+  - `reindexRunIndex` (`update_runindex.go`): "holds the index, so nothing was walked", summarised as "rebuilt the run index".
+- **F4. Rule.** D4447 already says the To do list is built from the steps' needs-you states. The notices bypass it: they go to `reportRepos` and `r.w`, never to `owe`.
+- **F5. Wrong, the cause of "Onboarding the repositories".** `repositoryStage` hands `engineStage` a `did` hook that returns `enrolmentNote`. A non-empty note makes the stage "changed", and `enrolSharedRepo` (`init.go`) sets one on every update run in a checkout, before `writeRepoConfig` finds the file up to date. `repositoryStage.Apply` then clears the summary, so the title prints.
+- **F6. Gap.** The whole-project walk (`retireEnrolledRoots`, `init_retire.go`) sets the note too when it did nothing: "none of the project's N enrolled repositories keeps a root", and "retired the own roots of 0 of …".
+- **F7. Gap.** `resourcesCount` (`update_screen_summary.go`) reads the count back from the text " resources" to add two stages together. New wording must keep that sum working.
+- **F8. Gap.** The credentials service is an ordinary `engineStage`, so it says "3 resources" like the installation root.
+- **F9. Gap.** `applySummary` (`init_images.go`) gets only a count. The old version is known: `imagesStage.record` reads the current pin, and `curVersion` turns it into a version.
+- **F10. Gap.** Dropping "3 on new base" outright would hide a run where only the repositories moved, such as a rerun after a failure. `Images` is then unchanged and nothing else says it.
+- **F11. Exists.** #6267 (the `SUMMARY` rule) and #6262 are built or planned in [update-reliability](../update-reliability/README.md), whose P1 and Q2 write `init.go` and `update_screen_summary.go`.
+
+### stamp-raise
+
+- **F12. Exists, the cause.** `versionStampStage.promised` (`update_version_stamp.go`) asks `updatecheck.Published` (`internal/updatecheck/published.go`), an anonymous call to `api.github.com`. Any status other than 200 or 404 is an error, and the stamp stays (D3269).
+- **F13. Rule.** D3269 excludes drafts and pre-releases. A release's page and its download links answer for a pre-release too, so neither can stand in for the API. `https://github.com/dimipaun/fugaro/releases/latest` redirects to the newest full release, and GitHub leaves drafts and pre-releases out of it. On 2026-12-22 it named `v0.46.0` while the API answered 403.
+- **F14. Gap.** That redirect names one release. It can confirm this version, never deny it: a hotfix on an older line is published and is not the latest.
+- **F15. Rule.** `Published` must never follow a redirect (`refuseRedirect`, `TestPublishedRefusesARedirect`). The fallback reads the `Location` header and follows nothing.
+- **F16. Gap.** The miss is found in `Plan`, which answers "nothing to do", so `Apply` never runs and no `Outcome` can carry a warning. This is on purpose: a stage that plans a change stops an agent's session there. So `initflow.Plan` needs a way to warn.
+- **F17. Wrong.** The comment in `promised` says nothing is left for the operator. The project keeps an older required CLI until someone runs another update, so something is.
+
+## Decisions
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| D4890 | How does the check get its answer when the API refuses? | Read where `github.com/…/releases/latest` points. No token. It cannot confirm a hotfix on an older line | As recommended. 2026-12-22, owner. Amends D3269 |
+| D4891 | How does the summary show a raise that did not happen? | A warning line, "required CLI still 0.45.1", and a Next item saying when to rerun. Exit 0 | As recommended. 2026-12-22, owner |
+| D4892 | How is the summary worded? | Say what changed: "5 cloud resources updated"; "base 0.45.1 → 0.46.0, 3 catalog images rebuilt"; "credentials service updated"; "plugin 0.46.0". Repositories only when one is added, removed or skipped | As recommended. 2026-12-22, owner |
+| D4893 | Which release? | 0.47.0, after the update-reliability tasks that write the same files | As recommended. 2026-12-22, owner |
+
+## Resolutions
+
+- **R1 (F1).** `writeRecordedLocations` compares through `CanonicalConfig`. A real change reads "data locations recorded".
+- **R2 (F2–F4).** A step that only leaves work for a person is not a change. Its item goes to `owe`, and `tailStep` settles a step that owed something, and wrote nothing, as unchanged. Repositories with the same edit share one item: up to three names, then "and N more". The full lines stay in the log and `--json`.
+- **R3 (F3).** The routing diff still prints under its step, with a Next item. The orchestrator size becomes a warning. "Nothing was walked" goes to the log.
+- **R4 (F5, F6).** The repository stage is changed only when the local config's bytes moved, a repository's own root was retired, or a repository was added or removed. Its summary names which: `added acme/web`, `removed acme/web`, `2 repositories moved to shared jobs`, `updated acme/web's settings`. The last one goes a little past D4892's list: it is a real change, so it is named (O1).
+- **R5 (F7).** "updated" when every change is an in-place update, else "changed". Two stages of one group still read as one total.
+- **R6 (F10).** The checkout stage's line is left out only when `Images` moved in the same run and nothing was skipped. Otherwise: `3 repositories moved to base 0.46.0`, `1 repository skipped`.
+- **R7 (F13–F15).** The fallback runs only on a 403 or 429. It accepts only a redirect whose `Location` is exactly this version's tag page on `github.com`. Anything else keeps the API's error, so an unknown is never "not published" and never "published".
+- **R8 (F16, D4891).** `initflow.Plan` gains `Warned` and `Summary`. The Next item is `run fugaro update after 22:04 to raise the required CLI to 0.46.0`, local time, from GitHub's `X-RateLimit-Reset`; without that header, `run fugaro update again later to …`. Every failed lookup is shown this way, not only a refused one. A build that is not a published release stays a quiet log line: that is the right outcome.
+- **R9.** A raise that happened reads `required CLI 0.45.1 → 0.46.0`.
+
+## Considered and declined
+
+- The user's own GitHub token for the lookup: sends a personal credential for a public fact, and works only where `gh` is logged in (D4890).
+- The release page or a release asset as the fallback: both answer for a pre-release (F13).
+- Reading the state from the printed words ("needs you"): text matching is what made the summary wrong.
+- Failing the update on a missed raise (D4891).
+
+## Open items
+
+- O1. R4's `updated acme/web's settings`: for the owner to confirm. The alternative is to leave it to the log.
+
+## UNVERIFIED
+
+- U1. That the 403 was the rate limit. The log holds only the status. A call from the same machine minutes later showed 0 of 60 left. T1 records the reset time, so the next one settles it.
+- U2. What used the 60 calls. Fugaro's own daily check and this lookup are a few a day.
+- U3. That `releases/latest` never names a pre-release. It is GitHub's documented rule and was not tested here.
