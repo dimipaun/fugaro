@@ -957,7 +957,7 @@ func (s *WorkspaceProjectStatus) rowCredentials(m wsMember, f wsMemberFacts) wsP
 		}
 		return wsRow(id, wsFail,
 			fmt.Sprintf("the member's config names the Claude account(s) %s, and this member's project holds no container for them: a run of a repository allowed one of them has no token to mount", strings.Join(names, ", ")),
-			selfCommand()+" accounts add "+wsEsc(missing[0])+" (on "+wsEsc(m.Name)+"'s own machine)")
+			selfCommand()+" accounts add --shared "+wsEsc(missing[0])+" (on "+wsEsc(m.Name)+"'s own machine)")
 	}
 	if len(f.creds.Broken) > 0 {
 		names := make([]string, 0, len(f.creds.Broken))
@@ -992,7 +992,7 @@ func (s *WorkspaceProjectStatus) rowCredentialsProbe(m wsMember, f wsMemberFacts
 	if len(f.probe) == 0 {
 		return wsRow(id, wsWarn,
 			"the probe found no model credential of the member to ask about: the member's project holds no model key and no project-owned Claude account, so nothing was asked",
-			selfCommand()+" accounts add NAME (on "+wsEsc(m.Name)+"'s own machine)")
+			selfCommand()+" accounts add --shared NAME (on "+wsEsc(m.Name)+"'s own machine)")
 	}
 	var refused, parts []string
 	for _, r := range f.probe {
