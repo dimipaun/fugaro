@@ -253,8 +253,12 @@ func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, s
 		Repo: backend.RepoRef{Repo: spec.Repo, Slug: req.Slug}, Workflow: spec.Workflow, RunID: req.Run,
 		Job: gcp.ProfileJobName(req.Profile, req.Entry), Timeout: time.Duration(req.TimeoutSeconds) * time.Second, Env: env,
 	})
-	if err != nil {
+	if errors.Is(err, backend.ErrRejected) {
 		return routeRefusal(identitywire.LaunchRejected)
+	}
+	if err != nil {
+		b, _ := json.Marshal(credsvc.WireError{Error: identitywire.LaunchUnknown})
+		return http.StatusServiceUnavailable, b
 	}
 	out, _ := json.Marshal(identitywire.LaunchResponse{Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL})
 	return http.StatusOK, out

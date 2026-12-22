@@ -864,19 +864,19 @@ func TestLaunchEndToEndKillSwitch(t *testing.T) {
 	}
 }
 
-// TestLaunchEndToEndOldServiceFallsBack: a service of a release behind answers
-// the probe 404, and the launch takes the direct path, which starts the run
-// itself and never reaches the route.
-func TestLaunchEndToEndOldServiceFallsBack(t *testing.T) {
+// TestLaunchEndToEndOldServiceIsRefused: a service of a release behind answers
+// the probe 404, and the launch is refused in one line naming update, with no
+// claim, no execution and no launch POST.
+func TestLaunchEndToEndOldServiceIsRefused(t *testing.T) {
 	w := newJoinWorld(t)
 	w.svc.handler = http.NotFoundHandler()
 	s := w.spec()
-	res, err := w.launch(s)
-	if err != nil || res.Status != "launched" {
-		t.Fatalf("launch = %+v, %v", res, err)
+	_, err := w.launch(s)
+	if err == nil || !strings.Contains(err.Error(), "can't take launches yet") || len(strings.ReplaceAll(err.Error(), selfCommand(), "fugaro")) > 140 {
+		t.Fatalf("launch = %v, want the one update line", err)
 	}
-	if w.launchPosts() != 0 || len(w.be.starts()) != 0 || w.executions() != 1 {
-		t.Errorf("launch POSTs %d, service starts %d, executions %d: want the direct path's one", w.launchPosts(), len(w.be.starts()), w.executions())
+	if w.hasClaim(s) || w.launchPosts() != 0 || len(w.be.starts()) != 0 || w.executions() != 0 {
+		t.Errorf("claim %v, launch POSTs %d, service starts %d, executions %d: want nothing started", w.hasClaim(s), w.launchPosts(), len(w.be.starts()), w.executions())
 	}
 }
 

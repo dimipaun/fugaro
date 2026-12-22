@@ -772,7 +772,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// class the scope check does not judge, and the issuer as a single point.
 		"**A launcher launches, and the service mints — this is the release that stops a launcher minting a run's identity (D3121, LM14).**",
 		"may launch any repository its launch scope admits and may not mint",
-		"**On Cloud Run a launcher who reads another run's ticket from its execution and runs code as the same job account before that run starts can claim first**",
+		"**On Cloud Run anyone with `run.executions.get` can read a run's ticket off its execution until the run claims it, and a launcher whose scope maps to that job who also runs code as the same job account before that run starts can claim first**",
 		"**And a roster caller who learns a run id before its launcher has asked can ask first and take the record**",
 		"**The caller's token is a bearer (O5):**",
 		"**The issuance record, and who writes past the rules (R3).**",

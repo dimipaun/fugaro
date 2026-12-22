@@ -31,6 +31,7 @@ import (
 func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 	t.Helper()
 	f := &launchBudgetFixture{cloudFixture: newCloudFixture(t)}
+	f.serveRoute(t)
 	f.db, f.iam = f.cloudFixture.budget.DB, f.cloudFixture.iam
 	if mode == "" {
 		return f
@@ -79,7 +80,7 @@ func TestEveryLaunchAsks(t *testing.T) {
 				}
 				// The ask is the launch's own: about this repository and
 				// this run.
-				ask := oneAskedTicket(t, f.cloudFixture)
+				ask := f.route.oneLaunch(t)
 				if ask.Slug != appSlug || ask.Run != budgetRun {
 					t.Fatalf("the ask = %+v, want this repository and this run", ask)
 				}
@@ -137,7 +138,7 @@ func TestALaunchWithNoDatabaseIsRefusedWithTheFix(t *testing.T) {
 						t.Errorf("the refusal does not say %q: %v", want, err)
 					}
 				}
-				if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+				if launchedAny(f) || len(f.route.launches()) != 0 {
 					t.Fatal("a launch with no database asked for an identity or launched the run")
 				}
 				if len(f.iam.SignCalls()) != 0 {
@@ -192,7 +193,7 @@ func TestALaunchOnAJobThatPredatesTheDatabaseIsRefused(t *testing.T) {
 				t.Errorf("the refusal does not say %q: %v", want, err)
 			}
 		}
-		if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+		if launchedAny(f) || len(f.route.launches()) != 0 {
 			t.Fatal("a launch onto a job with no database asked for an identity or launched the run")
 		}
 		if len(f.iam.SignCalls()) != 0 {
@@ -206,7 +207,7 @@ func TestALaunchOnAJobThatPredatesTheDatabaseIsRefused(t *testing.T) {
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatalf("the same launch on a job deployed with the database was refused too: %v", err)
 	}
-	if len(g.iam.SignCalls()) != 0 || len(askedTickets(t, g.service)) != 1 {
+	if len(g.iam.SignCalls()) != 0 || len(g.route.launches()) != 1 {
 		t.Fatal("a launch on a job that carries the database asked for no identity")
 	}
 }

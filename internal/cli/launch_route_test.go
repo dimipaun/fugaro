@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -183,24 +184,6 @@ func TestLaunchUnknownKeepsTheClaim(t *testing.T) {
 	}
 }
 
-func TestLaunchAgainstAServiceBehindUsesTheDirectPath(t *testing.T) {
-	f := newCloudFixture(t)
-	serveTickets(t)
-	serveRoute(t, nil)
-	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
-		return http.StatusNotFound, nil, nil
-	}
-	launchAskTicket = func(_ context.Context, i *launchIssuer, _ identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return identitywire.TicketResponse{Ticket: ticketValue, ExpiresAt: i.now.Add(time.Hour)}, nil
-	}
-	if err := routeLaunch(t, f); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want the direct path's one", n)
-	}
-}
-
 func TestLaunchDockerIsRefusedBeforeThePost(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, dockerCatalogYAML)
@@ -323,5 +306,76 @@ func TestLaunchRefusedResumeLeavesThePauseResumable(t *testing.T) {
 				t.Fatalf("the bucket holds runs %v, want the paused run alone: the task of a refused resume strands the pause", ids)
 			}
 		})
+	}
+}
+
+// A route the service does not serve is the refusal that names `update`, never
+// a second way to start the run.
+func TestLaunchWithoutRouteIsRefused(t *testing.T) {
+	cases := map[string]func() (int, []byte){
+		"404": routeAbsent2, "405": func() (int, []byte) { return http.StatusMethodNotAllowed, nil },
+		"not served": func() (int, []byte) {
+			return http.StatusServiceUnavailable, jsonBody(credsvc.WireError{Error: identitywire.RefusalNotServed})
+		},
+	}
+	for name, probe := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			r := serveRoute(t, okStart)
+			r.probe = probe
+			err := routeLaunch(t, f)
+			if err == nil || !strings.Contains(err.Error(), "can't take launches yet") || !strings.Contains(err.Error(), "update") {
+				t.Fatalf("err = %v, want the update line", err)
+			}
+			if ExitCode(err) != ExitUserError || len(err.Error()) > 140 {
+				t.Fatalf("err = %q (exit %d), want one short user error", err, ExitCode(err))
+			}
+			if len(f.run.Executions()) != 0 || claimHeld(t, f) || len(r.reqs) != 1 {
+				t.Fatalf("executions %d, claim held %v, requests %d: want nothing started, no claim, one probe", len(f.run.Executions()), claimHeld(t, f), len(r.reqs))
+			}
+		})
+	}
+	t.Run("no service address", func(t *testing.T) {
+		f := newCloudFixture(t)
+		r := serveRoute(t, okStart)
+		f.noCredentialsService(t)
+		err := routeLaunch(t, f)
+		if err == nil || !strings.Contains(err.Error(), "can't take launches yet") || len(r.reqs) != 0 || len(f.run.Executions()) != 0 {
+			t.Fatalf("err = %v, requests %d", err, len(r.reqs))
+		}
+	})
+}
+
+func routeAbsent2() (int, []byte) { return http.StatusNotFound, nil }
+
+func TestLaunchRefusalLineIsShort(t *testing.T) {
+	if n := len(errLaunchRouteAbsent().Error()); n > 140 {
+		t.Fatalf("the absent-route line is %d characters", n)
+	}
+}
+
+type launchCounter struct {
+	backend.Backend
+	n int
+}
+
+func (c *launchCounter) Launch(ctx context.Context, s backend.LaunchSpec) (backend.ExecutionRef, error) {
+	c.n++
+	return c.Backend.Launch(ctx, s)
+}
+
+// The service starts the run: the CLI's own backend is never asked to.
+func TestLaunchRunNeverCallsTheBackendForCloudRun(t *testing.T) {
+	f := newCloudFixture(t)
+	env := memEnv(t, f)
+	inner := env.be
+	own := &launchCounter{Backend: inner}
+	f.route.be = func(context.Context, *localcfg.Config) (backend.Backend, error) { return inner, nil }
+	env.be = own
+	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if own.n != 0 || len(f.run.Executions()) != 1 {
+		t.Fatalf("the CLI's backend launched %d times, executions %d: want 0 and the service's 1", own.n, len(f.run.Executions()))
 	}
 }
