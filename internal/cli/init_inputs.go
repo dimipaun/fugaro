@@ -347,7 +347,11 @@ func (r *initRun) selectedPending(ctx context.Context) bool {
 		return false
 	}
 	_, lc, err := selectNamed(r.o.cloud, co, true, r.o.name)
-	return err == nil && lc != nil && lc.SetupPending != ""
+	if err != nil || lc == nil || lc.SetupPending == "" {
+		return false
+	}
+	r.pending = lc
+	return true
 }
 
 // canAsk is whether the run may show a prompt for an input: a terminal on

@@ -1389,6 +1389,7 @@ func TestSharedNeverPublishedCatchesTheDecodedSections(t *testing.T) {
 		{"triage", "triage: false\n"},
 		{"review_against_task", "review_against_task: false\n"},
 		{"rigor_pending", "rigor_pending: critical\n"},
+		{"budget_pending", "budget_pending: {amount: 50, currency: USD}\n"},
 		{"backend", "backend: cloud-batch\n"},
 		{"clone_urls", "clone_urls:\n    github/acme/app: https://github.com/acme/app\n"},
 		{"bitbucket_tokens", "bitbucket_tokens:\n    - {name: ci, type: repo, coverage: [belong/edgeweb]}\n"},
