@@ -122,6 +122,11 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	if err != nil {
 		var refusal *bbtokens.Refusal
 		if errors.As(err, &refusal) {
+			if refusal.Class == bbtokens.ClassThrottled {
+				s.logProxyRefusal(id, purpose, string(refusal.Class), refusal)
+				s.refuseThrottled(ctx, w, id, purpose, credential, snap, refusal)
+				return
+			}
 			s.refuseProxyReason(ctx, w, id, purpose, credential, string(refusal.Class), refusal)
 			return
 		}

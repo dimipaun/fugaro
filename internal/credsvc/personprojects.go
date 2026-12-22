@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -24,6 +27,9 @@ const PersonProjectsPath = creds.PersonProjectsPath
 
 // personProjectReadsPerHour is D4749's budget of Bitbucket reads.
 const personProjectReadsPerHour = 60
+
+// maxPersonProjectNames bounds one request's repositories and pins together.
+const maxPersonProjectNames = 256
 
 const personProjectsCallers = "this route answers a person, and the caller is not one of this installation's people"
 
@@ -67,6 +73,10 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 	for _, q := range req.Pins {
 		names = append(names[:len(names):len(names)], q.Repository)
 	}
+	if len(names) > maxPersonProjectNames {
+		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+"more than "+strconv.Itoa(maxPersonProjectNames)+" repositories and pins; ask in batches")
+		return
+	}
 	for _, name := range names {
 		if !canonicalBitbucketRepo(name) {
 			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+"a repository is not a canonical bitbucket/<workspace>/<name>")
@@ -88,8 +98,7 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	ctx = bbtokens.WithReadGate(ctx, s.projectReads.allow)
-	resolver := serviceProjects{s, shared}
+	resolver := noneHeld{serviceProjects{s, shared}}
 	// lookup is repo's project where allow_repos admits it under pins, and the
 	// zero one where it does not; ok is false for a read that failed.
 	lookup := func(repo string, pins map[string]string) (p projectpolicy.RepoProject, ok bool) {
@@ -133,6 +142,52 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 	writeReadAnswer(w, body)
+}
+
+// heldNones is when each repository's "no project" answer stops being served.
+type heldNones struct {
+	mu    sync.Mutex
+	until map[string]time.Time
+}
+
+// noneHeld is the person route's resolver. The lookup cache holds a hidden
+// repository's project and no 403 or 404, so once the budget is spent a hidden
+// one would answer "none" and a missing one would be left out (R12). Only an
+// answer that cost a read is held, which the budget also bounds the map by.
+type noneHeld struct{ serviceProjects }
+
+func (n noneHeld) RepoProject(ctx context.Context, canonical string) (projectpolicy.RepoProject, error) {
+	var none projectpolicy.RepoProject
+	h := &n.s.personNones
+	h.mu.Lock()
+	until := h.until[canonical]
+	h.mu.Unlock()
+	if n.s.now().Before(until) {
+		return none, nil
+	}
+	read := false
+	ctx = bbtokens.WithReadGate(ctx, func() bool {
+		ok := n.s.projectReads.allow()
+		read = read || ok
+		return ok
+	})
+	p, err := n.serviceProjects.RepoProject(ctx, canonical)
+	if err != nil || p != none || !read {
+		return p, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := n.s.now()
+	if h.until == nil {
+		h.until = map[string]time.Time{}
+	}
+	for repo, t := range h.until {
+		if !now.Before(t) {
+			delete(h.until, repo)
+		}
+	}
+	h.until[canonical] = now.Add(bbtokens.ProjectLookupTTL)
+	return none, nil
 }
 
 // canonicalBitbucketRepo reports a name spelled bitbucket/<ws>/<slug>.

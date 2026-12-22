@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -87,6 +88,35 @@ func TestPersonProjectsSameNoneForHiddenAndMissing(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("answer = %+v, want %+v", got, want)
+	}
+}
+
+func TestPersonProjectsSameNoneWhenBudgetSpent(t *testing.T) {
+	fake := newProjectsFake()
+	s := personProjectsSvc(t, fake)
+	ask := personRepos("bitbucket/acme/other", "bitbucket/acme/gone")
+	first := s.personProjectsCall(t, ask).Repositories
+	var repos []string
+	for i := range 60 {
+		repos = append(repos, fmt.Sprintf("bitbucket/acme/r%d", i))
+	}
+	s.personProjectsCall(t, personRepos(repos...))
+	spent := len(fake.calls())
+	if got := s.personProjectsCall(t, ask).Repositories; len(got) != 2 || !reflect.DeepEqual(got, first) {
+		t.Errorf("answer = %+v, want %+v", got, first)
+	}
+	if n := len(fake.calls()); n != spent || n != 60 {
+		t.Errorf("%d reads after %d, want 60 and no more", n, spent)
+	}
+}
+
+func TestPersonProjectsNamesCapped(t *testing.T) {
+	fake := newProjectsFake()
+	s := personProjectsSvc(t, fake)
+	body := `{"repositories":[` + strings.Repeat(`"bitbucket/acme/app",`, maxPersonProjectNames) + `"bitbucket/acme/app"]}`
+	resp, got := s.callPerson(t, PersonProjectsPath, body, s.personToken(testPersonAccount))
+	if resp.StatusCode != StatusRequestRefused || len(fake.calls()) != 0 {
+		t.Errorf("answered %d, asked %v: %s", resp.StatusCode, fake.calls(), got)
 	}
 }
 
