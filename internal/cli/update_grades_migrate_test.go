@@ -757,3 +757,21 @@ func TestKeepNeverWrittenAppendsOnlyTheGradesAsTheyAre(t *testing.T) {
 		t.Errorf("the block went after a flow mapping:\n%s", got)
 	}
 }
+
+func TestGradesLeftInPlaceNamesTheHandEdit(t *testing.T) {
+	// The anchor refuses the splice and the merged list key refuses the render.
+	doc := "name: belong\ndefaults: {strong: {1: 2, <<: {? [y]: 1}}}\nmodel_grades: &g {strong: {model: m}}\n"
+	path := filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := gradesRefusal(&localcfg.Config{}, path, "", []byte(`{}`), true)
+	if err == nil || !strings.Contains(err.Error(), "delete model_grades") || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "fugaro update") {
+		t.Errorf("refusal = %v", err)
+	}
+	r := &initRun{o: &initOptions{door: updateDoor.name}, w: &strings.Builder{}, cmd: NewRootCmd(), gradeMig: &gradeMigration{settled: true, fromLocal: true}}
+	(&initEngine{r: r, path: path}).settleGrades()
+	if w := strings.Join(r.res.Warnings, "\n"); !strings.Contains(w, "delete model_grades") || !strings.Contains(w, path) {
+		t.Errorf("warnings = %q", w)
+	}
+}
