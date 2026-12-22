@@ -633,7 +633,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
 	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
-	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, effort, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
+	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
 	f.StringVar(&o.reviewRun, "review-run", "", "carry the findings of review RUN (<repo-slug>/<run-id> or a run ID) into this fix round's brief; needs --pr, and refused with a mode: review recipe")
 	_ = f.MarkHidden("review-run")
@@ -2655,6 +2655,11 @@ func reviewLevelsFlag(cmd *cobra.Command, o *runOptions) error {
 	levels, err := config.ParseReviewLevelsYAML(data)
 	if err != nil {
 		return userErr("--review-levels: %v", err)
+	}
+	for _, l := range []*config.LevelSetting{levels.L1, levels.L2, levels.L3} {
+		if l != nil && l.Effort != "" {
+			return userErr("--review-levels: no effort here; set agent.crafts.<craft>.effort in the local config")
+		}
 	}
 	o.reviewLevels = levels
 	return nil
