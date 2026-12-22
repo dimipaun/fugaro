@@ -30,6 +30,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/init_policy_publish.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/projectpolicy/policy.go",
      "internal/cli/init_policy_publish_test.go",
      "docs/policy-migration.md"
     ]
@@ -164,7 +166,8 @@
     "paths": [
      "internal/infra/teardown_roots.go",
      "internal/infra/teardown_roots_test.go",
-     "internal/gcpfake/run.go"
+     "internal/gcpfake/run.go",
+     "internal/gcpfake/scheduler.go"
     ]
    }
   },
@@ -269,6 +272,11 @@
   }
  ],
  "edges": [
+  {
+   "task": "P1",
+   "needs": "P3",
+   "reason": "one file: internal/cli/init_policy_migrate.go, should P1 need it"
+  },
   {
    "task": "P2",
    "needs": "P1",
