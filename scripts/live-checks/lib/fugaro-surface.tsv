@@ -651,6 +651,7 @@ flag	engines set	bool	-h	--help
 flag	engines set	value		--config
 flag	engines set	value		--craft
 flag	engines set	value		--description
+flag	engines set	value		--effort
 flag	engines set	value		--extends
 flag	engines set	value		--project
 flag	engines set	value		--strength

@@ -3837,6 +3837,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets |
 | `--description` | string | "" | no | what the engine is for, as `engines list` prints it |
+| `--effort` | stringArray | `[]` | no | a craft and its effort, as CRAFT=EFFORT; repeat for each craft; written in this machine's config |
 | `--extends` | string | "" | no | the engine whose crafts this one inherits when it leaves them out |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
