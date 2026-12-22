@@ -341,6 +341,9 @@ func NewBucketAdminList(bucket *blobx.Bucket) (*BucketAdminList, error) {
 // answered as "there are none" (or as "it is fine").
 func (a *BucketAdminList) Admins(ctx context.Context) ([]access.Admin, error) {
 	raw, _, err := a.bucket.ReadMaxStrict(ctx, access.PathAdminList, access.MaxAdminListBytes)
+	if errors.Is(err, blobx.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %w", errAdminListMissing, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading %s from the runs bucket: %w", access.PathAdminList, err)
 	}
