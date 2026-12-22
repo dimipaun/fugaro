@@ -13,6 +13,6 @@ A downstream run builds against an upstream run's unmerged work: an orchestrator
 | [implementation-plan.md](implementation-plan.md) | Slices `item-context`, `publications`, `publication-handoff`; tasks, levels, critical path |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
-Numbers taken: decisions D4870–D4889 (D4870–D4881 used), Checks 1570–1574 (1570–1571 used).
+Numbers taken: decisions D4870–D4889 (D4870–D4881 used), Checks 1570–1574 (1570–1572 used).
 
 `spec.md` is byte for byte the two issue bodies under a heading each; no typo was fixed.

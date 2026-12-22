@@ -75,6 +75,24 @@
    }
   },
   {
+   "id": "IC4",
+   "title": "the Starter's upstream seam",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/stalled_tick.go",
+     "internal/cli/orchestrator_serve.go",
+     "internal/orchestrator/starter_upstream_test.go"
+    ]
+   }
+  },
+  {
    "id": "P1",
    "title": "the configuration",
    "run": null,
@@ -205,7 +223,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/publication_e2e_test.go",
-     "internal/cli/orchestrator_item_context_e2e_test.go"
+     "internal/cli/orchestrator_item_context_e2e_test.go",
+     "internal/runner/context_pin_branch_test.go"
     ]
    }
   },
@@ -243,11 +262,6 @@
    "task": "IC3",
    "needs": "IC1",
    "reason": "the fields"
-  },
-  {
-   "task": "IC3",
-   "needs": "IC2",
-   "reason": "upstreamRecord, behaviour"
   },
   {
    "task": "IC3",
@@ -387,6 +401,26 @@
   {
    "task": "D1",
    "needs": "IC3",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "IC4",
+   "needs": "IC2",
+   "reason": "upstreamRecord, and both write tick.go"
+  },
+  {
+   "task": "IC3",
+   "needs": "IC4",
+   "reason": "the seam, and both write launch.go"
+  },
+  {
+   "task": "E1",
+   "needs": "IC4",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "D1",
+   "needs": "IC4",
    "reason": "it documents its behaviour"
   }
  ],

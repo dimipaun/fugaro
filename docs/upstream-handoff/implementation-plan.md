@@ -58,26 +58,37 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### IC2: the upstream read, the ready unlock and the dead upstream
-- Acceptance: one read, `upstreamRecord`, gives each cycle the newest run record of item `a`'s repository that names `a`'s pull request in `a`'s chain (F21), and is the only source IC3 and H3 use; `dependenciesMet` treats an item named by an `@item:` entry or a `publications_from` entry as met at `review` (or `done`), and every other `depends_on` as today; the `@item`/`publications_from` id is an implicit dependency even if `depends_on` omits it; when that upstream is `cancelled`, `failed` with no attempt left under its approval (`ApprovalAttempts`), or `review`/`done` with the named publication `failed` or absent from `upstreamRecord`, a cycle adds a note and one `askPerson` decision to the dependent, and moves it to `blocked` only while it is queued (D4872).
+- Acceptance: one read, `upstreamRecord`, gives each cycle the newest run record of item `a`'s repository that names `a`'s pull request in `a`'s chain with status succeeded and outcome `ready` (F21), and is the only source IC3 and H3 use; `dependenciesMet` treats an item named by an `@item:` entry or a `publications_from` entry as met at `review` (or `done`), and every other `depends_on` as today; the `@item`/`publications_from` id is an implicit dependency even if `depends_on` omits it; when that upstream is `cancelled`, `failed` with no attempt left under its approval (`ApprovalAttempts`), or `review`/`done` with the named publication `failed` or absent from `upstreamRecord`, a cycle adds a note and one `askPerson` decision to the dependent, and moves it to `blocked` only while it is queued (D4872).
 - Files: `internal/orchestrator/intent.go`, `internal/orchestrator/tick.go`, `internal/cli/orchestrator_run.go`, `internal/orchestrator/upstream_test.go` (new), `internal/cli/orchestrator_run_upstream_test.go` (new).
 - Interfaces: consumes IC1's fields and P0's `Publication`; produces `upstreamRecord`.
 - Tests: `TestReadyUnlock*`, `TestPlainDependsStillWaitsForMerge`, `TestDeadUpstreamBlocks*` (queued, launched, retry pending, publication missing), `TestUpstreamRecordNewestOnPR`.
-- Command: `go test ./internal/orchestrator/ -run 'ReadyUnlock|PlainDepends|DeadUpstream' -count=1 && go test ./internal/cli/ -run 'UpstreamRecord' -count=1`.
+- Command: `go test ./internal/orchestrator/ -run 'ReadyUnlock|PlainDepends|DeadUpstream' -count=1 && go test ./internal/cli/ -run 'UpstreamRecord|DeadUpstream' -count=1`.
 - Red step: an item with `context: [x/y@item:a]` and `a` in `review` stays queued.
 - Depends on: IC1 (fields), P0 (`Publication`).
 - Commit: `feat(orchestrator): @item edges unlock at review; a dead upstream goes to a person (D4871, D4872)`.
 - Reviewer tier: standard.
 
 ### IC3: the launch pins `@item`
-- Acceptance: `Starter.begin` resolves the item's `context` before it commits the intent and writes the pins on the `IntentOp`: a bare or `@ref` entry as `--context` resolves it, an `@item:a` entry to `owner/name@<upstreamRecord's PushedHead>` while `a` is `review`, and to the bare entry `owner/name` while `a` is `done` (D4876); `Spec` carries the intent's pins and the item's `publish` on both the fresh and the resident path; `prepare` copies them into `ts.ContextRepos` and `ts.Publish`; the resident fence compares `ContextRepos` with the intent's pins and `Publish` with the item's `publish`, replacing P0's presence entry for `publish` (F20); `orchestrator state --json` shows each item's `context` and each intent's pins.
+- Acceptance: `Starter.begin`, through IC4's seam, resolves the item's `context` before it commits the intent and writes the pins on the `IntentOp`: a bare or `@ref` entry as `--context` resolves it, an `@item:a` entry to `owner/name@<upstreamRecord's PushedHead>` while `a` is `review`, and to the bare entry `owner/name` while `a` is `done`, which the run clones at the default branch's head (D4876); `Spec` carries the intent's pins and the item's `publish` on both the fresh and the resident path; `prepare` copies them into `ts.ContextRepos` and `ts.Publish`; the resident fence compares `ContextRepos` with the intent's pins and `Publish` with the item's `publish`, replacing P0's presence entry for `publish` (F20); `orchestrator state --json` shows each item's `context` and each intent's pins.
 - Files: `internal/orchestrator/launch.go`, `internal/cli/orchestrator_launcher.go`, `internal/cli/orchestrator_state.go`, `internal/cli/orchestrator_launcher_context_test.go` (new).
 - Interfaces: consumes IC1's fields and IC2's `upstreamRecord`.
 - Tests: `TestLauncherResolvesItemRef*` (including after a rebase run), `TestResidentFenceAdmitsItemContext`, `TestResidentFenceRefusesForeignContext`, `TestResidentFenceRefusesForeignPublish`.
 - Command: `go test ./internal/cli/ -run 'LauncherResolvesItemRef|ResidentFence' -count=1`.
 - Red step: a launch of an item with `context` produces a task without `context_repos`.
-- Depends on: IC1 (fields), IC2 (`upstreamRecord`: behaviour), P0 (writes `orchestrator_launcher.go` first).
+- Depends on: IC1 (fields), IC4 (the seam, and both write `launch.go`), P0 (writes `orchestrator_launcher.go` first).
 - Commit: `feat(orchestrator): launch an item with its context, @item pinned on the intent (D4876)`.
 - Reviewer tier: opus, independent review (the resident fence).
+
+### IC4: the Starter's upstream seam
+- Acceptance: `Starter` gains `Upstream`, a function giving `upstreamRecord` for an item id, wired where every `Starter` is built (the cycle, the stalled step, `orchestrator serve`); a `Starter` without it refuses an item carrying `context` or `publications_from`, naming the item.
+- Files: `internal/orchestrator/launch.go`, `internal/orchestrator/tick.go`, `internal/orchestrator/stalled_tick.go`, `internal/cli/orchestrator_serve.go`, `internal/orchestrator/starter_upstream_test.go` (new).
+- Interfaces: consumes IC2's `upstreamRecord`; produces `Starter.Upstream`, consumed by IC3 and H3.
+- Tests: `TestStarterUpstream*`, `TestStarterWithoutUpstreamRefusesContext`.
+- Command: `go test ./internal/orchestrator/ -run 'StarterUpstream|StarterWithoutUpstream' -count=1`.
+- Red step: a `Starter` built by the cycle has no way to read an upstream record.
+- Depends on: IC2 (`upstreamRecord`, and both write `tick.go`).
+- Commit: `feat(orchestrator): the Starter reads an item's upstream record`.
+- Reviewer tier: standard.
 
 ## Slice P: `publications`
 
@@ -93,21 +104,21 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### P2: `--publish`, and its carry
-- Acceptance: `fugaro run --publish <name>` (repeatable) and `fugaro exec --publish <name>` write `task.Spec.Publish`; a name no publication of the resolved workflow declares is refused at launch naming the workflow, by a check H3 reuses; `--publish` with a review, an artifact-mode or a change-set launch is refused (A5); a follow-up's task (`followup.go`, and the production path that builds the daemon's follow-ups, named by this task per U4) inherits `Publish` (D4880); help text and `plugin/skills/working/SKILL.md` name the flag.
+- Acceptance: `fugaro run --publish <name>` (repeatable) and `fugaro exec --publish <name>` write `task.Spec.Publish`; a name no publication of the resolved workflow declares is refused at launch naming the workflow, by a check H3 reuses; `--publish` with a review, an artifact-mode or a change-set launch is refused (A5); a follow-up's task (`followup.go`, and the production path that builds the daemon's follow-ups, named by this task per U4) inherits `Publish` (D4880), and carries `PublicationInputs` the way it carries `ShardEnv`, so a downstream fix round keeps its versions; `publish` joins `taskFlags`, so `--retry` refuses it; help text and `plugin/skills/working/SKILL.md` name the flag.
 - Files: `internal/cli/run.go`, `internal/cli/exec.go`, `internal/cli/followup.go`, `internal/cli/run_publish_test.go` (new), `plugin/skills/working/SKILL.md`.
 - Interfaces: consumes P0's `Publish` and P1's `config.Publication`.
-- Tests: `TestRunPublish*`, `TestFollowUpInheritsPublish`, the plugin flag test.
-- Command: `go test ./internal/cli/ -run 'RunPublish|FollowUpInheritsPublish' -count=1 && go test ./plugin/... -count=1`.
+- Tests: `TestRunPublish*`, `TestFollowUpInheritsPublish`, `TestFollowUpInheritsPublicationInputs`, the plugin flag test.
+- Command: `go test ./internal/cli/ -run 'RunPublish|FollowUpInherits' -count=1 && go test ./plugin/... -count=1`.
 - Red step: `--publish` is an unknown flag.
 - Depends on: P0 (field), P1 (config type).
 - Commit: `feat(cli): run --publish, carried through follow-ups (D4880)`.
 - Reviewer tier: standard.
 
 ### P3: the runner publishes
-- Acceptance: R5's order, in a new `internal/runner/publish.go` called once from finalize after the outcome `ready` is recorded and before `settlePR`, only for a non-empty `task.Spec.Publish`: per entry named, `version` under `childFence` with no publication secret (R2); `reused` when this run's chain's previous record holds that version, `published`, for that commit (D4874); else the entry's secrets fetched into the `build` commands' environment only, never through `keepWorkflowSecret` and never into `r.d.Env`; `build` under `childFence` with the catalog `egress`, inside the finalize reserve (U5); each name recorded; a cloud run on which any agent stage ran unfenced (`agentFence` nil on an isolated run, recorded when the stage starts) records every entry `failed` with that reason (D4875, D4881); a failure records `failed` with a runner sentence passed through `r.redact`, never the build's output, and leaves the outcome alone. U1: a test that a `setsid` sleeper started in a fenced stage is gone before `publish` runs.
+- Acceptance: R5's order, in a new `internal/runner/publish.go` called once from finalize after the outcome `ready` is recorded and before `settlePR`, only for a non-empty `task.Spec.Publish`: per entry named, `version` under `childFence` with no publication secret (R2); `reused` when this run's chain's previous record holds that version, `published`, for that commit (D4874); else the entry's secrets fetched into the `build` commands' environment only, never through `keepWorkflowSecret` and never into `r.d.Env`; `build` under `childFence` with the catalog `egress`, inside the finalize reserve (U5); each name recorded; a cloud run on which any agent stage would run unfenced (`agentFence` nil on an isolated run, recomputed at publish time for every agent stage, so a resumed run cannot lose it) records every entry `failed` with that reason (D4875, D4881); every publication is saved in the one record write that carries the end status, so no reader sees `succeeded` with an entry missing; a failure records `failed` with a runner sentence passed through `r.redact`, never the build's output, and leaves the outcome alone. U1: a test that a `setsid` sleeper started in a fenced stage is gone before `publish` runs.
 - Files: `internal/runner/publish.go` (new), `internal/runner/publish_test.go` (new), `internal/runner/runner.go`, `internal/runner/workflowsecrets.go`.
 - Interfaces: consumes P0's types, P1's `config.Publication`.
-- Tests: `TestPublish*` (ready only, draft none, reused, failed keeps ready, unfenced refused, local allowed, secret absent from `version`, the agent env and `r.d.Env`, reason redacted), `TestFencedStageLeavesNoProcess`.
+- Tests: `TestPublish*` (ready only, draft none, reused, failed keeps ready, unfenced refused, local allowed, one save with the end status, secret absent from `version`, the agent env and `r.d.Env`, reason redacted), `TestFencedStageLeavesNoProcess`.
 - Command: `go test ./internal/runner/ -run 'Publish|FencedStageLeavesNoProcess' -count=1`.
 - Red step: a ready run with `publish` records no `publications`.
 - Depends on: P0 (types), P1 (config type).
@@ -128,7 +139,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 ## Slice H: `publication-handoff`
 
 ### H1: `--publication-from`
-- Acceptance: `fugaro run --publication-from <run-id>:<name>` (repeatable) reads that run's record and writes `task.Spec.PublicationInputs`, leaving the task text alone (D4877 amended); a name not `published` or `reused` is refused naming the run and the status (R6); help text and the skill name the flag.
+- Acceptance: `fugaro run --publication-from <run-id>:<name>` (repeatable) reads that run's record and writes `task.Spec.PublicationInputs`, leaving the task text alone (D4877 amended); `publication-from` joins `taskFlags`; a name not `published` or `reused` is refused naming the run and the status (R6); help text and the skill name the flag.
 - Files: `internal/cli/run.go`, `internal/cli/publication_from.go` (new), `internal/cli/publication_from_test.go` (new), `plugin/skills/working/SKILL.md`.
 - Interfaces: consumes P0.
 - Tests: `TestPublicationFrom*`.
@@ -156,7 +167,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Tests: `TestLauncherPublicationsFrom*`, `TestResidentFenceRefusesForeignInputs`, `TestLauncherRefusesUndeclaredPublish`.
 - Command: `go test ./internal/cli/ -run 'LauncherPublicationsFrom|ResidentFenceRefusesForeignInputs|LauncherRefusesUndeclaredPublish' -count=1`.
 - Red step: an item with `publications_from` launches with no input.
-- Depends on: IC3 (both write `launch.go` and `orchestrator_launcher.go`: the file), P2 (its name check: behaviour), P0.
+- Depends on: IC3 (both write `launch.go` and `orchestrator_launcher.go`: the file), IC2 (`upstreamRecord`), P2 (its name check: behaviour), P0.
 - Commit: `feat(orchestrator): an item takes its upstream's publication (D4878)`.
 - Reviewer tier: standard.
 
@@ -164,21 +175,21 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 ### E1: end to end
 - Acceptance: a hermetic test launches A with `--publish` (an `echo` build and version), reads its record, launches B with `--publication-from`, and sees the variable in B's command environment; an orchestrator state with A and B (`publications_from` and `@item`) unlocks B at A's `review` and launches it with the pinned context and the input, both stored on the intent.
-- Files: `internal/cli/publication_e2e_test.go` (new), `internal/cli/orchestrator_item_context_e2e_test.go` (new).
-- Tests: `TestPublicationEndToEnd`, `TestItemContextEndToEnd`.
-- Command: `go test ./internal/cli/ -run 'PublicationEndToEnd|ItemContextEndToEnd' -count=1`.
+- Files: `internal/cli/publication_e2e_test.go` (new), `internal/cli/orchestrator_item_context_e2e_test.go` (new), `internal/runner/context_pin_branch_test.go` (new: a pinned commit on a non-default branch checks out).
+- Tests: `TestPublicationEndToEnd`, `TestItemContextEndToEnd`, `TestContextPinOnFeatureBranch`.
+- Command: `go test ./internal/cli/ -run 'PublicationEndToEnd|ItemContextEndToEnd' -count=1 && go test ./internal/runner/ -run 'ContextPinOnFeatureBranch' -count=1`.
 - Red step: fails until the tasks it depends on are in.
-- Depends on: P2, P3, P4, H1, H2, H3, IC2, IC3 (it exercises them).
+- Depends on: P2, P3, P4, H1, H2, H3, IC2, IC3, IC4 (it exercises them).
 - Commit: `test: publication and item-context end to end`.
 - Reviewer tier: standard.
 
 ### D1: documents
-- Acceptance: `SECURITY.md` and `website/content/security.md` add the publication residual (F10, F17, D4875, D4881) beside D4061's item, saying an unfenced cloud agent can fetch the publication's secret itself; `docs/upstream-handoff/usage.md` (new) shows a workflow's `publications`, `--publish`, `--publication-from` and an item with `@item:`, in neutral names; `plugin/skills/orchestrator/SKILL.md` names the three item fields; `go test ./internal/cli/ -run Docs` and `website` `npm run check` pass.
+- Acceptance: `SECURITY.md` and `website/content/security.md` add the publication residual (F10, F17, D4875, D4881) beside D4061's item, saying that an unfenced cloud agent, and code the agent wrote that runs with the job's network (`mise install`, `warm`), can fetch the publication's secret, so the fenced-agent rule protects the runner's publish and not the secret; `docs/upstream-handoff/usage.md` (new) shows a workflow's `publications`, `--publish`, `--publication-from` and an item with `@item:`, in neutral names; `plugin/skills/orchestrator/SKILL.md` names the three item fields; `go test ./internal/cli/ -run Docs` and `website` `npm run check` pass.
 - Files: `SECURITY.md`, `website/content/security.md`, `docs/upstream-handoff/usage.md` (new), `docs/upstream-handoff/README.md`, `plugin/skills/orchestrator/SKILL.md`.
 - Tests: the Docs filter, the website check, the plugin test.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./plugin/... -count=1 && (cd website && npm run check)`.
 - Red step: none (documents).
-- Depends on: P3, H1, H2, H3, IC2, IC3 (it documents their behaviour).
+- Depends on: P3, H1, H2, H3, IC2, IC3, IC4 (it documents their behaviour).
 - Commit: `docs(upstream-handoff): usage and the publication residual`.
 - Reviewer tier: opus, independent review (`SECURITY.md`).
 
@@ -188,23 +199,25 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | --- | --- | --- |
 | L0 | P0, IC1, P1 | no dependencies, no shared file |
 | L1 | IC2, P2, P3, P4 | each needs only L0; no shared file |
-| L2 | IC3, H1, H2 | IC3 needs IC2's read; H1 and H2 follow the L1 writer of their file |
-| L3 | H3 | follows IC3 (same files) and P2 (its check) |
-| L4 | E1, D1 | E1 exercises everything; D1 documents it; no shared file |
+| L2 | IC4, H1, H2 | IC4 needs IC2's read; H1 and H2 follow the L1 writer of their file |
+| L3 | IC3 | follows IC4 (the seam, `launch.go`) |
+| L4 | H3 | follows IC3 (same files) and P2 (its check) |
+| L5 | E1, D1 | E1 exercises everything; D1 documents it; no shared file |
 
-**Critical path:** IC1, IC2, IC3, H3, then E1 or D1 (five tasks, as `fugaro plan graph` reads it), then the owner's Checks 1570 and 1571. P3, the heaviest task, sits at L1 off the path.
+**Critical path:** IC1, IC2, IC4, IC3, H3, then E1 or D1 (six tasks, as `fugaro plan graph` reads it), then the owner's Checks 1570 and 1571. P3, the heaviest task, sits at L1 off the path.
 
 ### Shared files
 
 | File | Writers, by level |
 | --- | --- |
-| `internal/cli/orchestrator_launcher.go` | P0 (L0), IC3 (L2), H3 (L3) |
-| `internal/orchestrator/launch.go` | IC3 (L2), H3 (L3) |
+| `internal/cli/orchestrator_launcher.go` | P0 (L0), IC3 (L3), H3 (L4) |
+| `internal/orchestrator/launch.go` | IC4 (L2), IC3 (L3), H3 (L4) |
+| `internal/orchestrator/tick.go` | IC2 (L1), IC4 (L2) |
 | `internal/cli/run.go` | P2 (L1), H1 (L2) |
 | `plugin/skills/working/SKILL.md` | P2 (L1), H1 (L2) |
 | `internal/runner/runner.go` | P3 (L1), H2 (L2) |
 | `internal/cli/orchestrator_run.go` | IC2 (L1) |
-| `docs/upstream-handoff/README.md` | D1 (L4) |
+| `docs/upstream-handoff/README.md` | D1 (L5) |
 
 No level holds two writers of one file.
 
@@ -215,7 +228,7 @@ Decoupling is on (`planning.decoupling` = true; rigor `pro`). No edge is broken 
 Kept, with the reason:
 - Every task on P0 or IC1: the types it builds on.
 - P2 and P3 on P1: the config type.
-- IC3 and H3 on IC2: `upstreamRecord`, behaviour.
+- IC4 on IC2, and IC3 on IC4: `upstreamRecord` and the seam, behaviour; IC4 and IC2 also share `tick.go`.
 - H3 on P2: its name check, behaviour.
 - H1 on P2, H2 on P3, IC3 on P0, H3 on IC3: one file each, the order is the file.
 - E1 and D1 on the tasks they exercise or describe.
@@ -228,6 +241,7 @@ Block reserved: Checks 1570 to 1574.
 | --- | --- | --- |
 | 1570 | A sandbox repository publishes a prerelease to a sandbox registry with a prerelease-only deploy user; a follow-up on the same commit records `reused`; a downstream `--publication-from` run reads the version | the owner |
 | 1571 | Two orchestrator items, B with `@item:a` and `publications_from`, start in order on the live daemon; closing A's PR unmerged blocks a queued B, and gives a launched B one decision | the owner |
+| 1572 | U3: a commit a force-push left on no branch, its pull request open, is still served by commit ID on GitHub and Bitbucket | the owner |
 
 ## After-deploy steps
 
