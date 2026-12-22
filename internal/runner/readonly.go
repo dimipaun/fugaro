@@ -14,7 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-var errReadonlyConfig = errors.New("fix fugaro.yaml at the start commit")
+var errReadonlyConfig = errors.New("fix fugaro.yaml")
 
 // readStart records the run branch's first commit. A failed read leaves it
 // empty and is returned.
