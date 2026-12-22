@@ -268,6 +268,9 @@ func TestSharedOnlyFlagsNeedShared(t *testing.T) {
 			t.Errorf("%v: got %v, want the refusal naming %s and --shared", args, err, flag)
 		}
 	}
+	if _, _, err := execute(t, "accounts", "pool", "rm", "p", "--layer", "local"); err == nil || !strings.Contains(err.Error(), "`--layer` is for a shared pool") {
+		t.Errorf("rm --layer without --shared: got %v", err)
+	}
 	if len(*calls) != 0 || len(*seen) != 0 {
 		t.Errorf("a refused call reached a service: %#v %#v", *calls, *seen)
 	}

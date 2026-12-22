@@ -164,7 +164,10 @@ func personalPoolsRead(ctx context.Context, lc *localcfg.Config) (pools []credsv
 	}
 	pools, err = accountsPoolPersonalListDo(ctx, url)
 	if err != nil {
-		return nil, oneLine(err.Error())
+		if why := oneLine(err.Error()); len(why) <= 100 {
+			return nil, why
+		}
+		return nil, "the credentials service could not list them: try fugaro update"
 	}
 	return pools, ""
 }
@@ -191,8 +194,8 @@ func writePersonalPoolsLs(w io.Writer, pools []credsvc.PersonalPoolRecord, why s
 // runAccountsPoolRmPersonal removes the caller's own pool; the service drops a
 // designation that named it in the same patch.
 func runAccountsPoolRmPersonal(cmd *cobra.Command, name string, lc *localcfg.Config) error {
-	if err := secretsIntakeRefusal(os.Getenv, "removed"); err != nil {
-		return err
+	if secretsIntakeRefusal(os.Getenv, "removed") != nil {
+		return userErr("nothing was removed: your own pools are changed by you at your own terminal, not in an agent session")
 	}
 	if msg := config.ValidCredentialRef(name); msg != "" {
 		return userErr("accounts pool rm needs a pool's name: %s", msg)
