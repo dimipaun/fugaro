@@ -37,6 +37,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -688,6 +689,8 @@ func reposEnrolmentPolicyNode(ctx context.Context, lc *localcfg.Config, db *rtdb
 // about which entry it runs. A file that names no map starts from the node's,
 // because a file that states a map states the whole one (D1906). repo_images
 // is never read or written, so a project that keeps it empty keeps it empty.
+// A workflow that runs the default writes no key (workflowKeyRedundant), and
+// its entry still counts for the build.
 func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo) error {
 	plan.imageNow = lc.WorkflowImages
 	base := lc.WorkflowImages
@@ -695,8 +698,13 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		base = node.WorkflowImages
 	}
 	plan.imageMap = plan.imageNow
+	var published *config.Catalog
+	if node != nil {
+		published = node.ImageCatalog
+	}
+	planDefault := jobImageDefaultEntry(lc.ImageCatalogEffective(published), catalog.Backend(lc.Backend()))
 	var next map[string]string
-	var have []string
+	var have, onDefault []string
 	for _, w := range row.Workflows {
 		// The base entry's job is declared whatever the map says, and update drops
 		// a key naming it, so writing one would only be undone.
@@ -718,6 +726,12 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		if _, ok := base[key]; ok {
 			continue
 		}
+		// Source default already rules out a pin and an own image, so the zero
+		// Workflow stands in for the pin check workflowKeyRedundant makes.
+		if w.Source == reposViewImageDefault && workflowKeyRedundant(config.Workflow{}, w.Entry, planDefault, node.DefaultEntry()) {
+			onDefault = append(onDefault, w.Name)
+			continue
+		}
 		if next == nil {
 			next = maps.Clone(base)
 			if next == nil {
@@ -737,6 +751,8 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		plan.imageWhy = "writes " + strings.Join(parts, ", ")
 	case len(have) > 0:
 		plan.imageWhy = "already workflow_images for " + enrolListLine(have)
+	case len(onDefault) > 0:
+		plan.imageWhy = "left out: " + enrolListLine(onDefault) + " run the default entry " + pluginwire.Printable(planDefault) + ", which needs no key"
 	default:
 		plan.imageWhy = "left out: no workflow runs an entry but the base one, so there is no mapping to write"
 	}

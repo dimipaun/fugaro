@@ -304,7 +304,7 @@ func TestSetupWritesNoAdminList(t *testing.T) {
 	}
 	b := adminListBucket(t, bucketURL)
 	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
-		t.Errorf("%s exists after fugaro setup (%v): the roster's admins are the upgrade's to publish, and a project the setup door just created has no roster to derive them from",
+		t.Errorf("%s exists after fugaro setup (%v): the roster's admins are the upgrade's to publish, and a setup over an existing installation derives no list",
 			roleaccess.PathAdminList, err)
 	}
 	if strings.Contains(out, roleaccess.PathAdminList) {

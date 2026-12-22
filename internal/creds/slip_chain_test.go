@@ -25,6 +25,7 @@ package creds
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +59,17 @@ func TestPoolShapesAreStable(t *testing.T) {
 		const want = `{"sources":[{"kind":"launcher-pool","pool":""},{"kind":"pool","pool":"team"}],"named_pool":"team"}`
 		if string(raw) != want {
 			t.Errorf("the grant's chain is %s, want %s", raw, want)
+		}
+	})
+
+	t.Run("TestASlipWithoutTheFieldStillDecodes", func(t *testing.T) {
+		var c SlipChain
+		if err := json.Unmarshal([]byte(`{"sources":[],"named_pool":""}`), &c); err != nil || c.ResolvedPool != "" {
+			t.Fatalf("a slip with no resolved_pool decodes to %+v, %v", c, err)
+		}
+		raw, _ := json.Marshal(SlipChain{ResolvedPool: "solo"})
+		if !strings.Contains(string(raw), `"resolved_pool":"solo"`) {
+			t.Errorf("the pin is %s", raw)
 		}
 	})
 

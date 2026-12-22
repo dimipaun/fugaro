@@ -114,7 +114,7 @@ func tsSetup(t *testing.T) *tsWorld {
 		}
 		return x.diag, x.runErr
 	}
-	troubleshootDoctor = func(context.Context) ([]byte, error) { return x.doctor, nil }
+	troubleshootDoctor = func(context.Context, cloudOptions) ([]byte, error) { return x.doctor, nil }
 	// This command reads no secret of the installation's at all (the owner's
 	// report of 2026-11-13), so the reader is armed rather than replaced: a run
 	// that reached Secret Manager, with the person's own gcloud login or
@@ -503,7 +503,7 @@ func TestTroubleshootDoctorRunsFugaroDoctorItself(t *testing.T) {
 	os.Args = []string{"fugaro", "troubleshoot", "update-20261107183012-48213"}
 	t.Cleanup(func() { os.Args = wasArgs })
 
-	out, err := troubleshootDoctor(context.Background())
+	out, err := troubleshootDoctor(context.Background(), cloudOptions{})
 	if err != nil {
 		t.Fatalf("doctor could not be run: %v", err)
 	}
@@ -976,7 +976,7 @@ func TestTroubleshootPrintsTheCauseTheDoctorCannotHide(t *testing.T) {
 	// the whole of the answer.
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	troubleshootDoctor = func(ctx context.Context) ([]byte, error) {
+	troubleshootDoctor = func(ctx context.Context, _ cloudOptions) ([]byte, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
@@ -1076,7 +1076,7 @@ func tcSetup(t *testing.T, x *tsWorld) *tcCloud {
 	t.Cleanup(func() {
 		troubleshootCloudPlan, troubleshootPreflight, troubleshootUpload, troubleshootLaunchCloud = wasPlan, wasPreflight, wasUpload, wasLaunch
 	})
-	troubleshootCloudPlan = func(context.Context, diagnoseagent.Evidence) (troubleshootCloudJob, error) {
+	troubleshootCloudPlan = func(context.Context, diagnoseagent.Evidence, cloudOptions) (troubleshootCloudJob, error) {
 		c.planned++
 		if c.planErr != nil {
 			return troubleshootCloudJob{}, c.planErr
@@ -1615,5 +1615,84 @@ func TestTroubleshootDeclinedCloudStillPrintsTheEvidence(t *testing.T) {
 				t.Errorf("the declined cloud diagnosis ran the local child %d times", len(x.reqs))
 			}
 		})
+	}
+}
+
+// tsSecondProject adds project borealis beside aurora, with a layer of its
+// own, and leaves nothing selecting either: only a flag can pick one.
+func tsSecondProject(t *testing.T) {
+	t.Helper()
+	path := os.Getenv("FUGARO_CONFIG")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(filepath.Dir(path), "borealis.yaml")
+	if err := os.WriteFile(other, bytes.ReplaceAll(data, []byte("name: aurora"), []byte("name: borealis")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	layer := filepath.Join(filepath.Dir(path), "borealis.repos.yaml")
+	if err := os.WriteFile(layer, []byte("version: 1\nproject: borealis\ngcp_project: proj-1234\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+}
+
+func TestTroubleshootProjectFlagSelectsTheConfig(t *testing.T) {
+	tsSetup(t)
+	tsSecondProject(t)
+	if r := readTroubleshootResolution(t.Context(), cloudOptions{}); r.layer != nil {
+		t.Fatalf("with two projects and no flag the layer was read: %+v", r.layer)
+	}
+	r := readTroubleshootResolution(t.Context(), cloudOptions{project: "borealis"})
+	if r.layer == nil || r.layer.Project != "borealis" {
+		t.Fatalf("--project borealis did not select its layer: %+v, notes %v", r.layer, r.notes)
+	}
+}
+
+func TestTroubleshootPassesProjectToDoctor(t *testing.T) {
+	x := tsSetup(t)
+	x.id = tsFailedLog(t, time.Now().UTC(), "error: the project layer refuses it", "Failed in 2.1s")
+	var got cloudOptions
+	troubleshootDoctor = func(_ context.Context, co cloudOptions) ([]byte, error) { got = co; return x.doctor, nil }
+	if _, _, err := tsRun(t, x, "--project", "borealis", "--config", "/p/b.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if got.project != "borealis" || got.config != "/p/b.yaml" {
+		t.Fatalf("doctor got %+v, want the command's --project and --config", got)
+	}
+}
+
+func TestTroubleshootCloudTierOpensTheNamedProject(t *testing.T) {
+	x := tsSetup(t)
+	tcNoCredential(t)
+	tcSetup(t, x)
+	var got cloudOptions
+	troubleshootCloudPlan = func(_ context.Context, _ diagnoseagent.Evidence, co cloudOptions) (troubleshootCloudJob, error) {
+		got = co
+		return troubleshootCloudJob{}, errors.New("stop here")
+	}
+	x.id = tsFailedLog(t, time.Now().UTC(), "error: the project layer refuses it", "Failed in 2.1s")
+	_, _, _ = tsRun(t, x, "--project", "borealis")
+	if got.project != "borealis" {
+		t.Fatalf("the cloud tier planned with %+v, want project borealis", got)
+	}
+}
+
+// Mutation (run, restore): readTroubleshootResolution(ctx, cloudOptions{}) in
+// runTroubleshoot.
+func TestTroubleshootEvidenceConfigNamesTheFlagsProject(t *testing.T) {
+	x := tsSetup(t)
+	tsSecondProject(t)
+	x.id = tsFailedLog(t, time.Now().UTC(), "error: the project layer refuses it", "Failed in 2.1s")
+	if _, _, err := tsRun(t, x, "--project", "borealis"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile(filepath.Join(x.reqs[0].EvidenceDir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cfg), "borealis") {
+		t.Fatalf("the evidence config does not name borealis:\n%s", cfg)
 	}
 }
