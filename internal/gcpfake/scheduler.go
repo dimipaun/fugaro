@@ -30,11 +30,13 @@ type Scheduler struct {
 	runs []string
 	// deleted are the full names a delete removed, in order.
 	deleted []string
+	paused  []string
 }
 
 var (
-	schedulerJobRE = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/jobs/[^/:]+)$`)
-	schedulerRunRE = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/jobs/[^/:]+):run$`)
+	schedulerPauseRE = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/jobs/[^/:]+):pause$`)
+	schedulerJobRE   = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/jobs/[^/:]+)$`)
+	schedulerRunRE   = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/jobs/[^/:]+):run$`)
 )
 
 // Runs are the jobs a run was asked for, in order.
@@ -42,6 +44,13 @@ func (f *Scheduler) Runs() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.runs...)
+}
+
+// Paused are the jobs a pause was accepted for, in order.
+func (f *Scheduler) Paused() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.paused...)
 }
 
 // Deleted are the jobs a delete removed, by full name, in order.
@@ -79,6 +88,13 @@ func (f *Scheduler) SetJob(project, region, name, uri, email string) {
 	}
 }
 
+// SetState sets an existing job's state, such as "ENABLED", by full name.
+func (f *Scheduler) SetState(full, state string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jobs[full]["state"] = state
+}
+
 func (f *Scheduler) handle(w http.ResponseWriter, r *http.Request, _ []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -98,6 +114,20 @@ func (f *Scheduler) handle(w http.ResponseWriter, r *http.Request, _ []byte) {
 		}
 		f.runs = append(f.runs, m[1])
 		writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
+	if m := schedulerPauseRE.FindStringSubmatch(r.URL.Path); m != nil && r.Method == http.MethodPost {
+		if f.jobs[m[1]] == nil {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Job not found.")
+			return
+		}
+		if f.jobs[m[1]]["state"] != "ENABLED" {
+			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Job.state must be ENABLED for PauseJob.")
+			return
+		}
+		f.jobs[m[1]]["state"] = "PAUSED"
+		f.paused = append(f.paused, m[1])
+		writeJSON(w, http.StatusOK, maps.Clone(f.jobs[m[1]]))
 		return
 	}
 	m := schedulerJobRE.FindStringSubmatch(r.URL.Path)

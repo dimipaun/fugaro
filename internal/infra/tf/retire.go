@@ -139,3 +139,7 @@ func RetirableType(t string) (retirable bool, why string) {
 	}
 	return false, "it is not a type this program has decided on, and a retirement nobody decided on is one no managed update makes by itself"
 }
+
+// AllowedType reports whether the embedded modules declare resources of type t
+// (cover.go's allowedTypes).
+func AllowedType(t string) bool { return allowedTypes[t] }

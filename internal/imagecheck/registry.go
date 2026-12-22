@@ -2,6 +2,7 @@ package imagecheck
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,13 +59,96 @@ type Registry struct {
 
 // Digest is the digest ref's manifest has now: ref itself when it is
 // pinned by digest. A missing tag is ErrManifestUnknown.
+//
+// An index's digest is the index's own: a base image is one, and records
+// hold it as such.
 func (r *Registry) Digest(ctx context.Context, ref string) (string, error) {
-	host, name, tag, err := parseImageRef(ref)
+	_, _, tag, err := parseImageRef(ref)
 	if err != nil {
 		return "", err
 	}
 	if gcp.IsDigest(tag) {
 		return tag, nil
+	}
+	res, err := r.fetch(ctx, http.MethodHead, ref)
+	return res.digest, err
+}
+
+// AMD64Digest is Digest, except that an index answers its linux/amd64
+// child: what Cloud Run and Batch run of it, and what a build record names
+// once a catalog tag also carries an ARM half (D4522).
+func (r *Registry) AMD64Digest(ctx context.Context, ref string) (string, error) {
+	digest, platforms, err := r.index(ctx, ref)
+	if err != nil || platforms == nil {
+		return digest, err
+	}
+	child := platforms["linux/amd64"]
+	if child == "" {
+		return "", fmt.Errorf("%s: its index has no linux/amd64 image", ref)
+	}
+	return child, nil
+}
+
+// Platforms is the image digest of each "os/arch" of the index ref names, nil
+// when ref names a single image.
+func (r *Registry) Platforms(ctx context.Context, ref string) (map[string]string, error) {
+	_, platforms, err := r.index(ctx, ref)
+	return platforms, err
+}
+
+// index reads ref's digest and, when it is an index, its children.
+func (r *Registry) index(ctx context.Context, ref string) (string, map[string]string, error) {
+	host, name, tag, err := parseImageRef(ref)
+	if err != nil {
+		return "", nil, err
+	}
+	digest := tag
+	if !gcp.IsDigest(tag) {
+		head, err := r.fetch(ctx, http.MethodHead, ref)
+		if err != nil || !isIndexType(head.mediaType) {
+			return head.digest, nil, err
+		}
+		digest = head.digest
+	}
+	// By digest, so a tag that moves between the two reads cannot mix them.
+	got, err := r.fetch(ctx, http.MethodGet, host+"/"+name+"@"+digest)
+	if err != nil || !isIndexType(got.mediaType) {
+		return digest, nil, err
+	}
+	if fmt.Sprintf("sha256:%x", sha256.Sum256(got.body)) != digest {
+		return "", nil, fmt.Errorf("%s: the registry sent an index that does not hash to %s", ref, digest)
+	}
+	var ix struct {
+		Manifests []struct {
+			Digest   string `json:"digest"`
+			Platform struct {
+				OS           string `json:"os"`
+				Architecture string `json:"architecture"`
+			} `json:"platform"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(got.body, &ix); err != nil {
+		return "", nil, fmt.Errorf("%s: its index is not JSON: %w", ref, err)
+	}
+	platforms := map[string]string{}
+	for _, m := range ix.Manifests {
+		p := m.Platform.OS + "/" + m.Platform.Architecture
+		if gcp.IsDigest(m.Digest) && platforms[p] == "" {
+			platforms[p] = m.Digest
+		}
+	}
+	return digest, platforms, nil
+}
+
+func isIndexType(mediaType string) bool {
+	return mediaType == manifestAccept[0] || mediaType == manifestAccept[1]
+}
+
+// fetch reads ref's manifest with the credentials its host takes.
+func (r *Registry) fetch(ctx context.Context, method, ref string) (manifest, error) {
+	host, name, tag, err := parseImageRef(ref)
+	if err != nil {
+		return manifest{}, err
 	}
 	base := "https://" + host
 	if r.Endpoint != nil {
@@ -74,24 +158,24 @@ func (r *Registry) Digest(ctx context.Context, ref string) (string, error) {
 	if arHostRE.MatchString(host) {
 		hc, err := r.googleClient(ctx)
 		if err != nil {
-			return "", err
+			return manifest{}, err
 		}
-		return headManifest(ctx, hc, u, "", ref)
+		return readManifest(ctx, hc, method, u, "", ref)
 	}
 	hc := r.HTTP
 	if hc == nil {
 		hc = &http.Client{}
 	}
-	d, err := headManifest(ctx, hc, u, "", ref)
+	m, err := readManifest(ctx, hc, method, u, "", ref)
 	var ch *challengeError
 	if !errors.As(err, &ch) {
-		return d, err
+		return m, err
 	}
 	token, err := anonymousToken(ctx, hc, ch.header, name, base)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", ref, err)
+		return manifest{}, fmt.Errorf("%s: %w", ref, err)
 	}
-	return headManifest(ctx, hc, u, token, ref)
+	return readManifest(ctx, hc, method, u, token, ref)
 }
 
 // HasManifest reports whether the registry still holds ref's manifest. ref
@@ -125,7 +209,7 @@ func (r *Registry) HasManifest(ctx context.Context, ref string) (bool, error) {
 	} else if hc == nil {
 		hc = &http.Client{}
 	}
-	_, err = headManifest(ctx, hc, u, "", ref)
+	_, err = readManifest(ctx, hc, http.MethodHead, u, "", ref)
 	switch {
 	case errors.Is(err, ErrManifestUnknown):
 		return false, nil
@@ -209,10 +293,17 @@ type challengeError struct{ header string }
 
 func (e *challengeError) Error() string { return "the registry asks for a token" }
 
-func headManifest(ctx context.Context, hc *http.Client, u, token, ref string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
+// manifest is one manifest read: body is empty for a HEAD.
+type manifest struct {
+	digest, mediaType string
+	body              []byte
+}
+
+func readManifest(ctx context.Context, hc *http.Client, method, u, token, ref string) (manifest, error) {
+	var none manifest
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	req.Header.Set("Accept", strings.Join(manifestAccept, ", "))
 	if token != "" {
@@ -220,25 +311,29 @@ func headManifest(ctx context.Context, hc *http.Client, u, token, ref string) (s
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("reading %s's manifest: %w", ref, err)
+		return none, fmt.Errorf("reading %s's manifest: %w", ref, err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return none, fmt.Errorf("reading %s's manifest: %w", ref, err)
+	}
 	switch {
 	case resp.StatusCode == http.StatusOK:
 		d := resp.Header.Get("Docker-Content-Digest")
 		if !gcp.IsDigest(d) {
-			return "", fmt.Errorf("the registry sent %s's manifest without a sha256 digest", ref)
+			return none, fmt.Errorf("the registry sent %s's manifest without a sha256 digest", ref)
 		}
-		return d, nil
+		mediaType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+		return manifest{d, strings.TrimSpace(mediaType), body}, nil
 	case resp.StatusCode == http.StatusNotFound:
-		return "", fmt.Errorf("%s: %w", ref, ErrManifestUnknown)
+		return none, fmt.Errorf("%s: %w", ref, ErrManifestUnknown)
 	case resp.StatusCode == http.StatusUnauthorized && token == "":
 		if h := resp.Header.Get("WWW-Authenticate"); strings.HasPrefix(strings.ToLower(h), "bearer ") {
-			return "", &challengeError{header: h}
+			return none, &challengeError{header: h}
 		}
 	}
-	return "", fmt.Errorf("reading %s's manifest: HTTP %d", ref, resp.StatusCode)
+	return none, fmt.Errorf("reading %s's manifest: HTTP %d", ref, resp.StatusCode)
 }
 
 // anonymousToken fetches a pull token for name from the token endpoint a

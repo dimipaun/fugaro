@@ -108,6 +108,20 @@ func TestRunDigestSilentWhenMatching(t *testing.T) {
 	}
 }
 
+// TestRunDigestSilentOverAnIndex: latest is an index whose amd64 child is the
+// recorded digest (an ARM half was added), which is not drift (F22).
+func TestRunDigestSilentOverAnIndex(t *testing.T) {
+	f := newCloudFixture(t)
+	reg := hookDigestRegistry(t)
+	writeDigestBuildRecord(t, f, appSlug, "web", digestImage, recordDigest)
+	reg.SetIndex(digestRegistryName, "latest", map[string]string{"linux/amd64": recordDigest, "linux/arm64": liveDigest})
+	if _, warn, err := execute(t, "run", "--repo", "acme/app", "--run-id", wallRunID(t, time.Minute, "d5a1"), "A task"); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(warn, "digest") {
+		t.Fatalf("warn = %q, want no digest warning", warn)
+	}
+}
+
 // TestRunDigestMissingLatestTagIsNamed: the tag the build promoted the
 // recorded digest to is gone. That is the daily check's own latest-drift case
 // (LatestMissing, the registry has no such manifest) rather than a reader

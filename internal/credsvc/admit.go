@@ -108,11 +108,14 @@ func (p serviceProjects) RepoProject(ctx context.Context, canonical string) (pro
 		return none, errors.New(BundleRefusal(err))
 	}
 	snap := bbtokens.Snapshot{Policy: shared, Bundle: bundleTokensOf(b)}
-	// The installation's store holds the lookup its selections use, so the
-	// proxy's 403/404 eviction reaches admission's answers too.
-	cache, ok := sel.(*bitbucketTokens)
-	if !ok {
-		cache = &p.s.projects
+	return p.s.projectCache(sel).lookupFor(tokenRecords(snap), snap.Bundle).Admission(sel, snap).RepoProject(ctx, canonical)
+}
+
+// projectCache holds sel's project lookups. The installation's store holds the
+// lookup its selections use, so the proxy's 403/404 eviction reaches these too.
+func (s *Server) projectCache(sel bbtokens.Selector) *bitbucketTokens {
+	if cache, ok := sel.(*bitbucketTokens); ok {
+		return cache
 	}
-	return cache.lookupFor(tokenRecords(snap), snap.Bundle).Admission(sel, snap).RepoProject(ctx, canonical)
+	return &s.projects
 }

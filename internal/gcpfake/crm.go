@@ -44,6 +44,7 @@ type CRM struct {
 	conflict map[string]int           // setIamPolicy calls still answered 409 (a stale etag), by project
 	audits   map[string][]AuditConfig // a project's audit-logging configuration
 	states   map[string]string
+	deletes  []string
 	noGet    map[string]bool // projects whose plain read answers 403 (the policy stays readable)
 	noUpdate map[string]bool // projects whose update answers 403 (the plain read stays readable)
 
@@ -424,6 +425,13 @@ func (f *CRM) DenyPolicy(project string) {
 	f.noPolicy[project] = true
 }
 
+// Deletes are the projects a delete was accepted for, in order.
+func (f *CRM) Deletes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.deletes...)
+}
+
 // SetLifecycle makes project report state (ACTIVE by default).
 func (f *CRM) SetLifecycle(project, state string) {
 	f.mu.Lock()
@@ -774,7 +782,7 @@ func (f *CRM) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		return
 	}
 	m := crmProjectRE.FindStringSubmatch(r.URL.Path)
-	if m == nil || (r.Method != http.MethodGet && r.Method != http.MethodPut) {
+	if m == nil || (r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodDelete) {
 		f.unhandled(w, r)
 		return
 	}
@@ -785,6 +793,16 @@ func (f *CRM) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	n, ok := f.projects[m[1]]
 	if !ok || f.noGet[m[1]] {
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED", "The caller does not have permission")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if f.states[m[1]] == "DELETE_REQUESTED" {
+			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Project is not active")
+			return
+		}
+		f.states[m[1]] = "DELETE_REQUESTED"
+		f.deletes = append(f.deletes, m[1])
+		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
 	if r.Method == http.MethodPut {
