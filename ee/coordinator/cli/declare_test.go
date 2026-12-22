@@ -44,3 +44,18 @@ func TestDeclareNoLongerSkipsOnOff(t *testing.T) {
 		t.Errorf("the record = %+v, want the task's requester and branch", rec)
 	}
 }
+
+// TestDeclareUsesTheTasksRunBranch: a first run's declaration names the
+// launcher-written run branch, not the bare one the credentials service no
+// longer mints.
+func TestDeclareUsesTheTasksRunBranch(t *testing.T) {
+	f := newCoordinatorReportFixture(t)
+	spec := &task.Spec{Version: 1, RunID: "20261024-120000-abcd", RequestedBy: "someone@example.com",
+		RunBranch: "fugaro/20261024-120000-abcd--fix-login"}
+	if err := Declare(context.Background(), openFromConfig(t, f.cloudFixture), appSlug, spec); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.oneIntent(t); rec.Branch != spec.RunBranch {
+		t.Errorf("declared branch = %q, want %q", rec.Branch, spec.RunBranch)
+	}
+}

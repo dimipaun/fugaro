@@ -17,7 +17,12 @@ import (
 // model must not offer a person's subscription for it.
 func isClaudeEntry(match string) bool {
 	lit, _, _ := strings.Cut(match, "*")
-	return strings.HasPrefix(lit, "claude-") || strings.HasPrefix(lit, "anthropic/")
+	for _, p := range config.ClaudePatterns {
+		if strings.HasPrefix(lit, strings.TrimSuffix(p, "*")) {
+			return true
+		}
+	}
+	return false
 }
 
 // chainLacksLauncherPool is whether a chain has no `launcher-pool` and holds a
