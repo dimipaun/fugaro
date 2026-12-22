@@ -59,8 +59,12 @@ func newAccountsAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add NAME",
 		Short: "Declare a named Claude account",
-		Long: `Declare a named Claude OAuth account in this project, and converge the
-installation on it.
+		Long: `Store a Claude token of your own and put it in your pool (--pool, default mine,
+created if missing). It is served to the runs you launch and to nobody else, and
+writes no config. Run it at your own terminal: an agent's session is refused.
+
+With --shared, declare a named Claude OAuth account in this project instead, and
+converge the installation on it.
 
 It declares claude_accounts.<name>. The account serves every repository the
 project admits (allow_repos), through the credentials service.

@@ -349,3 +349,27 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 		t.Errorf("the answer does not name the member and the pool:\n%s", out)
 	}
 }
+
+// TestAccountsAddOwnPoolRefusesAnAgentSession: the default path stores a token
+// through the intake with the person's own identity, so an agent's session and a
+// run's process are refused before anything is sent.
+func TestAccountsAddOwnPoolRefusesAnAgentSession(t *testing.T) {
+	for _, env := range []string{"CLAUDECODE", "FUGARO_RUN"} {
+		t.Run(env, func(t *testing.T) {
+			intakeFixture(t)
+			t.Setenv(env, "1")
+			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+			calls := fakeIntakeCalls(t, nil)
+			_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two")
+			if err == nil {
+				t.Fatalf("a token was stored with %s set", env)
+			}
+			if !strings.Contains(err.Error(), env) {
+				t.Errorf("the refusal does not name the marker that refused it: %v", err)
+			}
+			if len(*calls) != 0 || len(*seen) != 0 {
+				t.Errorf("%s reached a service: %#v %#v", env, *calls, *seen)
+			}
+		})
+	}
+}

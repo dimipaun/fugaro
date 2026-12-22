@@ -114,7 +114,7 @@ func newAccountsPoolLsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List the named pools and the members each one walks",
-		Long: `List the pools the installation's own config defines (pools, docs/model-crafts/spec.md §2): each pool's
+		Long: `List the shared pools the installation's own config defines (pools, docs/model-crafts/spec.md §2): each pool's
 strategy, its members in the order it walks them, and which half of a run
 serves them.
 
@@ -454,7 +454,7 @@ func writeAccountsPoolLs(w interface {
 	fmt.Fprintf(w, "pools for project %s (offline)\n", oneLine(lc.Name))
 	fmt.Fprintln(w)
 	if len(pools) == 0 {
-		fmt.Fprintln(w, "no pools are defined: a craft's access may name a credential on its own, or a pool you declare with fugaro accounts pool add")
+		fmt.Fprintln(w, "no pools are defined: declare one with fugaro accounts pool add --shared")
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -506,8 +506,12 @@ func newAccountsPoolAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add NAME [MEMBER...]",
 		Short: "Declare a pool with these members, in this order",
-		Long: `Declare pools.<NAME> in this project: the credentials it walks, in the order it
-walks them, and the people it is served to.
+		Long: `Declare a pool of your own: NAME and the containers of yours it walks (--rule
+sets how). It is served to the runs you launch and to nobody else, and writes no
+config. An agent's session is refused.
+
+With --shared, declare pools.<NAME> in this project: the credentials it walks, in
+the order it walks them, and the people it is served to.
 
 The members are credential names the same config defines (fugaro accounts ls
 names the accounts; the Claude OAuth ones a credential entry each), and they are
@@ -552,8 +556,9 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-A pool names only accounts this config already declares, so a coding agent's
-session declares one like any other local-config write (D3425 as amended, AG3).`,
+A shared pool names only accounts this config already declares, so a coding
+agent's session declares one like any other local-config write (D3425 as amended,
+AG3).`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsPoolAdd(cmd, args[0], args[1:], o)
