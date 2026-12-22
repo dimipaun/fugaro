@@ -53,8 +53,6 @@ func tightenRule(path string) tightenKind {
 		return tightenReplace
 	}
 	switch {
-	case strings.HasSuffix(level, ".effort"):
-		return tightenRank
 	case strings.HasSuffix(level, ".focus"):
 		return tightenAdd
 	case strings.HasSuffix(level, ".none"):
@@ -154,7 +152,7 @@ func nodeNumber(n *yaml.Node) (float64, bool) {
 }
 
 // nodeRank is a scalar's rank in its key's own order: off < auto < on for
-// agent.first_line_review, and its index in config.Efforts for an effort.
+// agent.first_line_review.
 func nodeRank(path string, n *yaml.Node) (int, bool) {
 	var s string
 	if n == nil || n.Decode(&s) != nil {
@@ -170,9 +168,6 @@ func nodeRank(path string, n *yaml.Node) (int, bool) {
 			return 2, true
 		}
 		return 0, false
-	}
-	if i := slices.Index(Efforts, s); i >= 0 {
-		return i, true
 	}
 	return 0, false
 }
