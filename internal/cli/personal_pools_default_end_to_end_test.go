@@ -188,8 +188,11 @@ func TestPersonalPoolsByDefaultEndToEnd(t *testing.T) {
 	}
 
 	// Back to one pool, and a new run is served again, once the first run has
-	// ended: the pool's one member is leased to a run at a time.
-	if err := (&creds.RTDBStore{DB: w.db}).ReleaseLease(context.Background(), creds.Run{Slug: run1.slug, ID: run1.run}); err != nil {
+	// ended: the pool's one member is leased to a run at a time. The lease is
+	// dropped in the database, as the service does for a run whose outcome is
+	// written: the store's own call is the service's alone (boundary_test.go).
+	lease := creds.PathLease(creds.Run{Slug: run1.slug, ID: run1.run})
+	if err := w.db.Patch(context.Background(), "creds", map[string]any{strings.TrimPrefix(lease, "creds/"): nil}); err != nil {
 		t.Fatal(err)
 	}
 	if out, _, err := execute(t, "accounts", "pool", "rm", "other"); err != nil {
