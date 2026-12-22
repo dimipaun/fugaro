@@ -105,3 +105,17 @@ func TestSettingsSetOrchestratorEnabledNamesTheCommand(t *testing.T) {
 		t.Fatalf("err = %v, want it to name fugaro project orchestrator", err)
 	}
 }
+
+func TestProjectOrchestratorRecordsTheGeneration(t *testing.T) {
+	f := newProjectFixture(t, "")
+	orchestratorNode(t, f, nil)
+	setConfig(t, f, func(s string) string { return s + "policy_generation: " + nodeETag(t, f) + "\n" })
+	old := nodeETag(t, f)
+	if out, _, err := execute(t, "project", "orchestrator", "off"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got, want := recordedGeneration(t, f), nodeETag(t, f)
+	if got != want || got == old {
+		t.Fatalf("policy_generation = %q, want the node's new etag %q (was %q)", got, want, old)
+	}
+}

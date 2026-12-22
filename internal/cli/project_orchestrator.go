@@ -45,7 +45,7 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	agent := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
-	lc, db, _, err := openProjectBudget(ctx, o, "nothing was published")
+	lc, db, configPath, err := openProjectBudget(ctx, o, "nothing was published")
 	if err != nil {
 		return err
 	}
@@ -99,6 +99,12 @@ func runProjectOrchestrator(cmd *cobra.Command, o cloudOptions, on bool) error {
 		case err == nil:
 			if err := gate.recorded(ctx); err != nil {
 				return err
+			}
+			// Left stale, the next `fugaro update` here would take the re-seed path.
+			if lc.PolicyGeneration == etag {
+				if err := recordPublishedGeneration(ctx, out, db, lc, configPath, body, nil); err != nil {
+					return err
+				}
 			}
 			if on {
 				fmt.Fprintln(out, "orchestrator on")
