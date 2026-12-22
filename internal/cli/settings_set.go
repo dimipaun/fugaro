@@ -2733,26 +2733,24 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 	return ""
 }
 
-// settingsContinueAdded reports a write to pause.on_exhausted that leaves a
-// `continue:` step the list did not hold: a new token or a renewed expiry reads
-// as a different string. Removing steps adds none, so it stays the session's.
+// settingsContinueAdded reports a write to pause.on_exhausted that makes a
+// continue step live or renews a live one: only the steps leading the list are
+// served, so removing a halt can wake a step that was dead. Removing steps, or
+// a step that stays behind a halt or pause, widens nothing.
 func settingsContinueAdded(key, oldValue, newValue, mode string) bool {
-	if key != "pause.on_exhausted" {
+	if key != "pause.on_exhausted" || mode == "unset" {
 		return false
 	}
-	if mode != "set" && mode != "add" && mode != "add-entry" {
-		return false
-	}
-	had := map[string]bool{}
-	for _, s := range strings.Split(oldValue, ",") {
-		had[strings.TrimSpace(s)] = true
-	}
-	for _, s := range strings.Split(newValue, ",") {
-		if s = strings.TrimSpace(s); strings.HasPrefix(s, "continue:") && !had[s] {
-			return true
+	split := func(v string) []string {
+		var out []string
+		for _, s := range strings.Split(v, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
 		}
+		return out
 	}
-	return false
+	return len(continueWidened(split(oldValue), split(newValue))) > 0
 }
 
 // settingsFollowupAgentRefusal is the keep sentence for a `followup.*` write

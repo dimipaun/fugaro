@@ -1229,27 +1229,48 @@ func continueSteps(p *projectpolicy.Pause) map[string]time.Time {
 	return out
 }
 
-// policyContinueWidening is the continue steps this publish adds or renews
-// with a later expiry: each lets a token spend the account's extra usage
-// outside the budget, so the gate and the agent fence see it as a raise. A
-// removed step or an earlier expiry only narrows it.
+// leadingContinue maps the continue steps that lead a list to their latest
+// expiry: only those are live, so a step behind a halt or pause spends nothing.
+func leadingContinue(steps []string) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, st := range projectpolicy.LeadingContinueSteps(steps) {
+		if tok, exp, ok := projectpolicy.ContinueStep(st); ok && exp.After(out[tok]) {
+			out[tok] = exp
+		}
+	}
+	return out
+}
+
+// continueWidened is the tokens live in now that were not live in was, or live
+// there with an earlier expiry. A step that stays dead, leaves or ends sooner
+// only narrows.
+func continueWidened(was, now []string) []string {
+	before, after := leadingContinue(was), leadingContinue(now)
+	var out []string
+	for _, tok := range slices.Sorted(maps.Keys(after)) {
+		if b, had := before[tok]; !had || after[tok].After(b) {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+// policyContinueWidening is the continue steps this publish makes live or
+// renews with a later expiry: each lets a token spend the account's extra usage
+// outside the budget, so the gate and the agent fence see it as a raise.
 func policyContinueWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	if new == nil {
 		return nil
 	}
-	var was map[string]time.Time
+	var oldSteps []string
 	if old != nil {
-		was = continueSteps(old.Pause)
+		oldSteps = old.Pause.OnExhaustedSteps()
 	}
-	now := continueSteps(new.Pause)
+	was, now := leadingContinue(oldSteps), leadingContinue(new.Pause.OnExhaustedSteps())
 	var out []policyCeiling
-	for _, tok := range slices.Sorted(maps.Keys(now)) {
-		before, had := was[tok]
-		if had && !now[tok].After(before) {
-			continue
-		}
+	for _, tok := range continueWidened(oldSteps, new.Pause.OnExhaustedSteps()) {
 		wasText := "(none)"
-		if had {
+		if before, had := was[tok]; had {
 			wasText = before.UTC().Format(time.RFC3339)
 		}
 		out = append(out, policyCeiling{Member: "pause.on_exhausted continue:" + tok, Was: wasText, Now: now[tok].UTC().Format(time.RFC3339)})
