@@ -41,6 +41,9 @@ type Exchange struct {
 	// server's URL, which a fixture can't know in advance.
 	Header   map[string]string `json:"header,omitempty"`
 	Response json.RawMessage   `json:"response,omitempty"`
+	// Unordered lets a run of consecutive unordered exchanges be answered in
+	// any order, for reads the adapter makes in parallel.
+	Unordered bool `json:"unordered,omitempty"`
 }
 
 // Server replays one fixture file.
@@ -86,6 +89,12 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.t.Errorf("unexpected request %s %s (all %d exchanges used)", r.Method, r.URL.RequestURI(), len(s.exchanges))
 		http.Error(w, "no more exchanges", http.StatusInternalServerError)
 		return
+	}
+	for j := s.next; s.exchanges[s.next].Unordered && j < len(s.exchanges) && s.exchanges[j].Unordered; j++ {
+		if mismatch(s.exchanges[j], r, body) == "" {
+			s.exchanges[s.next], s.exchanges[j] = s.exchanges[j], s.exchanges[s.next]
+			break
+		}
 	}
 	e := s.exchanges[s.next]
 	s.next++

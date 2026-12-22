@@ -949,3 +949,156 @@ func wantDesignationLine(t *testing.T, s *lpFixture, before int, status string) 
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// A person's only personal pool serves with no designation (D4760, D4762)
+// ---------------------------------------------------------------------------
+
+func (f *lpFixture) declares(t *testing.T, principal routing.Principal, pool string, members ...string) {
+	t.Helper()
+	rec := PersonalPoolRecord{Principal: principal, Project: testProject, Pool: pool, Rule: routing.RuleFailover, Members: members}
+	if err := writePersonalPool(context.Background(), f.dbs, rec); err != nil {
+		t.Fatalf("writing the fixture's personal pool: %v", err)
+	}
+}
+
+func (f *lpFixture) lookup(t *testing.T, principal routing.Principal) (routing.PoolRef, bool, error) {
+	t.Helper()
+	return launcherPools{s: f.server}.LauncherPool(context.Background(), principal, "")
+}
+
+func wantSole(t *testing.T, ref routing.PoolRef, found bool, err error, pool string) {
+	t.Helper()
+	if err != nil || !found || ref.Pool != pool {
+		t.Fatalf("the lookup answered (%+v, %v, %v), want the personal pool %q", ref, found, err, pool)
+	}
+}
+
+func wantNone(t *testing.T, ref routing.PoolRef, found bool, err error) {
+	t.Helper()
+	if err != nil || found {
+		t.Fatalf("the lookup answered (%+v, %v, %v), want none", ref, found, err)
+	}
+}
+
+func TestSolePersonalPoolServesWithoutADesignation(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantSole(t, ref, found, err, "solo")
+	// The walk keeps the source, serving the pool's own container.
+	if step, kept := lpStep(s.walk(t, callBody("pool-sole"), lpBinding(lpLauncher(), lpCoverage(), ""))); !kept || !step.personal || step.name.Name != "solo" {
+		t.Errorf("the chain's launcher-pool step is %+v (kept %v), want the person's own pool %q", step, kept, "solo")
+	}
+}
+
+func TestTwoPersonalPoolsRefuseTheCall(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "one", testPoolCredential)
+	s.declares(t, lpLauncher(), "two", testPoolCredential)
+	_, found, err := s.lookup(t, lpLauncher())
+	var two *errTwoPersonalPools
+	if found || !errors.As(err, &two) || two.n != 2 {
+		t.Fatalf("the lookup answered (%v, %v), want the two-pools error naming 2", found, err)
+	}
+	if want := "you have 2 pools of your own: choose one with fugaro accounts pool designate POOL"; err.Error() != want {
+		t.Errorf("the refusal reads %q, want %q", err, want)
+	}
+	// The walk turns it into a refusal and never a fall to the key.
+	_, _, cerr := s.server.chainFor(context.Background(), &call{body: []byte(callBody("pool-two")), header: http.Header{}},
+		Identity{Slug: s.slug, Run: s.run, Project: testProject}, testRepo, s.policy.shared, mustBundle(t, s), lpBinding(lpLauncher(), lpCoverage(), ""))
+	var cr *chainRefusal
+	if !errors.As(cerr, &cr) || cr.what != err.Error() {
+		t.Errorf("the chain answered %v, want a refusal with the same line", cerr)
+	}
+}
+
+func mustBundle(t *testing.T, f *lpFixture) *Bundle {
+	t.Helper()
+	b, err := f.server.cfg.Bundles.Load(context.Background())
+	if err != nil {
+		t.Fatalf("loading the fixture's bundle: %v", err)
+	}
+	return b
+}
+
+func TestAnEmptyPersonalPoolIsNotCounted(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	s.declares(t, lpLauncher(), "blank")
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantSole(t, ref, found, err, "solo")
+}
+
+func TestAnUnreadableRecordCountsAndIsNotServed(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	path := pathPersonalPools + "/" + personalSeg("principal id", lpLauncher().ID) + "/junk"
+	if err := s.dbs.Patch(context.Background(), "", map[string]any{path: map[string]any{"bogus": true}}); err != nil {
+		t.Fatalf("writing the unreadable record: %v", err)
+	}
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantNone(t, ref, found, err)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	var two *errTwoPersonalPools
+	if _, _, err := s.lookup(t, lpLauncher()); !errors.As(err, &two) {
+		t.Errorf("the lookup answered %v, want two pools: a bad record cannot shrink the count to one", err)
+	}
+}
+
+func TestADesignationWinsOverTheSolePool(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	s.designates(t, lpLauncher(), testProject, lpOwnPool)
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantSole(t, ref, found, err, lpOwnPool)
+}
+
+func TestAStaleDesignationStaysNone(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	s.designates(t, lpLauncher(), testProject, lpVanishedPool)
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantNone(t, ref, found, err)
+}
+
+func TestTheSolePoolNeverShadowsAPublishedName(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), lpOtherPool, testPoolCredential)
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantNone(t, ref, found, err)
+}
+
+func TestSolePoolIsNeverAnotherPersons(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpOtherLauncher(), "theirs", testPoolCredential)
+	ref, found, err := s.lookup(t, lpLauncher())
+	wantNone(t, ref, found, err)
+	ref, found, err = s.lookup(t, saPrincipal())
+	wantNone(t, ref, found, err)
+}
+
+func TestNoPoolOfYourOwnIsNotAFallback(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	w := s.walk(t, callBody("pool-nofb"), lpBinding(lpLauncher(), lpCoverage(), ""))
+	if len(w.plan.sources) != 1 || !w.plan.sources[0].first {
+		t.Errorf("the plan is %+v, want the key alone and as the chain's first source", w.plan.sources)
+	}
+}
+
+func TestAnUncoveredLauncherPoolIsNotAFallback(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	w := s.walk(t, callBody("pool-uncovered"), lpBinding(lpLauncher(), coverage(chainKey()), ""))
+	if _, kept := lpStep(w); kept || len(w.plan.sources) != 1 || !w.plan.sources[0].first {
+		t.Errorf("the plan is %+v, want the key alone, first, and no launcher pool", w.plan.sources)
+	}
+}
+
+func TestYourExhaustedPoolStillFallsBack(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "solo", testPoolCredential)
+	w := s.walk(t, callBody("pool-exh"), lpBinding(lpLauncher(), lpCoverage(), ""))
+	if len(w.plan.sources) != 2 || !w.plan.sources[0].first || w.plan.sources[1].first {
+		t.Errorf("the plan is %+v, want the pool first and the key behind it as a fallback", w.plan.sources)
+	}
+}

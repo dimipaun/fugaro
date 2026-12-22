@@ -81,6 +81,15 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	if len(args) == 3 {
 		repo, name, id = args[0], args[1], args[2]
 	}
+	if craftEffortLayerKey(name) {
+		return userErr("a craft's effort is set in this machine's config: fugaro models use %s %s", craftEffortLocalKey(name), id)
+	}
+	if craftEffortKey(name) {
+		if repo != "" || o.layer != "" {
+			return userErr("%s is this machine's own key: it takes no repository and no --layer", name)
+		}
+		return craftEffortWrite(cmd, settingsWriteOptions{}, name, id)
+	}
 	// A key named with the layer's own spelling names its layer, so the layer
 	// is read off the name before the name is reduced to the repository's
 	// spelling of the same key.
@@ -818,4 +827,67 @@ func modelsUseProblems(ctx context.Context, lc *localcfg.Config, cfg *config.Con
 	pp, _, _ := providerProblems(ctx, ecfg, lc, claimed)
 	rp, _ := routingProblems(ctx, ecfg, lc, claimed, nil)
 	return append(append(problems, pp...), rp...)
+}
+
+// craftEffortKey is a local-config key that holds a craft's effort, alone or
+// under an engine; the craft must be one the config knows.
+func craftEffortKey(key string) bool {
+	parts := strings.Split(key, ".")
+	switch {
+	case settingsPatternMatch("crafts.*.effort", key):
+		return slices.Contains(config.CraftNames, parts[1])
+	case settingsPatternMatch("engines.*.crafts.*.effort", key):
+		return slices.Contains(config.CraftNames, parts[3])
+	}
+	return false
+}
+
+// craftEffortLayerKey is the layer and repository spelling of a craft's effort,
+// which a run ignores (D4643): refused here so it is not written to no effect.
+func craftEffortLayerKey(key string) bool {
+	return settingsPatternMatch("agent.crafts.*.effort", key) || settingsPatternMatch("layer.defaults.agent.crafts.*.effort", key)
+}
+
+func craftEffortLocalKey(key string) string {
+	parts := strings.Split(key, ".")
+	return "crafts." + parts[len(parts)-2] + ".effort"
+}
+
+// craftEffortWrite sets one craft's effort in this machine's config, where the
+// publish reads it from (D4643); it never touches a layer or a repository.
+func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value string) error {
+	if !config.ValidEffort(value) {
+		return userErr("%s: %s is not a reasoning effort; one of %s", key, config.CodeSpan(value), strings.Join(config.Efforts, ", "))
+	}
+	sel, lc, err := settingsAimedLocalFile(o, "fugaro models use and fugaro engines set")
+	if err != nil {
+		return err
+	}
+	if err := refuseSharedWrite(sel); err != nil {
+		return err
+	}
+	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
+	if err != nil {
+		return err
+	}
+	next, err := yamledit.SetScalar(old, strings.Split(key, "."), value)
+	if err != nil {
+		if refusal, ok := modelsSpliceRefusal(sel.Path, err); ok {
+			return refusal
+		}
+		return userErr("%s: %v", key, err)
+	}
+	if _, err := localcfg.Parse(next); err != nil {
+		return userErr("%s would not read back after the edit: %v", sel.Path, err)
+	}
+	if err := applySettingsEdit(cmd, lc, settingsEdit{
+		Path: sel.Path, Kind: settingsDocLocal, Old: old, New: next,
+		What: key + " → " + value, Command: "fugaro models use " + key + " " + value,
+	}); err != nil {
+		return err
+	}
+	if yamledit.Changed(old, next) {
+		fmt.Fprintf(cmd.OutOrStdout(), "saved: run `%s update` to publish it\n", selfCommand())
+	}
+	return nil
 }

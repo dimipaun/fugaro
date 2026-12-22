@@ -422,6 +422,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: fmt.Sprintf("budget mode: a run meets the raise to %s at its next lease", budget.ModeEnforce)})
 	}
+	if e.launcherPoolInserted {
+		steps = append(steps, inFlightStep{
+			line: "model routing: a run re-reads the table at its next call"})
+	}
 	if e.mountsDropReachesPausedRuns(paused) {
 		steps = append(steps, inFlightStep{
 			line: "model mounts: a paused run resumes without them, its keys served by the service"})

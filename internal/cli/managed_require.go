@@ -89,24 +89,16 @@ func managedFlagCommand() string {
 }
 
 // managedRequired is the refusal of a command that may not write to a project
-// that is not managed: the project, the managed read's own reason (so the
-// refusal says which half is missing and not only that something is), what the
-// command declines to do, and the one command that flags the project managed.
-//
-// cmd is the command refusing, and its annotation is the opening clause. A
-// command that refuses this way without being declared in managedFencedCommands
-// is a sentence with a hole in it rather than a wrong answer, so the refusal
-// still holds and says what it is.
-func managedRequired(cmd *cobra.Command, gcpProject, reason string) error {
-	what := ""
-	if cmd != nil {
-		what = cmd.Annotations[managedRequiresAnnotation]
+// that is not managed: one line with the project, a short reason from the
+// managed read, and the command that flags it. The command's annotation and
+// the read's long reason stay out of it (D1541): the line is what a person
+// reads, and cmd is kept for the callers' signature.
+func managedRequired(_ *cobra.Command, gcpProject, reason string) error {
+	short := ""
+	if s := managed.ShortReason(reason); s != "" {
+		short = " (" + s + ")"
 	}
-	if what == "" {
-		what = "nothing was written: this command changes a managed project"
-	}
-	return userErr("%s: %s is not managed (%s), and no flag of this command turns an installation that is not managed into one: the command that flags an existing project managed is `%s`, run by its owner at their own terminal (D1541)",
-		what, safetext.Field(gcpProject), safetext.Field(reason), managedFlagCommand())
+	return userErr("%s is not managed%s: run %s at your own terminal", safetext.Field(gcpProject), short, managedFlagCommand())
 }
 
 // errNoCloudForManagedRead is the fence's answer on an installation that names

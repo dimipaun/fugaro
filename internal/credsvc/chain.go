@@ -650,8 +650,14 @@ func (s *Server) planSources(ctx context.Context, sources []routing.Source, mode
 	plan := &chainPlan{model: model}
 	held := bundleTiers(b)
 	reads := &planReads{}
+	// R3c: a launcher-pool source the grant does not cover, or that resolved no
+	// pool, is not the chain's first, so the source behind it is no fallback.
+	notFirst := 0
 	for i, src := range sources {
 		if !grantCovers(grant, src) {
+			if src.Kind == routing.KindLauncherPool {
+				notFirst++
+			}
 			// A source the run's grant does not cover is never served — not
 			// skipped-and-then-served, never served at all. There is no
 			// credential to name here, so nothing is written to the tried list:
@@ -659,9 +665,12 @@ func (s *Server) planSources(ctx context.Context, sources []routing.Source, mode
 			// outside it was never this call's to consider.
 			continue
 		}
-		out, skipped, err := s.planSource(ctx, src, model, i == 0, id, canonical, shared, b, binding, held, reads)
+		out, skipped, err := s.planSource(ctx, src, model, i == notFirst, id, canonical, shared, b, binding, held, reads)
 		if err != nil {
 			return nil, true, err
+		}
+		if src.Kind == routing.KindLauncherPool && !out.pooled {
+			notFirst++
 		}
 		plan.skipped = append(plan.skipped, skipped...)
 		if len(out.members) == 0 {
@@ -708,6 +717,10 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 			return out, nil, nil
 		}
 		ref, found, err := designatedPool(ctx, binding.slip.Launcher, namedPoolOf(binding))
+		var two *errTwoPersonalPools
+		if errors.As(err, &two) {
+			return out, nil, &chainRefusal{status: StatusRequestRefused, typ: ErrorRequestRefused, what: two.Error()}
+		}
 		if err != nil {
 			return out, nil, err
 		}
@@ -936,6 +949,9 @@ func grantOf(binding *slipBinding) *creds.SlipChain {
 // namedPoolOf is the pool the run's launch asked for, "" when it named none.
 func namedPoolOf(binding *slipBinding) string {
 	if g := grantOf(binding); g != nil {
+		if g.NamedPool == "" {
+			return g.ResolvedPool
+		}
 		return g.NamedPool
 	}
 	return ""

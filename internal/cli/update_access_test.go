@@ -235,7 +235,7 @@ func TestAnAgentSessionWritesNoGrantsNode(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the roles step wrote nothing and still reported a converged run:\n%s", all)
 	}
-	if !strings.Contains(all, initProject+" is not managed") || !strings.Contains(all, "`"+managedFlagCommand()+"`") {
+	if !strings.Contains(all, initProject+" is not managed") || !strings.Contains(all, managedFlagCommand()) {
 		t.Errorf("the refusal is not the door's own:\n%s", all)
 	}
 	if strings.Contains(all, "migrated the member lists into the grants node") {
