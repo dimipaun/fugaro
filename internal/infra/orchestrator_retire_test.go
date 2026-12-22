@@ -58,3 +58,42 @@ func TestOrchestratorRetireCoversEveryOrchestratorResource(t *testing.T) {
 		}
 	}
 }
+
+// The mailbox key is kept out of the plan only where nothing else uses it: on
+// an installation with the mobile service it stays managed.
+func TestOrchestratorRetireForgetKeepsTheMailboxKeyForTheMobileService(t *testing.T) {
+	for _, tc := range []struct {
+		vars    string
+		mailbox bool
+	}{
+		{`{"project": "p"}`, true},
+		{`{"enable_mobile_service": true}`, true},
+		{`{"enable_mobile_service": true, "credentials_service": {"image": "x"}}`, false},
+		{`{"enable_mobile_service": false, "credentials_service": {"image": "x"}}`, true},
+	} {
+		got, err := OrchestratorRetireForget([]byte(tc.vars))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(got, OrchestratorPairingKeyAddress) {
+			t.Errorf("%s: the pairing key is not forgotten: %q", tc.vars, got)
+		}
+		if slices.Contains(got, mailboxKeyAddress) != tc.mailbox || slices.Contains(got, mailboxRingAddress) != tc.mailbox {
+			t.Errorf("%s: forgets %q, want the mailbox key and ring forgotten = %v", tc.vars, got, tc.mailbox)
+		}
+	}
+	if _, err := OrchestratorRetireForget([]byte("not json")); err == nil {
+		t.Error("an unreadable tfvars was read as an answer")
+	}
+}
+
+// A replace is not a retirement's delete.
+func TestOrchestratorRetireAllowDeleteRefusesAReplace(t *testing.T) {
+	plan := &tf.Plan{ResourceChanges: []tf.ResourceChange{{
+		Address: "module.installation.google_service_account.orchestrator[0]",
+		Change:  tf.Change{Actions: []string{"delete", "create"}},
+	}}}
+	if got := OrchestratorRetireAllowDelete(plan); got != nil {
+		t.Fatalf("a replace was admitted: %q", got)
+	}
+}

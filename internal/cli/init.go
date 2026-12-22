@@ -5221,8 +5221,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, err
 	}
 	orchestratorRetiring := orchestratorNeverHere(spec.FugaroProject, spec.Project) != ""
-	if orchestratorRetiring {
-		r.forgetOrchestratorPairingKey(ctx, t)
+	if orchestratorRetiring && !r.o.planOnly {
+		r.forgetOrchestratorRetired(ctx, t, wd)
 	}
 	// What the installation already is: its name may not change, and an
 	// unnamed one is named only on request. Before any plan.

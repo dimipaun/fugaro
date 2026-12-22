@@ -12,9 +12,32 @@ import (
 // and leaves the secret in Secret Manager.
 const OrchestratorPairingKeyAddress = "module.installation.google_secret_manager_secret.pairing_key[0]"
 
+// The mailbox key and its ring are counted on the orchestrator or the mobile
+// service. The key carries prevent_destroy, and Cloud KMS deletes neither.
+const (
+	mailboxKeyAddress  = "module.installation.google_kms_crypto_key.mailbox_consumer[0]"
+	mailboxRingAddress = "module.installation.google_kms_key_ring.mailbox[0]"
+)
+
+// OrchestratorRetireForget is what a retirement takes out of the state before
+// its plan, given the installation's tfvars: the pairing key always, and the
+// mailbox key and ring unless the mobile service still uses them.
+func OrchestratorRetireForget(vars []byte) ([]string, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{OrchestratorPairingKeyAddress}
+	mobile, _ := doc["enable_mobile_service"].(bool)
+	if !mobile || doc["credentials_service"] == nil {
+		out = append(out, mailboxKeyAddress, mailboxRingAddress)
+	}
+	return out, nil
+}
+
 // orchestratorRetirePrefixes are the resources orchestrator.tf counts on the
-// block, plus the state_read role that only the orchestrator turns on where no
-// MCP server or voice service does.
+// block, plus the state_read and mailbox_signer roles, which it alone turns on
+// where no MCP server, voice or mobile service does.
 var orchestratorRetirePrefixes = []string{
 	"module.installation.google_service_account.orchestrator[",
 	"module.installation.google_secret_manager_secret_iam_member.orchestrator_pairing_key[",
@@ -30,6 +53,7 @@ var orchestratorRetirePrefixes = []string{
 	"module.installation.google_service_account_iam_member.fugaro_orchestrator_token_creator[",
 	"module.installation.google_kms_crypto_key_iam_member.orchestrator_mailbox_signer[",
 	"module.installation.google_project_iam_custom_role.state_read[",
+	"module.installation.google_project_iam_custom_role.mailbox_signer[",
 }
 
 // OrchestratorRetireAllowDelete names the deletes in p that retiring the
@@ -42,7 +66,7 @@ func OrchestratorRetireAllowDelete(p *tf.Plan) []string {
 	}
 	var out []string
 	for _, rc := range p.ResourceChanges {
-		if !slices.Contains(rc.Change.Actions, "delete") {
+		if !slices.Equal(rc.Change.Actions, []string{"delete"}) {
 			continue
 		}
 		if slices.ContainsFunc(orchestratorRetirePrefixes, func(pre string) bool {

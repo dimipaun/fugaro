@@ -238,25 +238,36 @@ func orchestratorNeverHere(names ...string) string {
 	return ""
 }
 
-// forgetOrchestratorPairingKey takes the pairing-key secret out of the state on
-// an installation the never-list covers, before the plan that drops the block:
-// its prevent_destroy refuses that plan otherwise. The secret stays in Secret
-// Manager, as every secret Fugaro stops managing does.
-func (r *initRun) forgetOrchestratorPairingKey(ctx context.Context, t *tf.TF) {
+// forgetOrchestratorRetired takes what the retirement's plan may not destroy
+// out of the state before that plan, on an installation the never-list covers:
+// the pairing key and, unless the mobile service keeps them, the mailbox key and
+// ring. Each stays in the cloud; Terraform just stops managing it.
+func (r *initRun) forgetOrchestratorRetired(ctx context.Context, t *tf.TF, wd *infra.Workdir) {
+	fail := func(err error) {
+		r.warn(fmt.Sprintf("the orchestrator's keys stay in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		fail(err)
+		return
+	}
+	want, err := infra.OrchestratorRetireForget(vars)
+	if err != nil {
+		fail(err)
+		return
+	}
 	st, err := t.ShowState(ctx)
 	if err != nil {
-		r.warn(fmt.Sprintf("the orchestrator's pairing key stays in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+		fail(err)
 		return
 	}
-	if !slices.Contains(st.Addresses(), infra.OrchestratorPairingKeyAddress) {
+	held := slices.DeleteFunc(want, func(a string) bool { return !slices.Contains(st.Addresses(), a) })
+	if len(held) == 0 {
 		return
 	}
-	removed, _, err := infra.RemoveFromState(ctx, t.StateRm, []string{infra.OrchestratorPairingKeyAddress})
-	if err != nil {
-		r.warn(fmt.Sprintf("the orchestrator's pairing key stays in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+	if _, _, err := infra.RemoveFromState(ctx, t.StateRm, held); err != nil {
+		fail(err)
 		return
 	}
-	if len(removed) > 0 {
-		fmt.Fprintln(r.w, "retiring the resident orchestrator, which never runs on this installation; its pairing-key secret is kept")
-	}
+	fmt.Fprintln(r.w, "retiring the resident orchestrator, which never runs on this installation; its pairing key and signing key are kept")
 }
