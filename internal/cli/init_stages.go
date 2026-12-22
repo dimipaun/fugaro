@@ -697,6 +697,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	stages := initStages(e)
 	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen}
 	e.gateEarly(ctx)
+	// Past the refusals: from here the update publishes the shared config at
+	// its end, however it ends.
+	e.r.sharedOwed = e.r.deferShared
 	// The repository this run is about to onboard joins the local config
 	// before the first stage plans, so the installation stage's own apply
 	// names its jobs in the credentials service's table (the same run grants
@@ -993,6 +996,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		r.res.Stages, r.res.LeftForYou, r.res.Failed, r.res.Note = res.Stages, res.Left, res.Failed, res.Note
 	}
 	e.markCreated(ctx)
+	if e.envErr != nil || runErr != nil || res.Failed != nil {
+		r.flushShared(ctx)
+	}
 	switch {
 	case e.envErr != nil:
 		_ = r.printResult()
@@ -1169,6 +1175,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// each with its own line, and the line that counts what changed prints
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
+	r.flushShared(ctx)
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err
