@@ -164,6 +164,22 @@ func unreadRouting(cs []doctorCheck) []doctorCheck {
 // nothing is renamed or migrated (the owner's ruling of 2026-10-18) — so this
 // only makes the difference visible, and it never fails doctor, --strict
 // included. It reads the local config alone: no cloud call, no value.
+// doctorProjectDefaultCheck names the saved default project; nil when none is
+// saved or it cannot be read.
+func doctorProjectDefaultCheck(getenv func(string) string) *doctorCheck {
+	name, err := localcfg.ReadDefaultProject(getenv)
+	if err != nil || name == "" {
+		return nil
+	}
+	if names, err := localcfg.Projects(getenv); err == nil && !slices.Contains(names, name) {
+		return &doctorCheck{ID: "project-default", Severity: "warning",
+			Problem: fmt.Sprintf("the default project %q has no project config", name),
+			Fix:     "run fugaro project use <name>"}
+	}
+	return &doctorCheck{ID: "project-default", OK: true, Severity: "info",
+		Problem: fmt.Sprintf("the default project is %s", name)}
+}
+
 func doctorProviderSecretNamesCheck(lc *localcfg.Config) *doctorCheck {
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(lc.Providers)) {
@@ -426,6 +442,9 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		return emitDoctor(cmd, o, asJSON, view)
 	}
 	o.Checks = append(o.Checks, cliVersionCheck(ctx, Version, time.Now()))
+	if c := doctorProjectDefaultCheck(os.Getenv); c != nil {
+		o.Checks = append(o.Checks, *c)
+	}
 
 	// Distinguishing "no installation at all" from every other selection
 	// refusal (ambiguous projects, a wrong --project) needs the raw list,
