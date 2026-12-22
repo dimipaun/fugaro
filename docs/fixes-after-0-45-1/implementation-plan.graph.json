@@ -1,0 +1,304 @@
+{
+  "schema_version": 3,
+  "plan": "docs/fixes-after-0-45-1/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "I1",
+      "title": "the gate's owner is filled before the gate",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/init_images.go",
+          "internal/cli/init_images_test.go",
+          "internal/infra/tf/cover.go",
+          "internal/infra/tf/cover_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S1",
+      "title": "a failed first apply resumes as a first run",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
+          "internal/cli/init_new_machine.go",
+          "internal/cli/init_project.go",
+          "internal/cli/setup_resume_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "the local config holds a pending budget answer",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/keyhome.go",
+          "internal/localcfg/keyhome_test.go",
+          "internal/localcfg/shared.go",
+          "internal/localcfg/shared_test.go",
+          "schemas/settings.schema.json",
+          "internal/settings/registry.go",
+          "internal/cli/writers_labels.go",
+          "internal/cli/testdata/writer_gaps.golden"
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "the pause carries the rigor and budget answers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_project.go",
+          "internal/cli/init_stages.go",
+          "internal/cli/setup.go",
+          "internal/cli/init.go",
+          "internal/cli/setup_resume_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "title": "an empty local mode reads back as observe",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M1",
+      "title": "the managed read gains a short reason",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/managed/read.go",
+          "internal/infra/managed/read_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M2",
+      "title": "the refusal is one line with the fix",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/managed_require.go",
+          "internal/cli/managed_require_test.go",
+          "internal/cli/testdata/laconic_allowlist.txt",
+          "internal/cli/laconic_census_test.go",
+          "internal/cli/image_build_managed_test.go",
+          "internal/cli/update_budget_mode_test.go",
+          "internal/cli/update_selfflag_test.go",
+          "docs/design/update-in-flight.md"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "the profile-job service account waits for the APIs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/roots/installation/main.tf",
+          "internal/infra/installation_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A1",
+      "title": "a creating setup seeds the roster and writes the admin list",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 0.75,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update.go",
+          "internal/cli/update_access.go",
+          "internal/cli/update_adminlist_test.go",
+          "internal/cli/setup_adminlist_seed_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "title": "the intake names a missing admin list",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/intake/gcp.go",
+          "internal/intake/server.go",
+          "internal/intake/server_test.go"
+        ]
+      }
+    },
+    {
+      "id": "O1",
+      "title": "fugaro project orchestrator off|on",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.0,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_orchestrator.go",
+          "internal/cli/project_orchestrator_test.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/writers_table.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "O2",
+      "title": "the managed gate admits the switch; the skill names the command",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_policy_managed.go",
+          "internal/cli/project_policy_managed_test.go",
+          "plugin/skills/orchestrator/SKILL.md"
+        ]
+      }
+    },
+    {
+      "id": "C1",
+      "title": "the Bitbucket provider resolves a ref",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/bitbucket/refs.go",
+          "internal/gitprov/bitbucket/refs_test.go"
+        ]
+      }
+    },
+    {
+      "id": "C2",
+      "title": "a Bitbucket context ref resolves through the person proxy",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 0.75,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/context_ref.go",
+          "internal/cli/run.go",
+          "internal/cli/run_fanout.go",
+          "internal/cli/run_context_ref_test.go",
+          "internal/cli/run_context_bitbucket_test.go",
+          "internal/cli/run_fanout_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "release note lines and Checks 1540, 1541",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.25,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/v0.46.0.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S1",
+      "needs": "I1",
+      "reason": "one file: internal/cli/init_stages.go; I1 unblocks every update of a broken installation, so it goes first"
+    },
+    {
+      "task": "S3",
+      "needs": "S1",
+      "reason": "S3 extends the pre-apply write S1 adds and shares its test file: one change in two steps"
+    },
+    {
+      "task": "S3",
+      "needs": "S2",
+      "reason": "S2 is the one field S3 writes, already contract-sized"
+    },
+    {
+      "task": "M2",
+      "needs": "M1",
+      "reason": "M2 prints M1's ShortReason; a contract would save half a task off a path that is not critical"
+    },
+    {
+      "task": "O2",
+      "needs": "O1",
+      "reason": "the skill names O1's command, which the plugin tests check against the CLI"
+    },
+    {
+      "task": "C2",
+      "needs": "C1",
+      "reason": "C2 calls C1's one method; a contract would save a quarter task off a path that is not critical"
+    },
+    {
+      "task": "S2",
+      "needs": "O1",
+      "reason": "one file: internal/cli/testdata/writer_gaps.golden; S2 is off the critical path"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
