@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -215,27 +216,15 @@ func (e *initEngine) settleGrades() {
 	drop := func(path string, key []string) {
 		old, err := os.ReadFile(path)
 		if err != nil {
-			r.warn(fmt.Sprintf("%s: model_grades left in place: %s", path, err))
+			r.warn(gradesByHand(path, key, err))
 			return
 		}
-		next, err := yamledit.RemoveKey(old, key)
-		if err != nil {
-			// The splice refuses a tag or an anchor in or on the block: the
-			// file is re-rendered without it, which costs its comments but
-			// needs no hand edit. Only a file that would not read back the
-			// same stays as it is.
-			var doc yaml.Node
-			if yaml.Unmarshal(old, &doc) == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
-				if out, rerr := renderedWithout(&doc, func(p []string) bool { return slices.Equal(p, key) }); rerr == nil {
-					next, err = out, nil
-				}
-			}
-		}
+		next, err := cutKey(old, key)
 		if err == nil && yamledit.Changed(old, next) {
 			err = writeFileAtomic(path, next)
 		}
 		if err != nil {
-			r.warn(fmt.Sprintf("%s: model_grades left in place: %s", path, err))
+			r.warn(gradesByHand(path, key, err))
 		}
 	}
 	for _, line := range g.lines {
@@ -249,6 +238,56 @@ func (e *initEngine) settleGrades() {
 			drop(path, []string{"defaults", "model_grades"})
 		}
 	}
+}
+
+// cutKey is old without the block at key. The splice refuses a tag or an anchor
+// in or on the block: the file is then re-rendered without it, which costs its
+// comments but needs no hand edit. Only a file that would not read back the same
+// stays as it is.
+func cutKey(old []byte, key []string) ([]byte, error) {
+	next, err := yamledit.RemoveKey(old, key)
+	if err == nil {
+		return next, nil
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(old, &doc) == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode {
+		if out, rerr := renderedWithout(&doc, func(p []string) bool { return slices.Equal(p, key) }); rerr == nil {
+			return out, nil
+		}
+	}
+	return next, err
+}
+
+func gradesByHand(path string, key []string, err error) string {
+	return fmt.Sprintf("%s: delete %s by hand: %s", path, strings.Join(key, "."), err)
+}
+
+// gradesRefusal refuses a publish that would drop grades unmigrated. It names
+// the hand edit for a file whose block `fugaro update` cannot cut.
+// shortcut: a file update cannot write is not foreseen here; its own warning
+// names the edit.
+func gradesRefusal(lc *localcfg.Config, configPath, layerPath string, node json.RawMessage, exists bool) error {
+	where := gradesRemain(lc, configPath, layerPath, node, exists)
+	if where == "" {
+		return nil
+	}
+	for _, f := range []struct {
+		path string
+		key  []string
+	}{{configPath, []string{"model_grades"}}, {layerPath, []string{"defaults", "model_grades"}}} {
+		grades, bad := readFileGrades(f.path, f.key...)
+		if len(grades) == 0 && !bad {
+			continue
+		}
+		old, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		if _, err := cutKey(old, f.key); err != nil {
+			return userErr("delete %s from %s by hand; nothing was published", strings.Join(f.key, "."), f.path)
+		}
+	}
+	return userErr("model_grades remain in %s: run `fugaro update` to turn them into engines; nothing was published", where)
 }
 
 // nodeGradeMigration is the grade migration of a run whose file states

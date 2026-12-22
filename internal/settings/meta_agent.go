@@ -135,7 +135,7 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
-	{"agent.levels.l1.effort", metaAgentEffort("Level 1 effort", "Ignored: the review craft's effort decides.")},
+	{"agent.levels.l1.effort", metaAgentEffort("Level 1 effort", "Ignored: crafts.review.effort decides.")},
 	{"agent.levels.l1.focus", Meta{
 		Label:       "Level 1 focus",
 		Description: "What review level 1's reviewer is asked to focus on.",
@@ -154,7 +154,7 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeBool,
 	}},
-	{"agent.levels.l2.effort", metaAgentEffort("Level 2 effort", "Ignored: the review craft's effort decides.")},
+	{"agent.levels.l2.effort", metaAgentEffort("Level 2 effort", "Ignored: crafts.senior-review.effort decides.")},
 	{"agent.levels.l2.focus", Meta{
 		Label:       "Level 2 focus",
 		Description: "What review level 2's reviewer is asked to focus on.",
@@ -173,7 +173,7 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeBool,
 	}},
-	{"agent.levels.l3.effort", metaAgentEffort("Level 3 effort", "Ignored: the review craft's effort decides.")},
+	{"agent.levels.l3.effort", metaAgentEffort("Level 3 effort", "Ignored: crafts.security-review.effort decides.")},
 	{"agent.levels.l3.focus", Meta{
 		Label:       "Level 3 focus",
 		Description: "What review level 3's reviewer is asked to focus on.",
