@@ -53,7 +53,7 @@
     "paths": [
      "internal/orchestrator/intent.go",
      "internal/orchestrator/tick.go",
-     "internal/orchestrator/runview.go",
+     "internal/cli/orchestrator_run.go",
      "internal/orchestrator/intent_test.go",
      "internal/orchestrator/tick_upstream_test.go"
     ]
@@ -173,6 +173,7 @@
     "prediction": true,
     "paths": [
      "internal/runner/runner.go",
+     "internal/runner/prompts.go",
      "internal/runner/publication_env_test.go"
     ]
    }
@@ -187,6 +188,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/orchestrator/launch.go",
      "internal/cli/orchestrator_launcher.go",
      "internal/cli/orchestrator_launcher_publication_test.go"
     ]
@@ -307,7 +309,7 @@
   {
    "task": "H3",
    "needs": "IC3",
-   "reason": "both write orchestrator_launcher.go"
+   "reason": "both write orchestrator_launcher.go and launch.go"
   },
   {
    "task": "H3",
@@ -393,6 +395,11 @@
    "task": "D1",
    "needs": "IC3",
    "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "H3",
+   "needs": "P2",
+   "reason": "it reuses P2's name check"
   }
  ],
  "decoupling": [
