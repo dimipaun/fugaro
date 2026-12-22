@@ -295,7 +295,7 @@ func TestPoolAddRefusesAForeignLayerNamingTheRight(t *testing.T) {
 		path := accountsPoolOwnerHome(t)
 		before := readFileString(t, path)
 
-		_, _, err := execute(t, "accounts", "pool", "rm", "claude", "--layer", "project")
+		_, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared", "--layer", "project")
 		if err == nil {
 			t.Fatal("--layer project removed a pool, which has no such layer")
 		}
@@ -347,7 +347,7 @@ func TestPoolAddEndsWithTheAfterWriteHook(t *testing.T) {
 	}
 
 	got = nil
-	if _, _, err := execute(t, "accounts", "pool", "rm", "claude"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared"); err != nil {
 		t.Fatalf("accounts pool rm: %v", err)
 	}
 	if len(got) != 1 || got[0].Key != "pools.claude.name" {
@@ -377,7 +377,7 @@ func TestPoolAddReadsNoStdin(t *testing.T) {
 		t.Errorf("the write did not land with stdin closed:\n%s", readFileString(t, path))
 	}
 
-	out, _, err = accountsPoolClosedStdin(t, "accounts", "pool", "rm", "claude")
+	out, _, err = accountsPoolClosedStdin(t, "accounts", "pool", "rm", "claude", "--shared")
 	if err != nil {
 		t.Fatalf("accounts pool rm with stdin closed: %v\n%s", err, out)
 	}
@@ -448,7 +448,7 @@ func TestPoolWriteLandsInAnAgentSession(t *testing.T) {
 func TestPoolRmWritesTheExplicitUnset(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
-	if _, _, err := execute(t, "accounts", "pool", "rm", "claude"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared"); err != nil {
 		t.Fatalf("accounts pool rm: %v", err)
 	}
 	after := readFileString(t, path)
@@ -471,7 +471,7 @@ func TestPoolRmWritesTheExplicitUnset(t *testing.T) {
 func TestPoolAddClearsARecordedRemoval(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
-	if _, _, err := execute(t, "accounts", "pool", "rm", "claude"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared"); err != nil {
 		t.Fatalf("accounts pool rm: %v", err)
 	}
 	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "oauth-one"); err != nil {

@@ -146,6 +146,54 @@ type applyDoc struct {
 	// for --status, which runs none, and never present-and-empty for a run: a
 	// run that answered nothing has nothing to report as applied.
 	Applied []string `json:"applied,omitempty"`
+	// Unpublished names the config documents ("layer", "project") that hold
+	// changes not yet published; UnpublishedUnread is why the bucket could not
+	// be asked. Both are absent when nothing is to say.
+	Unpublished       []string `json:"unpublished,omitempty"`
+	UnpublishedUnread string   `json:"unpublished_unread,omitempty"`
+}
+
+// applyUnpublished is what `apply` says of config not yet published. It reads
+// the bucket once and publishes nothing; a machine whose storage is a fake has
+// nothing published to compare against, so it says nothing.
+type applyUnpublished struct {
+	names      []string
+	executable bool
+	unread     string
+}
+
+func readUnpublished(ctx context.Context, lc *localcfg.Config) applyUnpublished {
+	if fakeEndpointsOnGS(lc, lc.BucketURL()) {
+		return applyUnpublished{}
+	}
+	names, exe, err := unpublishedDocs(ctx, lc)
+	if err != nil {
+		return applyUnpublished{unread: oneLineCLI(err.Error())}
+	}
+	return applyUnpublished{names: names, executable: exe}
+}
+
+func (u applyUnpublished) print(w io.Writer) {
+	switch {
+	case u.unread != "":
+		fmt.Fprintf(w, "Could not check for unpublished config: %s\n", safetext.Field(u.unread))
+	case len(u.names) > 0:
+		docs := make([]string, len(u.names))
+		for i, n := range u.names {
+			docs[i] = n
+			if n == docProject {
+				docs[i] = "project file"
+			}
+		}
+		verb, flag := "has", ""
+		if len(docs) > 1 {
+			verb = "have"
+		}
+		if u.executable {
+			flag = " --executable-changes"
+		}
+		fmt.Fprintf(w, "The %s %s unpublished changes: fugaro config publish%s\n", strings.Join(docs, " and the "), verb, flag)
+	}
 }
 
 // applyRow is one owed step as the document holds it: the step, and the change
@@ -375,7 +423,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 			// is the record as it was read, with every step still owed. It goes
 			// on the answer, which the redirect above is not pointed at.
 			if o.asJSON {
-				fmt.Fprintln(answer, string(applyDocJSON(lc, pending, recorded, applyCurrent(pending, recorded, path), nil)))
+				fmt.Fprintln(answer, string(applyDocJSON(lc, pending, recorded, applyCurrent(pending, recorded, path), nil, applyUnpublished{})))
 			} else {
 				applyKeptLine(answer, []string{apply.CatalogBuild})
 			}
@@ -455,7 +503,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 
 	switch {
 	case o.asJSON:
-		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, after, wrote, current, ran)))
+		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, after, wrote, current, ran, readUnpublished(cmd.Context(), lc))))
 	case len(kept) > 0:
 		applyKeptLineFor(cmd.OutOrStdout(), kept, policyWarned)
 	case o.chain:
@@ -494,13 +542,15 @@ func applyKeptError(kept []string, policyWarned bool) error {
 // record it read (D1575).
 func applyNothing(cmd *cobra.Command, lc *localcfg.Config, path string, pending *apply.Pending, recorded bool, o applyOptions) error {
 	current := applyCurrent(pending, recorded, path)
+	u := readUnpublished(cmd.Context(), lc)
 	if o.asJSON {
-		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, pending, recorded, current, nil)))
+		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, pending, recorded, current, nil, u)))
 		return nil
 	}
 	w := cmd.OutOrStdout()
 	fmt.Fprintln(w, "Nothing to apply.")
 	applyRecordNote(w, recorded, current)
+	u.print(w)
 	return nil
 }
 
@@ -809,14 +859,16 @@ func (e *initEngine) readOwedBefore() {
 // runs, and nothing else. It runs no step and writes no file, which is what
 // makes it the one read the console is admitted to (D1569).
 func printApplyStatus(cmd *cobra.Command, lc *localcfg.Config, pending *apply.Pending, recorded, current, asJSON bool) error {
+	u := readUnpublished(cmd.Context(), lc)
 	if asJSON {
-		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, pending, recorded, current, nil)))
+		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, pending, recorded, current, nil, u)))
 		return nil
 	}
 	w := cmd.OutOrStdout()
 	if len(pending.Names()) == 0 {
 		fmt.Fprintln(w, "Nothing to apply.")
 		applyRecordNote(w, recorded, current)
+		u.print(w)
 		return nil
 	}
 	rows := applyRows(pending)
@@ -825,6 +877,7 @@ func printApplyStatus(cmd *cobra.Command, lc *localcfg.Config, pending *apply.Pe
 		fmt.Fprintf(w, "  %s\t%s\n", safetext.Field(row.Step), applyChangeText(row))
 	}
 	fmt.Fprintln(w, "Run `fugaro apply` to run them.")
+	u.print(w)
 	return nil
 }
 
@@ -869,7 +922,7 @@ func applyRows(p *apply.Pending) []applyRow {
 }
 
 // applyDocJSON is the command's answer as its versioned document.
-func applyDocJSON(lc *localcfg.Config, p *apply.Pending, recorded, current bool, applied []string) []byte {
+func applyDocJSON(lc *localcfg.Config, p *apply.Pending, recorded, current bool, applied []string, u applyUnpublished) []byte {
 	doc := applyDoc{
 		Version:    applyStatusVersion,
 		Project:    lc.Name,
@@ -878,6 +931,9 @@ func applyDocJSON(lc *localcfg.Config, p *apply.Pending, recorded, current bool,
 		Current:    current,
 		Pending:    applyRows(p),
 		Applied:    applied,
+
+		Unpublished:       u.names,
+		UnpublishedUnread: u.unread,
 	}
 	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
