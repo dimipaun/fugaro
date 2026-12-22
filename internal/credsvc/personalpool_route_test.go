@@ -557,6 +557,7 @@ func TestPersonalPoolRmClearsItsDesignationAtomically(t *testing.T) {
 		t.Errorf("another person's designation was cleared")
 	}
 
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
 	s.designates(t, lpLauncher(), testProject, "other")
 	if resp, body := personalPost(t, s, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"})); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the second removal is %d: %s", resp.StatusCode, body)
