@@ -379,7 +379,7 @@ func TestProxyFalseUnchanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := proxiedRun(t, gitRunIdentity(t), func(r *run) { r.d.Env = tc.env; r.proxied = false })
-			if got := r.proxiedBitbucket(tc.p, tc.found, tc.kind, tc.repo); got != tc.want {
+			if got, err := r.proxiedBitbucket(context.Background(), tc.p, tc.found, tc.kind, tc.repo); err != nil || got != tc.want {
 				t.Fatalf("proxiedBitbucket = %v, want %v", got, tc.want)
 			}
 		})

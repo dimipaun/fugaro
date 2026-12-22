@@ -136,7 +136,7 @@ func admitProjectProxyRun(t *testing.T, r *run, wantAccount string) *run {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.proxied = r.proxiedBitbucket(p, found, provider, r.spec.Repo)
+	r.proxied, _ = r.proxiedBitbucket(context.Background(), p, found, provider, r.spec.Repo)
 	return r
 }
 
