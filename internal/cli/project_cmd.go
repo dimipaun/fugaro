@@ -1965,6 +1965,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			if c.Access == "" {
 				c.Access = q.Access
 			}
+			if c.Effort == "" {
+				c.Effort = q.Effort
+			}
 		}
 		out = withCraft(out, name, c)
 	}
