@@ -1,0 +1,24 @@
+{
+  "schema_version": 3,
+  "plan": "docs/own-pool-grant/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "G1",
+      "title": "the grant admits your own named pool",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/slip.go",
+          "internal/credsvc/slip_chain_test.go",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": []
+}
