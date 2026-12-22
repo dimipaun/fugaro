@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -118,7 +119,7 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			digest, source, context := catalogEntryDigest(ctx, env, records, e.Name)
 			out.Entries = append(out.Entries, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
-				Source: catalogSourceLine(e.Source), Description: e.Description,
+				Source: catalogSourceLine(e.Source), Description: catalogLsDescription(env.lc, *cat, e),
 				Digest: digest, SourceCommit: source, ContextCommit: context,
 				Downloads: catalogDownloadRows(ctx, env, e.Downloads),
 			})
@@ -142,7 +143,7 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			if r.SourceCommit != "" {
 				line += "  " + oneLine(r.SourceCommit[:min(7, len(r.SourceCommit))])
 			}
-		} else {
+		} else if !strings.HasPrefix(r.Source, "image ") { // a prebuilt image has no build to wait for
 			line += "  (not built yet)"
 		}
 		if n := len(r.Downloads); n > 0 {
@@ -171,6 +172,23 @@ func catalogDownloadRows(ctx context.Context, env *cloudEnv, ds []config.Downloa
 		rows = append(rows, catalogDownloadRow{URL: d.URL, SHA256: d.SHA256, SHA512: d.SHA512, Mirrored: err == nil && ok})
 	}
 	return rows
+}
+
+// catalogLsDescription is e's description, or, for the stock Fugaro base that
+// fugaro update writes as an entry, a label so it does not read as an image of
+// the project's own.
+func catalogLsDescription(lc *localcfg.Config, cat config.Catalog, e config.Entry) string {
+	if e.Description != "" || e.Source.Kind != config.SourceImage {
+		return e.Description
+	}
+	host, err := infra.RegistryHost(lc)
+	if err != nil || !isManaged(e.Source.Image, host, config.BaseKind, baseOwner(lc)) {
+		return ""
+	}
+	if len(cat.Entries) == 1 {
+		return "Fugaro base (no project image yet)"
+	}
+	return "Fugaro base"
 }
 
 // catalogDefaultWord marks the entry a job that names nothing runs (D1146) in
