@@ -798,3 +798,15 @@ func TestKeysListsOneNodeShallowly(t *testing.T) {
 		t.Errorf("the root by its empty path: %v, %v (the root's keys, sorted)", keys, err)
 	}
 }
+
+func TestValidateURLErrorCarriesNoUserinfo(t *testing.T) {
+	for _, raw := range []string{"u:p@h", "https://u:p@db.firebaseio.com", "http://u:p@[::1"} {
+		err := rtdb.ValidateURL(raw, false)
+		if err == nil {
+			t.Fatalf("%q accepted", raw)
+		}
+		if strings.Contains(err.Error(), "u:p") {
+			t.Errorf("%q: the error carries the userinfo: %v", raw, err)
+		}
+	}
+}
