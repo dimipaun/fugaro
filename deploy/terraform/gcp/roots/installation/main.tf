@@ -112,6 +112,9 @@ resource "google_service_account" "profile_job" {
   project      = var.project
   account_id   = "fugaro-profile-job"
   display_name = "Fugaro profile job"
+
+  # A fresh project has no IAM API until the installation enables it.
+  depends_on = [module.installation]
 }
 
 # A profile job reaches the credentials service the way every other job does,
