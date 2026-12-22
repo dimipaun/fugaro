@@ -767,3 +767,26 @@ func TestItemsNothingHasRunForAndStoppedItemsAreNotRead(t *testing.T) {
 		t.Errorf("the step acted on %d pull request(s), started %v and landed %v, and there was nothing to read", rep.Stalled, seams.launch, seams.land)
 	}
 }
+
+func TestStalledTickNeitherFollowsNorLandsAKeptDraft(t *testing.T) {
+	now := o6Now()
+	w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
+	read := stalledShipped(42, false)
+	read.Runs[0].DraftOnRequest = true
+	seams := &stalledSeams{read: read}
+	h.tick.Stalled = seams.seams()
+
+	h.step()
+
+	if len(seams.launch) != 0 || len(h.launcher.asked) != 0 {
+		t.Fatalf("a follow-up started on a kept draft: %v %v", seams.launch, h.launcher.asked)
+	}
+	if len(seams.land) != 0 {
+		t.Fatalf("a kept draft was landed: %v", seams.land)
+	}
+	w1, _ := h.state().Item("wi-1")
+	if !strings.Contains(w1.Note, "kept_draft") {
+		t.Errorf("the stop line is %q", w1.Note)
+	}
+}
