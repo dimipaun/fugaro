@@ -1087,7 +1087,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 
 	// The branch is the first run's, slugged from its title.
 	branch := before.PRs[0].Spec.Branch
-	if !strings.HasPrefix(branch, "fugaro/"+first) {
+	if !strings.HasPrefix(branch, "fugaro/"+first+"--") {
 		t.Fatalf("first run branch = %q, want one of run %s", branch, first)
 	}
 	now := time.Now().UTC()
