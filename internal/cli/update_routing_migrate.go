@@ -86,7 +86,7 @@ const (
 	routingUnreadableWarn   = "the routing table was not written: %s could not be read (%s)"
 	routingWriteFailedWarn  = "the routing table was not written: %s (%s)"
 	routingUnpublishedWarn  = "the routing table was not published: the project's policy cannot carry the pool %s, so a table naming it is refused"
-	routingNoAccountWarn    = "the routing table was not written: no account serves %s's calls; add one with `fugaro accounts add`"
+	routingNoAccountWarn    = "the routing table was not written: no account serves %s's calls; add one with `fugaro accounts add --shared`"
 	routingFallbackAutoLine = "routing: fallback is auto, so a run pays on the key as soon as its subscriptions are exhausted, not after the old threshold"
 )
 

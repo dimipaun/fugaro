@@ -436,7 +436,7 @@ repos:
 	e.lc = parseLocalConfig(t, local)
 	convergeTail(t, e, path, nil)
 	got := out.String()
-	if !strings.Contains(got, "fugaro accounts add") {
+	if !strings.Contains(got, "fugaro accounts add --shared") {
 		t.Errorf("the migration wrote no table for a repository no account serves and does not name the command that adds one:\n%s", got)
 	}
 	if n := strings.Count(got, "no account serves"); n != 1 {

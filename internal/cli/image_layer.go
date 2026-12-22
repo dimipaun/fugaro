@@ -8,7 +8,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // resolveForBuildFile re-resolves the checkout's fugaro.yaml at root strictly,
@@ -32,9 +31,9 @@ func resolveForBuildFile(ctx context.Context, root string, lc *localcfg.Config) 
 }
 
 // readReposCopy reads the repository's copy of the project layer for a
-// Cloud Build render, as the build account, and refuses one whose sum is
-// not the one the build was submitted with.
-func readReposCopy(ctx context.Context, bucketURL, slug, sha string) ([]byte, error) {
+// Cloud Build render, as the build account. A missing copy is nil data,
+// nil error: the build renders without it.
+func readReposCopy(ctx context.Context, bucketURL, slug string) ([]byte, error) {
 	b, err := blobx.Open(ctx, bucketURL)
 	if err != nil {
 		return nil, remote(err)
@@ -44,12 +43,9 @@ func readReposCopy(ctx context.Context, bucketURL, slug, sha string) ([]byte, er
 	data, _, err := b.ReadMax(ctx, key, config.ReposMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, userErr("the project layer copy %s is missing: run fugaro config publish, then the build again", key)
+		return nil, nil
 	case err != nil:
 		return nil, remote(fmt.Errorf("reading the project layer copy %s: %w", key, err))
-	}
-	if got := config.LayerSum(data); got != sha {
-		return nil, userErr("the project layer changed while the build was queued (its copy %s has sha256 %s, the build was submitted with %s): run the build again, or run fugaro config publish if it is stale", key, got, pluginwire.Printable(sha))
 	}
 	return data, nil
 }

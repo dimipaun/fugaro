@@ -1405,7 +1405,7 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			// reserved, so the command below is the only spelling and the
 			// default account has none.
 			account := strings.TrimPrefix(name, config.ClaudeOAuthTokenPrefix)
-			add(selfCommand() + " accounts add " + quoteWord(account))
+			add(selfCommand() + " accounts add --shared " + quoteWord(account))
 		case name == multilineSecret:
 			add(set + " < PATH-TO-THE-KEY-FILE")
 		default:
