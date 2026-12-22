@@ -76,8 +76,6 @@ image_build_lease.go	next fugaro update
 image_catalog.go	run fugaro update
 image_check_catalog.go	run fugaro image build
 image_check_catalog.go	run fugaro update
-image_layer.go	run fugaro config publish
-image_layer.go	run the build again, or run fugaro config publish
 image_map.go	now on: fugaro update
 image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
@@ -134,6 +132,7 @@ project_enroll_bulk.go	run fugaro project policy publish
 project_enroll_bulk.go	run fugaro update
 project_job.go	run fugaro update
 project_job.go	with fugaro update
+project_orchestrator.go	run fugaro project policy publish
 project_profile.go	fugaro update, which publishes it
 project_profile.go	with fugaro update
 project_repos_rm.go	Run jobs are — fugaro update

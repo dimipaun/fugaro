@@ -254,7 +254,7 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 	}
 	switch {
 	case p.why != "":
-		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts stay in the local config: " + p.why + "; fugaro update publishes them once it clears"}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts stay in the local config: " + p.why + "; they publish once it clears"}, nil
 	case p.owed():
 		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts are not on the published policy"}, nil
 	}
