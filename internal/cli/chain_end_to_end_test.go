@@ -966,7 +966,7 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 	// No bundle was read for this recording: the console's fixture is the
 	// document of a run, and a run process reads none (readCredentialsBundle's
 	// own fence), so no member carries in_bundle (R2, D4153).
-	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures, accountsPoolBundle{}); err != nil {
+	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures, accountsPoolBundle{}, nil); err != nil {
 		t.Fatalf("writing the recorded pools document: %v", err)
 	}
 	return runBuf.Bytes(), poolBuf.Bytes()
