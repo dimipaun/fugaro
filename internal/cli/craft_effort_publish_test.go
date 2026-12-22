@@ -19,6 +19,7 @@ func TestPublishedCraftsCarryEffort(t *testing.T) {
 		Coder:  config.Craft{Model: "local-model"},
 		Review: config.Craft{Effort: "max"},
 	}}
+	lc.SetEffortHold("")
 	got := publishedCrafts(lc, node)
 	if c := got.Of(config.CraftCoder); c.Model != "local-model" || c.Effort != "high" {
 		t.Errorf("coder = %+v, want the local model over the node's effort", c)
@@ -32,6 +33,7 @@ func TestPublishedEnginesCarryEffort(t *testing.T) {
 	lc := &localcfg.Config{Engines: config.Engines{
 		"deep": {Crafts: map[string]config.Craft{config.CraftCoder: {Model: "m", Effort: "high"}}},
 	}}
+	lc.SetEffortHold("")
 	cat, _ := publishedEngines(lc, &projectpolicy.Policy{})
 	if got := cat["deep"].Crafts[config.CraftCoder].Effort; got != "high" {
 		t.Errorf("engine coder effort = %q, want high", got)

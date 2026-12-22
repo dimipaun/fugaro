@@ -1314,9 +1314,16 @@ step_branch() {
     unmeasured branch "git ls-remote did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): without the remote's own branch list this check cannot tell a shadow that published from one that did not, which is the reading it exists for. What git printed is in $SCRATCH/remote.err"
     return 0
   fi
-  local champion_branch="fugaro/${RUN_ID}" challenger_branch="fugaro/${CHALLENGER_ID}" has_champion=no has_challenger=no
+  local champion_branch challenger_branch has_champion=no has_challenger=no
+  # The row's own branch: a slugged branch is not fugaro/<id>; the bare name only when the row names none.
+  champion_branch=$(rcol "$(rows_row "$SCRATCH/arms.txt" "$RUN_ID")" 7)
+  challenger_branch=$(rcol "$(rows_row "$SCRATCH/arms.txt" "$CHALLENGER_ID")" 7)
+  : "${champion_branch:=fugaro/${RUN_ID}}" "${challenger_branch:=fugaro/${CHALLENGER_ID}}"
   if grep -q "refs/heads/${champion_branch}\$" "$SCRATCH/remote.out"; then has_champion=yes; fi
-  if grep -q "refs/heads/${challenger_branch}\$" "$SCRATCH/remote.out"; then has_challenger=yes; fi
+  # A challenger's branch is slugged too (createTask) and its row names none: match the bare and the slugged form.
+  local pushed
+  pushed=$(grep -Eo "refs/heads/fugaro/${CHALLENGER_ID}(--[a-z0-9-]+)?\$" "$SCRATCH/remote.out" | head -n 1 || true)
+  if [ -n "$pushed" ]; then has_challenger=yes; challenger_branch=${pushed#refs/heads/}; fi
   if [ "$has_champion" != yes ]; then
     fact branch FAIL "the sandbox repository holds no refs/heads/${champion_branch} (git ls-remote --heads origin 'refs/heads/fugaro/*' is in $SCRATCH/remote.out): the champion publishes exactly as an unsampled run does (A2.1), so a pair whose champion left no branch is a launch that did not reach its push rather than a reading about the shadow. Its record's own status is $(field "$SCRATCH/champion.txt" status)"
     return 0

@@ -18,8 +18,8 @@ func TestReviewLevelsEffortRefused(t *testing.T) {
 	}
 	before := len(f.run.Executions())
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abd1", "--review-levels", p, "do the thing")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "agent.crafts.<craft>.effort") {
-		t.Fatalf("err = %v, want a refusal naming agent.crafts.<craft>.effort", err)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "crafts.<craft>.effort") {
+		t.Fatalf("err = %v, want a refusal naming crafts.<craft>.effort", err)
 	}
 	if len(f.run.Executions()) != before {
 		t.Fatal("the refused launch started an execution")

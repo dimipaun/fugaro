@@ -67,6 +67,7 @@ func TestCraftEffortEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lc.SetEffortHold("")
 	project := craft.Layer{Name: craft.SourceProject, Crafts: *publishedCrafts(lc, nil)}
 	for stage, want := range map[string]string{"review_first": "low", "review": "high", "triage": "high"} {
 		if got, env := stageEnvEffort(t, []craft.Layer{project}, stage); got != want || env != want {

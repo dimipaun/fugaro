@@ -2168,9 +2168,11 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 }
 
 // effortHeld is whether a publish from lc leaves its craft efforts off the node.
+// An undecided hold counts as held: the rollout fence stays shut until a stage
+// asked the question.
 func effortHeld(lc *localcfg.Config) bool {
-	why, _ := lc.EffortHold()
-	return why != ""
+	why, decided := lc.EffortHold()
+	return !decided || why != ""
 }
 
 // withoutEngineEffort is the file's engine with each craft's effort taken from
