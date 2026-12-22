@@ -329,3 +329,30 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 	}
 	return patched, g, lines, nil
 }
+
+// gradesRemain says where a model_grades block that a plain publish would drop
+// unmigrated still lives ("" when none does). With no node, only grades that
+// would become engines count: `fugaro update` removes no other block before the
+// first publish, so refusing on one would strand the operator.
+func gradesRemain(lc *localcfg.Config, configPath, layerPath string, node json.RawMessage, exists bool) string {
+	if !exists {
+		migrated, _, _ := migrateGradesForPublish(lc, configPath, layerPath, nil)
+		if firstPublishCarriesGrades(migrated, lc) {
+			return "the files"
+		}
+		return ""
+	}
+	g := &gradeMigration{}
+	fileGrades(configPath, layerPath, g)
+	if g.fromLocal || g.fromLayer {
+		return "the files"
+	}
+	var doc struct {
+		Grades map[string]json.RawMessage `json:"model_grades"`
+	}
+	_ = json.Unmarshal(node, &doc)
+	if len(doc.Grades) > 0 {
+		return "the node"
+	}
+	return ""
+}

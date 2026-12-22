@@ -58,3 +58,21 @@ func TestDraftRunOnBitbucketMarksTheTitle(t *testing.T) {
 		t.Fatalf("title = %q", pr.Title)
 	}
 }
+
+// TestDraftRunEndToEndFromALaunchedTask reads the task as the launcher stores
+// it (Marshal, then the runner's own Parse), so the field travels the real wire.
+func TestDraftRunEndToEndFromALaunchedTask(t *testing.T) {
+	data, err := draftSpec().Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := task.Parse(data)
+	if err != nil || !spec.Draft {
+		t.Fatalf("parsed draft = %v, err = %v", spec != nil && spec.Draft, err)
+	}
+	h := newHarness(t, prCfg(t, 2, ""), spec)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec.Outcome != runstore.OutcomeDraft || !rec.DraftOnRequest {
+		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+}
