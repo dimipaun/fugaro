@@ -1,6 +1,6 @@
 # Pending workflow changes
 
-**Three files are pending: `console-unit-nightly.yml` (the console's unit suite once a day, so drift is found the next morning and not at a release tag, staged on 2026-12-16), `portal-tests.yml` (the portal's own tests in CI -- the
+**Two files are pending: `portal-tests.yml` (the portal's own tests in CI -- the
 SPA's vitest suite, the key service's Go suite with the deploy script's test, and
 the document store's Firestore suite against the emulator -- staged on
 **2026-11-14** by the portal plan's P9.2) and `website-preview.yml` (the website's
@@ -353,25 +353,6 @@ One further honest note: `shared/package.json`'s `engines` is `>=22 <23`, so the
 **This file has never run in GitHub Actions.** No workflow was dispatched and no job was executed; what is verified is the YAML's shape, through `internal/cli/docs_shared_tests_workflow_test.go` (the triggers, the permissions, the pins and their version comments, both Node lines, the path filter, the two runner commands, the proof step, the absence of a secret and of the dangerous trigger events and permission grants), and the two `run:` steps by hand, in this container, on both Node lines — the same commands, from `shared/`, with Node 22.23.3 and 26.12.0 installed through `mise`, which is what produced the measurement dated above.
 
 What that cannot show: that GitHub's own event filtering and matrix behave as the YAML says, that `actions/setup-node` resolves `"22"` and `"26"` to the lines used here, or that the job's runtime, caching and permissions behave in a hosted runner. Those are CI's to show, once the file is copied in.
-
-## `console-unit-nightly.yml`
-
-**Status: `console-unit-nightly.yml` is staged and pending (2026-12-16).**
-
-The console's unit suite on a daily `schedule` and on `workflow_dispatch`: one
-`ubuntu-latest` job, `contents: read`, no secret, `npm ci --ignore-scripts` and
-`npm run test:unit -- --maxWorkers=2`. Workflows have been dispatch-only since
-2026-11-07, so these tests ran only at a release tag and drift (a CLI sentence a
-test pins, a new run key) was found weeks late. It is not a release check.
-
-```sh
-cp docs/pending-workflows/console-unit-nightly.yml .github/workflows/console-unit-nightly.yml
-git add .github/workflows/console-unit-nightly.yml
-git commit -m "console: run the unit suite nightly"
-```
-
-Once applied, `git rm` the staged copy and update the opening line and
-`website/README.md`'s "now holds" sentence in the same commit.
 
 ## `console-tests.yml`
 
@@ -4067,3 +4048,9 @@ dispatch after the copy-in shows.
 **Why a snippet and not a copy of `ci.yml`.** A staged `ci.yml` may differ from the real one only inside the `shard` job (`images/cloudbuild_test.go`'s `TestStagedCIWorkflowIsTheRealOnePlusTheShardTimings`, which exists so an old snapshot cannot revert main's edits), and this change is in the `terraform` job. The two `.snippet` files beside this one are the same case: a change to one line of a workflow a run may not push.
 
 **Copy in.** Apply the edit in `docs/pending-workflows/ci-terraform-root-loop.yml.snippet` to `.github/workflows/ci.yml` (the `for r in installation firebase repo compute workspace; do` of that step becomes `for r in installation firebase compute workspace; do`), commit, then delete the snippet and this section. The `terraform` job passes once the line is in, and `TestCIWorkflowTestsEveryTerraformRoot` turns strict with the snippet gone.
+
+## `ci-console-unit.yml.snippet`
+
+**Status: staged and pending (2026-12-22).** The console's unit suite as a `ci.yml` job, selected by raw path: `ciselect`'s `console` output is true when a changed path is under `console/` or `internal/cli/`, and on a full run.
+
+**Copy in.** Apply the three edits in `docs/pending-workflows/ci-console-unit.yml.snippet` to `.github/workflows/ci.yml` (a `console` output of `select`, its `echo` line, and the `console-unit` job), commit, run `gh workflow run ci --ref main`, then delete the snippet and this section. The job carries `continue-on-error: true` and is not named in `scripts/release-gate.sh`: a console failure leaves the run green, so it never blocks a CLI tag (a failed job shows its own step red).

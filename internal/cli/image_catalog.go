@@ -872,6 +872,9 @@ func catalogConfig(ctx context.Context, o cloudOptions) (string, *localcfg.Confi
 	if err != nil {
 		return "", nil, nil, userErr("the project config %s: %v", pluginwire.Printable(sel.Path), err)
 	}
+	// Re-read unfilled, it would write back the provider and base branch the
+	// project already says.
+	onDisk.FillLike(lc)
 	return sel.Path, onDisk, old, nil
 }
 

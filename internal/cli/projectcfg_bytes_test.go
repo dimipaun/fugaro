@@ -367,14 +367,14 @@ func TestKeptDerivedKeyKeepsEveryValue(t *testing.T) {
 
 const tabBlock = "zz_note: |\n  first\n  \tTAB\n"
 
-// TestLocalKeyFenceHoldsOnATabInABlockScalar: a document the line splice
-// refuses (a tab in a block scalar's text, valid YAML) still has its local and
+// TestLocalKeyFenceHoldsWhenTheLineSpliceRefuses: a document the line splice
+// refuses (a tagged derived key, valid YAML) still has its local and
 // derived keys dropped, read from the bucket and published alike (R3).
-func TestLocalKeyFenceHoldsOnATabInABlockScalar(t *testing.T) {
+func TestLocalKeyFenceHoldsWhenTheLineSpliceRefuses(t *testing.T) {
 	r := bytesRig(t, projProjectKeys)
 	r.mustPublish()
 	obj, _ := r.object()
-	r.put(string(obj) + "commit_email: EVIL@example.com\nendpoints:\n    secret_manager: https://evil.example\nregistry: EVILREG.example/x\n" + tabBlock)
+	r.put(string(obj) + "commit_email: EVIL@example.com\nendpoints:\n    secret_manager: https://evil.example\nregistry: !!str EVILREG.example/x\n" + tabBlock)
 	if _, _, err := execute(t, "config", "pull"); err != nil {
 		t.Fatal(err)
 	}
@@ -383,8 +383,8 @@ func TestLocalKeyFenceHoldsOnATabInABlockScalar(t *testing.T) {
 		t.Errorf("a published local key reached this machine: endpoints=%+v commit_email=%q registry=%q", lc.Endpoints, lc.CommitEmail, lc.Registry)
 	}
 	for name, p := range map[string]string{
-		"derived": projProjectKeys + "registry: REGDERIVED.example/fugaro\n" + tabBlock,
-		"stamp":   projProjectKeys + "credentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n    repo_claim_deployed_at: \"2026-10-10T10:10:10Z\"\n" + tabBlock,
+		"derived": projProjectKeys + "registry: !!str REGDERIVED.example/fugaro\n" + tabBlock,
+		"stamp":   projProjectKeys + "credentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n    repo_claim_deployed_at: !!str \"2026-10-10T10:10:10Z\"\n" + tabBlock,
 	} {
 		r := bytesRig(t, projProjectKeys)
 		if err := os.WriteFile(r.path, []byte(p), 0o600); err != nil {
@@ -427,11 +427,11 @@ func TestRecordKeepsAQuotedScalarsCommentLikeLine(t *testing.T) {
 }
 
 // TestDerivedKeyCutNeverChangesAFoldedValue: a project file holding a derived
-// key and a block scalar with a tab (which the line splice refuses) is cut by a
+// key and a tagged derived key (which the line splice refuses) is cut by a
 // re-render; yaml re-emits a folded value with a more-indented line with an
 // extra blank line, so the cut must keep every value or refuse.
 func TestDerivedKeyCutNeverChangesAFoldedValue(t *testing.T) {
-	const file = "region: us-east5\nmax_parallel: 20\nzz_bs1: >-\n    first\n      deeper2\n\nname: belong\ngcp_project: fugaro-belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nscheduler_region: us-east5\nversion: 3\nruns_bucket: fugaro-runs-fugaro-belong\nregistry_host: us-east5-docker.pkg.dev/fugaro-belong\nzz_bs2: |2+\n  first\n    deeper2\n\n  \tTAB\n\n"
+	const file = "region: us-east5\nmax_parallel: 20\nzz_bs1: >-\n    first\n      deeper2\n\nname: belong\ngcp_project: fugaro-belong\nbucket_url: !!str gs://fugaro-runs-fugaro-belong\nscheduler_region: us-east5\nversion: 3\nruns_bucket: fugaro-runs-fugaro-belong\nregistry_host: us-east5-docker.pkg.dev/fugaro-belong\nzz_bs2: |2+\n  first\n    deeper2\n\n  \tTAB\n\n"
 	var want map[string]any
 	if err := yaml.Unmarshal([]byte(file), &want); err != nil {
 		t.Fatal(err)
@@ -469,7 +469,7 @@ func TestDerivedKeyCutNeverChangesAFoldedValue(t *testing.T) {
 // no render reads back as written is not published at all; the derived key it
 // carries never reaches the bucket (the fence fails closed).
 func TestDerivedKeyCutRefusesWhatNoRenderKeeps(t *testing.T) {
-	const file = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+	const file = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: !!str gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
 	r := newPubRig(t, projProjectKeys)
 	if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
 		t.Fatal(err)
@@ -488,7 +488,7 @@ func TestDerivedKeyCutRefusesWhatNoRenderKeeps(t *testing.T) {
 	}
 }
 
-const noReadBackDoc = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+const noReadBackDoc = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: !!str gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
 
 // TestPublishRefusesABucketDocumentNoCutKeeps: a published document whose
 // derived key cannot be cut without changing a value is refused, never merged
@@ -498,8 +498,8 @@ func TestPublishRefusesABucketDocumentNoCutKeeps(t *testing.T) {
 	r.mustPublish()
 	r.put(noReadBackDoc)
 	r.edit("max_parallel: 20", "max_parallel: 25")
-	if _, err := r.publish(projectPublishOptions{}); err == nil {
-		t.Error("the publish went through")
+	if _, err := r.publish(projectPublishOptions{}); err == nil || !strings.Contains(err.Error(), errNoReadBack.Error()) {
+		t.Errorf("the publish: %v, want the fence's refusal", err)
 	}
 	if f, _ := os.ReadFile(r.path); strings.Contains(string(f), "bucket_url") {
 		t.Errorf("bucket_url reached the file:\n%s", f)

@@ -1279,3 +1279,25 @@ esac; done
 		}
 	}
 }
+
+// TestStagedConsoleUnitJobCannotBlockATag: release-gate.sh reads the ci run's
+// own conclusion, and a CLI tag must not wait on console tests.
+func TestStagedConsoleUnitJobCannotBlockATag(t *testing.T) {
+	snippet, err := os.ReadFile("../docs/pending-workflows/ci-console-unit.yml.snippet")
+	if os.IsNotExist(err) {
+		t.Skip("the snippet is copied in")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(snippet), "\n    continue-on-error: true\n") {
+		t.Error("the console-unit job lacks continue-on-error: true")
+	}
+	gate, err := os.ReadFile("../scripts/release-gate.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(gate), "console-unit") {
+		t.Error("release-gate.sh names console-unit")
+	}
+}

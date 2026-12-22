@@ -155,6 +155,9 @@ cmd	project clone-url set
 cmd	project clone-url show
 cmd	project lease
 cmd	project lease break
+cmd	project orchestrator
+cmd	project orchestrator off
+cmd	project orchestrator on
 cmd	project policy
 cmd	project policy publish
 cmd	project policy show
@@ -1091,6 +1094,17 @@ flag	project lease break	value		--config
 flag	project lease break	value		--gcp-project
 flag	project lease break	value		--project
 flag	project lease break	value		--region
+flag	project orchestrator	bool	-h	--help
+flag	project orchestrator off	bool	-h	--help
+flag	project orchestrator off	value		--config
+flag	project orchestrator off	value		--gcp-project
+flag	project orchestrator off	value		--project
+flag	project orchestrator off	value		--region
+flag	project orchestrator on	bool	-h	--help
+flag	project orchestrator on	value		--config
+flag	project orchestrator on	value		--gcp-project
+flag	project orchestrator on	value		--project
+flag	project orchestrator on	value		--region
 flag	project policy	bool	-h	--help
 flag	project policy	bool	-v	--verbose
 flag	project policy publish	bool		--delete
