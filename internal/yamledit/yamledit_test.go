@@ -1252,6 +1252,24 @@ func TestRefusals(t *testing.T) {
 			yamledit.ReasonTabIndentation,
 		},
 		{
+			"a tab at a block scalar's own indentation",
+			"a: |\n\tb\nc: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab indenting a key after a block scalar",
+			"a: |\n  b\nc:\n\td: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c", "d"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab-only line before a block scalar's first content line, which yaml.v3 rejects",
+			"a: |\n\t\n  x\nc: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
 			"a merge key where a key would be created",
 			"base: &base\n  x: 1\nprod:\n  <<: *base\n",
 			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"prod", "replicas"}, "2") },
@@ -2258,5 +2276,28 @@ func TestRemoveKeyLeavesAQuotedScalarsCommentLikeLine(t *testing.T) {
 	out, err = yamledit.RemoveKey([]byte("a: 1\n# about b\nb: 2\n"), []string{"b"})
 	if err != nil || string(out) != "a: 1\n" {
 		t.Errorf("got %q (%v)", out, err)
+	}
+}
+
+func TestTabInsideABlockScalarIsAccepted(t *testing.T) {
+	for name, doc := range map[string]string{
+		"literal":         "a: |\n  x\n  \ty\nc: 1\n",
+		"explicit indent": "a: |2\n   \tx\n  y\nc: 1\n",
+		"keep":            "a: |+\n  x\n  \ty\n\nc: 1\n",
+		"folded strip":    "a: >-\n  x\n  \ty\nc: 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var want map[string]any
+			if err := yaml.Unmarshal([]byte(doc), &want); err != nil {
+				t.Fatalf("yaml.v3 rejects the fixture: %v", err)
+			}
+			got, err := yamledit.SetScalar([]byte(doc), []string{"c"}, "2")
+			if err != nil {
+				t.Fatalf("SetScalar: %v", err)
+			}
+			if w := strings.Replace(doc, "c: 1", "c: 2", 1); string(got) != w {
+				t.Fatalf("got %q, want %q", got, w)
+			}
+		})
 	}
 }
