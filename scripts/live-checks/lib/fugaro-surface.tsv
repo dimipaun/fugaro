@@ -176,6 +176,7 @@ cmd	project routing show
 cmd	project routing unset
 cmd	project show
 cmd	project sync
+cmd	project use
 cmd	reaper
 cmd	recipe
 cmd	recipes
@@ -1176,6 +1177,8 @@ flag	project sync	value		--gcp-project
 flag	project sync	value		--github-app-id
 flag	project sync	value		--project
 flag	project sync	value		--region
+flag	project use	bool		--json
+flag	project use	bool	-h	--help
 flag	reaper	bool		--dry-run
 flag	reaper	bool	-h	--help
 flag	reaper	value		--config
@@ -1644,8 +1647,12 @@ flag	tell	value		--project
 flag	tell	value		--region
 flag	troubleshoot	bool		--json
 flag	troubleshoot	bool	-h	--help
+flag	troubleshoot	value		--config
+flag	troubleshoot	value		--gcp-project
 flag	troubleshoot	value		--max-budget-usd
 flag	troubleshoot	value		--max-turns
+flag	troubleshoot	value		--project
+flag	troubleshoot	value		--region
 flag	update	bool		--ask
 flag	update	bool		--bake-repos
 flag	update	bool		--check

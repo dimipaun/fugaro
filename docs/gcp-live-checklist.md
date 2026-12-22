@@ -1266,6 +1266,8 @@ probe account carries predefined grants only).
 | 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
+| 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
+| 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
@@ -29964,6 +29966,53 @@ gcloud run jobs list --project=<sandbox project> --region=<region>
 **Passes when** (a) steps 1 to 4 and (b) hold. **Fails when** any step errors with `Image … not found`, any step is refused, or the jobs need a command beyond these.
 
 **Restore.** Nothing to undo; `fugaro project repos rm bitbucket/<ws>/<tools-repo>` if the sandbox should not keep it.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1540: a new project comes up with `fugaro setup --create-project`, also after a failed first apply (new sandbox projects, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md) tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1** (issues #6108, #6110, #6114, #6118, #6119). **Owner-run**, on the release carrying them. `<new-id>` is a new project ID, `<acct>` a billing account.
+
+```bash
+# === Check 1540: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1540 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1540 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1540 stopped: never belong" >&2; exit 1; }
+echo "Check 1540 ready"
+```
+
+1. `fugaro setup --create-project <new-id> --billing-account <acct>` with billing linked. **FACT:** the setup completes and the policy stage reports no `budget.mode` drift (B1). A pass does not prove T1, whose bug is a race: its proof is its hermetic test.
+2. On a second new project, interrupt the first apply (Ctrl-C once during the installation step, and let Terraform stop cleanly), then rerun the same command with no `--operator` or `--admin`. **FACT:** the rerun asks no wizard question, applies the installation with the first run's members, and `fugaro managed status --project <new-id>` says managed (S1, S3). A held state lock instead is U4: record it.
+3. `fugaro secrets set <name> --project <new-id>`. **FACT:** it stores the secret (A1).
+4. `fugaro update --project <new-id>`. **FACT:** no managed-gate `cover` refusal, and the local config holds `image_source` (I1).
+5. On the project #6119 was filed from (a 0.43 `--create-project` installation with no `image_source`): `fugaro update --project <that-project>`. **FACT:** it converges with no `cover` refusal and the local config ends with `image_source`.
+
+**Passes when** steps 1 to 5 hold. **Fails when** any step is refused, a wizard question is asked on the rerun, or `image_source` stays missing.
+
+**Restore.** Delete both sandbox projects.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1541: a `--context <repo>@<ref>` on a private Bitbucket repository launches (a sandbox project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md) tasks **C1** and **C2** (issue #6147). **Owner-run**, on the release carrying both, after `fugaro update`. `<ws>/<caller>` and `<ws>/<private-upstream>` are private Bitbucket repositories the sandbox admits.
+
+```bash
+# === Check 1541: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1541 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1541 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1541 stopped: never belong" >&2; exit 1; }
+echo "Check 1541 ready"
+```
+
+1. `fugaro run --repo <ws>/<caller> --context <ws>/<private-upstream>@<branch> --task-file brief.md`. **FACT:** it launches, and `fugaro runs show <id> --json` names the 40-hex commit of that branch.
+2. The same with `@<tag>`. **FACT:** it launches and names the 40-hex commit of that tag (U2: an annotated tag must answer with the commit, not the tag object).
+
+**Passes when** both hold. **Fails when** either is refused with "a private Bitbucket repository takes no @ref", or names a hash that is not the commit.
+
+**Restore.** Cancel both runs.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

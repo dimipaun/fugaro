@@ -149,3 +149,24 @@ func TestReposAddLowerCasesTheWorkflowImageKey(t *testing.T) {
 		}
 	}
 }
+
+// TestReposAddKeepsTheKeyOfAWorkflowThatPinsTheDefault: update keeps a key whose
+// workflow names its entry with image_name:, even when that entry is the default
+// in the catalog and the node, so the enrolment writes it too.
+//
+// Mutation (run, restore): drop the Source check before workflowKeyRedundant in reposEnrolmentImage.
+func TestReposAddKeepsTheKeyOfAWorkflowThatPinsTheDefault(t *testing.T) {
+	r := enrolRig(t)
+	enrolCheckout(t, strings.Replace(enrolCheckoutYAML, "web: {", "web: { image_name: team,", 1))
+	node := addPolicyNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"}},
+	}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	if _, _, err := r.enrol(t, enrolRepo, "--no-apply"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.addLocal(t).WorkflowImages[enrolWorkflowKey]; got != "team" {
+		t.Errorf("workflow_images = %v, want %s = team", r.addLocal(t).WorkflowImages, enrolWorkflowKey)
+	}
+}
