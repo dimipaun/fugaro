@@ -35,7 +35,9 @@ Eight independent bug reports, one module each; no module needs another's interf
 - F5 (Exists). `projectStage.read` (`internal/cli/init_project.go`) sets `r.resumedCreation` from the `fugaro_created` label (`infra.CreatedLabelKey`) before the installation stage; a project that holds Fugaro's objects without the label is refused earlier (`freshOnly`). This is the signal the resume keys on.
 - F6 (Exists). The managed marks are written only by `(*initEngine).markCreated` (`internal/cli/init.go`), at the end of the converge and only once `r.res.Outputs.RunsBucket` is set by `writeConfig`. A failed first apply leaves no marks (the issue's comment). Once the resume applies, the existing `markCreated` writes them; no early mark is needed (D4780).
 - F7 (Exists). The wizard re-asks by design: `wizardStage.askRigor`/`askBudget` (`internal/cli/setup.go`) skip only on `--rigor`/`--budget`. `projectStage.pauseBecause` carries only the bake answer (`carryBakeAnswer`); `carryRigorAnswer` (writes `RigorPending`) runs only in `writeConfig`; no local-config member holds the budget answer (D4782).
-- F8 (Exists). `defaultMembers` (`internal/cli/init_members.go`) defaults `--operator`/`--admin` to the caller only on a first run; the resume stays a first run, so it keeps them.
+- F8 (Exists). `defaultMembers` (`internal/cli/init_members.go`) defaults `--operator`/`--admin` to the caller only on a first run and only when the run names none; the resume stays a first run.
+- F32 (Gap, review round 1). The members a first run applied reach the file only in `writeConfig`; a pending config written before the apply holds none, so a resume without the same flags would apply the caller alone and drop the first run's `--operator`/`--admin`. The same holds for a complete installation whose `writeConfig` failed. S1 therefore carries the run's member lists into the pending write, and refuses the resume when the project already carries the managed marker (the installation was finished).
+- F33 (Gap, review round 1). With `--firebase-project` the installation stage is skipped and the Firebase stage does the first apply; its first-run branch (`newInstallationStage`'s Firebase twin in `init_stages.go`) also asks `installationExists` and then skips `defaultMembers`. The resume rule covers both sites.
 
 ### budget-mode-drift (#6110)
 
@@ -45,6 +47,7 @@ Eight independent bug reports, one module each; no module needs another's interf
 ### not-managed-refusal (#6112)
 
 - F11 (Exists). The refusal is `managedRequired` (`internal/cli/managed_require.go`); the reason comes from `readFact` (`internal/infra/managed/read.go`). The refusal is a line of `internal/cli/testdata/laconic_allowlist.txt`; `laconicAllowlistMax` (`laconic_census_test.go`) must come down with it.
+- F12a (Rule, review round 1). `managedFlagCommand` prints the command with nothing after it (D2213: the project it flags is the installation's own), and `checkFenceRefusal` pins that. The short refusal therefore names no project after the command, and the short reason is capped at 45 characters so the line stays under 140 with a 30-character project ID.
 - F12 (Gap). The reason has many cases (no label, a label of another value, the bucket missing or another project's, no `fugaro=managed` bucket label, no marker, a marker naming another project, refused version and budget shapes). A failed read never reaches the refusal (`managedWriteAllowed` fails open with a warning). The short form must still tell the cases apart (D4785).
 - F13 (Rule). `TestTheNoLabelReasonNamesNoCommand` (`internal/infra/managed/read_test.go`, decisions §5 of `docs/managed-projects/task-3.0-decisions.md`, marked vetoable) keeps the *reason* free of a command. The short refusal names the command and the reason does not, so the rule holds.
 - F14 (Exists). Tests pin "run by its owner at their own terminal": `managed_require_test.go` (`checkFenceRefusal`), `image_build_managed_test.go`, `update_budget_mode_test.go`, `update_selfflag_test.go`. The plugin describes the refusal in prose only (`plugin/skills/update/SKILL.md`, `reference/states.md`, `plugin/skills/setup/reference/managed.md`): "the project, which of the two marks is missing, and the one command" still holds.
@@ -58,13 +61,14 @@ Eight independent bug reports, one module each; no module needs another's interf
 ### intake-admin-list (#6118)
 
 - F18 (Exists). `adminOnly` → `isAdmin` (`internal/intake/handlers.go`) reads `BucketAdminList.Admins` (`internal/intake/gcp.go`), which wraps any read error; a missing object is `blobx.ErrNotExist` (a 403 folds into it too). `(*call).fail` (`internal/intake/server.go`) maps it to the catch-all `state_unavailable`.
-- F19 (Wrong, in the code). `(*initEngine).writeAdminList` (`internal/cli/update.go`) returns at once unless the door is `update`, and its comment says a project setup just created "has no admins to derive from". A creating first run seeds the roster from its members (`migrateAccess` → `seedNode`, `internal/cli/update_access.go`, landed by `landSeed`), and `defaultMembers` makes the caller an admin, so the list is derivable.
+- F19 (Exists; corrected in review round 1). `(*initEngine).writeAdminList` (`internal/cli/update.go`) returns at once unless the door is `update`, and its comment says a project setup just created "has no admins to derive from". That is true today: `syncAccess` (`internal/cli/update_access.go`) returns before any seed when `lc.Budget.RTDBURL` is empty, which it is on a creating first run (the Firebase stage creates the database later in the run), and `migrateAccess` says "the node is written by the next converge". Dropping the door check alone would publish an empty list and turn `state_unavailable` into `not_admin`. The fix seeds the roster from the run's own lists once the Firebase stage has made the database, then derives the list (R4). `TestSetupWritesNoAdminList` (`update_adminlist_test.go`, a setup over an existing installation) keeps holding: only a creating first run writes.
 - F20 (Exists). The CLI already maps `state_unavailable` to a remote error carrying the intake's message (`internal/cli/secrets_intake.go`). Changing the message, not the code, needs no wire change and reads on every CLI (R4).
 
 ### image-source (#6119)
 
 - F21 (Exists). `baseOwner` (`internal/cli/init_images.go`) is the owner half of `lc.ImageSource`, empty when none is recorded, by design (design §3.6). `Cover.pinOK` (`internal/infra/tf/cover.go`) refuses an empty owner, and the refusal prints the expected path with it (`fugaro-ghcr//fugaro-<kind>`).
 - F22 (Gap). `ImageSource` is written in one place, `imagesStage.record`, after an early return when the run pins no base kind; `pinBaseFirst` pins the base before the loop and "writes nothing". The copy source falls back to `mirror.DefaultSources` (`imagesStage.allow`), so a setup can copy from the default owner and record none. Which path the reporter's run took is U1; the fix covers both (D4783).
+- F34 (Gap, review round 1). The stage order is installation, firebase, images (`initStages`), and the cover refusal fires in the installation stage, so a write in `imagesStage.record` alone never runs on an installation already broken this way: `fugaro update` would stop before it. The owner is set in memory before the gate instead (`pinBaseFirst`, `internal/cli/init_images.go`, which the installation stage calls before its apply) and persisted by `record`; on `update`, which refuses `--image-source`, `allow()[0]` is `mirror.DefaultSources[0]`, the source such an installation was copied from. No new owner source is added (D4783, amended).
 - F23 (Exists). `sharedcfg.go` already falls back to `mirror.DefaultSources[0]` for its own owner; the gate deliberately does not (D4783 keeps it so).
 
 ### orchestrator-switch (#6143)
@@ -73,6 +77,8 @@ Eight independent bug reports, one module each; no module needs another's interf
 - F25 (Exists). `project policy publish` copies it forward (`internal/cli/project_cmd.go`); `fugaro settings orchestrator_enabled` reads it (`settings_cloud.go`); no command writes it. The settings registry row has `Layers: [policy]` and no local key.
 - F26 (Exists). `settings set`'s refusal names a writer when a `settings.RegisterWriter` row exists (`settingsRefusalNamesTheWriter`, `internal/cli/settings_set.go`); naming the new command is one row.
 - F27 (Gap). `fugaro orchestrator` is already a top-level command family; the new subcommand sits under `fugaro project` (D4786), where the switch's other owner writes live.
+- F35 (Gap, review round 1). `runProjectPolicyPublish` (`internal/cli/project_cmd.go`) rebuilds the whole node from the local config, so the new command reads the live node, changes the one key and writes it conditionally on the read. On a managed project the deterministic gate (`internal/cli/project_policy_managed.go`) refuses an agent's change to any member no rule judges; `orchestrator_enabled` is one, so D4786's "off works anywhere" needs a rule there that admits `false` and refuses clearing.
+- F36 (Exists). `internal/cli/testdata/writer_gaps.golden` lists `orchestrator_enabled open:no-writer`, checked by `writer_conformance_test.go`; the new writer row changes that line. The new command needs its `website/content/cli-reference.md` entry (`docs_website_cliref_test`).
 
 ### context-ref-bitbucket (#6147)
 
@@ -88,8 +94,8 @@ Eight independent bug reports, one module each; no module needs another's interf
 | D4780 | #6108: a rerun with `setup_pending`, installation state and this project's `fugaro_created` label | Resume as a first run: plan and apply the installation with the same default members; `markCreated` marks the project at the end as today; `newMachineConfig` stays for a true new machine | Recommendation. The fix the issue asks for, and the marks follow with no second write |
 | D4781 | #6108: the no-pause case (F4) | A creating first run writes its config with `setup_pending: installation` and the carried answers just before the first apply | Recommendation. One rule covers both cases |
 | D4782 | #6108: what the pause carries | Rigor (existing `rigor_pending`) and budget (a new `budget_pending` local member, read by `askBudget`, cleared by `markCreated`) | Recommendation. No question is asked twice |
-| D4783 | #6119: which fix | Setup records `image_source` (the source it copied from) whenever the config has none, even with no base pin changed; a gate refusal with no `image_source` says so in one line. `baseOwner` stays fail-closed | Recommendation. Keeps the trust rule of design §3.6 |
-| D4785 | #6112: how short | The managed read gains a short reason per case; refusal is `<project> is not managed (<short>): run fugaro managed flag <project> at your own terminal`; the long reason stays in `managed status --json` and the log | Recommendation |
+| D4783 | #6119: which fix | Setup records `image_source` (the source it copied from) whenever the config has none, even with no base pin changed; a gate refusal with no `image_source` says so in one line. `baseOwner` stays fail-closed | Recommendation. Keeps the trust rule of design §3.6. **Amended after review (round 1, F34):** the owner is filled before the gate, in the installation stage, on setup and update alike, so an installation already broken this way converges with `fugaro update`; `record` persists it. Confirm (O1) |
+| D4785 | #6112: how short | The managed read gains a short reason per case; refusal is `<project> is not managed (<short>): run fugaro managed flag <project> at your own terminal`; the long reason stays in `managed status --json` and the log | Recommendation. **Amended after review (round 1, F12a):** no project after the command (D2213): `<project> is not managed (<short>): run fugaro managed flag at your own terminal` |
 | D4786 | #6143: the writer | `fugaro project orchestrator off|on --project P` writes the published node through the publish path; `off` (tightening) works anywhere; `on` (widening, clears the field) is refused in a coding agent's session; a `RegisterWriter` row makes `settings set` name it | Recommendation |
 | D4787 | #6147: the route | Resolve through the person proxy with `/refs?q=name="X"` (`CallRefList`, already admitted); no proxy rule change; GitHub unchanged | Recommendation. No allow-list is widened |
 | D4788 | Release | Join the confirmed 0.46.0 list; not in a gate | Recommendation |
@@ -100,7 +106,7 @@ Eight independent bug reports, one module each; no module needs another's interf
 - R1 (#6110). The read-back compares `publishedMode(lc.BudgetMode())`, the value publish writes. Setup keeps writing `""`.
 - R2 (#6108). The resume routes on `firstRun() && lc.SetupPending != "" && resumedCreation != ""`; with no config file the path is unchanged (a second person's machine), since D4781 makes the creator always hold one.
 - R3 (#6114). `google_service_account.profile_job` gains `depends_on = [module.installation]`, as its two siblings have; a text pin in `internal/infra/installation_test.go` fails any resource outside the module in that root that lacks it. No `time_sleep` and no new module output.
-- R4 (#6118). `writeAdminList` runs on setup's creating run as on update's (its other guards unchanged), so a new project's first `secrets set` works. The intake answers a missing list with the same `state_unavailable` code and a message naming it: `the intake's admin list (admin/intake-admins.json) is missing or unreadable: run fugaro update`. No wire change (F20).
+- R4 (#6118, corrected in review round 1). On setup's creating first run, once the Firebase stage has made the database, the roster is seeded from the run's own member lists (`seedNode`/`landSeed`, as a migration would) and `writeAdminList` then runs as on update's (its other guards unchanged), so a new project's first `secrets set` works. A setup over an existing installation still writes no list. The intake answers a missing list with the same `state_unavailable` code and a message naming it: `the intake's admin list (admin/intake-admins.json) is missing or unreadable: run fugaro update`. No wire change (F20).
 - R5 (#6143). `on` clears the field rather than writing `true` (absent is on, A4), so an older reader sees what it always did.
 
 ## Open tensions
@@ -109,10 +115,11 @@ None.
 
 ## Open items
 
-None.
+- O1. Confirm D4783 as amended after review: the empty `image_source` is filled before the gate on `update` too, from `mirror.DefaultSources[0]`.
+- O2. Review round 1 notes that D4786 lets a coding agent's session turn a project's orchestrator off (a tightening, but it stops the owner's daemon). The answer stands as given; the gate rule of plan task O2 is where it would change.
 
 ## UNVERIFIED
 
 - U1. Which path left the reporter's config with no `image_source`: `record`'s early return, or the images stage skipped. The D4783 fix covers both; Check 1530 settles it on a real project (owner).
 - U2. Whether Bitbucket's `/refs?q=name="X"` answers an annotated tag with the commit or the tag object's hash. C1's test fixture states the shape it assumes; Check 1531 settles it (owner).
-- U3. That `writeAdminList` on setup's run reads the roster `landSeed` wrote in the same run (the tail step runs after the installation root). A1's test pins it hermetically; Check 1530 confirms it live.
+- U3. That seeding the roster after the Firebase stage, in the same run, is admitted by the database rules the Firebase stage just deployed. A1's test pins the order hermetically; Check 1530 confirms it live.

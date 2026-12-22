@@ -7,8 +7,8 @@ Owner: Dimi Paun. `spec.md` holds issues #6108, #6110, #6112, #6114, #6118, #611
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The issues as filed |
-| [reconciliation.md](reconciliation.md) | Eight modules, findings F1–F31, decisions D4780–D4789 with the owner's answers, resolutions R1–R5, UNVERIFIED U1–U3. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 11 tasks in two levels; Checks 1530 and 1531. No task approved |
+| [reconciliation.md](reconciliation.md) | Eight modules, findings F1–F36, decisions D4780–D4789 with the owner's answers (D4783 and D4785 amended after review), resolutions R1–R5, open items O1–O2, UNVERIFIED U1–U3. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 13 tasks in two levels; Checks 1530 and 1531. No task approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Numbers taken: decisions D4780–D4799 (D4780–D4783, D4785–D4789 used; D4784 unused), Checks 1530–1539 (1530, 1531 used).
