@@ -84,6 +84,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -263,6 +264,11 @@ func workspaceGrantScope(value string) (accesslib.Scope, error) {
 	scope, err := accesslib.ParseScope(value)
 	if err != nil {
 		return accesslib.Scope{}, userErr("--scope: %v", err)
+	}
+	for _, p := range scope.Repos {
+		if err := projectpolicy.ValidWritePattern(p); err != nil {
+			return accesslib.Scope{}, userErr("--scope: %v", err)
+		}
 	}
 	return scope, nil
 }

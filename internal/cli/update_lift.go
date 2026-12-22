@@ -147,6 +147,10 @@ type liftPlan struct {
 	url   string // the runs bucket, as this machine reads it
 	lines []string
 
+	// unread is whether a repository could not be read, which a moved
+	// credentials service may now serve.
+	unread bool
+
 	// named is the repositories this run found still writing something this
 	// release refuses, which is what the stage's own sentence counts.
 	named int
@@ -230,6 +234,7 @@ func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held [
 	p.nameUnlisted(patterns, repos)
 	for _, r := range repos {
 		if r.Unreadable != "" {
+			p.unread = true
 			continue
 		}
 		if slices.Contains(held, r.Repo) {
@@ -419,18 +424,31 @@ func liftProjectAdmits(ctx context.Context, e *initEngine, lc *localcfg.Config, 
 // (D3306, R12). A read that failed is the repository's own one-line reason and
 // never the caller's error, so a project with one unreachable repository still
 // names what the others write.
+//
+// The read is the run's own (readOnce), except in a coding agent's session,
+// where that one is refused and lift keeps reading as its own opener does.
 func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Config, admits []string) ([]lift.Repo, []string, error) {
 	in := repofiles.Input{Admits: admits}
 	for name, r := range lc.Repos {
 		in.Repos = append(in.Repos, repofiles.Listed{Repo: name, Provider: r.Provider})
 	}
+	read, open := repofiles.Read, liftOpener(ctx, e, lc)
+	if refuseKeyReadInAgent(os.Getenv, enrolledReadCommand, enrolledReadWhat) == nil {
+		// The memo is keyed by the name the enrolled read uses, and its entry
+		// answers every later step, so it is read with their extra paths.
+		for i := range in.Repos {
+			in.Repos[i].Repo = enrolledRepoName(in.Repos[i].Repo)
+		}
+		in.ExtraPaths = enrolledExtraPathsFor(updateExtraPaths)
+		read, open = e.reposState.readOnce, enrolledReadOpener(&cloudEnv{lc: lc, enrolledInRun: true})
+	}
 	slices.SortFunc(in.Repos, func(a, b repofiles.Listed) int { return strings.Compare(a.Repo, b.Repo) })
-	read, patterns, err := repofiles.Read(ctx, in, liftOpener(ctx, e, lc))
+	repos, patterns, err := read(ctx, in, open)
 	if err != nil {
 		return nil, nil, err
 	}
-	out := make([]lift.Repo, 0, len(read))
-	for _, r := range read {
+	out := make([]lift.Repo, 0, len(repos))
+	for _, r := range repos {
 		lr := lift.Repo{Repo: r.Repo, Provider: r.Provider, Config: r.YAML, Branch: r.Branch, Unreadable: r.Unread}
 		for _, f := range r.Recipes {
 			lr.Recipes = append(lr.Recipes, lift.RecipeFile{Path: f.Path, Data: f.Data})

@@ -7285,6 +7285,7 @@ Subcommands:
 
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
+- `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
@@ -7495,6 +7496,30 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project destroy`
+
+Delete a project: what Fugaro made in the cloud, and this machine's files
+
+Delete a project for good: what Fugaro made in the cloud, then this machine's
+files for it. What setup adopted is left and named.
+
+Only the owner runs it, at a terminal, on the machine that holds the project's
+config file, typing the Firebase project's ID. It refuses a coding agent's
+session, a workspace owner or member, and runs in flight.
+
+Usage: `fugaro project destroy --project NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for destroy |
+| `--project` | string | "" | no | the project to delete (required) |
 
 Subcommands:
 

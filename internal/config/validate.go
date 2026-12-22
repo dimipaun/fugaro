@@ -297,6 +297,7 @@ func Validate(c *Config) []Problem {
 			ps = append(ps, validateCacheEntry(fmt.Sprintf("%s.cache[%d]", p, i), ce)...)
 		}
 		ps = append(ps, validateWorkflowSecrets(p, w.Secrets)...)
+		ps = append(ps, validatePublications(p, w.Publications)...)
 		if w.Resources.CPU < 1 {
 			add(p+".resources.cpu", "must be at least 1 (the compute backend checks its own limits)")
 		}
@@ -1128,6 +1129,48 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 // at its head, for the same reason ReservedClaudeAccountName is: several docs
 // cite this file by line.
 var EnvNameRE = envNameRE
+
+var publicationNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// validatePublications checks the publications declared at p: each name is in
+// one entry only, so it maps to one build.
+func validatePublications(p string, pubs []Publication) []Problem {
+	var ps []Problem
+	add := func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]bool{}
+	for i, pub := range pubs {
+		at := fmt.Sprintf("%s.publications[%d]", p, i)
+		if len(pub.Names) == 0 {
+			add(at+".names", "is required")
+		}
+		for j, n := range pub.Names {
+			np := fmt.Sprintf("%s.names[%d]", at, j)
+			if !publicationNameRE.MatchString(n) {
+				add(np, "must be lower-case letters, digits and dashes")
+			} else if seen[n] {
+				add(np, "%s is declared twice", n)
+			}
+			seen[n] = true
+		}
+		for _, l := range []struct {
+			key  string
+			cmds []string
+		}{{"build", pub.Build}, {"version", pub.Version}} {
+			if len(l.cmds) == 0 {
+				add(at+"."+l.key, "is required")
+			}
+			for j, c := range l.cmds {
+				if strings.TrimSpace(c) == "" {
+					add(fmt.Sprintf("%s.%s[%d]", at, l.key, j), "is empty")
+				}
+			}
+		}
+		ps = append(ps, validateWorkflowSecrets(at, pub.Secrets)...)
+	}
+	return ps
+}
 
 // validateWorkflowSecrets checks the secrets a workflow declares at p — its
 // name and the variable it maps to — for both a repository's own merged

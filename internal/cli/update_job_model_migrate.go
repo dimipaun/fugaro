@@ -313,16 +313,17 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 // D3614) needs the file's bytes, and a workflow's dockerfile: is known only
 // once its fugaro.yaml is parsed.
 //
-// It reads without the run's memo, and that is the point: the run's own read is
-// made later, by the stages, with the extra paths they ask for, and a step that
-// filled the memo first would answer them with a list missing theirs.
+// It reads without the run's list memo, so that the stages' list is built with
+// their own extra paths; what it fetches is shared with them (Reads).
 func (e *initEngine) jobModelViews(ctx context.Context) []repoView {
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
+	in := enrolledIn{LC: e.lc, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true}
+	views, _ := enrolledRepos(ctx, in)
 	paths := jobModelDockerfilePaths(views)
 	if len(paths) == 0 {
 		return views
 	}
-	withFiles, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: paths, InRun: true, PublishedLayer: true})
+	in.ExtraPaths = append(slices.Clone(updateExtraPaths), paths...)
+	withFiles, _ := enrolledRepos(ctx, in)
 	if len(withFiles) != len(views) {
 		return views
 	}

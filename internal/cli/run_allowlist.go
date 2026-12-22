@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
@@ -119,16 +118,17 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	env.launchWarn = warn
 	if found {
 		// Every repository this launch asks about, in one question.
-		patterns, repos := p.AllowRepos, []string{canonical}
-		if p.BitbucketToken != nil {
-			patterns = append(slices.Clone(patterns), p.BitbucketToken.AllowRepos...)
-		}
+		repos := []string{canonical}
 		for _, repo := range contextBareNames(spec.ContextRepos) {
 			if c, err := projectpolicy.Canonical(kind, repo); err == nil {
 				repos = append(repos, c)
 			}
 		}
-		env.bbProjectsOf().Want(patterns, repos...)
+		// Once per list: a plain entry of one admits nothing by the other.
+		env.bbProjectsOf().Want(p.AllowRepos, repos...)
+		if p.BitbucketToken != nil {
+			env.bbProjectsOf().Want(p.BitbucketToken.AllowRepos, repos...)
+		}
 	}
 	if err := requireLaunchAccess(ctx, env, accesslib.ActionLaunch, canonical, "nothing was launched"); err != nil {
 		return err
