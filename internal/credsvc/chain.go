@@ -634,7 +634,7 @@ type planReads struct {
 // a call.
 func (s *Server) offering(ctx context.Context, reads *planReads, b *Bundle) ([]creds.Credential, error) {
 	if !reads.offeredRead {
-		offered, err := scopeOfCall(ctx, s).Offering().Offering(ctx, b)
+		offered, err := s.offeringOf(ctx, b)
 		if err != nil {
 			return nil, err
 		}
@@ -770,7 +770,11 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		if !ok {
 			return out, nil, nil
 		}
-		if !sourceAdmits(shared, canonical) {
+		admitted, err := s.sourceAdmits(ctx, shared, canonical)
+		if err != nil {
+			return out, nil, err
+		}
+		if !admitted {
 			return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
 		}
 		if project {
@@ -804,7 +808,11 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 			return out, nil, nil
 		}
 		c.Provider = src.Provider
-		if !sourceAdmits(shared, canonical) {
+		admitted, err := s.sourceAdmits(ctx, shared, canonical)
+		if err != nil {
+			return out, nil, err
+		}
+		if !admitted {
 			return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
 		}
 		out.members = []creds.Credential{c}
@@ -825,7 +833,11 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		// A model the map does not spell for Vertex never reaches here (the top
 		// of this function, D3175), which is the same rule serveVertex applies
 		// again to the call it is handed.
-		if !sourceAdmits(shared, canonical) {
+		admitted, err := s.sourceAdmits(ctx, shared, canonical)
+		if err != nil {
+			return out, nil, err
+		}
+		if !admitted {
 			return out, []Tried{{Name: config.CredentialVertex, Tier: wireTier(creds.TierB), Reason: ReasonNotAdmitted}}, nil
 		}
 		out.vertex = &src
@@ -1013,8 +1025,11 @@ func sourceNameOf(src routing.Source) string {
 // list is no longer read, so a migrated table that writes none serves every
 // admitted repository and a stale list never widens or narrows it.
 // A nil policy or an empty repository admits nobody.
-func sourceAdmits(shared *projectpolicy.Policy, canonical string) bool {
-	return shared != nil && canonical != "" && projectpolicy.AdmitRepo(shared.AllowRepos, canonical)
+func (s *Server) sourceAdmits(ctx context.Context, shared *projectpolicy.Policy, canonical string) (bool, error) {
+	if shared == nil || canonical == "" {
+		return false, nil
+	}
+	return s.admits(ctx, shared, shared.AllowRepos, canonical)
 }
 
 // ---------------------------------------------------------------------------

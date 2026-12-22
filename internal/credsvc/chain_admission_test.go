@@ -1,9 +1,11 @@
 package credsvc
 
 import (
+	"context"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
@@ -22,7 +24,7 @@ func TestChainSourceGatedByAllowRepos(t *testing.T) {
 		t.Run(string(src.Kind), func(t *testing.T) {
 			s := chainFixture(t, nil)
 			for _, repo := range []string{testRepo, testOtherRepo} {
-				if !sourceAdmits(s.policy.shared, repo) {
+				if !admitsSource(s, s.policy.shared, repo) {
 					t.Errorf("%s with no admit list refuses %s, want it served: allow_repos is the gate (D4209)", src.Kind, repo)
 				}
 			}
@@ -33,13 +35,13 @@ func TestChainSourceGatedByAllowRepos(t *testing.T) {
 func TestChainSourceRefusesOutsideAllowRepos(t *testing.T) {
 	s := chainFixture(t, nil)
 	s.policy.shared.AllowRepos = []string{testOtherRepo}
-	if sourceAdmits(s.policy.shared, testRepo) {
+	if admitsSource(s, s.policy.shared, testRepo) {
 		t.Errorf("%s is admitted, which allow_repos does not admit", testRepo)
 	}
-	if sourceAdmits(nil, testRepo) {
+	if admitsSource(s, nil, testRepo) {
 		t.Error("a nil policy admits a repository, want the fail-closed refusal")
 	}
-	if sourceAdmits(s.policy.shared, "") {
+	if admitsSource(s, s.policy.shared, "") {
 		t.Error("an empty repository is admitted")
 	}
 
@@ -62,4 +64,9 @@ func TestChainSourceServesEveryAdmittedRepo(t *testing.T) {
 	if got := w.picked(t); got.Tier != creds.TierB {
 		t.Errorf("a key source with no admit list served %q (tier %s), want the repository's paid key", got.Name, got.Tier)
 	}
+}
+
+func admitsSource(s *svc, shared *projectpolicy.Policy, repo string) bool {
+	ok, err := s.server.sourceAdmits(context.Background(), shared, repo)
+	return ok && err == nil
 }
