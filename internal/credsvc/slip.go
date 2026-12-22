@@ -1131,7 +1131,17 @@ func (s *Server) grantResolvedPool(ctx context.Context, req SlipGrantRequest, ca
 	if found && d.Project == project {
 		return "", nil
 	}
-	ref, ok, err := launcherPools{s: s}.LauncherPool(ctx, caller.Principal, "")
+	// The sole pool is read directly, not through LauncherPool: that would read the
+	// designation a second time, and one written in between must not be pinned.
+	shared, ok, err := sharedPolicy(ctx, s)
+	if err != nil {
+		s.log.Error("credsvc: the policy could not be read", "error", err)
+		return "", errPersonalPoolUnread
+	}
+	if !ok || !migrated(shared) {
+		return "", nil
+	}
+	sole, err := launcherPools{s: s}.solePersonalPool(ctx, caller.Principal, project)
 	var two *errTwoPersonalPools
 	if errors.As(err, &two) {
 		return "", err
@@ -1140,10 +1150,10 @@ func (s *Server) grantResolvedPool(ctx context.Context, req SlipGrantRequest, ca
 		s.log.Error("credsvc: a personal pool could not be read", "error", err)
 		return "", errPersonalPoolUnread
 	}
-	if !ok {
+	if poolHeldByNode(sole, shared) {
 		return "", nil
 	}
-	return ref.Pool, nil
+	return sole, nil
 }
 
 // grantNamedPools is the pools a grant names OUTRIGHT, in the order this route

@@ -127,3 +127,23 @@ func TestAPinnedPoolNeverShadowsAPublishedName(t *testing.T) {
 		t.Errorf("the walk served a personal pool named %q that the node holds", lpOtherPool)
 	}
 }
+
+func TestAPinnedPoolSurvivesAPauseAndResume(t *testing.T) {
+	s := newPauses(t, nil)
+	sl := s.claimedSlip(t, 3600, testSlipCredential)
+	s.db.Set(creds.PathSlip(sl.id)+"/resolved_pool", json.RawMessage(`"solo"`))
+	s.pauseOK(t, sl)
+	rec, found := s.record(t, s.slug, s.run)
+	if !found || rec.ResolvedPool != "solo" {
+		t.Fatalf("the pause record is %+v (found %v), want the slip's pinned pool %q", rec, found, "solo")
+	}
+}
+
+func TestASlipWithoutAPinResolvesPerCall(t *testing.T) {
+	s := newPauses(t, nil)
+	sl := s.claimedSlip(t, 3600, testSlipCredential)
+	s.pauseOK(t, sl)
+	if rec, found := s.record(t, s.slug, s.run); !found || rec.ResolvedPool != "" {
+		t.Fatalf("the pause record is %+v (found %v), want no pin for a slip with none", rec, found)
+	}
+}
