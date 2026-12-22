@@ -53,9 +53,6 @@ const (
 	// doctorRoutingBundleID is a source whose secret this installation's bundle
 	// does not hold, read from the document itself.
 	doctorRoutingBundleID = "routing-bundle-source"
-	// doctorRoutingLauncherPoolID is a chain that goes out on the launcher's
-	// pool where this project declares no pool for a designation to name.
-	doctorRoutingLauncherPoolID = "routing-launcher-pool"
 	// doctorRoutingPauseID is a table that goes out on a pool where the
 	// installation records no resident orchestrator, so a run whose pools are
 	// exhausted ends with no credential rather than pausing (D3186).
@@ -110,7 +107,6 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 			Fix:     doctorRoutingFix(p)})
 	}
 	out = append(out, doctorRoutingBundleChecks(ctx, lc, repos, checkBitbucketToken)...)
-	out = append(out, doctorRoutingLauncherPoolChecks(lc)...)
 	out = append(out, doctorRoutingPauseChecks(lc)...)
 	out = append(out, doctorContinueChecks(lc)...)
 	return out
@@ -123,7 +119,7 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 // the table's, and the pool is what has to hold it.
 func doctorRoutingFix(p routing.Problem) string {
 	if p.Code == routing.CodeLoneSubscription {
-		return selfCommand() + " accounts pool add NAME [MEMBER...] (a pool may be a pool of one)"
+		return selfCommand() + " accounts pool add --shared NAME [MEMBER...] (a pool may be a pool of one)"
 	}
 	return selfCommand() + " routing set (writes the entry this line is about)"
 }
@@ -320,36 +316,6 @@ func doctorRoutingBundleFix(s routing.Source, repo, secret string) string {
 		return set
 	}
 	return set + " stores this repository's own key, and then " + selfCommand() + " update copies it into the bundle"
-}
-
-// doctorRoutingLauncherPoolChecks is a chain that goes out on the launcher's
-// pool where this project declares no pool at all.
-//
-// A launcher-pool source names no pool in the table: which pool serves is
-// decided per run, from the run's launcher and the pool its launch named, out of
-// the designations (D3176, D3180, and the store PL4 ships). doctor reads no
-// designation — the shape is C2's, the store is not written yet — so what it can
-// answer is the state that makes one impossible: a designation names a pool this
-// project must declare, and a project with no pool block has none for anyone to
-// designate, so that source is skipped on every run of every launcher and the
-// call falls to the chain's next source. The state where the project declares
-// pools and nobody has designated one is the one this check cannot see, and it
-// says so by staying silent rather than by guessing.
-func doctorRoutingLauncherPoolChecks(lc *localcfg.Config) []doctorCheck {
-	names := 0
-	for _, e := range lc.ModelRouting {
-		for _, s := range e.Chain {
-			if s.Kind == routing.KindLauncherPool {
-				names++
-			}
-		}
-	}
-	if names == 0 || len(lc.Pools) > 0 {
-		return nil
-	}
-	return []doctorCheck{{ID: doctorRoutingLauncherPoolID, Severity: "warning",
-		Problem: fmt.Sprintf("the table goes out on the launcher's pool in %d place(s), and this project declares no pool at all: no launcher has one to designate, so that source is skipped on every run and the call falls to the chain's next source", names),
-		Fix:     selfCommand() + " accounts pool add NAME [MEMBER...] declares the project's pools"}}
 }
 
 // doctorRoutingPauseChecks is a table that can pause where nothing would resume

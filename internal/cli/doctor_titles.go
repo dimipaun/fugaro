@@ -241,7 +241,6 @@ var doctorShorts = map[string]doctorShort{
 	"reviews-due-old":                {"the newest review report is more than one period old.", ""},
 	"routing-bundle-source":          {"whether the bundle holds the routing table's sources could not be checked.", ""},
 	"routing-cache-markers":          {"the routing switch is not published, so cache markers are unpriced.", ""},
-	"routing-launcher-pool":          {"the routing table uses the launcher's pool and the project declares no pool.", ""},
 	"routing-lone-subscription":      {"the routing table's only source is one subscription.", ""},
 	"routing-pause-orchestrator":     {"a pause source is set and the installation has no orchestrator to use it.", ""},
 	"routing-resolution":             {"the routing resolution is unresolved.", "run `fugaro project policy show`"},
