@@ -402,7 +402,7 @@ func recordedBaseBranch(lc *localcfg.Config, repo string) string {
 	if !ok {
 		return ""
 	}
-	return r.BaseBranch
+	return lc.OwnBaseBranch(r)
 }
 
 // validateCheckoutPath re-validates one remembered path, on the read: the

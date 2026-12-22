@@ -2338,7 +2338,7 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
 		case "base_branch":
-			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.BaseBranch = p.BaseBranch })
+			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.SetBaseBranch(p.BaseBranch) })
 		case "mobile", projectpolicy.MobileCrashReportsKey:
 			// The block and the crash-report switch beside it are the node's own
 			// and no config key carries either: the publish writes the node's
