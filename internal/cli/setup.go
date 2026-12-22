@@ -729,6 +729,9 @@ func (s *wizardStage) askRigor() error {
 	if !o.createProject {
 		return nil
 	}
+	if o.rigor == "" && r.pending != nil {
+		o.rigor = r.pending.RigorPending
+	}
 	if o.rigor != "" {
 		// The flag answered the question, and its value is read in the
 		// question's own words: a near miss and hotfix are refused here with
@@ -797,6 +800,12 @@ func (s *wizardStage) askRigor() error {
 func (s *wizardStage) askBudget() error {
 	r, o := s.r, s.r.o
 	if !o.createProject || o.budget > 0 {
+		return nil
+	}
+	// The paused run's own answer, loaded after the creation is checked, so it
+	// is not read as an explicit --budget by checkCreateProject.
+	if p := r.pending; p != nil && p.BudgetPending != nil {
+		o.budget, o.budgetCurrency = int64(p.BudgetPending.Amount), p.BudgetPending.Currency
 		return nil
 	}
 	if !r.canAsk() {

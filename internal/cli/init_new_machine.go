@@ -58,6 +58,7 @@ func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
 	if marked {
 		next := *e.lc
 		next.SetupPending = ""
+		next.BudgetPending = nil
 		if !e.r.o.planOnly {
 			if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
 				return false, err
