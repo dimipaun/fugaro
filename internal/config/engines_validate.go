@@ -29,9 +29,9 @@ var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
 //     refused at the key rather than quietly setting no slot.
 //   - a craft names a model and never an access: the craft's access stays the
 //     project's and the routing table serves the model with it (D4131).
-//   - a craft's model is a model ID (ModelIDProblem), and a craft the engine
-//     writes with no model at all is refused — leaving the craft out is how an
-//     engine says it inherits it.
+//   - a craft's model is a model ID (ModelIDProblem), its effort one of
+//     Efforts, and a craft with neither is refused — leaving the craft out is
+//     how an engine says it inherits it (D4633: an effort alone is a craft).
 //   - extends names an engine of the catalog that extends none (D4120): a
 //     chain is a catalog nobody can read a craft's model off.
 //   - default, every repos entry and every area's engine name a catalog engine.
@@ -97,8 +97,11 @@ func validateEngine(engines Engines, name, at string) []Problem {
 		if c.Access != "" {
 			ps = append(ps, Problem{Path: cat + ".access", Message: "an engine names a model, never an access: the craft's access stays the project's and the routing table serves the model with it — drop the key"})
 		}
+		ps = append(ps, effortValueProblem(cat+".effort", c.Effort)...)
 		if c.Model == "" {
-			ps = append(ps, Problem{Path: cat + ".model", Message: "names no model: an engine sets the exact model ID each craft of it runs — name one, or drop the craft to inherit it"})
+			if c.Effort == "" {
+				ps = append(ps, Problem{Path: cat + ".model", Message: "names neither a model nor an effort: set one, or drop the craft to inherit it"})
+			}
 		} else if msg := ModelIDProblem(c.Model); msg != "" {
 			ps = append(ps, Problem{Path: cat + ".model", Message: msg})
 		}

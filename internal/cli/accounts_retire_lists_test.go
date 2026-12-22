@@ -25,7 +25,7 @@ func TestAccountsAllowIsGone(t *testing.T) {
 }
 
 func TestAccountsAddHasNoRepos(t *testing.T) {
-	c, _, err := NewRootCmd().Find([]string{"accounts", "add"})
+	c, _, err := NewRootCmd().Find([]string{"accounts", "add", "--shared"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestAccountsAddRotationLeavesAPreviousReleasesListAlone(t *testing.T) {
 	accountsAddCheckout(t, "acme/app")
 	ownerAtTheTerminal(t)
 
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy"); err != nil {
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy"); err != nil {
 		t.Fatalf("a rotation of an account carrying an earlier release's list was refused: %v\n%s", err, out)
 	}
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))

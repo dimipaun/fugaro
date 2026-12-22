@@ -266,7 +266,7 @@ func TestArgvForFillsTheKeyAndItsSegments(t *testing.T) {
 	// register; cleanup takes it back out, so this test leaves no row behind.
 	registerWriters(t, writerRow{pattern: "pools.*.owner", writer: Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--owner", ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--owner", ValuePlaceholder},
 		Store:   StoreLocal,
 	}})
 	// Two stars that are not adjacent, so that `<1>` and `<2>` are the segments
@@ -285,7 +285,7 @@ func TestArgvForFillsTheKeyAndItsSegments(t *testing.T) {
 	}{
 		{
 			key:  "pools.team.owner",
-			want: []string{"accounts", "pool", "add", "team", "--owner", ValuePlaceholder},
+			want: []string{"accounts", "pool", "add", "--shared", "team", "--owner", ValuePlaceholder},
 			why:  "the probe CR1 was raised for: the `*` stands for the pool's name, and the value is the caller's (T1)",
 		},
 		{
@@ -425,7 +425,7 @@ func TestWriterOfClonesTheArgv(t *testing.T) {
 func TestWriterStoreSaysTheNodeServesAPool(t *testing.T) {
 	pools := Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--owner", ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--owner", ValuePlaceholder},
 		Store:   StoreLocal,
 		Node:    true,
 	}

@@ -1117,14 +1117,10 @@ func (r *run) reviewAgainst(ctx context.Context) *runstore.Against {
 }
 
 // artifactReviewEffort is the effort the artifact's reviewer block records: the
-// review stage's own level's, read through the same ladder the stage reads it
-// through (reviewStageOf, resolvedLevel) rather than a second answer beside it.
+// one that reached the review stage, read where the stage reads it (stageEffort).
 func (r *run) artifactReviewEffort() string {
-	s, ok := reviewStageOf("review")
-	if !ok {
-		return ""
-	}
-	return resolvedLevel(r.levels, s.level).Effort
+	effort, _, _ := r.stageEffort("review")
+	return effort
 }
 
 // recordVerdict is the word the run RECORD carries for an artifact's verdict

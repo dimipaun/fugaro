@@ -79,7 +79,7 @@ func accountsPoolClosedStdin(t *testing.T, args ...string) (string, string, erro
 func TestPoolAddWritesOwnerAndAllowedUsers(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude",
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude",
 		"--owner", "owner@example.com",
 		"--allow-user", "dev@example.com",
 		"--allow-user", "ops@example.com")
@@ -132,7 +132,7 @@ func TestPoolAddWritesOwnerAndAllowedUsers(t *testing.T) {
 func TestPoolAddWritesTheOwnerOfANewPool(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "fresh", "oauth-one",
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "fresh", "oauth-one",
 		"--owner", "owner@example.com", "--allow-user", "dev@example.com")
 	if err != nil {
 		t.Fatalf("accounts pool add for a new pool: %v\n%s", err, out)
@@ -195,7 +195,7 @@ func TestPoolAddRefusesWhatTheOwnerBlockRefuses(t *testing.T) {
 			path := accountsPoolHomeWith(t, tc.local)
 			before := readFileString(t, path)
 
-			args := append([]string{"accounts", "pool", "add"}, tc.args...)
+			args := append([]string{"accounts", "pool", "add", "--shared"}, tc.args...)
 			out, _, err := execute(t, args...)
 			if err == nil {
 				t.Fatalf("the write was not refused:\n%s", out)
@@ -218,7 +218,7 @@ func TestPoolAddTakesNoLegacyOpenFlag(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "--legacy-open")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--legacy-open")
 	if err == nil {
 		t.Fatalf("--legacy-open was accepted as a creation flag:\n%s", out)
 	}
@@ -240,12 +240,12 @@ func TestPoolAddUsesTheResolverAndTheGate(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
 	// No --layer: the resolver's default for a pool leaf, which is local.
-	if _, _, err := execute(t, "accounts", "pool", "add", "claude", "--owner", "owner@example.com"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--owner", "owner@example.com"); err != nil {
 		t.Fatalf("accounts pool add with no --layer: %v", err)
 	}
 	// --layer local names the file the default resolved to, and the write lands
 	// there rather than anywhere the flags did not name.
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "--allow-user", "dev@example.com", "--layer", "local")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--allow-user", "dev@example.com", "--layer", "local")
 	if err != nil {
 		t.Fatalf("accounts pool add --layer local: %v\n%s", err, out)
 	}
@@ -277,7 +277,7 @@ func TestPoolAddRefusesAForeignLayerNamingTheRight(t *testing.T) {
 			path := accountsPoolOwnerHome(t)
 			before := readFileString(t, path)
 
-			_, _, err := execute(t, "accounts", "pool", "add", "claude", "--owner", "owner@example.com", "--layer", layer)
+			_, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--owner", "owner@example.com", "--layer", layer)
 			if err == nil {
 				t.Fatalf("--layer %s wrote a pool, which has no such layer", layer)
 			}
@@ -329,7 +329,7 @@ func TestPoolAddEndsWithTheAfterWriteHook(t *testing.T) {
 		return nil
 	}
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "--owner", "owner@example.com")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--owner", "owner@example.com")
 	if err != nil {
 		t.Fatalf("accounts pool add: %v\n%s", err, out)
 	}
@@ -357,7 +357,7 @@ func TestPoolAddEndsWithTheAfterWriteHook(t *testing.T) {
 	runAfterWrite = func(context.Context, *cobra.Command, afterWriteChange) error {
 		return errors.New("the stage refused")
 	}
-	if _, _, err := execute(t, "accounts", "pool", "add", "claude", "oauth-one", "--owner", "owner@example.com"); err == nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "oauth-one", "--owner", "owner@example.com"); err == nil {
 		t.Error("a hook that failed was swallowed: the command answered success for a write whose stages never ran")
 	}
 }
@@ -369,7 +369,7 @@ func TestPoolAddEndsWithTheAfterWriteHook(t *testing.T) {
 func TestPoolAddReadsNoStdin(t *testing.T) {
 	path := accountsPoolOwnerHome(t)
 
-	out, _, err := accountsPoolClosedStdin(t, "accounts", "pool", "add", "claude", "oauth-one", "--owner", "owner@example.com")
+	out, _, err := accountsPoolClosedStdin(t, "accounts", "pool", "add", "--shared", "claude", "oauth-one", "--owner", "owner@example.com")
 	if err != nil {
 		t.Fatalf("accounts pool add with stdin closed: %v\n%s", err, out)
 	}
@@ -474,7 +474,7 @@ func TestPoolAddClearsARecordedRemoval(t *testing.T) {
 	if _, _, err := execute(t, "accounts", "pool", "rm", "claude"); err != nil {
 		t.Fatalf("accounts pool rm: %v", err)
 	}
-	if _, _, err := execute(t, "accounts", "pool", "add", "claude", "oauth-one"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "oauth-one"); err != nil {
 		t.Fatalf("accounts pool add: %v", err)
 	}
 	after := readFileString(t, path)
