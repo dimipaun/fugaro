@@ -2060,6 +2060,7 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 		return ""
 	}
 	arm.RunID, arm.AB = pair.Challenger.RunID, pair.Challenger.AB
+	arm.RunBranch = ""
 	if err := arm.Validate(); err != nil {
 		pairWarn(warn, "the challenger's task is not one: "+oneLineCLI(err.Error()))
 		return ""
@@ -4750,6 +4751,16 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// nothing (D3449), which is what every task written before this field
 	// carries too.
 	spec.CLIVersion = releaseVersion()
+	// The one writer of the run branch, for the same reason: a first coding
+	// run owns fugaro/<run id>--<slug>, and the service, readers and runner
+	// that accept it are already on main (F28). A title with no slug keeps
+	// the bare branch, which the field's absence names.
+	if branch, _ := budgetBranch(spec); spec.Branch == "" && branch != "" {
+		spec.RunBranch = ""
+		if rb := task.RunBranch(spec.RunID, spec.TitleLine()); rb != "fugaro/"+spec.RunID {
+			spec.RunBranch = rb
+		}
+	}
 	// The runner floor (D3467, VI5), asked here for the reason the stamp is
 	// written here: this is the one place every launch path stores a task, so
 	// it is the one place a task whose runner cannot upgrade itself is caught
@@ -5662,6 +5673,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		PR: spec.PR, PreviousRun: spec.PreviousRun}
 	if spec.Branch != "" {
 		res.Branch = spec.Branch
+	} else if spec.RunBranch != "" {
+		res.Branch = spec.RunBranch
 	}
 	if !spec.IsFollowUp() && len(spec.ReviewPRs) == 0 {
 		res.Ref = spec.Ref
