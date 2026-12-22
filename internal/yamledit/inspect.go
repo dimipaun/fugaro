@@ -140,14 +140,87 @@ func hasTabIndent(line []byte) bool {
 	return false
 }
 
-func checkIndentationTabs(src []byte) error {
-	lines := newLineIndex(src)
-	for line := 1; line <= lines.count(); line++ {
-		if hasTabIndent(src[lines.start(line):lines.contentEnd(line)]) {
+// checkIndentationTabs refuses a line whose indentation holds a tab, which
+// leaves the block structure to guess. A tab past a block scalar's content
+// indent is the scalar's own text, so those lines are skipped.
+func (d *doc) checkIndentationTabs() error {
+	content := map[int]bool{}
+	var walk func(n *yaml.Node, base int)
+	walk = func(n *yaml.Node, base int) {
+		if n == nil || n.Kind == yaml.AliasNode {
+			return
+		}
+		if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+			d.blockScalarLines(n, base, content)
+		}
+		for i, c := range n.Content {
+			b := n.Column - 1
+			if n.Kind == yaml.MappingNode {
+				b = n.Content[i&^1].Column - 1
+			}
+			walk(c, b)
+		}
+	}
+	walk(d.root, 0)
+	for line := 1; line <= d.lines.count(); line++ {
+		if !content[line] && hasTabIndent(d.src[d.lines.start(line):d.lines.contentEnd(line)]) {
 			return &Error{Reason: ReasonTabIndentation}
 		}
 	}
 	return nil
+}
+
+// blockScalarLines marks the lines after a block scalar's indicator that are
+// its content: blank lines, and lines indented to the content indent, which an
+// explicit digit on the indicator sets and otherwise the first non-blank line
+// does; base is the parent node's indent, from the walk.
+func (d *doc) blockScalarLines(n *yaml.Node, base int, out map[int]bool) {
+	start, err := d.offset(n)
+	if err != nil {
+		return
+	}
+	line := d.lines.lineOf(start)
+	head := d.src[start:d.lines.contentEnd(line)]
+	// The node sits at an anchor or tag when it has one; no indicator on this
+	// line means its content is not measurable, so nothing is skipped.
+	var ind []byte
+	for _, f := range bytes.Fields(head) {
+		if f[0] == '|' || f[0] == '>' {
+			ind = f
+			break
+		}
+	}
+	if ind == nil {
+		return
+	}
+	content := 0
+	for _, b := range ind[1:] {
+		if b >= '1' && b <= '9' {
+			content = base + int(b-'0')
+			break
+		}
+		if b != '+' && b != '-' {
+			break
+		}
+	}
+	for line++; line <= d.lines.count(); line++ {
+		text := d.src[d.lines.start(line):d.lines.contentEnd(line)]
+		if len(bytes.TrimSpace(text)) == 0 {
+			out[line] = true
+			continue
+		}
+		indent := leadingSpaces(text)
+		if content == 0 {
+			if indent <= base {
+				return
+			}
+			content = indent
+		}
+		if indent < content {
+			return
+		}
+		out[line] = true
+	}
 }
 
 // decodeOne returns the document's root mapping. A second document is refused
@@ -177,14 +250,18 @@ func decodeOne(src []byte) (*yaml.Node, error) {
 
 func open(op string, src []byte) (*doc, error) {
 	d := &doc{src: src, lines: newLineIndex(src), eol: detectEOL(src)}
-	if err := checkIndentationTabs(src); err != nil {
-		return nil, withOp(err, op)
-	}
 	root, err := decodeOne(src)
 	if err != nil {
+		// A tab-indented document is usually malformed too; name the tab.
+		if terr := d.checkIndentationTabs(); terr != nil {
+			err = terr
+		}
 		return nil, withOp(err, op)
 	}
 	d.root = root
+	if err := d.checkIndentationTabs(); err != nil {
+		return nil, withOp(err, op)
+	}
 	d.step = indentStep(root)
 	return d, nil
 }
