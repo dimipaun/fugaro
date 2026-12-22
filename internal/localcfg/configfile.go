@@ -128,6 +128,8 @@ func ParseJoined(data []byte) (*Config, error) {
 // splitForWrite is the two halves WriteConfigFile writes for data: derived
 // keys are dropped, the existing project file's unknown keys are carried, and
 // the local keys move out. A nil local half means there is none.
+// The project half keeps data's bytes unless an unknown key has to be carried
+// or a cut by lines is not safe (cutPairs, SplitLocal): then it is re-rendered.
 func splitForWrite(path string, data []byte) (project, local []byte, err error) {
 	m, err := parseMapping(data, "the config")
 	if err != nil {
@@ -263,7 +265,8 @@ func ReadConfigHalves(path string) (project, local []byte, err error) {
 
 // WriteConfigHalves writes a project half and a local half as they are, the
 // local one first (R18): a publish's write, whose project half is the bucket's
-// document byte for byte (R2). The halves must join, or nothing is written.
+// document (R2), byte for byte unless the caller had to cut or reinsert a key
+// (recordProjectConfig). The halves must join, or nothing is written.
 func WriteConfigHalves(path string, project, local []byte) error {
 	joined, err := JoinLocal(project, local, IsLocalKey)
 	if err == nil {

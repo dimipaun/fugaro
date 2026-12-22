@@ -675,7 +675,8 @@ func withMemoryChanges(data []byte, path string, lc *localcfg.Config) ([]byte, e
 }
 
 // projectHalf is a joined config's project half: the local keys and the
-// derived ones are cut out by their lines, every other byte kept.
+// derived ones are cut out by their lines, every other byte kept, unless
+// SplitLocal or withoutTopLevel has to re-render.
 func projectHalf(joined []byte) ([]byte, error) {
 	project, _, err := localcfg.SplitLocal(joined, localcfg.IsLocalKey)
 	if err != nil {
@@ -733,8 +734,9 @@ func withBaseUnknownKeys(data, base []byte) []byte {
 }
 
 // withoutTopLevel cuts the top-level keys drop accepts out of a document, by
-// their lines where that is safe, and names them. A document that does not
-// parse is returned as it is, for its read to refuse.
+// their lines where that is safe, and names them. A shape the line cut refuses
+// re-renders the whole document (renderedWithout: yaml.Marshal's indent). A
+// document that does not parse is returned as it is, for its read to refuse.
 func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string, error) {
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
@@ -910,10 +912,11 @@ func withoutUnknownKeys(data []byte) []byte {
 }
 
 // recordProjectConfig writes merged, the document the bucket holds, as the
-// file's project half byte for byte, keeps this machine's local half, and
-// records the generation (R1, R2). A local key the file still held moves to the
-// local half on the way (R4). A file that cannot be found is not an error: a
-// run with no local file has nothing to record in.
+// file's project half byte for byte, unless a key it must not hold is cut (by
+// lines, or by re-rendering) or keepNeverWritten reinserts one. It keeps this
+// machine's local half and records the generation (R1, R2). A local key the
+// file still held moves to the local half on the way (R4). A file that cannot
+// be found is not an error: a run with no local file has nothing to record in.
 func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w io.Writer) error {
 	path := policyConfigPath(lc)
 	if path == "" {
@@ -964,9 +967,12 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	return nil
 }
 
-// keepNeverWritten appends to project the derived keys the file already held
-// (bucket_url for a fixture bucket, registry for the legacy images): no document
-// carries them, and dropping one would change what the next read computes (R10).
+// keepNeverWritten puts back into project the derived keys the file already
+// held (bucket_url for a fixture bucket, registry for the legacy images): no
+// document carries them, and dropping one would change what the next read
+// computes (R10). The retired grades go back too, for update to migrate. Each
+// goes where it was (else at the end), re-rendered without the comments around
+// it, so project is then no longer the document's bytes.
 func keepNeverWritten(prev, project []byte) []byte {
 	var doc yaml.Node
 	if yaml.Unmarshal(prev, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
