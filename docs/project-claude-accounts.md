@@ -115,7 +115,8 @@ login you cancelled or that failed costs one paste rather than the command. `--c
 terminal, and its refusal for one that is not names the same command without the flag; it also stops
 before running anything when `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is exported, because
 either one decides which account a login lands on, and a login that lands on the wrong account is a
-token you did not mean to store.
+token you did not mean to store. After the login, one line says it printed the token: clear your
+terminal's scrollback.
 
 Without `--claude` it is the same command for an owner who already has a token or would rather mint
 it elsewhere, and it is not a lesser path. `claude setup-token` is Anthropic's own command and the
