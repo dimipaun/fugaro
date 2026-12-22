@@ -2,14 +2,14 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. The fixes join the 0.46.0 list, not its gate (D4788). Answers that shaped the plan:
-- D4780, D4781: a creating first run writes `setup_pending: installation` and its member lists before its first apply, and a rerun with that mark and this project's `fugaro_created` label resumes as a first run (S1).
-- D4782: the pause carries the rigor and budget answers (S2, S3).
-- D4783 (amended after review, O1): the empty `image_source` is filled before the managed gate, on setup and update; `baseOwner` stays fail-closed (I1).
-- D4785 (amended after review): the managed read gains a short reason; the refusal is one line with no project after the command (M1, M2).
-- D4786: `fugaro project orchestrator off|on`, with a managed-gate rule that admits `off` (O1, O2).
-- D4787: the Bitbucket ref resolves through the person proxy's ref list (C1, C2).
-- D4789: Checks 1530 and 1531, owner-run (D1).
+**Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. The fixes join the 0.46.0 list, not its gate (D4808). Answers that shaped the plan:
+- D4800, D4801: a creating first run writes `setup_pending: installation` and its member lists before its first apply, and a rerun with that mark and this project's `fugaro_created` label resumes as a first run (S1).
+- D4802: the pause carries the rigor and budget answers (S2, S3).
+- D4803 (amended after review, O1): the empty `image_source` is filled before the managed gate, on setup and update; `baseOwner` stays fail-closed (I1).
+- D4805 (amended after review): the managed read gains a short reason; the refusal is one line with no project after the command (M1, M2).
+- D4806: `fugaro project orchestrator off|on`, with a managed-gate rule that admits `off` (O1, O2).
+- D4807: the Bitbucket ref resolves through the person proxy's ref list (C1, C2).
+- D4809: Checks 1540 and 1541, owner-run (D1).
 
 ## Conventions
 
@@ -130,7 +130,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice I: `image-source` (#6119)
 
 #### I1: the gate's owner is filled before the gate
-- Acceptance: when the config has no `image_source`, the engine's per-stage `setup` (`init_stages.go`) sets `e.lc.ImageSource` to `--image-source` if given, else `mirror.DefaultSources[0]` (not through `e.images`, which is nil on the `--forget`, compute and workspace paths that also call `setup`), ahead of every guard (agent session, plan-only, a base pin `pinsBase` cannot read), so `e.cover()`'s `baseOwner` reads it at the gate. The fill survives `writeConfig`'s `configMoved` reload, so the installation-2 stage's cover reads it too. `imagesStage.record` persists it whenever the file has none, also when the run pins no base kind (D4783, amended). `baseOwner` and `pinBaseFirst` are unchanged. A cover refusal with an empty owner says `no image_source is recorded in the local project config` instead of a path with an empty segment.
+- Acceptance: when the config has no `image_source`, the engine's per-stage `setup` (`init_stages.go`) sets `e.lc.ImageSource` to `--image-source` if given, else `mirror.DefaultSources[0]` (not through `e.images`, which is nil on the `--forget`, compute and workspace paths that also call `setup`), ahead of every guard (agent session, plan-only, a base pin `pinsBase` cannot read), so `e.cover()`'s `baseOwner` reads it at the gate. The fill survives `writeConfig`'s `configMoved` reload, so the installation-2 stage's cover reads it too. `imagesStage.record` persists it whenever the file has none, also when the run pins no base kind (D4803, amended). `baseOwner` and `pinBaseFirst` are unchanged. A cover refusal with an empty owner says `no image_source is recorded in the local project config` instead of a path with an empty segment.
 - Files: `internal/cli/init_stages.go`, `internal/cli/init_images.go`, `internal/cli/init_images_test.go`, `internal/infra/tf/cover.go`, `internal/infra/tf/cover_test.go`.
 - Tests (new): `TestUpdateConvergesWithNoImageSource` (a config with none and a recorded base pin under the pull-through repository, at the owner's terminal and in a managed agent session: the gate admits the three services and the file ends with `image_source`), `TestImagesStageRecordsImageSourceWithNoBaseChange`, `TestImageSourceFillSurvivesTheConfigReload`, `TestForgetPathNeedsNoImagesStage`, `TestCoverStillRefusesWithNoOwner`. Existing: `TestImagesStage*`, `TestPinBaseFirst*`, `TestManagedCover*`, `TestCoverRefuses*`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateConvergesWithNoImageSource|TestImageSourceFill|TestForgetPath|TestImagesStage|TestPinBaseFirst|TestManagedCover' -count=1 && go test ./internal/infra/tf/ -run 'TestCover' -count=1`
@@ -151,7 +151,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (a published-policy write).
 
 #### O2: the managed gate admits off; the skill names the command
-- Acceptance: on a managed project the deterministic gate judges `orchestrator_enabled` (a rule in `policyPublishVerdict`, and the member stripped in `policyWithoutJudgedMembers`, `project_policy_managed.go`): setting it `false` is a tightening it admits in an agent's session; clearing it or setting `true` is a widening it refuses there (D4786). The orchestrator skill names `fugaro project orchestrator off|on` as the owner's command and says a session turns it off only on the owner's word and never on.
+- Acceptance: on a managed project the deterministic gate judges `orchestrator_enabled` (a rule in `policyPublishVerdict`, and the member stripped in `policyWithoutJudgedMembers`, `project_policy_managed.go`): setting it `false` is a tightening it admits in an agent's session; clearing it or setting `true` is a widening it refuses there (D4806). The orchestrator skill names `fugaro project orchestrator off|on` as the owner's command and says a session turns it off only on the owner's word and never on.
 - Files: `internal/cli/project_policy_managed.go`, `internal/cli/project_policy_managed_test.go`, `plugin/skills/orchestrator/SKILL.md`.
 - Tests (new): `TestManagedGateAdmitsOrchestratorOff`, `TestManagedGateRefusesOrchestratorOn`. Existing: `TestPolicyPublishManaged*`, the plugin command tests (`go test ./plugin/...`).
 - Command: `go test ./internal/cli/ -run 'TestManagedGate|TestPolicyPublishManaged' -count=1 && go test ./plugin/... -count=1`
@@ -183,14 +183,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (a credentials-service client and the launch's identity).
 ### Slice D: `docs`
 
-#### D1: release note lines and Checks 1530, 1531
-- Acceptance: `docs/releases/v0.46.0.md` (created if absent; other 0.46.0 plans write it too, so the task rebases onto whichever landed first) gains one highlight line per issue and, under `### For operators`, "run `fugaro update`". `docs/gcp-live-checklist.md` gains rows 1530 and 1531 and their sections (below), NOT RUN, in the shape of Check 1500.
+#### D1: release note lines and Checks 1540, 1541
+- Acceptance: `docs/releases/v0.46.0.md` (created if absent; other 0.46.0 plans write it too, so the task rebases onto whichever landed first) gains one highlight line per issue and, under `### For operators`, "run `fugaro update`". `docs/gcp-live-checklist.md` gains rows 1540 and 1541 and their sections (below), NOT RUN, in the shape of Check 1500.
 - Files: `docs/releases/v0.46.0.md`, `docs/gcp-live-checklist.md`.
 - Tests: `go test ./internal/cli/ -run Docs -count=1`.
 - Command: the same.
 - Red step: none (documents).
 - Depends on: none in code. The checks are run on the release that carries the fixes.
-- Commit: `docs: 0.46.0 notes for the fixes after 0.45.1; Checks 1530, 1531`
+- Commit: `docs: 0.46.0 notes for the fixes after 0.45.1; Checks 1540, 1541`
 - Reviewer tier: light.
 
 ## Levels and critical path
@@ -241,14 +241,14 @@ No level holds two writers of one file: `init_stages.go` has one writer per leve
 
 ## Owner-run checks
 
-- **Check 1530** (owner-run, on the release carrying S1, S2, S3, B1, T1, A1, A2, I1; new sandbox projects, never `belong`):
+- **Check 1540** (owner-run, on the release carrying S1, S2, S3, B1, T1, A1, A2, I1; new sandbox projects, never `belong`):
   1. `fugaro setup --create-project <new-id> --billing-account <acct>` with billing linked. **FACT:** the setup completes; the policy stage passes with no `budget.mode` drift (B1). (A pass does not prove T1, whose bug is a race; T1's proof is its hermetic test.)
   2. On a second new project, interrupt the first apply (Ctrl-C once during the installation step, and let Terraform stop cleanly), then rerun the same command with no `--operator`/`--admin`. **FACT:** the rerun asks no wizard question, applies the installation with the first run's members, and `fugaro managed status --project <new-id>` says managed (S1, S3). If the rerun reports a held state lock instead, record it: that is U4.
   3. `fugaro secrets set <name> --project <new-id>`. **FACT:** it stores the secret (A1).
   4. `fugaro update --project <new-id>`. **FACT:** no managed-gate `cover` refusal; the local config holds `image_source` (I1).
   5. On the project #6119 was filed from (a 0.43 `--create-project` installation with no `image_source`), `fugaro update --project <that-project>`. **FACT:** it converges with no `cover` refusal and the local config ends with `image_source` (I1 on an installation already broken).
   - Restore: delete both sandbox projects.
-- **Check 1531** (owner-run, on the release carrying C1 and C2): `fugaro run --repo <ws>/<caller> --context <ws>/<private-upstream>@<branch> --task-file brief.md` on a private Bitbucket repository, then the same with a tag. **FACT:** both launch, and `fugaro runs show <id> --json` names the 40-hex commit of that branch and of that tag. Restore: cancel both runs.
+- **Check 1541** (owner-run, on the release carrying C1 and C2): `fugaro run --repo <ws>/<caller> --context <ws>/<private-upstream>@<branch> --task-file brief.md` on a private Bitbucket repository, then the same with a tag. **FACT:** both launch, and `fugaro runs show <id> --json` names the 40-hex commit of that branch and of that tag. Restore: cancel both runs.
 
 No agent runs any step of either.
 
@@ -259,7 +259,7 @@ None beyond `fugaro update` (D1's `### For operators` line): it brings the intak
 ## Considered and declined
 
 - A `time_sleep` after the API enablement, or a module output for it (R3): `depends_on` on the module is what the siblings already use.
-- An early `fugaro_managed` label before the first apply (D4780): the resumed run's `markCreated` writes both marks.
+- An early `fugaro_managed` label before the first apply (D4800): the resumed run's `markCreated` writes both marks.
 - A new intake error code for the missing list (R4): the message changes, the code does not, so no CLI needs a release to read it.
-- Admitting `refs/branches/<ref>` and `refs/tags/<ref>` in the proxy (D4787).
-- A `baseOwner` fallback to the default owner (D4783): the owner is recorded before the gate instead, so the gate's rule is unchanged.
+- Admitting `refs/branches/<ref>` and `refs/tags/<ref>` in the proxy (D4807).
+- A `baseOwner` fallback to the default owner (D4803): the owner is recorded before the gate instead, so the gate's rule is unchanged.
