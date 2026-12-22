@@ -460,6 +460,24 @@ func TestFoldStampsAClaimedNeverLaunchedRunWithItsMintTime(t *testing.T) {
 	}
 }
 
+// A run that never wrote a heartbeat or an outcome is still folded.
+func TestFoldFindsANewRunOnlyTheBucketHolds(t *testing.T) {
+	e := newFoldEnv(t)
+	if _, err := e.fold(); err != nil {
+		t.Fatal(err)
+	}
+	run := e.now.UTC().Format("20060102-150405") + "-dead"
+	e.objects(foldSlug, foldSpec(run), nil, nil)
+	e.now = e.now.Add(15 * time.Minute)
+	rep, err := e.fold()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Folded != 1 {
+		t.Fatalf("folded %d runs, want the one only the bucket holds", rep.Folded)
+	}
+}
+
 // TestFoldCarriesAnUnreadableObject is the difference the entry has to keep
 // between "the run wrote no such object" and "the run wrote one nobody can
 // read". An object the bucket holds and the fold cannot use -- a syntax error,

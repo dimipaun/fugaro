@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -364,6 +365,32 @@ func (e *foldEnv) bucketWrite(t *testing.T, slug, run, name string) {
 // override, carries an unfinished walk further -- from the cursor the lease
 // left, and from the top when a pass died before it could leave one, which the
 // summary's incompleteness is there to remember.
+func TestSweepRewalksAnIndexBuiltByTheOldDiscovery(t *testing.T) {
+	e := newFoldEnv(t)
+	e.reindexTwoRuns()
+	if _, err := e.walk(e.now); err != nil {
+		t.Fatal(err)
+	}
+	walks := func() bool {
+		rep, err := e.index().Sweep(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Walk != nil
+	}
+	for walks() {
+	}
+	if _, err := e.index().FS.Patch(context.Background(), SummaryCollection, SummaryDocument, map[string]any{}, firestore.Clear("discovery")); err != nil {
+		t.Fatal(err)
+	}
+	if !walks() {
+		t.Fatal("a complete index with no discovery mark was folded, not walked")
+	}
+	if walks() {
+		t.Fatal("the walk left no discovery mark, so every sweep walks")
+	}
+}
+
 func TestSweepContinuesWalk(t *testing.T) {
 	e := newFoldEnv(t)
 	e.reindexTwoRuns()
