@@ -1098,7 +1098,18 @@ type Config struct {
 	// Marshal leaves out again. A config never filled is written in full.
 	filled        bool
 	layerProvider string
+	// effortHold is why a publish of the node leaves this file's craft efforts
+	// off it (SetEffortHold); effortHeld says the question was asked at all.
+	effortHold string
+	effortHeld bool
 }
+
+// SetEffortHold records, for the publishes made from this value, why the node
+// does not yet take a craft effort ("" when it may).
+func (c *Config) SetEffortHold(why string) { c.effortHold, c.effortHeld = why, true }
+
+// EffortHold is the reason set by SetEffortHold, and whether one was set.
+func (c *Config) EffortHold() (why string, decided bool) { return c.effortHold, c.effortHeld }
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
 // file's `node_removals` key: the names this machine has taken out of the

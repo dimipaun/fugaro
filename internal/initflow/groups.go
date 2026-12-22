@@ -21,6 +21,7 @@ var groups = map[string]string{
 	"Writing the installation's locations": GroupInfrastructure,
 
 	Images: GroupImages, CatalogImages: GroupImages, ImageMapRetire: GroupImages,
+	EffortPublish: GroupCredentials,
 
 	Secrets: GroupCredentials, CredentialsService: GroupCredentials, CredentialsCopy: GroupCredentials,
 	CredentialsRoute: GroupCredentials, Lift: GroupCredentials, ModelPrices: GroupCredentials,

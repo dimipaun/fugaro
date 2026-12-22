@@ -493,6 +493,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	stages = append(stages, newRereadStage(e))
 	// The catalog rebuild after the service it calls (initflow.CatalogImages).
 	stages = append(stages, newCatalogImagesStage(e))
+	// The craft efforts reach the node after the images and the service that
+	// refuse them are this release's (update_effort_publish_stage.go).
+	stages = append(stages, newEffortPublishStage(e))
 	// The legacy repo-to-image member off the published node, after the service
 	// that reads it has been replaced (U1c of docs/image-map-by-provider, D3376
 	// as amended): the release behind's credentials service reads image_map and
