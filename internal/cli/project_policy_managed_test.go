@@ -1095,3 +1095,66 @@ func TestAnAgentsPublishRefusesAConfigMirrorMember(t *testing.T) {
 	refusedMemberChange(t, "config_mirror", "config_mirror: { repo: acme/config }\n",
 		rewriteWith("config_mirror: { repo: acme/elsewhere }\n"))
 }
+
+// orchestratorSwitchNode sets the published node's orchestrator_enabled to a
+// JSON literal, or removes it when member is empty.
+func orchestratorSwitchNode(t *testing.T, f *managedPolicyFixture, member string) {
+	t.Helper()
+	doc, ok := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	if !ok {
+		t.Fatal("no published node")
+	}
+	delete(doc, "orchestrator_enabled")
+	if member != "" {
+		var v any
+		if err := json.Unmarshal([]byte(member), &v); err != nil {
+			t.Fatal(err)
+		}
+		doc["orchestrator_enabled"] = v
+	}
+	f.db.Set(projectpolicy.PathShared(), doc)
+}
+
+func TestManagedGateAdmitsOrchestratorOff(t *testing.T) {
+	f := newManagedPolicyFixture(t, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if out, _, err := execute(t, "project", "orchestrator", "off"); err != nil {
+		t.Fatalf("a session's orchestrator off was refused: %v\n%s", err, out)
+	}
+	if p := f.policyOf(t); p.OrchestratorEnabled == nil || *p.OrchestratorEnabled {
+		t.Errorf("orchestrator_enabled = %v, want false", p.OrchestratorEnabled)
+	}
+}
+
+func TestManagedGateAdmitsOrchestratorOn(t *testing.T) {
+	f := newManagedPolicyFixture(t, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorSwitchNode(t, f, "false")
+	t.Setenv("CLAUDECODE", "1")
+	if out, _, err := execute(t, "project", "orchestrator", "on"); err != nil {
+		t.Fatalf("a session's orchestrator on was refused: %v\n%s", err, out)
+	}
+	if p := f.policyOf(t); p.OrchestratorEnabled != nil {
+		t.Errorf("orchestrator_enabled = %v, want cleared", *p.OrchestratorEnabled)
+	}
+}
+
+func TestManagedGateStillRefusesAnUnjudgedMemberBesideIt(t *testing.T) {
+	f := newManagedPolicyFixture(t, "review_floor:\n  pro: [l2]\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorSwitchNode(t, f, "false")
+	f.rewriteConfig(t, "review_floor: {}\n")
+	t.Setenv("CLAUDECODE", "1")
+	_, _, err := execute(t, "project", "policy", "publish")
+	if err == nil {
+		t.Fatal("a publish that changes an unjudged member beside the switch was admitted")
+	}
+	gateRefusal(t, err, policyUnjudgedRule)
+}
