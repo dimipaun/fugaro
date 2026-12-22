@@ -645,6 +645,8 @@ print(d.get("run_id") or "")' "$SCRATCH/launch.json" 2>/dev/null || true)
   RUN_BRANCH=$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
 print(d.get("branch") or "")' "$SCRATCH/launch.json" 2>/dev/null || true)
+  # The delete below takes this name: only this run's own branch, else the bare one.
+  case "$RUN_BRANCH" in "fugaro/${RUN_ID}" | "fugaro/${RUN_ID}--"*) ;; *) RUN_BRANCH="" ;; esac
   local url
   url=$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))

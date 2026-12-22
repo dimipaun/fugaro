@@ -417,7 +417,10 @@ func (r *liveRig) cleanupRun(id string) {
 // is a live-test run too (a live-* batch).
 func (r *liveRig) branchOf(ctx context.Context, s *runstore.Store, id string) (string, bool) {
 	spec, err := s.ReadTask(ctx)
-	own := cmp.Or(spec.RunBranch, gitops.RunBranchPrefix+id)
+	own := gitops.RunBranchPrefix + id
+	if err == nil {
+		own = cmp.Or(spec.RunBranch, own)
+	}
 	if err != nil || spec.Branch == "" || spec.Branch == own {
 		return own, true
 	}
