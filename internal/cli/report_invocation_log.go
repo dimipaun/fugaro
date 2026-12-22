@@ -156,7 +156,7 @@ func redactArgv(argv []string) []string {
 		}
 		// A URL anywhere else (a positional argument, --repo=, a one-dash typo of a
 		// flag) loses its userinfo too; an email has no "://" and is kept.
-		a = config.RedactURLsIn(config.RedactURLIn(a))
+		a = config.RedactURLArg(a)
 		out = append(out, logQuote(redact.Text(a, nil)))
 	}
 	return out

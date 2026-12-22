@@ -1146,8 +1146,14 @@ func RedactURLQuery(s string) string {
 // or '#' follows. A "user:pass@host" with no scheme goes the same way, whole
 // text before it included but a leading flag name or quote, wherever a later
 // "://" sits. An email or a git@host:path, with no ':' before its '@', stays.
-func RedactURLIn(s string) string {
-	if st, ok := schemelessUserinfo(s); ok {
+func RedactURLIn(s string) string { return redactURLIn(s, false) }
+
+// RedactURLArg is RedactURLsIn for one argv element, which is one token: a
+// space in its userinfo does not end it.
+func RedactURLArg(s string) string { return RedactURLsIn(redactURLIn(s, true)) }
+
+func redactURLIn(s string, oneToken bool) string {
+	if st, ok := schemelessUserinfo(s, oneToken); ok {
 		return s[:st] + RedactURLQuery(s[st:])
 	}
 	j := strings.Index(s, "://")
@@ -1175,7 +1181,9 @@ func isPrincipalLabel(before, after string) bool {
 
 // schemelessUserinfo reports where the text a "user:pass@" cut keeps ends: a
 // ':' that is not a scheme's, then the last '@' with no space between them.
-func schemelessUserinfo(s string) (int, bool) {
+// oneToken allows the space where "user:pa" holds none before it, so that
+// prose such as "fix: mail a@b" stays, and where no second URL sits between.
+func schemelessUserinfo(s string, oneToken bool) (int, bool) {
 	a := strings.LastIndexByte(s, '@')
 	if a < 0 {
 		return 0, false
@@ -1184,10 +1192,14 @@ func schemelessUserinfo(s string) (int, bool) {
 	if c > 0 && strings.HasPrefix(s[c:], "://") && (isASCIIAlnum(s[c-1]) || strings.IndexByte("+-.", s[c-1]) >= 0) {
 		return 0, false // a real scheme: RedactURLIn's own path keeps the words before it
 	}
-	if c < 0 || strings.ContainsFunc(s[c:a], unicode.IsSpace) {
+	if c < 0 {
 		return 0, false
 	}
-	if !strings.ContainsAny(s[c+1:a], ":@") && isPrincipalLabel(s[:c], s[a+1:]) {
+	spaced := strings.ContainsFunc(s[c:a], unicode.IsSpace)
+	if spaced && (!oneToken || strings.Contains(s[c:a], "://") || strings.ContainsFunc(s[:c], unicode.IsSpace) || unicode.IsSpace(rune(s[c+1]))) {
+		return 0, false
+	}
+	if !spaced && !strings.ContainsAny(s[c+1:a], ":@") && isPrincipalLabel(s[:c], s[a+1:]) {
 		return 0, false
 	}
 	st := 0
