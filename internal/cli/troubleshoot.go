@@ -264,12 +264,14 @@ func runTroubleshoot(cmd *cobra.Command, o *troubleshootOptions, ref string) err
 	// holds, or no value at all — so the evidence files' redaction list needs
 	// nothing from it (F4, spec.md).
 	cred, credErr := troubleshootCredential()
+	// Read here: the doctor runs on an abandonable goroutine that may outlive this call.
+	doctor := troubleshootDoctor
 	ev, err := diagnoseagent.Collect(ctx, id, diagnoseagent.Options{
 		Version: Version,
 		Commit:  Commit,
 		Getenv:  getenvOS,
 		GOOS:    runtime.GOOS,
-		Doctor:  func(ctx context.Context) ([]byte, error) { return troubleshootDoctor(ctx, o.cloud) },
+		Doctor:  func(ctx context.Context) ([]byte, error) { return doctor(ctx, o.cloud) },
 		Config:  func(context.Context) ([]byte, error) { return res.text() },
 		Secrets: cliSecrets(getenvOS),
 	})
