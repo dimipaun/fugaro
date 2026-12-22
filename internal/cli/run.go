@@ -1492,7 +1492,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// this wrote. A --retry takes no such flag (taskFlags), so a stored task
 	// keeps the repositories it was launched with.
 	if len(o.contextRepos) > 0 {
-		pinned, err := pinContextRefs(ctx, contextKind(slug, spec.Repo), o.contextRepos, func(l string) { fmt.Fprintln(warn, l) })
+		pinned, err := pinContextRefs(ctx, contextKind(slug, spec.Repo), o.contextRepos, contextReadOf(env.lc), func(l string) { fmt.Fprintln(warn, l) })
 		if err != nil {
 			return launchResult{}, err
 		}
@@ -2061,6 +2061,7 @@ func launchChallenger(ctx context.Context, env *cloudEnv, slug string, champion 
 		return ""
 	}
 	arm.RunID, arm.AB = pair.Challenger.RunID, pair.Challenger.AB
+	arm.RunBranch = ""
 	if err := arm.Validate(); err != nil {
 		pairWarn(warn, "the challenger's task is not one: "+oneLineCLI(err.Error()))
 		return ""
@@ -4728,7 +4729,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 		return err
 	}
 	if string(a) == string(b) {
-		spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
+		spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
 	}
 	return nil
 }
@@ -4751,6 +4752,16 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// nothing (D3449), which is what every task written before this field
 	// carries too.
 	spec.CLIVersion = releaseVersion()
+	// The one writer of the run branch, for the same reason: a first coding
+	// run owns fugaro/<run id>--<slug>, and the service, readers and runner
+	// that accept it are already on main (F28). A title with no slug keeps
+	// the bare branch, which the field's absence names.
+	if branch, _ := budgetBranch(spec); spec.Branch == "" && branch != "" {
+		spec.RunBranch = ""
+		if rb := task.RunBranch(spec.RunID, spec.TitleLine()); rb != "fugaro/"+spec.RunID {
+			spec.RunBranch = rb
+		}
+	}
 	// The runner floor (D3467, VI5), asked here for the reason the stamp is
 	// written here: this is the one place every launch path stores a task, so
 	// it is the one place a task whose runner cannot upgrade itself is caught
@@ -4791,7 +4802,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// between the first launch and the repeat would make this call embed a
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
-	spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
+	spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
 	return nil
 }
 
@@ -4811,6 +4822,7 @@ func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
 	clone.ProjectLayer, clone.Skills = nil, nil
 	clone.CLIVersion = ""
+	clone.RunBranch = ""
 	return clone.Marshal()
 }
 
@@ -5663,6 +5675,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		PR: spec.PR, PreviousRun: spec.PreviousRun}
 	if spec.Branch != "" {
 		res.Branch = spec.Branch
+	} else if spec.RunBranch != "" {
+		res.Branch = spec.RunBranch
 	}
 	if !spec.IsFollowUp() && len(spec.ReviewPRs) == 0 {
 		res.Ref = spec.Ref

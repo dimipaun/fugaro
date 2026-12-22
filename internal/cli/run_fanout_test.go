@@ -113,7 +113,7 @@ func TestFanOutResolvesEachContextRefOnce(t *testing.T) {
 	fixedRunIDs(t)
 	calls := 0
 	real := contextRefResolve
-	contextRefResolve = func(context.Context, string, string, string) (string, error) {
+	contextRefResolve = func(context.Context, string, string, string, contextRead) (string, error) {
 		calls++
 		return strings.Repeat(string(rune('a'+calls)), 40), nil
 	}
@@ -135,7 +135,7 @@ func TestFanOutResolvesEachContextRefOnce(t *testing.T) {
 func TestFanOutRefusesAConsumerThatIsAContextRepository(t *testing.T) {
 	f := changeSetFixture(t)
 	setMaxParallel(t, 5)
-	contextRefResolve = func(context.Context, string, string, string) (string, error) {
+	contextRefResolve = func(context.Context, string, string, string, contextRead) (string, error) {
 		t.Fatal("a refused launch resolved a ref")
 		return "", nil
 	}

@@ -105,7 +105,7 @@ func TestDocsForgeLabelsStatusSection(t *testing.T) {
 		// The name check, the corroboration and the rates, which are the
 		// route's own rules rather than the daemon's (R3, F17, F22).
 		"passes `^[a-z0-9][a-z0-9-]{0,43}$`, checked as ASCII before it is lowered",
-		"its head branch is exactly `fugaro/<run id>`",
+		"its head branch names the run id the call carries, `fugaro/<run id>` or `fugaro/<run id>--<slug>`",
 		"its author is Fugaro's own identity",
 		"60 writes and 240 reads an hour per instance of the service, counted apart",
 		// The labels are created on first use, so no second command
@@ -160,7 +160,7 @@ func TestDocsForgeLabelsSecurityStatesTheRoutesReach(t *testing.T) {
 		"checked as ASCII before it is lowered",
 		// The corroboration, which is what bounds a hostile run's own record
 		// (F17, O3).
-		"its head branch must be exactly `fugaro/<run id>`",
+		"its head branch must name the run id the call carries, `fugaro/<run id>` or `fugaro/<run id>--<slug>`",
 		"its author must be Fugaro's own identity",
 		// The rates, stated as the same per-instance best-effort bound the
 		// merge mint's own paragraph states (F22).

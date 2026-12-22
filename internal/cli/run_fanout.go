@@ -81,7 +81,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 		if err != nil {
 			return err
 		}
-		if o.contextRepos, err = pinContextRefs(ctx, kind, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) }); err != nil {
+		if o.contextRepos, err = pinContextRefs(ctx, kind, o.contextRepos, contextReadOf(env.lc), func(l string) { fmt.Fprintln(warn, l) }); err != nil {
 			return err
 		}
 	}

@@ -604,7 +604,7 @@ def cmd_rows(path):
             continue
         run_id = row.get("run_id") or ""
         branch = row.get("branch") or ""
-        if branch != "fugaro/" + run_id:
+        if branch != "fugaro/" + run_id and not branch.startswith("fugaro/" + run_id + "--"):
             continue
         cands.append((
             run_id,

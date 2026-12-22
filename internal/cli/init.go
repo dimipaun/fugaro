@@ -987,6 +987,10 @@ type initRun struct {
 	// project Fugaro's itself (Created, Adopted) and one that made nothing.
 	resumedCreation string
 
+	// pending is the paused config a resumed first run selected, where the
+	// answers the pause carried are read from (askRigor, askBudget).
+	pending *localcfg.Config
+
 	// resumeConfirmed is whether the person typed the resumed project's ID to
 	// have it marked managed (confirmResumedMark).
 	resumeConfirmed bool
@@ -5944,6 +5948,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	next.RegistryHost = outs.RegistryHost
 	next.SetupPending = ""
+	next.BudgetPending = nil
 	next.LogView = outs.LogView
 	next.Terraform.StateBucket = spec.StateBucket
 	if r.o.operatorsChanged {
@@ -6307,6 +6312,9 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	}
 	r.res.Config = path
 	if old != nil && bytes.Equal(old, data) {
+		if err := r.splitOneFile(path, old); err != nil {
+			return err
+		}
 		fmt.Fprintf(r.stageDetail(), "The local config %s is up to date.\n", path)
 		// The keys the migration cannot convert are named here too: the file is
 		// current and still holds them, so they are a state of the file and not
@@ -6402,6 +6410,38 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if old == nil {
 		r.noteSecondProject()
 	}
+	return nil
+}
+
+// splitOneFile moves the local keys a one-file config still holds inline into
+// the local half, so an update that changes nothing else leaves none in the
+// project file (D4689). The joined bytes are unchanged, so it asks nothing: no
+// cloud write is made.
+func (r *initRun) splitOneFile(path string, joined []byte) error {
+	c := r.conditions()
+	// A marked session may write the file only where the gate stands in, as
+	// writeLocalConfig requires; otherwise it could not write a changed one.
+	if c.Agent != "" && !r.gateStandsIn() {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return userErr("reading %s: %v", path, err)
+	}
+	project, _, err := localcfg.SplitLocal(raw, localcfg.IsLocalKey)
+	if err != nil || bytes.Equal(raw, project) {
+		return nil
+	}
+	if _, err := backupConfigFile(path, time.Now()); err != nil {
+		return userErr("backing up the local config: %v", err)
+	}
+	if err := localcfg.WriteConfigFile(path, joined); err != nil {
+		return userErr("writing the local config: %v", err)
+	}
+	if c.Agent != "" {
+		fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(c.Agent))
+	}
+	fmt.Fprintf(r.stageDetail(), "split local keys into %s\n", localcfg.LocalHalfPath(path))
 	return nil
 }
 

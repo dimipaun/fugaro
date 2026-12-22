@@ -280,7 +280,10 @@ step_recipe() {
 
 step_launch() {
   if [ -n "$RUN_ID" ]; then
-    BRANCH="fugaro/$RUN_ID"
+    BRANCH=$("$FUGARO" runs ls --json --repo "$REPO" 2>/dev/null | python3 -c 'import json,sys
+for r in json.load(sys.stdin).get("runs") or []:
+    if r.get("run_id")==sys.argv[1]: print(r.get("branch",""))' "$RUN_ID" 2>/dev/null || true)
+    [ -n "$BRANCH" ] || BRANCH="fugaro/$RUN_ID"
     fact launch INFO "resumed: reading the report run $RUN_ID, launched already"
     return 0
   fi

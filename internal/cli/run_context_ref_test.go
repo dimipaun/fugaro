@@ -145,12 +145,12 @@ func TestRunContextRefAttemptsShareOnePin(t *testing.T) {
 	first := remoteSHA(t, remote, "main")
 	calls := 0
 	real := contextRefResolve
-	contextRefResolve = func(ctx context.Context, kind, repo, ref string) (string, error) {
+	contextRefResolve = func(ctx context.Context, kind, repo, ref string, rd contextRead) (string, error) {
 		calls++
 		if calls > 1 {
 			return strings.Repeat("c", 40), nil // the branch moved
 		}
-		return real(ctx, kind, repo, ref)
+		return real(ctx, kind, repo, ref, rd)
 	}
 	t.Cleanup(func() { contextRefResolve = real })
 	f := contextRefFixture(t)
@@ -180,8 +180,8 @@ func TestRunContextRefRefusesAResolvedNonCommit(t *testing.T) {
 	real := contextRefResolve
 	t.Cleanup(func() { contextRefResolve = real })
 	for _, sha := range []string{strings.Repeat("a", 64), "abc1234"} {
-		contextRefResolve = func(context.Context, string, string, string) (string, error) { return sha, nil }
-		if _, err := pinContextRefs(context.Background(), "github", []string{"acme/lib@main"}, func(string) {}); err == nil {
+		contextRefResolve = func(context.Context, string, string, string, contextRead) (string, error) { return sha, nil }
+		if _, err := pinContextRefs(context.Background(), "github", []string{"acme/lib@main"}, contextRead{}, func(string) {}); err == nil {
 			t.Errorf("a resolved %q was pinned", sha)
 		}
 	}
