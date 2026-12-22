@@ -97,4 +97,4 @@ Follow-ups, not blocking:
 
 - UV1. That a repository token can read its own repository's `project` (R3 for a repository-token installation). Task S1 settles it from Bitbucket's documentation, and Check 1510 proves it live.
 - UV2. That `update` deploys the service before it publishes the policy (R6). Task U1 verifies it and, if not, says so in R6.
-- UV3. Settled by task P2: no. A published project config never holds `project_secrets` or `workflow_secrets` (`localcfg.Shared` drops both), so no older CLI validates one from it. Only the owner's own local config, a strict file, can hold the entry, and an older CLI refuses that file.
+- UV3. Settled by task P2: yes. fugaro/project-config.yaml carries both blocks, and a CLI or job image older than this release refuses the whole document once it holds a three-segment entry. This release accepts it. The release notes (D2) say to upgrade every CLI and run fugaro update before writing one.
