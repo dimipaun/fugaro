@@ -4045,7 +4045,7 @@ triage tied together and one per finding when it tied none.
 
 The parent pull request has to be merged: a deferral is work the review left
 behind on purpose, and the merge is what says so. The pull request is found on
-the code host by the branch the run's launcher wrote -- fugaro/<run id> for a
+the code host by the branch the run's launcher wrote -- fugaro/<run id>[--<slug>] for a
 first run, the branch its task carries for a follow-up -- and never by a number
 the run's record names, because the record is written by the job: a job that
 could name somebody else's merged pull request would have this command file

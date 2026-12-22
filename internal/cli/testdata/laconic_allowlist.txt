@@ -169,7 +169,6 @@
 "run %s/%s has no task.json in the runs bucket: the launcher writes that file, so this run cannot be read as one fugaro launched. Launch a new run for its work"
 "run %s/%s is stored under repository slug %s, which no repository in this machine's config produces: name the repository in the local config's repos, with its provider, or run this from its checkout"
 "run %s/%s is stored under repository slug %s, and %d repositories in this machine's config produce it (%s); the run's own task names %q, which does not: one of those entries is wrong, and this command does not guess which"
-"run %s/%s's task names branch %q, which is not the fugaro/<run id> shape the launcher writes; the pull request this run's findings belong to cannot be looked up"
 "%s's provider does not read a pull request by its source branch, which is the only lookup this command may make: the pull request this run's findings belong to cannot be found on that host"
 "no pull request of %s is on branch %s: the run's findings have no merged pull request to file against, and the number its record carries decides nothing (F30)"
 "pull request #%d of %s (on branch %s) is open, not merged: its findings are still being worked on, and a task filed now would race the run holding it. Re-run this after it is merged"
