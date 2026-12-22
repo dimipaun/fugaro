@@ -149,7 +149,7 @@ func TestAccountsPoolAddWithAMemberAfterWriteIsTwoLines(t *testing.T) {
 // not say the node keeps serving it.
 func TestAccountsPoolRmSaysThePublishTakesItOffTheNode(t *testing.T) {
 	accountsPoolOwnerHome(t)
-	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "rm", "claude")
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "rm", "claude", "--shared")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
