@@ -197,6 +197,7 @@ func readSettings(ctx context.Context, o settingsOptions, now time.Time) (*setti
 		EnvProject: os.Getenv("FUGARO_PROJECT"),
 		EnvConfig:  os.Getenv("FUGARO_CONFIG"),
 		Getenv:     os.Getenv,
+		Terminal:   processTerminal(),
 	}
 	t := settingsNow()
 	sel, lc, err := selectSettingsProject(ctx, in)

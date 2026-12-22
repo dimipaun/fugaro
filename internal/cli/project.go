@@ -473,7 +473,7 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 	in := localcfg.SelectInput{
 		Config: o.config, Project: o.project, Checkout: co, Name: name, Origin: func() (string, string) { return checkoutOriginAt(o.originDir) },
 		EnvProject: os.Getenv("FUGARO_PROJECT"), EnvConfig: os.Getenv("FUGARO_CONFIG"),
-		Creating: creating, Getenv: os.Getenv,
+		Creating: creating, Getenv: os.Getenv, Terminal: processTerminal(),
 	}
 	if o.sharedOK && !creating {
 		// The GCP project is the checkout's committed gcp_project: or

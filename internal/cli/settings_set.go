@@ -1114,6 +1114,7 @@ func settingsAimedSelection(o settingsWriteOptions) (localcfg.Selection, *localc
 		EnvProject: os.Getenv("FUGARO_PROJECT"),
 		EnvConfig:  os.Getenv("FUGARO_CONFIG"),
 		Getenv:     os.Getenv,
+		Terminal:   processTerminal(),
 	}
 	sel, lc, err := selectSettingsProject(context.Background(), in)
 	if err != nil {
