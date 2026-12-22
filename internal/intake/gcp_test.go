@@ -393,7 +393,7 @@ func TestBucketAdminsReadsTheDerivedList(t *testing.T) {
 
 	if _, err := admins.Admins(ctx); err == nil {
 		t.Fatal("a list that is not there was read as one")
-	} else if !errors.Is(err, blobx.ErrNotExist) {
+	} else if !errors.Is(err, errAdminListMissing) || !errors.Is(err, blobx.ErrNotExist) {
 		t.Fatalf("reading a list that is not there: %v, want the bucket's own not-found", err)
 	}
 

@@ -4043,3 +4043,33 @@ func TestReseedMovesAFilledEntryToTheNodesBaseBranch(t *testing.T) {
 		t.Errorf("an entry's own base_branch moved to %q", got)
 	}
 }
+
+func driftOfMode(local, node string) []policyDrift {
+	lc := &localcfg.Config{Budget: &localcfg.Budget{Mode: local}}
+	p := &projectpolicy.Policy{Version: projectpolicy.Version, Budget: projectpolicy.Budget{Mode: node}}
+	var out []policyDrift
+	for _, d := range policyConfigDrift(lc, p, nil) {
+		if d.Member == "budget.mode" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func TestPolicyDriftEmptyModeIsObserve(t *testing.T) {
+	if d := driftOfMode("", "observe"); len(d) != 0 {
+		t.Fatalf("empty local mode against observe drifts: %v", d)
+	}
+}
+
+func TestPolicyDriftStillSeesEnforce(t *testing.T) {
+	if d := driftOfMode("enforce", "observe"); len(d) != 1 {
+		t.Fatalf("enforce against observe: %v", d)
+	}
+}
+
+func TestPolicyDriftNoBudgetBlock(t *testing.T) {
+	if d := driftOfMode("", ""); len(d) != 1 {
+		t.Fatalf("a node with no mode must still drift: %v", d)
+	}
+}
