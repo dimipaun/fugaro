@@ -6089,16 +6089,19 @@ func (r *run) reviewFacts(stage string) (model, effort string) {
 // stage's pins (EffortVars). It is merged into the pins rather than set
 // beside them because the pins are what the stage's environment and its managed
 // settings both read, and one answer is what keeps a stage from running under
-// two (stagePins, agentenv.go). Nothing is merged for a stage whose craft
-// has no effort or that a provider serves, whose calls run with thinking off
-// (G5, D725).
+// two (stagePins, agentenv.go). A provider-served stage, whose calls run with
+// thinking off (G5, D725), gets nothing; a Claude stage whose craft has no
+// effort gets agent.NoEffortVars, so a checkout's own effort cannot steer it.
 func (r *run) applyStageEffort(stage string, pins map[string]string) (map[string]string, error) {
 	_, vars, err := r.stageEffort(stage)
 	if err != nil {
 		return pins, err
 	}
 	if len(vars) == 0 {
-		return pins, nil
+		if r.stageServedByProvider(r.stageModel(stage), r.backgroundModel()) {
+			return pins, nil
+		}
+		vars = agent.NoEffortVars()
 	}
 	if pins == nil {
 		// stagePins answers nil with the gateway off, and a Claude stage's
