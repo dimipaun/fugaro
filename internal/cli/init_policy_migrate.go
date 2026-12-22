@@ -1055,7 +1055,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			// node's own write is rather than riding on the one-line record
 			// that would otherwise be this run's whole work (spec §6.4).
 			if err := quietly(cmd, logTo, func() error {
-				return confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat)
+				return confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat)
 			}); err != nil {
 				return err
 			}
@@ -1436,7 +1436,7 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	m.printGenerationState(w)
 	if !admitted {
 		if err := quietly(cmd, m.logTo, func() error {
-			return confirmStageWrite(cmd, m.lc, c, managed, yes, policyReseedWhat)
+			return confirmOwnWrite(cmd, m.lc, c, managed, yes, policyReseedWhat)
 		}); err != nil {
 			return err
 		}

@@ -15,6 +15,7 @@ import (
 )
 
 func TestStageSummariesLayer(t *testing.T) {
+	fakeTerminal(t)
 	cases := []struct {
 		name                        string
 		published, local, gen, want string
