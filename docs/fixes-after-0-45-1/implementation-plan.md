@@ -5,9 +5,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 **Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. The fixes join the 0.46.0 list, not its gate (D4808). Answers that shaped the plan:
 - D4800, D4801: a creating first run writes `setup_pending: installation` and its member lists before its first apply, and a rerun with that mark and this project's `fugaro_created` label resumes as a first run (S1).
 - D4802: the pause carries the rigor and budget answers (S2, S3).
-- D4803 (amended after review, O1): the empty `image_source` is filled before the managed gate, on setup and update; `baseOwner` stays fail-closed (I1).
+- D4803 (amended after review, confirmed by the owner 2026-12-21): the empty `image_source` is filled before the managed gate, on setup and update; `baseOwner` stays fail-closed (I1).
 - D4805 (amended after review): the managed read gains a short reason; the refusal is one line with no project after the command (M1, M2).
-- D4806: `fugaro project orchestrator off|on`, with a managed-gate rule that admits `off` (O1, O2).
+- D4806 (changed by the owner, 2026-12-21): `fugaro project orchestrator off|on`; a coding agent's session may run either, and the managed gate admits both (O1, O2).
 - D4807: the Bitbucket ref resolves through the person proxy's ref list (C1, C2).
 - D4809: Checks 1540 and 1541, owner-run (D1).
 
@@ -141,23 +141,23 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice O: `orchestrator-switch` (#6143)
 
 #### O1: `fugaro project orchestrator off|on`
-- Acceptance: `fugaro project orchestrator off --project P` keeps the guards `project policy publish` has (`settingsAccessGate`, `requirePolicyRules`, and `policyPublishGate` → `gate.admit` → `gate.recorded` on a managed project), reads the live node (`readPolicyNode`), patches the one key in the raw JSON so a newer writer's unknown keys survive, and writes it with `db.PutIfMatch` on that read (F35); `on` clears the field (R5); either is a no-op with one line when the node already says so. `on` is refused in a coding agent's session. A `settings.RegisterWriter` row makes `settings set orchestrator_enabled` name the command, and `writer_gaps.golden` drops its `open:no-writer` line. The CLI reference lists the command.
+- Acceptance: `fugaro project orchestrator off --project P` keeps the guards `project policy publish` has (`settingsAccessGate`, `requirePolicyRules`, and `policyPublishGate` → `gate.admit` → `gate.recorded` on a managed project), reads the live node (`readPolicyNode`), patches the one key in the raw JSON so a newer writer's unknown keys survive, and writes it with `db.PutIfMatch` on that read (F35); `on` clears the field (R5); either is a no-op with one line when the node already says so. Both run in a coding agent's session (D4806). A `settings.RegisterWriter` row makes `settings set orchestrator_enabled` name the command, and `writer_gaps.golden` drops its `open:no-writer` line. The CLI reference lists the command.
 - Files: `internal/cli/project_orchestrator.go` (new), `internal/cli/project_orchestrator_test.go` (new, labelled), `internal/cli/project_cmd.go`, `internal/cli/writers_table.go`, `internal/cli/testdata/writer_gaps.golden`, `website/content/cli-reference.md`.
-- Tests (new): `TestProjectOrchestratorOffWritesFalse`, `TestProjectOrchestratorOnClearsTheField`, `TestProjectOrchestratorChangesOneKey` (the node carries an unknown top-level key, which survives), `TestProjectOrchestratorOnRefusedInAgentSession`, `TestSettingsSetOrchestratorEnabledNamesTheCommand`. Existing: `TestWriterConformance*`, `TestProjectPolicyPublish*`, the website CLI reference docs test.
+- Tests (new): `TestProjectOrchestratorOffWritesFalse`, `TestProjectOrchestratorOnClearsTheField`, `TestProjectOrchestratorChangesOneKey` (the node carries an unknown top-level key, which survives), `TestProjectOrchestratorOnAndOffInAgentSession`, `TestSettingsSetOrchestratorEnabledNamesTheCommand`. Existing: `TestWriterConformance*`, `TestProjectPolicyPublish*`, the website CLI reference docs test.
 - Command: `go test ./internal/cli/ -run 'TestProjectOrchestrator|TestSettingsSetOrchestrator|TestWriterConformance|TestProjectPolicyPublish|Docs' -count=1 && (cd website && npm run check)`
 - Red step: `TestProjectOrchestratorOffWritesFalse` fails: no such command.
 - Depends on: none.
 - Commit: `project: orchestrator off|on writes the published switch (#6143)`
 - Reviewer tier: opus (a published-policy write).
 
-#### O2: the managed gate admits off; the skill names the command
-- Acceptance: on a managed project the deterministic gate judges `orchestrator_enabled` (a rule in `policyPublishVerdict`, and the member stripped in `policyWithoutJudgedMembers`, `project_policy_managed.go`): setting it `false` is a tightening it admits in an agent's session; clearing it or setting `true` is a widening it refuses there (D4806). The orchestrator skill names `fugaro project orchestrator off|on` as the owner's command and says a session turns it off only on the owner's word and never on.
+#### O2: the managed gate admits the switch; the skill names the command
+- Acceptance: on a managed project the deterministic gate judges `orchestrator_enabled` (a rule in `policyPublishVerdict`, and the member stripped in `policyWithoutJudgedMembers`, `project_policy_managed.go`): a change of this one member, to `false` or cleared, is admitted in an agent's session (D4806), and a publish that changes it together with an unjudged member is still refused. The orchestrator skill names `fugaro project orchestrator off|on` and says a session runs it when the person asks, replacing "never sets it".
 - Files: `internal/cli/project_policy_managed.go`, `internal/cli/project_policy_managed_test.go`, `plugin/skills/orchestrator/SKILL.md`.
-- Tests (new): `TestManagedGateAdmitsOrchestratorOff`, `TestManagedGateRefusesOrchestratorOn`. Existing: `TestPolicyPublishManaged*`, the plugin command tests (`go test ./plugin/...`).
+- Tests (new): `TestManagedGateAdmitsOrchestratorOff`, `TestManagedGateAdmitsOrchestratorOn`, `TestManagedGateStillRefusesAnUnjudgedMemberBesideIt`. Existing: `TestPolicyPublishManaged*`, the plugin command tests (`go test ./plugin/...`).
 - Command: `go test ./internal/cli/ -run 'TestManagedGate|TestPolicyPublishManaged' -count=1 && go test ./plugin/... -count=1`
 - Red step: `TestManagedGateAdmitsOrchestratorOff` is refused as an unjudged member today.
 - Depends on: O1 (kept: the skill names O1's command, which the plugin tests check against the CLI; the gate rule alone could go first, but the task is small and off the critical path).
-- Commit: `managed: the gate admits turning the orchestrator off (#6143)`
+- Commit: `managed: the gate admits the orchestrator switch (#6143)`
 - Reviewer tier: opus (the managed gate and a plugin skill).
 
 ### Slice C: `context-ref-bitbucket` (#6147)
