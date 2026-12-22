@@ -121,6 +121,11 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if err != nil {
 		return reject(err)
 	}
+	profile, err := writeSeccompProfile()
+	if err != nil {
+		return reject(fmt.Errorf("writing the seccomp profile: %w", err))
+	}
+	defer os.Remove(profile)
 	run := spec.Repo.Slug + "/" + spec.RunID
 	_, id, _ := strings.Cut(full, "/containers/")
 	args := []string{
@@ -129,6 +134,13 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		"--memory", strconv.FormatInt(int64(b.o.MemoryGiB*(1<<30)), 10),
 		"--cpus", strconv.FormatFloat(b.o.CPU, 'f', -1, 64),
 		"--platform", "linux/amd64",
+		// What the in-container fence needs and no more (F5): the profile
+		// adds its syscalls to Docker's default, and systempaths lets it mount
+		// a fresh /proc.
+		"--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges",
+		"--security-opt", "seccomp=" + profile,
+		"--security-opt", "systempaths=unconfined",
 	}
 	var values []string
 	for _, name := range slices.Sorted(maps.Keys(env)) {

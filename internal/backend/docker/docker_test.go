@@ -1,11 +1,15 @@
 package docker
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +18,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
 )
+
+// upstreamSeccompSum is moby/profiles seccomp v0.3.0 default.json, re-marshalled.
+const upstreamSeccompSum = "a894b5730caa168d88da7fffe8ace974ad05fb84547e1766fa879d75d3ac6ba2"
 
 const image = "europe-west1-docker.pkg.dev/acme/r/web@sha256:0000"
 
@@ -24,6 +31,7 @@ type fakeDocker struct {
 	running []*inspected
 	memory  int64
 	logs    [2]string // stdout, stderr
+	profile []byte    // the seccomp file as `run` saw it
 	runErr  error
 }
 
@@ -36,6 +44,11 @@ func (f *fakeDocker) run(_ context.Context, env []string, stdout, stderr io.Writ
 	f.calls, f.envs = append(f.calls, args), append(f.envs, env)
 	switch args[0] {
 	case "run":
+		for _, a := range args {
+			if path, ok := strings.CutPrefix(a, "seccomp="); ok {
+				f.profile, _ = os.ReadFile(path)
+			}
+		}
 		if f.runErr != nil {
 			return f.runErr
 		}
@@ -112,7 +125,7 @@ func TestLaunchArgsAllowList(t *testing.T) {
 	if args[0] != "run" || args[len(args)-1] != image {
 		t.Fatalf("argv %q: want run ... <image>", args)
 	}
-	allowed := map[string]bool{"-d": false, "--rm": false, "--name": true, "--label": true, "--memory": true, "--cpus": true, "--platform": true, "-e": true}
+	allowed := map[string]bool{"-d": false, "--rm": false, "--name": true, "--label": true, "--memory": true, "--cpus": true, "--platform": true, "-e": true, "--cap-drop": true, "--security-opt": true}
 	flags := map[string][]string{}
 	for i := 1; i < len(args)-1; i++ {
 		valued, ok := allowed[args[i]]
@@ -130,6 +143,24 @@ func TestLaunchArgsAllowList(t *testing.T) {
 		if got := flags[flag]; len(got) != 1 || got[0] != want {
 			t.Errorf("%s = %q, want %s", flag, got, want)
 		}
+	}
+	if got := flags["--cap-drop"]; !slices.Equal(got, []string{"ALL"}) {
+		t.Errorf("--cap-drop = %q", got)
+	}
+	opts := slices.Clone(flags["--security-opt"])
+	for i, o := range opts {
+		if path, ok := strings.CutPrefix(o, "seccomp="); ok && path != "unconfined" {
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the profile %s outlives the launch: %v", path, err)
+			}
+			opts[i] = "seccomp=<profile>"
+		}
+	}
+	if want := []string{"no-new-privileges", "seccomp=<profile>", "systempaths=unconfined"}; !slices.Equal(opts, want) {
+		t.Errorf("--security-opt = %q, want %q", opts, want)
+	}
+	if !bytes.Equal(f.profile, seccompProfile) {
+		t.Error("docker run did not get the shipped seccomp profile")
 	}
 	if !slices.Contains(flags["--label"], "fugaro.run="+backendtest.Slug+"/20260927-100000-abcd") {
 		t.Errorf("labels %q", flags["--label"])
@@ -157,6 +188,41 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// The profile is Docker's default plus three rules; any other edit fails here.
+func TestSeccompProfileAdditions(t *testing.T) {
+	var p map[string]any
+	d := json.NewDecoder(bytes.NewReader(seccompProfile))
+	d.UseNumber()
+	if err := d.Decode(&p); err != nil {
+		t.Fatal(err)
+	}
+	var added []string
+	p["syscalls"] = slices.DeleteFunc(p["syscalls"].([]any), func(r any) bool {
+		m := r.(map[string]any)
+		if c, _ := m["comment"].(string); !strings.HasPrefix(c, "fugaro:") {
+			return false
+		}
+		delete(m, "comment")
+		b, _ := json.Marshal(m)
+		added = append(added, string(b))
+		return true
+	})
+	want := []string{
+		`{"action":"SCMP_ACT_ALLOW","names":["mount"]}`,
+		// Every bit outside NEWNS|NEWUSER|NEWPID|NEWNET is zero.
+		`{"action":"SCMP_ACT_ALLOW","args":[{"index":0,"op":"SCMP_CMP_MASKED_EQ","value":18446744071830372351}],"names":["unshare"]}`,
+		// NEWCGROUP|NEWUTS|NEWIPC are zero.
+		`{"action":"SCMP_ACT_ALLOW","args":[{"index":0,"op":"SCMP_CMP_MASKED_EQ","value":234881024}],"names":["clone"]}`,
+	}
+	if !slices.Equal(added, want) {
+		t.Errorf("added rules:\n%s", strings.Join(added, "\n"))
+	}
+	rest, _ := json.Marshal(p)
+	if got := fmt.Sprintf("%x", sha256.Sum256(rest)); got != upstreamSeccompSum {
+		t.Errorf("the rest of the profile is %s, not Docker's default", got)
+	}
 }
 
 func TestLaunchArgvCarriesNoSecret(t *testing.T) {
