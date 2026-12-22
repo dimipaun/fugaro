@@ -47,7 +47,11 @@ func (r *initRun) retireSharedJobBitbucketCopies(ctx context.Context, lc *localc
 	if err != nil || p == nil {
 		return
 	}
-	repos := doctorBitbucketSharedRepos(lc, p)
+	projects := newBBProjects(lc)
+	repos := doctorBitbucketSharedRepos(ctx, projects, lc, p)
+	if err := projects.failure(); err != nil {
+		r.warn(fmt.Sprintf("some %s copies were not retired: %s", config.BitbucketSecret, safetext.FieldErr(err)))
+	}
 	if len(repos) == 0 {
 		return
 	}

@@ -135,7 +135,7 @@ func credsRm(cmd *cobra.Command, o cloudOptions, name string) error {
 		}
 		left := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == name })
 		repos, wildcards := credsRmRepos(lc, published)
-		asks, err := bitbucketTokenAsks(lc, repos, left)
+		asks, err := bitbucketTokenAsks(ctx, newBBProjects(lc), lc, repos, left)
 		if err != nil {
 			return userErr("nothing was removed: %v", err)
 		}

@@ -612,7 +612,13 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 			Problem: "the installation has not opted into the credentials service, so it has no bundle for a Bitbucket token to live in: runs of a proxied repository have nowhere to fetch one",
 			Fix:     "to broker the Bitbucket token the installation needs its credentials service, which an ordinary " + selfCommand() + " update deploys on every installation that can carry one (it needs the installation's Firebase backend and at least one repository job)"}}
 	}
-	proxied := proxiedBitbucketRepos(lc)
+	projects := newBBProjects(lc)
+	proxied, err := proxiedBitbucketRepos(ctx, projects, lc)
+	if err != nil {
+		return []doctorCheck{{ID: idBundle, Severity: "warning",
+			Problem: "which repositories are proxied could not be checked: " + oneLineCLI(err.Error()),
+			Fix:     "rerun doctor when the credentials service answers"}}
+	}
 	verdicts, err := askBitbucketTokenCheck(ctx, lc)
 	if err != nil {
 		return []doctorCheck{{ID: idBundle, Severity: "warning",
@@ -630,7 +636,7 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 	}
 	out := []doctorCheck{{ID: idBundle, OK: true, Severity: "info",
 		Problem: bundleHoldsProblem(keys)}}
-	asks, err := bitbucketTokenAsks(lc, proxied, keys)
+	asks, err := bitbucketTokenAsks(ctx, projects, lc, proxied, keys)
 	if err != nil {
 		// The records this machine holds are the coverage half of every question
 		// below, and the node's own rule is what refuses them here: which token
@@ -732,7 +738,7 @@ type bitbucketAsk struct {
 // not a record's: R3 makes it the project_secrets entry's allow_data_to list,
 // which is also what decides which repositories are proxied at all, so the
 // legacy credential covers every one of them by construction.
-func bitbucketTokenAsks(lc *localcfg.Config, proxied []string, keys []string) ([]bitbucketAsk, error) {
+func bitbucketTokenAsks(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, proxied []string, keys []string) ([]bitbucketAsk, error) {
 	patterns := map[string][]string{}
 	types := map[string]string{}
 	for _, rec := range lc.BitbucketTokens {
@@ -759,7 +765,11 @@ func bitbucketTokenAsks(lc *localcfg.Config, proxied []string, keys []string) ([
 				continue
 			}
 			for _, pattern := range patterns[key] {
-				if projectpolicy.MatchRepo(pattern, canonical) {
+				covered, err := projectpolicy.AdmitRepoIn(ctx, projects, []string{pattern}, nil, canonical)
+				if err != nil {
+					return nil, err
+				}
+				if covered {
 					ask.tokens = append(ask.tokens, key)
 					break
 				}
@@ -1089,7 +1099,12 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		// saying.
 		return nil
 	}
-	proxied := bitbucketAdmits(lc, repo)
+	proxied, err := bitbucketAdmits(ctx, newBBProjects(lc), lc, repo)
+	if err != nil {
+		return []doctorCheck{{ID: id, Severity: "warning",
+			Problem: fmt.Sprintf("whether %s is proxied could not be checked: %s", printable, oneLineCLI(err.Error())),
+			Fix:     "rerun doctor when the credentials service answers"}}
+	}
 	if !proxied {
 		return []doctorCheck{{ID: id, Severity: "info",
 			Problem: fmt.Sprintf("%s is a Bitbucket repository that is not proxied: its jobs mount their own %s, so a run of it holds a credential that reaches the repository itself (D462)", printable, config.BitbucketSecret),
@@ -1165,25 +1180,39 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 // nobody can enumerate, so the ones named here are the local config's own
 // records; a repository the pattern admits and the config does not name is not
 // among them.
-func proxiedBitbucketRepos(lc *localcfg.Config) []string {
+// An error is a failed project lookup: the list would be short, so there is none.
+func proxiedBitbucketRepos(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config) ([]string, error) {
 	var out []string
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		if lc.Repos[repo].Provider == gitprov.KindBitbucket && bitbucketAdmits(lc, repo) {
+		if lc.Repos[repo].Provider != gitprov.KindBitbucket {
+			continue
+		}
+		admitted, err := bitbucketAdmits(ctx, projects, lc, repo)
+		if err != nil {
+			return nil, err
+		}
+		if admitted {
 			out = append(out, repo)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // bitbucketAdmits is the published node's answer (D3911), derived as publish
 // derives it: the local proxy key is not read.
-func bitbucketAdmits(lc *localcfg.Config, repo string) bool {
+//
+// shortcut: no pins, since the derived node has none; doctor's pin check names
+// a key that moved.
+func bitbucketAdmits(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, repo string) (bool, error) {
 	node, err := projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
 	if err != nil || node == nil {
-		return false
+		return false, nil
 	}
 	c, err := projectpolicy.Canonical(gitprov.KindBitbucket, repo)
-	return err == nil && projectpolicy.AdmitRepo(node.AllowRepos, c)
+	if err != nil {
+		return false, nil
+	}
+	return projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, nil, c)
 }
 
 // doctorIntakeChecks is DS4.2's read of the dynamic class's own account: the

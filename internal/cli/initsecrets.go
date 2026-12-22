@@ -442,7 +442,7 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 	p, found, err := s.e.r.policyMemo().read(ctx, lc)
 	s.node = repoPolicyInput(lc, p, found, err)
 	for _, v := range views {
-		s.list = append(s.list, s.targetOf(v))
+		s.list = append(s.list, s.targetOf(ctx, v))
 	}
 	if slices.ContainsFunc(s.list, func(t *secretTarget) bool { return t.unread != "" }) {
 		s.e.afterServiceMoves(initflow.Secrets, s.recheck)
@@ -457,7 +457,7 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 
 // targetOf is the target for one repository the reader answered, as resolveList
 // and the re-check build it.
-func (s *secretsStage) targetOf(v repoView) *secretTarget {
+func (s *secretsStage) targetOf(ctx context.Context, v repoView) *secretTarget {
 	lc := s.e.lc
 	tg := &secretTarget{repo: v.Repo, provider: v.Provider}
 	switch {
@@ -468,9 +468,14 @@ func (s *secretsStage) targetOf(v repoView) *secretTarget {
 	default:
 		local, _ := localRepo(lc, v.Repo)
 		tg.skip = s.fillTarget(tg, v.Repo, local, v.Cfg)
+		if tg.skip != "" {
+			break
+		}
+		enrolled, err := s.enrolledRepo(ctx, tg)
 		switch {
-		case tg.skip != "":
-		case !s.enrolledRepo(tg):
+		case err != nil:
+			tg.skip = oneLineCLI(err.Error())
+		case !enrolled:
 			tg.enrol = true
 		default:
 			// The two names the stage does not take are dropped once the
@@ -637,12 +642,29 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 // checkout, which C1's stand-in still answers the UPDATE door with, from one
 // the project has: the door re-converges what is enrolled (D5) and enrols
 // none, so such a repository is left for the user with the command that does.
-func (s *secretsStage) enrolledRepo(tg *secretTarget) bool {
+func (s *secretsStage) enrolledRepo(ctx context.Context, tg *secretTarget) (bool, error) {
 	o := originOf(tg)
 	if a, err := s.e.authState(o); err == nil && a == authOK {
-		return true
+		return true, nil
 	}
-	return s.node != nil && projectpolicy.AdmitRepo(s.node.AllowRepos, repoSortKey(tg.repo))
+	if s.node == nil {
+		return false, nil
+	}
+	if projectpolicy.AdmitRepo(s.node.AllowRepos, repoSortKey(tg.repo)) {
+		return true, nil
+	}
+	// A project entry is matched against the canonical name.
+	canonical, err := projectpolicy.Canonical(tg.provider, tg.repo)
+	if err != nil {
+		return false, nil
+	}
+	var projects []string
+	for _, p := range s.node.AllowRepos {
+		if _, _, _, ok := projectpolicy.ProjectPattern(p); ok {
+			projects = append(projects, p)
+		}
+	}
+	return projectpolicy.AdmitRepoIn(ctx, s.e.bbProjectsOf(), projects, s.node.BitbucketProjectPins, canonical)
 }
 
 // originOf is the origin a list-door target's repository stands for: the
@@ -1198,7 +1220,7 @@ func (s *secretsStage) recheck(ctx context.Context, fresh []repoView) error {
 		if i < 0 {
 			continue
 		}
-		tg := s.targetOf(v)
+		tg := s.targetOf(ctx, v)
 		if _, _, ok := s.checkTarget(ctx, tg, &l); !ok {
 			continue
 		}

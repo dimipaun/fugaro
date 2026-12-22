@@ -2254,7 +2254,8 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	// an area's member or a per-repo entry that names a repository the published
 	// allow_repos does not admit describes a level no run of it will ever take,
 	// because the run is refused before it starts.
-	if c := layerRigorRepoAdmissionCheck(lc, layer.RigorRepos, p); c != nil {
+	projects := newBBProjects(lc)
+	if c := layerRigorRepoAdmissionCheck(ctx, projects, lc, layer.RigorRepos, p); c != nil {
 		checks = append(checks, *c)
 	}
 	checks = append(checks, doctorCredsRules(ctx, db, p, lc)...)
@@ -2267,7 +2268,8 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	// — not for a node some unknown key has every reader refusing
 	// (policy-unknown-keys above).
 	if unknownKeys == nil {
-		checks = append(checks, doctorBitbucketOwnTokenSharedJob(ctx, lc, p)...)
+		checks = append(checks, doctorBitbucketOwnTokenSharedJob(ctx, projects, lc, p)...)
+		checks = append(checks, doctorProjectPins(ctx, projects, lc, p)...)
 	}
 	// The two routing checks of plan task 1b.3 step 2, over the node in force:
 	// the switch is read off the policy the runs themselves read, and resolved

@@ -3091,7 +3091,12 @@ func catalogEntries(cat *config.Catalog) []config.Entry {
 // machine does not know has no key in the new map, which is the same answer the
 // lookup gives it at the launch.
 func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config.Catalog, entry config.Entry, node *projectpolicy.Policy) (line, why string) {
-	if repos := unadmittedRepos(e.lc, node); len(repos) > 0 {
+	repos, err := unadmittedRepos(ctx, e.bbProjectsOf(), e.lc, node)
+	if err != nil {
+		line := "no default catalog entry written: " + oneLineCLI(err.Error())
+		return line, line
+	}
+	if len(repos) > 0 {
 		return withheldLine("no default catalog entry written: this project does not admit ", repos, "; nothing to do"),
 			fmt.Sprintf("this project does not admit %s — a repository is admitted when the project's published allow_repos names it and a profile of its provider admits it — and a repository it does not admit runs on the per-repository job its own root deploys, so the entry would be the image of that job: a checkout: baked workflow of it that writes no image of its own is refused there (unbuiltOnBaked, D1191)",
 				strings.Join(repos, ", "))
@@ -3163,17 +3168,21 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 // pairShared on the serving side), read here on the config this run is about to
 // publish rather than on the node: the profile's own allow_repos when it names
 // one, and the project's own enrolment otherwise.
-func unadmittedRepos(lc *localcfg.Config, node *projectpolicy.Policy) []string {
+func unadmittedRepos(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy) ([]string, error) {
 	_, used := usedProviders(lc)
 	var out []string
 	for _, name := range config.Providers {
 		for _, canonical := range used[name] {
-			if !admittedByAProfile(lc, node, canonical) {
+			admitted, err := admittedByAProfile(ctx, projects, lc, node, canonical)
+			if err != nil {
+				return nil, err
+			}
+			if !admitted {
 				out = append(out, canonical)
 			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 // unreadRepos is every repository this run was to read and read no workflows
@@ -3246,9 +3255,12 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // A node that is not there at all has no list to read, and this run's own
 // publish is what seeds one from the repositories this config lists
 // (publishAllowRepos seeds a node that is absent).
-func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, canonical string) bool {
-	if node != nil && !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
-		return false
+func admittedByAProfile(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
+	if node != nil {
+		admitted, err := projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, node.BitbucketProjectPins, canonical)
+		if err != nil || !admitted {
+			return false, err
+		}
 	}
-	return len(lc.Profiles) > 0
+	return len(lc.Profiles) > 0, nil
 }
