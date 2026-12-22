@@ -91,7 +91,7 @@ var doctorShorts = map[string]doctorShort{
 	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
 	"project-secret-scope-stale":     {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
 	"project-secret-optional":        {"a workflow's optional key is not stored, and a run of it needs one.", "run `fugaro secrets set anthropic-api-key`"},
-	"project-default":                {"the saved default project has no project config.", "run `fugaro project use <name>`"},
+	"project-default":                {"the saved default project has no project config.", ""},
 	"provider-secret-name":           {"a provider's key is stored under a name Fugaro's convention does not give it.", ""},
 	// The vision warning spells the coder, the slot and every image file the
 	// base branch tracks, so on a repository with more than one picture it is
