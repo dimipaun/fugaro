@@ -1291,3 +1291,19 @@ func TestAttachProviderWarningIsNotAGate(t *testing.T) {
 		t.Fatalf("%d executions, want the launch to have started", n)
 	}
 }
+
+// TestAttachProvidersNamesTheJudgeAndLevelProviders: a provider that claims
+// only a level's model or a craft's (the judge's) is a destination of the
+// attached bytes, and the line names it (D4669, #5985).
+// Mutation (drop the levels or extra models from the set): it is missing.
+func TestAttachProvidersNamesTheJudgeAndLevelProviders(t *testing.T) {
+	lc := &localcfg.Config{Providers: map[string]config.ModelProvider{
+		"coder-gw": {Models: []string{"coder-*"}}, "level-gw": {Models: []string{"level-*"}}, "judge-gw": {Models: []string{"judge-*"}},
+	}}
+	ag := config.Agent{Models: config.ModelRoles{Coder: "coder-1", Reviewer: "coder-1"},
+		Levels: config.ReviewLevels{L2: &config.LevelSetting{Model: "level-1"}}}
+	got := attachProviders(lc, ag, "acme/app", "judge-1", "coder-1")
+	if strings.Join(got, ",") != "coder-gw,judge-gw,level-gw" {
+		t.Fatalf("attachProviders = %v, want the coder's, the judge's and the level's providers", got)
+	}
+}
