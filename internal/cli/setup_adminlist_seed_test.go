@@ -70,3 +70,27 @@ func TestCreateProjectOverAnExistingInstallationWritesNoList(t *testing.T) {
 		t.Errorf("a setup over an existing installation wrote %s (%v)", roleaccess.PathAdminList, err)
 	}
 }
+
+func TestANewMachineOverAnExistingInstallationWritesNoList(t *testing.T) {
+	e, url := creatingEngine(t, true)
+	e.newMachine = "wrote this machine's local config from the existing installation, applied nothing"
+	e.writeAdminList(context.Background())
+	b := adminListBucket(t, url)
+	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
+		t.Errorf("a new machine wrote %s (%v)", roleaccess.PathAdminList, err)
+	}
+}
+
+func TestACreatingSetupDoesNotReseedOverTheMigrationMarker(t *testing.T) {
+	e, _, _, db := adminListStepEngine(t, func(lc *localcfg.Config) {
+		lc.Terraform.Admins = []string{"user:owner@example.com"}
+	})
+	db.Set(roleaccess.PathNode, nil)
+	db.Set(roleaccess.PathMigrated, true)
+	e.r.o.door = setupDoor.name
+	e.r.res.Created = initProject
+	e.writeAdminList(context.Background())
+	if v := db.Value(roleaccess.PathNode); v != nil {
+		t.Errorf("the roster was re-seeded over the migration marker: %v", v)
+	}
+}

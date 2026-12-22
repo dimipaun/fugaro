@@ -152,7 +152,7 @@ func newUpdateCmdWith(o *initOptions) *cobra.Command {
 // earlier run made: resumedCreation alone is set by any --create-project rerun
 // over a labelled project, so firstRun is required too.
 func (e *initEngine) creatingRun() bool {
-	return e.firstRun() && (e.r.res.Created != "" || e.r.resumedCreation != "")
+	return e.firstRun() && e.newMachine == "" && (e.r.res.Created != "" || e.r.resumedCreation != "")
 }
 
 // seedCreatedRoster writes the roster node a creating run's own lists make, in
@@ -161,6 +161,9 @@ func (e *initEngine) creatingRun() bool {
 func (e *initEngine) seedCreatedRoster(ctx context.Context, db *rtdb.Client) {
 	node, err := roleaccess.Read(ctx, db)
 	if err != nil || node.Found {
+		return
+	}
+	if migrated, err := roleaccess.Migrated(ctx, db); err != nil || migrated {
 		return
 	}
 	e.accessDB = db
