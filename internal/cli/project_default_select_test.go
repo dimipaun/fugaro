@@ -58,3 +58,20 @@ func TestSettingsFromAnIDETerminalReadsTheDefault(t *testing.T) {
 		t.Fatalf("read side: %+v, %v", r, err)
 	}
 }
+
+// The IDE marker with no terminal is an agent's session: the default is not
+// read, so the several configs still refuse.
+func TestSelectIDEMarkerWithNoTerminalIgnoresTheDefault(t *testing.T) {
+	ideTerminalWithADefault(t)
+	pinStdinTerminal(t, false)
+	if sel, _, err := selectProject(context.Background(), cloudOptions{}); err == nil {
+		t.Errorf("selectProject read the default: %+v", sel)
+	}
+	if sel, _, err := settingsAimedSelection(settingsWriteOptions{}); err == nil {
+		t.Errorf("settingsAimedSelection read the default: %+v", sel)
+	}
+	settingsBucketAt(t)
+	if r, err := readSettings(context.Background(), settingsOptions{offline: true}, time.Now()); err == nil {
+		t.Errorf("readSettings read the default: %+v", r)
+	}
+}
