@@ -303,9 +303,8 @@ func (r *resolver) one(s levelSpec, fallback bool) {
 		return
 	}
 	lv := ResolvedLevel{
-		Model:  firstSet(r.levelDef(s), s.cfg, s.task, levelModel),
-		Effort: firstSet("", s.cfg, s.task, func(l *LevelSetting) string { return l.Effort }),
-		Focus:  firstSet("", s.cfg, s.task, func(l *LevelSetting) string { return l.Focus }),
+		Model: firstSet(r.levelDef(s), s.cfg, s.task, levelModel),
+		Focus: firstSet("", s.cfg, s.task, func(l *LevelSetting) string { return l.Focus }),
 	}
 	on, wroteNone := r.layerAnswer(s, fallback)
 	floored := slices.Contains(r.in.Floor, s.name)
@@ -397,7 +396,7 @@ func (r *resolver) layerAnswer(s levelSpec, fallback bool) (on, wroteNone bool) 
 // (LevelSetting.Off): a block that writes one, and so is really turning the
 // level back on, is the one a task cannot tell apart from an empty one.
 func writesLevel(l *LevelSetting) bool {
-	return l != nil && (levelOff(l) || l.Model != "" || l.Effort != "" || l.Focus != "")
+	return l != nil && (levelOff(l) || l.Model != "" || l.Focus != "")
 }
 
 // levelOff is whether a block says the level does not run: `none: true`, or
@@ -516,9 +515,6 @@ func hasStep(r *recipe.Recipe, kind recipe.StepKind) bool {
 // for a level that is on: a level that does not run has no model to allow, no
 // route to place and no effort to send.
 func (r *resolver) check(s levelSpec, lv ResolvedLevel) {
-	if lv.Effort != "" && !ValidEffort(lv.Effort) {
-		r.errf("%s.effort %q must be one of %s: Claude Code refuses no value of its own (its flag warns and sends the default, and its variable and settings key are dropped in silence), so this is the only refusal there is", s.name, lv.Effort, strings.Join(Efforts, ", "))
-	}
 	if lv.Model == "" {
 		// "" is Claude Code's own default rather than a model ID: there is
 		// no allow-list entry to judge and no route to place it on.
@@ -535,16 +531,6 @@ func (r *resolver) check(s levelSpec, lv ResolvedLevel) {
 		} else {
 			r.errf("%s %s is not in the run's allowed_models (%s)", key, lv.Model, strings.Join(r.in.AllowedModels, ", "))
 		}
-	}
-	if lv.Effort == "" {
-		return
-	}
-	if name, _, ok := ProviderFor(r.in.Providers, lv.Model); ok {
-		r.errf("%s.effort %q is refused: provider %s serves %s, and a provider stage runs with thinking off (MAX_THINKING_TOKENS=0), so the effort would look applied and do nothing (D725)", s.name, lv.Effort, name, lv.Model)
-		return
-	}
-	if effortIgnored(lv.Model) {
-		r.warnf(s.name, "%s.effort %q does nothing: %s sends no effort by any mechanism (docs/multi-model.md §7)", s.name, lv.Effort, lv.Model)
 	}
 }
 

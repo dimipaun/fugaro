@@ -486,3 +486,173 @@ func TestAPersonalPoolIsKeyedOnTheVerifiedSubject(t *testing.T) {
 		}
 	})
 }
+
+// S3: the list and remove routes (D4767, D4768).
+
+func TestPersonalPoolListAnswersOnlyTheCallersPools(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "zeta", testPoolCredential)
+	s.declares(t, lpLauncher(), "alpha")
+	s.declares(t, lpOtherLauncher(), "theirs", testPoolCredential)
+
+	before := len(lpAudit(t, s))
+	resp, body := personalPost(t, s, PersonalPoolListPath, mustBody(t, PersonalPoolListRequest{}))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the list is %d: %s", resp.StatusCode, body)
+	}
+	var ans PersonalPoolListAnswer
+	if err := json.Unmarshal(body, &ans); err != nil {
+		t.Fatalf("the answer is not a list: %v", err)
+	}
+	if len(ans.Pools) != 2 || ans.Pools[0].Pool != "alpha" || ans.Pools[1].Pool != "zeta" {
+		t.Fatalf("the list is %+v, want the caller's two pools by name, the empty one included", ans.Pools)
+	}
+	if strings.Contains(string(body), "theirs") {
+		t.Errorf("the list names another person's pool: %s", body)
+	}
+	wantDesignationLine(t, s, before, StatusOK)
+}
+
+func TestPersonalPoolRmRemovesOnlyTheCallersPool(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	s.declares(t, lpOtherLauncher(), "mine", testPoolCredential)
+
+	before := len(lpAudit(t, s))
+	resp, body := personalPost(t, s, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"}))
+	var ans PersonalPoolRmAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || !ans.Removed || ans.Pool != "mine" {
+		t.Fatalf("the removal is %d %s, want removed", resp.StatusCode, body)
+	}
+	wantDesignationLine(t, s, before, StatusOK)
+	if _, found := personalRecord(t, s, lpLauncher(), "mine"); found {
+		t.Errorf("the caller's pool is still there")
+	}
+	if _, found := personalRecord(t, s, lpOtherLauncher(), "mine"); !found {
+		t.Errorf("another person's pool of the same name was removed")
+	}
+
+	before = len(lpAudit(t, s))
+	resp, body = personalPost(t, s, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"}))
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || ans.Removed {
+		t.Fatalf("removing a pool the caller does not hold is %d %s, want removed:false", resp.StatusCode, body)
+	}
+	wantDesignationLine(t, s, before, StatusOK)
+}
+
+func TestPersonalPoolRmClearsItsDesignationAtomically(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	s.declares(t, lpLauncher(), "other", testPoolCredential)
+	s.designates(t, lpLauncher(), testProject, "mine")
+	s.designates(t, lpOtherLauncher(), testProject, "mine")
+
+	if resp, body := personalPost(t, s, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"})); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the removal is %d: %s", resp.StatusCode, body)
+	}
+	if _, found := s.designation(t, lpLauncher()); found {
+		t.Errorf("the designation of the removed pool survived")
+	}
+	if _, found := s.designation(t, lpOtherLauncher()); !found {
+		t.Errorf("another person's designation was cleared")
+	}
+
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	s.designates(t, lpLauncher(), testProject, "other")
+	if resp, body := personalPost(t, s, PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"})); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the second removal is %d: %s", resp.StatusCode, body)
+	}
+	if d, found := s.designation(t, lpLauncher()); !found || d.Pool != "other" {
+		t.Errorf("a designation of another pool is (%+v, %v), want it kept", d, found)
+	}
+}
+
+func TestPersonalPoolRoutesRefuseAnOwnerField(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	for _, tc := range []struct{ path, body string }{
+		{PersonalPoolListPath, `{"owner":"` + testOtherLauncherSub + `"}`},
+		{PersonalPoolRmPath, `{"pool":"mine","owner":"` + testOtherLauncherSub + `"}`},
+		{PersonalPoolRmPath, `{"pool":"mine","principal":"` + testOtherLauncherSub + `"}`},
+	} {
+		before := len(lpAudit(t, s))
+		resp, body := personalPost(t, s, tc.path, tc.body)
+		if resp.StatusCode == http.StatusOK {
+			t.Fatalf("%s served a body with an owner field: %s", tc.path, body)
+		}
+		wantDesignationLine(t, s, before, ErrorRequestRefused)
+	}
+	if _, found := personalRecord(t, s, lpLauncher(), "mine"); !found {
+		t.Errorf("a refused call removed the pool")
+	}
+}
+
+func TestPersonalPoolRoutesRefuseEveryOtherClass(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	sa := newServiceAccountPools(t, true, lpPools()...)
+	sa.declares(t, lpLauncher(), "mine", testPoolCredential)
+	classes := []struct {
+		name string
+		f    *lpFixture
+		mut  func(*lpFixture) func(*http.Request)
+	}{
+		{"service account", sa, func(f *lpFixture) func(*http.Request) {
+			return func(r *http.Request) {
+				r.Header.Set("Authorization", "Bearer "+f.jobToken(func(c map[string]any) {
+					c["email"], c["sub"] = testRosterServiceAccount, testRosterServiceAccountSub
+				}))
+			}
+		}},
+		{"run identity", s, func(f *lpFixture) func(*http.Request) {
+			return func(r *http.Request) { r.Header.Set(HeaderRunIdentity, f.runToken()) }
+		}},
+		{"job", s, func(f *lpFixture) func(*http.Request) {
+			return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+f.jobToken()) }
+		}},
+		{"orchestrator", s, func(f *lpFixture) func(*http.Request) {
+			return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+f.orchestratorToken()) }
+		}},
+	}
+	for _, c := range classes {
+		for _, tc := range []struct{ path, body string }{
+			{PersonalPoolListPath, mustBody(t, PersonalPoolListRequest{})},
+			{PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"})},
+		} {
+			resp, body := personalPost(t, c.f, tc.path, tc.body, c.mut(c.f))
+			if resp.StatusCode == http.StatusOK {
+				t.Errorf("%s was served on %s: %s", c.name, tc.path, body)
+			}
+			if strings.Contains(string(body), testPoolCredential) {
+				t.Errorf("%s's refusal on %s names a member: %s", c.name, tc.path, body)
+			}
+		}
+	}
+	if _, found := personalRecord(t, s, lpLauncher(), "mine"); !found {
+		t.Errorf("a refused class removed the pool")
+	}
+	if _, found := personalRecord(t, sa, lpLauncher(), "mine"); !found {
+		t.Errorf("a service account removed a person's pool")
+	}
+}
+
+func TestPersonalPoolRoutesHonourTheStopSwitches(t *testing.T) {
+	s := newLauncherPools(t, true, lpPools()...)
+	s.declares(t, lpLauncher(), "mine", testPoolCredential)
+	s.kills.global = true
+	for _, tc := range []struct{ path, body string }{
+		{PersonalPoolListPath, mustBody(t, PersonalPoolListRequest{})},
+		{PersonalPoolRmPath, mustBody(t, PersonalPoolRmRequest{Pool: "mine"})},
+	} {
+		before := len(lpAudit(t, s))
+		resp, body := personalPost(t, s, tc.path, tc.body)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("%s answered %d while stopped, want %d: %s", tc.path, resp.StatusCode, StatusUnavailable, body)
+		}
+		wantDesignationLine(t, s, before, ErrorStateUnavailable)
+	}
+	s.kills.global = false
+	if _, found := personalRecord(t, s, lpLauncher(), "mine"); !found {
+		t.Errorf("a stopped service removed the pool")
+	}
+}
