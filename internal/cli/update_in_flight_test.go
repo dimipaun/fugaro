@@ -149,6 +149,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// The release behind's per-credential list: the update strips it from the
 	// file while the runs are in flight, and the run reads none of it.
 	r.appendConfig(t, "claude_accounts:\n  ada: { allow_data_to: [acme/app] }\n")
+	// The effort the release behind kept on a review level, already moved into
+	// the config: the update publishes it to the node while the runs go on.
+	r.appendConfig(t, "crafts:\n  senior-review: { effort: high }\n")
 	registerInstallation(t, r.initRig)
 	// registerInstallation has just copied the rig's own config over the file
 	// the run reads, so the two facts the anywhere fixture needs are written
@@ -309,6 +312,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	if got := node.RepoImages["github/acme/app"]; got != "app" || len(node.RepoImages) != 1 {
 		t.Errorf("the published node's repo_images reads %v after the update, want the one key of acme/app at github on the entry its legacy map named: the migration did not land over the runs in flight",
 			node.RepoImages)
+	}
+	if node.Crafts == nil || node.Crafts.SeniorReview.Effort != "high" {
+		t.Errorf("the published node's crafts = %+v after the update, want the senior-review effort the config states: the effort stage did not publish over the runs in flight", node.Crafts)
 	}
 	if node.ImageMap != nil {
 		t.Errorf("the published node still carries image_map = %v after the update: the step after the credentials service takes the legacy member away in the same run (U1c)", node.ImageMap)

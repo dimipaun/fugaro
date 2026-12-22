@@ -71,6 +71,7 @@ const SPEND_STREAM_LINES: readonly JSONObject[] = Object.freeze([
  * finished with `exit_code` 0. */
 const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"repos-move","state":"skipped","detail":"the repo settings are where this release reads them","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"installation","state":"will-do","detail":"0 imports, 1 creates, 0 updates","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"firebase","state":"skipped","detail":"no budget database was created: nothing answers this run's confirmation (no terminal, --json, a pipe and a coding agent never do); a project owner runs fugaro setup once","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"images","state":"skipped","detail":"no image to pin or copy: the history image goes with the history job (which this run deploys where it has just created or adopted the budget database, or where --firebase-project names it), and a base image with --base KIND, with a checkout whose fugaro.yaml names it, or with a project image catalog whose entries this installation builds","after":"","undone":false,"repos":[]},
@@ -85,6 +86,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"credentials-copy","state":"skipped","detail":"the project's config carries no credentials_service block, and its presence is what turns the credentials service on: this installation has no credentials service, so there is no bundle for the copy to write a model key into","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"reread","state":"skipped","detail":"the credentials service did not move","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"image-map-retire","state":"skipped","detail":"the project config records no shared Firebase budget backend (budget.firebase_project): fugaro update --firebase-project proj-1234 adopts one, and the security rules are deployed with it","after":"","undone":true,"repos":[]},
+  {"type":"stage","name":"orchestrator-grant","state":"skipped","detail":"the orchestrator holds no job grant","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"version-stamp","state":"skipped","detail":"this is a development build, which names no release: the required CLI is left exactly as it is","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"workspace-project","state":"skipped","detail":"this installation declares no workspace of its own: aurora's project config carries neither workspace_members nor workspace_cap, so there is no workspace service account to create and no database grant to make here (a member's project holds no grant on the workspace's project, spec §5)","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"workspace","state":"skipped","detail":"the project aurora declares no workspace: it has no workspace_members table and no workspace_cap, so it publishes no workspace record — a member's config names the workspace it joined (workspace: and workspace_pin:) and never publishes one","after":"","undone":false,"repos":[]},
@@ -94,6 +96,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"checkout","state":"skipped","detail":"a development build has no release to refresh to","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"catalog-images","state":"skipped","detail":"no catalog image to rebuild","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"effort-publish","state":"skipped","detail":"no craft effort in the local config","after":"","undone":false,"repos":[]},
   {"type":"done","exit_code":0},
 ])
 
@@ -107,6 +110,8 @@ const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"step","stage":"preflight","name":"preflight","detail":""},
   {"type":"heartbeat"},
   {"type":"stage","name":"preflight","state":"done","detail":"","after":"","undone":false,"repos":[]},
+  {"type":"step","stage":"repos-move","name":"repos-move","detail":""},
+  {"type":"stage","name":"repos-move","state":"skipped","detail":"the repo settings are where this release reads them","after":"","undone":false,"repos":[]},
   {"type":"step","stage":"installation","name":"installation","detail":""},
   {"type":"left_for_you","stage":"installation","kind":"prompt","text":"in your own terminal window, not through a coding agent or a pipe, run the command below: it asks you nothing and the apply goes ahead","commands":["fugaro setup"]},
   {"type":"stage","name":"installation","state":"needs-you","detail":"a coding agent's session is present (CLAUDECODE is set), so nothing is applied: run this in your own terminal window, not through a coding agent","after":"","undone":false,"repos":[]},
@@ -124,6 +129,7 @@ const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"credentials-copy","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"reread","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"image-map-retire","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"orchestrator-grant","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"version-stamp","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"workspace-project","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"workspace","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
@@ -133,6 +139,7 @@ const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"checkout","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"catalog-images","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"effort-publish","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"done","exit_code":1},
 ])
 

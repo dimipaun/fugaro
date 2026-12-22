@@ -201,6 +201,46 @@ type layerPlan struct {
 	// the bucket: it is this machine's own write, and the file is where the
 	// next converge reads it from.
 	pubSkip string
+	// effort is the move of the layer's level efforts into the local config's
+	// crafts (update_effort_migrate.go): the document this run leaves is local,
+	// like the rigor answer's, and the file is written before it is published.
+	effort *layerEffort
+}
+
+// layerEffort is the move and the bytes it was made from; writeBase says the
+// file did not exist and base is the published object.
+type layerEffort struct {
+	m         *effortMigration
+	base      []byte
+	writeBase bool
+}
+
+// effortAnswer applies the move to the document this run would leave, when the
+// layer still carries level efforts and there is a config file to move them to.
+// The plan then classifies the result as any local edit, so a stale record still
+// refuses it. A document this edit cannot change leaves the plan as it was.
+func (p *layerPlan) effortAnswer(lc *localcfg.Config) {
+	if p.configPath == "" {
+		return
+	}
+	base, writeBase := p.local, false
+	switch {
+	case p.exists:
+	case p.pubExists:
+		base, writeBase = p.published, true
+	default:
+		return
+	}
+	m := migrateLevelEffort(base, lc)
+	if m == nil {
+		return
+	}
+	l, problems := projectLayerProblems(m.layer, lc)
+	if len(problems) > 0 {
+		return
+	}
+	p.effort = &layerEffort{m: m, base: base, writeBase: writeBase}
+	p.local, p.l, p.exists = m.layer, l, true
 }
 
 // layerRigor is the wizard's answer as this stage acts on it: the mode, the
@@ -371,6 +411,15 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 			}
 			return p, nil
 		}
+		if p.effortAnswer(lc); p.effort != nil {
+			// Like the rigor answer, the move is this machine's own write: the
+			// file and the config take it, and only the publish is dropped.
+			p.pubSkip = fmt.Sprintf("the project layer's bucket (%s) could not be read: %s", p.url, oneLineCLI(perr.Error()))
+			if bucketNote != "" {
+				p.pubSkip = bucketNote
+			}
+			return p, nil
+		}
 		p.skip = fmt.Sprintf("the project layer's bucket (%s) could not be read, so this run leaves the project layer and its local layer file as they are: %s", p.url, oneLineCLI(perr.Error()))
 		if bucketNote != "" {
 			// Not a read that failed: nothing will ever be read here, so no step is owed.
@@ -419,6 +468,11 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		}
 		p.publish, p.adopted = true, !hasRecord
 		return p, nil
+	}
+	// Not under D854's refusal: a re-seed replaces the file with the published
+	// one, so a move made into it first would be written and lost.
+	if !(hasRecord && recorded != gen && gen == 0) {
+		p.effortAnswer(lc)
 	}
 	// A local layer file that is exactly the minimal shell `fugaro update`
 	// writes for a project that has published no layer is not the owner's
@@ -561,6 +615,10 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the wizard's rigor answer (%s) is written into %s: this run writes it and leaves the project layer unpublished, because %s. The next step for the unpublished layer is %s", p.rigor.mode, p.path, p.pubSkip, selfCommand()+" update")}, nil
 	case p.rigor != nil:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the wizard's rigor answer (%s) is written into %s: this run writes it and publishes the project layer, after your confirmation", p.rigor.mode, p.path)}, nil
+	case p.effort != nil && p.pubSkip != "":
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and leaves the project layer unpublished, because %s", p.path, p.pubSkip)}, nil
+	case p.effort != nil && p.publish:
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and publishes the project layer, after your confirmation", p.path)}, nil
 	case p.shell:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s and this project has published no layer: this run writes the minimal one (version, project, gcp_project)", p.path)}, nil
 	case p.seed:
@@ -600,6 +658,10 @@ func (p *layerPlan) planDetail() string {
 		return fmt.Sprintf("write the wizard's rigor answer (%s) into %s and leave the project layer unpublished (%s)", p.rigor.mode, p.path, p.pubSkip)
 	case p.rigor != nil:
 		return fmt.Sprintf("write the wizard's rigor answer (%s) into %s and publish the project layer, after your confirmation", p.rigor.mode, p.path)
+	case p.effort != nil && p.pubSkip != "":
+		return fmt.Sprintf("move the layer's level efforts into the local config's crafts and leave the project layer unpublished (%s)", p.pubSkip)
+	case p.effort != nil && p.publish:
+		return "move the layer's level efforts into the local config's crafts and publish the project layer, after your confirmation"
 	case p.shell:
 		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project): it is a new file, so nothing is asked", p.path)
 	case p.seed:
@@ -628,6 +690,15 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 	}
 	if marker != "" && !p.shell {
 		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
+	}
+	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.pubSkip != "") {
+		if err := s.writeEffort(p); err != nil {
+			return initflow.Outcome{}, err
+		}
+		if p.pubSkip != "" {
+			fmt.Fprintf(s.e.r.w, "%s; %s is written and left unpublished: run %s to publish it\n", p.pubSkip, p.path, selfCommand()+" update")
+			return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("moved the layer's level efforts into the local config; %s is left unpublished", p.path)}, nil
+		}
 	}
 	switch {
 	case p.skip != "":
@@ -669,6 +740,29 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("recorded the published project layer's generation (%d) in %s", p.gen, p.configPath), Summary: "recorded the layer generation"}, nil
 	}
 	return initflow.Outcome{Detail: fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)}, nil
+}
+
+// writeEffort writes the layer without its level efforts, then the efforts into
+// the local config. The layer file it replaces is backed up first; the publish
+// that follows is the stage's ordinary one, confirmed as any other.
+func (s *layerStage) writeEffort(p *layerPlan) error {
+	if p.effort.writeBase {
+		if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
+			return userErr("creating %s: %v", p.path, err)
+		}
+	} else if _, err := backupFile(p.path, p.effort.base, time.Now()); err != nil {
+		return userErr("backing up %s before moving its level efforts: %v", p.path, err)
+	}
+	if err := writeFileAtomic(p.path, p.local); err != nil {
+		return userErr("moving the level efforts out of %s: %v", p.path, err)
+	}
+	if err := writeCraftEfforts(p.configPath, p.lc, p.effort.m.set); err != nil {
+		return err
+	}
+	for _, line := range p.effort.m.lines {
+		fmt.Fprintln(s.e.r.w, line)
+	}
+	return nil
 }
 
 // writeRigor writes the wizard's rigor answer into the local layer file (task W
@@ -833,7 +927,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 		p.publish = false
 		cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
 		fmt.Fprintf(w, "warning: the project layer is left unpublished: %s; an admin runs fugaro config publish\n", cause)
-		return initflow.Outcome{Changed: p.rigor != nil, Detail: "left the project layer unpublished: " + cause}, nil
+		return initflow.Outcome{Changed: p.rigor != nil || p.effort != nil, Detail: "left the project layer unpublished: " + cause}, nil
 	}
 	b, err := openRecordBucket(ctx, p.url)
 	if err != nil {
@@ -1020,6 +1114,15 @@ func (s *layerStage) Verify(ctx context.Context) error {
 		}
 		if !bytes.Equal(data, p.published) {
 			return errors.New("the local layer file is not the published project layer it was written from")
+		}
+		return nil
+	case p.effort != nil && !p.publish:
+		data, err := os.ReadFile(p.path)
+		if err != nil {
+			return fmt.Errorf("the moved level efforts were written but %s cannot be read back: %w", p.path, err)
+		}
+		if !bytes.Equal(data, p.local) {
+			return fmt.Errorf("%s is not the layer the level efforts were moved out of", p.path)
 		}
 		return nil
 	case p.rigor != nil && !p.publish:

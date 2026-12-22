@@ -498,7 +498,7 @@ const (
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 583
+	cfmRegistryRows   = 585
 	cfmAllowlistNamed = 129
 )
 
@@ -779,6 +779,10 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // E3 of docs/fixes-after-0-42-2/ is the last mover, by one row and by one:
 // `agent.ci`, which the `agent.` prefix carries.
+//
+// S2 of docs/fixes-after-0-45-1/ is the last mover, by two rows and by none:
+// the local config's `budget_pending.amount` and `.currency`, the wizard's
+// carried answer, written by setup alone.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three
