@@ -2,6 +2,8 @@ package runner
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -260,11 +262,15 @@ func refusesConfig(t *testing.T, setup func(g *roRig) string) {
 	g.r.readonly, g.r.readonlyRead = nil, false
 	g.r.startSHA = setup(g)
 	g.commit(t, map[string]string{"graph/a.json": "agent\n"})
-	if _, err := g.r.restoreReadonly(t.Context()); err == nil {
+	_, err := g.r.restoreReadonly(t.Context())
+	if err == nil {
 		t.Fatal("a push went on with the start commit's read-only paths unreadable")
 	}
-	if g.r.readonlyRead {
-		t.Fatal("the failed read was kept")
+	if !g.r.readonlyRead {
+		t.Fatal("the refusal was not kept, so its line prints again")
+	}
+	if _, err2 := g.r.restoreReadonly(t.Context()); err2 == nil || err2.Error() != err.Error() {
+		t.Fatalf("second push: %v", err2)
 	}
 }
 
@@ -313,5 +319,22 @@ func TestRebasePushRefusesAnUndecodableBaseConfig(t *testing.T) {
 	testutil.Git(t, g.dir, "checkout", "--quiet", roBranch)
 	if _, err := g.r.guardRebase(t.Context(), bad, g.start); err == nil || !strings.Contains(err.Error(), "cannot be decoded") {
 		t.Fatalf("err = %v, want a refusal naming the base's config", err)
+	}
+}
+
+// The start commit cannot be read: a coding run stops before the agent, but
+// a run the guard does not cover goes on.
+func TestUnreadableStartStopsAtBootstrap(t *testing.T) {
+	g := newRORig(t)
+	g.r.commitOf = func(context.Context, *gitops.Repo, string) (string, error) {
+		return "", errors.New("boom")
+	}
+	err := g.r.readStart(t.Context(), g.r.repo, roBranch)
+	if err == nil || !strings.Contains(err.Error(), "start commit could not be read") || !g.r.guardCoversStart() {
+		t.Fatalf("readStart = %v, covered %v", err, g.r.guardCoversStart())
+	}
+	g.r.spec.WriteReadonly = true
+	if g.r.guardCoversStart() {
+		t.Fatal("--write-readonly run stopped")
 	}
 }

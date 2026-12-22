@@ -1143,9 +1143,13 @@ func RedactURLQuery(s string) string {
 // RedactURLIn is s with the userinfo, query and fragment of the URL in it
 // dropped, keeping the text before the URL's scheme (a flag name, a quote):
 // from the first "://", RedactURLQuery takes the rest of s when an '@', '?'
-// or '#' follows. Text with no "://" is unchanged, so an email or a
-// git@host:path is left alone.
+// or '#' follows. A "user:pass@host" with no scheme goes the same way, whole
+// text before it included but a leading flag name or quote, wherever a later
+// "://" sits. An email or a git@host:path, with no ':' before its '@', stays.
 func RedactURLIn(s string) string {
+	if st, ok := schemelessUserinfo(s); ok {
+		return s[:st] + RedactURLQuery(s[st:])
+	}
 	j := strings.Index(s, "://")
 	if j < 0 || !strings.ContainsAny(s[j:], "@?#") {
 		return s
@@ -1157,11 +1161,40 @@ func RedactURLIn(s string) string {
 	return s[:k] + RedactURLQuery(s[k:])
 }
 
+// schemelessUserinfo reports where the text a "user:pass@" cut keeps ends: a
+// ':' that is not a scheme's, then the last '@' with no space between them.
+func schemelessUserinfo(s string) (int, bool) {
+	a := strings.LastIndexByte(s, '@')
+	if a < 0 {
+		return 0, false
+	}
+	c := strings.IndexByte(s[:a], ':')
+	if c > 0 && strings.HasPrefix(s[c:], "://") && (isASCIIAlnum(s[c-1]) || strings.IndexByte("+-.", s[c-1]) >= 0) {
+		return 0, false // a real scheme: RedactURLIn's own path keeps the words before it
+	}
+	if c < 0 || strings.ContainsFunc(s[c:a], unicode.IsSpace) {
+		return 0, false
+	}
+	st := 0
+	for st < c && (s[st] == '"' || s[st] == '\'') {
+		st++
+	}
+	if d := strings.IndexByte(s[st:c], '='); d > 0 && s[st] == '-' {
+		name := strings.TrimLeft(s[st:st+d], "-")
+		if len(s[st:st+d])-len(name) <= 2 && name != "" && !strings.ContainsFunc(name, func(r rune) bool { return !isASCIIAlnum(byte(r)) && r != '-' || r > 127 }) {
+			st += d + 1
+		}
+	}
+	return st, true
+}
+
 // RedactURLsIn runs RedactURLIn over each whitespace-separated field of text,
 // keeping the whitespace, so a URL inside an error message loses its userinfo
-// and query and the sentence around it stays.
+// and query and the sentence around it stays. A quoted URL with a space in its
+// userinfo is one field: from a field that opens a quote around a "://" to
+// the field that closes it.
 func RedactURLsIn(text string) string {
-	if !strings.Contains(text, "://") {
+	if !strings.Contains(text, "://") && !strings.Contains(text, "@") {
 		return text
 	}
 	var b strings.Builder
@@ -1169,6 +1202,17 @@ func RedactURLsIn(text string) string {
 		i := strings.IndexFunc(text, unicode.IsSpace)
 		if i < 0 {
 			i = len(text)
+		}
+		if q := openQuote(text[:i]); q != 0 {
+			if e := strings.IndexByte(text[i:], q); e >= 0 {
+				if f := strings.IndexFunc(text[i+e:], unicode.IsSpace); f >= 0 {
+					i += e + f
+				} else {
+					i = len(text)
+				}
+			} else {
+				i = len(text)
+			}
 		}
 		b.WriteString(RedactURLIn(text[:i]))
 		text = text[i:]
@@ -1180,6 +1224,19 @@ func RedactURLsIn(text string) string {
 		text = text[n:]
 	}
 	return b.String()
+}
+
+// openQuote is the quote a field leaves open around a "://", else 0.
+func openQuote(f string) byte {
+	if !strings.Contains(f, "://") {
+		return 0
+	}
+	for _, q := range []byte{'"', '\''} {
+		if strings.Count(f, string(q))%2 == 1 {
+			return q
+		}
+	}
+	return 0
 }
 
 func isASCIIAlnum(c byte) bool {

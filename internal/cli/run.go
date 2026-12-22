@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -373,6 +374,9 @@ type runOptions struct {
 	// is given: it never inherits its previous run's, and is otherwise
 	// joined to the graph through its pull request number (GV1.6).
 	planTask string
+	// draft is --draft: keep the pull request a draft. A follow-up stores it only when
+	// given again, so a kept draft is never inherited by the next round.
+	draft bool
 	// rigor is --mode: the rigor mode this run's own launcher asks for
 	// (docs/rigor-modes implementation-plan T1.6). It is the narrowest rank
 	// of the mode's order, so it settles the mode the run resolves from its
@@ -629,6 +633,7 @@ func newRunCmd() *cobra.Command {
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
 	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the credentials service serves the read: on GitHub it needs the App installed on the repository. Refused where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
+	f.BoolVar(&o.draft, "draft", false, "keep the pull request a draft: the run does every stage, then leaves it unreviewed and not ready for a person to mark; a --pr follow-up needs it again")
 	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
@@ -652,7 +657,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -3008,6 +3013,7 @@ func buildAttemptSpec(plan *attemptPlan, o *runOptions, text string) (string, *t
 	// area's rule decides for exactly the paths it raises (promotePaths).
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: plan.repo, Ref: plan.ref, BaseBranch: plan.base, Workflow: plan.workflow, Task: text, Title: o.title,
 		PlanTask: o.planTask, RequestedBy: plan.me, Batch: o.batch, Recipe: plan.recipe, Mode: plan.mode,
+		Draft: o.draft,
 		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns,
 		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages, ShardEnv: o.shardEnv}
 	if plan.totalOverride != "" {
@@ -6379,6 +6385,9 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
+// twoPoolsRefusal is the service's D4762 line, which says what to do.
+var twoPoolsRefusal = regexp.MustCompile(`you have \d+ pools of your own: choose one with fugaro accounts pool designate POOL`)
+
 // slipGrantOverService is the grant call: it presents the launcher's own
 // identity token to the grant route and reads the slip's id out of the answer.
 //
@@ -6429,6 +6438,12 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
+		// Only the one refusal a person can act on is repeated, matched whole, so
+		// no other body text reaches a warning.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if line := twoPoolsRefusal.Find(body); line != nil {
+			return credsvc.SlipGrantResponse{}, errors.New(string(line))
+		}
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSlipAnswerBytes+1))

@@ -857,7 +857,8 @@ func (b *Bucket) PutFileOpened(ctx context.Context, key string, src *os.File, st
 // GetFileExactly is that caller's entry point, and it checks the size where
 // the hash is checked: on the temporary file, before the rename.
 func (b *Bucket) GetFile(ctx context.Context, key, path, sum string, limit int64, strict bool) (size int64, sha string, err error) {
-	return b.getFile(ctx, key, path, sum, limit, -1, strict, true)
+	size, sha, _, err = b.getFile(ctx, key, path, sum, limit, -1, strict, true)
+	return size, sha, err
 }
 
 // GetFileExactly is GetFile for the caller that knows the object's exact size
@@ -889,26 +890,38 @@ func (b *Bucket) GetFile(ctx context.Context, key, path, sum string, limit int64
 // asks the filesystem's view of two names under whatever folding that
 // filesystem has.
 func (b *Bucket) GetFileExactly(ctx context.Context, key, path, sum string, want int64, strict, replace bool) (size int64, sha string, err error) {
+	size, sha, _, err = b.getFile(ctx, key, path, sum, want, want, strict, replace)
+	return size, sha, err
+}
+
+// GetFileExactlyGen is GetFileExactly that also hands back the generation it
+// read (0 on a driver with none), even when it fails with ErrMismatch, so the
+// caller can delete exactly the object it found wrong with DeleteIf.
+func (b *Bucket) GetFileExactlyGen(ctx context.Context, key, path, sum string, want int64, strict, replace bool) (size int64, sha string, gen int64, err error) {
 	return b.getFile(ctx, key, path, sum, want, want, strict, replace)
 }
 
 // getFile is GetFile and GetFileExactly: exact < 0 means the caller knows only
 // an upper bound.
-func (b *Bucket) getFile(ctx context.Context, key, path, sum string, limit, exact int64, strict, replace bool) (size int64, sha string, err error) {
+func (b *Bucket) getFile(ctx context.Context, key, path, sum string, limit, exact int64, strict, replace bool) (size int64, sha string, gen int64, err error) {
 	r, err := b.NewReader(ctx, key, nil)
 	if gcerrors.Code(err) == gcerrors.NotFound && !(strict && isForbidden(err)) {
-		return 0, "", ErrNotExist
+		return 0, "", gen, ErrNotExist
 	}
 	if err != nil {
-		return 0, "", strictReadErr(err, strict)
+		return 0, "", gen, strictReadErr(err, strict)
 	}
 	defer r.Close()
+	var sr *storage.Reader
+	if r.As(&sr) {
+		gen = sr.Attrs.Generation
+	}
 	if r.Size() > limit {
-		return 0, "", fmt.Errorf("%s: %w (%d bytes, the cap is %d)", key, ErrTooLarge, r.Size(), limit)
+		return 0, "", gen, fmt.Errorf("%s: %w (%d bytes, the cap is %d)", key, ErrTooLarge, r.Size(), limit)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".part-*")
 	if err != nil {
-		return 0, "", err
+		return 0, "", gen, err
 	}
 	tmpName := tmp.Name()
 	done := false
@@ -921,11 +934,11 @@ func (b *Bucket) getFile(ctx context.Context, key, path, sum string, limit, exac
 	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r, limit+1))
 	if err != nil {
 		_ = tmp.Close()
-		return 0, "", fmt.Errorf("reading %s: %w", key, err)
+		return 0, "", gen, fmt.Errorf("reading %s: %w", key, err)
 	}
 	if n > limit {
 		_ = tmp.Close()
-		return 0, "", fmt.Errorf("%s: %w (%d bytes, the cap is %d)", key, ErrTooLarge, n, limit)
+		return 0, "", gen, fmt.Errorf("%s: %w (%d bytes, the cap is %d)", key, ErrTooLarge, n, limit)
 	}
 	// An object that ends early ends cleanly: the reader returns io.EOF, so
 	// the copy above reports no error at all and what is hashed is a
@@ -937,7 +950,7 @@ func (b *Bucket) getFile(ctx context.Context, key, path, sum string, limit, exac
 	// the pre-check above skips it.
 	if r.Size() >= 0 && n != r.Size() {
 		_ = tmp.Close()
-		return 0, "", fmt.Errorf("%s: %w (read %d bytes, the object's size said %d)", key, ErrChanged, n, r.Size())
+		return 0, "", gen, fmt.Errorf("%s: %w (read %d bytes, the object's size said %d)", key, ErrChanged, n, r.Size())
 	}
 	// The exact size, if the caller has one, is checked here — on the
 	// temporary file, before the rename, beside the hash and for the same
@@ -945,21 +958,21 @@ func (b *Bucket) getFile(ctx context.Context, key, path, sum string, limit, exac
 	// what the rename put there.
 	if exact >= 0 && n != exact {
 		_ = tmp.Close()
-		return 0, "", fmt.Errorf("%s: %w (read %d bytes, the record says %d)", key, ErrChanged, n, exact)
+		return 0, "", gen, fmt.Errorf("%s: %w (read %d bytes, the record says %d)", key, ErrChanged, n, exact)
 	}
 	if err := tmp.Close(); err != nil {
-		return 0, "", err
+		return 0, "", gen, err
 	}
 	got := hex.EncodeToString(h.Sum(nil))
 	want := strings.TrimSpace(sum)
 	if want != "" && !strings.EqualFold(got, want) {
-		return 0, "", fmt.Errorf("%s: %w (expected sha256 %s, read %s)", key, ErrMismatch, want, got)
+		return 0, "", gen, fmt.Errorf("%s: %w (expected sha256 %s, read %s)", key, ErrMismatch, want, got)
 	}
 	if err := placeVerified(tmpName, path, replace); err != nil {
-		return 0, "", err
+		return 0, "", gen, err
 	}
 	done = true
-	return n, got, nil
+	return n, got, gen, nil
 }
 
 // linkFile is os.Link, and a test replaces it (see export_test.go) to reach

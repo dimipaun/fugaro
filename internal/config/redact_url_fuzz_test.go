@@ -25,6 +25,7 @@ func TestRedactURLNeverLeaksTheUserinfo(t *testing.T) {
 		"U:P@", "see U:P@h", "see https://U:P@h", "https://U:P@h https://v:q@h2", "U:P@h and https://v:q@h2",
 		"https://U:P@h/p@th", "https://U:P@h/?q=a@b", "  https://U:P@h", "x\nhttps://U:P@h", "U@h", "https://U@h",
 		"//U:P@h", "https:/U:P@h", "U:P@h/x?y=1", "a,https://U:P@h", "ftp://U:P@h", "U://P@h",
+		"U:P@h@h2", "U:P@h/p/q@r",
 	}
 	for n := 0; n < 20000; n++ {
 		u, p := gen(), gen()
@@ -64,10 +65,15 @@ func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
 		"https://U:P@h", "see https://U:P@h/x now", "--base-url=https://U:P@h", "-base-url=http://U:P@h:8/x",
 		"x \"https://U:P@h\" must be", "a,https://U:P@h b", "ftp://U:P@h", "https://U@h\nnext line",
 		"in -s=Https://U:P@h/p@th", "https://U:P@h/?q=a@b and https://v:q@h2", "\thttps://U:P@[::1]:8/x\t", "--base-url=https://h/v1?key=P now", "see https://h#P", "-base-url=https://U@h?k=P",
+		"U:P@h", "-base-url=U:P@h/x", "see U:P@h now", "U:P@h/x?next=https://y", "U:P@h@h2 now", "U:P@h/p/q@r", "U:P?x@h",
+		"x \"https://U:P ss@h\" must be", "'https://U:P ss@h' now", "--base-url \"https://U:P ss@h/v1\" now",
 	}
 	for n := 0; n < 20000; n++ {
 		u, p := gen(), gen()
 		tpl := templates[r.Intn(len(templates))]
+		if strings.Contains(tpl, "ss@") && strings.ContainsAny(u+p, "\"'") {
+			continue // a quote in the junk unbalances the quoting the template relies on
+		}
 		in := strings.NewReplacer("U", u, "P", p).Replace(tpl)
 		out := RedactURLsIn(in)
 		if len(out) > len(in) {
@@ -75,6 +81,12 @@ func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
 		}
 		if (strings.Contains(tpl, "P") && strings.Contains(out, p)) || strings.Contains(out, u) {
 			t.Fatalf("leak tpl=%q u=%q p=%q -> %q", tpl, u, p, out)
+		}
+		if strings.Contains(tpl, "ss@") && strings.Contains(out, "ss@") {
+			t.Fatalf("leak tpl=%q -> %q", tpl, out)
+		}
+		if strings.ContainsAny(u+p, "\"'") {
+			continue // an odd quote in the junk opens a quote that swallows the words after it, on purpose
 		}
 		for _, word := range []string{"see", "now", "must be", "--base-url=", "-base-url=", "next line", "in -s="} {
 			if strings.Contains(tpl, word) && !strings.Contains(out, word) {

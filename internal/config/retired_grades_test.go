@@ -63,3 +63,17 @@ func TestRetiredGradesRefuseHostileAliases(t *testing.T) {
 		}
 	}
 }
+
+// TestLayerWithModelGradesSaysSo: the parse keeps that the layer wrote grades,
+// so a caller can name fugaro update; a layer without them says nothing.
+func TestLayerWithModelGradesSaysSo(t *testing.T) {
+	a := ReposAnchor{Project: "acme", GCPProject: "acme-fugaro"}
+	l, ps := ParseProjectRepos([]byte(liftLayerHead+"defaults:\n  model_grades:\n    strong: {model: proj-5}\n"), a)
+	if len(ps) > 0 || !l.HadModelGrades {
+		t.Errorf("HadModelGrades = %v, problems %v, want true", l != nil && l.HadModelGrades, ps)
+	}
+	l, ps = ParseProjectRepos([]byte(liftLayerHead+"defaults:\n  agent: {model: proj-6}\n"), a)
+	if len(ps) > 0 || l.HadModelGrades {
+		t.Errorf("a layer with no grades: HadModelGrades = %v, problems %v", l != nil && l.HadModelGrades, ps)
+	}
+}

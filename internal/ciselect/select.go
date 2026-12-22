@@ -49,6 +49,7 @@ const (
 var (
 	terraformTrees = []string{"internal/infra", "deploy/terraform"}
 	rulesTrees     = []string{"internal/budget/rules"}
+	consoleTrees   = []string{"console", "internal/cli"}
 )
 
 // alwaysFull is the change no selection can be trusted for (R8): the module's
@@ -111,6 +112,10 @@ type Output struct {
 	// Terraform and Rules say whether those jobs run (R6).
 	Terraform bool `json:"terraform"`
 	Rules     bool `json:"rules"`
+	// Console says whether the console unit job runs: a raw path under console/ or
+	// internal/cli/ (the CLI sentences its tests pin), since console/ is no Go
+	// package and the graph cannot place it.
+	Console bool `json:"console"`
 }
 
 // Run is one run of the ci workflow: the commit it ran on, and the id its
@@ -267,7 +272,7 @@ func Select(ctx context.Context, in Input) (Output, error) {
 		// Nothing changed since the full run, which already ran every test of
 		// this tree: there is nothing to select, and the workflow skips the
 		// shard job rather than hand GitHub an empty matrix.
-		return selected(nil, fmt.Sprintf("nothing changed since %s", short(base)), false, false), nil
+		return selected(nil, fmt.Sprintf("nothing changed since %s", short(base)), false, false, false), nil
 	}
 	an := analyze(ctx, in, root, files)
 	if an.doubt != "" {
@@ -276,7 +281,7 @@ func Select(ctx context.Context, in Input) (Output, error) {
 	reason := fmt.Sprintf("selected %d packages from %s since %s",
 		len(an.chosen), selectCount(len(files), "changed file", "changed files"), short(base))
 	return selected(Pack(an.chosen, timings(ctx, in, root, run, runErr), legBudget(an.chosen, in.MaxLegs)), reason,
-		an.terraform, an.rules), nil
+		an.terraform, an.rules, jobRuns(nil, files, consoleTrees)), nil
 }
 
 // analysis is what both callers work out about a change before they answer:
@@ -338,16 +343,16 @@ func full(ctx context.Context, in Input, root, reason string) (Output, error) {
 	if err != nil {
 		return Output{}, fmt.Errorf("a full run needs the packages of the module: %w", err)
 	}
-	return Output{Full: true, Reason: reason, Legs: legs, Check: true, Terraform: true, Rules: true}, nil
+	return Output{Full: true, Reason: reason, Legs: legs, Check: true, Terraform: true, Rules: true, Console: true}, nil
 }
 
 // selected is a selected run's answer. Legs is never nil: the caller prints
 // this as JSON, where a nil slice is null and an empty matrix wants [].
-func selected(legs []Leg, reason string, terraform, rules bool) Output {
+func selected(legs []Leg, reason string, terraform, rules, console bool) Output {
 	if legs == nil {
 		legs = []Leg{}
 	}
-	return Output{Reason: reason, Legs: legs, Check: true, Terraform: terraform, Rules: rules}
+	return Output{Reason: reason, Legs: legs, Check: true, Terraform: terraform, Rules: rules, Console: console}
 }
 
 // fullLegs is the whole shard matrix: every package of the module that has
@@ -755,6 +760,9 @@ func Summary(o Output) string {
 	}
 	if o.Rules {
 		jobs = append(jobs, "rules")
+	}
+	if o.Console {
+		jobs = append(jobs, "console-unit")
 	}
 	fmt.Fprintf(&b, "jobs: %s\n", strings.Join(jobs, ", "))
 	return b.String()
