@@ -1,0 +1,188 @@
+{
+ "schema_version": 3,
+ "plan": "docs/update-summary/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the release lookup survives a rate limit",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/updatecheck/published.go",
+     "internal/updatecheck/published_test.go",
+     "internal/cli/update_version_stamp.go",
+     "docs/required-version-stamp/README.md"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "a missed raise is on the screen",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/initflow/stage.go",
+     "internal/initflow/loop.go",
+     "internal/cli/update_version_stamp.go",
+     "internal/cli/update_version_stamp_test.go",
+     "docs/design/update-in-flight.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "work left for a person is a Next item, not a change",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/repo_notices.go",
+     "internal/cli/claude_gate.go",
+     "internal/cli/doctor_config_version.go",
+     "internal/cli/repo_notices_owed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the other steps that change nothing say so",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_orchestrator_size.go",
+     "internal/cli/update_runindex.go",
+     "internal/cli/update_quiet_steps_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "infrastructure, credentials, locations and the repositories' move",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/update_screen_summary.go",
+     "internal/cli/init_checkout_upgrade.go",
+     "internal/cli/update_summaries_repos_test.go",
+     "internal/cli/update_screen_todo_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "images and plugin wording",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_images.go",
+     "internal/cli/init_images_catalog.go",
+     "internal/cli/init_plugin_stage.go",
+     "internal/cli/init_images_test.go",
+     "internal/cli/update_images_screen_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the repository stage is changed only by a change",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/init_repo_stage.go",
+     "internal/cli/init_retire.go",
+     "internal/cli/update_repo_stage_summary_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "the whole summary, pinned",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_summary_true_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "the RefusedError type, and one file: internal/cli/update_version_stamp.go"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "T3's tailStep rule is behaviour T4's tests read"
+  },
+  {
+   "task": "T5",
+   "needs": "T3",
+   "reason": "one file: internal/cli/init_stages.go"
+  },
+  {
+   "task": "T8",
+   "needs": "T2",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T8",
+   "needs": "T4",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T8",
+   "needs": "T5",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T8",
+   "needs": "T6",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T8",
+   "needs": "T7",
+   "reason": "tests the finished screen"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
