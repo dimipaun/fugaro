@@ -456,7 +456,11 @@ func newImageRenderCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				o = layerOptions{Data: data, Where: reposBucket + "/" + config.ReposCopyKey(reposSlug)}
+				if data == nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "no repo settings copy for %s: building without it\n", reposSlug)
+				} else {
+					o = layerOptions{Data: data, Where: reposBucket + "/" + config.ReposCopyKey(reposSlug)}
+				}
 			}
 			o.Lenient = true
 			lc := selectedProjectConfig(cmd.Context())

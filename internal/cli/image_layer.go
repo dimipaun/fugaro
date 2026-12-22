@@ -31,7 +31,8 @@ func resolveForBuildFile(ctx context.Context, root string, lc *localcfg.Config) 
 }
 
 // readReposCopy reads the repository's copy of the project layer for a
-// Cloud Build render, as the build account.
+// Cloud Build render, as the build account. A missing copy is nil data,
+// nil error: the build renders without it.
 func readReposCopy(ctx context.Context, bucketURL, slug string) ([]byte, error) {
 	b, err := blobx.Open(ctx, bucketURL)
 	if err != nil {
@@ -42,7 +43,7 @@ func readReposCopy(ctx context.Context, bucketURL, slug string) ([]byte, error) 
 	data, _, err := b.ReadMax(ctx, key, config.ReposMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, userErr("the project layer copy %s is missing: run fugaro config publish, then the build again", key)
+		return nil, nil
 	case err != nil:
 		return nil, remote(fmt.Errorf("reading the project layer copy %s: %w", key, err))
 	}

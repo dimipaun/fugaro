@@ -13,24 +13,20 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release060 (a build with a project layer may start from it) is defined in
 // run_layer_test.go.
 
-// Review fix (2): a missing copy is not "reading ... failed" with no next
-// step; it names the fix (fugaro config publish), the same as a repository
-// that was never published to in the first place.
-//
-// Mutation (run, restore): drop readReposCopy's errors.Is(err,
-// blobx.ErrNotExist) case (fall through to the generic remote wrap), and
-// this test fails: the message no longer names fugaro config publish.
-func TestReadLayerCopyMissingSaysPublish(t *testing.T) {
-	f := newCloudFixture(t)
-	slug := mustSlug("github", "acme/other")
-	_, err := readReposCopy(context.Background(), f.bucket, slug)
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer copy "+config.ReposCopyKey(slug)+" is missing: run fugaro config publish, then the build again") {
-		t.Fatalf("a missing copy: %v", err)
+// Mutation (run, restore): return an error for blobx.ErrNotExist in
+// readReposCopy, and this test fails.
+func TestImageRenderWithoutACopyBuildsWithoutIt(t *testing.T) {
+	checkoutWith(t, npmFiles())
+	testutil.Git(t, ".", "remote", "set-url", "origin", "https://github.com/acme/app.git")
+	out, errOut, err := execute(t, "image", "render", "--workflow", "app", "--repos-bucket", "file://"+t.TempDir(), "--repos-slug", "acme-app")
+	if err != nil || !strings.Contains(out, "FROM") || !strings.Contains(errOut, "no repo settings copy for acme-app: building without it") {
+		t.Fatalf("out %q, stderr %q, err %v", out, errOut, err)
 	}
 }
 
