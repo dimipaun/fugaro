@@ -52,7 +52,11 @@
           "internal/localcfg/keyhome.go",
           "internal/localcfg/keyhome_test.go",
           "internal/localcfg/shared.go",
-          "schemas/settings.schema.json"
+          "internal/localcfg/shared_test.go",
+          "schemas/settings.schema.json",
+          "internal/settings/registry.go",
+          "internal/cli/writers_labels.go",
+          "internal/cli/testdata/writer_gaps.golden"
         ]
       }
     },
@@ -288,6 +292,11 @@
       "task": "C2",
       "needs": "C1",
       "reason": "C2 calls C1's one method; a contract would save a quarter task off a path that is not critical"
+    },
+    {
+      "task": "S2",
+      "needs": "O1",
+      "reason": "one file: internal/cli/testdata/writer_gaps.golden; S2 is off the critical path"
     }
   ],
   "decoupling": [],
