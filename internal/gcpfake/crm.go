@@ -40,6 +40,8 @@ type CRM struct {
 	names    map[string]string // the display name, as the v1 API answers it under "name"
 	named    map[string]bool   // whether the fake knows a name; a project only added answers its ID
 	policies map[string][]Binding
+	writes   map[string][]PolicyWrite // setIamPolicy calls accepted, by project
+	conflict map[string]int           // setIamPolicy calls still answered 409 (a stale etag), by project
 	audits   map[string][]AuditConfig // a project's audit-logging configuration
 	states   map[string]string
 	noGet    map[string]bool // projects whose plain read answers 403 (the policy stays readable)
@@ -151,7 +153,7 @@ var (
 func NewCRM(t *testing.T) *CRM {
 	t.Helper()
 	f := &CRM{projects: map[string]int64{}, labels: map[string]map[string]string{}, names: map[string]string{}, named: map[string]bool{},
-		policies: map[string][]Binding{}, audits: map[string][]AuditConfig{}, noGet: map[string]bool{}, states: map[string]string{},
+		policies: map[string][]Binding{}, writes: map[string][]PolicyWrite{}, conflict: map[string]int{}, audits: map[string][]AuditConfig{}, noGet: map[string]bool{}, states: map[string]string{},
 		noPolicy: map[string]bool{}, held: map[string][]string{}, noUpdate: map[string]bool{}, taken: map[string]bool{}, hide: map[string]int{}, ops: map[string]*crmOp{},
 		folders: map[string]gcpFolder{}, folderPolicies: map[string][]Binding{}, folderAudits: map[string][]AuditConfig{}, parents: map[string]string{},
 		nextProj: FirstCreatedProjectNumber - 1, nextFolder: FirstCreatedFolderNumber - 1}
@@ -296,6 +298,34 @@ func (f *CRM) SetPolicy(project string, bindings ...Binding) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.policies[project] = bindings
+}
+
+// PolicyWrite is what a projects.setIamPolicy call carried besides its bindings.
+type PolicyWrite struct {
+	Etag    string
+	Version int64
+}
+
+// Policy is project's IAM policy bindings as the fake holds them now.
+func (f *CRM) Policy(project string) []Binding {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Binding(nil), f.policies[project]...)
+}
+
+// PolicyWrites are the setIamPolicy calls the fake accepted for project, in order.
+func (f *CRM) PolicyWrites(project string) []PolicyWrite {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]PolicyWrite(nil), f.writes[project]...)
+}
+
+// ConflictPolicyWrites makes the next n setIamPolicy calls on project answer 409
+// (the etag moved), as another admin's concurrent change does.
+func (f *CRM) ConflictPolicyWrites(project string, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.conflict[project] = n
 }
 
 // SetAuditConfigs sets the audit-logging configuration of project's IAM policy,
@@ -709,12 +739,20 @@ func (f *CRM) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		var in struct {
 			Policy struct {
 				Bindings []Binding `json:"bindings"`
+				Etag     string    `json:"etag"`
+				Version  int64     `json:"version"`
 			} `json:"policy"`
 		}
 		if err := json.Unmarshal(body, &in); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "a policy is required")
 			return
 		}
+		if f.conflict[m[1]] > 0 {
+			f.conflict[m[1]]--
+			writeError(w, http.StatusConflict, "ABORTED", "the policy changed since it was read")
+			return
+		}
+		f.writes[m[1]] = append(f.writes[m[1]], PolicyWrite{Etag: in.Policy.Etag, Version: in.Policy.Version})
 		f.policies[m[1]] = in.Policy.Bindings
 		bs := f.policies[m[1]]
 		if bs == nil {

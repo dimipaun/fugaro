@@ -349,6 +349,10 @@ func (s *projectStage) read(ctx context.Context) error {
 		// An earlier run of fugaro setup made it Fugaro's: the resume, with
 		// the label's own value saying how (resumedCreation).
 		s.e.r.resumedCreation = info.CreatedLabel
+		// Read here, before the installation's write clears setup_pending.
+		if s.e.lc != nil && s.e.lc.SetupPending != "" && info.CreatedLabel == infra.CreatedLabelValue {
+			s.e.r.resumesOwnSetup = true
+		}
 	case info.CreatedLabel != "":
 		// The key a run of fugaro setup writes, carrying a value this program
 		// does not: Fugaro did not write this label, and the project is
@@ -931,4 +935,35 @@ func (s *projectStage) Verify(ctx context.Context) error {
 		return fmt.Errorf("project %s is not ready after the apply (exists: %v, Firebase: %v)", s.id, s.info.Exists, s.info.Firebase)
 	}
 	return nil
+}
+
+// defaultAccountRolesDue is whether this setup is the one that made the
+// project: it created it now, or it resumes the unfinished setup this machine's
+// own config records on a project labelled created. The label alone is not
+// enough: it is forgeable, and a later setup would take back a grant the owner
+// added on purpose.
+func (e *initEngine) defaultAccountRolesDue() bool {
+	r := e.r
+	if r.o.doorName() != setupDoor.name || r.o.planOnly || r.gcpProject == "" || e.c == nil {
+		return false
+	}
+	return r.res.Created == r.gcpProject || (r.resumesOwnSetup && r.resumedCreation == infra.CreatedLabelValue)
+}
+
+// removeDefaultAccountRoles runs after every stage that enables an API, so the
+// default accounts exist. It never fails the setup: a failed removal is one
+// warning with doctor's own line.
+func (e *initEngine) removeDefaultAccountRoles(ctx context.Context) {
+	if !e.defaultAccountRolesDue() {
+		return
+	}
+	r := e.r
+	removed, err := infra.RemoveDefaultAccountRoles(ctx, e.c, r.gcpProject)
+	if err != nil {
+		r.warn(fmt.Sprintf("could not remove the default accounts' primitive roles (%v); run gcloud projects remove-iam-policy-binding %s --member=serviceAccount:<account> --role=roles/editor", err, r.gcpProject))
+		return
+	}
+	if len(removed) > 0 {
+		fmt.Fprintf(r.screen(), "removed the default accounts' primitive roles: %s\n", strings.Join(removed, ", "))
+	}
 }
