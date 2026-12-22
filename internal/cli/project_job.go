@@ -349,6 +349,12 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return nil, err
 	}
+	// The service admits only the job the published node maps this workflow to
+	// (credsvc's JobEntryFor), so a local repo_images, catalog or unpublished pin
+	// would be refused after the claim and the budget token.
+	if want := p.JobEntryFor(provider, spec.Repo, spec.Workflow); want != "" && want != entry {
+		return nil, userErr("%s workflow %q runs on %q, the published policy maps it to %q: run `fugaro update`", spec.Repo, spec.Workflow, entry, want)
+	}
 	// The run's own credential, re-resolved over the layer the run itself
 	// carries rather than read off co — the checkout's own, leniently made
 	// resolution, which a repeated run's stored layer can legitimately

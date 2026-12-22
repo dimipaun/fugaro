@@ -65,6 +65,7 @@ func TestLaunchUnmappedWorkflowLandsOnTheDefaultEntry(t *testing.T) {
 	f := newUnmappedProjectJobFixtureEntry(t, `"github/acme/app"`, "node")
 	deployProfileJob(t, f, config.DefaultCatalogEntry)
 	f.appendConfig(t, unmappedMarkedDefaultCatalogYAML)
+	publishMarkedDefaultNode(t, f)
 	projectJobCheckout(t)
 
 	if err := unmappedLaunch(t, "20261215-090000-aaaa"); err != nil {
@@ -119,6 +120,7 @@ func TestLaunchUnmappedWorkflowReadsRepoImages(t *testing.T) {
 func TestLaunchRefusesAMissingJobBeforeTheClaim(t *testing.T) {
 	f := newUnmappedProjectJobFixtureEntry(t, `"github/acme/app"`, config.DefaultCatalogEntry)
 	f.appendConfig(t, unmappedMarkedDefaultCatalogYAML)
+	publishMarkedDefaultNode(t, f)
 	writeCatalogRecord(t, f.cloudFixture, appSlug, "node", "sha256:"+strings.Repeat("d", 64))
 	projectJobCheckout(t)
 
