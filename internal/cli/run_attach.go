@@ -344,15 +344,7 @@ func attachLaunch(ctx context.Context, env *cloudEnv, slug string, spec *task.Sp
 	// D9's line, printed once per launch and only here, where --attach
 	// carried a file. It is not a gate: the policy that already governs the
 	// model's own data governs this, and the run proceeds whatever it says.
-	ag := config.Agent{}
-	var crafts []string
-	if co := checkoutConfig(ctx, spec.Repo); co != nil {
-		ag = co.Agent
-		for _, m := range runCraftModels(env.lc, co, spec.Repo) {
-			crafts = append(crafts, m.Model)
-		}
-	}
-	attachProviderWarning(warn, attachProviders(env.lc, ag, spec.Repo, crafts...))
+	attachProviderWarning(warn, attachRunProviders(env.lc, checkoutConfig(ctx, spec.Repo), spec.Repo))
 	return caps, nil
 }
 
@@ -572,6 +564,20 @@ func attachProviders(lc *localcfg.Config, ag config.Agent, repo string, extra ..
 		names = append(names, attachRouteVertex)
 	}
 	return names
+}
+
+// attachRunProviders is attachProviders over a run's whole model set: the
+// checkout's agent config and the crafts' and engines' models (runCraftModels).
+func attachRunProviders(lc *localcfg.Config, co *config.Config, repo string) []string {
+	ag := config.Agent{}
+	var crafts []string
+	if co != nil {
+		ag = co.Agent
+		for _, m := range runCraftModels(lc, co, repo) {
+			crafts = append(crafts, m.Model)
+		}
+	}
+	return attachProviders(lc, ag, repo, crafts...)
 }
 
 // attachProviderWarning is D9's line, and it is the whole of D9's mechanism:

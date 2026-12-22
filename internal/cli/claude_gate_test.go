@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -277,18 +278,38 @@ func TestClaudeGateNamesACraftModel(t *testing.T) {
 }
 
 // TestClaudeGateNamesAnEngineLevelModel: the engine the project picks writes a
-// level craft's model, and the gate reads it where the launch does.
+// level craft's model, and the gate reads it where the launch does. An engine
+// no default picks is read too: an area rule or --engine can pick any of them.
 func TestClaudeGateNamesAnEngineLevelModel(t *testing.T) {
-	lc := claudeGateLC(claudeGateRoute("acme/app"))
-	lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: gatePinModel}}}}
-	lc.Engine = config.LayerEngine{Default: "deep"}
-	lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel))
-	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "engines.deep.crafts.security-review.model") {
-		t.Fatalf("lines = %+v, want one naming the engine's level model", lines)
+	layer := claudeGateLayer("coder: " + gatePinOtherModel)
+	engines := config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: gatePinModel}}}}
+	for _, tc := range []struct {
+		name   string
+		engine config.LayerEngine
+	}{
+		{"picked by default", config.LayerEngine{Default: "deep"}},
+		{"picked by an area rule only", config.LayerEngine{Areas: []config.EngineArea{{Match: "docs/**", Engine: "deep"}}}},
+		{"picked by --engine only", config.LayerEngine{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lc := claudeGateLC(claudeGateRoute("acme/app"))
+			lc.Engines, lc.Engine = engines, tc.engine
+			lines := gateLinesFor(t, lc, layer)
+			if len(lines) != 1 || !strings.Contains(lines[0].Detail, "engines.deep.crafts.security-review.model") {
+				t.Fatalf("lines = %+v, want one naming the engine's level model", lines)
+			}
+		})
 	}
-	lc.Engine = config.LayerEngine{}
-	if lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel)); len(lines) != 0 {
-		t.Fatalf("an engine nobody picks earned %+v", lines)
+}
+
+// TestAttachRunProvidersReadsTheCraftsAndEngines pins that the attach line is
+// fed the crafts' and engines' models, not only the agent block's.
+func TestAttachRunProvidersReadsTheCraftsAndEngines(t *testing.T) {
+	lc := claudeGateLC(map[string]config.ModelProvider{"gw": {Models: []string{"engine-*"}}})
+	lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: "engine-1"}}}}
+	cfg, _, _ := config.Resolve([]byte(claudeGateYAML()), nil)
+	if got := attachRunProviders(lc, cfg, "acme/app"); !slices.Contains(got, "gw") {
+		t.Fatalf("attachRunProviders = %v, want the engine's provider", got)
 	}
 }
 

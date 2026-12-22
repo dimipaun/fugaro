@@ -2,9 +2,12 @@ package cli
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -144,6 +147,11 @@ func claudeGatePins(lc *localcfg.Config, cfg *config.Config, repo string) []clau
 // engines stand for the published node, which is that config published. A model
 // carries the key that wrote it, and an inherited one the key of the craft it
 // follows.
+//
+// The whole engine catalog is read after the picked engine, which keeps the
+// first key: an area rule or --engine can pick any of them. Doctor shows this
+// machine's view, which differs from the published node until the next publish.
+// Diagnose is read only when written (agent.models.diagnose), like diagnosePins.
 func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []config.CraftModel {
 	if lc == nil || cfg == nil {
 		return nil
@@ -163,6 +171,16 @@ func runCraftModels(lc *localcfg.Config, cfg *config.Config, repo string) []conf
 			c.Path = "agent.crafts." + c.Craft + ".model"
 		}
 		out = append(out, c)
+	}
+	for _, n := range slices.Sorted(maps.Keys(lc.Engines)) {
+		_, lineup := engine.Resolve(engine.Config{Catalog: lc.Engines}, engine.Request{Engine: n})
+		raw := engineRawCrafts(lc.Engines, n)
+		for _, cn := range config.CraftNames {
+			if m := lineup.Of(cn).Model; m != "" {
+				out = append(out, config.CraftModel{Craft: cn, Model: m,
+					Path: "defaults.engines." + n + ".crafts." + engineModelOwner(raw, cn) + ".model"})
+			}
+		}
 	}
 	return out
 }
