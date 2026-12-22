@@ -43,6 +43,8 @@ type cfgDoc struct {
 	theirs []byte
 	exists bool
 	gen    int64
+	// executable is set by status: the unpublished layer changes a key that runs as shell.
+	executable bool
 }
 
 // cfgSession is the bucket and the documents a status, diff or pull judges.
@@ -315,6 +317,7 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 	}
 	if base == nil {
 		st.Unpublished = true
+		d.executable = d.name == docLayer && layerChangesExecutable(nil, d.ours)
 		return st, nil
 	}
 	ours, err := s.workingCopy(d, base)
@@ -326,7 +329,45 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 		return st, userErr("the working copy is not a document this release reads: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	st.Unpublished = len(changes) > 0
+	d.executable = st.Unpublished && d.name == docLayer && layerChangesExecutable(base, ours)
 	return st, nil
+}
+
+// layerChangesExecutable is publish's gate over two layer documents; a base
+// that does not parse counts every executable key as changed, as publish does.
+func layerChangesExecutable(base, ours []byte) bool {
+	var prev *config.ProjectRepos
+	if base != nil {
+		if p, bad := config.ParseProjectRepos(base, config.ReposAnchor{}); len(bad) == 0 {
+			prev = p
+		}
+	}
+	next, _ := config.ParseProjectRepos(ours, config.ReposAnchor{})
+	changes, err := executableChanges(prev, next)
+	return err != nil || len(changes) > 0
+}
+
+// unpublishedDocs names the config documents whose working copy differs from
+// what this machine last published or pulled, and whether the layer's
+// difference touches config.ExecutableKeys. It writes nothing.
+func unpublishedDocs(ctx context.Context, lc *localcfg.Config) (names []string, executable bool, err error) {
+	s, err := cfgSessionFor(ctx, lc)
+	if err != nil {
+		return nil, false, err
+	}
+	s.warn = io.Discard
+	defer s.b.Close()
+	for _, d := range s.docs("") {
+		st, err := s.status(ctx, d)
+		if err != nil {
+			return nil, false, err
+		}
+		if st.Unpublished {
+			names = append(names, d.name)
+			executable = executable || d.executable
+		}
+	}
+	return names, executable, nil
 }
 
 func newConfigDiffCmd() *cobra.Command {

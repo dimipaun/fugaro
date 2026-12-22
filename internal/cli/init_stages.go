@@ -48,6 +48,10 @@ type initEngine struct {
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
 
+	// launcherPoolInserted: this run put launcher-pool first in a chain, which a
+	// run in flight meets at its next call (update_launcher_pool.go).
+	launcherPoolInserted bool
+
 	// forgeDefaultsGone are the per-forge default profiles no workflow names,
 	// which the tail step takes out of the published node (job-model P4).
 	forgeDefaultsGone []string
@@ -767,6 +771,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// stage is not every run's — a config that names no database runs none at
 	// all — and the tail that writes the table reads the answer this line
 	// computed (update_routing_migrate.go).
+	// A person's own pool goes first before the table is published or migrated.
+	e.putLauncherPoolFirst(ctx)
 	e.r.routingMigrationFor(e.lc)
 	// The retired routing keys leave the published layer before any stage
 	// resolves against it: this release refuses a layer that writes one
@@ -1014,6 +1020,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// printResult for the reason the two above are: what it printed and
 	// recorded belongs to this run's result.
 	e.tailStep("Raising the budget mode", func() { e.raiseBudgetMode(ctx) })
+	if e.r.o.doorName() == updateDoor.name && !e.r.o.planOnly {
+		e.capsStillUpdates(ctx)
+	}
 	// And U6a's: the two dead values a release behind this one left on an
 	// enrolled repository's default branch — the plugin pin in
 	// .claude/settings.json and budget.mode: off in fugaro.yaml — each get one
