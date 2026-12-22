@@ -13,9 +13,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// levelEffortCraft is the craft whose stage each review level's effort drove
+// levelCraftOfRetiredEffort is the craft whose stage each review level's effort drove
 // before a craft carried one.
-var levelEffortCraft = map[string]string{"l1": config.CraftReview, "l2": config.CraftSeniorReview, "l3": config.CraftSecurityReview}
+var levelCraftOfRetiredEffort = map[string]string{"l1": config.CraftReview, "l2": config.CraftSeniorReview, "l3": config.CraftSecurityReview}
 
 // effortMigration is what moving a layer document's level efforts into the
 // local config's crafts comes to: the layer without them, the efforts to write
@@ -55,7 +55,7 @@ func migrateLevelEffort(doc []byte, lc *localcfg.Config) *effortMigration {
 			continue
 		}
 		m.layer = next
-		craft := levelEffortCraft[level]
+		craft := levelCraftOfRetiredEffort[level]
 		c := crafts.Of(craft)
 		switch {
 		case c.Effort != "":

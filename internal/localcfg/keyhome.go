@@ -26,7 +26,7 @@ var localKeys = map[string]bool{
 	"user": true, "commit_name": true, "commit_email": true, "endpoints": true,
 	"orchestrator_daemon": true, "update_check": true,
 	"policy_generation": true, "layer_generation": true, "project_config_generation": true,
-	"setup_pending": true, "rigor_pending": true, "node_removals": true,
+	"setup_pending": true, "rigor_pending": true, "budget_pending": true, "node_removals": true,
 }
 
 // localSubFields are the local keys nested inside a project key.

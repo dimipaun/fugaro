@@ -150,6 +150,9 @@ type Config struct {
 	// write the old answer over a later `fugaro rigor set` on the next
 	// converge.
 	RigorPending string `yaml:"rigor_pending,omitempty"`
+	// BudgetPending is the wizard's budget answer while a paused creation owes
+	// it to the next run, which would otherwise ask the question again.
+	BudgetPending *BudgetPending `yaml:"budget_pending,omitempty"`
 	// BaseImages are the base images the image builds and the daily image
 	// check start from, by base kind (config.Bases). A workflow builds from
 	// the image of its base kind, so a project needs an entry for each kind
@@ -1723,6 +1726,12 @@ const (
 	BudgetObserve = policy.ModeObserve
 	BudgetEnforce = policy.ModeEnforce
 )
+
+// BudgetPending is the amount and currency of the wizard's budget answer.
+type BudgetPending struct {
+	Amount   float64 `yaml:"amount"`
+	Currency string  `yaml:"currency"`
+}
 
 // Budget is the project's per-run model spend guard.
 type Budget struct {
