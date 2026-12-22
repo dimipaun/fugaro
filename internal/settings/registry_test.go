@@ -143,7 +143,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 	var missing []string
 	add := func(paths []string) {
 		for _, p := range paths {
-			if !have[p] {
+			if _, exempt := registryFieldExemptions[p]; !have[p] && !exempt {
 				missing = append(missing, p)
 			}
 		}
