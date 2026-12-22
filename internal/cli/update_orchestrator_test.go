@@ -523,3 +523,37 @@ func TestOrchestratorImageFollowsTheReleasePin(t *testing.T) {
 		t.Errorf("the second update does not report a converged installation:\n%s", s)
 	}
 }
+
+// TestUpdateLeavesTheOrchestratorOffTheOwnersInstallation: the resident
+// service refuses the owner's own installation at start (never-list rule 6),
+// so a block written for it fails the Cloud Run health check and the apply
+// with it. The update writes none, says so in one short line and succeeds; a
+// sandbox's still gets it (TestUpdateWritesTheOrchestratorBlockWhereItCanCarryOne).
+//
+// Mutation (run, restore): drop the NeverBelong loop from orchestratorVerdict
+// and this fails with a block.
+func TestUpdateLeavesTheOrchestratorOffTheOwnersInstallation(t *testing.T) {
+	r := orchestratorRig(t)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		if lc.Budget == nil {
+			t.Fatal("the rig's config carries no budget block")
+		}
+		lc.Budget.FirebaseProject = "fugaro-belong"
+	})
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update of the owner's installation failed: %v\n%s", err, s)
+	}
+	if block := orchestratorBlockIn(t, r); block != nil {
+		t.Errorf("the update wrote an orchestrator block the service refuses to serve: %v", block)
+	}
+	line := "the resident orchestrator is left off: fugaro-belong is the owner's own installation"
+	if n := strings.Count(s, line); n != 1 {
+		t.Errorf("the update says %q %d time(s), want once:\n%s", line, n, s)
+	}
+	if len(line) > 140 {
+		t.Errorf("the line is %d characters, want at most 140", len(line))
+	}
+}
