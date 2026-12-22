@@ -466,8 +466,6 @@ func levelsBlockAsk(name string, l *config.ReviewLevels) string {
 			keys = append(keys, lv.name+".none")
 		case lv.s.Model != "":
 			keys = append(keys, lv.name+".model")
-		case lv.s.Effort != "":
-			keys = append(keys, lv.name+".effort")
 		case lv.s.Focus != "":
 			keys = append(keys, lv.name+".focus")
 		}

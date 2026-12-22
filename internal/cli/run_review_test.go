@@ -238,7 +238,7 @@ func TestRunReviewLevelsFlagWritesTaskField(t *testing.T) {
 	writeBuildRecord(t, f, appSlug, "web", release0160)
 	dir := t.TempDir()
 	good := filepath.Join(dir, "levels.yaml")
-	if err := os.WriteFile(good, []byte("l2:\n  model: deepseek/deepseek-v4-pro\n  effort: high\n  focus: the diff's error handling\nl3:\n  none: true\n"), 0o600); err != nil {
+	if err := os.WriteFile(good, []byte("l2:\n  model: deepseek/deepseek-v4-pro\n  focus: the diff's error handling\nl3:\n  none: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcd", "--review-levels", good, "do the thing"); err != nil {
@@ -248,7 +248,7 @@ func TestRunReviewLevelsFlagWritesTaskField(t *testing.T) {
 	if spec.ReviewLevels == nil || spec.ReviewLevels.L2 == nil || spec.ReviewLevels.L3 == nil || spec.ReviewLevels.L1 != nil {
 		t.Fatalf("review_levels = %+v, want l2 and l3 and no l1", spec.ReviewLevels)
 	}
-	if l2 := spec.ReviewLevels.L2; l2.Model != "deepseek/deepseek-v4-pro" || l2.Effort != "high" || l2.Focus != "the diff's error handling" || l2.Off {
+	if l2 := spec.ReviewLevels.L2; l2.Model != "deepseek/deepseek-v4-pro" || l2.Focus != "the diff's error handling" || l2.Off {
 		t.Errorf("review_levels.l2 = %+v", l2)
 	}
 	if l3 := spec.ReviewLevels.L3; !l3.Off || l3.Model != "" || l3.Effort != "" || l3.Focus != "" {
@@ -263,16 +263,16 @@ func TestRunReviewLevelsFlagWritesTaskField(t *testing.T) {
 		t.Fatalf("review_levels = %+v, want none without the flag", spec.ReviewLevels)
 	}
 	// A document this launcher refuses is refused before any cloud call: an
-	// effort outside the closed set is the launcher's mistake, and a runner
-	// would never refuse it (L1.1).
+	// unknown key is the launcher's mistake, and a runner would never refuse
+	// it (L1.1).
 	bad := filepath.Join(dir, "bad.yaml")
-	if err := os.WriteFile(bad, []byte("l2:\n  effort: veryhigh\n"), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte("l2:\n  efforts: high\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := len(f.run.Executions())
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcf", "--review-levels", bad, "do the thing")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "effort") {
-		t.Fatalf("err = %v, want a refused effort", err)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "efforts") {
+		t.Fatalf("err = %v, want a refused unknown key", err)
 	}
 	if n := len(f.run.Executions()); n != before {
 		t.Fatalf("the refused launch started %d executions, want the %d it ran before", n, before)
