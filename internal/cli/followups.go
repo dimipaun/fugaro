@@ -136,7 +136,7 @@ func newFollowUpsCmd() *cobra.Command {
 			"triage tied together and one per finding when it tied none.\n\n" +
 			"The parent pull request has to be merged: a deferral is work the review left\n" +
 			"behind on purpose, and the merge is what says so. The pull request is found on\n" +
-			"the code host by the branch the run's launcher wrote -- fugaro/<run id> for a\n" +
+			"the code host by the branch the run's launcher wrote -- fugaro/<run id>[--<slug>] for a\n" +
 			"first run, the branch its task carries for a follow-up -- and never by a number\n" +
 			"the run's record names, because the record is written by the job: a job that\n" +
 			"could name somebody else's merged pull request would have this command file\n" +
@@ -349,10 +349,8 @@ func followUpsRepo(ctx context.Context, env *cloudEnv, slug, runID string, paren
 }
 
 // followUpsBranch is the branch the parent's pull request is looked up by: the
-// branch its launcher-written task carries for a follow-up, and the run's own
-// fugaro/<run id> for a first run — derived from the argument alone, so a
-// forged task cannot point the lookup at a branch of somebody else's run
-// (F30).
+// branch its launcher-written task carries (a follow-up's, or a first run's
+// fugaro/<run id>--<slug>), and the bare fugaro/<run id> when it carries none.
 //
 // A branch the launcher would not have written is refused rather than asked
 // about: task.Validate holds the field to BranchRE, and a task.json a hand has
@@ -363,7 +361,7 @@ func followUpsBranch(slug, runID string, parent *task.Spec) (string, error) {
 		return gitops.RunBranchPrefix + runID, nil
 	}
 	if !task.BranchRE.MatchString(branch) {
-		return "", userErr("run %s/%s's task names branch %q, which is not the fugaro/<run id> shape the launcher writes; the pull request this run's findings belong to cannot be looked up",
+		return "", userErr("run %s/%s's task names branch %q, not a fugaro/<run id>[--<slug>] branch; its pull request cannot be looked up",
 			slug, task.ShortRun(runID), pluginwire.Printable(branch))
 	}
 	return branch, nil
