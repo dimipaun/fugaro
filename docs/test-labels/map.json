@@ -134,6 +134,9 @@
     "layer": [
       "internal/cli/layer*.go"
     ],
+    "local": [
+      "internal/cli/local_*.go"
+    ],
     "logs": [
       "internal/cli/logs*.go"
     ],

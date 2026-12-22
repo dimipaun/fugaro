@@ -173,3 +173,49 @@ func TestParseImageRefAcceptsATagAndADigest(t *testing.T) {
 		}
 	}
 }
+
+func digestOfRegistry(t *testing.T) (*gcpfake.Registry, *Registry) {
+	t.Helper()
+	fake := gcpfake.NewRegistry(t)
+	return fake, &Registry{Google: &http.Client{}, Endpoint: func(string) string { return fake.URL }}
+}
+
+// TestDigestOfIndexIsAmd64Child: a latest reader sees past an index to the
+// image the cloud runs, while Digest keeps the index's own digest, which is
+// what a base image's record holds.
+func TestDigestOfIndexIsAmd64Child(t *testing.T) {
+	fake, r := digestOfRegistry(t)
+	const name, ref = "proj-1234/repo/img", "us-east5-docker.pkg.dev/proj-1234/repo/img:latest"
+	index := fake.SetIndex(name, "latest", map[string]string{"linux/amd64": digestA, "linux/arm64": digestB})
+	for _, of := range []string{ref, "us-east5-docker.pkg.dev/" + name + "@" + index} {
+		if got, err := r.AMD64Digest(context.Background(), of); err != nil || got != digestA {
+			t.Errorf("AMD64Digest(%s) = %q, %v", of, got, err)
+		}
+	}
+	if got, err := r.Digest(context.Background(), ref); err != nil || got != index {
+		t.Errorf("Digest = %q, %v, want the index", got, err)
+	}
+	got, err := r.Platforms(context.Background(), ref)
+	if err != nil || got["linux/arm64"] != digestB {
+		t.Errorf("Platforms = %v, %v", got, err)
+	}
+	fake.SetIndex(name, "latest", map[string]string{"linux/arm64": digestB})
+	if got, err := r.AMD64Digest(context.Background(), ref); err == nil {
+		t.Errorf("an index with no amd64 image answered %q", got)
+	}
+}
+
+func TestDigestOfSingleManifestUnchanged(t *testing.T) {
+	fake, r := digestOfRegistry(t)
+	const ref = "us-east5-docker.pkg.dev/proj-1234/repo/img:latest"
+	fake.SetManifest("proj-1234/repo/img", "latest", digestA)
+	if got, err := r.AMD64Digest(context.Background(), ref); err != nil || got != digestA {
+		t.Errorf("AMD64Digest = %q, %v", got, err)
+	}
+	if got, err := r.Platforms(context.Background(), ref); err != nil || got != nil {
+		t.Errorf("Platforms = %v, %v, want none", got, err)
+	}
+	if n := len(fake.Accepts()); n != 2 {
+		t.Errorf("%d manifest requests, want one HEAD each", n)
+	}
+}

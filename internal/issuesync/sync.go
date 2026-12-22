@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -286,7 +285,7 @@ func (s *syncer) hasDependent(itemID string) bool {
 		if w.ID == itemID {
 			continue
 		}
-		if slices.Contains(w.DependsOn, itemID) {
+		if w.Names(itemID) {
 			return true
 		}
 	}

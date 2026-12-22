@@ -218,6 +218,7 @@ func (c *Config) Shared() *Config {
 	s.ExcludeRepos = nil
 	s.ExcludeProjectUUIDs = nil
 	s.UpdateCheck = nil
+	s.LocalRuns = LocalRuns{}
 	// Issues is local-only for update_check's reason: the nudge is a line the
 	// section prints on the machine reading it, and no other machine acts on
 	// this one's thresholds — the committed report carries no part of them

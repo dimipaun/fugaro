@@ -134,6 +134,26 @@
       "maxItems": 4,
       "uniqueItems": true
     },
+    "publish": {
+      "type": "array",
+      "description": "The publications the run publishes once it is ready (fugaro run --publish; docs/upstream-handoff, D4873). A runner older than the field refuses the task.",
+      "items": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+      "uniqueItems": true
+    },
+    "publication_inputs": {
+      "type": "array",
+      "description": "Versions an upstream run published that this run builds against, one per name (task.Spec.Validate). A runner older than the field refuses the task.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "version", "run"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$" },
+          "run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" }
+        }
+      }
+    },
     "context_repos": {
       "type": "array",
       "description": "The repositories this run reads and never writes (fugaro run --context, plan task C5a; D613): owner/name, one to five, each admitted by the project's published allow_repos. They are recorded on the task and in the launcher-minted claim of the run's own identity (fcr), whose reader the credentials service is: the service cannot read the task, and the task file is writable by the job. Absent for every launch that named none, which is the common case and every spec written before the field. An entry may pin a commit, owner/name@<40 lowercase hex>, which the launcher resolves from a branch; a repository appears once, bare or pinned (task.ContextEntryProblem). The name is task.ContextReposProblem's, applied by the launcher on write and by task.Parse on read: each entry must look like owner/name, which is task.CanonicalRepo's own rule — two or more '/'-separated elements of letters, digits, '.', '_' and '-', with no '.' or '..' element (the part the pattern cannot carry). Needs a 0.26.0 runner, which is why a launch that sets it is gated at launch (internal/cli/recipes_skew.go's contextReposSince): task.Parse decodes with DisallowUnknownFields, so an older runner refuses the whole spec rather than running the task without it.",
