@@ -293,3 +293,14 @@ const unmappedDefaultBaseCatalogYAML = `image_catalog:
       tags: [node]
       source: { kind: inline, inline: "ARG FUGARO_BASE\nFROM ${FUGARO_BASE}\n" }
 `
+
+// publishMarkedDefaultNode is the node `fugaro update` publishes for a project
+// whose catalog marks `node` default: the service's default entry follows it,
+// as the launcher's own resolution does (W3).
+func publishMarkedDefaultNode(t *testing.T, f *projectJobFixture) {
+	t.Helper()
+	const src = `"source":{"kind":"inline","inline":"ARG FUGARO_BASE\nFROM ${FUGARO_BASE}\n"}`
+	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/app"],"workflow_images":{},`+
+		`"image_catalog":{"entries":[{"name":"base",`+src+`},{"name":"node",`+src+`,"default":true}]},`+
+		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`)
+}
