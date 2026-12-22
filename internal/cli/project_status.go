@@ -396,9 +396,9 @@ func reposStatusRowEnrolmentOf(canonical string) doctorCheck {
 // the App's private key and the network and is refused in an agent's session;
 // this row answers what the stores this program already holds say.
 func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
-	if err := row.Published.unread; err != nil {
+	if why := row.Published.State; why != "" {
 		return doctorCheck{ID: reposStatusRowApp, Severity: "warning",
-			Problem: cappedLine(oneLineCLI(err.Error())), Fix: "rerun when the credentials service answers"}
+			Problem: cappedLine(why), Fix: "rerun when the credentials service answers"}
 	}
 	if !row.Published.Admitted {
 		return doctorCheck{ID: reposStatusRowApp,

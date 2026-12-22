@@ -238,7 +238,7 @@ func reposLsListCell(values []string) string {
 // reposLsPublishedCell is a row's published half: the entry that admits it, or
 // the word for an allow-list that does not.
 func reposLsPublishedCell(p reposViewRepoPublished) string {
-	if p.unread != nil {
+	if p.State != "" {
 		return "allow-list unknown: project lookup failed"
 	}
 	if !p.Admitted {

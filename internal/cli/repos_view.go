@@ -236,8 +236,8 @@ type reposViewRepoPublished struct {
 	// otherwise (github/acme/* admits github/acme/app). "" when nothing
 	// admits it.
 	Pattern string `json:"pattern"`
-	// unread is a failed project lookup: not Admitted is then unknown.
-	unread error
+	// State is why a project lookup failed: not Admitted is then unknown.
+	State string `json:"state,omitempty"`
 }
 
 // reposViewRepoLocal is this machine's config's half of a row (D2409).
@@ -459,8 +459,8 @@ func newReposView(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, can
 		// it" a claim this answer cannot make.
 		if !found && (allow.State != "" || local.State != "") {
 			v.Named.State = "whether " + want + " is enrolled could not be decided: the repository is in none of the halves that were read, and a half that would have named it did not answer"
-		} else if err := reposViewPublishedOf(allow, want).unread; !found && err != nil {
-			v.Named.State = "whether " + want + " is enrolled could not be decided: " + oneLineCLI(err.Error())
+		} else if why := reposViewPublishedOf(allow, want).State; !found && why != "" {
+			v.Named.State = "whether " + want + " is enrolled could not be decided: " + why
 		}
 		if found {
 			v.Repos[row].Credentials = reposViewCredentialsOf(ctx, lc, v.Repos[row].Provider, reposViewLocalNameOf(want, v.Repos[row].Local.Key))
@@ -785,7 +785,11 @@ func reposViewPublishedOf(allow reposViewAllow, canonical string) reposViewRepoP
 		pins = allow.policy.BitbucketProjectPins
 	}
 	e, err := admittingEntry(context.Background(), projects, allow.Entries, pins, canonical)
-	return reposViewRepoPublished{Admitted: e != "", Pattern: e, unread: err}
+	p := reposViewRepoPublished{Admitted: e != "", Pattern: e}
+	if err != nil {
+		p.State = oneLineCLI(err.Error())
+	}
+	return p
 }
 
 // reposViewLocalNameOf is the owner/name a canonical name carries, for the

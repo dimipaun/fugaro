@@ -1136,6 +1136,10 @@ func runProjectSync(cmd *cobra.Command, o *projectSyncOptions) error {
 	if err := projects.failure(); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: %v; left out\n", err)
 	}
+	if len(missing) == 0 && projects.failure() != nil {
+		fmt.Fprintf(out, "%s %d repositories; nothing to add among those that could be checked\n", src.what, len(src.repos))
+		return nil
+	}
 	if len(missing) == 0 {
 		fmt.Fprintf(out, "%s %d repositories, and the allow-list of %s already admits every one of them; nothing to add\n", src.what, len(src.repos), projectpolicy.PathShared())
 		return nil

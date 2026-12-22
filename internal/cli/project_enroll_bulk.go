@@ -173,6 +173,10 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		if candidates[c] {
 			by, lookup = admittingEntry(ctx, admits, node.AllowRepos, node.BitbucketProjectPins, c)
 		}
+		var shared bool
+		if lookup == nil && (!candidates[c] || by != "") && configRepoKey(local, ownerName) == "" {
+			shared, lookup = infra.SharedRepoIn(ctx, admits, node, provider, ownerName)
+		}
 		switch {
 		case lookup != nil:
 			lines = append(lines, bulkRepoLine(c, initflow.RepoUnread, oneLineCLI(lookup.Error())))
@@ -180,7 +184,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoDone, "already enrolled"))
-		case !infra.SharedRepo(node, provider, ownerName):
+		case !shared:
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
 		default:
 			toRead = append(toRead, c)
