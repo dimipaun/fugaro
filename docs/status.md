@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
+As of 2026-12-22 (US Eastern), read from `main` at `30813539fa`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -48,6 +48,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 | console-fixes-late-nov | 27/27 | console 0.130.0 "Zucchini" is the owner's release (scope set 2026-11-30; tagged 2026-12-07 with the CLI 0.36.0); R-window-fields and R-halt-count were never needed and are dropped from the plan; docs/console-fixes-late-nov |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
+| craft-effort | 17/17 | owner-run Check 1460, after the release; effort is the node's alone (D4643–D4645); D4630–D4645 answered; docs/craft-effort |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20); D4490–D4506 answered; docs/doctor-output |
@@ -60,6 +61,8 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 | fixes-after-0-42-2-followups | 12/12 | owner-run Check 181 retired and Check 670 rewritten (K1, K2), not run; D4400–D4406 answered 2026-12-17; docs/fixes-after-0-42-2-followups |
 | fixes-after-0-43-0 | 20/20 | owner-run Check 980's rerun on `sandbox`, which exercises C6 and C10; D4420–D4428 answered; docs/fixes-after-0-43-0 |
 | fixes-after-0-43-0-followups | 31/31 | owner decision: #5897 stays open for the scripts-live shards (F2 found no cause in 200 runs under load); released in 0.45.0; docs/fixes-after-0-43-0-followups |
+| fixes-after-0-45-1 | 15/15 | owner-run Checks 1540 and 1541; in the 0.46.0 list, not its gate; D4800–D4809 answered; docs/fixes-after-0-45-1 |
+| followups-after-0-44-0 | 19/19 | owner-run Check 1470 (C1, C2); owner-confirmed for 0.46.0; D4660–D4669 answered; docs/followups-after-0-44-0 |
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
@@ -86,12 +89,14 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 | model-crafts | not counted | owner Checks 628 to 632 (Check 631's declaration at a terminal the CLI recognises merged, #4703; 631 run 2026-12-03, blocked), re-runs of 420 and 421, and 422 |
 | model-credentials-routing | 80/83 | owner: after the CLI release carrying #4765, #4796 and #4797 (the credentials service's rate-limit relay and pause fixes), run `fugaro update`, then rerun Checks 521 (attempted 2026-12-04, blocked by #4765), 520, 550, 631, 50 and 580 (failed at the run row 2026-11-26); the owner defers Check 880 (2026-11-26); PL8 (#4574) withdrawn by the owner; X6, X7 and X9 handed to job-model whole (D3604), the three conditional amendments R-chain-answer, R-designation and R-pause-record never raised, not counted; release 1 is 0.32.0, release 2 is complete (X8 dropped vertex auth, owner-accepted); PL2: `accounts add` writes a lone account (D3198); `agent.auth` is removed (#4395, #4394); supersedes credentials-belong-to-models (docs/model-credentials-routing) |
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
+| more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | no-repo-credential-tie | 18/18 | owner Checks 1020 and 1021; D3800 to D3809 answered by the owner 2026-12-08; every task was a security path |
 | one-project-file | 13/13 | owner-run Checks 1380 and 1381, after the release; the failed record of `project_config_generation` into a local file the editor refuses is a follow-up (#6064); released in 0.45.0; docs/one-project-file |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `main`; docs/own-pool-grant |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
+| personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
@@ -135,6 +140,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| fixes-after-0-45-0-batch | 25/26 | O2 (the seam's comments state their limits), approved, not started; owner-run Checks 1430, 1431 and 1432 (K8); in the 0.46.0 list; docs/fixes-after-0-45-0-batch |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -142,12 +148,6 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| craft-effort | 16/17 | E1 (a checkout's `.claude/settings.json` effort is ignored, owner 2026-12-22; Opus-reviewed, landing); owner-run Check 1460 after the release; effort is the node's alone (D4643–D4645); D4630–D4645; docs/craft-effort |
-| fixes-after-0-45-0-batch | 5/26 | 21 tasks approved by the owner 2026-12-21, owner-confirmed for 0.46.0 with the #6064 carry-overs; G1 is released in 0.45.0, K1, K8, P1 and P2 are on `main`; started and not counted: K2 (the pause footer field `readonly_restored`), K3's fork-point read test, K4's refusal of a gitlink, symlink or undecodable `fugaro.yaml` at the start commit and of `start==''` at push time, K5's LFS delete on `ErrMismatch` (the generation-conditioned `DeleteIf` is still K5), K6 (the `plugin.json` object, the reserved name `fugaro`, the review and artifact skip) and part of K7; docs/fixes-after-0-45-0-batch |
-| fixes-after-0-45-1 | 3/15 | 12 tasks left, all approved, in the 0.46.0 list, not its gate (best effort); D1, M2 and A1 are on `main`; I1 queued to land; O1 has a merge conflict; S1, S3, O2 and K3 not landed; D4800–D4809; docs/fixes-after-0-45-1 |
-| followups-after-0-44-0 | 14/19 | 8 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; K1, K2, P2, P4, C1, C2, P1, W1, W2, J1, J2, J3, J4, E1 and E1b are on `main`; D4660–D4669; docs/followups-after-0-44-0 |
-| more-fixes-after-0-45-1 | 6/20 | 14 tasks left, all approved 2026-12-22; in the 0.46.0 list, not its gate (best effort); RM1, R1, L1, F1, P1 and K1 are on `main`; A1's push was refused (non-fast-forward); S1 waits on fixes-after-0-45-1 S1 and S3; D4820–D4832; docs/more-fixes-after-0-45-1 |
-| personal-pools-default | 6/15 | 9 tasks left, all approved 2026-12-21, scheduled for 0.46.0 (must-have); S1, S2, V1, C1, L1 and B1 are on `main`; S3 and X1 queued to land; L2, U1 and L3a in local review, L3b in a local build; I1, D1 and D2 wait on those; D4760–D4770; docs/personal-pools-default |
 
 ## To do or parked
 
