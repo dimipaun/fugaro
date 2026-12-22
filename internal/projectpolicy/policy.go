@@ -2493,7 +2493,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		if err := dec.Decode(&cs); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: crafts: %w", err)
 		}
-		for _, prob := range config.ValidateCrafts(cs) {
+		for _, prob := range append(config.ValidateCrafts(cs), config.ValidateCraftEfforts(cs)...) {
 			return nil, true, fmt.Errorf("projectpolicy: %s: %s", prob.Path, prob.Message)
 		}
 		// A block that sets no craft is no block, exactly as an empty
@@ -2544,6 +2544,20 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		var cat config.Engines
 		if err := dec.Decode(&cat); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		// An effort outside config.Efforts is refused by the writer and dropped
+		// by every other reader, the engines' own tolerance rule above.
+		for name, e := range cat {
+			for craft, c := range e.Crafts {
+				if c.Effort == "" || config.ValidEffort(c.Effort) {
+					continue
+				}
+				if strict {
+					return nil, true, fmt.Errorf("projectpolicy: engines.%s.crafts.%s.effort: %q must be one of %s", name, craft, c.Effort, strings.Join(config.Efforts, ", "))
+				}
+				c.Effort = ""
+				e.Crafts[craft] = c
+			}
 		}
 		if len(cat) > 0 {
 			p.Engines = cat
