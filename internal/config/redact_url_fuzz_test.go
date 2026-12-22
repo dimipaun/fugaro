@@ -95,3 +95,16 @@ func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactURLsInKeepsAPrincipalLabel(t *testing.T) {
+	for _, in := range []string{"you (user:admin@example.com) hold admin", "user:a.b@corp.example.org.", "by user:x@example.com, then"} {
+		if got := RedactURLsIn(in); got != in {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+	for _, in := range []string{"fkuser:fakepass@example.com/v1", "xuser:fakepass@example.com", "user:fakepass@h"} {
+		if got := RedactURLsIn(in); strings.Contains(got, "fakepass") {
+			t.Errorf("leak %q -> %q", in, got)
+		}
+	}
+}

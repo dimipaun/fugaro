@@ -1161,6 +1161,18 @@ func RedactURLIn(s string) string {
 	return s[:k] + RedactURLQuery(s[k:])
 }
 
+// isPrincipalLabel is a grant member, "user:<address>", which is shaped like
+// "user:pass@host" but names a person in an access refusal. shortcut: a URL whose
+// userinfo is literally "user:<secret>@<dotted host>" is kept too; upgrade if one shows up.
+func isPrincipalLabel(before, after string) bool {
+	n := len(before) - len("user")
+	if n < 0 || before[n:] != "user" || n > 0 && isASCIIAlnum(before[n-1]) {
+		return false
+	}
+	h := strings.TrimRight(after, ").,;:\"'")
+	return strings.Contains(h, ".") && !strings.ContainsAny(h, "/?#@:")
+}
+
 // schemelessUserinfo reports where the text a "user:pass@" cut keeps ends: a
 // ':' that is not a scheme's, then the last '@' with no space between them.
 func schemelessUserinfo(s string) (int, bool) {
@@ -1173,6 +1185,9 @@ func schemelessUserinfo(s string) (int, bool) {
 		return 0, false // a real scheme: RedactURLIn's own path keeps the words before it
 	}
 	if c < 0 || strings.ContainsFunc(s[c:a], unicode.IsSpace) {
+		return 0, false
+	}
+	if isPrincipalLabel(s[:c], s[a+1:]) {
 		return 0, false
 	}
 	st := 0
