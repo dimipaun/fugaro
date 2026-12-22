@@ -232,15 +232,16 @@ func (s *projectStage) billToProject(ctx context.Context) error {
 	return nil
 }
 
-// quotaPreflight stops a creation whose first enables the quota project cannot
-// pay for, before anything exists. A read it cannot make only warns.
-func (s *projectStage) quotaPreflight(ctx context.Context) error {
+// quotaPreflight stops a run whose first enables the quota project cannot pay
+// for, before the run writes anything; nothing names what it leaves untouched.
+// A read it cannot make only warns.
+func (s *projectStage) quotaPreflight(ctx context.Context, nothing string) error {
 	quota := os.Getenv("GOOGLE_CLOUD_QUOTA_PROJECT")
 	if quota == "" {
 		_, quota = adcInfo()
 	}
 	if quota == "" {
-		return userErr("no quota project in your credentials: run gcloud auth application-default set-quota-project <project>. Nothing was created")
+		return userErr("no quota project in your credentials: run gcloud auth application-default set-quota-project <project>. %s", nothing)
 	}
 	if err := s.clients(ctx); err != nil {
 		return err
@@ -251,7 +252,7 @@ func (s *projectStage) quotaPreflight(ctx context.Context) error {
 		return nil
 	}
 	if len(off) > 0 {
-		return userErr("quota project %s has APIs off: run gcloud services enable %s --project %s and rerun. Nothing was created", sanitized(quota), strings.Join(off, " "), sanitized(quota))
+		return userErr("quota project %s has APIs off: run gcloud services enable %s --project %s and rerun. %s", sanitized(quota), strings.Join(off, " "), sanitized(quota), nothing)
 	}
 	return nil
 }
@@ -644,7 +645,7 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 	}
 	s.started = true
 	if s.create {
-		if err := s.quotaPreflight(ctx); err != nil {
+		if err := s.quotaPreflight(ctx, "Nothing was created"); err != nil {
 			return initflow.Outcome{}, err
 		}
 	}
@@ -653,6 +654,13 @@ func (s *projectStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 	}
 	if st := s.info.State; s.info.Exists && st != "" && st != "ACTIVE" {
 		return initflow.Outcome{}, userErr("project %s is %s: it is being deleted and cannot be used", s.id, st)
+	}
+	// Adopt and resume reach billToProject too, so the same payer check runs
+	// before any confirmation or write.
+	if !s.create && s.info.Exists {
+		if err := s.quotaPreflight(ctx, "Nothing was changed"); err != nil {
+			return initflow.Outcome{}, err
+		}
 	}
 	r, o := s.e.r, s.o()
 	created := false
