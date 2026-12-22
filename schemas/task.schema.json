@@ -112,7 +112,9 @@
         }
       }
     },
-    "branch": { "type": "string", "pattern": "^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
+    "branch": { "type": "string", "pattern": "^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}(--[a-z0-9]+(-[a-z0-9]+)*)?$" },
+    "run_branch": { "type": "string", "pattern": "^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}--[a-z0-9]+(-[a-z0-9]+)*$", "description": "The one branch a first coding run owns, written by the launcher: fugaro/<run_id>--<slug of the title>. Absent when the title has no slug (the run uses fugaro/<run_id>) and never on a follow-up, review, artifact or evaluate task." },
+    "draft": { "type": "boolean", "description": "Keep the run's pull request a draft on request (fugaro run --draft)." },
     "pr": { "type": "integer", "minimum": 1 },
     "previous_run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
     "resumes": {
@@ -522,6 +524,7 @@
   },
   "allOf": [
     { "if": { "anyOf": [{ "required": ["branch"] }, { "required": ["previous_run"] }] }, "then": { "anyOf": [{ "required": ["pr"] }, { "required": ["resumes"] }] } },
+    { "not": { "allOf": [{ "required": ["run_branch"] }, { "anyOf": [{ "required": ["branch"] }, { "required": ["review_prs"] }] }] } },
     { "not": { "allOf": [{ "required": ["review_prs"] }, { "anyOf": [{ "required": ["branch"] }, { "required": ["pr"] }, { "required": ["previous_run"] }] }] } },
     { "not": { "allOf": [{ "required": ["ab"] }, { "properties": { "overrides": { "required": ["model"] } }, "required": ["overrides"] }] } },
     { "if": { "required": ["mutate"] }, "then": { "properties": { "review_prs": { "maxItems": 1 } } } }
