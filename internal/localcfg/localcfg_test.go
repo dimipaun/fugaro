@@ -3532,3 +3532,20 @@ func TestURLRefusalsNeverEchoTheUserinfo(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalCraftEffort(t *testing.T) {
+	base := "name: belong\ngcp_project: edge-devel-dimi\nregion: us-east5\nruns_bucket: belong-runs\nrepos: {}\n"
+	providers := "providers:\n  or:\n    kind: anthropic-compat\n    base_url: https://or.example/api\n    auth: bearer\n    secret: or-key\n    models: [\"vendor/*\"]\n"
+	if c, err := Parse([]byte(base + "crafts:\n  coder: {effort: high}\nengines:\n  e: {crafts: {coder: {effort: low}}}\n")); err != nil {
+		t.Fatalf("an effort is refused: %v", err)
+	} else if len(c.Warnings()) != 0 {
+		t.Errorf("warnings = %v", c.Warnings())
+	}
+	if _, err := Parse([]byte(base + providers + "crafts:\n  coder: {model: vendor/model-a, effort: high}\n")); err == nil || !strings.Contains(err.Error(), "crafts.coder.effort") {
+		t.Errorf("an effort on a provider model: %v", err)
+	}
+	c, err := Parse([]byte(base + "crafts:\n  coder: {model: claude-haiku-4-5, effort: high}\n"))
+	if err != nil || len(c.Warnings()) != 1 {
+		t.Errorf("err = %v, warnings = %v", err, c.Warnings())
+	}
+}

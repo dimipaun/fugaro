@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/failure"
@@ -6033,26 +6034,20 @@ func (r *run) levelFocus(level policy.Level) string {
 	return resolvedLevel(r.levels, level).Focus
 }
 
-// reviewEffort is a review stage's reasoning effort as the level answers it and
-// as it reaches the stage: the level's own effort and EffortVars' variables for
-// the stage's route, the two answers a reader of it needs. The effort is "" and
-// the variables are nil for a stage that is not a review one, for a level with
-// no effort of its own, and for a stage a provider serves
+// stageEffort is a stage's reasoning effort as its craft answers it and as it
+// reaches the stage: the craft's effort and EffortVars' variables for the
+// stage's route. The effort is "" and the variables nil for a stage with no
+// craft, for a craft with no effort, and for a stage a provider serves
 // (stageServedByProvider), whose calls run with thinking off (G5, D725) -- an
 // empty effort is then the same statement the stage's own environment makes.
 //
-// It exists so the one rule is spelled once: reviewFacts records the effort that
-// reached the stage and applyStageEffort merges the variables into the stage's
-// pins, and both have to ask the same question of the level, the pins and the
-// route. That question is stageServedByProvider, the one stagePins asks of the
-// same stage, so a stage cannot be given the route's variables and an effort
-// beside them.
-func (r *run) reviewEffort(stage string) (string, map[string]string, error) {
-	s, ok := reviewStageOf(stage)
-	if !ok {
-		return "", nil, nil
-	}
-	effort := resolvedLevel(r.levels, s.level).Effort
+// It exists so the one rule is spelled once: reviewFacts and the artifact record
+// the effort that reached the stage and applyStageEffort merges the variables
+// into the stage's pins, so a stage cannot be given the route's variables and
+// an effort beside them. The crafts are read from the cache bootstrap filled
+// (stageCrafts), which is why no context is asked for.
+func (r *run) stageEffort(stage string) (string, map[string]string, error) {
+	effort, _ := craft.EffortFor(r.stageCrafts(context.Background()), stage)
 	if effort == "" {
 		return "", nil, nil
 	}
@@ -6077,23 +6072,22 @@ func (r *run) reviewEffort(stage string) (string, map[string]string, error) {
 // one.
 func (r *run) reviewFacts(stage string) (model, effort string) {
 	model = r.stageModel(stage)
-	effort, _, err := r.reviewEffort(stage)
+	effort, _, err := r.stageEffort(stage)
 	if err != nil {
 		return model, ""
 	}
 	return model, effort
 }
 
-// applyStageEffort merges the review level's own reasoning effort into the
-// stage's pins (L4.3's EffortVars): each of the three levels may name one, and
-// a stage takes its own level's. It is merged into the pins rather than set
+// applyStageEffort merges the stage's craft's reasoning effort into the
+// stage's pins (EffortVars). It is merged into the pins rather than set
 // beside them because the pins are what the stage's environment and its managed
 // settings both read, and one answer is what keeps a stage from running under
-// two (stagePins, agentenv.go). Nothing is merged for a stage that is not a
-// review, for a level with no effort, or for a stage a provider serves, whose
-// calls run with thinking off (G5, D725).
+// two (stagePins, agentenv.go). Nothing is merged for a stage whose craft
+// has no effort or that a provider serves, whose calls run with thinking off
+// (G5, D725).
 func (r *run) applyStageEffort(stage string, pins map[string]string) (map[string]string, error) {
-	_, vars, err := r.reviewEffort(stage)
+	_, vars, err := r.stageEffort(stage)
 	if err != nil {
 		return pins, err
 	}
@@ -6992,6 +6986,9 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		}
 	}
 	pins, effErr := r.applyStageEffort(name, r.stagePins(name))
+	if effErr == nil {
+		r.recordStageEffort(name)
+	}
 	if effErr != nil {
 		// The resolver refuses an effort outside the closed set (L3.1), so this
 		// is a value that reached the run some other way: the stage is not run

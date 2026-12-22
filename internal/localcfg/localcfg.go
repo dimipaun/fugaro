@@ -3761,6 +3761,17 @@ func (c *Config) validate() error {
 	for _, p := range config.ValidateEngines(c.Engines, c.Engine, "engines", "engine") {
 		bad("%s: %s", p.Path, p.Message)
 	}
+	// A craft's effort is judged here because the providers that decide whether
+	// its model takes one are this file's own.
+	efforts, effortWarns := config.CraftEffortProblems(c.Crafts, c.Engines, c.Providers)
+	for _, p := range efforts {
+		bad("%s: %s", p.Path, p.Message)
+	}
+	for _, p := range effortWarns {
+		if w := p.Path + " " + p.Message; !slices.Contains(c.notes, w) {
+			c.AddWarning(w)
+		}
+	}
 	// The explicit-unset record names what is gone, so every entry is held to
 	// the shape a name of its block has: a craft is one of config.CraftNames,
 	// and a pool and a credential are held to the rule their names are written
