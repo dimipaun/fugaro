@@ -648,7 +648,7 @@ func TestALaunchHandsTheDeclarerItsOwnRun(t *testing.T) {
 	f := newCloudFixture(t)
 	env := memEnv(t, f)
 	writeBuildRecordInto(t, env, appSlug, "web", releaseIdentity)
-	spec := raceSpecAt(t, env, "20260927-100001-wxyz")
+	spec := raceSpecAt(t, env, "20260927-100001-a1b2")
 	var declared []string
 	installDeclarer(t, func(_ context.Context, c *Cloud, slug string, got *task.Spec) error {
 		if c == nil || c.env != env {

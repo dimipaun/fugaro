@@ -298,3 +298,20 @@ func TestDocsBucketIAMStatesTheLaunchersCurrentCondition(t *testing.T) {
 		}
 	}
 }
+
+// The launch route's paragraph is what SECURITY.md says of who may start a
+// Cloud Run profile job; a rewording that drops one of these facts is a
+// change to the claim.
+func TestDocsSecurityStatesTheLaunchRoute(t *testing.T) {
+	doc := readDoc(t, "SECURITY.md")
+	for _, s := range []string{
+		"is the only way anyone but a project owner starts a Cloud Run profile job",
+		"a launcher holds neither (D4615)",
+		"**A CLI ahead of `fugaro update` cannot launch:**",
+		"**Batch launches are out of scope (D4617):**",
+	} {
+		if !strings.Contains(doc, s) {
+			t.Errorf("SECURITY.md no longer says %q", s)
+		}
+	}
+}

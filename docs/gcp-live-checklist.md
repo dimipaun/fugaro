@@ -1270,6 +1270,8 @@ probe account carries predefined grants only).
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1430 | **A run uses a published project skill** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1430**, task **I1**): a run on a project with a published skill invokes it and commits what it writes | See "Check 1430" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1451 | **A launcher who is not an owner starts a run through the credentials service** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1451**; U1, U2): on a build of `main` after **I-launch** and **TF1**, with `fugaro update` from that build, `fugaro run` starts, `launch-route` reads admitted, and the first launch after an update that added a profile job also starts. **Steps 1–2 PASSED on 2026-12-22 (run 43e3, the launcher an owner), accepted for CL3's landing; step 3 and a launcher who is not an owner are still owed, and do not gate it.** | See "Check 1451" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, PARTLY RUN.** |
+| 1452 | **The resident orchestrator starts a queued attempt with no hand grant** ([`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), its **Check 1452**): after the release and `fugaro update`, the daemon starts an approved item's attempt, and `orchestrator-identity` shows no extra row | See "Check 1452" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One run the item launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
 | 1340 | **`repos add` enrols a Bitbucket workspace pattern and never reads its archive project** ([`docs/repos-add-bulk/`](repos-add-bulk/implementation-plan.md), its **Check 1340** and task **T4**; **T1**, **T2**, **T3**, U2): after the release and `fugaro update`, `fugaro project repos add 'bitbucket/<ws>/*'` with an archive project in `exclude_repos` enrols every admitted repository that has a `fugaro.yaml`, `repos status` shows no layer-copy failure for them, and no `fugaro.yaml` in the archive project is read; it also settles U2 live | See "Check 1340" below; **you** run it, at your own terminal; **no agent runs any step of it** | No paid run: one listing, one publish and one apply. **OWNER-RUN, NOT RUN.** |
 | 1320 | **The hidden prompts draw stars and a line count on real terminals** ([`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md), its **Check 1320** and task **T3**; **T1**, **T2**, U1, #5500): after the release, on a sandbox installation, in Terminal.app, iTerm2 and one Linux terminal, the one-line prompt draws one `*` per character, the stars wrap, Backspace across the wrap leaves no stray star, Ctrl-U clears every row, Ctrl-C restores the terminal and stores nothing, the App key's prompt shows a line count that rises with the paste, and a pasted tail the prompt did not read never reaches the shell | See "Check 1320" below; **you** run it, at your own terminal; **no script**, because what a screen draws only a person sees, and **no agent runs any step of it** | A dummy value and no cloud spend beyond a throwaway installation. **OWNER-RUN, NOT RUN.** |
@@ -29981,6 +29983,61 @@ echo "Check 1500 ready"
 **Passes when** steps 1 to 3 hold. **Fails when** any step is refused with `not a bearer token`, the warning of step 2 or 3 appears, or the mirror gains no commit.
 
 **Restore.** `fugaro project repos rm <name>` for each repository step 1 enrolled that the sandbox should not keep, and close any starter `fugaro.yaml` pull request it opened.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1451: a launcher who is not an owner starts a run through the credentials service (a sandbox installation, never `belong`; run by you; steps 1–2 passed, the rest owed)
+
+**PARTLY RUN.** [`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), the plan's own check. **Owner-run**. **Steps 1–2 passed on 2026-12-22** (run 43e3): `fugaro run` started, `launch-route` read admitted and `launch-route-jobs` read 0 grants over 8 jobs. The launcher was an owner, and the owner accepted steps 1–2 for CL3's landing. **Still owed, and not a gate for landing:** step 3 (a profile job added, mapped, updated and launched) and a run by a launcher who is not an owner. Run it on a build of `main` after **I-launch** and **TF1**, with `fugaro update` from that build. The caller is a launcher who is not an owner. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1451: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1451 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1451 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1451 stopped: never belong" >&2; exit 1; }
+echo "Check 1451 ready"
+```
+
+From a checkout of a sandbox repository, as the launcher:
+
+```sh
+printf '# Task: Check 1451 launch through the service\nAppend one line to CHECK1451.txt, commit it and stop.\n' > /tmp/chk1451-brief.md
+fugaro run --title "check 1451" --task-file /tmp/chk1451-brief.md
+fugaro doctor --all | grep launch-route
+```
+
+1. **Starts.** **FACT:** `fugaro run` prints the run's ID and its log link, and `fugaro runs ls` lists it as running. **The failure is a refusal line, or a 403 from Cloud Run.**
+2. **Admitted.** **FACT:** `launch-route` reads "the credentials service can start runs for you", and none of `launch-route-grant`, `launch-route-public` or `launch-route-unread` is listed.
+3. **After an update that added a profile job.** `fugaro image ls` shows a ready image reference `<ref>`; then `fugaro image add chk1451 --image <ref> --tags node`, `fugaro image map set <owner/name> chk1451` and `fugaro update`, then launch at once with step 1's command. **FACT:** the launch starts. **The failure is a Cloud Run 403 on the new job** (U2).
+
+**Passes when** steps 1 to 3 hold. **Fails when** a launch is refused or a job returns 403. If the service's start is refused for `actAs` (U1), the fallback is `roles/iam.serviceAccountUser` for the service's account on `fugaro-profile-job`, added to TF1's module. Record the run's short ID.
+
+**Restore.** Close the run's pull request; `rm /tmp/chk1451-brief.md`; `fugaro image map set <owner/name> <the entry it had>`, `fugaro image rm chk1451` and `fugaro update`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. PARTLY RUN: steps 1–2 passed on 2026-12-22.**
+
+## Check 1452: the resident orchestrator starts a queued attempt with no hand grant (a sandbox installation with the resident orchestrator, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/job-launch-grant/`](job-launch-grant/implementation-plan.md), the plan's own check. **Owner-run**, after the release and `fugaro update`. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1452: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1452 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1452 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1452 stopped: never belong" >&2; exit 1; }
+echo "Check 1452 ready"
+```
+
+1. `fugaro doctor --all | grep orchestrator-identity`, and `gcloud run jobs get-iam-policy <job> --region <region> --project <gcp-project>` for one profile job. **FACT:** the policy names the credentials service's account and no orchestrator account.
+2. `fugaro orchestrator state --json`: take an approved, queued item. **FACT:** one exists; if none, import a sandbox plan with `fugaro orchestrator import --plan <plan>` (or a session dump with `fugaro orchestrator import -f <dump>`), then approve an item with `fugaro orchestrator patch -f <approve patch>`.
+3. `fugaro orchestrator run --once`, then `fugaro orchestrator state --json`. **FACT:** the item's attempt has a run ID, and `fugaro runs ls` lists that run.
+4. `fugaro doctor --all | grep orchestrator-identity`. **FACT:** it shows no extra row.
+
+**Passes when** steps 1 to 4 hold. **Fails when** the attempt is refused, or the orchestrator's account holds a grant on a job, or doctor lists an extra row. Record the run's short ID.
+
+**Restore.** `fugaro orchestrator patch -f <cancel patch>` for the item if it is still queued.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

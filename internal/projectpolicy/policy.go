@@ -1820,6 +1820,17 @@ func ContinueStep(step string) (token string, expires time.Time, ok bool) {
 	return token, expires, true
 }
 
+// LeadingContinueSteps is the `continue:` steps that lead the list, before the
+// first step of any other kind: the only ones the credentials service serves, so
+// the one place that says which continue steps are live.
+func LeadingContinueSteps(steps []string) []string {
+	n := 0
+	for n < len(steps) && strings.HasPrefix(steps[n], PauseStepContinue) {
+		n++
+	}
+	return steps[:n]
+}
+
 // Pause is the project's pause settings block (R11): whether pausing is on at
 // all, the in-job floor, the minimum and the maximum. Every member is optional
 // and every accessor below answers what an absent one means, so the two

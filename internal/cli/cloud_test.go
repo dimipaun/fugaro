@@ -178,6 +178,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// test that made it the asks of every launch of every test before it.
 	serveTickets(t)
 	forgetTicketAsks(f.service)
+	f.serveRoute(t)
 	// Every launch runs on a profile job (J5d-a), which only a published
 	// policy and its workflow mapping place: the migrated project is every
 	// fixture's world, and a test that wants the refusal publishes another.
@@ -591,7 +592,11 @@ func envOn(t *testing.T, f *cloudFixture, bucket *blobx.Bucket) *cloudEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &cloudEnv{lc: lc, bucket: bucket, be: be}
+	env := &cloudEnv{lc: lc, bucket: bucket, be: be}
+	if f.route != nil {
+		f.route.via(env)
+	}
+	return env
 }
 
 // withBuildRecord puts the fixture's build record into a bucket of the

@@ -423,8 +423,9 @@ func TestLaunchRejectedReleasesOurClaim(t *testing.T) {
 	// before the claim (AS8), so the refusal is injected on the deployed job.
 	f.run.FailRunWith = 404
 	_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
-	if ExitCode(err) != ExitRemoteError || !errors.Is(err, backend.ErrRejected) || !errors.Is(err, backend.ErrNotFound) || !strings.Contains(err.Error(), "nothing started") ||
-		!strings.Contains(err.Error(), "fugaro run --retry "+appSlug+"/"+spec.RunID) {
+	// The route's refusal is the service's one fixed line: the platform's own
+	// error never crosses the wire, so the chain is not here to read.
+	if ExitCode(err) != ExitRemoteError || !strings.Contains(err.Error(), "refused the launch") || !strings.Contains(err.Error(), "nothing started") {
 		t.Fatalf("err = %v", err)
 	}
 	f.run.FailRunWith = 0
@@ -970,7 +971,7 @@ func TestRetryKeepsTimeoutOverride(t *testing.T) {
 	f := newCloudFixture(t)
 	f.run.FailRunWith = 400
 	const id = "20260927-100000-abcd"
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "--total-timeout", "45m", "A task"); !errors.Is(err, backend.ErrRejected) {
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "--total-timeout", "45m", "A task"); err == nil || !strings.Contains(err.Error(), "Cloud Run refused it") {
 		t.Fatalf("first launch: %v", err)
 	}
 	f.run.FailRunWith = 0
@@ -2504,7 +2505,7 @@ func TestLaunchWithoutCheckoutInAnAgentSessionWithoutAServiceNamesTheCheckout(t 
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a user error", err)
 	}
-	if !strings.Contains(err.Error(), "no credentials service address") || !strings.Contains(err.Error(), "update") {
+	if !strings.Contains(err.Error(), "can't take launches yet") || !strings.Contains(err.Error(), "update") {
 		t.Errorf("the refusal is not the no-service one: %v", err)
 	}
 	if strings.Contains(err.Error(), "coding agent's session") {
