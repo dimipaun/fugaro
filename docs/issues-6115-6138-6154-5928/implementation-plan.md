@@ -7,6 +7,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4841 (amended after review), D4842, D4848, D4849, R1–R5: `fugaro project destroy` retires what Fugaro made and leaves and names what it adopted, deletes a whole project only on the label **and** the managed mark (the owner accepts the label is forgeable, O2), lists open pull requests from the host, refuses members and runs in flight (C-teardown, T1, T2, T3, D1, D2, I-teardown, DOC).
 - D4843 (not the recommendation): destroy reads the Firebase project's ID (the one `--firebase-project` takes) at the owner's terminal, an exception the no-prompt policy records (NP, D1).
 - D4844: #6154 is out of this plan.
+- D4851 (not the recommendation): the two unattended migrations F24c names stall at the policy step with one line naming `fugaro update` (P1). D4852: destroy deletes Fugaro's own data in the databases it leaves (T3). D4853: another machine's daemon is follow-up #6355. D4854: NP as planned.
 - D4845, D4846, D4847, D4850: the policy publish fails closed (image members exempt), six update stages write with nobody present, the layer publish is cut, the effort publish goes through the classifier (P1–P5).
 
 ## Conventions
@@ -47,7 +48,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 2: the policy fails closed (#5928)
 
 #### P1: an unclassified member that differs is a loosening
-- Acceptance: the policy publish judges every top-level member (over `projectpolicy.KnownTopLevelKeys`, exported for it) between the published node put through the release's migrations, `Migrate` and the CLI's own (such as `nodeGradeMigration`), with no other local-config input, and the node this update would write, derived members (`verifier_accounts`, `bitbucket_api_roots`, the Bitbucket tokens, `accounts`) included, on the migration-only path (`m.pub == nil`) too (F24a). A member that differs (decoded and normalised) and no classifier covers, or the part of a classified member its classifier does not read, is a loosening, one per member; where `withoutEdit` returns nil (`policyNodeNeedsDerived`) or `Migrate(raw)` fails, the publish with no terminal is cut and names `fugaro update` (F24c, O3); the four image members are exempt (D4850). `grantOnly` is false when such a member is present (F24b). With no terminal such a change is cut (`cutTo`) and the update names `fugaro update`. The judgement is a function over two policies (`policyLooseningBetween`), which `loosening` calls and P2 reuses. `policyCeilingMembers`' comment no longer says the other members raise nothing. `docs/policy-migration.md` says so, says a scripted `settings set` of such a member with no terminal is cut, that the project layer's publish is cut with no terminal (P3), and that `--ask` with no terminal on an unmanaged project writes (F30).
+- Acceptance: the policy publish judges every top-level member (over `projectpolicy.KnownTopLevelKeys`, exported for it) between the published node put through the release's migrations, `Migrate` and the CLI's own (such as `nodeGradeMigration`), with no other local-config input, and the node this update would write, derived members (`verifier_accounts`, `bitbucket_api_roots`, the Bitbucket tokens, `accounts`) included, on the migration-only path (`m.pub == nil`) too (F24a). A member that differs (decoded and normalised) and no classifier covers, or the part of a classified member its classifier does not read, is a loosening, one per member; where `withoutEdit` returns nil (`policyNodeNeedsDerived`) or `Migrate(raw)` fails, the publish with no terminal is cut and names `fugaro update` in one line (F24c, D4851); the four image members are exempt (D4850). `grantOnly` is false when such a member is present (F24b). With no terminal such a change is cut (`cutTo`) and the update names `fugaro update`. The judgement is a function over two policies (`policyLooseningBetween`), which `loosening` calls and P2 reuses. `policyCeilingMembers`' comment no longer says the other members raise nothing. `docs/policy-migration.md` says so, says a scripted `settings set` of such a member with no terminal is cut, that the project layer's publish is cut with no terminal (P3), and that `--ask` with no terminal on an unmanaged project writes (F30).
 - Files: `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate.go` (only if the migration-only path needs it), `internal/projectpolicy/policy.go`, `internal/cli/init_policy_publish_test.go`, `docs/policy-migration.md`.
 - Interfaces: produces `policyLooseningBetween(old, new *projectpolicy.Policy, lc *localcfg.Config) []policyCeiling`, which P2 calls.
 - Tests: `TestPolicyLooseningFailsClosedOnAnUnknownMember` (new, table over `knownTopLevelKeys`), `TestPolicyLooseningModelPricesWithNoTerminalIsCut`, `TestGrantOnlyIsFalseForAnUnknownMember`, `TestPolicyLooseningCountsADerivedVerifierAccount` (a node without the member, migration-only), `TestPolicyLooseningExemptsTheImageMembers`, `TestUnattendedMigrationOnlyUpdateStillPublishes`, `TestUnattendedGradeMigrationStillPublishes`, `TestNeedsDerivedMigrationWithNoTerminalIsCut`, `TestManagedAgentUpdateRefusedForADerivedMember` (pins F24d) (new), `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (unchanged).
@@ -148,11 +149,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (IAM and Terraform).
 
 #### T3: the stores and the state buckets
-- Acceptance: `emptyBuckets` deletes every object and version of the installation's buckets, so the roots' destroy is not refused by `force_destroy = false` (F8b); `deleteStateBuckets` deletes the state buckets (`StateBucketName`, `ManagedStateBucketName`) only after `CheckStateBucket` confirms each is this project's and Fugaro's. A bucket already gone counts as done.
-- Files: `internal/infra/teardown_stores.go` (new), `internal/infra/teardown_stores_test.go` (new), `internal/gcpfake/gcs.go`.
-- Interfaces: produces `emptyBuckets` and `deleteStateBuckets` on their own arguments; I-teardown orders them around T2.
-- Tests: `TestTeardownEmptiesVersionedBuckets`, `TestTeardownChecksTheStateBucketFirst` (new).
-- Command: `go test ./internal/infra/ ./internal/gcpfake/ -run 'TestTeardown|TestGCS' -count=1`
+- Acceptance: `emptyBuckets` deletes every object and version of the installation's buckets, so the roots' destroy is not refused by `force_destroy = false` (F8b); `deleteFugaroData` deletes only the paths Fugaro writes in the default Realtime Database and Firestore it leaves, never the databases or other data (D4852); `deleteStateBuckets` deletes the state buckets (`StateBucketName`, `ManagedStateBucketName`) only after `CheckStateBucket` confirms each is this project's and Fugaro's. A bucket already gone counts as done.
+- Files: `internal/infra/teardown_stores.go` (new), `internal/infra/teardown_stores_test.go` (new), `internal/gcpfake/gcs.go`, `internal/gcpfake/rtdb.go`, `internal/gcpfake/firestore.go`.
+- Interfaces: produces `emptyBuckets`, `deleteFugaroData` and `deleteStateBuckets` on their own arguments; I-teardown orders them around T2.
+- Tests: `TestTeardownEmptiesVersionedBuckets`, `TestTeardownChecksTheStateBucketFirst`, `TestTeardownDeletesOnlyFugarosData` (new).
+- Command: `go test ./internal/infra/ ./internal/gcpfake/ -run 'TestTeardown|TestGCS|TestRTDB|TestFirestore' -count=1`
 - Red step: the check test deletes a bucket of another project.
 - Depends on: none (it writes its own functions; the contract binds only the command's side).
 - Commit: `infra: delete a project's stores, state last (#6138)`
@@ -181,7 +182,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### I-teardown: wire the teardown end to end
-- Acceptance: `teardown_stub.go` is deleted; `Quiesce` calls T2's `pauseOrchestratorTick`; `PlanTeardown` and `ApplyTeardown` call, on the created path, T2 on a separate Firebase project's root then T1, and otherwise T3's `emptyBuckets`, T2 and T3's `deleteStateBuckets` in that order; an end-to-end test on `gcpfake` destroys a created project and an installed-into one through the command, a cloud failure leaves the local config in place, and a retry after it finishes the job.
+- Acceptance: `teardown_stub.go` is deleted; `Quiesce` calls T2's `pauseOrchestratorTick`; `PlanTeardown` and `ApplyTeardown` call, on the created path, T2 on a separate Firebase project's root then T1, and otherwise T3's `emptyBuckets`, T2, T3's `deleteFugaroData` and `deleteStateBuckets` in that order; an end-to-end test on `gcpfake` destroys a created project and an installed-into one through the command, a cloud failure leaves the local config in place, and a retry after it finishes the job.
 - Files: `internal/infra/teardown_stub.go` (deleted), `internal/infra/teardown_apply.go` (new), `internal/cli/project_destroy.go`, `internal/cli/project_destroy_e2e_test.go` (new).
 - Interfaces: consumes C-teardown, T1, T2, T3, D1, D2.
 - Tests: `TestProjectDestroyCreatedEndToEnd`, `TestProjectDestroyInstalledEndToEnd` (asserts the order), `TestProjectDestroyCloudFailureKeepsTheConfig`, `TestProjectDestroyRetryAfterAPartialFailure` (new).
@@ -241,7 +242,7 @@ A T task, or D1, that finds the plan type short (a field for a legacy `repos/<sl
 ## Checks the plan takes
 
 - **Check 1560** (owner-run): `fugaro setup --create-project` a throwaway project, launch one run, let it end, then `fugaro project destroy --project <name>` at your own terminal: the project is pending deletion, `~/.config/fugaro/projects/<name>.*` is gone, the daemon no longer lists it, and the closing lines name the git credentials. Settles U3.
-- **Check 1561** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, the project, its default Realtime Database and Firestore, and Fugaro's data in them, left and named in the closing lines (O4). Settles U2 for the record.
+- **Check 1561** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, Fugaro's data in the default Realtime Database and Firestore gone, the project and both databases left and named in the closing lines (D4852). Settles U2 for the record.
 
 No agent runs any step of either.
 

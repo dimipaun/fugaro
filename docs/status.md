@@ -155,7 +155,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `30813539fa`.
 | --- | --- |
 | bitbucket-project-patterns | plan only, 0/21 merged; D4740–D4749; all approved by the owner 2026-12-21, none launched; docs/bitbucket-project-patterns |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| issues-6115-6138-6154-5928 | plan only, 0/15 merged; D4840–D4850 answered; no task approved; #6154 out (D4844); docs/issues-6115-6138-6154-5928 |
+| issues-6115-6138-6154-5928 | plan only, 0/15 merged; D4840–D4854 answered; no task approved; #6154 out (D4844); docs/issues-6115-6138-6154-5928 |
 | local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

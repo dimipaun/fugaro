@@ -87,6 +87,10 @@ The four issues share no code and no consumer: each is its own module, and the p
 | D4848 | `project-destroy` | How are the open pull requests listed? | Ask the host, one list per enrolled repository, matched against the project's runs; a host failure prints the repository as unknown and does not refuse | **As recommended.** Amended after review (F16): the host is asked per pull request number the run records hold, not per repository |
 | D4849 | `project-destroy` | A workspace with other members, or a member's machine | Refuse, naming the owner; nothing deleted | **As recommended.** Mapped to the code in round 2 (F19a) |
 | D4850 | `policy-fail-closed` | Found in review round 2 (F24a): the image members (`image_catalog`, `image_map`, `repo_images`, `workflow_images`) differ on most updates; count them as loosenings? | Exempt them: they publish with nobody present as today, image egress keeps its own classifier; every other member, derived or not, fails closed | **As recommended** (2026-12-22). Check 980 keeps passing |
+| D4851 | `policy-fail-closed` | O3: the two unattended cases F24c and F24d stop at the policy step | Exempt what the release's own migration copies of what the node already allowed; a new entry still fails closed | **Not the recommendation** (2026-12-22): accept the stall. Those installations need one `fugaro update` at a terminal; the update says so in one line |
+| D4852 | `project-destroy` | O4: Fugaro's own data in the Realtime Database and Firestore destroy leaves | Delete only the paths Fugaro writes; the databases and other data stay | **As recommended** (2026-12-22) |
+| D4853 | `project-destroy` | O5: another machine's orchestrator daemon | A follow-up | **As recommended** (2026-12-22): issue #6355 |
+| D4854 | `project-destroy` | O1: NP's amendment of `CLAUDE.md` and the no-prompt policy | One `CLAUDE.md` sentence plus a dated amendment in `docs/no-prompt-policy/` | **As recommended** (2026-12-22); the owner sees the exact text in NP's pull request |
 
 ## Resolutions
 
@@ -99,11 +103,7 @@ The four issues share no code and no consumer: each is its own module, and the p
 
 ## Open tensions and items
 
-- O3. F24c and F24d: under D4845, an unattended update of an installation whose policy migration needs its derived block stops at the policy step until it is run at a terminal, and an agent's update on a managed project is refused there. That is the fail-closed rule meeting the update HARD RULE; the owner confirms or names an exemption.
-- O4. D4841 leaves the default Realtime Database and Firestore, and so Fugaro's own data in them (the policy node, the budget, the registry, history). The plan says so in the closing lines and Check 1561; whether destroy should delete Fugaro's own paths in them is the owner's call.
-- O5. `orchestrator_daemon: false` stops this machine's daemon at its next cycle, and another machine's daemon is not stopped; the second in-flight read covers a launch, not a daemon tick that has not happened yet (U5). Follow-up.
-- O2. D4842 rests on a forgeable label (F10), by the owner's ruling: someone who may update the project's labels can relabel an adopted project `fugaro_created=true`, and destroy would then delete it whole. Recorded, not open.
-- O1. D4843 contradicts the wording of `CLAUDE.md` ("no typing a name back") and D1540. The plan's task NP amends `docs/no-prompt-policy/` and the one `CLAUDE.md` sentence to name this command as the exception; the owner confirms that text in NP's pull request.
+All answered on 2026-12-22: O1 by D4854, O3 by D4851, O4 by D4852, O5 by D4853. O2 is recorded, not open: D4842 rests on a forgeable label (F10) by the owner's ruling; someone who may update the project's labels can relabel an adopted project `fugaro_created=true`, and destroy would then delete it whole.
 
 ## UNVERIFIED
 

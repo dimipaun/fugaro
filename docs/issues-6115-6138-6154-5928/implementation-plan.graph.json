@@ -183,7 +183,9 @@
     "paths": [
      "internal/infra/teardown_stores.go",
      "internal/infra/teardown_stores_test.go",
-     "internal/gcpfake/gcs.go"
+     "internal/gcpfake/gcs.go",
+     "internal/gcpfake/rtdb.go",
+     "internal/gcpfake/firestore.go"
     ]
    }
   },
