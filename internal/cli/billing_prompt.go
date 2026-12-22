@@ -420,6 +420,9 @@ func (r *initRun) enableBillingAPI(ctx context.Context, opts billing.Options, of
 	if run == nil {
 		run = billing.ExecRunner
 	}
+	// The enable waits on a server-side operation that can outlast gcloudexec's default deadline.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
 	if _, err := run(ctx, billingEnableArgs(opts.Project)...); err != nil {
 		// The command's own words: internal/billing's runner carries gcloud's
 		// stderr, and this is the one line of it the operator needs to see. It
