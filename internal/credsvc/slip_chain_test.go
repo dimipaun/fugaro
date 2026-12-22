@@ -62,6 +62,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 const (
@@ -592,4 +594,140 @@ func TestAnOlderServiceReadsTheGrantThisLaunchBuilds(t *testing.T) {
 		!slices.Equal(older.Credentials, []string{testPoolCredential}) || older.MaxRuntimeSeconds != 3600 {
 		t.Errorf("the older reader read %+v from %s: want the five members the launch set, unchanged", older, body)
 	}
+}
+
+// personalGrantSvc is slipChainSvc on a migrated node (a `model_routing` block
+// whose own pools are the ones given) with a real store behind Config.DB, which
+// is what a personal pool is read from; slipChainSvc's own policy is not
+// migrated.
+func personalGrantSvc(t *testing.T, routingPools []config.Pool, pools ...config.Pool) *slips {
+	t.Helper()
+	s := slipChainSvc(t, pools...)
+	encoded, err := json.Marshal(routingPools)
+	if err != nil {
+		t.Fatalf("the test's own pools do not marshal: %v", err)
+	}
+	s.policy.shared = decodeTestPolicy(t, trimBrace(poolPolicyDoc(t, pools...))+
+		`, "model_routing": {"entries": [{"match": "*", "chain": [{"kind": "launcher-pool"}]}], "pools": `+string(encoded)+`}}`)
+	client, err := rtdb.New(s.db.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatalf("the fake database's client: %v", err)
+	}
+	s.server.cfg.DB = client
+	return s
+}
+
+func declarePersonal(t *testing.T, s *slips, principal routing.Principal, pool string, members ...string) {
+	t.Helper()
+	rec := PersonalPoolRecord{Principal: principal, Project: testProject, Pool: pool, Rule: routing.RuleFailover, Members: members}
+	if err := writePersonalPool(context.Background(), s.server.cfg.DB.(creds.DB), rec); err != nil {
+		t.Fatalf("writing the fixture's personal pool: %v", err)
+	}
+}
+
+func personalGrant(t *testing.T, s *slips, bearer func(*http.Request), named string, sources ...creds.GrantSource) (*http.Response, []byte) {
+	t.Helper()
+	return s.grantWith(t, bearer, chainBody(t, s.slug, s.run, testJobSA, 3600, named, sources))
+}
+
+func wantRefusedWith(t *testing.T, s *slips, resp *http.Response, answer []byte, sentence string) {
+	t.Helper()
+	wantOneGrantRefusal(t, s, resp, answer, testLauncherAccount, "mine")
+	if !strings.Contains(string(answer), sentence) {
+		t.Errorf("the refusal reads %s, want it to say %q", answer, sentence)
+	}
+}
+
+func TestYourOwnNamedPoolIsGranted(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}, "mine", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the grant is answered %d, want 200: the caller's own personal pool is one the walk serves: %s", resp.StatusCode, answer)
+	}
+	var got SlipGrantResponse
+	if err := json.Unmarshal(answer, &got); err != nil {
+		t.Fatal(err)
+	}
+	if sl := s.slip(t, got.Slip); sl.NamedPool != "mine" {
+		t.Errorf("the slip records the named pool %q, want %q", sl.NamedPool, "mine")
+	}
+}
+
+func TestYourEmptyNamedPoolIsGranted(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}, "mine")
+	if resp, answer := personalGrant(t, s, s.launcherBearer(), "mine"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the grant is answered %d, want 200: a declared pool with no members is granted and the walk falls back: %s", resp.StatusCode, answer)
+	}
+}
+
+func TestAnotherPersonsNamedPoolIsRefused(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testSecondLauncherSub}, "mine", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+	wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
+}
+
+func TestYourOwnPoolNeverShadowsAPublishedName(t *testing.T) {
+	mine := routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}
+	theirs := config.Pool{Name: "mine", Owner: testSecondLauncherAccount, Members: []string{testPoolCredential}}
+
+	t.Run("craft_pools", func(t *testing.T) {
+		s := personalGrantSvc(t, nil, theirs)
+		declarePersonal(t, s, mine, "mine", testPoolCredential)
+		resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+		wantRefusedWith(t, s, resp, answer, errGrantNotInPool.Error())
+	})
+	t.Run("model_routing.pools only", func(t *testing.T) {
+		s := personalGrantSvc(t, []config.Pool{theirs})
+		declarePersonal(t, s, mine, "mine", testPoolCredential)
+		resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+		wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
+	})
+}
+
+func TestAServiceAccountGetsNoPersonalNamedPool(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	// A person's record under the account's own id: the read keys on the verified
+	// principal's kind, so an account never reaches it.
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testRosterServiceAccountSub}, "mine", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.serviceAccountBearer(testRosterServiceAccount, testRosterServiceAccountSub), "mine")
+	wantOneGrantRefusal(t, s, resp, answer, testRosterServiceAccount, "mine")
+}
+
+func TestAPersonalPoolIsNotAPoolSource(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}, "mine", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "", creds.GrantSource{Kind: string(routing.KindPool), Pool: "mine"})
+	wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
+}
+
+func TestAnUnmigratedNodeGrantsNoPersonalPool(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	s.policy.shared.ModelRouting = nil
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}, "mine", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+	wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
+}
+
+func TestAnUnreadablePersonalStoreIsUnavailable(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	s.server.cfg.DB = nil
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "mine")
+	wantRefusal(t, resp, answer, StatusUnavailable, ErrorStateUnavailable)
+	if !strings.Contains(string(answer), personalPoolStoreUnread) {
+		t.Errorf("the answer reads %s, want the line %q", answer, personalPoolStoreUnread)
+	}
+	if strings.Contains(string(answer), errNoDesignationStore.Error()) {
+		t.Errorf("the answer carries the store's own error: %s", answer)
+	}
+	wantNoSlipWritten(t, s)
+}
+
+func TestAMalformedNamedPoolIsNotReadFromTheStore(t *testing.T) {
+	s := personalGrantSvc(t, nil)
+	s.server.cfg.DB = nil // a read would answer unavailable, never a refusal
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "Not A/Valid Name")
+	wantRefusedWith(t, s, resp, answer, errGrantNoPool.Error())
 }

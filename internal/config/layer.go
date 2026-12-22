@@ -121,6 +121,9 @@ type ProjectRepos struct {
 	SHA256 string `yaml:"-"`
 	// tree is the text as Resolve merges it (nodeTree).
 	tree map[string]any
+	// ignored is each craft effort the layer wrote and the read dropped
+	// (D4643); Resolve names them beside a repository's own.
+	ignored []IgnoredKeyNote
 }
 
 // Applies reports whether l is the layer in force for a fugaro.yaml that
@@ -766,6 +769,12 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			}
 		}
 	}
+	// A craft's effort is the local config's alone (D4643): dropped from the
+	// tree before the scope check, never refused.
+	var ignored []IgnoredKeyNote
+	if d, ok := tree["defaults"].(map[string]any); ok {
+		ignored = append(dropCraftEffort(d, "defaults."), dropEngineEffort(d, "defaults.")...)
+	}
 	var ps []Problem
 	for _, k := range sortedKeys(tree) {
 		if msg, ok := layerReserved[k]; ok {
@@ -836,7 +845,8 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			}
 		}
 	}
-	l.Raw, l.SHA256, l.tree = slices.Clone(data), LayerSum(data), tree
+	l.Raw, l.SHA256, l.tree, l.ignored = slices.Clone(data), LayerSum(data), tree, ignored
+	clearEffort(&l.Defaults)
 	return &l, nil
 }
 
@@ -1311,4 +1321,38 @@ func validateProfile(p string, pr Profile) []Problem {
 		r.Check = "daily"
 	}
 	return append(ps, validateRebuild(p+".rebuild", r)...)
+}
+
+// dropEngineEffort is dropCraftEffort for a layer's engine catalog: the engines
+// of the local config carry an effort, a layer's never does (D4643).
+func dropEngineEffort(d map[string]any, prefix string) []IgnoredKeyNote {
+	engines, _ := d["engines"].(map[string]any)
+	var notes []IgnoredKeyNote
+	for _, en := range sortedKeys(engines) {
+		e, _ := engines[en].(map[string]any)
+		crafts, _ := e["crafts"].(map[string]any)
+		for _, cn := range sortedKeys(crafts) {
+			c, ok := crafts[cn].(map[string]any)
+			if _, has := c["effort"]; !ok || !has {
+				continue
+			}
+			delete(c, "effort")
+			path := prefix + "engines." + en + ".crafts." + cn + ".effort"
+			notes = append(notes, IgnoredKeyNote{Path: path, Why: path + " is ignored: set engines." + en + ".crafts." + cn + ".effort in the local config"})
+		}
+	}
+	return notes
+}
+
+// clearEffort zeroes what the tree drop took from the decoded defaults, so no
+// reader of the struct meets an effort the layer was not allowed to write.
+func clearEffort(d *LayerDefaults) {
+	c := &d.Agent.Crafts
+	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort = "", "", "", "", ""
+	for _, e := range d.Engines {
+		for name, cr := range e.Crafts {
+			cr.Effort = ""
+			e.Crafts[name] = cr
+		}
+	}
 }

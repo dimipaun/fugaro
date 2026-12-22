@@ -654,13 +654,9 @@
                 "maxLength": 100,
                 "pattern": "^\\S*$",
                 "description": "The exact model ID this craft of the engine runs. A model ID and never an alias, and one a routing entry matches: an engine that names an unrouted model is refused at publish."
-              },
-              "effort": {
-                "enum": ["low", "medium", "high", "xhigh", "max"],
-                "description": "The reasoning effort this craft of the engine runs at (config.Efforts); a craft may set it alone and keep the model of the engine it extends (D4633)."
               }
             },
-            "description": "One craft of an engine: a model and an effort, never an access. The access is deliberately absent — the craft's access stays the project's, and the routing table is what serves the model with it — and an access written here is refused (D4131)."
+            "description": "One craft of an engine: a model only. The access is deliberately absent — the craft's access stays the project's, and the routing table is what serves the model with it — and an access written here is refused (D4131)."
           },
           "description": "The models this engine runs, by craft name. A craft that sets no model here is the one the engine it extends sets."
         }
@@ -696,8 +692,7 @@
       "additionalProperties": false,
       "description": "One craft's model. The access is deliberately absent: it names a credential or pool the local config allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them (config.Scopes, the same rule agent.oauth_token is held to), and a layer that writes one is refused.",
       "properties": {
-        "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this craft's calls use" },
-        "effort": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The reasoning effort this craft's stages run at (config.Craft.Effort, config.Efforts). Project-only: a repository's own file never writes it (D4632)." }
+        "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this craft's calls use" }
       }
     }
   }

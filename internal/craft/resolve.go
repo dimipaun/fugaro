@@ -112,6 +112,11 @@ type Effective struct {
 	// successor of the ordered failover's own (D1636) and only the owner turns
 	// it on.
 	Inert bool
+	// Effort is the effort this craft's stages run at, "" when no layer sets
+	// one and the craft it follows sets none either (D4635).
+	Effort string
+	// EffortFrom is where Effort came from, as ModelFrom is where Model did; "" when Effort is.
+	EffortFrom string
 }
 
 // Resolve answers every craft (config.CraftNames) from the layers, read in the
@@ -148,6 +153,7 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 	}
 	models := map[string]written{}
 	accesses := map[string]written{}
+	efforts := map[string]written{}
 	for _, name := range config.CraftNames {
 		for _, l := range layers {
 			c := l.Crafts.Of(name)
@@ -156,6 +162,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 			}
 			if _, ok := accesses[name]; !ok && c.Access != "" {
 				accesses[name] = written{c.Access, l}
+			}
+			if _, ok := efforts[name]; !ok && c.Effort != "" {
+				efforts[name] = written{c.Effort, l}
 			}
 		}
 	}
@@ -174,6 +183,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 		if w, ok := accesses[name]; ok {
 			e.Access, e.AccessFrom = w.value, w.layer.Name
 		}
+		if w, ok := efforts[name]; ok {
+			e.Effort, e.EffortFrom = w.value, w.layer.Name
+		}
 		if parent := config.CraftParent(name); parent != "" {
 			p := eff(parent)
 			if e.Model == "" && p.Model != "" {
@@ -181,6 +193,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 			}
 			if e.Access == "" && p.Access != "" {
 				e.Access, e.AccessFrom = p.Access, InheritedFrom(parent)
+			}
+			if e.Effort == "" && p.Effort != "" {
+				e.Effort, e.EffortFrom = p.Effort, InheritedFrom(parent)
 			}
 		}
 		if e.Access == "" {

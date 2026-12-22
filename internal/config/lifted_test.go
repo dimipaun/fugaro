@@ -21,15 +21,10 @@ import (
 // list's. The test below asserts both halves of that split.
 var wantLifted = []LiftedKey{
 	{Key: "ab.rate", Home: "ab.repos.<owner/name>"},
-	{Key: "agent.crafts.coder.effort", Home: "defaults.agent.crafts.coder.effort"},
 	{Key: "agent.crafts.coder.model", Home: "defaults.agent.crafts.coder.model"},
-	{Key: "agent.crafts.merge-judge.effort", Home: "defaults.agent.crafts.merge-judge.effort"},
 	{Key: "agent.crafts.merge-judge.model", Home: "defaults.agent.crafts.merge-judge.model"},
-	{Key: "agent.crafts.review.effort", Home: "defaults.agent.crafts.review.effort"},
 	{Key: "agent.crafts.review.model", Home: "defaults.agent.crafts.review.model"},
-	{Key: "agent.crafts.security-review.effort", Home: "defaults.agent.crafts.security-review.effort"},
 	{Key: "agent.crafts.security-review.model", Home: "defaults.agent.crafts.security-review.model"},
-	{Key: "agent.crafts.senior-review.effort", Home: "defaults.agent.crafts.senior-review.effort"},
 	{Key: "agent.crafts.senior-review.model", Home: "defaults.agent.crafts.senior-review.model"},
 	{Key: "agent.levels.l1.model", Home: "defaults.agent.levels.l1.model"},
 	{Key: "agent.levels.l2.model", Home: "defaults.agent.levels.l2.model"},

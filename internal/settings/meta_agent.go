@@ -60,12 +60,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
-	{"agent.crafts.coder.effort", Meta{
-		Label:       "Coder craft effort",
-		Description: "The effort the coder craft runs at.",
-		Group:       GroupRuns,
-		Type:        TypeString,
-	}},
 	{"agent.crafts.coder.model", Meta{
 		Label:       "Coder craft model",
 		Description: "The model the coder craft runs.",
@@ -75,12 +69,6 @@ var metaAgent = []struct {
 	{"agent.crafts.merge-judge.access", Meta{
 		Label:       "Merge judge craft access",
 		Description: "The credential or pool the merge judge craft's calls go out on.",
-		Group:       GroupRuns,
-		Type:        TypeString,
-	}},
-	{"agent.crafts.merge-judge.effort", Meta{
-		Label:       "Merge judge craft effort",
-		Description: "The effort the merge judge craft runs at.",
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
@@ -96,12 +84,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
-	{"agent.crafts.review.effort", Meta{
-		Label:       "Review craft effort",
-		Description: "The effort the review craft runs at.",
-		Group:       GroupRuns,
-		Type:        TypeString,
-	}},
 	{"agent.crafts.review.model", Meta{
 		Label:       "Review craft model",
 		Description: "The model the review craft runs.",
@@ -114,12 +96,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
-	{"agent.crafts.security-review.effort", Meta{
-		Label:       "Security review craft effort",
-		Description: "The effort the security review craft runs at.",
-		Group:       GroupRuns,
-		Type:        TypeString,
-	}},
 	{"agent.crafts.security-review.model", Meta{
 		Label:       "Security review craft model",
 		Description: "The model the security review craft runs.",
@@ -129,12 +105,6 @@ var metaAgent = []struct {
 	{"agent.crafts.senior-review.access", Meta{
 		Label:       "Senior review craft access",
 		Description: "The credential or pool the senior review craft's calls go out on.",
-		Group:       GroupRuns,
-		Type:        TypeString,
-	}},
-	{"agent.crafts.senior-review.effort", Meta{
-		Label:       "Senior review craft effort",
-		Description: "The effort the senior review craft runs at.",
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
