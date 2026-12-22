@@ -20,7 +20,7 @@ One capability per issue, and the eight are independent of each other: no capabi
 
 **#6111: troubleshoot --project**
 
-- F2. Exists, partly. `newTroubleshootCmd` (`internal/cli/troubleshoot.go`) takes `--json`, `--max-turns` and `--max-budget-usd` only. The project is read by `readTroubleshootResolution`, which calls `selectedProjectConfigReadOnly(ctx)`, which is `selectedProjectErr(ctx, cloudOptions{}, resolveCheckout)`: the empty `cloudOptions` is where a `--project` / `--config` value goes in.
+- F2. Exists, partly. `newTroubleshootCmd` (`internal/cli/troubleshoot.go`) takes `--json`, `--max-turns` and `--max-budget-usd` only. The project is read by `readTroubleshootResolution`, which calls `selectedProjectConfigReadOnly(ctx)`, which is `selectedProjectErr(ctx, cloudOptions{}, resolveCheckout)`. The cloud tier opens its project the same way (`openCloud(ctx, cloudOptions{})` in `internal/cli/troubleshoot_launch.go`). Both empty `cloudOptions` are where a `--project` / `--config` value goes in.
 - F3. Gap. `troubleshootDoctor` runs `newDoctorCmd()` with `SetArgs([]string{})`. With `--project`, doctor must be given the same project, or the evidence explains a different project than the one named.
 
 **#6113: the default compute account's roles/editor**
@@ -28,7 +28,7 @@ One capability per issue, and the eight are independent of each other: no capabi
 - F4. Exists. `infra.DefaultAccountRisks` (`internal/infra/firebase.go`) finds a default account (`defaultAccountRE`) holding `roles/editor` or `roles/owner`. `preflight.IAMPolicy` (`internal/preflight/google.go`) turns it into doctor's `default-service-accounts` check, and `init_firebase.go` warns with the same `gcloud` line.
 - F5. Exists. `infra.ProjectInfo.CreatedByFugaro` reads the `fugaro_created=true` label (`CreatedLabelKey`, `internal/infra/projectcreate.go`).
 - F6. Rule. `deploy/terraform/terraform_test.go` refuses `google_project_iam_binding` and `google_project_iam_policy` (authoritative project bindings). A removal must be an etag'd read-modify-write of the one member, never an authoritative binding. D4781 puts it in the CLI, so the Terraform rule is not reached.
-- F7. Gap. The compute default account exists only once `compute.googleapis.com` is enabled. Which setup step first enables it is not established (U1). The removal runs after the last setup step that enables an API, and doctor's check stays as the backstop.
+- F7. Gap. The compute default account exists only once `compute.googleapis.com` is enabled, and in this tree only the Batch root enables it (`deploy/terraform/gcp/modules/compute/apis.tf`), applied behind `--provision-batch` and later converged by `update`. An account that appears at a later Batch provisioning is not cleaned under D4781, and doctor's check stays the backstop (U1). `defaultAccountRE` also matches the `@cloudbuild` and `@appspot` accounts. Catalog builds run as the dedicated build identity (`internal/backend/gcp/catalog.go`), so removing their primitive roles is safe.
 
 **#6122: repos add progress**
 
@@ -40,8 +40,8 @@ One capability per issue, and the eight are independent of each other: no capabi
 
 - F11. Exists, as the issue says. `contextHash` (`internal/catalog/fetch.go`) calls `TreeReader.Tree` and digests every file (`contextDigest`, D1401). The Bitbucket `Tree` (`internal/gitprov/bitbucket/commits.go`) lists, then calls `srcFile` once per file in a loop. The GitHub `Tree` (`internal/gitprov/github/commits.go`) lists with `git/trees?recursive=1`, then calls `blob` once per file. Both are sequential.
 - F12. Exists. The build already honours `.dockerignore`: the entry's step is a `docker build` over the checked-out context (`internal/backend/gcp/catalog_clone.go`, `catalog.go` `buildStepCwd`), and docker reads `.dockerignore` at the context root. Only the digest ignores it. D4783 leaves the digest unchanged.
-- F13. Gap. `catalog.Resolve(ctx, open, kind, e)` has no writer, and it is called by `catalog_copy.go` (image build) and `update_catalog_guard.go`. A progress line needs a callback. It goes on `gitprov.TreeLimit` as an optional field, so the other callers pass nothing and print nothing.
-- F14. Gap. Bounded parallel reads must keep `TreeLimit`'s byte ceiling exact. The ceiling is checked against bytes as they arrive (`total`), so the parallel read keeps an atomic running total and cancels the rest on the first overrun. A failure keeps naming the file that failed.
+- F13. Gap. `catalog.Resolve(ctx, open, kind, e)` has no writer. It is reached through `writeCatalogDockerfile` (`internal/cli/catalog_copy.go`), called from `image_build_catalog.go` (image build) and `update_catalog_head.go`, and directly from `update_catalog_guard.go`. A progress line needs a callback on `gitprov.TreeLimit`, threaded through `writeCatalogDockerfile`; only image build passes one.
+- F14. Gap. Bounded parallel reads must keep `TreeLimit`'s byte ceiling exact. Today each `srcFile` read is capped at what the ceiling has left (`MaxBytes-total`). With eight reads in flight, each read reserves its listed size against a shared budget before it starts and is capped at the budget left, so in-flight reads together can never fetch past the ceiling. The first error or overrun cancels the rest, and a failure keeps naming the file that failed.
 
 **#6140: run --draft**
 
@@ -52,13 +52,19 @@ One capability per issue, and the eight are independent of each other: no capabi
 
 **#6148: run branch slug**
 
-- F19. Wrong. "The one parser (`internal/task/task.go`)" and "the push guard" are not the whole set. The branch `fugaro/<run-id>` is built or matched exactly in about fifteen places:
+- F19. Wrong. "The one parser (`internal/task/task.go`)" and "the push guard" are not the whole set. The branch `fugaro/<run-id>` is built or matched in about twenty places:
   - builders: `runner.go` (`CheckoutNewBranch`, `rec.Branch`), `run.go` (`launchResult.Branch`), `launch_budget.go` (the identity's branch), `credsvc/launch_start.go`, `diagnose.go`, `followups.go`, `resume_task.go` (falls back to it), `ee/coordinator/cli/declare.go`;
-  - matchers: `task.BranchRE` (used by `task.Validate`, `credsvc/auth.go`, `credsvc/identity_ticket.go`, `chain_continues.go`, `followup.go`, `followups.go`, `reviewspec.go`), `credsvc/labelroute.go` (`info.SourceBranch != labelRunBranchPrefix+runID`), `gitproxy/rules.go` (`source.branch != id.Branch`, `pr.SourceBranch == id.Branch`), `orchestrator/labelplan.go` (documented exact match).
-- F20. Rule. Several matchers are security fences (credentials service, git proxy, label route): a security path, landed only on the owner's word.
-- F21. Gap. Who decides the slug decides the rollout. If the launcher put the slugged branch into the run identity, a runner from an older image would push the bare branch and be refused. D4785: the runner derives the slug from its own title. The identity keeps `fugaro/<run-id>` as the authority, and each fence accepts the bare branch or `<authority>--<slug>`. An old runner pushes the bare branch and still passes.
-- F22. Gap. A follow-up continues its parent's branch, which may be slugged. Its identity's branch is the parent's full branch (`launch_budget.go` returns `spec.Branch`), so `BranchRE` must accept the slugged form and `BranchRunID` must return the 20-character ID from it.
-- F23. Gap. Readers that rebuild the branch from the run ID (`diagnose.go`, `followups.go`) must read `rec.Branch` and fall back to the bare form only when the record has none.
+  - matchers on `task.BranchRE` / `BranchRunID`: `task.Validate`, `credsvc/auth.go`, `credsvc/identity_ticket.go`, `credsvc/launch_start.go`, `chain_continues.go`, `followup.go`, `followups.go`, `reviewspec.go`, `runner/digest.go`, `runner/followup.go`, `runner/taskspec.go`, `runview/runview.go`;
+  - exact comparisons with the identity's branch: `gitproxy/rules.go` (`decidePush`, `CheckPRWrite`, `checkPRCreate`) and `credsvc/labelroute.go` (`labelCorroborate`: `info.SourceBranch != labelRunBranchPrefix+runID`).
+- F20. Rule. The identity, the git proxy and the label route are security fences: a security path, landed only on the owner's word. `SECURITY.md` states "exactly `fugaro/<run id>`" and "the one ref a push may move", is pinned by `internal/cli/docs_forge_labels_test.go`, and is mirrored in `website/content/security.md` and `docs/git-providers.md`.
+- F21. Gap. Under D4785 as amended, the launcher computes the branch and stores it in a new task field, `run_branch`, because `branch` already means "follow-up". The credentials service mints the identity's branch from it, so the run still owns exactly one ref and every fence keeps its exact comparison. Only the label route, which builds the branch from the run ID, must read the run's `run_branch` instead.
+- F22. Gap. A follow-up continues its parent's branch, which may be slugged. Its identity's branch is the parent's full branch (`launch_budget.go` returns `spec.Branch`), so `BranchRE` must accept the slugged form and `BranchRunID` must return the 20-character ID from it. Both widen in place and keep their names, so their dozen callers need no edit.
+- F23. Rule. `followups.go` derives a first run's branch from the run ID alone "so a forged task cannot point the lookup at a branch of somebody else's run (F30)". The run record is written by the job, inside the agent's container, so it must not replace that. The launcher-written task's `run_branch` can: readers (`diagnose.go`, `followups.go`) take the task's `run_branch`, and the bare form when it has none. `resume_task.go` already trusts `rec.Branch`; that predates this plan and is a follow-up.
+- F27. Rule. `task.Parse` decodes with `DisallowUnknownFields` (`internal/task/task.go`), and so do the runner and the credentials service. A runner or service older than this release refuses any task carrying `draft` or `run_branch`. Since the launcher always writes `run_branch` on a first run (D4787), every launch from a CLI newer than its installation fails loudly until `fugaro update`.
+- F28. Gap. Main must never produce a branch main refuses. The launcher starts writing `run_branch` only in the last code task, after the service, the label route, the runner and the readers all accept it.
+- F29. Gap. #6113: `init_project.go` treats a `fugaro_created=true` project as a resume of an earlier setup run. Gating the removal on the label alone would take back, on a later `setup`, a grant the owner added on purpose, which D4781's own reason forbids. The removal runs only in the invocation that created the project, or that resumes a creation that never completed.
+- F30. Exists. `ee/coordinator/cli/declare.go` builds the branch at launch from the spec, before any record exists. It takes the spec's `run_branch`.
+- F31. Gap. #6140: the change-set hold applies only when the run would have been ready (`r.spec.ChangeSet != nil && ready`). `--draft` keeps a failed, halted or unreviewed run's own ending.
 
 **#6162: apply and unpublished config**
 
@@ -75,7 +81,9 @@ One capability per issue, and the eight are independent of each other: no capabi
 | D4782 | #6122: where the count and progress lines go | stderr and the command log, the final sorted list and plan kept on stdout, `--json` unchanged | As recommended. 2026-12-21, owner. |
 | D4783 | #6126: which fix | Bounded parallel file reads in both providers' `Tree`, plus one progress line; digest, proxy and `.dockerignore` handling unchanged | As recommended. 2026-12-21, owner. The archive route and the `.dockerignore` digest are declined below. |
 | D4784 | #6140: what a `--draft` run records | Outcome `draft` with the reason "kept a draft on request", plus the run-record field `draft_on_request`; in the five-state vocabulary it is stalled and the reason tells it apart | As recommended. 2026-12-21, owner. |
-| D4785 | #6148: who decides the slug | The runner, from its title; the identity keeps `fugaro/<run-id>`; every fence accepts the bare form or `<id>--<slug>` through one shared function | As recommended. 2026-12-21, owner. |
+| D4785 | #6148: who decides the slug | The runner, from its title; the identity keeps `fugaro/<run-id>`; every fence accepts the bare form or `<id>--<slug>` through one shared function | As recommended. 2026-12-21, owner. **Amended after review, not the recommendation** (2026-12-21, owner): the round-1 review showed this lets a run push any number of `fugaro/<own-id>--*` branches. Asked again, the owner chose to **pin one slug**: the launcher computes `task.RunBranch(id, title)` into a new task field `run_branch`, and the credentials service mints the identity's branch from it. The run owns exactly one ref, and the fences keep exact comparison (F21). |
+| D4787 | #6148: a CLI newer than its job images | Write `run_branch` only when the image's runner reads it (the `titlesSince` pattern), otherwise the bare branch | **Always write it and fail loudly** (2026-12-21, owner, not the recommendation): a run on an un-updated image fails at bootstrap naming the unknown field, until `fugaro update` (F27). |
+| D4788 | #6140: an older runner and `draft: true` | No gate: the run fails loudly at bootstrap | As recommended. 2026-12-21, owner: a writer never judges a reader's release. |
 | D4786 | #6162: where the unpublished line shows | `apply` and `apply --status`, text and `--json`, for both config documents, best-effort | As recommended. 2026-12-21, owner. |
 
 ## Resolutions
@@ -87,7 +95,7 @@ One defensible answer each; stated, not asked.
 - R3 (#6122). The count line: `listed <N> repositories in <patterns>: <E> excluded, <S> skipped, <R> to read`. A zero part is left out. The per-repository line: `[<i>/<R>] <owner/name>  <the line's detail>`, padded as in the issue.
 - R4 (#6126). Eight reads at a time. The progress line is one line, rewritten in place on a terminal and printed every 25 files otherwise: `reading context <repo>@<short commit>: <done>/<total> files`.
 - R5 (#6140). On a host with no drafts, the existing `[DRAFT] ` title path applies unchanged. The pull-request status section says "Kept a draft on request (`--draft`)."
-- R6 (#6148). The slug rules are the issue's: lowercase, `[a-z0-9]` words joined by `-`, at most 40 characters cut at a word boundary, no leading or trailing `-`, empty means no suffix. The separator is `--`.
+- R6 (#6148). `task.RunBranch(runID, title)` is the one function, called only by the launcher. The slug rules are the issue's: lowercase, `[a-z0-9]` words joined by `-`, at most 40 characters cut at a word boundary, no leading or trailing `-`, empty means no suffix. The separator is `--`.
 - R7 (#6162). The line: `The <layer|project file> has unpublished changes: fugaro config publish[ --executable-changes]`. After "Nothing to apply." it reads as the issue's example. With pending steps it comes after the table. `--json` adds `unpublished` (a list of document names) and `unpublished_unread` (the read's error, when it failed).
 
 ## Considered and declined
@@ -97,10 +105,12 @@ One defensible answer each; stated, not asked.
 
 ## Open tensions and items
 
-None.
+- D4785 was amended after review: confirm the amended text.
+- Follow-ups outside this plan: `resume_task.go` trusts the job-written `rec.Branch` (F23), and the owner-run live-check scripts that spell only `fugaro/<run-id>` (`check-750-review-against-task.sh`, `check211.sh`, `check136.sh`) are updated when they next run.
 
 ## UNVERIFIED
 
 - U1. Whether the compute default account exists when setup's installation step ends, on a project `--create-project` made (F7). Check 1530 settles it; the owner runs it.
 - U2. Whether the Bitbucket proxy and API rate limits accept eight concurrent `src` reads from one build without 429s. The read count is unchanged, only the rate. Check 1531 settles it; the owner runs it.
-- U3. That a slugged branch pushed through the live Bitbucket proxy opens its pull request and passes the label route (F19, F21). Check 1532; the owner runs it.
+- U3. That a slugged branch pushed through the live Bitbucket proxy opens its pull request, and that a GitHub run's label route passes (F19, F21). Check 1532; the owner runs it.
+- U4. That the credentials service can read a run's `task.json` inside `labelCorroborate`, as `launch_start.go` does at launch. B2 checks it first; if it cannot, B2 stops and raises it.

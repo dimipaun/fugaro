@@ -5,10 +5,10 @@
  "nodes": [
   {
    "id": "L1",
-   "title": "the rigor label says (standard)",
+   "title": "the rigor question labels pro (standard)",
    "run": null,
    "version": null,
-   "tier": "small",
+   "tier": "trivial",
    "size": 0.5,
    "footprint": {
     "prediction": true,
@@ -29,6 +29,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/troubleshoot.go",
+     "internal/cli/troubleshoot_launch.go",
      "internal/cli/troubleshoot_test.go"
     ]
    }
@@ -67,7 +68,7 @@
   },
   {
    "id": "S1",
-   "title": "setup removes the default accounts' primitive roles on a created project",
+   "title": "setup removes the default accounts' primitive roles on a project it is creating",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -77,7 +78,7 @@
     "paths": [
      "internal/infra/defaultaccounts.go",
      "internal/infra/defaultaccounts_test.go",
-     "internal/cli/init.go",
+     "internal/cli/init_project.go",
      "internal/cli/init_default_accounts_test.go",
      "docs/gcp-live-checklist.md"
     ]
@@ -102,23 +103,6 @@
    }
   },
   {
-   "id": "F-draft",
-   "title": "the draft fields",
-   "run": null,
-   "version": null,
-   "tier": "small",
-   "size": 0.5,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/task/task.go",
-     "internal/runstore/runstore.go",
-     "schemas/task.schema.json",
-     "schemas/result.schema.json"
-    ]
-   }
-  },
-  {
    "id": "K2",
    "title": "image build prints the context progress line",
    "run": null,
@@ -130,7 +114,28 @@
     "paths": [
      "internal/catalog/fetch.go",
      "internal/cli/catalog_copy.go",
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/update_catalog_head.go",
      "internal/cli/catalog_copy_progress_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "the draft and run-branch fields, and the branch form",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/task/branch.go",
+     "internal/task/branch_test.go",
+     "internal/runstore/runstore.go",
+     "schemas/task.schema.json",
+     "schemas/result.schema.json"
     ]
    }
   },
@@ -184,7 +189,7 @@
   },
   {
    "id": "B2",
-   "title": "the fences accept an owned slugged branch",
+   "title": "the credentials service pins the identity to the task's run branch",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -192,17 +197,16 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/gitproxy/rules.go",
-     "internal/gitproxy/rules_slug_test.go",
+     "internal/credsvc/launch_start.go",
      "internal/credsvc/labelroute.go",
-     "internal/credsvc/labelroute_slug_test.go",
-     "internal/orchestrator/labelplan.go"
+     "internal/credsvc/run_branch_test.go",
+     "internal/gitproxy/rules_run_branch_test.go"
     ]
    }
   },
   {
    "id": "B3",
-   "title": "readers take the recorded branch",
+   "title": "readers take the launcher-written branch",
    "run": null,
    "version": null,
    "tier": "small",
@@ -218,17 +222,15 @@
    }
   },
   {
-   "id": "B1",
-   "title": "the runner pushes the slugged branch",
+   "id": "B4",
+   "title": "the runner pushes the task's run branch",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 1.5,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/task/branch.go",
-     "internal/task/branch_test.go",
      "internal/runner/runner.go",
      "internal/runner/branch_slug_test.go",
      "internal/gitops/gitops_test.go"
@@ -236,8 +238,8 @@
    }
   },
   {
-   "id": "B4",
-   "title": "the slugged form is a run branch everywhere",
+   "id": "B5",
+   "title": "the launcher writes the run branch",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -245,10 +247,43 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/task/task.go",
      "internal/cli/run.go",
-     "internal/cli/followup_slug_test.go",
-     "docs/design/v1.md",
+     "internal/cli/launch_budget.go",
+     "internal/cli/run_branch_launch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B6",
+   "title": "the security documents name the run branch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/git-providers.md",
+     "internal/cli/docs_forge_labels_test.go",
+     "docs/design/v1.md"
+    ]
+   }
+  },
+  {
+   "id": "B7",
+   "title": "the skills and the checklist name the run branch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/working/reference/followup.md",
+     "plugin/skills/working/reference/launch.md",
+     "plugin/skills/working/reference/diagnose.md",
      "docs/gcp-live-checklist.md"
     ]
    }
@@ -258,21 +293,21 @@
   {
    "task": "K2",
    "needs": "K1",
-   "reason": "K2 consumes the Progress field K1 adds and the calls the providers make"
+   "reason": "consumes the Progress field K1 adds and the calls the providers make"
   },
   {
    "task": "D1",
-   "needs": "F-draft",
-   "reason": "writes the task field"
+   "needs": "F1",
+   "reason": "writes the draft field"
   },
   {
    "task": "D2",
-   "needs": "F-draft",
-   "reason": "reads and writes the draft fields"
+   "needs": "F1",
+   "reason": "reads draft, writes draft_on_request"
   },
   {
    "task": "D2",
-   "needs": "B1",
+   "needs": "B4",
    "reason": "one file: internal/runner/runner.go"
   },
   {
@@ -283,32 +318,57 @@
   {
    "task": "I-draft",
    "needs": "D2",
-   "reason": "its end-to-end test runs D2's ending"
+   "reason": "its end-to-end test runs D2's ending; one file: internal/runner/draft_request_test.go"
   },
   {
    "task": "B2",
-   "needs": "B1",
-   "reason": "calls OwnsBranch, which B1 adds"
+   "needs": "F1",
+   "reason": "reads run_branch"
   },
   {
    "task": "B3",
-   "needs": "B1",
-   "reason": "calls RunIDOfBranch, which B1 adds"
+   "needs": "F1",
+   "reason": "reads run_branch"
   },
   {
    "task": "B4",
-   "needs": "B1",
-   "reason": "switches task.go to B1's functions"
+   "needs": "F1",
+   "reason": "reads run_branch"
   },
   {
-   "task": "B4",
+   "task": "B5",
    "needs": "B2",
-   "reason": "its end-to-end test crosses the fences"
+   "reason": "behaviour: the service must accept run_branch before the launcher writes it"
   },
   {
-   "task": "B4",
+   "task": "B5",
    "needs": "B3",
-   "reason": "its end-to-end test runs the follow-up lookup"
+   "reason": "behaviour: the readers must accept run_branch before the launcher writes it"
+  },
+  {
+   "task": "B5",
+   "needs": "B4",
+   "reason": "behaviour: the runner must push run_branch before the launcher writes it"
+  },
+  {
+   "task": "B5",
+   "needs": "D1",
+   "reason": "one file: internal/cli/run.go"
+  },
+  {
+   "task": "B6",
+   "needs": "B5",
+   "reason": "documents what B5 switches on"
+  },
+  {
+   "task": "B7",
+   "needs": "B5",
+   "reason": "documents what B5 switches on"
+  },
+  {
+   "task": "B7",
+   "needs": "S1",
+   "reason": "one file: docs/gcp-live-checklist.md"
   }
  ],
  "decoupling": [],
