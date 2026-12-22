@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // A new machine (design §3.1, "A new team member", and the owner's own second
@@ -22,9 +23,7 @@ import (
 // bucket) and this machine has no local config for it. That is `fugaro
 // update`'s case. `fugaro setup` makes a project Fugaro's only when it holds
 // nothing of Fugaro's, so it refuses one an earlier run of setup installed
-// into before it gets here (init_project.go), and the one
-// setup run that reaches this is the creator's own resume, after an earlier
-// run applied the installation and stopped before writing its config. The installation
+// into before it gets here (init_project.go). The installation
 // stage then does what update --config-only does, writing the config from the
 // installation's outputs after its own confirmation, and applies nothing: the
 // installation was made by its owner's fugaro setup, and a plan from this
@@ -40,6 +39,42 @@ func (r *initRun) installationExists(ctx context.Context, c *infra.Clients, spec
 	}
 	has, err := infra.InstallationStateExists(ctx, c, spec.StateBucket)
 	return has, initErr(err)
+}
+
+// resumesFirstApply is whether the installation that exists is one this setup's
+// own first apply left unfinished, to be applied as a first run: the config
+// carries setup_pending and the project carries this setup's created label. The
+// label is forgeable, so the local mark, no managed marker and the caller's own
+// IAM are what the resume also needs. A stale mark on a managed project is
+// dropped (only a hand edit holds both) and the run converges as an update.
+func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
+	if e.old == nil || e.lc == nil || e.lc.SetupPending == "" {
+		return false, nil
+	}
+	marked, err := e.r.managedScope(ctx, e.c)
+	if err != nil {
+		return false, err
+	}
+	if marked {
+		next := *e.lc
+		next.SetupPending = ""
+		if !e.r.o.planOnly {
+			if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
+				return false, err
+			}
+		}
+		verb := "dropped"
+		if e.r.o.planOnly {
+			verb = "would drop"
+		}
+		fmt.Fprintf(e.r.w, "%s the stale setup_pending mark from %s: project %s is managed\n", verb, safetext.Field(e.path), safetext.Field(e.spec.Project))
+		*e.lc = next
+		return true, nil
+	}
+	if e.r.o.door != setupDoor.name {
+		return false, userErr("%s holds a setup that did not finish: run fugaro setup to resume it", e.path)
+	}
+	return e.r.resumedCreation != "", nil
 }
 
 // newMachineConfig writes the local config from the existing installation and

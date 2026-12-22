@@ -3313,11 +3313,16 @@ func newInstallationStage(e *initEngine) *engineStage {
 				case err != nil:
 					return err
 				case ok:
-					return e.r.newMachineConfig(ctx, e)
+					if resume, err := e.resumesFirstApply(ctx); err != nil {
+						return err
+					} else if !resume {
+						return e.r.newMachineConfig(ctx, e)
+					}
 				}
 				if err := e.defaultMembers(ctx); err != nil {
 					return err
 				}
+				e.writeFirstApplyPending()
 			}
 			e.copyHistoryFirst(ctx)
 			if err := e.ensureCredentialsService(ctx); err != nil {
@@ -3613,12 +3618,21 @@ func newFirebaseStage(e *initEngine) *engineStage {
 				return err
 			}
 			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
-				if ok, err := e.r.installationExists(ctx, e.c, e.spec); err != nil {
+				ok, err := e.r.installationExists(ctx, e.c, e.spec)
+				if err != nil {
 					return err
-				} else if !ok {
+				}
+				if ok {
+					if ok, err = e.resumesFirstApply(ctx); err != nil {
+						return err
+					}
+					ok = !ok
+				}
+				if !ok {
 					if err := e.defaultMembers(ctx); err != nil {
 						return err
 					}
+					e.writeFirstApplyPending()
 				}
 			}
 			if err := e.ensureCredentialsService(ctx); err != nil {
