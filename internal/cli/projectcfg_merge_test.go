@@ -979,3 +979,17 @@ func TestUnpublishedProjectKeysIgnoresTheSpelling(t *testing.T) {
 		t.Errorf("unpublished keys = %v, want none", keys)
 	}
 }
+
+func TestPullKeptPublishedValueSaysReplaced(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 20\nsecret_rotation_days: 60")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 20\nsecret_rotation_days: 45")
+	out, err := b.run("config", "pull")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "kept the published secret_rotation_days; this machine's 45 was replaced") {
+		t.Errorf("out = %q", out)
+	}
+}
