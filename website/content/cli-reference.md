@@ -703,7 +703,7 @@ Subcommands:
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
-- `fugaro accounts pool rm` -- Remove a pool from this project's config
+- `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
 
@@ -881,8 +881,8 @@ selects by tier, so neither can walk an order that spans them, and a pool that
 names both is refused when it is declared. Name two pools, one per half, and let
 each craft's access name the one its stages need.
 
-The table is offline: it reads the selected project's config file and reaches no
-bucket, no database and no host.
+The project table is read from the selected project's config file; your own pools
+come from the credentials service, and one line says so when they were not read.
 
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
@@ -917,9 +917,13 @@ This command has no subcommands.
 
 ## `fugaro accounts pool rm`
 
-Remove a pool from this project's config
+Remove a pool of your own, or with --shared one from this project's config
 
-Remove pools.<NAME> from this project's config: the pool goes, and a craft whose
+Without --shared, remove your own pool NAME at the credentials service: your
+designation of it goes too, and the tokens in it stay. A coding agent's session
+is refused.
+
+With --shared, remove pools.<NAME> from this project's config: the pool goes, and a craft whose
 access names it is cleared with it rather than left pointing at nothing.
 
 A pool is declared in this installation's own config, and this command removes
@@ -945,6 +949,7 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
+| `--shared` | bool | `false` | no | remove the pool from this project's config instead of removing one of your own |
 
 Subcommands:
 
