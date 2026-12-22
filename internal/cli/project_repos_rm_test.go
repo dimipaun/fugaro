@@ -1212,3 +1212,66 @@ func rmLocalEntryBack(t *testing.T, key string, entry localcfg.Repo) {
 		t.Fatal(err)
 	}
 }
+
+// unlistA takes rmRepoA off the published allow-list, as an earlier removal of
+// just that store (or a hand edit) leaves it, with everything else seeded.
+func (r *rmRig) unlistA(t *testing.T) {
+	t.Helper()
+	r.db.Set(projectpolicy.PathShared()+"/allow_repos", []string{rmEntryB})
+}
+
+// TestReposRmRemovesALocalEntryTheAllowListNeverHeld: the repository is not on
+// the allow-list but this machine still holds its entry, mapping and jobs; rm
+// used to stop at "nothing to remove" and strand them.
+func TestReposRmRemovesALocalEntryTheAllowListNeverHeld(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	r.unlistA(t)
+
+	out, _ := r.rmOut(t, rmEntryA)
+	for _, want := range []string{"is not on the allow-list", "repos." + rmRepoA + ": removed", "deleted the "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output does not say %q:\n%s", want, out)
+		}
+	}
+	lc := r.rmLocal(t)
+	if _, ok := lc.Repos[rmRepoA]; ok || len(lc.Repos) != 1 {
+		t.Errorf("repos = %v, want only %s", lc.Repos, rmRepoB)
+	}
+	if _, ok := lc.RepoImages[rmEntryA]; ok {
+		t.Errorf("repo_images still maps %s: %v", rmEntryA, lc.RepoImages)
+	}
+	if r.run.HasJob(testutil.JobNamed(r.slugA, "web")) {
+		t.Errorf("the repository's job is still there")
+	}
+}
+
+// TestReposRmUnlistedWithNothingLeftSaysNothingToRemove keeps the old answer
+// for a repository none of the four stores holds.
+func TestReposRmUnlistedWithNothingLeftSaysNothingToRemove(t *testing.T) {
+	half := strings.Replace(rmRigLocal,
+		"  owner/repo-a: { provider: github, github_app_id: \"12345\", workflows: [web], claude_accounts: [acme-personal] }\n", "", 1)
+	half = strings.Replace(half, "  owner/repo-a: base\n", "", 1)
+	r := rmRigFor(t, half, rmGone{admission: true, jobs: true})
+	r.unlistA(t)
+
+	_, _, err := r.rm(t, rmEntryA)
+	if err == nil || !strings.Contains(err.Error(), "nothing to remove") {
+		t.Fatalf("err = %v, want nothing to remove", err)
+	}
+}
+
+// TestReposRmUnlistedLeavesTheAllowListAlone: the list is not written, so
+// another entry's admission and the node's etag are untouched.
+func TestReposRmUnlistedLeavesTheAllowListAlone(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	r.unlistA(t)
+	before := nodeOf(t, r.db)
+
+	out, _ := r.rmOut(t, rmEntryA)
+	if strings.Contains(out, "allow_repos") {
+		t.Errorf("the allow-list was written:\n%s", out)
+	}
+	if after := nodeOf(t, r.db); after != before {
+		t.Errorf("the published node changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
