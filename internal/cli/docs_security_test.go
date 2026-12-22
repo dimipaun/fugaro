@@ -1374,3 +1374,20 @@ func TestDocsSecurityNamesCredsRm(t *testing.T) {
 		}
 	}
 }
+
+func TestSecurityDocsSayTheServiceMapsTheWorkflowToItsJob(t *testing.T) {
+	for _, p := range []string{"../../SECURITY.md", "../../website/content/security.md"} {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"and the workflow it names, are the launcher's word",
+			"every mint, context, storage, secret and verdict call after it, refuses a job that is not a (profile, entry) the policy gives that repository and workflow",
+		} {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s lacks %q", p, want)
+			}
+		}
+	}
+}
