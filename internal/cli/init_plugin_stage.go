@@ -390,10 +390,10 @@ func pluginStep(ctx context.Context, u *stepCtx) stepResult {
 		putBack()
 		return fail(fmt.Errorf("after the update the installed plugin is still %s, older than this fugaro %s", pluginwire.Printable(got), ver))
 	case c > 0:
-		return stepResult{state: stepDone, reason: fmt.Sprintf("installed %s, newer than this fugaro %s (Claude Code's marketplace is pinned to a newer release, and the pin is never moved down): brew upgrade dimipaun/tap/fugaro, then fugaro update-skills; restart running Claude Code sessions to apply it",
+		return stepResult{state: stepDone, reason: fmt.Sprintf("installed %s, newer than this fugaro %s (Claude Code's marketplace is pinned to a newer release, and the pin is never moved down): brew upgrade dimipaun/tap/fugaro, then fugaro update-skills; run /reload-plugins in open Claude Code sessions",
 			pluginwire.Printable(got), ver)}
 	}
-	return stepResult{state: stepDone, reason: "installed " + ver + "; restart running Claude Code sessions to apply it"}
+	return stepResult{state: stepDone, reason: "installed " + ver + "; run /reload-plugins in open Claude Code sessions"}
 }
 
 // pluginCheck is the plugin step under --check: Claude Code's record of
@@ -473,7 +473,7 @@ func (s *pluginStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{}, errors.New(inst.reason)
 	}
 	if inst.state == stepDone {
-		out := initflow.Outcome{Changed: true, Detail: inst.reason, Todo: []string{"Restart running Claude Code sessions"}}
+		out := initflow.Outcome{Changed: true, Detail: inst.reason, Todo: []string{"run /reload-plugins in open Claude Code sessions"}}
 		if strings.HasPrefix(inst.reason, installed) {
 			out.Summary = "installed " + releaseVersion()
 		}

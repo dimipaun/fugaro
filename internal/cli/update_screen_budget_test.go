@@ -37,7 +37,7 @@ func budgetLines(out string) (counted, allowed []string) {
 	underKept := false
 	for _, l := range reportLines(out) {
 		switch {
-		case strings.TrimSpace(l) == "To do" || todoItemRE.MatchString(l) || isRule(l):
+		case strings.TrimSpace(l) == "To do" || l == "" || strings.HasPrefix(l, "Next: ") || todoItemRE.MatchString(l) || isRule(l):
 			allowed = append(allowed, l)
 		case screenLine(l):
 			underKept = true
@@ -165,8 +165,8 @@ func TestUpdateScreenToDo(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"Rerun fugaro update to resume at ", "fugaro update ", "aurora (proj-1)",
-		"This machine  installed 1.2.3", "Credentials & policy  raised the budget mode",
-		"1. Restart sessions", "2. Reload", "3. Set the key", "Log: /logs/update.log", "2 other steps, nothing to change",
+		"This machine          installed 1.2.3", "Credentials & policy  raised the budget mode",
+		"1. Restart sessions", "2. Reload", "3. Set the key", "Log: /logs/update.log", "  2 steps unchanged",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, got)

@@ -194,7 +194,7 @@ func (r *Reporter) beat() {
 // elapsedOf is how long a step in flight has been running, read from the
 // reporter's clock. Called with the lock held.
 func (r *Reporter) elapsedOf(s *Step) string {
-	return elapsedText(r.o.Now().Sub(s.since))
+	return ElapsedText(r.o.Now().Sub(s.since))
 }
 
 // stopSpinner ends the redrawing and clears the lines in flight, so the step's
@@ -213,7 +213,7 @@ func (r *Reporter) stopSpinner() {
 // elapsedText is how long a step has been running, as its own line reads it:
 // whole seconds under a minute, then minutes and seconds. It is a clock a
 // person glances at, not a stopwatch.
-func elapsedText(d time.Duration) string {
+func ElapsedText(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}

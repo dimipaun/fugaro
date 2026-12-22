@@ -48,7 +48,7 @@ func TestStageSummariesRepos(t *testing.T) {
 		t.Fatalf("failed %+v\n%s", res.Failed, out)
 	}
 	co := stageResultOf(t, res, checkoutStageName)
-	if want := "1 repository on this release's base image"; co.Summary != want {
+	if want := "1 on new base"; co.Summary != want {
 		t.Errorf("checkout Summary = %q, want %q", co.Summary, want)
 	}
 	pl := stageResultOf(t, res, string(initflow.Plugin))
@@ -68,7 +68,7 @@ func TestPluginStageAsksForARestart(t *testing.T) {
 	installRig(t)
 	e, out := checkoutEngine(t, &initOptions{yes: true})
 	pl := stageResultOf(t, updateStages(t, e, initflow.Plugin), string(initflow.Plugin))
-	if len(pl.Todo) != 1 || pl.Todo[0] != "Restart running Claude Code sessions" {
+	if len(pl.Todo) != 1 || pl.Todo[0] != "run /reload-plugins in open Claude Code sessions" {
 		t.Errorf("plugin Todo = %q\n%s", pl.Todo, out)
 	}
 }
@@ -89,7 +89,7 @@ func TestPluginStageSkipKeepsItsLine(t *testing.T) {
 }
 
 func TestCheckoutSummaryCountsSkips(t *testing.T) {
-	if got, want := checkoutSummary(2, 1), "2 repositories on this release's base image, 1 skipped"; got != want {
+	if got, want := checkoutSummary(2, 1), "2 on new base, 1 skipped"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if got := checkoutSummary(1, 0); strings.Contains(got, "skipped") {
@@ -133,7 +133,7 @@ func TestStageSummariesReposCountsASkip(t *testing.T) {
 		t.Fatalf("the loop: %v %+v\n%s", err, res.Failed, out)
 	}
 	co := stageResultOf(t, res, checkoutStageName)
-	if want := "1 repository on this release's base image, 1 skipped"; co.Summary != want {
+	if want := "1 on new base, 1 skipped"; co.Summary != want {
 		t.Errorf("Summary = %q, want %q", co.Summary, want)
 	}
 }

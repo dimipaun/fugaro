@@ -1103,11 +1103,11 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 func applySummary(copied bool, base int) string {
 	switch {
 	case copied && base > 0:
-		return "copied images, pinned the base image"
+		return "copied images, base image"
 	case copied:
 		return "copied images"
 	}
-	return "pinned the base image"
+	return "base image"
 }
 
 // confirmText is the stage's own confirmation: what it copies (and how big,

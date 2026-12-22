@@ -374,7 +374,7 @@ const slowStep = 10 * time.Second
 // Called with the lock held.
 func (s *Step) clock() string {
 	if d := s.r.o.Now().Sub(s.since); d >= slowStep {
-		return " (" + elapsedText(d) + ")"
+		return " (" + ElapsedText(d) + ")"
 	}
 	return ""
 }

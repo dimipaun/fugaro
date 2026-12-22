@@ -105,7 +105,7 @@ func TestPluginOutputsSayWhatClaudeCodeDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"using claude at " + f.Bin(), "installed 0.2.0", "restart running Claude Code sessions to apply it"} {
+	for _, want := range []string{"using claude at " + f.Bin(), "installed 0.2.0", "run /reload-plugins in open Claude Code sessions"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("update-skills lacks %q:\n%s", want, out)
 		}

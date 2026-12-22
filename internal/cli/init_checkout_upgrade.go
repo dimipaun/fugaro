@@ -582,7 +582,7 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 // checkoutSummary says what moved and, so a skip is never hidden behind a
 // clean line, how many repositories did not.
 func checkoutSummary(done, skipped int) string {
-	s := plural(done, "repository", "repositories") + " on this release's base image"
+	s := "on new base"
 	if skipped > 0 {
 		s += fmt.Sprintf(", %d skipped", skipped)
 	}

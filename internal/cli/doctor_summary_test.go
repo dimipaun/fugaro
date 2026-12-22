@@ -40,9 +40,9 @@ func TestDoctorSummaryBlock(t *testing.T) {
 	withInvocationLog(t, "/state/fugaro/logs/doctor-20261219T100000Z-42.log")
 	got := doctorDefaultOutput(t, summaryCase())
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	tail := strings.Join(lines[len(lines)-7:], "\n")
+	tail := strings.Join(lines[len(lines)-8:], "\n")
 	for _, want := range []string{
-		"· 2 other checks, nothing to change",
+		"  2 checks ok",
 		"To do",
 		"  1. run `fugaro update`",
 		"  2. run `fugaro config publish`",

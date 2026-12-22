@@ -89,7 +89,7 @@ func TestStageSummariesStamp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := res.Stages[0].Summary; got != "required CLI raised to 0.2.0" {
+	if got := res.Stages[0].Summary; got != "CLI 0.2.0" {
 		t.Errorf("Summary = %q", got)
 	}
 	// Current: nothing moved, the line stays.

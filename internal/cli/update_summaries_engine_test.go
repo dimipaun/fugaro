@@ -34,7 +34,7 @@ func TestStageSummariesEngine(t *testing.T) {
 		r.res.Applied = true
 		r.res.Changes = &infra.PlanCounts{Creates: 3, Updates: 1, Deletes: 1, Replaces: 1}
 	}, nil, nil)
-	if want := "4 resources changed"; out.Summary != want {
+	if want := "4 resources"; out.Summary != want {
 		t.Errorf("Summary = %q, want %q", out.Summary, want)
 	}
 	out = applyEngine(t, func(r *initRun) { r.res.Applied = true }, nil, nil)

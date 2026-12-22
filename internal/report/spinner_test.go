@@ -186,8 +186,8 @@ func TestElapsedTextIsAClock(t *testing.T) {
 		{-time.Second, "0s"},
 	}
 	for _, c := range cases {
-		if got := elapsedText(c.d); got != c.want {
-			t.Errorf("elapsedText(%v) = %q, want %q", c.d, got, c.want)
+		if got := ElapsedText(c.d); got != c.want {
+			t.Errorf("ElapsedText(%v) = %q, want %q", c.d, got, c.want)
 		}
 	}
 }
