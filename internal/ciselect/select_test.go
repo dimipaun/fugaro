@@ -1228,3 +1228,18 @@ func selectModule(t *testing.T) string {
 	}
 	return module
 }
+
+func TestSelectConsoleFromRawPaths(t *testing.T) {
+	for _, row := range []struct {
+		file string
+		want bool
+	}{
+		{"console/src/main/index.ts", true},
+		{"internal/cli/tell.go", true},
+		{"docs/ci-affected-tests/reconciliation.md", false},
+	} {
+		if got := selectFixture(t, row.file).Console; got != row.want {
+			t.Errorf("Console for %s = %v, want %v", row.file, got, row.want)
+		}
+	}
+}

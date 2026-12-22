@@ -7534,6 +7534,7 @@
       "reads": [
         ".github/workflows/ci.yml",
         "README.md",
+        "console/src/main/index.ts",
         "docs/**",
         "docs/ci-affected-tests/README.md",
         "docs/ci-affected-tests/read-map.json",
@@ -7556,6 +7557,7 @@
         "internal/cli/**",
         "internal/cli/creds.go",
         "internal/cli/docs_*_test.go",
+        "internal/cli/tell.go",
         "internal/infra/tf/faketerraform/main.go",
         "internal/localcfg/localcfg.go",
         "internal/policy/policy.go",

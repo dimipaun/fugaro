@@ -4067,3 +4067,9 @@ dispatch after the copy-in shows.
 **Why a snippet and not a copy of `ci.yml`.** A staged `ci.yml` may differ from the real one only inside the `shard` job (`images/cloudbuild_test.go`'s `TestStagedCIWorkflowIsTheRealOnePlusTheShardTimings`, which exists so an old snapshot cannot revert main's edits), and this change is in the `terraform` job. The two `.snippet` files beside this one are the same case: a change to one line of a workflow a run may not push.
 
 **Copy in.** Apply the edit in `docs/pending-workflows/ci-terraform-root-loop.yml.snippet` to `.github/workflows/ci.yml` (the `for r in installation firebase repo compute workspace; do` of that step becomes `for r in installation firebase compute workspace; do`), commit, then delete the snippet and this section. The `terraform` job passes once the line is in, and `TestCIWorkflowTestsEveryTerraformRoot` turns strict with the snippet gone.
+
+## `ci-console-unit.yml.snippet`
+
+**Status: staged and pending (2026-12-22).** The console's unit suite as a `ci.yml` job, selected by raw path: `ciselect`'s `console` output is true when a changed path is under `console/` or `internal/cli/`, and on a full run.
+
+**Copy in.** Apply the three edits in `docs/pending-workflows/ci-console-unit.yml.snippet` to `.github/workflows/ci.yml` (a `console` output of `select`, its `echo` line, and the `console-unit` job), commit, run `gh workflow run ci --ref main`, then delete the snippet and this section. The job is not named in `scripts/release-gate.sh`.

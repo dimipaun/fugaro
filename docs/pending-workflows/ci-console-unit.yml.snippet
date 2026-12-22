@@ -1,0 +1,37 @@
+# Two edits to .github/workflows/ci.yml, staged here because a Fugaro run
+# cannot push a `.github/workflows/**` change. See
+# docs/pending-workflows/README.md, `## ci-console-unit.yml.snippet`.
+#
+# 1. In the `select` job's `outputs:`, after `rules:`:
+#
+#       console: ${{ steps.select.outputs.console }}
+#
+# 2. In that job's `echo` block, after the `rules=` line:
+#
+#       echo "console=$(jq -r '.console' select.json)"
+#
+# 3. A new job, beside `rules`. Not in scripts/release-gate.sh's names: it runs
+#    only when `console/` or `internal/cli/` changed, and a conditional job
+#    would block a tag.
+
+  console-unit:
+    needs: select
+    if: needs.select.outputs.console == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: console/package.json
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:unit -- --maxWorkers=2
