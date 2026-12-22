@@ -877,8 +877,12 @@ func TestReposAddWritesNoKeyForTheMarkedDefault(t *testing.T) {
 		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"}},
 	}}
 	r.db.Set(projectpolicy.PathShared(), node)
-	if _, _, err := r.enrol(t, enrolRepo, "--no-apply"); err != nil {
+	out, _, err := r.enrol(t, enrolRepo, "--no-apply")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := "left out: [web] run the default entry team, which needs no key"; !strings.Contains(out, want) {
+		t.Errorf("the plan does not say %q:\n%s", want, out)
 	}
 	if got := readFileString(t, r.cfg); strings.Contains(got, "workflow_images") {
 		t.Errorf("the run wrote a key for a workflow on the marked default:\n%s", got)

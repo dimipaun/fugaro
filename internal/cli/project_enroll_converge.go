@@ -704,7 +704,7 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 	}
 	planDefault := jobImageDefaultEntry(lc.ImageCatalogEffective(published), catalog.Backend(lc.Backend()))
 	var next map[string]string
-	var have []string
+	var have, onDefault []string
 	for _, w := range row.Workflows {
 		// The base entry's job is declared whatever the map says, and update drops
 		// a key naming it, so writing one would only be undone.
@@ -726,8 +726,10 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		if _, ok := base[key]; ok {
 			continue
 		}
-		// The launch resolves the default without a key, as update's drop does.
+		// Source default already rules out a pin and an own image, so the zero
+		// Workflow stands in for the pin check workflowKeyRedundant makes.
 		if w.Source == reposViewImageDefault && workflowKeyRedundant(config.Workflow{}, w.Entry, planDefault, node.DefaultEntry()) {
+			onDefault = append(onDefault, w.Name)
 			continue
 		}
 		if next == nil {
@@ -749,6 +751,8 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		plan.imageWhy = "writes " + strings.Join(parts, ", ")
 	case len(have) > 0:
 		plan.imageWhy = "already workflow_images for " + enrolListLine(have)
+	case len(onDefault) > 0:
+		plan.imageWhy = "left out: " + enrolListLine(onDefault) + " run the default entry " + pluginwire.Printable(planDefault) + ", which needs no key"
 	default:
 		plan.imageWhy = "left out: no workflow runs an entry but the base one, so there is no mapping to write"
 	}
