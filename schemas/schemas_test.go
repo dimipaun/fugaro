@@ -4162,7 +4162,6 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 		{"a level that is not a mapping", "agent:\n  levels:\n    l1: claude-haiku-4-5\n", false},
 		{"a fourth level", "agent:\n  levels:\n    l4: { effort: high }\n", false},
 		{"an unknown key in a level", "agent:\n  levels:\n    l2: { rounds: 2 }\n", false},
-		{"an effort outside the five", "agent:\n  levels:\n    l3: { effort: auto }\n", false},
 		{"a focus over the bound", "agent:\n  levels:\n    l1: { focus: " + strings.Repeat("a", 501) + " }\n", false},
 		{"a round count over the bound", "agent: { adversarial_rounds: 11 }\n", false},
 		{"a negative round count", "agent: { adversarial_rounds: -1 }\n", false},
@@ -4227,7 +4226,7 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 	// The schema is the looser side for `none: true` beside another key, which
 	// config.ReviewLevels.Validate refuses at both paths — a level that is off
 	// has no settings — and which $defs.level says in its own description that
-	// it cannot express. The repository's row writes `effort` beside it,
+	// it cannot express. The repository's row writes `focus` beside it,
 	// because a repository's file writes no model at all from release B (the
 	// section above); in the layer, which may write one, `model: none` is the
 	// same switch written the other way with the same asymmetry: the schema
@@ -4237,9 +4236,9 @@ func TestSchemasReviewLevelsMatchDecoder(t *testing.T) {
 		sch        *jsonschema.Schema
 		decode     func(string) []config.Problem
 	}{
-		{"repo", repoHead + "agent:\n  levels:\n    l2: { none: true, effort: high }\n", repoSchema, repoProblems},
+		{"repo", repoHead + "agent:\n  levels:\n    l2: { none: true, focus: x }\n", repoSchema, repoProblems},
 		{"layer", head + "defaults:\n  agent:\n    levels:\n      l2: { none: true, model: claude-opus-5-5 }\n", layerSchema, layerProblems},
-		{"layer, model: none beside another key", head + "defaults:\n  agent:\n    levels:\n      l2: { model: none, effort: high }\n", layerSchema, layerProblems},
+		{"layer, model: none beside another key", head + "defaults:\n  agent:\n    levels:\n      l2: { model: none, focus: x }\n", layerSchema, layerProblems},
 	} {
 		t.Run("schema looser/"+tc.name, func(t *testing.T) {
 			if ps := tc.decode(tc.text); len(ps) == 0 {

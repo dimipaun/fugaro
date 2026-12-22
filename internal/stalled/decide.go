@@ -69,6 +69,9 @@ const (
 	// the evidence is complete and only the person's word may merge it (spec
 	// point 6, D3624).
 	ReasonSecurityPath Reason = "security_path"
+	// ReasonKeptDraft is a pull request the owner asked to keep a draft
+	// (`--draft`): the run ended as asked, so there is nothing to follow up.
+	ReasonKeptDraft Reason = "kept_draft"
 )
 
 // MaxAttempts is how many runs one pull request is given: the run that left it
@@ -216,6 +219,9 @@ type Run struct {
 	// Verdict is the run's deciding review verdict (runstore.VerdictShip
 	// when the review shipped).
 	Verdict string
+	// DraftOnRequest is the record's draft_on_request: the run left the pull
+	// request a draft because it was asked to.
+	DraftOnRequest bool
 }
 
 // Decide is the rule: the pull request and what to do about it.
@@ -233,6 +239,9 @@ func Decide(pr PR) Decision {
 		return stop(ReasonNoRun, "", "")
 	}
 	last := attempts[len(attempts)-1]
+	if last.DraftOnRequest {
+		return stop(ReasonKeptDraft, "", "")
+	}
 	if slices.Contains(needsAPerson, last.Class) {
 		return stop(ReasonNeedsAPerson, last.Class, settingOf(last.Class))
 	}
