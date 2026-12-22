@@ -27,6 +27,45 @@
       }
     },
     {
+      "id": "R1",
+      "title": "effort is the node's alone: C1's layer rows go",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/scope.go",
+          "internal/config/lifted.go",
+          "internal/config/retired.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
+          "schemas/project-repos.schema.json",
+          "schemas/settings.schema.json",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/config/craft_effort_ignored_test.go"
+        ]
+      }
+    },
+    {
+      "id": "P1",
+      "title": "the node's crafts and engines read an effort",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/craft.go",
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/craft_effort_test.go",
+          "internal/credsvc/pool_effort_test.go"
+        ]
+      }
+    },
+    {
       "id": "T1",
       "title": "effort resolves per craft",
       "run": null,
@@ -46,7 +85,7 @@
     },
     {
       "id": "T2",
-      "title": "validation",
+      "title": "validation (local crafts take effort)",
       "run": null,
       "version": null,
       "tier": "small",
@@ -64,11 +103,11 @@
     },
     {
       "id": "T7",
-      "title": "update moves level effort into crafts, once the images are current",
+      "title": "update moves level effort into the local crafts and publishes it to the node once the images and the credentials service are current",
       "run": null,
       "version": null,
       "tier": "large",
-      "size": 3,
+      "size": 3.5,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -76,7 +115,9 @@
           "internal/cli/init_layer_stage.go",
           "internal/cli/config_publish.go",
           "internal/cli/update_effort_migrate_test.go",
-          "internal/cli/update_in_flight_test.go"
+          "internal/cli/update_in_flight_test.go",
+          "internal/cli/init_stages.go",
+          "internal/cli/update_effort_publish_stage.go"
         ]
       }
     },
@@ -96,7 +137,8 @@
           "internal/agent/env.go",
           "internal/runner/stageeffort_test.go",
           "internal/runner/levels_test.go",
-          "internal/runner/reviewartifact_test.go"
+          "internal/runner/reviewartifact_test.go",
+          "internal/runner/poolchoice.go"
         ]
       }
     },
@@ -121,7 +163,7 @@
     },
     {
       "id": "T5b",
-      "title": "the node never carries it; runs show prints it",
+      "title": "the node carries it; runs show prints it",
       "run": null,
       "version": null,
       "tier": "small",
@@ -132,7 +174,8 @@
           "internal/cli/project_cmd.go",
           "internal/cli/runs_show.go",
           "schemas/runs-show.schema.json",
-          "internal/cli/craft_effort_publish_test.go"
+          "internal/cli/craft_effort_publish_test.go",
+          "internal/cli/craft_effort_publish_engines_test.go"
         ]
       }
     },
@@ -394,6 +437,56 @@
     {
       "task": "D1",
       "needs": "T5b",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "R1",
+      "needs": "C1",
+      "reason": "C1 added the fields and rows R1 removes or moves"
+    },
+    {
+      "task": "P1",
+      "needs": "C1",
+      "reason": "the Craft.Effort field the node decodes"
+    },
+    {
+      "task": "T7",
+      "needs": "P1",
+      "reason": "the node must read effort before update publishes one"
+    },
+    {
+      "task": "T7",
+      "needs": "T5b",
+      "reason": "the publisher T7 holds (project_cmd.go)"
+    },
+    {
+      "task": "T5",
+      "needs": "R1",
+      "reason": "the writer rows R1 declares"
+    },
+    {
+      "task": "T3b",
+      "needs": "R1",
+      "reason": "project-repos.schema.json"
+    },
+    {
+      "task": "T3c",
+      "needs": "R1",
+      "reason": "the scope and settings files"
+    },
+    {
+      "task": "T4",
+      "needs": "R1",
+      "reason": "the runner reads the node and the engine only"
+    },
+    {
+      "task": "D1",
+      "needs": "R1",
+      "reason": "what the docs describe"
+    },
+    {
+      "task": "D1",
+      "needs": "P1",
       "reason": "what the docs describe"
     }
   ]

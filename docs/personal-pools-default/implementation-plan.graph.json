@@ -1,0 +1,409 @@
+{
+  "schema_version": 3,
+  "plan": "docs/personal-pools-default/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the list and remove routes' shapes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/personalpool_wire.go",
+          "internal/credsvc/personalpool_wire_test.go"
+        ]
+      },
+      "kind": "contract"
+    },
+    {
+      "id": "S1",
+      "title": "the sole personal pool serves with no designation",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/launcherpool.go",
+          "internal/credsvc/personalpool_route.go",
+          "internal/credsvc/launcherpool_test.go",
+          "internal/credsvc/chain.go"
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "two pools and no designation are refused at the grant",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/slip.go",
+          "internal/creds/slip_chain.go",
+          "internal/creds/slips.go",
+          "internal/credsvc/chain.go",
+          "internal/credsvc/pause.go",
+          "internal/credsvc/slip_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "the list and remove routes",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/personalpool_route.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/personalpool_route_test.go",
+          "internal/credsvc/scope_installation.go",
+          "internal/credsvc/mobile_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "personal by default, --shared, pool mine",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add.go",
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_pool_personal.go",
+          "internal/cli/accounts_add_test.go",
+          "internal/cli/accounts_pool_personal_test.go",
+          "internal/cli/accounts_pool_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L2",
+      "title": "accounts pool ls and rm read and remove your own pools",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_pool_personal.go",
+          "internal/cli/accounts_pool_personal_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L3a",
+      "title": "account commands' next steps name --shared",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_switch.go",
+          "internal/cli/accounts_rm.go",
+          "internal/cli/accounts_craft.go",
+          "internal/cli/accounts_managed.go",
+          "internal/cli/creds.go",
+          "internal/cli/accounts_craft_test.go",
+          "internal/cli/accounts_managed_test.go",
+          "internal/cli/accounts_add_key_test.go",
+          "internal/cli/secrets_allow_test.go",
+          "internal/cli/init_craft_migrate_test.go",
+          "internal/cli/init_policy_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L3b",
+      "title": "the other next steps and descriptions name --shared",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/initsecrets.go",
+          "internal/cli/update_routing_migrate.go",
+          "internal/cli/workspace_project_status.go",
+          "internal/cli/writers_pools.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
+          "internal/cli/update_routing_migrate_test.go",
+          "internal/cli/accounts_add_test.go"
+        ]
+      }
+    },
+    {
+      "id": "X1",
+      "title": "retire doctor's routing-launcher-pool",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_routing.go",
+          "internal/cli/doctor_titles.go",
+          "internal/cli/doctor_routing_test.go"
+        ]
+      }
+    },
+    {
+      "id": "V1",
+      "title": "launcher-pool reaches Vertex only through a pool that holds it",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/chain_spec.go",
+          "internal/infra/chain_spec_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "title": "enforce the budget for a chain that needs it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/budget/model.go",
+          "internal/cli/budget.go",
+          "internal/cli/update_budget_mode.go",
+          "internal/cli/update_budget_mode_test.go",
+          "internal/cli/update_in_flight.go"
+        ]
+      }
+    },
+    {
+      "id": "U1",
+      "title": "update puts launcher-pool first",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_launcher_pool.go",
+          "internal/cli/update_launcher_pool_test.go",
+          "internal/cli/init_stages.go",
+          "internal/cli/update_in_flight.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/personal_pools_default_end_to_end_test.go"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "D1",
+      "title": "security and contract text",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/model-credentials-routing/contract-pools.md",
+          "docs/model-credentials-routing/reconciliation.md"
+        ]
+      }
+    },
+    {
+      "id": "D2",
+      "title": "CLI docs, skills, release note, Check 1520",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/decisions.md",
+          "docs/project-claude-accounts.md",
+          "website/content/cli-reference.md",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
+          "docs/releases/*.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S2",
+      "needs": "S1",
+      "reason": "S2 calls personalPoolsOf, and both write chain.go"
+    },
+    {
+      "task": "S3",
+      "needs": "S1",
+      "reason": "one file, personalpool_route.go"
+    },
+    {
+      "task": "L2",
+      "needs": "C1",
+      "reason": "L2 calls C1's shapes"
+    },
+    {
+      "task": "L2",
+      "needs": "L1",
+      "reason": "the same three CLI files"
+    },
+    {
+      "task": "U1",
+      "needs": "B1",
+      "reason": "U1 calls B1's enforce function"
+    },
+    {
+      "task": "I1",
+      "needs": "C1",
+      "reason": "integration of the broken edge"
+    },
+    {
+      "task": "I1",
+      "needs": "S1",
+      "reason": "end to end"
+    },
+    {
+      "task": "I1",
+      "needs": "S2",
+      "reason": "end to end"
+    },
+    {
+      "task": "I1",
+      "needs": "S3",
+      "reason": "end to end"
+    },
+    {
+      "task": "I1",
+      "needs": "L1",
+      "reason": "end to end"
+    },
+    {
+      "task": "I1",
+      "needs": "L2",
+      "reason": "end to end"
+    },
+    {
+      "task": "D1",
+      "needs": "S1",
+      "reason": "the text states S1's behaviour"
+    },
+    {
+      "task": "D1",
+      "needs": "S2",
+      "reason": "the text states S2's behaviour"
+    },
+    {
+      "task": "D1",
+      "needs": "S3",
+      "reason": "the text states S3's routes"
+    },
+    {
+      "task": "D2",
+      "needs": "L1",
+      "reason": "the text names L1's flags"
+    },
+    {
+      "task": "D2",
+      "needs": "L2",
+      "reason": "the text names L2's output"
+    },
+    {
+      "task": "D2",
+      "needs": "U1",
+      "reason": "the release note states U1's update step"
+    },
+    {
+      "task": "L3a",
+      "needs": "L1",
+      "reason": "the next-step lint needs the --shared flag to exist"
+    },
+    {
+      "task": "L3b",
+      "needs": "L1",
+      "reason": "the next-step lint needs the --shared flag to exist"
+    },
+    {
+      "task": "X1",
+      "needs": "L1",
+      "reason": "the doctor line names --shared, which must exist for the lint"
+    },
+    {
+      "task": "U1",
+      "needs": "V1",
+      "reason": "the insert must not turn Vertex on"
+    },
+    {
+      "task": "D2",
+      "needs": "L3a",
+      "reason": "the text names L3a's lines"
+    },
+    {
+      "task": "D2",
+      "needs": "L3b",
+      "reason": "the text names L3b's lines"
+    },
+    {
+      "task": "D2",
+      "needs": "X1",
+      "reason": "the text drops the retired check"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C1",
+      "was": {
+        "task": "L2",
+        "needs": "S3"
+      },
+      "integration": "I1",
+      "reason": "L2 needs only the list and remove request and answer shapes, not the routes' behaviour"
+    }
+  ],
+  "contract_changes": []
+}
