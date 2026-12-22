@@ -1947,6 +1947,10 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 	if lc.Crafts == (config.Crafts{}) && len(removed) == 0 {
 		return node
 	}
+	// While images or the credentials service predate this release the node
+	// takes no effort from the file: an older reader refuses it (D4644), so the
+	// node's own stands.
+	held := effortHeld(lc)
 	out := config.Crafts{}
 	for _, name := range config.CraftNames {
 		if removed[name] {
@@ -1957,6 +1961,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			continue
 		}
 		c := lc.Crafts.Of(name)
+		if held {
+			c.Effort = ""
+		}
 		if node != nil {
 			q := node.Of(name)
 			if c.Model == "" {
@@ -2118,7 +2125,11 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		for name, e := range cat {
 			out[name] = e
 		}
+		held := effortHeld(lc)
 		for name, e := range lc.Engines {
+			if held {
+				e = withoutEngineEffort(e, cat[name])
+			}
 			out[name] = e
 		}
 		cat = out
@@ -2150,6 +2161,30 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		pick = &out
 	}
 	return cat, pick
+}
+
+// effortHeld is whether a publish from lc leaves its craft efforts off the node.
+func effortHeld(lc *localcfg.Config) bool {
+	why, _ := lc.EffortHold()
+	return why != ""
+}
+
+// withoutEngineEffort is the file's engine with each craft's effort taken from
+// the node's engine of the same name, and a craft that held only an effort
+// dropped: an engine craft with neither model nor effort is no craft.
+func withoutEngineEffort(e, node config.Engine) config.Engine {
+	crafts := make(map[string]config.Craft, len(e.Crafts))
+	for name, c := range e.Crafts {
+		c.Effort = node.Crafts[name].Effort
+		if c != (config.Craft{}) {
+			crafts[name] = c
+		}
+	}
+	e.Crafts = nil
+	if len(crafts) > 0 {
+		e.Crafts = crafts
+	}
+	return e
 }
 
 // enginePickStated is whether the project's pick states a member a publish would

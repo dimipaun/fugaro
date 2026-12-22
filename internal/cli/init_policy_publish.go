@@ -820,6 +820,7 @@ func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 // policy stage call it, so the bytes they write from one local config cannot
 // differ; TestUpdateStageAndTheExplicitDoorBuildTheSameNode is the guard.
 func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, base []byte, exists, seed, removeRouting bool, identities map[string]string) ([]byte, *projectpolicy.Policy, map[string]string, []string, error) {
+	decideEffortHold(ctx, lc)
 	allow, sources, err := publishAllowRepos(ctx, lc, old, seed)
 	if err != nil {
 		return nil, nil, nil, nil, err
