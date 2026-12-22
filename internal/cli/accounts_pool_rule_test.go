@@ -38,7 +38,7 @@ func TestAccountsAddPoolHoldsTheAccountAlone(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a",
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a",
 		"--type", "claude-oauth", "--pool", "paid")
 	if err != nil {
 		t.Fatalf("accounts add --pool: %v\n%s", err, out)
@@ -88,7 +88,7 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 			path := accountsAddFixture(t, accountsAddLocal)
 			ownerAtTheTerminal(t)
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", tc.account,
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", tc.account,
 				"--type", tc.typ)
 			if err != nil {
 				t.Fatalf("accounts add --type %s: %v\n%s", tc.typ, err, out)
@@ -124,7 +124,7 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 			// The name is the credential's own, so the run that spells it out
 			// makes the same edit.
 			explicit := accountsAddFixture(t, accountsAddLocal)
-			if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", tc.account,
+			if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", tc.account,
 				"--type", tc.typ, "--pool", tc.account); err != nil {
 				t.Fatalf("accounts add --pool %s: %v", tc.account, err)
 			}
@@ -147,7 +147,7 @@ func TestAccountsAddPoolJoinsOneThatExists(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal+accountsPoolCredentials+accountsPoolPools)
 	ownerAtTheTerminal(t)
 
-	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "oauth-two",
+	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "oauth-two",
 		"--type", "claude-oauth", "--pool", "claude"); err != nil {
 		t.Fatalf("accounts add --pool on an existing pool: %v", err)
 	}
@@ -190,7 +190,7 @@ func TestAccountsAddPoolRefusesWhatAPoolMayNotHold(t *testing.T) {
 			ownerAtTheTerminal(t)
 			before := readFileString(t, path)
 
-			out, _, err := executeStdin(t, addToken()+"\n", append([]string{"accounts", "add"}, tc.args...)...)
+			out, _, err := executeStdin(t, addToken()+"\n", append([]string{"accounts", "add", "--shared"}, tc.args...)...)
 			if err == nil {
 				t.Fatalf("the write was not refused:\n%s", out)
 			}
@@ -216,7 +216,7 @@ func TestAccountsAddPoolClearsTheRemovalRecord(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal+accountsAddPoolRemovalRecord)
 	ownerAtTheTerminal(t)
 
-	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a",
+	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a",
 		"--type", "claude-oauth", "--pool", "paid"); err != nil {
 		t.Fatalf("accounts add --pool: %v", err)
 	}
@@ -250,7 +250,7 @@ node_removals:
 func TestPoolAddTakesARule(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "--rule", "ordered")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--rule", "ordered")
 	if err != nil {
 		t.Fatalf("accounts pool add --rule: %v\n%s", err, out)
 	}
@@ -276,7 +276,7 @@ func TestPoolAddTakesARule(t *testing.T) {
 func TestPoolAddTakesAServiceAccountPrincipal(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "--service-account", "runner@proj-1234.iam.gserviceaccount.com")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "--service-account", "runner@proj-1234.iam.gserviceaccount.com")
 	if err != nil {
 		t.Fatalf("accounts pool add --service-account: %v\n%s", err, out)
 	}
@@ -313,7 +313,7 @@ func TestPoolAddRefusesARuleTheBlockRefuses(t *testing.T) {
 			path := accountsPoolHome(t, "")
 			before := readFileString(t, path)
 
-			args := append([]string{"accounts", "pool", "add"}, tc.args...)
+			args := append([]string{"accounts", "pool", "add", "--shared"}, tc.args...)
 			out, _, err := execute(t, args...)
 			if err == nil {
 				t.Fatalf("the write was not refused:\n%s", out)
@@ -344,7 +344,7 @@ func TestPoolLsJSONHasNoValue(t *testing.T) {
 	path := accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolLsPools)
 	// The rule the document carries is the one the write put there, read back
 	// through the same command: `accounts pool add --rule` is its writer.
-	if _, _, err := execute(t, "accounts", "pool", "add", "subs", "--rule", "ordered"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "subs", "--rule", "ordered"); err != nil {
 		t.Fatalf("accounts pool add --rule: %v", err)
 	}
 
@@ -687,7 +687,7 @@ func TestAccountsAddReplacingATokenLeavesPoolsAlone(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal+"\ncredentials:\n  - name: legacy\n    type: claude-oauth\n")
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy",
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy",
 		"--type", "claude-oauth")
 	if err != nil {
 		t.Fatalf("accounts add (a replace): %v\n%s", err, out)
@@ -710,7 +710,7 @@ func TestAccountsAddExplicitPoolStillWritesOnAReplace(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy",
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy",
 		"--type", "claude-oauth", "--pool", "paid"); err != nil {
 		t.Fatalf("accounts add --pool (a replace): %v\n%s", err, out)
 	}
@@ -734,7 +734,7 @@ func TestAConfigAccountsAddWritesPublishes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := accountsAddFixture(t, accountsAddLocalTwoRepos+doctorRoutingServes)
 			ownerAtTheTerminal(t)
-			args := []string{"accounts", "add", "team-a", "--type", "claude-oauth"}
+			args := []string{"accounts", "add", "--shared", "team-a", "--type", "claude-oauth"}
 			want := "team-a"
 			if tc.pool != "" {
 				args, want = append(args, "--pool", tc.pool), tc.pool
@@ -767,7 +767,7 @@ func TestAConfigAccountsAddWritesPublishes(t *testing.T) {
 func TestAccountsAddJoinsAPoolUnchanged(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal+accountsPoolCredentials+accountsPoolPools)
 	ownerAtTheTerminal(t)
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "oauth-two",
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "oauth-two",
 		"--type", "claude-oauth", "--pool", "claude"); err != nil {
 		t.Fatalf("accounts add --pool on an existing pool: %v\n%s", err, out)
 	}

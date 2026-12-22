@@ -285,9 +285,13 @@ func (s *selector) run() (Selection, *Config, error) {
 				note += fmt.Sprintf(" (the saved default project %s has no config)", def)
 			}
 		}
+		fix := "run `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+		if !s.agentSession() {
+			fix = "run `fugaro project use <name>`, `export FUGARO_PROJECT=<name>` (or pass --project <name>)"
+		}
 		return Selection{}, nil, &SelectError{Projects: names, Msg: fmt.Sprintf(
-			"several project configs (%s) and nothing selects one%s: run `export FUGARO_PROJECT=<name>` (or pass --project <name>), or run from a checkout whose fugaro.yaml names its project",
-			strings.Join(names, ", "), note)}
+			"several project configs (%s) and nothing selects one%s: %s, or run from a checkout whose fugaro.yaml names its project",
+			strings.Join(names, ", "), note, fix)}
 	}
 }
 
