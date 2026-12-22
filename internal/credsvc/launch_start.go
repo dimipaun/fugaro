@@ -380,20 +380,19 @@ func (s *Server) launchRecord(ctx context.Context, ask launchedAsk) (rec identit
 }
 
 // launchBranch is the branch the run's identity may push, from the task alone:
-// none for a review, an artifact or an evaluate run, the run's own otherwise,
-// and a follow-up's own branch when it is one of this installation's.
+// the run's own for an implementing run, none for any other mode, and a follow-up's own branch when it is one of this installation's.
 func launchBranch(spec task.Spec) (string, bool) {
+	implements := spec.ReviewPRs == nil && (spec.Mode == "" || spec.Mode == recipe.ModeImplement)
 	// run_branch is the launcher's word and a queued task.json can be rewritten
 	// (F27), so it is pinned to this run's own ID here and nowhere else is trusted.
 	if spec.RunBranch != "" {
 		root, ok := task.BranchRunID(spec.RunBranch)
-		if !ok || root != spec.RunID || spec.Branch != "" || spec.ReviewPRs != nil ||
-			spec.Mode == recipe.ModeArtifact || spec.Mode == recipe.ModeEvaluate {
+		if !ok || root != spec.RunID || spec.Branch != "" || !implements {
 			return "", false
 		}
 		return spec.RunBranch, true
 	}
-	if spec.ReviewPRs != nil || spec.Mode == recipe.ModeArtifact || spec.Mode == recipe.ModeEvaluate {
+	if !implements {
 		return "", true
 	}
 	if spec.Branch == "" {
