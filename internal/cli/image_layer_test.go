@@ -28,44 +28,22 @@ import (
 func TestReadLayerCopyMissingSaysPublish(t *testing.T) {
 	f := newCloudFixture(t)
 	slug := mustSlug("github", "acme/other")
-	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
+	_, err := readReposCopy(context.Background(), f.bucket, slug)
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "the project layer copy "+config.ReposCopyKey(slug)+" is missing: run fugaro config publish, then the build again") {
 		t.Fatalf("a missing copy: %v", err)
 	}
 }
 
-// Review fix (2): the daily check job's rebuilds read the copy without ever
-// writing it (Task 15), so a mismatch there is not fixed by "run the build
-// again" alone: the copy itself may be the stale thing, which only fugaro
-// config publish (re-copying every repository) corrects.
-//
-// Mutation (run, restore): drop the ", or run fugaro config publish if it
-// is stale" suffix from the mismatch message, and this test fails.
-func TestReadLayerCopyMismatchSuggestsPublish(t *testing.T) {
-	f := newCloudFixture(t)
-	slug := mustSlug("github", "acme/other")
-	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
-	_, err := readReposCopy(context.Background(), f.bucket, slug, strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "run the build again, or run fugaro config publish if it is stale") {
-		t.Fatalf("a mismatched copy: %v", err)
-	}
-}
-
-func TestImageRenderReadsTheCopyAndChecksItsSum(t *testing.T) {
+func TestImageRenderReadsTheCopy(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, "")
 	layerCheckout(t, f, minimalAnchored)
 	slug := mustSlug("github", "acme/other")
 	writeBucketFile(t, f, config.ReposCopyKey(slug), testProjectLayer)
-	sum := config.LayerSum([]byte(testProjectLayer))
-	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", sum)
+	out, _, err := execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug)
 	if err != nil || !strings.Contains(out, "FROM") {
 		t.Fatalf("out %q, err %v", out, err)
-	}
-	_, _, err = execute(t, "image", "render", "--repos-bucket", f.bucket, "--repos-slug", slug, "--repos-sha256", strings.Repeat("0", 64))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "changed while the build was queued") {
-		t.Fatalf("a stale sum: %v", err)
 	}
 }
 
