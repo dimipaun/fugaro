@@ -252,7 +252,7 @@ func (r *run) resolveMixedStages(ctx context.Context) (map[string]string, error)
 		// only one that mounts its token — and would write an account into the
 		// record that did not answer it.
 		if own := r.launchAccount(); own != "" && name != own {
-			if err := r.admitStageAccount(p, stage, own, name); err != nil {
+			if err := r.admitStageAccount(ctx, p, stage, own, name); err != nil {
 				return nil, err
 			}
 			r.d.Log.Info("the stage keeps the account this run was launched with",
@@ -315,7 +315,7 @@ func (r *run) launchAccount() string {
 // project job's provider is the one its own name pins, a profile job's and a
 // per-repository run's the kind the slug derives. A run admitted to a project
 // job is therefore judged by that kind and not by its slug.
-func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string) error {
+func (r *run) admitStageAccount(ctx context.Context, p *projectpolicy.Policy, stage, own, node string) error {
 	acct, ok := p.Accounts[own]
 	if !ok {
 		return nil
@@ -331,7 +331,11 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 	if canonical == "" {
 		return fmt.Errorf("stage %s keeps account %q, but %s cannot be named for the project's allow_repos; the run stops", stage, own, r.spec.Repo)
 	}
-	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
+	admits, err := projectpolicy.AdmitRepoIn(ctx, r.projects, acct.Reach(), p.BitbucketProjectPins, canonical)
+	if err != nil {
+		return fmt.Errorf("stage %s keeps account %q: %w", stage, own, err)
+	}
+	if admits {
 		return nil
 	}
 	return fmt.Errorf("stage %s keeps account %q, but the project's allow_repos does not admit %s; the run stops", stage, own, canonical)
