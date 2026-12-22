@@ -196,7 +196,7 @@ func TestContextRefBitbucketWithNoService(t *testing.T) {
 }
 
 func TestContextRefBitbucketNotAdmitted(t *testing.T) {
-	rd, _ := bbRefProxy(t, 400, `{"error":"request refused"}`)
+	rd, _ := bbRefProxy(t, 400, `{"error":"request refused: not_admitted"}`)
 	_, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", rd)
 	if err == nil || !strings.Contains(err.Error(), "project repos add "+bbContextRepo+" --allow-list-only") {
 		t.Fatalf("err = %v, want the allow-list line", err)
@@ -271,5 +271,19 @@ func TestFanOutMixedProvidersReadNoContextRef(t *testing.T) {
 	}
 	if len(*kinds) != 0 {
 		t.Fatalf("the refused fan-out read refs as %v", *kinds)
+	}
+}
+
+func TestContextRefBitbucketOtherRefusalsAreOneLine(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{{400, `{"error":"request refused: proxy_off"}`}, {503, "line one\r\nforged: line\n" + strings.Repeat("x", 600)}} {
+		rd, _ := bbRefProxy(t, tc.status, tc.body)
+		_, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", rd)
+		if err == nil || strings.ContainsAny(err.Error(), "\r\n") || strings.Contains(err.Error(), "forged") || strings.Contains(err.Error(), "allow-list-only") || !strings.Contains(err.Error(), "HTTP ") {
+			t.Fatalf("HTTP %d: err = %v, want one line with the status and no body", tc.status, err)
+		}
+		fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
 	}
 }

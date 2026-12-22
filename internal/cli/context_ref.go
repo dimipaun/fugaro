@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/gitproxy"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -163,13 +164,18 @@ func resolveBitbucketContextRef(ctx context.Context, repo, ref string, rd contex
 	defer cancel()
 	sha, err := r.ResolveRef(cctx, ref)
 	var se *httpjson.StatusError
+	if !errors.As(err, &se) {
+		return sha, err
+	}
 	switch {
-	case errors.As(err, &se) && se.Status == http.StatusNotFound:
+	// ResolveRef's own miss; an upstream 404 (repository gone or hidden) says nothing of the ref.
+	case se.Status == http.StatusNotFound && strings.HasPrefix(se.Body, "no branch or tag named "):
 		return "", fmt.Errorf("%s has no branch or tag named %s", repo, ref)
-	case errors.As(err, &se) && se.Status == http.StatusBadRequest:
+	case se.Status == http.StatusBadRequest && strings.Contains(se.Body, gitproxy.ReasonNotAdmitted):
 		return "", fmt.Errorf("%s is not admitted: run `%s project repos add %s --allow-list-only`", repo, selfCommand(), repo)
 	}
-	return sha, err
+	// The body is the service's or Bitbucket's text, never echoed.
+	return "", fmt.Errorf("could not read the refs of %s through the credentials service (HTTP %d)", repo, se.Status)
 }
 
 // pinContextRefs turns the flag's owner/name@ref entries into owner/name@<sha>;
