@@ -1,0 +1,429 @@
+{
+ "schema_version": 3,
+ "plan": "docs/upstream-handoff/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "P0",
+   "title": "publication shapes, fenced from the start",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "internal/task/task.go",
+     "schemas/task.schema.json",
+     "schemas/result.schema.json",
+     "internal/cli/orchestrator_launcher.go"
+    ]
+   }
+  },
+  {
+   "id": "IC1",
+   "title": "item fields, schema 6",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/state.go",
+     "internal/orchestrator/patch.go",
+     "internal/orchestrator/validate.go",
+     "schemas/orchestrator-state.schema.json",
+     "schemas/orchestrator-patch.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "IC2",
+   "title": "the upstream read, the ready unlock and the dead upstream",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/intent.go",
+     "internal/orchestrator/tick.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/orchestrator/upstream_test.go",
+     "internal/cli/orchestrator_run_upstream_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IC3",
+   "title": "the launch pins @item",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/launch.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_state.go",
+     "internal/cli/orchestrator_launcher_context_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IC4",
+   "title": "the Starter's upstream seam",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/stalled_tick.go",
+     "internal/cli/orchestrator_serve.go",
+     "internal/orchestrator/starter_upstream_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the configuration",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/publications_test.go",
+     "schemas/fugaro.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "--publish and its carry",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/exec.go",
+     "internal/cli/followup.go",
+     "internal/cli/run_publish_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "the runner publishes",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/publish.go",
+     "internal/runner/publish_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/workflowsecrets.go"
+    ]
+   }
+  },
+  {
+   "id": "P4",
+   "title": "showing a publication",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_show.go",
+     "schemas/runs-show.schema.json",
+     "internal/runner/report.go",
+     "internal/cli/runs_show_publications_test.go",
+     "internal/runner/report_publications_test.go"
+    ]
+   }
+  },
+  {
+   "id": "H1",
+   "title": "--publication-from",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/publication_from.go",
+     "internal/cli/publication_from_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "H2",
+   "title": "the version in the environment and the prompt",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/runner.go",
+     "internal/runner/agentenv.go",
+     "internal/runner/prompts.go",
+     "internal/runner/publication_env_test.go"
+    ]
+   }
+  },
+  {
+   "id": "H3",
+   "title": "an item takes a publication",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/launch.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_launcher_publication_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "end to end",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/publication_e2e_test.go",
+     "internal/cli/orchestrator_item_context_e2e_test.go",
+     "internal/runner/context_pin_branch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "documents",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/upstream-handoff/usage.md",
+     "docs/upstream-handoff/README.md",
+     "plugin/skills/orchestrator/SKILL.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "IC2",
+   "needs": "IC1",
+   "reason": "the fields"
+  },
+  {
+   "task": "IC2",
+   "needs": "P0",
+   "reason": "the Publication type"
+  },
+  {
+   "task": "IC3",
+   "needs": "IC1",
+   "reason": "the fields"
+  },
+  {
+   "task": "IC3",
+   "needs": "P0",
+   "reason": "P0 writes orchestrator_launcher.go first"
+  },
+  {
+   "task": "P2",
+   "needs": "P0",
+   "reason": "the task field"
+  },
+  {
+   "task": "P2",
+   "needs": "P1",
+   "reason": "the config type"
+  },
+  {
+   "task": "P3",
+   "needs": "P0",
+   "reason": "the types"
+  },
+  {
+   "task": "P3",
+   "needs": "P1",
+   "reason": "the config type"
+  },
+  {
+   "task": "P4",
+   "needs": "P0",
+   "reason": "the record type"
+  },
+  {
+   "task": "H1",
+   "needs": "P0",
+   "reason": "the shapes"
+  },
+  {
+   "task": "H1",
+   "needs": "P2",
+   "reason": "both write run.go and the working skill"
+  },
+  {
+   "task": "H2",
+   "needs": "P0",
+   "reason": "the shapes"
+  },
+  {
+   "task": "H2",
+   "needs": "P3",
+   "reason": "both write runner.go"
+  },
+  {
+   "task": "H3",
+   "needs": "IC3",
+   "reason": "both write launch.go and orchestrator_launcher.go"
+  },
+  {
+   "task": "H3",
+   "needs": "IC2",
+   "reason": "upstreamRecord, behaviour"
+  },
+  {
+   "task": "H3",
+   "needs": "P2",
+   "reason": "its name check, behaviour"
+  },
+  {
+   "task": "H3",
+   "needs": "P0",
+   "reason": "the shapes"
+  },
+  {
+   "task": "E1",
+   "needs": "P2",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "P3",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "P4",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "H1",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "H2",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "H3",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "IC2",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "E1",
+   "needs": "IC3",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "D1",
+   "needs": "P3",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H1",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H2",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H3",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "IC2",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "IC3",
+   "reason": "it documents its behaviour"
+  },
+  {
+   "task": "IC4",
+   "needs": "IC2",
+   "reason": "upstreamRecord, and both write tick.go"
+  },
+  {
+   "task": "IC3",
+   "needs": "IC4",
+   "reason": "the seam, and both write launch.go"
+  },
+  {
+   "task": "E1",
+   "needs": "IC4",
+   "reason": "it exercises it"
+  },
+  {
+   "task": "D1",
+   "needs": "IC4",
+   "reason": "it documents its behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
