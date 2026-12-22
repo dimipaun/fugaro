@@ -1184,6 +1184,8 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 		{PoolDesignatePath, false},
 		{PersonalPoolPath, false},
 		{PersonalPoolGetPath, false},
+		{PersonalPoolListPath, false},
+		{PersonalPoolRmPath, false},
 		{SlipClaimPath, true},
 		{WorkflowSecretsPath, true},
 		{BuildTokenPath, false},

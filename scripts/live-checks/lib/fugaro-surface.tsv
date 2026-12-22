@@ -363,6 +363,7 @@ flag	accounts pool ls	value		--config
 flag	accounts pool ls	value		--gcp-project
 flag	accounts pool ls	value		--project
 flag	accounts pool ls	value		--region
+flag	accounts pool rm	bool		--shared
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
 flag	accounts pool rm-member	bool		--json
@@ -804,7 +805,6 @@ flag	image render	bool	-h	--help
 flag	image render	value		--cloud-outputs
 flag	image render	value		--key
 flag	image render	value		--repos-bucket
-flag	image render	value		--repos-sha256
 flag	image render	value		--repos-slug
 flag	image render	value		--workflow
 flag	image rm	bool		--no-apply
@@ -1303,6 +1303,7 @@ flag	run	bool		--allow-duplicate
 flag	run	bool		--change-set
 flag	run	bool		--code-only
 flag	run	bool		--commit-reports
+flag	run	bool		--draft
 flag	run	bool		--fan-out
 flag	run	bool		--json
 flag	run	bool		--no-budget-check

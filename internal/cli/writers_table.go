@@ -45,6 +45,13 @@ func init() {
 			panic(err)
 		}
 	}
+	if err := settings.RegisterWriter("orchestrator_enabled", settings.Writer{
+		Command: "fugaro project orchestrator",
+		Argv:    []string{"project", "orchestrator", "off"},
+		Store:   settings.StoreNode,
+	}); err != nil {
+		panic(err)
+	}
 }
 
 // writersBudgetRows is the budget's own writers (contract §4): the caps and the
