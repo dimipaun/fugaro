@@ -301,6 +301,22 @@
           "docs/releases/*.md"
         ]
       }
+    },
+    {
+      "id": "E1",
+      "title": "a checkout's effort is ignored",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/agent/env.go",
+          "internal/runner/stageeffort_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -488,6 +504,16 @@
       "task": "D1",
       "needs": "P1",
       "reason": "what the docs describe"
+    },
+    {
+      "task": "E1",
+      "needs": "T4",
+      "reason": "the stage's effort"
+    },
+    {
+      "task": "E1",
+      "needs": "D1",
+      "reason": "the docs already state the rule"
     }
   ]
 }
