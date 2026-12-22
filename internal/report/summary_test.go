@@ -97,9 +97,28 @@ func TestSummaryBlockFencedByRules(t *testing.T) {
 		b.Render(&buf, Style{})
 		lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
 		first, last := lines[0], lines[len(lines)-1]
-		if first != last || strings.Trim(first, "─-") != "" || len(first) == 0 {
-			t.Errorf("ascii=%v: the block must open and close on a rule:\n%s", ascii, buf.String())
+		bar := "─"
+		if ascii {
+			bar = "-"
 		}
+		open := strings.Repeat(bar, 25) + " SUMMARY " + strings.Repeat(bar, 26)
+		if first != open || last != strings.Repeat(bar, 60) {
+			t.Errorf("ascii=%v: the block must open on the SUMMARY rule and close on a bare one:\n%s", ascii, buf.String())
+		}
+	}
+}
+
+func TestSummaryBlockLabelInASCII(t *testing.T) {
+	b := sampleBlock()
+	b.ASCII, b.Header = true, ""
+	var buf bytes.Buffer
+	b.Render(&buf, Style{})
+	lines := strings.Split(buf.String(), "\n")
+	if want := strings.Repeat("-", 25) + " SUMMARY " + strings.Repeat("-", 26); lines[0] != want {
+		t.Errorf("opening rule = %q, want %q", lines[0], want)
+	}
+	if lines[1] == "" {
+		t.Errorf("an empty header prints a blank line:\n%s", buf.String())
 	}
 }
 
