@@ -1,6 +1,6 @@
 # Your own pool at the grant
 
-Status: plan only; nothing is implemented; no task approved.
+Status: plan only; nothing is implemented; the one task (G1) approved by the owner on 2026-12-21, not launched.
 
 Owner: Dimi Paun. `spec.md` is issue #6161, reconciled and planned on 2026-12-21.
 

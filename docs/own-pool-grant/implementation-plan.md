@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; no task approved.** For 0.46.0 (D4780), landed before personal-pools-default S2 (D4781).
+**Status: nothing is implemented; G1 approved by the owner on 2026-12-21, not launched.** For 0.46.0 (D4780), landed before personal-pools-default S2 (D4781).
 
 ## Conventions
 
