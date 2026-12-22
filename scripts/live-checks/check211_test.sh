@@ -1118,12 +1118,12 @@ test_the_branch_lock_key_is_not_a_published_branch() {
   expect_contains "$out" "the branch lock's key alone and never pushes it" "the branch lock's key: why it is not a push"
 }
 
-test_a_slugged_lock_key_is_not_a_published_branch() {
+test_a_slugged_branch_on_a_judge_row_is_a_finding() {
   local dir=$work/slugged
   prepare "$dir"
   run_check "$dir" FAKE_MODE=rows-slugged
-  expect_status "$status" 0 "a slugged lock key"
-  expect_contains "$out" "FACT publishes-nothing: PASS" "a slugged lock key: the row"
+  expect_status "$status" 1 "a slugged branch"
+  expect_contains "$out" "FACT publishes-nothing: FAIL" "a slugged branch: the row"
 }
 
 test_a_row_with_no_branch_at_all_is_not_a_finding() {
@@ -1606,7 +1606,7 @@ t test_a_run_the_cancel_does_not_end_is_a_finding
 t test_a_run_the_runs_list_does_not_carry_is_a_finding
 t test_a_row_without_a_ref_is_not_measured
 t test_the_branch_lock_key_is_not_a_published_branch
-t test_a_slugged_lock_key_is_not_a_published_branch
+t test_a_slugged_branch_on_a_judge_row_is_a_finding
 t test_a_row_with_no_branch_at_all_is_not_a_finding
 t test_a_run_that_published_a_branch_is_a_finding
 t test_a_run_that_opened_a_pull_request_is_a_finding
