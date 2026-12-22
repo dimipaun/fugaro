@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 )
 
@@ -159,7 +160,8 @@ func (r *run) startEgressListener(ctx context.Context) error {
 	}
 	r.egressList = allow
 	r.egressSock = filepath.Join(r.d.StateDir, egressSocketName)
-	e, err := startEgress(ctx, r.egressSock, allow)
+	// The launcher's variable is taken at its word: it only ever tightens.
+	e, err := startEgress(ctx, r.egressSock, allow, backend.DockerLocalCodec().On(r.jobEnv))
 	if err != nil {
 		return err
 	}
