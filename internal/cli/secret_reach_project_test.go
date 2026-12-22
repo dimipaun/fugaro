@@ -101,3 +101,32 @@ func TestSettingsAccessProjectPattern(t *testing.T) {
 		}
 	}
 }
+
+// A published pin holds both readers to its project though the key still
+// matches.
+func TestSecretReachAndSettingsAccessHoldPins(t *testing.T) {
+	grant := accesslib.Grant{User: accessOperator, Role: accesslib.RoleAdmin,
+		Scope: accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"bitbucket/workspace-a/core/*"}}}
+	userPairAs(t, accessOperator)
+	for uuid, want := range map[string]bool{"{p1}": true, "{p9}": false} {
+		f := &fakeProjects{keys: map[string]string{projectCanon: "core"}, uuids: map[string]string{projectCanon: uuid}}
+		useFakeProjects(t, f)
+		lb := newLaunchBudget(t, "enforce")
+		publishPolicy(t, lb, `{"version":9,"allow_repos":["*"],"bitbucket_project_pins":{"workspace-a%2Fcore":"{p1}"}}`)
+		lc := fileEnv(t, lb.cloudFixture).lc
+		cfg := projectSecretConfig(config.AnthropicSecret)
+		lc.Repos, lc.ProjectSecrets = cfg.Repos, cfg.ProjectSecrets
+
+		p := &copyPlan{lc: lc}
+		if got, err := p.projectKeyReaches(context.Background(), projectRepo); err != nil || got != want {
+			t.Errorf("UUID %s: reaches %v, %v, want %v", uuid, got, err, want)
+		}
+		in := accesslib.Input{AllowRepos: settingsAccessEveryRepo, Grants: []accesslib.Grant{grant},
+			ProjectPins: map[string]string{"workspace-a/core": "{p1}"}}
+		err := settingsAccessJudge(context.Background(), in, newBBProjects(lc), accesslib.ActionManageRepo, "settings set",
+			func() (string, error) { return projectCanon, nil })
+		if (err == nil) != want {
+			t.Errorf("UUID %s: settings access %v, want allowed %v", uuid, err, want)
+		}
+	}
+}

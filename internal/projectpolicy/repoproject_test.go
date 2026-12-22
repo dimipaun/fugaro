@@ -37,7 +37,7 @@ func (f *fakeResolver) RepoProject(context.Context, string) (RepoProject, error)
 	return f.proj, f.err
 }
 
-func TestAdmitRepoInStubAsksResolver(t *testing.T) {
+func TestAdmitRepoInAsksResolver(t *testing.T) {
 	const repo = "bitbucket/acme/app"
 	boom := errors.New("boom")
 	for _, c := range []struct {
@@ -95,6 +95,26 @@ func TestProjectPinsRoundTripThroughRTDB(t *testing.T) {
 		var pins ProjectPins
 		if err := json.Unmarshal([]byte(twice), &pins); err == nil {
 			t.Errorf("%s accepted", twice)
+		}
+	}
+}
+
+func TestAdmitRepoInHoldsPins(t *testing.T) {
+	patterns := []string{"bitbucket/acme/core/*"}
+	pins := map[string]string{"acme/core": "{u1}"}
+	for name, c := range map[string]struct {
+		proj RepoProject
+		ok   bool
+	}{
+		"the pinned project":       {RepoProject{Key: "CORE", UUID: "{u1}"}, true},
+		"renamed, same UUID":       {RepoProject{Key: "NEW", UUID: "{u1}"}, true},
+		"the key reused":           {RepoProject{Key: "CORE", UUID: "{u2}"}, false},
+		"an answer without a UUID": {RepoProject{Key: "CORE"}, false},
+		"no project":               {RepoProject{}, false},
+	} {
+		got, err := AdmitRepoIn(context.Background(), &fakeResolver{proj: c.proj}, patterns, pins, "bitbucket/acme/app")
+		if got != c.ok || err != nil {
+			t.Errorf("%s: admitted %v, %v; want %v", name, got, err, c.ok)
 		}
 	}
 }

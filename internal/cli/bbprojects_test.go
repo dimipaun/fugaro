@@ -20,6 +20,7 @@ import (
 type fakeProjects struct {
 	asked [][]string
 	keys  map[string]string // canonical to project key; "" is "none"
+	uuids map[string]string
 	err   error
 }
 
@@ -28,7 +29,7 @@ func (f *fakeProjects) PersonProjects(_ context.Context, req creds.PersonProject
 	var a creds.PersonProjectsAnswer
 	for _, r := range req.Repositories {
 		if key, ok := f.keys[r]; ok {
-			a.Repositories = append(a.Repositories, creds.RepositoryProject{Repository: r, Key: key})
+			a.Repositories = append(a.Repositories, creds.RepositoryProject{Repository: r, Key: key, UUID: f.uuids[r]})
 		}
 	}
 	return a, f.err
