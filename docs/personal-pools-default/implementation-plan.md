@@ -64,7 +64,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests (new): `TestGrantRefusesTwoPoolsWithNoDesignation`, `TestGrantServesOnePoolWithNoDesignation`, `TestGrantKeepsAResumesPool`, `TestGrantPinsTheResolvedPool`, `TestADesignationIsNotPinned`, `TestASecondPoolMidRunKeepsThePinnedPool`, `TestAPinnedPoolSurvivesAPauseAndResume` (through a real pause record), `TestAPinnedPoolNeverShadowsAPublishedName`, `TestASlipWithoutAPinResolvesPerCall`, `TestASlipWithoutTheFieldStillDecodes`. Existing: `TestPoolShapesAreStable` (in `internal/creds`, the slip's shape).
 - Command: `go test ./internal/credsvc/ -run 'TestGrant|TestSlip|TestASecondPoolMidRun|TestAPinnedPool|TestADesignationIsNotPinned|TestASlipWithoutAPin|TestASlipWithoutTheField|TestChain|TestPause' -count=1 && go test ./internal/creds/ -run 'TestPoolShapesAreStable|TestSlip' -count=1`
 - Red step: `TestGrantRefusesTwoPoolsWithNoDesignation` fails today (the grant succeeds).
-- Depends on: S1 (calls `personalPoolsOf`, and both write `chain.go`: kept).
+- Depends on: S1 (calls `personalPoolsOf`, and both write `chain.go`: kept); own-pool-grant G1 lands first, since both rewrite `grantPool` ([D4781](../own-pool-grant/reconciliation.md)).
 - Commit: `credsvc: two pools of your own are refused at launch; the grant pins the pool it resolved (D4762, D4770)`
 - Reviewer tier: opus, independent review; land only on the owner's word.
 

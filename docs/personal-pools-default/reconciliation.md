@@ -93,7 +93,7 @@ Checked against `origin/main` at `70177c4901`, 2026-12-21. Where this disagrees 
 - **O2 (review round 3), settled 2026-12-21.** The pin files are named in L1, L3a and L3b (found by `git grep` of each message); no level-1 task shares one. `internal/cli/apply_enforce_test.go` is run, not edited.
 - **O3 (review round 3), answered 2026-12-21: accept the window** (not the recommendation, which was: S2 checks the rollout and delays the pin a release if revisions overlap). During a service rollout, a call an old revision reads with `resolved_pool` may be refused. Accepted as a limit; S2's PR states it, and no test pins it.
 - **O4 (review round 3), settled 2026-12-21.** It does not: it tests overlap. R9 is amended to a prefix test.
-- **O1 (F15).** `fugaro run --pool <your own pool>` is refused at the grant today. Out of this plan's scope: the plan never sends a person there. Follow-up: #6161.
+- **O1 (F15).** `fugaro run --pool <your own pool>` is refused at the grant today. Out of this plan's scope: the plan never sends a person there. Follow-up: #6161, planned in [own-pool-grant](../own-pool-grant/).
 
 - **T1 (D4763 + D4769 against D1542's spirit).** `update` now writes budget caps nobody typed. D4766 keeps a chosen mode, but a project whose mode was seeded and never chosen gets $50/day global, $20/day per repository and $5 per run. A busy project can hit them and halt runs. Recorded as the owner's answer. Made conspicuous, not removed (R13): the update summary's To do names the figures until an owner sets them.
 
