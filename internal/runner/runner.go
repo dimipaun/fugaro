@@ -411,6 +411,8 @@ type run struct {
 	// the Firebase identity it is read with, so the node is read once, decoded
 	// once and its token taken once (projectpolicy.go).
 	projPolicy policyRead
+	// projects is the service's answer for project patterns, nil until asked.
+	projects projectpolicy.ProjectResolver
 	// routedClaude is the switch applyRouting applied to this run's pins, nil
 	// when it applied none (no switch, or a state with nothing to act on: the
 	// gateway off, via direct, via auto under a Vertex run or with an Anthropic
@@ -3148,7 +3150,7 @@ func (r *run) nestedEndpoint(ctx context.Context, what, remote string) (endpoint
 	if err != nil {
 		return "", false, err
 	}
-	if !found || p == nil || p.BitbucketToken == nil || !projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) {
+	if !found || p == nil || p.BitbucketToken == nil || !(projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) || projectPatternNames(p.BitbucketToken.AllowRepos, canonical)) {
 		return "", false, fmt.Errorf("%s is the repository %s, which this run's Bitbucket access does not cover: a submodule's fetch and an LFS object's reach bitbucket.org through the installation's credentials service, which serves a repository only when the published policy's bitbucket_token.allow_repos covers it (the block is derived at publish time from project_secrets.%s.allow_data_to). Add the repository with 'fugaro secrets allow %s %s', then run 'fugaro update', which publishes the widened list. The run stops before the agent starts and before any git credential is requested", what, canonical, config.BitbucketSecret, config.BitbucketSecret, repo)
 	}
 	return strings.TrimSuffix(r.forward.URL(), "/") + "/" + repo, true, nil

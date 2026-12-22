@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -515,18 +517,18 @@ func remoteAdmissionErr(remote, kind, repo, slug string) error {
 // sharedJobNeedsTheProxy (runner.go) stops it before it clones. The class is
 // still the run's own marker and the matched candidate's and never a suffix
 // read back out of the job's name (R2-5), but nothing here reads it any more.
-func (r *run) proxiedBitbucket(p *projectpolicy.Policy, found bool, kind, repo string) bool {
+func (r *run) proxiedBitbucket(ctx context.Context, p *projectpolicy.Policy, found bool, kind, repo string) (bool, error) {
 	if kind != gitprov.KindBitbucket || !found || p == nil || p.BitbucketToken == nil || !p.BitbucketToken.Proxy {
-		return false
+		return false, nil
 	}
 	if envLookup(r.d.Env, providers.EnvCredentialsServiceURL) == "" {
-		return false
+		return false, nil
 	}
 	canonical, err := projectpolicy.Canonical(kind, repo)
 	if err != nil {
-		return false
+		return false, nil
 	}
-	return projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical)
+	return projectpolicy.AdmitRepoIn(ctx, r.projects, p.BitbucketToken.AllowRepos, p.BitbucketProjectPins, canonical)
 }
 
 // proxiedOpener builds the opener a proxied run opens its Bitbucket provider
@@ -1267,7 +1269,12 @@ func (r *run) admissionCheck(ctx context.Context) error {
 	// the forwarder, the credential URL, the provider and the git environment
 	// -- so that no second reader can disagree with this one about which of
 	// them a repository is.
-	r.proxied = r.proxiedBitbucket(p, found, kind, repo)
+	if err := r.askRunProjects(ctx, p, found, kind, repo); err != nil {
+		return err
+	}
+	if r.proxied, err = r.proxiedBitbucket(ctx, p, found, kind, repo); err != nil {
+		return err
+	}
 	if !project {
 		// The remote is where the clone comes from, and on a per-repository job
 		// it is the job's own environment (Deps.Remote, RemoteEnv) or the origin
@@ -1336,7 +1343,7 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// it (projectpolicy.AdmissionRefusal), and its project-list branch is
 		// the very sentence the launcher's advisory twin prints
 		// (projectpolicy.NotAdmitted), so the two cannot drift apart.
-		refusal, err := p.AdmissionRefusal(job.Profile, canonical)
+		refusal, err := p.AdmissionRefusalIn(ctx, r.projects, job.Profile, canonical)
 		if err != nil {
 			return fmt.Errorf("this run is in the project job %s: %w", job.name(), err)
 		}
@@ -1345,11 +1352,95 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		}
 		return nil
 	}
-	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+	admitted, err := projectpolicy.AdmitRepoIn(ctx, r.projects, p.AllowRepos, p.BitbucketProjectPins, canonical)
+	if err != nil {
+		return err
+	}
+	if !admitted {
 		// The refusal itself is projectpolicy's, so the launcher's advisory
 		// twin (internal/cli) refuses a launch with the same message; the
 		// sentence about what stops is this check's own.
 		return fmt.Errorf("%s. The run stops before any lease exists", projectpolicy.NotAdmitted(p.AllowRepos, canonical))
 	}
+	return nil
+}
+
+// runProjects is the run's held answer (R14). A repository it lacks is an error,
+// never "in no project".
+type runProjects struct {
+	by  map[string]projectpolicy.RepoProject
+	err error
+}
+
+func (p *runProjects) RepoProject(_ context.Context, canonical string) (projectpolicy.RepoProject, error) {
+	if p.err != nil {
+		return projectpolicy.RepoProject{}, p.err
+	}
+	proj, ok := p.by[canonical]
+	if !ok {
+		return proj, fmt.Errorf("the credentials service did not answer which Bitbucket project %s is in: launch again", canonical)
+	}
+	return proj, nil
+}
+
+// projectPatternNames reports whether a project pattern names canonical's workspace.
+func projectPatternNames(patterns []string, canonical string) bool {
+	c := strings.Split(canonical, "/")
+	return len(c) == 3 && c[0] == "bitbucket" && slices.ContainsFunc(patterns, func(p string) bool {
+		ws, _, _, ok := projectpolicy.ProjectPattern(p)
+		return ok && ws == c[1]
+	})
+}
+
+// askRunProjects asks the service once, only when a project pattern names the
+// workspace of the run's repository or a context repository. Otherwise
+// r.projects stays a literal nil.
+func (r *run) askRunProjects(ctx context.Context, p *projectpolicy.Policy, found bool, kind, repo string) error {
+	if !found || p == nil || kind != gitprov.KindBitbucket {
+		return nil
+	}
+	patterns := slices.Clone(p.AllowRepos)
+	if p.BitbucketToken != nil {
+		patterns = append(patterns, p.BitbucketToken.AllowRepos...)
+	}
+	for _, a := range p.Accounts {
+		patterns = append(patterns, a.Reach()...)
+	}
+	entries, err := r.contextEntries()
+	if err != nil {
+		return err
+	}
+	repos := []string{repo}
+	for _, e := range entries {
+		repos = append(repos, e.repo)
+	}
+	if !slices.ContainsFunc(repos, func(name string) bool {
+		c, err := projectpolicy.Canonical(kind, name)
+		return err == nil && projectPatternNames(patterns, c)
+	}) {
+		return nil
+	}
+	url := envLookup(r.d.Env, providers.EnvCredentialsServiceURL)
+	if url == "" {
+		r.projects = &runProjects{err: fmt.Errorf("a Bitbucket project pattern is decided by the credentials service, and this job names none (%s is not set)", providers.EnvCredentialsServiceURL)}
+		return nil
+	}
+	job, err := r.jobName()
+	if err != nil {
+		return errors.New(r.redact(err.Error()))
+	}
+	client := &creds.ServiceRunProjects{
+		URL: url, Job: job, RunIDToken: r.runIDToken,
+		IDToken: func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, url) },
+	}
+	ans, err := client.RunProjects(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: the run stops before any lease exists", err)
+	}
+	by := map[string]projectpolicy.RepoProject{}
+	for _, a := range ans.Repositories {
+		by[a.Repository] = projectpolicy.RepoProject{Key: a.Key, UUID: a.UUID}
+	}
+	r.projects = &runProjects{by: by}
 	return nil
 }
