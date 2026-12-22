@@ -46,7 +46,8 @@ func newModelsUseCmd() *cobra.Command {
 			"(its name, or --layer repo) is refused. --layer repo writes the\n" +
 			"repository's own fugaro.yaml in the checkout's working tree for the owner\n" +
 			"to review and commit, which is where agent.recipe still lives.\n" +
-			"layer.claude_models, the Claude models a project's routes may serve, is written as provider=anthropic/<id> at --layer project alone.\n\n" +
+			"layer.claude_models, the Claude models a project's routes may serve, is\n" +
+			"written as provider=anthropic/<id> at --layer project alone.\n\n" +
 			"A switch is judged the way a launch judges it: where the project's routing table\n" +
 			"governs the repository it must route the model to a source the repository may\n" +
 			"use, a route of the project config must claim the model, the model must be\n" +
@@ -80,8 +81,8 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	if len(args) == 3 {
 		repo, name, id = args[0], args[1], args[2]
 	}
-	if craft, ok := levelEffortCraft(name); ok {
-		return userErr("%s is retired; the craft's is agent.crafts.%s.effort: fugaro models use crafts.%s.effort %s", name, craft, craft, id)
+	if lvl, craft, ok := levelEffortCraft(name); ok {
+		return userErr("agent.levels.%s.effort is retired; the craft's is agent.crafts.%s.effort: fugaro models use crafts.%s.effort %s", lvl, craft, craft, id)
 	}
 	if craftEffortLayerKey(name) {
 		return userErr("a craft's effort is set in this machine's config: fugaro models use %s %s", craftEffortLocalKey(name), id)
@@ -884,12 +885,12 @@ func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value str
 
 // levelEffortCraft is the craft a retired level-effort key now belongs to
 // (T3d), in either spelling of the key.
-func levelEffortCraft(key string) (string, bool) {
+func levelEffortCraft(key string) (string, string, bool) {
 	key = strings.TrimPrefix(strings.TrimPrefix(key, "layer.defaults."), "layer.")
 	for lvl, craft := range map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"} {
 		if key == "agent.levels."+lvl+".effort" {
-			return craft, true
+			return lvl, craft, true
 		}
 	}
-	return "", false
+	return "", "", false
 }
