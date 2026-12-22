@@ -1334,7 +1334,7 @@ func keyCredentialDeclarationRefusal(lc *localcfg.Config, secret, name string) e
 	cred, declared := config.CredentialNamed(lc.Credentials, name)
 	switch {
 	case !declared:
-		return userErr("%s is a key credential's own secret name, and this project declares no credential %s: declare one with '%s accounts add %s --type openrouter' (or --type anthropic), which stores its key under this name itself",
+		return userErr("%s is a key credential's own secret name, and this project declares no credential %s: declare one with '%s accounts add %s --shared --type openrouter' (or --type anthropic), which stores its key under this name itself",
 			pluginwire.Printable(secret), pluginwire.Printable(name), selfCommand(), pluginwire.Printable(name))
 	case !config.KeyCredentialType(cred.Type):
 		return userErr("%s is a key credential's own secret name, and %s is declared %s: a credential of that type stores its value under its Claude account's name (%s), so nothing would read this one — its type is changed in the file, where a type is a decision",

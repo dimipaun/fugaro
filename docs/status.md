@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-22 (US Eastern), read from `main` at `e38ae330bc`.
+As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -135,7 +135,6 @@ As of 2026-12-22 (US Eastern), read from `main` at `e38ae330bc`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| credsrv-on-exhausted | 11/12 | I1 not launched (the three outcomes, end to end); T6 is on `main` (Check 1040 passed 2026-12-21); D3850 to D3853 answered 2026-12-09; docs/credsrv-on-exhausted |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -143,20 +142,20 @@ As of 2026-12-22 (US Eastern), read from `main` at `e38ae330bc`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| craft-effort | 4/16 | 12 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; C1, R1, P1 and T1 are on `main`; effort is the node's alone (D4643–D4645); D4630–D4645; docs/craft-effort |
+| craft-effort | 9/16 | 7 tasks left, all approved, owner-confirmed for 0.46.0 (must-have); C1, R1, P1, T1, T2, T4, T5, T5b and T6 are on `main`; T7 and T3a in a local agent's build; T3b to T3d, I1 and D1 wait on those; effort is the node's alone (D4643–D4645); a checkout's `.claude/settings.json` effort is ignored (owner 2026-12-22), a small follow-up task is owed; D4630–D4645; docs/craft-effort |
 | fixes-after-0-45-0-batch | 5/26 | 21 tasks approved by the owner 2026-12-21, owner-confirmed for 0.46.0 with the #6064 carry-overs; G1 is released in 0.45.0, K1, K8, P1 and P2 are on `main`; started and not counted: K2 (the pause footer field `readonly_restored`), K3's fork-point read test, K4's refusal of a gitlink, symlink or undecodable `fugaro.yaml` at the start commit and of `start==''` at push time, K5's LFS delete on `ErrMismatch` (the generation-conditioned `DeleteIf` is still K5), K6 (the `plugin.json` object, the reserved name `fugaro`, the review and artifact skip) and part of K7; docs/fixes-after-0-45-0-batch |
-| followups-after-0-44-0 | 11/19 | 8 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; K1, C1, C2, P1, W1, W2, J1, J2, J3, J4, E1 and E1b are on `main`; D4660–D4669; docs/followups-after-0-44-0 |
+| fixes-after-0-45-1 | 3/15 | 12 tasks left, all approved, in the 0.46.0 list, not its gate (best effort); D1, M2 and A1 are on `main`; I1 queued to land; O1 has a merge conflict; S1, S3, O2 and K3 not landed; D4800–D4809; docs/fixes-after-0-45-1 |
+| followups-after-0-44-0 | 14/19 | 8 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; K1, K2, P2, P4, C1, C2, P1, W1, W2, J1, J2, J3, J4, E1 and E1b are on `main`; D4660–D4669; docs/followups-after-0-44-0 |
+| more-fixes-after-0-45-1 | 6/20 | 14 tasks left, all approved 2026-12-22; in the 0.46.0 list, not its gate (best effort); RM1, R1, L1, F1, P1 and K1 are on `main`; A1's push was refused (non-fast-forward); S1 waits on fixes-after-0-45-1 S1 and S3; D4820–D4832; docs/more-fixes-after-0-45-1 |
+| personal-pools-default | 6/15 | 9 tasks left, all approved 2026-12-21, scheduled for 0.46.0 (must-have); S1, S2, V1, C1, L1 and B1 are on `main`; S3 and X1 queued to land; L2, U1 and L3a in local review, L3b in a local build; I1, D1 and D2 wait on those; D4760–D4770; docs/personal-pools-default |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | bitbucket-project-patterns | plan only, 0/21 merged; D4740–D4749; all approved by the owner 2026-12-21, none launched; docs/bitbucket-project-patterns |
-| fixes-after-0-45-1 | plan only, 0/15 merged (#6182); D4800–D4809; all approved by the owner 2026-12-21, none launched, in the 0.46.0 list, not its gate; docs/fixes-after-0-45-1 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
-| more-fixes-after-0-45-1 | plan only, 0/20 merged (#6192); D4820–D4832; all approved by the owner 2026-12-22 (RM1 added and approved the same day), none launched; in the 0.46.0 list, not its gate; docs/more-fixes-after-0-45-1 |
-| personal-pools-default | plan only, 0/15 merged (#6165); D4760–D4770; all approved by the owner 2026-12-21, none launched, scheduled for 0.46.0; docs/personal-pools-default |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
@@ -190,6 +189,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `e38ae330bc`.
 | coupling-rigidity-audit | none (5/5; CR10 and CR11 ruled public on 2026-12-05); the second pass only on request |
 | credentials-belong-to-models | superseded by model-credentials-routing (2026-11-21): 5/38 merged; every not-merged task is withdrawn and carried by the new plan, and the owner halted any launch from this one |
 | credentials-identity-repo | none (13/13; T9 the phase-2 gate and table drop #5115, T10 #5212, T11 #5211) |
+| credsrv-on-exhausted | none (12/12; Check 1040 passed 2026-12-21); docs/credsrv-on-exhausted |
 | diagnose-agent | none (Checks 410 and 411 passed 2026-12-06, 412 on 2026-12-01) |
 | desktop-console | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | desktop-console-v2 | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

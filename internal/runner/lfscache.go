@@ -33,7 +33,7 @@ const lfsPointerMax = 1024
 // lfsCacheBound bounds each of restoreLFS and saveLFS: the 10-minute cap of
 // the runtime cache's own restore (restoreBound), since the workflow's total,
 // which that bound also reads, is not known before the checkout.
-const lfsCacheBound = 10 * time.Minute
+var lfsCacheBound = 10 * time.Minute
 
 var lfsWaitDelay = 5 * time.Second
 
@@ -79,7 +79,7 @@ func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []l
 			r.d.Log.Warn("lfs cache skipped", "err", r.redact(err.Error()))
 			return nil
 		}
-		_, _, err := r.d.Bucket.GetFileExactly(ctx, r.lfsKey(p.oid), dest, p.oid, p.size, false, false)
+		_, _, gen, err := r.d.Bucket.GetFileExactlyGen(ctx, r.lfsKey(p.oid), dest, p.oid, p.size, false, false)
 		switch {
 		case err == nil:
 			restored++
@@ -92,7 +92,7 @@ func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []l
 			// the size limit is the pointer's own, which a forged pointer
 			// could shrink to wipe a good shared entry.
 			if errors.Is(err, blobx.ErrMismatch) {
-				_ = r.d.Bucket.Delete(ctx, r.lfsKey(p.oid))
+				r.dropPoisoned(ctx, p.oid, gen)
 			}
 		default:
 			r.d.Log.Warn("lfs cache read failed; the forge serves the objects", "err", r.redact(err.Error()))
@@ -102,6 +102,28 @@ func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []l
 	}
 	r.d.Log.Info("lfs cache restored", "objects", restored, "missed", len(pending))
 	return pending
+}
+
+// dropPoisoned deletes the entry only at the generation that was read wrong, so
+// a good copy written since is never removed. A driver with no generations
+// compares bytes instead, which needs them whole: an object over MaxReadBytes
+// is left alone.
+func (r *run) dropPoisoned(ctx context.Context, oid string, gen int64) {
+	key := r.lfsKey(oid)
+	var prev []byte
+	if gen == 0 {
+		cur, _, err := r.d.Bucket.Read(ctx, key)
+		if err != nil {
+			return
+		}
+		if sum := sha256.Sum256(cur); hex.EncodeToString(sum[:]) == oid {
+			return
+		}
+		prev = cur
+	}
+	if err := r.d.Bucket.DeleteIf(ctx, key, gen, prev); err != nil && !errors.Is(err, blobx.ErrConflict) {
+		r.d.Log.Warn("lfs cache entry not deleted", "oid", oid, "err", r.redact(err.Error()))
+	}
 }
 
 // saveLFS writes each object restoreLFS did not restore, after the checkout
@@ -235,16 +257,10 @@ func lfsPointers(ctx context.Context, repo *gitops.Repo, ref string) ([]lfsPoint
 	if len(small) == 0 {
 		return nil, nil
 	}
-	pr, pw := io.Pipe()
-	done := make(chan []lfsPointer, 1)
-	go func() {
-		ptrs := readLFSBatch(pr)
-		_, _ = io.Copy(io.Discard, pr) // never leave git blocked on a full pipe
-		done <- ptrs
-	}()
-	err = lfsRun(ctx, repo, nil, strings.NewReader(strings.Join(small, "\n")+"\n"), pw, "cat-file", "--batch")
-	pw.Close()
-	ptrs := <-done
+	var ptrs []lfsPointer
+	err = lfsStream(ctx, repo, strings.NewReader(strings.Join(small, "\n")+"\n"), func(out io.Reader) {
+		ptrs = readLFSBatch(out)
+	}, "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
@@ -336,6 +352,34 @@ func lfsGitEnv(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.
 }
 
 func lfsRun(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, stdout io.Writer, args ...string) error {
+	cmd, stderr := lfsCmd(ctx, repo, extra, stdin, args...)
+	cmd.Stdout = stdout
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+// lfsStream hands git's stdout to read as it arrives, so a large output is
+// never held whole.
+func lfsStream(ctx context.Context, repo *gitops.Repo, stdin io.Reader, read func(io.Reader), args ...string) error {
+	cmd, stderr := lfsCmd(ctx, repo, nil, stdin, args...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("git %s: %w", args[0], err)
+	}
+	read(out)
+	_, _ = io.Copy(io.Discard, out) // never leave git blocked on a full pipe
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func lfsCmd(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, args ...string) (*exec.Cmd, *bytes.Buffer) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	cmd.Dir = repo.Dir
 	cmd.Env = append(repo.Environ(), extra...)
@@ -344,9 +388,6 @@ func lfsRun(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Rea
 	// exits, as gitops' gitWaitDelay explains.
 	cmd.WaitDelay = lfsWaitDelay
 	var stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return nil
+	cmd.Stderr = &stderr
+	return cmd, &stderr
 }

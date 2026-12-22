@@ -41,6 +41,10 @@ const (
 	// Retention reads the name back, so the layout is one rule for the writer
 	// and the pruner.
 	logStampLayout = "20060102150405"
+	// logOpenAttempts is how many consecutive seconds OpenLog tries when a
+	// name is taken: two logs of one command in one process and second keep
+	// both, and the stamp stays a second-resolution name every parser reads.
+	logOpenAttempts = 5
 	// logSuffix ends every log's name.
 	logSuffix = ".log"
 )
@@ -94,8 +98,15 @@ func OpenLog(cmdName string, getenv func(string) string, goos string, now func()
 	if err != nil {
 		return noLog{}, fmt.Errorf("report: no log for %s: %w", cmdName, err)
 	}
-	name := logName(cmdName, at, os.Getpid())
-	f, err := createLogFile(root, dir, name)
+	var name string
+	var f *os.File
+	for i := 0; i < logOpenAttempts; i++ {
+		name = logName(cmdName, at.Add(time.Duration(i)*time.Second), os.Getpid())
+		f, err = createLogFile(root, dir, name)
+		if !errors.Is(err, fs.ErrExist) {
+			break
+		}
+	}
 	if err != nil {
 		return noLog{}, fmt.Errorf("report: no log for %s: %w", cmdName, err)
 	}

@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -47,6 +48,10 @@ type initEngine struct {
 	// budgetOffFound: the file said the retired budget word when the run found
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
+
+	// launcherPoolInserted: this run put launcher-pool first in a chain, which a
+	// run in flight meets at its next call (update_launcher_pool.go).
+	launcherPoolInserted bool
 
 	// forgeDefaultsGone are the per-forge default profiles no workflow names,
 	// which the tail step takes out of the published node (job-model P4).
@@ -261,6 +266,16 @@ func (e *initEngine) environment() error {
 func (e *initEngine) setup(ctx context.Context) error {
 	if e.ready {
 		return nil
+	}
+	// The managed gate's owner (baseOwner) is read from the record and never
+	// derived, so an installation with none is given the source it was copied
+	// from before any guard can return: setup serves update, --forget and the
+	// compute path, where e.images is nil.
+	if e.lc.ImageSource == "" {
+		e.lc.ImageSource = mirror.DefaultSources[0]
+		if p := e.r.o.imageSource; p != "" {
+			e.lc.ImageSource = p
+		}
 	}
 	if err := e.environment(); err != nil {
 		return err
@@ -770,6 +785,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// stage is not every run's — a config that names no database runs none at
 	// all — and the tail that writes the table reads the answer this line
 	// computed (update_routing_migrate.go).
+	// A person's own pool goes first before the table is published or migrated.
+	e.putLauncherPoolFirst(ctx)
 	e.r.routingMigrationFor(e.lc)
 	// The retired routing keys leave the published layer before any stage
 	// resolves against it: this release refuses a layer that writes one
@@ -1017,6 +1034,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// printResult for the reason the two above are: what it printed and
 	// recorded belongs to this run's result.
 	e.tailStep("Raising the budget mode", func() { e.raiseBudgetMode(ctx) })
+	if e.r.o.doorName() == updateDoor.name && !e.r.o.planOnly {
+		e.capsStillUpdates(ctx)
+	}
 	// And U6a's: the two dead values a release behind this one left on an
 	// enrolled repository's default branch — the plugin pin in
 	// .claude/settings.json and budget.mode: off in fugaro.yaml — each get one

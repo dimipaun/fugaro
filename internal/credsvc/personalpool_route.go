@@ -35,6 +35,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -544,10 +545,11 @@ type personalPoolEntry struct {
 	readable bool
 }
 
-// personalPoolsOf lists the subject's non-empty pools in this project (D4760,
+// personalPoolsOf lists the subject's pools in this project, the empty ones only
+// when withEmpty (the list route shows them; the sole-pool read does not) (D4760,
 // R1). The subject is the verified principal, so it reaches the caller's own
 // node alone.
-func personalPoolsOf(ctx context.Context, db creds.DB, principal routing.Principal, project string) ([]personalPoolEntry, error) {
+func personalPoolsOf(ctx context.Context, db creds.DB, principal routing.Principal, project string, withEmpty bool) ([]personalPoolEntry, error) {
 	path := pathPersonalPools + "/" + personalSeg("principal id", principal.ID)
 	var raw map[string]json.RawMessage
 	if _, _, err := db.GetETag(ctx, path, &raw); err != nil {
@@ -563,10 +565,131 @@ func personalPoolsOf(ctx context.Context, db creds.DB, principal routing.Princip
 			out = append(out, personalPoolEntry{})
 			continue
 		}
-		if rec.Project != project || len(rec.Members) == 0 {
+		if rec.Project != project || (len(rec.Members) == 0 && !withEmpty) {
 			continue
 		}
 		out = append(out, personalPoolEntry{rec: rec, readable: true})
 	}
 	return out, nil
+}
+
+// poolPersonalList answers the caller's own pools of this project (D4767): the
+// request is an empty object, and the subject is the one the service verified.
+func (s *Server) poolPersonalList(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	caller, ok := s.personalPoolCaller(ctx, w, r)
+	if !ok {
+		return
+	}
+	cl, err := readCall(r, []string{caller.token})
+	if err == nil {
+		err = decodeStrict(cl.body, &PersonalPoolListRequest{})
+	}
+	if err != nil {
+		s.refusePersonal(ctx, w, caller.account, StatusRequestRefused, ErrorRequestRefused, requestRefused+"the body is not an empty JSON object: this route lists your own pools and takes no field")
+		return
+	}
+	if !s.personalPoolReady(ctx, w, caller.account) {
+		return
+	}
+	project, ok := installationProject(s)
+	db, isDB := s.cfg.DB.(creds.DB)
+	if !ok || !isDB {
+		s.refusePersonal(ctx, w, caller.account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
+		return
+	}
+	entries, err := personalPoolsOf(ctx, db, caller.principal, project, true)
+	if err != nil {
+		s.log.Error("credsvc: personal pools could not be listed", "error", err)
+		s.refusePersonal(ctx, w, caller.account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
+		return
+	}
+	ans := PersonalPoolListAnswer{Pools: []PersonalPoolRecord{}}
+	for _, e := range entries {
+		// An unreadable record is never shown, as it is never served (R3a).
+		if !e.readable {
+			continue
+		}
+		if e.rec.Members == nil {
+			e.rec.Members = []string{}
+		}
+		ans.Pools = append(ans.Pools, e.rec)
+	}
+	sort.Slice(ans.Pools, func(i, j int) bool { return ans.Pools[i].Pool < ans.Pools[j].Pool })
+	s.auditPersonalPool(ctx, caller.account, StatusOK)
+	writePersonalJSON(w, ans)
+}
+
+// poolPersonalRm removes the caller's own pool, and the designation that named
+// it in the same Patch, so no moment holds a designation of a pool that is gone
+// (D4768). A name the caller does not hold answers removed:false and writes
+// nothing.
+func (s *Server) poolPersonalRm(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	caller, ok := s.personalPoolCaller(ctx, w, r)
+	if !ok {
+		return
+	}
+	cl, err := readCall(r, []string{caller.token})
+	var req PersonalPoolRmRequest
+	if err == nil {
+		err = decodeStrict(cl.body, &req)
+	}
+	if err == nil {
+		if msg := config.ValidCredentialRef(req.Pool); msg != "" {
+			err = errors.New(msg)
+		}
+	}
+	if err != nil {
+		s.refusePersonal(ctx, w, caller.account, StatusRequestRefused, ErrorRequestRefused, requestRefused+"the body is not one JSON object naming the pool to remove: no other field is taken")
+		return
+	}
+	if !s.personalPoolReady(ctx, w, caller.account) {
+		return
+	}
+	db, ok := s.cfg.DB.(creds.DB)
+	if !ok {
+		s.refusePersonal(ctx, w, caller.account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnwritt)
+		return
+	}
+	removed, err := removePersonalPool(ctx, db, caller.principal, req.Pool)
+	if err != nil {
+		s.log.Error("credsvc: a personal pool could not be removed", "error", err)
+		s.refusePersonal(ctx, w, caller.account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnwritt)
+		return
+	}
+	s.auditPersonalPool(ctx, caller.account, StatusOK)
+	writePersonalJSON(w, PersonalPoolRmAnswer{Pool: req.Pool, Removed: removed})
+}
+
+// removePersonalPool deletes one principal's pool and a designation of theirs
+// that names it, in one Patch. A designation that cannot be read stops the
+// removal: leaving a designation of a pool that is gone is the state the Patch
+// exists to prevent.
+func removePersonalPool(ctx context.Context, db creds.DB, principal routing.Principal, pool string) (bool, error) {
+	if _, found, err := readPersonalPool(ctx, db, principal, pool); err != nil || !found {
+		return false, err
+	}
+	d, hasDesignation, err := creds.ReadDesignation(ctx, db, principal)
+	if err != nil {
+		return false, err
+	}
+	updates := map[string]any{strings.TrimPrefix(personalPoolPath(principal, pool), "creds/"): nil}
+	if hasDesignation && d.Pool == pool {
+		updates[strings.TrimPrefix(creds.DesignationPath(principal), "creds/")] = nil
+	}
+	if err := db.Patch(ctx, "creds", updates); err != nil {
+		return false, fmt.Errorf("credsvc: removing a personal pool: %w", err)
+	}
+	return true, nil
+}
+
+func writePersonalJSON(w http.ResponseWriter, v any) {
+	body, err := json.Marshal(v)
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.Header().Set("Cache-Control", "no-store")
+	if err != nil {
+		WriteWireError(w, StatusUnavailable, WireError{Error: ErrorStateUnavailable, Message: personalPoolStoreUnread})
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }

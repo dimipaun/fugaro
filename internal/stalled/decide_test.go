@@ -217,3 +217,17 @@ func TestDecideTable(t *testing.T) {
 		})
 	}
 }
+
+func TestDecideStopsOnADraftKeptOnRequest(t *testing.T) {
+	got := Decide(PR{Runs: []Run{{Outcome: runstore.OutcomeDraft, Verified: true, Verdict: runstore.VerdictShip, DraftOnRequest: true}}})
+	if want := (Decision{Kind: Stop, Reason: ReasonKeptDraft}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDecideUnchangedWithoutDraftOnRequest(t *testing.T) {
+	got := Decide(PR{Runs: []Run{{Outcome: runstore.OutcomeDraft}}})
+	if want := (Decision{Kind: Launch, Reason: ReasonStalled}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
