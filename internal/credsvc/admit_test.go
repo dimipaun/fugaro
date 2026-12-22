@@ -53,7 +53,7 @@ func TestAdmitsResolverErrorRefuses(t *testing.T) {
 		{http.StatusTooManyRequests, false, true},
 	} {
 		answer.status = c.status
-		ok, err := newServer().admits(ctx, project, repo)
+		ok, err := newServer().admits(ctx, nil, project, repo)
 		if ok != c.ok || (err != nil) != c.failed {
 			t.Errorf("admits on %d = %v, %v", c.status, ok, err)
 		}
@@ -64,7 +64,7 @@ func TestAdmitsResolverErrorRefuses(t *testing.T) {
 	}
 	// A plain pattern reads nothing.
 	reads := policy.sharedReads
-	if ok, err := newServer().admits(ctx, []string{"bitbucket/acme/*"}, repo); !ok || err != nil || policy.sharedReads != reads {
+	if ok, err := newServer().admits(ctx, nil, []string{"bitbucket/acme/*"}, repo); !ok || err != nil || policy.sharedReads != reads {
 		t.Errorf("plain pattern: %v, %v", ok, err)
 	}
 }

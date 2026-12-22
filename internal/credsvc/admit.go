@@ -12,9 +12,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
+// unreadProject is a refusal for a project lookup that failed.
+const unreadProject = "the repository's Bitbucket project could not be read"
+
 // admits is projectpolicy.AdmitRepoIn for one call. An error is a read that
-// failed, and never "not admitted".
-func (s *Server) admits(ctx context.Context, patterns []string, canonical string) (bool, error) {
+// failed, and never "not admitted". shared is the policy patterns came from, so
+// pins and patterns are one read; nil reads it.
+func (s *Server) admits(ctx context.Context, shared *projectpolicy.Policy, patterns []string, canonical string) (bool, error) {
 	if projectpolicy.AdmitRepo(patterns, canonical) {
 		return true, nil
 	}
@@ -25,16 +29,18 @@ func (s *Server) admits(ctx context.Context, patterns []string, canonical string
 	}) {
 		return false, nil
 	}
-	shared, err := s.sharedForProjects(ctx)
-	if err != nil {
-		return false, err
+	if shared == nil {
+		var err error
+		if shared, err = s.sharedForProjects(ctx); err != nil {
+			return false, err
+		}
 	}
 	return projectpolicy.AdmitRepoIn(ctx, serviceProjects{s, shared}, patterns, shared.BitbucketProjectPins, canonical)
 }
 
 // policyAdmits is p.AdmitsIn for one call: Admits, with project patterns.
 func (s *Server) policyAdmits(ctx context.Context, p *projectpolicy.Policy, profile, canonical string) (bool, error) {
-	return p.AdmitsIn(ctx, serviceProjects{s: s}, profile, canonical)
+	return p.AdmitsIn(ctx, serviceProjects{s, p}, profile, canonical)
 }
 
 func (s *Server) sharedForProjects(ctx context.Context) (*projectpolicy.Policy, error) {

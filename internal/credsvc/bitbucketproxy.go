@@ -915,7 +915,15 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// and not instead of this one; an error above is the policy read's, and a
 	// fault here would be the same read, so nothing unreadable reaches this
 	// point.
-	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) || !projectpolicy.AdmitRepo(shared.AllowRepos, served) {
+	admitted, err := s.admits(ctx, shared, shared.AllowRepos, canonical)
+	if admitted {
+		admitted, err = s.admits(ctx, shared, shared.AllowRepos, served)
+	}
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+		return
+	}
+	if !admitted {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
@@ -961,7 +969,12 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// account: what this route forwards reaches the whole workspace, so the
 	// repository a call is served for is fixed before the rules see it and is
 	// never widened by anything the request names.
-	if verdict := gitproxy.Decide(req, pid, canonical, shared.BitbucketToken); !verdict.Allow {
+	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, pid, canonical, shared.BitbucketToken)
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+		return
+	}
+	if !verdict.Allow {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
 		return
 	}

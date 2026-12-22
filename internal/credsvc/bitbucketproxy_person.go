@@ -10,7 +10,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -103,12 +102,24 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 	// The inventory: the published node's allow_repos is every Bitbucket
 	// repository of the project (R7), so a repository outside it is refused
 	// before any token is read.
-	if canonical == "" || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+	admitted := false
+	if canonical != "" {
+		if admitted, err = s.admits(ctx, shared, shared.AllowRepos, canonical); err != nil {
+			s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+			return
+		}
+	}
+	if !admitted {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
 	person := gitproxy.Identity{ReadOnly: true, Person: true}
-	if verdict := gitproxy.Decide(req, person, canonical, shared.BitbucketToken); !verdict.Allow {
+	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, person, canonical, shared.BitbucketToken)
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+		return
+	}
+	if !verdict.Allow {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
 		return
 	}
