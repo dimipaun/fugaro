@@ -361,7 +361,7 @@ func followUpsBranch(slug, runID string, parent *task.Spec) (string, error) {
 		return gitops.RunBranchPrefix + runID, nil
 	}
 	if !task.BranchRE.MatchString(branch) {
-		return "", userErr("run %s/%s's task names branch %q, which is not a fugaro/<run id>[--<slug>] branch the launcher writes; the pull request this run's findings belong to cannot be looked up",
+		return "", userErr("run %s/%s's task names branch %q, not a fugaro/<run id>[--<slug>] branch; its pull request cannot be looked up",
 			slug, task.ShortRun(runID), pluginwire.Printable(branch))
 	}
 	return branch, nil
