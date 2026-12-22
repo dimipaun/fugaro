@@ -58,3 +58,21 @@ func TestConfigOnlyMakesNoRegistryCall(t *testing.T) {
 		t.Fatalf("err %v, %d registry calls, output:\n%s", err, hits.Load(), out)
 	}
 }
+
+func TestConfigOnlyRefusedKeepsTheTfvars(t *testing.T) {
+	r := newInitRig(t)
+	fakeTerminal(t)
+	path := filepath.Join(r.root(), infra.VarsFile)
+	want := []byte(`{"managed_deployer_scoped":true}`)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executeStdin(t, "", "setup", "--config-only") // no state bucket: refused
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("a refused --config-only left the tfvars %q (err %v), want it unchanged", got, err)
+	}
+}

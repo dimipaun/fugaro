@@ -5809,15 +5809,15 @@ func (r *initRun) readOutputs(ctx context.Context, c *infra.Clients, t *tf.TF, w
 // config and nothing else, so no tfvars, no registry read and no history warning
 // (D4690).
 func (r *initRun) readOutputsOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, spec infra.InstallationSpec) (infra.InstallationOutputs, error) {
-	if err := r.requireState(ctx, c, spec); err != nil {
-		return infra.InstallationOutputs{}, err
-	}
 	// PrepareWorkdir deleted the installation's tfvars; put back the file the
-	// run started with, unchanged, so the fence and carried keys survive.
+	// run started with, unchanged and before any refusal, so the fence and carried keys survive.
 	if wd.PrevVars != nil {
 		if err := wd.WriteVars(wd.PrevVars); err != nil {
 			return infra.InstallationOutputs{}, userErr("restoring the tfvars: %v", err)
 		}
+	}
+	if err := r.requireState(ctx, c, spec); err != nil {
+		return infra.InstallationOutputs{}, err
 	}
 	return r.stateOutputs(ctx, t, wd, spec)
 }
