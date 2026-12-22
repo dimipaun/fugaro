@@ -4927,7 +4927,7 @@ func TestConfigMirrorIsNeverShared(t *testing.T) {
 // a node exists; with no node only a block that becomes engines does, so a
 // block `fugaro update` leaves in place never strands the first publish.
 func TestProjectPolicyPublishGradesInFilesAndNoNode(t *testing.T) {
-	cfg := &localcfg.Config{}
+	ten := 10
 	write := func(body string) string {
 		p := filepath.Join(t.TempDir(), "c.yaml")
 		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
@@ -4938,17 +4938,20 @@ func TestProjectPolicyPublishGradesInFilesAndNoNode(t *testing.T) {
 	good := write("model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5}\n")
 	layer := write("defaults:\n  model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5}\n")
 	for name, c := range map[string]struct {
+		lc         *localcfg.Config
 		cfg, layer string
 		exists     bool
 		want       string
 	}{
-		"local file, node exists": {good, "", true, "the files"},
-		"layer file, node exists": {"", layer, true, "the files"},
-		"local file, no node":     {good, "", false, "the files"},
-		"hostile, no node":        {write("model_grades: {? [x] : 1, <<: {y: 2}}\n"), "", false, ""},
-		"no model, no node":       {write("model_grades:\n  strong: {access: open}\n"), "", false, ""},
+		"local file, node exists": {&localcfg.Config{}, good, "", true, "the files"},
+		"layer file, node exists": {&localcfg.Config{}, "", layer, true, "the files"},
+		"local file, no node":     {&localcfg.Config{}, good, "", false, "the files"},
+		"hostile, no node":        {&localcfg.Config{}, write("model_grades: {? [x] : 1, <<: {y: 2}}\n"), "", false, ""},
+		"no model, no node":       {&localcfg.Config{}, write("model_grades:\n  strong: {access: open}\n"), "", false, ""},
+		"held engine, no node": {&localcfg.Config{Engines: config.Engines{"grade-strong": {
+			Strength: &ten, Crafts: map[string]config.Craft{"coder": {Model: "anthropic/claude-opus-5.5"}}}}}, good, "", false, ""},
 	} {
-		if got := gradesRemain(cfg, c.cfg, c.layer, nil, c.exists); got != c.want {
+		if got := gradesRemain(c.lc, c.cfg, c.layer, nil, c.exists); got != c.want {
 			t.Errorf("%s: gradesRemain = %q, want %q", name, got, c.want)
 		}
 	}
