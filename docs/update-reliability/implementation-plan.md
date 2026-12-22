@@ -9,7 +9,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4843: one read per repository per run (T3).
 - D4844 (amended after review): the person route answers a throttle with 429, `Retry-After` and the reset, under the type `exhausted_until`, with no new class (T1, T2).
 - D4845: the rebuild stays last; lift stops at the first throttle, the enrolled reads print one line for all throttled repositories, and a throttled rebuild names the wait (T4).
-- D4846: a two-pool launch is refused (FO2).
+- D4846: a multiple-pool launch is refused. The service answers it with its own type naming the pools (owner, 2026-12-22, round 2) (FO2a, FO2b).
 - D4847: `SUMMARY` inside the opening rule, in `update` and `doctor` (Q3).
 
 ## Conventions
@@ -29,6 +29,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - An update that reads Bitbucket never reads one repository twice while the service has not moved (T3's `TestUpdateReadsEachRepositoryOnce`).
 - A failed update still publishes a shared config it changed (P1's `TestFailedUpdateStillPublishesTheSharedConfig`), and keeps D4453's generation record (`TestSharedConfigPublishRecordsTheGeneration`).
 - `repos add` then `repos add` again writes nothing on the second run (N1's `TestFirstEnrolmentSettlesInOneRun`).
+- A grant refusal names no credential: FO2a's `pools` field holds pool names only (`TestGrantWithMultiplePoolsNamesThem`).
 
 ## Slices and tasks
 
@@ -36,19 +37,18 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### G1: one gcloud helper that never waits on a terminal
 - Acceptance:
-  - A new `internal/gcloudexec` package runs every gcloud child: `CLOUDSDK_CORE_DISABLE_PROMPTS=1` (with `CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false` kept), no stdin, a session of its own so the child has no controlling terminal (`Setsid`, which darwin and linux both have), and a `WaitDelay`.
-  - It reads gcloud's stderr only to classify it. A re-authentication failure returns the sentinel `gcloudexec.ErrReauth`, matched with `errors.Is`. No stderr text goes into the error (`reviewverify.go`'s rule that no refusal carries a child's words).
-  - `billing.ExecRunner` and `ee/licence/mint`'s `execRunner` use it. They keep folding the text in as today: their callers already do.
-  - `TestGcloudOutputNeverStored`'s scan extends to `gcloudexec.go`.
+  - A new `internal/gcloudexec` package runs every gcloud child: `CLOUDSDK_CORE_DISABLE_PROMPTS=1` (with `CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false` kept), no stdin, a session of its own so the child has no controlling terminal (`Setsid`, on darwin and linux), a `WaitDelay`, and a 60-second deadline when the caller's context has none (D4841's short timeout; `personid`'s 30 s stays).
+  - `gcloudexec.Run(ctx, args...) (stdout []byte, stderrLine string, err error)`. A re-authentication failure is the sentinel `gcloudexec.ErrReauth`, matched with `errors.Is`, and carries no stderr text.
+  - `billing.ExecRunner` and `ee/licence/mint`'s `execRunner` use it and fold `stderrLine` into their errors as they do today. `reviewGcloudRun` (G2) ignores it.
+  - `gcloudexec.go` gets a check equivalent to `TestGcloudOutputNeverStored`: no log import, no print, no file write.
 - Files: `internal/gcloudexec/gcloudexec.go` (new), `internal/gcloudexec/gcloudexec_test.go` (new), `internal/billing/gcloud.go`, `internal/billing/gcloud_test.go`, `ee/licence/mint/kms.go`.
-- Interfaces: produces `gcloudexec.Output(ctx, args...) ([]byte, error)` and `gcloudexec.ErrReauth`.
+- Interfaces: produces `gcloudexec.Run` and `gcloudexec.ErrReauth`.
 - Tests:
-  - `TestGcloudCommandIsDetached`: asserts the built command's `Setsid`, nil stdin and env.
-  - `TestGcloudChildHasNoTerminal`: a fake gcloud on `PATH` prints `ps -o tty= -p $$`, and the test expects no terminal.
-  - `TestGcloudReauthIsErrReauth`: a fake gcloud printing gcloud's re-authentication text gives `ErrReauth`, and the error holds none of that text.
-  - `TestGcloudOutputNeverStored` (extended).
+  - `TestGcloudCommandIsDetached`: the built command's `Setsid`, nil stdin, env and deadline.
+  - `TestGcloudReauthIsErrReauth`: a fake gcloud on `PATH` printing gcloud's re-authentication text gives `ErrReauth`, and the error holds none of that text.
+  - `TestGcloudExecStoresNoOutput`, and `TestGcloudOutputNeverStored` kept.
 - Command: `go test ./internal/gcloudexec/ ./internal/billing/ ./ee/licence/... ./internal/eeboundary/ -count=1`
-- Red step: `TestGcloudCommandIsDetached` fails against today's billing runner (no `Setsid`, no `DISABLE_PROMPTS`).
+- Red step: `TestGcloudCommandIsDetached` fails against today's billing runner (no `Setsid`, no `DISABLE_PROMPTS`). Whether the session alone stops a terminal prompt is U1, settled only by Check 1560: CI has no terminal.
 - Depends on: none.
 - Commit: `fix(gcloud): every gcloud child runs with no prompts and no terminal (#6252)`
 - Reviewer tier: standard.
@@ -57,10 +57,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `reviewGcloudRun` runs through `gcloudexec`.
   - When `personGcloudIdentity` gets `gcloudexec.ErrReauth`, the refusal is `gcloud login expired: run gcloud auth login, then <the command> again`.
-  - The failure is remembered by the caller's run, as a field the update engine (or one command invocation) holds, never a package global, so a long-lived process (orchestrator, coordinator) tries again on its next mint. Later mints in the same update refuse at once without starting gcloud.
+  - The failure is remembered in a context value: `withGcloudReauthMemo(ctx)` in `personid.go`, which `fugaro update` installs in `update.go` for its run. Without that value nothing is remembered, so a long-lived process (orchestrator, coordinator) tries again on its next mint. Within one update, later mints refuse at once without starting gcloud.
   - Other gcloud failures keep today's line.
-- Files: `internal/cli/reviewverify.go`, `internal/cli/personid.go`, `internal/cli/personid_test.go`.
-- Interfaces: consumes `gcloudexec.Output` and `ErrReauth` (G1).
+- Files: `internal/cli/reviewverify.go`, `internal/cli/personid.go`, `internal/cli/update.go`, `internal/cli/personid_test.go`.
+- Interfaces: consumes `gcloudexec.Run` and `ErrReauth` (G1).
 - Tests: `TestPersonIdentityReauthNamesGcloudAuthLogin`, `TestPersonIdentityReauthFailsOncePerRun`, `TestPersonIdentityReauthIsNotRememberedAcrossRuns`.
 - Command: `go test ./internal/cli/ -run 'TestPersonIdentity|TestReview|TestOrchestratorIdentity' -count=1`
 - Red step: the first test expects `gcloud auth login`; today's line names `application-default login`.
@@ -104,13 +104,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - Lift reads through the run's `reposState` memo, not a `repofiles.Read` pass of its own.
   - The memo's set widens to lift's: the local config's repositories plus the carried-forward admits.
-  - Its extra paths widen to lift's (`fugaro.yaml`, `.fugaro/recipes`) through `enrolledExtraPathsFor`. Its opener keeps lift's terminal handling.
+  - The steps that plan from `e.repos` (images, secrets, checkout) see exactly today's set: lift's extra repositories are read into the memo but kept out of what those steps get.
+  - The shared read uses `readEnrolledRepos`' opener and keeps its agent-session refusal. Where that refusal applies and lift reads today, lift keeps its own read, so lift's behaviour in an agent session is unchanged.
   - After the service moves, `rereadStage` re-reads only the repositories whose first read was refused or unread.
   - Lift's plan is re-read only when `Held` changes.
   - `initflow.Lift`'s doc comment says what the stage does today (F18).
 - Files: `internal/cli/update_lift.go`, `internal/cli/update_repos.go`, `internal/cli/update_repos_read.go`, `internal/initflow/stage.go`, `internal/cli/update_repos_test.go`, `internal/cli/update_lift_refuse_test.go`.
 - Interfaces: none outside the package.
-- Tests: `TestUpdateReadsEachRepositoryOnce` (a counting fake provider: one `Repository` call per repository over a whole update), `TestRereadFetchesOnlyRefusedRepositories`, `TestLiftReadsTheCarriedForwardAdmits`.
+- Tests: `TestUpdateReadsEachRepositoryOnce` (a counting fake provider: one `Repository` call per repository over a whole update), `TestRereadFetchesOnlyRefusedRepositories`, `TestLiftReadsTheCarriedForwardAdmits`, `TestEnrolledStepsSeeTodaysSet`, `TestLiftInAnAgentSessionReadsAsToday`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateReadsEach|TestReread|TestLift|TestUpdateLift|TestEnrolled' -count=1 && go test ./internal/initflow/ -count=1`
 - Red step: the counting test sees 2–3 reads per repository today.
 - Depends on: none.
@@ -136,8 +137,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### P1: publish the shared config once, at the end
 - Acceptance:
-  - During `fugaro update`, the stages no longer publish the shared config. One publish runs after the last stage, and also when the update fails or is cancelled, every time and unconditionally: the byte comparison makes an unchanged one free. So a resumed update that skips finished stages still publishes their changes.
-  - The publish is of the engine's final local config (`r.lc`), and it keeps `publishSharedConfig`'s refusals (the agent-marker check) as they are.
+  - During `fugaro update`, `r.publishSharedConfig` (`init.go`) no longer publishes at each call. It keeps the config it was given as the latest written one, so its callers in `init_images.go`, `init_compute.go` and `init.go` are unchanged.
+  - One publish runs after the last stage, unconditionally (the byte comparison makes an unchanged one free), so a resumed update that skips finished stages still publishes their changes.
+  - It publishes the last config `writeLocalConfig` wrote, re-read from its path when this run wrote none. It never publishes the engine's in-memory `r.lc`, which can hold views no stage wrote (`init_images.go`'s engine copy, `init_compute.go`'s `agentViewOf`).
+  - It runs on a failed or cancelled update too: on a detached context bounded to 60 seconds, and before the deferred lease unlock. The `planOnly` guard and `publishSharedConfig`'s agent-marker refusal stay.
   - `publishSharedValue` skips the `fugaro/config.yaml` write when the merged bytes equal what it read, and retries a 429 up to four times with backoff (2, 4, 8, 16 s, jittered; the sleep is a seam).
   - The summary carries one line: `Shared config: published`, `unchanged`, or `not published: <reason>`.
   - D4453's generation record and `refreshLocalOptIn` (R15) still follow the publish.
@@ -154,7 +157,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 4: quiet-output (#6262, #6267)
 
 #### Q1: a retirement with nothing to retire stays quiet
-- Acceptance: "Nothing to retire: …" goes to `stageDetail()` (the log, and the terminal with `-v`). A plain update with nothing to retire prints no retirement line. A retired root keeps its line and its count.
+- Acceptance: "Nothing to retire: …" goes to `stageDetail()` (the log, and the terminal with `-v`), from every caller of `retireSharedRoot`: the update loop and the checkout door's enrolment in `init.go`, which already writes through the same engine. A plain update with nothing to retire prints no retirement line. A retired root keeps its line and its count.
 - Files: `internal/cli/init_retire.go`, `internal/cli/update_retire_root_test.go`.
 - Interfaces: none.
 - Tests: `TestUpdateRetiresEveryRepoRoot` (changed: the line is in the log, not the screen), `TestNothingToRetirePrintsNoLine`, `TestNothingToRetireShowsWithVerbose`.
@@ -165,7 +168,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### Q2: one line for a note that repeats across repositories
-- Acceptance: `warn`'s D4449 grouping keys a note on its text with the repository name taken out. The same note for N repositories prints once: the text, `(N repositories: a, b, c, …)`, and the full list in the log. This covers `noteRootRetireHold`, `noteUnservedRepo` and `convergeSharedEnrolments`' notes. Notes that differ beyond the name still print one each.
+- Acceptance: `warn`'s D4449 grouping keys a note on its text with the repository name taken out. The same note for N repositories prints once: the text, `(N repositories: a, b, c, …)`, and the full list in the log. This covers `noteRootRetireHold`, `noteUnservedRepo` and `convergeSharedEnrolments`' notes. Notes that differ beyond the name still print one each. Only the screen groups them: each repository's own line stays in `r.res.Warnings`, which `--json` carries, unchanged.
 - Files: `internal/cli/init.go`, `internal/cli/update_screen_summary.go`, `internal/cli/init_retire.go`, `internal/cli/update_repo_records.go`, `internal/cli/update_warn_group_test.go` (new).
 - Interfaces: callers pass the repository name beside the text (`warnRepo(repo, msg)`).
 - Tests: `TestRepeatedRepoNoteIsOneLine`, `TestDifferentRepoNotesStaySeparate`.
@@ -181,10 +184,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - The closing rule stays bare.
   - Doctor drops its separate `Summary` header line.
   - Both rules stay outside the D4444 line budget.
-- Files: `internal/report/summary.go`, `internal/report/summary_test.go`, `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/cli/update_screen_budget_test.go`, whose `isRule` accepts the labelled rule.
+- Files: `internal/report/summary.go`, `internal/report/summary_test.go`, `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/cli/doctor_screen_test.go` (expects `SUMMARY`), `internal/cli/update_screen_budget_test.go`, whose `isRule` accepts the labelled rule.
 - Interfaces: none.
 - Tests: `TestSummaryBlockFencedByRules` (changed: the opening rule carries the label), `TestSummaryBlockLabelInASCII`, doctor's render test (changed).
-- Command: `go test ./internal/report/ -count=1 && go test ./internal/cli/ -run 'TestDoctorRender|TestDoctorSummary|TestUpdateScreen|TestUpdateManaged|TestInitReport' -count=1`
+- Command: `go test ./internal/report/ -count=1 && go test ./internal/cli/ -run 'TestDoctorRender|TestDoctorSummary|TestDoctorAll|TestUpdateScreen|TestUpdateManaged|TestInitReport' -count=1`
 - Red step: the changed fence test fails on a bare opening rule.
 - Depends on: none.
 - Commit: `feat(output): the summary block opens with a SUMMARY rule (#6267)`
@@ -341,33 +344,52 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - In the job container, `writeManagedSettings` writes the stage's effort pin when the gateway is off and when an account serves the stage. Only the effort pin is added: an account stage gets no gateway pins, and the deny list is today's for each case (no web-tool deny is switched on by this change).
   - A checkout's `.claude/settings.json` cannot set the effort (owner, 2026-12-22: node only).
   - A stage with no node effort writes no pin.
-  - A local run (`r.d.Local`) is unchanged: it never writes managed settings on a person's machine. That case belongs to the local-runs plan.
+  - Once this run has written the file, every later stage rewrites it, with or without an effort pin, so no stage inherits the previous stage's pin (today's early return at the top of `writeManagedSettings` would leave it).
+  - A local run (`r.d.Local`) with no gateway and no account still writes no file. A local run with the gateway on is unchanged. The local-runs plan owns the rest.
 - Files: `internal/runner/agentenv.go`, `internal/runner/stageeffort_test.go`.
-- Tests: `TestBudgetOffStagePinsEffortOnly`, `TestAccountStagePinsEffortOnly`, `TestCheckoutEnvCannotSetTheEffort`, `TestLocalRunWritesNoManagedSettings`.
-- Command: `go test ./internal/runner/ -run 'TestBudgetOffStagePins|TestAccountStagePins|TestCheckoutEnv|TestLocalRunWrites|TestStageEffort|TestManagedSettings' -count=1`
+- Tests: `TestBudgetOffStagePinsEffortOnly`, `TestAccountStagePinsEffortOnly`, `TestCheckoutEnvCannotSetTheEffort`, `TestNoStageInheritsThePreviousPin`, `TestLocalRunWithNoGatewayWritesNoManagedSettings`.
+- Command: `go test ./internal/runner/ -run 'TestBudgetOffStagePins|TestAccountStagePins|TestCheckoutEnv|TestNoStageInherits|TestLocalRunWith|TestStageEffort|TestManagedSettings' -count=1`
 - Red step: with the gateway off, no managed settings file is written.
 - Depends on: none.
 - Commit: `fix(runner): a stage's effort pin always goes in managed settings (#6310)`
 - Reviewer tier: opus (agent environment).
 
-#### FO2: a two-pool launch is refused
-- Acceptance: `runSlipEnv` makes the two-pools grant refusal fatal, as D4762 says: the run is not launched and the line names the fix. Other non-resume grant errors keep today's warning.
-- Files: `internal/cli/run.go`, `internal/cli/personal_pools_default_end_to_end_test.go`.
-- Tests: `TestPersonalPoolsByDefaultEndToEnd` (changed: no run is created), `TestTwoPoolLaunchIsRefused`.
-- Command: `go test ./internal/cli/ -run 'TestPersonalPoolsByDefault|TestTwoPoolLaunch|TestRunSlip' -count=1`
-- Red step: the run is created with a warning today.
+#### FO2a: the service names a multiple-pool grant
+- Acceptance:
+  - A grant whose credentials resolve to more than one personal pool (`errTwoPersonalPools`, `internal/credsvc/slip.go`) is answered 400 with its own error type `multiple_personal_pools` and a new `WireError` field `pools`, which lists the pool names. A pool name is a name and never a credential.
+  - The type joins the audit vocabulary (`audit.go`). The refusal writes exactly one audit line.
+  - Every other grant refusal keeps `request_refused`, the orchestrator's included.
+- Files: `internal/credsvc/slip.go`, `internal/credsvc/wire.go`, `internal/credsvc/audit.go`, `internal/credsvc/slip_test.go`.
+- Interfaces: produces the error type and the `pools` field (owner, 2026-12-22, D4846).
+- Tests: `TestGrantWithMultiplePoolsNamesThem`, `TestGrantMultiplePoolsIsOneAuditLine`, `TestOrchestratorGrantRefusalStaysRequestRefused`, and `ReadWireError` reads the new body.
+- Command: `go test ./internal/credsvc/ -run 'TestGrant|TestOrchestratorGrant|TestReadWireError|TestAudit' -count=1`
+- Red step: the first test fails on today's `request_refused`.
 - Depends on: none.
-- Commit: `fix(run): a two-pool launch is refused, not launched without a slip (#6310)`
+- Commit: `feat(credsvc): a multiple-pool grant is refused with its own type, naming the pools (#6310)`
+- Reviewer tier: opus, with an independent review (credentials service, wire field).
+
+#### FO2b: a multiple-pool launch is refused
+- Acceptance:
+  - `runSlipEnv` refuses the launch on `multiple_personal_pools`. No run is created, and the line names the pools and the fix: `credentials resolve to pools a, b: name one with --pool`, or the flag the CLI has.
+  - Every other grant error keeps today's warning.
+  - A service not yet updated still answers `request_refused`, so the run warns and launches as today until `fugaro update`.
+- Files: `internal/cli/run.go`, `internal/cli/personal_pools_default_end_to_end_test.go`.
+- Interfaces: consumes FO2a's error type and `pools` field.
+- Tests: `TestPersonalPoolsByDefaultEndToEnd` (changed: no run is created), `TestMultiplePoolLaunchIsRefusedNamingThePools`, `TestOtherGrantRefusalsStillWarn`.
+- Command: `go test ./internal/cli/ -run 'TestPersonalPoolsByDefault|TestMultiplePoolLaunch|TestOtherGrantRefusals|TestRunSlip' -count=1`
+- Red step: the run is created with a warning today.
+- Depends on: FO2a, for the error type and the field. A contract task would be FO2a's wire half, nearly the whole task.
+- Commit: `fix(run): a multiple-pool launch is refused, naming the pools (#6310)`
 - Reviewer tier: standard.
 
 ## Parallel execution
 
 | Level | Tasks |
 | --- | --- |
-| 0 | G1, T1, T2, T3, P1, Q1, Q3, N1, FS1, FS3, FE1, FE2, FE3, FR1, FR2, FR3, FD1, FK1, FM1, FM2, FO1, FO2 |
-| 1 | G2, T4, Q2 |
+| 0 | G1, T1, T2, T3, P1, Q1, Q3, N1, FS1, FS3, FE1, FE2, FE3, FR1, FR2, FR3, FD1, FK1, FM1, FM2, FO1, FO2a |
+| 1 | G2, T4, Q2, FO2b |
 
-Critical path: two tasks (G1 → G2, T2 or T3 → T4, P1 or Q1 → Q2).
+Critical path: two tasks (G1 → G2, T2, T3 or FK1 → T4, P1 or Q1 → Q2, FO2a → FO2b).
 
 ### Edges kept
 
@@ -377,6 +399,7 @@ Critical path: two tasks (G1 → G2, T2 or T3 → T4, P1 or Q1 → Q2).
 - T4 needs FK1: they share one file, `internal/cli/image_build_catalog.go`.
 - Q2 needs P1: they share two files, `internal/cli/init.go` and `internal/cli/update_screen_summary.go`.
 - Q2 needs Q1: they share one file, `internal/cli/init_retire.go`.
+- FO2b needs FO2a: it reads the error type and the field FO2a adds. A contract task would be FO2a's wire half, nearly the whole task.
 
 ### Edges broken
 
@@ -416,4 +439,4 @@ Checks 1560–1569 are reserved; 1560 and 1561 are used. The owner runs each. No
 
 ## After-deploy steps
 
-T1's and FR1's pull requests change the credentials service; FO1's changes the runner image. Each carries the `### For operators` line `run fugaro update`. Until then an old service's throttle still prints today's `request_refused` line. No other step.
+T1's, FR1's and FO2a's pull requests change the credentials service; FO1's changes the runner image. Each carries the `### For operators` line `run fugaro update`. Until then an old service's throttle still prints today's `request_refused` line. No other step.

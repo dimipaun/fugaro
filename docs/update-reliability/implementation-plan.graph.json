@@ -33,6 +33,7 @@
     "paths": [
      "internal/cli/reviewverify.go",
      "internal/cli/personid.go",
+     "internal/cli/update.go",
      "internal/cli/personid_test.go"
     ]
    }
@@ -173,6 +174,7 @@
      "internal/report/summary_test.go",
      "internal/cli/doctor_render.go",
      "internal/cli/doctor_render_test.go",
+     "internal/cli/doctor_screen_test.go",
      "internal/cli/update_screen_budget_test.go"
     ]
    }
@@ -403,8 +405,24 @@
    }
   },
   {
-   "id": "FO2",
-   "title": "a two-pool launch is refused",
+   "id": "FO2a",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/slip.go",
+     "internal/credsvc/wire.go",
+     "internal/credsvc/audit.go",
+     "internal/credsvc/slip_test.go"
+    ]
+   },
+   "title": "the service names a multiple-pool grant"
+  },
+  {
+   "id": "FO2b",
    "run": null,
    "version": null,
    "tier": "small",
@@ -415,7 +433,8 @@
      "internal/cli/run.go",
      "internal/cli/personal_pools_default_end_to_end_test.go"
     ]
-   }
+   },
+   "title": "a multiple-pool launch is refused"
   }
  ],
  "edges": [
@@ -448,6 +467,11 @@
    "task": "T4",
    "needs": "FK1",
    "reason": "one file: internal/cli/image_build_catalog.go"
+  },
+  {
+   "task": "FO2b",
+   "needs": "FO2a",
+   "reason": "reads the error type and pools field FO2a adds; a contract would be FO2a's wire half"
   }
  ],
  "decoupling": [],

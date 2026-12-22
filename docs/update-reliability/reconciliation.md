@@ -38,7 +38,7 @@ Six modules, one per issue, none depending on another (D4840):
 
 **#6263: bitbucket-throttle**
 
-- F9. Exists. A throttle is classified in `internal/bbtokens/select.go` (`ClassThrottled = "token_throttled"`); `reactToBitbucket` (`internal/credsvc/bitbucketproxy.go`) stores each token's hold (`bbtokens.Status{State, Until}`) from Bitbucket's reset header, and `throttledHold` gives the earliest end.
+- F9. Exists. A throttle is classified by `internal/bbtokens/select.go`, using `ClassThrottled = "token_throttled"` from `bbtokens.go`; `reactToBitbucket` (`internal/credsvc/bitbucketproxy.go`) stores each token's hold (`bbtokens.Status{State, Until}`) from Bitbucket's reset header, and `throttledHold` gives the earliest end.
 - F10. Wrong in the code: the cause of the issue's 400. The run and build route (`bitbucketProxy`) answers a throttle with `refuseThrottled`: 429, `Retry-After`, body `exhausted_until`. The person route (`personProxy`, `internal/credsvc/bitbucketproxy_person.go`) sends every `*bbtokens.Refusal`, throttle included, through `refuseProxyReason`: 400 `request_refused`, message "the request is refused before any credential is read: token_throttled", which is untrue for a throttle. No test covers a throttle on the person route.
 - F11a. Rule. `WireError.class` is a closed set: `ValidRefusalClass` (`wire.go`) admits only the mint classes, and `ReadWireError` refuses a body carrying any other. `wire.go` also says a refusal whose type already names what happened carries no class. `exhausted_until` is such a type. So D4844's `class: token_throttled` would break every `ReadWireError` reader, and is dropped (D4844, amended after review). `refuseThrottled` sends no `Retry-After` when no hold is known, and `throttledHold` takes the earliest hold across the bundle, so a wait can be early, never late.
 - F11. Gap. The CLI drops the cause. `httpjson.Client.do` (`internal/gitprov/httpjson/httpjson.go`) keeps the status and 512 bytes of body in `StatusError` and discards the headers; `statusMessage` (`internal/repofiles/reader.go`) keeps only the body's `error` field. `WireError` (`internal/credsvc/wire.go`) already has `Class` and `ResetAt`; the 429 answer fills neither.
@@ -71,7 +71,7 @@ Six modules, one per issue, none depending on another (D4840):
 **#6197: enrol-default**
 
 - F31. Exists, mostly fixed. #6237 (`6dbf13ceb6`, followups-after-0-44-0 K2) made `reposEnrolmentImage` (`project_enroll_converge.go`, shared with the bulk path) call `workflowKeyRedundant` (`update_job_model_migrate.go`), the same predicate update's K1 drops keys with.
-- F32. Gap, the rest of the bug. `reposEnrolmentImage` passes `node.DefaultEntry()` of the node as read before this run publishes. On a first enrolment the node has no catalog, so its default is `base`, while the catalog this run publishes marks `team`: the predicate is false and the key is written; the next run drops it.
+- F32. Gap, the rest of the bug. `reposEnrolmentImage` passes both `planDefault` and `node.DefaultEntry()`, and the predicate needs them equal; the node's default is read before this run publishes. On a first enrolment the node has no catalog, so its default is `base`, while the catalog this run publishes marks `team`: the predicate is false and the key is written; the next run drops it.
 - F33. Wrong in issue (line numbers). The tests that assert the redundant key are `TestReposAddConvergesAHalfDoneEnrolment`, `TestReposAddPublishesOverTheGenerationItsAllowListWriteLanded`, `TestReposAddWritesWorkflowImagesNotRepoImages` and a fourth, `TestReposAddKeepsAnEmptyRepoImagesEmpty`. `TestReposAddIsIdempotentOverACompletedEnrolment` pins `image_name: team`; it keeps the pin as the pinned-key case.
 
 **#6310: followups-0-46.** Every item was checked against `main`; all are open, except O3, which is partly done.
@@ -96,6 +96,7 @@ Six modules, one per issue, none depending on another (D4840):
 - F47. M2 open: `credentials_mobile.go` echoes the raw RTDB URL value in two refusals; `internal/firestore/client.go` `ValidateURL` echoes `raw`. `internal/rtdb/client.go` already says "the value is not a URL".
 - F48. O1 open: `writeManagedSettings` (`internal/runner/agentenv.go`) writes nothing when the gateway is off, the stage is not a review and no account serves it, and with an account it writes no pins. The stage effort then lives only in the process env, which a checkout's `.claude/settings.json` `env` block overrides. The owner ruled 2026-12-22: effort comes from the node only. The path is `/etc/claude-code/managed-settings.json` inside the job container (`agent.ManagedSettingsPath`). Security path (`agent-environment-runner`).
 - F49. O2 open, code against ruling: D4762 (`docs/personal-pools-default/reconciliation.md`) refuses a two-pool launch at launch. `runSlipEnv` (`internal/cli/run.go`) warns and launches with no slip, and `TestPersonalPoolsByDefaultEndToEnd` pins the warning.
+- F49a. Gap. The service answers a two-pool grant as 400 `request_refused` with the pools in the message (`internal/credsvc/slip.go`, `errTwoPersonalPools`). That is the same type as the orchestrator's "no grant" refusal, which must stay a warning. Callers must not read the message (`wire.go`), so `fugaro run` cannot tell the two apart without a service change (D4846, amended after review).
 - F50. O3, partly done:
   - The craft-effort T7 paragraph is already in `docs/releases/v0.46.0.md`.
   - The personal-pools S2 pin window (a grant pins its pool for the slip's life, across pause and resume) is in no release notes.
@@ -112,7 +113,7 @@ Six modules, one per issue, none depending on another (D4840):
 | D4843 | #6263: how far to cut the reads | One read per repository per run: lift reads through the shared memo, and the reread fetches only repositories whose first read was refused. No cross-update cache. | As recommended. 2026-12-22, owner. |
 | D4844 | #6263: the person route's throttle answer | The same 429 as the run route, with `Retry-After`, class `token_throttled` and `reset_at`. The CLI keeps the header and prints one line: `Bitbucket rate limit reached; retry after HH:MM`. | As recommended, 2026-12-22, owner. **Amended after review** (round 1, 2026-12-22): no `class` field, because `WireError.class` is a closed set that `ReadWireError` enforces (F11a). The 429 carries `exhausted_until`, `reset_at` and `Retry-After`, which say the same thing. The owner's intent holds: one answer for both routes, and the wait reaches the CLI. Security path: independent review. |
 | D4845 | #6263: the rebuild and the advisory reads | The rebuild stays last. Advisory reads stop at the first throttle with one line. A rebuild that meets a throttle ends with `the Bitbucket token is rate-limited until HH:MM; then fugaro update`. | As recommended. 2026-12-22, owner. |
-| D4846 | #6310 O2: a two-pool launch | Refuse it, as D4762 says; the e2e test changes | As recommended. 2026-12-22, owner. |
+| D4846 | #6310 O2: a two-pool launch | Refuse it, as D4762 says; the e2e test changes | As recommended. 2026-12-22, owner. **Amended after review** (round 2, 2026-12-22, owner's own answer, F49a): the service answers a grant whose credentials resolve to several personal pools with its own error type, naming the pools, and `fugaro run` refuses on that type only (FO2a, FO2b). |
 | D4847 | #6267: the label | `SUMMARY` inside the opening rule, the same in `update` and `doctor`; doctor's separate `Summary` line goes; the rules stay outside the line budget | As recommended. 2026-12-22, owner. |
 
 ## Resolutions
@@ -125,7 +126,7 @@ One defensible answer each; stated, not asked.
 - R4 (#6263). Lift is the advisory read, and it stops at the first throttle. The enrolled reads are not advisory (F17), so they go on and their throttled repositories share one line. T4 prints the throttle line itself, once for the whole update, with the count of repositories it left unread; it does not rely on R2's grouping.
 - R5 (#6310 E2). `settings set` on a level effort refuses with `levelEffortCraft`'s own line (`fugaro models use crafts.<craft>.effort`), one hop.
 - R6 (#6310 R3). The kept-draft clause goes into the working skill's stalled definition, paid for by moving a `--draft` sentence the skill already shares with `reference/launch.md`.
-- R7 (#6310 O1). The owner's 2026-12-22 ruling is implemented as written: the stage's effort pin is written into the container's managed settings in every case, the two named cases included, so no checkout `env` block wins.
+- R7 (#6310 O1). The owner's 2026-12-22 ruling is implemented in the job container: the stage's effort pin is written into managed settings in the two named cases too, and only the pin. Once the file exists, every later stage rewrites it, so no pin carries over. A local run with no gateway stays out, left to the local-runs plan.
 - R8 (#6310 O3). The S2 pin-window line goes into `docs/releases/v0.47.0.md`, since v0.46.0 shipped on 2026-12-22; `docs/job-launch-grant/README.md` gets the status line of a shipped plan.
 - R9 (#6310 M1). `redactArgv` treats each argv element as one token: userinfo from a `user:` up to the last `@` before a host is redacted even when it holds a space.
 
@@ -135,11 +136,12 @@ One defensible answer each; stated, not asked.
 - A cross-update read cache keyed on each repository's head (#6263 ask 2, third part): it adds stored state and still costs a head call per repository (D4843).
 - Moving the catalog rebuild earlier (#6263 ask 3): loses "every other step is done when it fails" (D4845).
 - Per-step publishes with skip and retry (#6264): still several writes whenever the bytes change (D4842).
+- Making every 400 grant refusal fatal in `fugaro run` (#6310 O2): it would also stop the orchestrator's launches, whose "no grant" refusal must stay a warning (F49a).
 - Dropping `retire` from `screenKeeps` (#6262): it would hide real retirements (F25).
 
 ## Open tensions and items
 
-- O1. Confirm D4844 as amended: the 429 carries no `class` field (F11a).
+- O1. D4844 as amended (no `class` field on the 429, F11a): confirmed by the owner, 2026-12-22.
 
 ## UNVERIFIED
 
