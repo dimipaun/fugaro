@@ -18,7 +18,7 @@ const tdProject, tdGCP = "acme", "proj-1234"
 
 // teardownCreatedRig is a project with the given fugaro_created label ("" for
 // none) and, when marked, the managed label and the marker.
-func teardownCreatedRig(t *testing.T, created string, marked bool) (*Clients, *gcpfake.CRM) {
+func teardownCreatedRig(t *testing.T, created string, marked bool) (*Clients, *gcpfake.CRM, *gcpfake.GCS) {
 	t.Helper()
 	ctx := context.Background()
 	crmFake, gcs := gcpfake.NewCRM(t), gcpfake.NewGCS(t)
@@ -42,7 +42,7 @@ func teardownCreatedRig(t *testing.T, created string, marked bool) (*Clients, *g
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Clients{CRM: cs, Storage: ss}, crmFake
+	return &Clients{CRM: cs, Storage: ss}, crmFake, gcs
 }
 
 func planCreated(t *testing.T, c *Clients, firebase string) createdTeardown {
@@ -64,7 +64,7 @@ func TestTeardownCreatedNeedsTheLabelAndTheMark(t *testing.T) {
 		{"mark only", "", true, false},
 		{"neither", "", false, false},
 	} {
-		c, f := teardownCreatedRig(t, tc.label, tc.marked)
+		c, f, _ := teardownCreatedRig(t, tc.label, tc.marked)
 		if got := planCreated(t, c, "").Created; got != tc.want {
 			t.Errorf("%s: created %v, want %v", tc.name, got, tc.want)
 		}
@@ -76,7 +76,7 @@ func TestTeardownCreatedNeedsTheLabelAndTheMark(t *testing.T) {
 }
 
 func TestTeardownAdoptedTakesTheInstalledPath(t *testing.T) {
-	c, f := teardownCreatedRig(t, "adopted", true)
+	c, f, _ := teardownCreatedRig(t, "adopted", true)
 	if planCreated(t, c, "").Created {
 		t.Error("an adopted project is planned as created")
 	}
@@ -86,7 +86,7 @@ func TestTeardownAdoptedTakesTheInstalledPath(t *testing.T) {
 }
 
 func TestTeardownSeparateFirebaseIsLeftToTheOwner(t *testing.T) {
-	c, f := teardownCreatedRig(t, "true", true)
+	c, f, _ := teardownCreatedRig(t, "true", true)
 	p := planCreated(t, c, "fb-5678")
 	if len(p.OwnerSteps) != 1 || !strings.Contains(p.OwnerSteps[0], "fb-5678") {
 		t.Errorf("owner steps %q", p.OwnerSteps)
@@ -100,7 +100,7 @@ func TestTeardownSeparateFirebaseIsLeftToTheOwner(t *testing.T) {
 }
 
 func TestTeardownPendingDeletionCountsAsDone(t *testing.T) {
-	c, f := teardownCreatedRig(t, "true", true)
+	c, f, _ := teardownCreatedRig(t, "true", true)
 	f.SetLifecycle(tdGCP, "DELETE_REQUESTED")
 	var out strings.Builder
 	if err := deleteCreatedProject(context.Background(), c, tdProject, tdGCP, &out); err != nil || len(f.Deletes()) != 0 {
@@ -108,5 +108,43 @@ func TestTeardownPendingDeletionCountsAsDone(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "30 days") {
 		t.Errorf("output %q does not state the restore window", out.String())
+	}
+}
+
+func TestTeardownUnbelievedMarkDeletesNothing(t *testing.T) {
+	const bucket = "fugaro-runs-" + tdGCP
+	for _, tc := range []struct {
+		name      string
+		break_    func(*gcpfake.CRM, *gcpfake.GCS)
+		installed bool
+	}{
+		{"bucket 403", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("/b/"+bucket, 403, "PERMISSION_DENIED", "", "no")
+		}, false},
+		{"marker 403", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("managed.json", 403, "PERMISSION_DENIED", "", "no")
+		}, false},
+		{"marker 500", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("managed.json", 500, "INTERNAL", "", "no")
+		}, false},
+		{"unknown version", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.Put(bucket, "fugaro/managed.json", []byte(`{"version":99,"gcp_project":"`+tdGCP+`"}`))
+		}, false},
+		{"project read fails", func(f *gcpfake.CRM, _ *gcpfake.GCS) {
+			f.FailGet(tdGCP, 403, "PERMISSION_DENIED", "no")
+		}, false},
+		{"marker 404", func(_ *gcpfake.CRM, g *gcpfake.GCS) { g.Remove(bucket, "fugaro/managed.json") }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, f, g := teardownCreatedRig(t, "true", true)
+			tc.break_(f, g)
+			p, err := planCreatedTeardown(context.Background(), c, tdProject, tdGCP, "")
+			if tc.installed != (err == nil) || p.Created {
+				t.Errorf("plan: created %v, err %v", p.Created, err)
+			}
+			if err := deleteCreatedProject(context.Background(), c, tdProject, tdGCP, io.Discard); err == nil || len(f.Deletes()) != 0 {
+				t.Errorf("delete %v, deleted %v", err, f.Deletes())
+			}
+		})
 	}
 }
