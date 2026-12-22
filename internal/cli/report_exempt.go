@@ -303,6 +303,8 @@ var exemptAnswers = map[string]string{
 	"project binaries max-bytes": "writes the binaries.max_bytes cap of this machine's project config, and prints the cap it wrote",
 	"project clone-url rm":       "removes one repository's clone URL from this machine's project config, and prints what it dropped",
 	"project clone-url set":      "writes one repository's clone URL into this machine's project config, and prints the row it wrote",
+	"project orchestrator off":   "publishes the policy with orchestrator_enabled false, and prints what it wrote",
+	"project orchestrator on":    "publishes the policy with orchestrator_enabled cleared, and prints what it wrote",
 	"project policy publish":     "publishes the operator's policy, printing its own account of the write by hand",
 	"project profile add":        "writes one run profile into this machine's project config, and prints the entry",
 	"project profile rm":         "removes one run profile from this machine's project config, and prints what it dropped",

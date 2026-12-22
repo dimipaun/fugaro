@@ -1095,6 +1095,7 @@ flag	project lease break	value		--gcp-project
 flag	project lease break	value		--project
 flag	project lease break	value		--region
 flag	project orchestrator	bool	-h	--help
+flag	project orchestrator	bool	-v	--verbose
 flag	project orchestrator off	bool	-h	--help
 flag	project orchestrator off	value		--config
 flag	project orchestrator off	value		--gcp-project
