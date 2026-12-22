@@ -333,6 +333,8 @@ gives it a command — with the converge flag that changes it when the two doors
 | `batch.subnetwork` | — |
 | `batch.task_timeout` | — |
 | `bucket_url` | `--runs-bucket` |
+| `budget_pending.amount` | — |
+| `budget_pending.currency` | — |
 | `build.machine_type` | — |
 | `build.region` | — |
 | `build.service_account` | — |
