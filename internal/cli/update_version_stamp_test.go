@@ -6,10 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -535,4 +540,118 @@ func TestStampStageSkipsAnUnadoptedDatabase(t *testing.T) {
 	if _, present := stampOn(t, e); present {
 		t.Error("a database that is not this installation's was stamped")
 	}
+}
+
+// releaseLookup points both lookups at a server answering status, with the
+// rate-limit headers when reset is not zero.
+func releaseLookup(t *testing.T, status int, reset time.Time) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !reset.IsZero() {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	api, page := stampReleaseEndpoint, stampLatestPage
+	stampReleaseEndpoint, stampLatestPage = srv.URL, srv.URL+"/latest"
+	t.Cleanup(func() { stampReleaseEndpoint, stampLatestPage = api, page })
+}
+
+// stampMiss runs the stage against a lookup that fails and checks what every
+// miss owes: a warned step, the line in the warnings and in Next, no write.
+func stampMiss(t *testing.T, r *initRig, db *gcpfake.RTDB, project, summary string) string {
+	t.Helper()
+	e := stampEngine(t, r, &initOptions{door: updateDoor.name, yes: true})
+	if project != "" {
+		if e.r.cmd.Flags().Lookup("project") == nil {
+			e.r.cmd.Flags().String("project", "", "")
+		}
+		if err := e.r.cmd.Flags().Set("project", project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := atTerminal(t, e, "")
+	res, err := initflow.Run(t.Context(), []initflow.Stage{newVersionStampStage(e)}, e.options())
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	st := res.Stages[0]
+	if st.State != initflow.Done || !st.Warned || st.Summary != summary {
+		t.Errorf("stage = %+v, want warned, done, %q", st, summary)
+	}
+	if len(e.r.owed) != 1 || !slices.Contains(e.r.res.Warnings, e.r.owed[0]) {
+		t.Fatalf("owed = %q, warnings = %q: want the one line in both", e.r.owed, e.r.res.Warnings)
+	}
+	if n := stampNodeWrites(db); n != 0 {
+		t.Errorf("%d writes to the node", n)
+	}
+	return e.r.owed[0]
+}
+
+func TestStampMissWarnsAndNamesTheRerun(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		r, db := stampRig(t)
+		seedUpdateStamp(t, db, "0.1.0")
+		reset := time.Now().Add(time.Hour)
+		releaseLookup(t, status, reset)
+		next := stampMiss(t, r, db, "sandbox", "required CLI still 0.1.0")
+		want := "GitHub refused the release check: run " + selfCommand() + " update --project sandbox after " +
+			reset.Local().Format("15:04") + " to raise the required CLI to 0.2.0"
+		if next != want {
+			t.Errorf("Next = %q, want %q", next, want)
+		}
+	}
+}
+
+func TestStampMissWithNoResetTime(t *testing.T) {
+	for status, why := range map[int]string{
+		http.StatusForbidden:           "GitHub refused the release check",
+		http.StatusInternalServerError: "the release check failed",
+	} {
+		r, db := stampRig(t)
+		seedUpdateStamp(t, db, "0.1.0")
+		releaseLookup(t, status, time.Time{})
+		want := why + ": run " + selfCommand() + " update again later to raise the required CLI to 0.2.0"
+		if next := stampMiss(t, r, db, "", "required CLI still 0.1.0"); next != want {
+			t.Errorf("Next = %q, want %q", next, want)
+		}
+	}
+}
+
+func TestStampMissOnAProjectWithNoStamp(t *testing.T) {
+	r, db := stampRig(t)
+	releaseLookup(t, http.StatusForbidden, time.Time{})
+	stampMiss(t, r, db, "", "required CLI not set")
+}
+
+// An agent's session plans this stage and goes on: the stage behind it runs.
+func TestStampMissDoesNotStopAnAgentSession(t *testing.T) {
+	r, db := stampRig(t)
+	seedUpdateStamp(t, db, "0.1.0")
+	releaseLookup(t, http.StatusForbidden, time.Time{})
+	t.Setenv(agentenv.Markers[0], "1")
+	e := stampEngine(t, r, &initOptions{door: updateDoor.name, yes: true})
+	out := atTerminal(t, e, "")
+	later := &doneStage{}
+	res, err := initflow.Run(t.Context(), []initflow.Stage{newVersionStampStage(e), later}, e.options())
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !later.checked || res.Stages[0].State != initflow.Done {
+		t.Errorf("stages = %+v", res.Stages)
+	}
+}
+
+// doneStage is a stage with nothing to do that records being reached.
+type doneStage struct {
+	initflow.Stage
+	checked bool
+}
+
+func (*doneStage) Name() string { return initflow.Reread }
+func (s *doneStage) Check(context.Context) (initflow.Status, error) {
+	s.checked = true
+	return initflow.Status{State: initflow.Done}, nil
 }

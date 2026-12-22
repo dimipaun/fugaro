@@ -275,7 +275,7 @@ func TestStampStaysWhenTheReleaseLookupFails(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"the API cannot be read", http.StatusInternalServerError, "could not be read"},
+		{"the API cannot be read", http.StatusInternalServerError, "the release check failed"},
 		{"the release is not published", http.StatusNotFound, "is not a published release"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -290,7 +290,7 @@ func TestStampStaysWhenTheReleaseLookupFails(t *testing.T) {
 			if !strings.Contains(line, tc.want) {
 				t.Errorf("the line is %q, want %q in it", line, tc.want)
 			}
-			if !strings.Contains(line, "the required CLI is left as it is") {
+			if !strings.Contains(line, "required CLI") {
 				t.Errorf("the line does not say the node was left where it was: %q", line)
 			}
 			if n := len(line); n > withheldLineMax {
