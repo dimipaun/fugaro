@@ -42,11 +42,9 @@ type initEngine struct {
 	r         *initRun
 	reposMove *reposMoveStage
 	lc        *localcfg.Config
-	// projects is this run's one Bitbucket project resolver.
-	projects *bbProjects
-	spec     infra.InstallationSpec
-	path     string
-	old      []byte
+	spec      infra.InstallationSpec
+	path      string
+	old       []byte
 	// budgetOffFound: the file said the retired budget word when the run found
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
@@ -3931,11 +3929,4 @@ func (r *initRun) installCatalogCheck(ctx context.Context, c *infra.Clients, t *
 		return err
 	}
 	return nil
-}
-
-func (e *initEngine) bbProjectsOf() *bbProjects {
-	if e.projects == nil {
-		e.projects = newBBProjects(e.lc)
-	}
-	return e.projects
 }

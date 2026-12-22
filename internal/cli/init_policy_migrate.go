@@ -3098,7 +3098,7 @@ func catalogEntries(cat *config.Catalog) []config.Entry {
 // machine does not know has no key in the new map, which is the same answer the
 // lookup gives it at the launch.
 func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config.Catalog, entry config.Entry, node *projectpolicy.Policy) (line, why string) {
-	repos, err := unadmittedRepos(ctx, e.bbProjectsOf(), e.lc, node)
+	repos, err := unadmittedRepos(ctx, e.r.bbProjects(e.lc), e.lc, node)
 	if err != nil {
 		line := "no default catalog entry written: " + oneLineCLI(err.Error())
 		return line, line

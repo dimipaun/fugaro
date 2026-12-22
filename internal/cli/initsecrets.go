@@ -261,7 +261,10 @@ func newSecretsStage(e *initEngine) *secretsStage {
 type secretTarget struct {
 	repo, slug, label, provider string
 	wanted                      []string // every secret its jobs mount, in order
-	noConfig                    bool     // no fugaro.yaml here: only the git credential is known
+	// project is the repository's Bitbucket project, zero unless a list names
+	// its workspace by project.
+	project  projectpolicy.RepoProject
+	noConfig bool // no fugaro.yaml here: only the git credential is known
 
 	// The update door's per-repository state (U3a). They are empty for the
 	// checkout target, whose state the stage's own fields carry.
@@ -478,6 +481,10 @@ func (s *secretsStage) targetOf(ctx context.Context, v repoView) *secretTarget {
 		case !enrolled:
 			tg.enrol = true
 		default:
+			if err := s.askProject(ctx, tg); err != nil {
+				tg.skip = oneLineCLI(err.Error())
+				break
+			}
 			// The two names the stage does not take are dropped once the
 			// node is in hand, as they are for the checkout: D2313's
 			// repository-level names and a configured provider's own key.
@@ -529,7 +536,18 @@ func (s *secretsStage) resolveCheckout(ctx context.Context) {
 	// stage stops the run on the same error.
 	p, found, err := s.e.r.policyMemo().read(ctx, lc)
 	s.node = repoPolicyInput(lc, p, found, err)
+	if err := s.askProject(ctx, s.tg); err != nil {
+		s.tg, s.skip = nil, oneLineCLI(err.Error())
+		return
+	}
 	s.scopeTarget(s.tg)
+}
+
+// askProject fills tg.project. A failed lookup is an error: judged without the
+// project, a name stored project-wide would read as missing.
+func (s *secretsStage) askProject(ctx context.Context, tg *secretTarget) (err error) {
+	tg.project, err = infra.RepoProjectFor(ctx, s.e.r.bbProjects(s.e.lc), s.e.lc, s.node, tg.provider, tg.repo)
+	return err
 }
 
 // localRepo is this machine's local-config entry for a repository, and whether
@@ -650,21 +668,11 @@ func (s *secretsStage) enrolledRepo(ctx context.Context, tg *secretTarget) (bool
 	if s.node == nil {
 		return false, nil
 	}
-	if projectpolicy.AdmitRepo(s.node.AllowRepos, repoSortKey(tg.repo)) {
-		return true, nil
-	}
-	// A project entry is matched against the canonical name.
 	canonical, err := projectpolicy.Canonical(tg.provider, tg.repo)
 	if err != nil {
 		return false, nil
 	}
-	var projects []string
-	for _, p := range s.node.AllowRepos {
-		if _, _, _, ok := projectpolicy.ProjectPattern(p); ok {
-			projects = append(projects, p)
-		}
-	}
-	return projectpolicy.AdmitRepoIn(ctx, s.e.bbProjectsOf(), projects, s.node.BitbucketProjectPins, canonical)
+	return projectpolicy.AdmitRepoIn(ctx, s.e.r.bbProjects(s.e.lc), s.node.AllowRepos, s.node.BitbucketProjectPins, canonical)
 }
 
 // originOf is the origin a list-door target's repository stands for: the
@@ -791,7 +799,7 @@ func (s *secretsStage) projectCandidate(name string) (string, bool) {
 // the update door asks it once per repository, so a name the node admits for
 // one of them and not another is answered for the repository in hand.
 func (s *secretsStage) candidateIn(tg *secretTarget, name string) (string, bool) {
-	return infra.ProjectSecretCandidateFromNode(s.e.lc, name, tg.repo, tg.provider, s.node)
+	return infra.ProjectSecretCandidateIn(s.e.lc, name, tg.repo, tg.provider, s.node, tg.project)
 }
 
 // projectScope is where this stage stores name: the project's own container
@@ -840,7 +848,12 @@ func (s *secretsStage) projectScopeLocal(name string) bool {
 
 // scopeLocalIn is projectScopeLocal for one repository of the run's own list.
 func (s *secretsStage) scopeLocalIn(tg *secretTarget, name string) bool {
-	_, ok := infra.ProjectSecretCandidate(s.e.lc, name, tg.repo)
+	// The pins alone: no token block, so this is the local config's answer.
+	var local projectpolicy.Policy
+	if s.node != nil {
+		local.BitbucketProjectPins = s.node.BitbucketProjectPins
+	}
+	_, ok := infra.ProjectSecretCandidateIn(s.e.lc, name, tg.repo, tg.provider, &local, tg.project)
 	return ok
 }
 
