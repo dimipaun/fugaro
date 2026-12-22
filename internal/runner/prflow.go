@@ -1035,6 +1035,9 @@ func (r *run) changeSetPart() string {
 	return gitprov.ChangeSetLine(inlineText(task.ShortRun(cs.ID)), inlineText(task.ShortRun(r.rec.RunID)), members)
 }
 
+// draftOnRequestReason is the reason a --draft run ends a draft (D4824).
+const draftOnRequestReason = "kept a draft on request"
+
 // changeSetHoldReason is the sentence a member run's record and pull request
 // carry instead of the ready one: why a run that answered ready is left a draft
 // (D614). It names the set the way the pull request's own change-set block does
@@ -1331,6 +1334,8 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	switch {
 	case ready:
 		head, why = "**Ready for review**", ""
+	case r.rec.DraftOnRequest:
+		why = "Kept a draft on request (`--draft`)."
 	case r.ownerWaiting():
 		// OD1's own head, above the halted one: the run is over because a
 		// person has to answer, not because a limit stopped it, and the
