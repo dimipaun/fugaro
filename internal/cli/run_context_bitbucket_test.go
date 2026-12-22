@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -285,5 +286,50 @@ func TestContextRefBitbucketOtherRefusalsAreOneLine(t *testing.T) {
 			t.Fatalf("HTTP %d: err = %v, want one line with the status and no body", tc.status, err)
 		}
 		fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
+	}
+}
+
+// TestFanOutContextRefBitbucketUsesTheProxy: a fan-out launch reads its
+// Bitbucket context ref through the credentials service's proxy.
+func TestFanOutContextRefBitbucketUsesTheProxy(t *testing.T) {
+	sha := strings.Repeat("d", 40)
+	var paths []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"values":[{"type":"branch","name":"main","target":{"hash":"`+sha+`"}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	// The config takes only an https service URL, and the read's client clones
+	// the default transport: trust the test server's certificate through it.
+	transport := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+	old := serviceReadIdentity
+	serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: identityTokenFixture}, nil
+	}
+	t.Cleanup(func() { serviceReadIdentity = old })
+
+	f := changeSetFixture(t)
+	addProxiedRepo(t, f, releasePolicy, "credentials_service: { url: "+srv.URL+" }\n", true)
+	// The second member, on the same provider (enrollLaunchRepo writes GitHub ones).
+	path := os.Getenv("FUGARO_CONFIG")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.Replace(string(data), "repos:\n", "repos:\n  workspace-a/repo-b: { provider: bitbucket, workflows: [app] }\n", 1)
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	publishPolicy(t, f, bbPolicy(t))
+	setMaxParallel(t, 5)
+	_, errOut, err := fanOutRun(t, "--repo", proxiedRepo, "--repo", "workspace-a/repo-b", "--context", bbContextRepo+"@main", "# Task: T")
+	if len(paths) != 1 || !strings.HasPrefix(paths[0], "/v1/bitbucket/proxy/") || !strings.Contains(paths[0], bbContextRepo) {
+		t.Fatalf("the proxy saw %v (%v %s)", paths, err, errOut)
+	}
+	if !strings.Contains(errOut, sha) {
+		t.Errorf("the pinned commit is not printed: %q (%v)", errOut, err)
 	}
 }
