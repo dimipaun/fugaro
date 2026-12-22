@@ -81,15 +81,15 @@ func TestResolveLevelsPrecedence(t *testing.T) {
 	// The merged configuration names a model, an effort and a focus for
 	// level 2: all three beat the mode's own row.
 	agent := levelAgent()
-	agent.Levels = ReviewLevels{L2: &LevelSetting{Model: "claude-opus-5-5", Effort: "high", Focus: "watch the migration"}}
+	agent.Levels = ReviewLevels{L2: &LevelSetting{Model: "claude-opus-5-5", Focus: "watch the migration"}}
 	got, _, err = ResolveLevels(LevelInputs{
 		Config: &Config{Agent: agent}, Mode: rigor.Pro, Recipe: recipe, CatalogDefault: true,
 	})
 	if err != nil {
 		t.Fatalf("ResolveLevels with a level block: %v", err)
 	}
-	if got.L2.Model != "claude-opus-5-5" || got.L2.Effort != "high" || got.L2.Focus != "watch the migration" {
-		t.Errorf("l2 = %+v; want the configuration's model, effort and focus", got.L2)
+	if got.L2.Model != "claude-opus-5-5" || got.L2.Effort != "" || got.L2.Focus != "watch the migration" {
+		t.Errorf("l2 = %+v; want the configuration's model and focus", got.L2)
 	}
 
 	// The task restates two of the three and names no model: its two win,
@@ -97,7 +97,7 @@ func TestResolveLevelsPrecedence(t *testing.T) {
 	// every other block follows too.
 	got, _, err = ResolveLevels(LevelInputs{
 		Config: &Config{Agent: agent}, Mode: rigor.Pro, Recipe: recipe, CatalogDefault: true,
-		Task: &ReviewLevels{L2: &LevelSetting{Effort: "max", Focus: "check auth boundaries"}},
+		Task: &ReviewLevels{L2: &LevelSetting{Focus: "check auth boundaries"}},
 	})
 	if err != nil {
 		t.Fatalf("ResolveLevels with a task block: %v", err)
@@ -105,8 +105,8 @@ func TestResolveLevelsPrecedence(t *testing.T) {
 	if got.L2.Model != "claude-opus-5-5" {
 		t.Errorf("l2.Model = %q; want the configuration's claude-opus-5-5: the task names no model", got.L2.Model)
 	}
-	if got.L2.Effort != "max" || got.L2.Focus != "check auth boundaries" {
-		t.Errorf("l2 = %+v; want the task's effort and focus", got.L2)
+	if got.L2.Focus != "check auth boundaries" {
+		t.Errorf("l2 = %+v; want the task's focus", got.L2)
 	}
 
 	// A layer's `none` is the level's switch, and it removes the level the
@@ -693,47 +693,6 @@ func TestResolveLevelsWarnsCoderAndFamilyThroughCrafts(t *testing.T) {
 	}
 }
 
-// TestResolveLevelsRefusesProviderEffort is D725: an effort set for a model a
-// provider serves is refused, because those stages run with thinking off
-// (MAX_THINKING_TOKENS=0) and the setting would look applied and do nothing.
-func TestResolveLevelsRefusesProviderEffort(t *testing.T) {
-	providers := map[string]ModelProvider{"provider-a": {Models: []string{"deepseek/*"}}}
-	agent := Agent{
-		Models: ModelRoles{Coder: "claude-sonnet-5-5", Reviewer: "deepseek/deepseek-v4-flash"},
-		Levels: ReviewLevels{L2: &LevelSetting{Effort: "high"}},
-	}
-	in := LevelInputs{
-		Config: &Config{Agent: agent}, Mode: rigor.Pro,
-		Recipe: levelRecipe(t, "default"), CatalogDefault: true,
-		Providers: providers,
-	}
-	_, _, err := ResolveLevels(in)
-	if err == nil {
-		t.Fatal("l2 ran with an effort on a provider-served model; want D725's refusal")
-	}
-	for _, want := range []string{"l2.effort", "high", "provider-a", "deepseek/deepseek-v4-flash"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q does not name %q", err, want)
-		}
-	}
-
-	// The same effort on a model no provider claims is applied, not refused.
-	in.Config = &Config{Agent: Agent{
-		Models: ModelRoles{Coder: "claude-sonnet-5-5", Reviewer: "claude-opus-5-5"},
-		Levels: ReviewLevels{L2: &LevelSetting{Effort: "high"}},
-	}}
-	got, warns, err := ResolveLevels(in)
-	if err != nil {
-		t.Fatalf("ResolveLevels with an effort on a Claude model: %v", err)
-	}
-	if got.L2.Effort != "high" {
-		t.Errorf("l2.Effort = %q; want the written high", got.L2.Effort)
-	}
-	if len(warns) != 0 {
-		t.Errorf("warnings = %v; want none: claude-opus-5-5 sends an effort", warns)
-	}
-}
-
 // TestResolveLevelsRefusesModelOutsideAllowList: a level may name a model
 // only if the run's effective allowed_models admits it, and nil is no list at
 // all — which allows every model — while an empty list allows none.
@@ -934,32 +893,6 @@ func TestResolveLevelsReviewOnlyHasLevel2Alone(t *testing.T) {
 	}
 }
 
-// TestResolveLevelsWarnsEffortIgnoredModel: claude-haiku-4-5 sends no effort
-// by any mechanism, so an effort written for it is a warning and not a
-// refusal — the run goes on, and the level's setting does nothing.
-func TestResolveLevelsWarnsEffortIgnoredModel(t *testing.T) {
-	in := LevelInputs{
-		Config: &Config{Agent: Agent{
-			Models: ModelRoles{Coder: "claude-sonnet-5-5", Reviewer: "claude-opus-5-5"},
-			Levels: ReviewLevels{L2: &LevelSetting{Model: "claude-haiku-4-5", Effort: "high"}},
-		}},
-		Mode: rigor.Pro, Recipe: levelRecipe(t, "default"), CatalogDefault: true,
-	}
-	_, warns, err := ResolveLevels(in)
-	if err != nil {
-		t.Fatalf("ResolveLevels with an effort on l2's haiku: %v", err)
-	}
-	mustWarn(t, warns, policy.LevelL2, "does nothing")
-
-	// No effort, nothing to warn about: the model is still the same one.
-	in.Config.Agent.Levels.L2.Effort = ""
-	if _, warns, err := ResolveLevels(in); err != nil {
-		t.Fatalf("ResolveLevels with no effort on l2's haiku: %v", err)
-	} else if len(warns) != 0 {
-		t.Errorf("warnings = %v; want none: no effort is set", warns)
-	}
-}
-
 // TestResolveLevelsTaskBlockBeatsTheConfigsNone pins the order of the two
 // layers the resolver reads for a level's on/off: the task's block is the one
 // above the merged configuration's, so a task that names a key of a level
@@ -1043,11 +976,6 @@ func TestResolveLevelsErrorReturnsNoLevels(t *testing.T) {
 			Config: &Config{Agent: Agent{Models: ModelRoles{Coder: "openai/gpt-4o", Reviewer: "openai/gpt-4o"}}},
 			Mode:   rigor.Pro, Recipe: levelRecipe(t, "standard"),
 		}},
-		{"an effort on a provider-served model", LevelInputs{
-			Config: &Config{Agent: Agent{Models: models, Levels: ReviewLevels{L2: &LevelSetting{Model: "deepseek/deepseek-v4-flash", Effort: "high"}}}},
-			Mode:   rigor.Pro, Recipe: levelRecipe(t, "default"), CatalogDefault: true,
-			Providers: map[string]ModelProvider{"provider-a": {Models: []string{"deepseek/*"}}},
-		}},
 		{"l2 on a model outside allowed_models", LevelInputs{
 			Config: &Config{Agent: Agent{Models: models}},
 			Mode:   rigor.Pro, Recipe: levelRecipe(t, "default"), CatalogDefault: true,
@@ -1061,41 +989,6 @@ func TestResolveLevelsErrorReturnsNoLevels(t *testing.T) {
 		}
 		if got != (Levels{}) {
 			t.Errorf("%s: levels = %+v beside the refusal %v; want the zero Levels, which no caller can act on", tc.what, got, err)
-		}
-	}
-}
-
-// TestResolveLevelsRefusesEffortOutsideTheSet: the effort's set is closed, and
-// the resolver refuses a value outside it as well as the decoder does
-// (LevelSetting.validate). It is the same refusal for the same reason — Claude
-// Code takes a value it does not know without a word, sends the model's own
-// default, and the run looks like it did what the setting asked — and the
-// resolver is the check a task that never went through the decoder meets, at
-// the launcher and at the runner's bootstrap (L3.2, L4.2).
-func TestResolveLevelsRefusesEffortOutsideTheSet(t *testing.T) {
-	in := LevelInputs{
-		Config: &Config{Agent: Agent{
-			Models: ModelRoles{Coder: "claude-sonnet-5-5", Reviewer: "claude-opus-5-5"},
-		}},
-		Mode: rigor.Pro, Recipe: levelRecipe(t, "default"), CatalogDefault: true,
-		Task: &ReviewLevels{L2: &LevelSetting{Effort: "auto"}},
-	}
-	_, _, err := ResolveLevels(in)
-	if err == nil {
-		t.Fatal(`l2 ran with the effort "auto"; want it refused: the set is closed and Claude Code would send the model's default without a word`)
-	}
-	for _, want := range []string{"l2.effort", `"auto"`, "low, medium, high, xhigh, max"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q does not name %q", err, want)
-		}
-	}
-
-	// Each value of the set is admitted, so what is refused is the value and
-	// not an effort at level 2.
-	for _, effort := range Efforts {
-		in.Task = &ReviewLevels{L2: &LevelSetting{Effort: effort}}
-		if _, _, err := ResolveLevels(in); err != nil {
-			t.Errorf("ResolveLevels with l2.effort %q: %v; want it admitted", effort, err)
 		}
 	}
 }

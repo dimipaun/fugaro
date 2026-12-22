@@ -645,7 +645,7 @@ func levelModelNone(m map[string]any) bool {
 // is what turns an inherited none: true back on.
 func writesAKey(m map[string]any) bool {
 	for k, v := range m {
-		if k != "none" && v != nil {
+		if k != "none" && k != "effort" && v != nil {
 			return true
 		}
 	}
