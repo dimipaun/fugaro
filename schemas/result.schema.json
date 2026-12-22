@@ -465,6 +465,23 @@
         }
       }
     },
+    "publications": {
+      "type": "array",
+      "description": "What the run published, one entry per name (docs/upstream-handoff). Absent for a run that published nothing.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "version": { "type": "string" },
+          "commit": { "type": "string" },
+          "published_at": { "type": "string", "format": "date-time" },
+          "status": { "enum": ["published", "reused", "failed"] },
+          "reason": { "type": "string", "description": "A runner sentence, redacted, never the build's output." }
+        }
+      }
+    },
     "artifacts": {
       "type": "array",
       "minItems": 1,
