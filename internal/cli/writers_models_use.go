@@ -35,9 +35,9 @@ var craftEffortWriter = settings.Writer{
 // wider than the keys it writes.
 //
 // The two narrowings are deliberate. `agent.levels.*.none` and `.focus` are
-// the generic path's rows — a level's on/off and its focus are not a model and
-// not an effort — so the two level patterns name the leaves this command
-// writes rather than the whole `agent.levels.*.*` block. And
+// the generic path's rows — a level's on/off and its focus are not a model —
+// so the level patterns name the leaf this command writes rather than the
+// whole `agent.levels.*.*` block. And
 // `layer.defaults.agent.*` would claim `auth`, `review_rounds`,
 // `max_budget_usd` and every other key of that block, which are `settings
 // set`'s: what this command writes there is spelled out leaf by leaf.
@@ -51,8 +51,8 @@ var craftEffortWriter = settings.Writer{
 // spelling of the key (S4, R15): a model is the project's choice (D3237), so a
 // repository's file states none of them and the line that writes
 // `agent.models.coder` is the project-layer one. What stays at `--layer repo`
-// is the two keys a repository still states — `agent.recipe` and a level's
-// effort — and the write the line prints is the only one the command accepts.
+// is the one key a repository still states — `agent.recipe` —
+// and the write the line prints is the only one the command accepts.
 //
 // A template names the key itself with `<key>`, the only word
 // settings.Writer.ArgvFor fills: the line a refusal prints has to run as it
@@ -98,14 +98,6 @@ var modelsUseWriters = []struct {
 		},
 	},
 	{
-		pattern: "agent.levels.*.effort",
-		writer: settings.Writer{
-			Command: "fugaro models use",
-			Argv:    []string{"models", "use", settings.KeyPlaceholder, "<value>", "--layer", "repo"},
-			Store:   settings.StoreRepo,
-		},
-	},
-	{
 		pattern: "layer.defaults.agent.model",
 		writer: settings.Writer{
 			Command: "fugaro models use",
@@ -131,14 +123,6 @@ var modelsUseWriters = []struct {
 	},
 	{
 		pattern: "layer.defaults.agent.levels.*.model",
-		writer: settings.Writer{
-			Command: "fugaro models use",
-			Argv:    []string{"models", "use", settings.KeyPlaceholder, "<value>", "--layer", "project"},
-			Store:   settings.StoreProject,
-		},
-	},
-	{
-		pattern: "layer.defaults.agent.levels.*.effort",
 		writer: settings.Writer{
 			Command: "fugaro models use",
 			Argv:    []string{"models", "use", settings.KeyPlaceholder, "<value>", "--layer", "project"},
