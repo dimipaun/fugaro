@@ -1674,3 +1674,23 @@ func TestBudgetShowAllNamesAnUnnamedRepositoryFromTheRegistry(t *testing.T) {
 		t.Fatalf("the note names the slug %q, not the registry's repository: %q", lib, note)
 	}
 }
+
+func TestBudgetSetStampsTheCapsAsTheOwners(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	f.db.Set(budget.PathCapsSet, budget.ChosenByUpdate)
+	seedCaps(f, 100, 20)
+	if _, _, err := execute(t, "budget", "set", "--global", "--daily", "60"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.db.Value(budget.PathCapsSet); got != budget.ChosenByOwner {
+		t.Errorf("%s = %v, want %q: a cap an owner wrote is no longer update's", budget.PathCapsSet, got, budget.ChosenByOwner)
+	}
+	// A set that changes nothing stamps nothing.
+	f.db.Set(budget.PathCapsSet, budget.ChosenByUpdate)
+	if _, _, err := execute(t, "budget", "set", "--global", "--daily", "60"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.db.Value(budget.PathCapsSet); got != budget.ChosenByUpdate {
+		t.Errorf("%s = %v after an unchanged set, want it left alone", budget.PathCapsSet, got)
+	}
+}

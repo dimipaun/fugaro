@@ -112,6 +112,7 @@ func TestPaths(t *testing.T) {
 		PathLimits:                       "config/limits",
 		PathMode:                         "config/mode",
 		PathModeSet:                      "config/modeSet",
+		PathCapsSet:                      "config/capsSet",
 		PathKillGlobal:                   "config/kill/global",
 		PathCapsRepo("aurora"):           "config/caps/repos/aurora",
 		PathKillRepo("a.b"):              "config/kill/repos/a%2Eb",
