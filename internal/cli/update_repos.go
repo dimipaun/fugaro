@@ -362,6 +362,7 @@ func (e *initEngine) serviceMoves() {
 		return
 	}
 	e.moved = true
+	e.r.projects = nil // a lookup that failed before the move is asked again
 	e.reposState.forget()
 	if e.lift != nil {
 		e.lift.forget()

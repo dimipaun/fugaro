@@ -30,8 +30,8 @@ var personProjects = func(lc *localcfg.Config) (creds.PersonProjectsClient, erro
 	return &creds.ServicePersonProjects{URL: url, HTTP: doctorClient(), IDToken: identity}, nil
 }
 
-// maxPersonProjectsAsk is what the person route takes in one request.
-const maxPersonProjectsAsk = 256
+// personProjectsBatch is the most names the service takes in one request.
+const personProjectsBatch = 256
 
 // bbLookupError is a failed project lookup: never "in no project".
 type bbLookupError struct {
@@ -61,7 +61,7 @@ func newBBProjects(lc *localcfg.Config) *bbProjects {
 }
 
 // Want adds to the next ask those of repos (canonical) whose workspace a
-// project pattern in patterns names.
+// project pattern in patterns names. A name that is not canonical is skipped.
 func (b *bbProjects) Want(patterns []string, repos ...string) {
 	named := map[string]bool{}
 	for _, p := range patterns {
@@ -72,10 +72,18 @@ func (b *bbProjects) Want(patterns []string, repos ...string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range repos {
-		if s := strings.Split(r, "/"); len(s) == 3 && s[0] == "bitbucket" && named[s[1]] {
+		if s := strings.Split(r, "/"); len(s) == 3 && s[0] == "bitbucket" && named[s[1]] && isCanonical(r) {
 			b.want[r] = true
 		}
 	}
+}
+
+// isCanonical reports whether projectpolicy.Canonical returns repo unchanged.
+// Any other name is never asked for: the service refuses its whole batch.
+func isCanonical(repo string) bool {
+	provider, name, _ := strings.Cut(repo, "/")
+	c, err := projectpolicy.Canonical(provider, name)
+	return err == nil && c == repo
 }
 
 // RepoProject implements projectpolicy.ProjectResolver.
@@ -95,25 +103,22 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 			ask = append(ask, r)
 		}
 	}
-	client, err := personProjects(b.lc)
-	for chunk := range slices.Chunk(ask, maxPersonProjectsAsk) {
-		// A failed chunk fails the rest unasked: the budget is per hour.
+	client, clientErr := personProjects(b.lc)
+	for batch := range slices.Chunk(ask, personProjectsBatch) {
+		var ans creds.PersonProjectsAnswer
+		err := clientErr
 		if err == nil {
-			var ans creds.PersonProjectsAnswer
-			ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: chunk})
-			if err == nil {
-				for _, r := range ans.Repositories {
-					b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
-				}
+			ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: batch})
+		}
+		if err == nil {
+			for _, r := range ans.Repositories {
+				b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
 			}
+			err = errors.New("the service did not answer for it")
 		}
-		why := err
-		if why == nil {
-			why = errors.New("the service did not answer for it")
-		}
-		for _, r := range chunk {
+		for _, r := range batch {
 			if _, ok := b.got[r]; !ok {
-				b.failed[r] = &bbLookupError{repo: r, err: why}
+				b.failed[r] = &bbLookupError{repo: r, err: err}
 			}
 		}
 	}
@@ -136,8 +141,8 @@ func (r *initRun) bbProjects(lc *localcfg.Config) *bbProjects {
 	return r.projects
 }
 
-// retry forgets the failed lookups: the installation apply may have just
-// deployed the route an earlier ask found missing.
+// retry forgets the failed lookups: the installation apply may have changed what
+// an earlier ask read. A service move drops the whole resolver (serviceMoves).
 func (b *bbProjects) retry() {
 	if b == nil {
 		return

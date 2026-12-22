@@ -146,6 +146,41 @@ func TestUnadmittedHonoursProject(t *testing.T) {
 	}
 }
 
+// A name that is not canonical is judged by name alone and never sent.
+func TestBBProjectsNeverAsksNonCanonical(t *testing.T) {
+	const good = "bitbucket/ws/a"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	f := &fakeProjects{keys: map[string]string{good: "core"}}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	odd := []string{"bitbucket/ws/Upper", "bitbucket/ws/*", "bitbucket/ws/a.git"}
+	got, err := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, append([]string{good}, odd...), p)
+	if err != nil || !slices.Equal(got, odd) {
+		t.Fatalf("refused %v, %v; want %v", got, err, odd)
+	}
+	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{good}) {
+		t.Fatalf("asked %v, want %s alone", f.asked, good)
+	}
+}
+
+// A lookup that failed before the service moved is asked again after it.
+func TestServiceMovesDropsFailedProjectLookups(t *testing.T) {
+	const a = "bitbucket/ws/a"
+	f := &fakeProjects{err: errors.New("boom")}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	e := &initEngine{r: &initRun{o: &initOptions{}}}
+	ctx := context.Background()
+	if _, err := e.r.bbProjects(lc).RepoProject(ctx, a); err == nil {
+		t.Fatal("want a failed lookup")
+	}
+	f.err, f.keys = nil, map[string]string{a: "core"}
+	e.serviceMoves()
+	if p, err := e.r.bbProjects(lc).RepoProject(ctx, a); err != nil || p.Key != "core" {
+		t.Fatalf("after the move = %+v, %v", p, err)
+	}
+}
+
 // One update shares one resolver: it asks in batches the route takes, and a
 // failure is asked again only once the service has been deployed.
 func TestBBProjectsUpdateResolver(t *testing.T) {
@@ -155,13 +190,13 @@ func TestBBProjectsUpdateResolver(t *testing.T) {
 	run := &initRun{}
 	r := run.bbProjects(lc)
 	var repos []string
-	for i := range maxPersonProjectsAsk + 1 {
+	for i := range personProjectsBatch + 1 {
 		repos = append(repos, fmt.Sprintf("bitbucket/ws/r%03d", i))
 	}
 	r.Want([]string{"bitbucket/ws/core/*"}, repos...)
 	ctx := context.Background()
-	if _, err := r.RepoProject(ctx, repos[0]); err == nil || len(f.asked) != 1 {
-		t.Fatalf("%v after %d calls; want one failed call", err, len(f.asked))
+	if _, err := r.RepoProject(ctx, repos[0]); err == nil || len(f.asked) != 2 {
+		t.Fatalf("%v after %d calls; want both batches to fail", err, len(f.asked))
 	}
 	f.asked, f.err, f.keys = nil, nil, map[string]string{}
 	for _, repo := range repos {
@@ -171,7 +206,46 @@ func TestBBProjectsUpdateResolver(t *testing.T) {
 	if p, err := run.bbProjects(lc).RepoProject(ctx, repos[0]); err != nil || p.Key != "core" {
 		t.Fatalf("after retry = %+v, %v", p, err)
 	}
-	if len(f.asked) != 2 || len(f.asked[0]) != maxPersonProjectsAsk || len(f.asked[1]) != 1 {
-		t.Fatalf("%d calls, want %d then 1", len(f.asked), maxPersonProjectsAsk)
+	if len(f.asked) != 2 || len(f.asked[0]) != personProjectsBatch || len(f.asked[1]) != 1 {
+		t.Fatalf("%d calls, want %d then 1", len(f.asked), personProjectsBatch)
+	}
+}
+
+// batchProjects refuses above the service's cap, and fails the ask holding fail.
+type batchProjects struct {
+	fakeProjects
+	fail string
+}
+
+func (f *batchProjects) PersonProjects(ctx context.Context, req creds.PersonProjectsRequest) (creds.PersonProjectsAnswer, error) {
+	a, _ := f.fakeProjects.PersonProjects(ctx, req)
+	if len(req.Repositories) > 256 || slices.Contains(req.Repositories, f.fail) {
+		return creds.PersonProjectsAnswer{}, errors.New("boom")
+	}
+	return a, nil
+}
+
+func TestBBProjectsAsksInBatches(t *testing.T) {
+	var repos []string
+	keys := map[string]string{}
+	for i := range 257 {
+		r := fmt.Sprintf("bitbucket/acme/r%03d", i)
+		repos, keys[r] = append(repos, r), "CORE"
+	}
+	// The second batch is r256 alone.
+	for name, fail := range map[string]string{"all answered": "", "one batch fails": repos[256]} {
+		f := &batchProjects{fakeProjects: fakeProjects{keys: keys}, fail: fail}
+		was := personProjects
+		personProjects = func(*localcfg.Config) (creds.PersonProjectsClient, error) { return f, nil }
+		t.Cleanup(func() { personProjects = was })
+		b := newBBProjects(nil)
+		b.Want([]string{"bitbucket/acme/core/*"}, repos...)
+		p, err := b.RepoProject(context.Background(), repos[0])
+		if err != nil || p.Key != "CORE" || len(f.asked) != 2 {
+			t.Errorf("%s: %+v, %v after %d asks", name, p, err, len(f.asked))
+		}
+		if _, err := b.RepoProject(context.Background(), repos[256]); (err != nil) != (fail != "") || len(f.asked) != 2 {
+			t.Errorf("%s: the last name = %v after %d asks", name, err, len(f.asked))
+		}
 	}
 }

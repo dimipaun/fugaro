@@ -49,7 +49,13 @@ func policyRefusedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.
 		if slices.Contains(p.AllowRepos, c) || slices.Contains(out, c) {
 			continue
 		}
-		ok, err := projectpolicy.AdmitRepoIn(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, c)
+		var ok bool
+		var err error
+		if isCanonical(c) {
+			ok, err = projectpolicy.AdmitRepoIn(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, c)
+		} else {
+			ok = projectpolicy.AdmitRepo(p.AllowRepos, c)
+		}
 		if err != nil {
 			unlooked = err
 		} else if !ok {

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -319,5 +320,20 @@ func refusedForTheForm(t *testing.T, err error) {
 	}
 	if !strings.Contains(err.Error(), "provider/owner/name") {
 		t.Errorf("err %q, want it to name the provider/owner/name form", err)
+	}
+}
+
+// TestMigrateImageMapFailedLookupKeepsLegacy: a Bitbucket project that could not
+// be looked up is not a repository nobody admits, so the legacy map stays.
+func TestMigrateImageMapFailedLookupKeepsLegacy(t *testing.T) {
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/app": "go"})
+	node := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/acme/core/*"}}
+	next, lines, migrated := migratedImageMapConfig(context.Background(), lc, node)
+	if migrated || next != lc || !maps.Equal(next.ImageMap, map[string]string{"acme/app": "go"}) {
+		t.Fatalf("migrated %v to %v, want the legacy map kept", migrated, next.ImageMap)
+	}
+	if len(lines) != 1 || !strings.Contains(lines[0], "could not be looked up") {
+		t.Fatalf("lines %q, want the reason", lines)
 	}
 }
