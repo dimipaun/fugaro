@@ -42,7 +42,7 @@ One spec, two modules. Neither depends on the other.
 - **F7. Gap.** `resourcesCount` (`update_screen_summary.go`) reads the count back from the text " resources" to add two stages together. New wording must keep that sum working.
 - **F8. Gap.** The credentials service is an ordinary `engineStage`, so it says "3 resources" like the installation root.
 - **F9. Gap.** `applySummary` (`init_images.go`) gets only a count. The old version is known: `imagesStage.record` reads the current pin, and `curVersion` turns it into a version.
-- **F10. Gap.** Dropping "3 on new base" outright would hide a run where only the repositories moved, such as a rerun after a failure. `Images` is then unchanged and nothing else says it.
+- **F10. Wrong, a third false change.** "3 on new base" also appears when nothing moved. On `sandbox` the images stage logged "No changes" and the refresh "rebuilds none of them" for both repositories, then the checkout stage said `2 on new base`. A repository on the project's shared jobs has no image of its own to rebuild (`refreshBuilds`, `image_refresh_steps.go`), but `refreshPlan.current()` (`image_refresh.go`) still counts its planned builds, so the cloud step (`upgrade_cloud.go`) answers "done" and not "current".
 - **F11. Exists.** #6267 (the `SUMMARY` rule) and #6262 are built or planned in [update-reliability](../update-reliability/README.md), whose P1 and Q2 write `init.go` and `update_screen_summary.go`.
 
 ### stamp-raise
@@ -51,7 +51,7 @@ One spec, two modules. Neither depends on the other.
 - **F13. Rule.** D3269 excludes drafts and pre-releases. A release's page and its download links answer for a pre-release too, so neither can stand in for the API. `https://github.com/dimipaun/fugaro/releases/latest` redirects to the newest full release, and GitHub leaves drafts and pre-releases out of it. On 2026-12-22 it named `v0.46.0` while the API answered 403.
 - **F14. Gap.** That redirect names one release. It can confirm this version, never deny it: a hotfix on an older line is published and is not the latest.
 - **F15. Rule.** `Published` must never follow a redirect (`refuseRedirect`, `TestPublishedRefusesARedirect`). The fallback reads the `Location` header and follows nothing.
-- **F16. Gap.** The miss is found in `Plan`, which answers "nothing to do", so `Apply` never runs and no `Outcome` can carry a warning. This is on purpose: a stage that plans a change stops an agent's session there. So `initflow.Plan` needs a way to warn.
+- **F16. Gap.** The miss is found in `Apply`: the loop's `turnOf` and `gatedStage` go from `Check` to `applyStage`, and only `--plan-only` and an ungated agent session call `Plan`. `Apply` returns an `Outcome` with a detail and no warning. `Outcome.Warned` exists and reaches the result, but `endStep` (`internal/initflow/loop.go`) draws a "done" step as unchanged whether it warned or not.
 - **F17. Wrong.** The comment in `promised` says nothing is left for the operator. The project keeps an older required CLI until someone runs another update, so something is.
 
 ## Decisions
@@ -66,14 +66,14 @@ One spec, two modules. Neither depends on the other.
 ## Resolutions
 
 - **R1 (F1).** `writeRecordedLocations` compares through `CanonicalConfig`. A real change reads "data locations recorded".
-- **R2 (F2–F4).** A step that only leaves work for a person is not a change. Its item goes to `owe`, and `tailStep` settles a step that owed something, and wrote nothing, as unchanged. Repositories with the same edit share one item: up to three names, then "and N more". The full lines stay in the log and `--json`.
-- **R3 (F3).** The routing diff still prints under its step, with a Next item. The orchestrator size becomes a warning. "Nothing was walked" goes to the log.
-- **R4 (F5, F6).** The repository stage is changed only when the local config's bytes moved, a repository's own root was retired, or a repository was added or removed. Its summary names which: `added acme/web`, `removed acme/web`, `2 repositories moved to shared jobs`, `updated acme/web's settings`. The last one goes a little past D4892's list: it is a real change, so it is named (O1).
+- **R2 (F2–F4).** A step that only leaves work for a person is not a change. Its lines go to the log, its item to `owe`, and nothing to `r.w`, so `tailStep` settles it as unchanged with no new rule. Repositories with the same edit share one item: up to three names, then "and N more". A run that draws no summary (`--plan-only`) prints the lines as today.
+- **R3 (F3).** The routing diff goes to the log, and its Next item says so. The orchestrator size becomes a warning. "Nothing was walked" goes to the log.
+- **R4 (F5, F6).** The repository stage is changed only when the local config's bytes moved, a repository's own root was retired, or a repository was added or removed. Its summary names which: `added acme/web`, `removed acme/web`, `updated acme/web's settings` (confirmed by the owner, O1), `2 repositories moved to shared jobs` (O2).
 - **R5 (F7).** "updated" when every change is an in-place update, else "changed". Two stages of one group still read as one total.
-- **R6 (F10).** The checkout stage's line is left out only when `Images` moved in the same run and nothing was skipped. Otherwise: `3 repositories moved to base 0.46.0`, `1 repository skipped`.
+- **R6 (F10).** A repository with nothing pinned and nothing rebuilt is "current", so the checkout stage is unchanged. "On new base" goes. Only a skip is named: `1 repository skipped`.
 - **R7 (F13–F15).** The fallback runs only on a 403 or 429. It accepts only a redirect whose `Location` is exactly this version's tag page on `github.com`. Anything else keeps the API's error, so an unknown is never "not published" and never "published".
-- **R8 (F16, D4891).** `initflow.Plan` gains `Warned` and `Summary`. The Next item is `run fugaro update after 22:04 to raise the required CLI to 0.46.0`, local time, from GitHub's `X-RateLimit-Reset`; without that header, `run fugaro update again later to …`. Every failed lookup is shown this way, not only a refused one. A build that is not a published release stays a quiet log line: that is the right outcome.
-- **R9.** A raise that happened reads `required CLI 0.45.1 → 0.46.0`.
+- **R8 (F16, D4891).** `Apply` returns a warned outcome with the summary `required CLI still 0.45.1`, or `required CLI not set` for a project that never had one, and `endStep` draws a warned "done" step with the warning mark. The Next item says why and what to run: `GitHub refused the release check: run fugaro update after 22:04 to raise the required CLI to 0.46.0`. It carries `--project <name>` when the run was given one. The time is local and comes from `X-RateLimit-Reset`, only when `X-RateLimit-Remaining` is 0 and the time is ahead; otherwise it says `again later`. Every failed lookup is shown this way. A build that is not a published release stays a quiet log line: that is the right outcome.
+- **R9.** A raise that happened reads `required CLI 0.45.1 → 0.46.0`. So a version change's whole line is `policy migrated to version 15, credentials service updated, required CLI 0.45.1 → 0.46.0`; the spec's example lacks the last part because that run did not raise it.
 
 ## Considered and declined
 
@@ -84,10 +84,11 @@ One spec, two modules. Neither depends on the other.
 
 ## Open items
 
-- O1. R4's `updated acme/web's settings`: for the owner to confirm. The alternative is to leave it to the log.
+- O1. Closed 2026-12-22: the owner keeps `updated acme/web's settings`, beyond D4892's "added, removed or skipped".
+- O2. `2 repositories moved to shared jobs`, for a repository's own jobs being retired: for the owner to confirm. It is a real change, named for the same reason as O1.
 
 ## UNVERIFIED
 
-- U1. That the 403 was the rate limit. The log holds only the status. A call from the same machine minutes later showed 0 of 60 left. T1 records the reset time, so the next one settles it.
+- U1. That the 403 was the rate limit. The log holds only the status. A call from the same machine minutes later showed 0 of 60 left. T1 puts the reset time in the log, so the next one settles it.
 - U2. What used the 60 calls. Fugaro's own daily check and this lookup are a few a day.
 - U3. That `releases/latest` never names a pre-release. It is GitHub's documented rule and was not tested here.

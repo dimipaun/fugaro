@@ -5,7 +5,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 **Status: nothing is implemented; no task is approved; each needs the owner's explicit go.** Answers that shaped the plan:
 - D4890: on a 403 or 429, read where `releases/latest` points (T1).
 - D4891: a missed raise is a warning line and a Next item, exit 0 (T2).
-- D4892: the summary says what changed (T4–T7).
+- D4892: the summary says what changed (T3–T8).
 - D4893: 0.47.0. Task pull requests target `integration/0.47.0`.
 
 ## Conventions
@@ -17,15 +17,15 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - `--json`: `warned` and `summary` already exist on a stage's result and keep their meaning. No format version moves.
 - The decoupling pass is on (`planning.decoupling: true`).
 
-**Waits outside this plan.** `update-reliability` P1 (PR #6359) and Q2 write `internal/cli/init.go` and `internal/cli/update_screen_summary.go`; P1 also writes `init_stages.go`, and Q2 `init_retire.go`. T3, T5 and T7 launch after P1 merges, T5 and T7 also after Q2. PRs #6369 and #6370 write `init_stages.go` too: rebase over whichever lands first.
+**Waits outside this plan.** `update-reliability` P1 (PR #6359) writes `init.go`, `init_stages.go` and `update_screen_summary.go`; Q2 writes `init.go`, `update_screen_summary.go` and `init_retire.go`. T5 and T8 launch after both merge. Open PRs #6364, #6367 and #6370 write `init.go` and `init_retire.go` (T8), and #6369 `init_stages.go` (T5): launch after them, or rebase over whichever lands first. T1, T3, T6 and T7 wait for nothing.
 
 ## Global constraints and review focus
 
 - An unknown is never read as "published" or as "not published" (T1 `TestLatestFallbackOnlyConfirms`).
 - No lookup follows a redirect (`TestPublishedRefusesARedirect`, kept; T1 `TestLatestFallbackFollowsNothing`).
 - A failed lookup never stops an agent's session at this step (T2 `TestStampMissDoesNotStopAnAgentSession`).
-- An update with nothing to change names no change (T8 `TestNoopUpdateNamesNoChange`).
-- No work left for a person is lost from the screen (T3 `TestRepoNoticeIsANextItem`).
+- An update with nothing to change names no change (T9 `TestNoopUpdateNamesNoChange`).
+- No work left for a person is lost from the screen (T3 `TestRepoNoticeIsANextItem`, `TestPlanOnlyStillPrintsNotices`).
 
 ## Slice 1: stamp-raise
 
@@ -33,11 +33,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - On a 403 or 429 from the API, `Published` asks `https://github.com/<Repo>/releases/latest` once, without following the redirect.
   - A 3xx whose `Location` is exactly `https://github.com/<Repo>/releases/tag/v<version>` answers true. Everything else returns the API's own error.
-  - That error is `*updatecheck.RefusedError{Status int, Reset time.Time}`. `Reset` comes from `X-RateLimit-Reset`, is zero when the header is absent or unreadable, and is in the error's text, so it reaches the log.
+  - That error is `*updatecheck.RefusedError{Status int, Reset time.Time}`. `Reset` comes from `X-RateLimit-Reset`, only when `X-RateLimit-Remaining` is 0 and the time is ahead; else it is zero. It is in the error's text, so it reaches the log.
   - Both requests share the one `FetchTimeout`. No credential is sent.
-- Files: `internal/updatecheck/published.go`, `internal/updatecheck/published_test.go`, `internal/cli/update_version_stamp.go` (the call and its endpoint seam only), `docs/required-version-stamp/README.md` (D3269 amended by D4890).
+- Files: `internal/updatecheck/published.go`, `internal/updatecheck/published_test.go`, `internal/cli/update_version_stamp.go` (the call and its endpoint seam only), `docs/required-version-stamp/README.md` and `docs/required-version-stamp/reconciliation.md` (D3269 amended by D4890).
 - Interfaces: produces `RefusedError`; `Published` takes the latest-page URL as a parameter, as it takes the API's.
-- Tests: `TestLatestFallbackConfirmsThisRelease`, `TestLatestFallbackOnlyConfirms` (another tag, another host, a longer tag, a 200, a 404), `TestLatestFallbackFollowsNothing`, `TestRefusedErrorCarriesTheReset`, `TestNoFallbackOnANetworkFailure`; `TestLookupFailureIsAnError` and `TestPublishedRefusesARedirect` kept.
+- Tests: `TestLatestFallbackConfirmsThisRelease`, `TestLatestFallbackOnlyConfirms` (another tag, another host, a longer tag, a 200, a 404), `TestLatestFallbackFollowsNothing`, `TestRefusedErrorCarriesTheReset`, `TestRefusedErrorIgnoresAResetThatIsNotALimit`, `TestNoFallbackOnANetworkFailure`; `TestLookupFailureIsAnError` and `TestPublishedRefusesARedirect` kept.
 - Command: `go test ./internal/updatecheck/ -count=1 && go test ./internal/cli/ -run 'Stamp|Docs' -count=1`
 - Red step: a 403 with the redirect in place is an error today.
 - Depends on: none.
@@ -46,17 +46,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### T2: a missed raise is on the screen
 - Acceptance:
-  - `initflow.Plan` gains `Warned bool` and `Summary string`. The loop carries both to the stage's result when the plan has nothing to do, and draws the step's line with the warning mark.
-  - When the lookup fails, the stage's summary is `required CLI still 0.45.1`, and `owe` gets `run fugaro update after HH:MM to raise the required CLI to 0.46.0`, or `run fugaro update again later to raise …` with no reset time. It is said once although `promised` runs in `Plan` and `Apply`; the lookup is made once per run.
+  - When the lookup fails, `Apply` returns `Outcome{Warned: true}` with the summary `required CLI still 0.45.1`, or `required CLI not set`. `endStep` draws a warned "done" step with the warning mark.
+  - `owe` gets the Next item of R8: the cause, the command with the run's `--project`, and the time or `again later`.
   - The exit code stays 0, and an agent's session goes on to the later stages.
   - A build that is not a published release keeps today's log line and no warning.
   - A raise reads `required CLI 0.45.1 → 0.46.0`; a first stamp reads `required CLI 0.46.0`.
-- Files: `internal/initflow/stage.go`, `internal/initflow/loop.go`, `internal/cli/update_version_stamp.go`, `internal/cli/update_version_stamp_test.go`, `docs/design/update-in-flight.md` (the version-stamp row).
-- Interfaces: consumes `RefusedError` (T1); produces `Plan.Warned` and `Plan.Summary`.
-- Tests: `TestStampMissWarnsAndNamesTheRerun`, `TestStampMissWithNoResetTime`, `TestStampMissDoesNotStopAnAgentSession`, `TestDevBuildLeavesTheStampAlone` (kept), `TestStampLookupIsMadeOnce`.
-- Command: `go test ./internal/initflow/ -count=1 && go test ./internal/cli/ -run 'Stamp|Docs' -count=1`
+- Files: `internal/initflow/loop.go`, `internal/cli/update_version_stamp.go`, `internal/cli/update_version_stamp_test.go`, `internal/cli/update_summaries_layer_test.go`, `docs/design/update-in-flight.md` (the version-stamp row).
+- Interfaces: consumes `RefusedError` (T1).
+- Tests: `TestStampMissWarnsAndNamesTheRerun`, `TestStampMissWithNoResetTime`, `TestStampMissOnAProjectWithNoStamp`, `TestStampMissDoesNotStopAnAgentSession`, `TestStageSummariesStamp` (its phrase moves), `TestDevBuildLeavesTheStampAlone` (kept).
+- Command: `go test ./internal/initflow/ -count=1 && go test ./internal/cli/ -run 'Stamp|ReposMove|Docs' -count=1`
 - Red step: the first test finds the step counted as unchanged.
-- Depends on: T1 (`RefusedError`, and one file, `update_version_stamp.go`).
+- Depends on: T1 (`RefusedError`, and one file, `internal/cli/update_version_stamp.go`).
 - Commit: `fix(update): a required CLI that was not raised is a warning with its next step (D4891)`
 - Reviewer tier: standard.
 
@@ -64,87 +64,100 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### T3: work left for a person is a Next item, not a change
 - Acceptance:
-  - `noticeRepoValues`, `noticeClaudeGate` and `noticeConfigVersions` write their lines to `stageDetail()` and call `owe`. `reportRepos` and `--json` are unchanged.
-  - One helper turns the notice lines into items: `<repo>: <edit>`; repositories with the same edit share one, with up to three names, then `and N more`.
-  - `tailStep` settles a step that called `owe` and printed nothing as unchanged.
-  - The `named the values a release left` summary is gone.
-- Files: `internal/cli/init_stages.go`, `internal/cli/repo_notices.go`, `internal/cli/claude_gate.go`, `internal/cli/doctor_config_version.go`, `internal/cli/repo_notices_owed_test.go` (new).
+  - `noticeRepoValues`, `noticeClaudeGate` and `noticeConfigVersions` report through one helper, `oweRepoLines`. It writes each full line to `stageDetail()` and calls `owe` with `<repo>: <edit>`. Repositories with the same edit share one item: up to three names, then `and N more`.
+  - A run that draws no summary (`drawsSummary` is false, as under `--plan-only`) prints the lines to `r.w` as today and owes nothing.
+  - The step is then unchanged with no edit to `tailStep`. `reportRepos` and `--json` are unchanged.
+- Files: `internal/cli/repo_notices.go`, `internal/cli/claude_gate.go`, `internal/cli/doctor_config_version.go`, `internal/cli/repo_notices_owed_test.go` (new), `internal/cli/update_screen_budget_test.go`.
 - Interfaces: produces `(*initEngine).oweRepoLines([]initflow.RepoLine)`.
-- Tests: `TestRepoNoticeIsANextItem`, `TestSameEditIsOneNextItem`, `TestNoticeStepIsUnchanged`, `TestTailStepsPrintLines` (kept).
-- Command: `go test ./internal/cli/ -run 'RepoNotice|SameEdit|NoticeStep|TailStep|UpdateScreen|ClaudeGate|ConfigVersion' -count=1`
+- Tests: `TestRepoNoticeIsANextItem`, `TestSameEditIsOneNextItem`, `TestNoticeStepIsUnchanged`, `TestPlanOnlyStillPrintsNotices`, `TestUpdateScreenPlain` (its "needs you" line moves to Next).
+- Command: `go test ./internal/cli/ -run 'RepoNotice|SameEdit|NoticeStep|PlanOnlyStill|TailStep|UpdateScreen|ClaudeGate|ConfigVersion|DeprecatedVersion' -count=1`, plus the tests in `repo_notices_test.go` by name.
 - Red step: a version 1 `fugaro.yaml` gives a Credentials & policy phrase and no Next item today.
-- Depends on: none here; `update-reliability` P1.
+- Depends on: none.
 - Commit: `fix(update): a repository's own edit is a next step, not a change (D4892)`
 - Reviewer tier: standard.
 
 ### T4: the other steps that change nothing say so
 - Acceptance:
-  - `rewriteLayerRouting` prints its diff through a writer that does not mark the step changed, and calls `oweRepoLines`. When it did rewrite the published layer, the step is still a change.
+  - `offerRetiredKeyRemoval` writes its diff to `stageDetail()` and calls `oweRepoLines`; the item ends `(diff in the log)`.
   - `reportOrchestratorSize` uses `r.warn`.
   - `reindexRunIndex`'s "holds the index" line goes to `stageDetail()`.
-- Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_orchestrator_size.go`, `internal/cli/update_runindex.go`, `internal/cli/update_quiet_steps_test.go` (new).
+- Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_orchestrator_size.go`, `internal/cli/update_runindex.go`, `internal/cli/update_quiet_steps_test.go` (new), and the existing tests of the three that pin the old place of a line.
 - Interfaces: consumes `oweRepoLines` (T3).
-- Tests: `TestLayerRoutingOfferIsANextItem`, `TestOrchestratorSizeIsAWarning`, `TestHeldRunIndexIsUnchanged`.
-- Command: `go test ./internal/cli/ -run 'LayerRouting|OrchestratorSize|RunIndex|Reindex' -count=1`
+- Tests: `TestLayerRoutingOfferIsANextItem`, `TestOrchestratorSizeIsAWarning`, `TestHeldRunIndexIsUnchanged`, `TestTheFileRemovalIsOfferedAsADiff` and `TestUpdateLeavesTheRebuildToTheWriterThatHoldsTheLease` (kept, reading the log).
+- Command: `go test ./internal/cli/ -run 'LayerRouting|FileRemoval|OrchestratorSize|RunIndex|Reindex|LeavesTheRebuild' -count=1`
 - Red step: each step is drawn as changed today.
-- Depends on: T3 (its `tailStep` rule is what makes an owed step unchanged: behaviour, not a shape).
+- Depends on: T3 (calls its helper, whose plan-only and grouping behaviour T4's tests read).
 - Commit: `fix(update): a step that only reports is not a change`
 - Reviewer tier: standard.
 
-### T5: infrastructure, credentials, locations and the repositories' move
+### T5: infrastructure, credentials and locations
 - Acceptance:
   - `writeRecordedLocations` compares through `localcfg.CanonicalConfig`; a second update prints no locations line. A real change reads `data locations recorded`.
   - The installation stages read `5 cloud resources updated`, or `changed` when any resource was created, replaced or deleted; one reads `1 cloud resource updated`. Two stages of a group are one total, `changed` if either is.
   - The credentials-service stage reads `credentials service updated`.
-  - The checkout stage reads `3 repositories moved to base 0.46.0`, plus `, 1 skipped`. `summaryBlock` leaves it out when `Images` changed in the same run and nothing was skipped.
-- Files: `internal/cli/init_stages.go`, `internal/cli/update_screen_summary.go`, `internal/cli/init_checkout_upgrade.go`, `internal/cli/update_summaries_repos_test.go`, `internal/cli/update_screen_todo_test.go`.
+- Files: `internal/cli/init_stages.go`, `internal/cli/update_screen_summary.go`, `internal/cli/update_summaries_engine_test.go`, `internal/cli/update_screen_todo_test.go`, `internal/cli/init_report_test.go`, `internal/cli/locations_end_to_end_test.go`.
 - Interfaces: none outside the package.
-- Tests: `TestUnchangedLocationsSayNothing` (with a config split in two files), `TestResourcesTextAddsUp`, `TestCredentialsServiceSummary`, `TestCheckoutLineOnlyWhenImagesDidNotMove`; `TestAnInstallationFromBeforeTheRecordConverges` kept.
-- Command: `go test ./internal/cli/ -run 'Locations|TheRecord|ResourcesText|CredentialsServiceSummary|Checkout|UpdateScreen|SummaryBlock' -count=1`
-- Red step: `TestUnchangedLocationsSayNothing` fails on the first run after a split config.
-- Depends on: T3, for one file (`internal/cli/init_stages.go`); `update-reliability` P1 and Q2.
+- Tests: `TestUnchangedLocationsSayNothing` (a config split in two files), `TestResourcesTextAddsUp`, `TestCredentialsServiceSummary`; `TestStageSummariesEngine` and `TestUpdateDefaultOutputIsShort` move with the wording; `TestAnInstallationFromBeforeTheRecordConverges` kept.
+- Command: `go test ./internal/cli/ -run 'Locations|TheRecord|ResourcesText|CredentialsServiceSummary|StageSummariesEngine|DefaultOutput|UpdateScreen|SummaryBlock' -count=1`
+- Red step: `TestUnchangedLocationsSayNothing` fails on a split config.
+- Depends on: none here; `update-reliability` P1 and Q2.
 - Commit: `fix(update): the summary says what changed, and an unchanged record is silent (D4892)`
 - Reviewer tier: standard.
 
-### T6: images and plugin wording
+### T6: images wording
 - Acceptance:
   - A moved base reads `base 0.45.1 → 0.46.0`; a first pin reads `base 0.46.0`; several kinds read `3 base images → 0.46.0`. The old version is the pin `record` replaced. With a copied release image too: `, release images copied`.
-  - The catalog reads `3 catalog images rebuilt`; the plugin `plugin 0.46.0`.
-- Files: `internal/cli/init_images.go`, `internal/cli/init_images_catalog.go`, `internal/cli/init_plugin_stage.go`, `internal/cli/init_images_test.go`, `internal/cli/update_images_screen_test.go`.
+  - The catalog reads `3 catalog images rebuilt`.
+- Files: `internal/cli/init_images.go`, `internal/cli/init_images_catalog.go`, `internal/cli/init_images_test.go`, `internal/cli/update_images_screen_test.go`.
 - Interfaces: none outside the package.
-- Tests: `TestBasePinSummaryNamesBothVersions`, `TestFirstBasePinSummary`, `TestPluginSummaryNamesThePlugin`; the pinned phrases in `update_images_screen_test.go` move with the wording.
-- Command: `go test ./internal/cli/ -run 'BasePin|PluginSummary|Images|CatalogImages|UpdateConverge' -count=1`
+- Tests: `TestBasePinSummaryNamesBothVersions`, `TestFirstBasePinSummary`, `TestCatalogRebuildShowsProgress` (its phrase moves).
+- Command: `go test ./internal/cli/ -run 'BasePin|Images|CatalogRebuild' -count=1`
 - Red step: the first test finds `base image`.
 - Depends on: none.
-- Commit: `fix(update): the summary names the base's versions and the plugin (D4892)`
+- Commit: `fix(update): the summary names the base's old and new version (D4892)`
 - Reviewer tier: standard.
 
-### T7: the repository stage is changed only by a change
+### T7: checkout and plugin
+- Acceptance:
+  - For a repository on the project's shared jobs, a refresh that pinned nothing and has no image of its own to rebuild is `stepCurrent`. The checkout stage is then unchanged.
+  - "On new base" is gone. A skip reads `1 repository skipped`. A checkout step that did move something keeps a line that names it.
+  - The plugin reads `plugin 0.46.0`.
+- Files: `internal/cli/image_refresh.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/init_checkout_upgrade.go`, `internal/cli/init_plugin_stage.go`, `internal/cli/update_summaries_repos_test.go`, and `internal/cli/update_converge_test.go`, which pins `installed <release>` on the plugin's line.
+- Interfaces: none outside the package.
+- Tests: `TestSharedRepoWithNothingToMoveIsCurrent`, `TestCheckoutNamesOnlySkips`, `TestPluginSummaryNamesThePlugin`; `TestStageSummariesRepos` and `TestStageSummariesReposCountsASkip` move with the wording.
+- Command: `go test ./internal/cli/ -run 'SharedRepoWith|CheckoutNames|PluginSummary|StageSummariesRepos|UpdateConverge|RepoBlocked|ImageRefresh' -count=1`
+- Red step: a shared repository with the base already pinned answers `stepDone`.
+- Depends on: none.
+- Commit: `fix(update): a repository whose image did not move is not a change (D4892)`
+- Reviewer tier: standard.
+
+### T8: the repository stage is changed only by a change
 - Acceptance:
   - The stage is changed only when the local config's bytes moved during it, a repository's own root was retired, or a repository was added or removed. `writeLocalConfig` records that it wrote; the stage reads that before and after.
-  - Its summary is `added <repo>`, `removed <repo>`, `N repositories moved to shared jobs`, or `updated <repo>'s settings`; never the stage's title.
+  - Its summary is `added <repo>`, `removed <repo>`, `updated <repo>'s settings` or `N repositories moved to shared jobs`; never the stage's title.
   - The enrolment note still reaches the log and the review screen.
   - A held repository is reported as today.
-- Files: `internal/cli/init.go`, `internal/cli/init_repo_stage.go`, `internal/cli/init_retire.go`, `internal/cli/update_repo_stage_summary_test.go` (new).
+- Files: `internal/cli/init.go`, `internal/cli/init_repo_stage.go`, `internal/cli/init_retire.go`, `internal/cli/update_repo_stage_summary_test.go` (new), `internal/cli/update_summaries_repos_test.go`.
 - Interfaces: none outside the package.
-- Tests: `TestReenrolmentIsNoChange`, `TestRetireWalkThatRetiresNothingIsNoChange`, `TestRepositoryStageNamesWhatItDid`, `TestHeldRepositoryStillReported`.
+- Tests: `TestReenrolmentIsNoChange`, `TestRetireWalkThatRetiresNothingIsNoChange`, `TestRepositoryStageNamesWhatItDid`, `TestHeldRepositoryStillReported`; `TestRepositoryStageSummary` moves with the rule.
 - Command: `go test ./internal/cli/ -run 'Reenrolment|RetireWalk|RepositoryStage|HeldRepository|RetireRoot|EnrolConverge' -count=1`
 - Red step: a second update in a checkout reports the stage changed.
-- Depends on: none here; `update-reliability` P1 and Q2.
+- Depends on: T7, for one file (`internal/cli/update_summaries_repos_test.go`); `update-reliability` P1 and Q2.
 - Commit: `fix(update): an enrolled repository is not onboarded again on the summary (D4892)`
 - Reviewer tier: standard.
 
-### T8: the whole summary, pinned
+### T9: the whole summary, pinned
 - Acceptance:
-  - A version-change update against the fakes gives the spec's four group lines, word for word, the plugin's Next item and one for the version 1 `fugaro.yaml`.
+  - A version-change update against the fakes, with `publishedRelease` stubbed to true, gives exactly: `5 cloud resources updated` (the fake's own count), `base <old> → <new>, N catalog images rebuilt`, `policy migrated to version 15, credentials service updated, required CLI <old> → <new>` (the version from the constant), `plugin <new>`; and a Next list with the plugin's item and one for the version 1 `fugaro.yaml`.
   - The same update run again gives no group line for a step that changed nothing.
   - A step title never appears in a group line, except the four that D4445 lets fall back to it.
-- Files: `internal/cli/update_summary_true_test.go` (new).
+  - `tailSummaries` drops the entries of the steps that never change anything, and `TestEveryTailStepHasAGroup` asks a summary only of a step that can.
+- Files: `internal/cli/update_summary_true_test.go` (new), `internal/cli/init_stages.go`, `internal/cli/update_summaries_engine_test.go`.
 - Interfaces: none.
-- Tests: `TestVersionChangeSummaryIsExact`, `TestNoopUpdateNamesNoChange`, `TestNoGroupLineIsAStepTitle`.
-- Command: `go test ./internal/cli/ -run 'VersionChangeSummary|NoopUpdate|NoGroupLine|UpdateScreenLineBudget' -count=1`
-- Red step: all three fail on `integration/0.47.0` before this plan.
-- Depends on: T2, T4, T5, T6, T7 (their behaviour: it reads the finished screen).
+- Tests: `TestVersionChangeSummaryIsExact`, `TestNoopUpdateNamesNoChange`, `TestNoGroupLineIsAStepTitle`, `TestEveryTailStepHasAGroup`.
+- Command: `go test ./internal/cli/ -run 'VersionChangeSummary|NoopUpdate|NoGroupLine|EveryTailStep|UpdateScreenLineBudget' -count=1`
+- Red step: the three new tests fail on `integration/0.47.0` before this plan.
+- Depends on: T2, T4, T5, T6, T8 (their behaviour: it reads the finished screen; T7 through T8). T5 also shares `init_stages.go` and `update_summaries_engine_test.go`.
 - Commit: `test(update): pin the summary of a version change and of a repeat`
 - Reviewer tier: standard.
 
@@ -152,29 +165,31 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 | Level | Tasks |
 | --- | --- |
-| 0 | T1, T3, T6, T7 |
-| 1 | T2, T4, T5 |
-| 2 | T8 |
+| 0 | T1, T3, T5, T6, T7 |
+| 1 | T2, T4, T8 |
+| 2 | T9 |
 
-Critical path: three tasks, by T1 → T2 → T8 or T3 → T5 → T8.
+Critical path: three tasks, by T1 → T2 → T9, T3 → T4 → T9 or T7 → T8 → T9.
 
 ### Edges kept
 
 - T2 needs T1: the error type, and both write `update_version_stamp.go`.
-- T4 needs T3: T3's `tailStep` rule is behaviour T4's tests read.
-- T5 needs T3: one file, `init_stages.go`.
-- T8 needs T2, T4, T5, T6, T7: it tests the finished screen.
+- T4 needs T3: T3's helper, whose behaviour T4's tests read.
+- T8 needs T7: one test file, `update_summaries_repos_test.go`.
+- T9 needs T2, T4, T5, T6, T8: it tests the finished screen.
 
 ### Edges broken
 
-None. A contract for T1's one error type would cost as much as it saves, and T1 and T2 share a file anyway.
+None. A contract for T1's one error type or T3's one helper would cost as much as it saves.
 
 ### Shared files
 
 | File | Tasks (level) |
 | --- | --- |
 | `internal/cli/update_version_stamp.go` | T1 (0) → T2 (1) |
-| `internal/cli/init_stages.go` | T3 (0) → T5 (1) |
+| `internal/cli/update_summaries_repos_test.go` | T7 (0) → T8 (1) |
+| `internal/cli/init_stages.go` | T5 (0) → T9 (2) |
+| `internal/cli/update_summaries_engine_test.go` | T5 (0) → T9 (2) |
 
 No level holds two writers of one file.
 
@@ -187,7 +202,7 @@ None: the plan holds no contract.
 Checks 1575–1579 are reserved; 1575 is used. The owner runs it. No agent runs any step.
 
 - **Check 1575:** after 0.47.0 is installed, run `fugaro update --project sandbox`, then the same line again. PASS:
-  - the first summary names versions and counts as in D4892, with no "locations", "Onboarding the repositories" or "named the values";
+  - the first summary names versions and counts as in D4892, with no "locations", "Onboarding the repositories", "on new base" or "named the values";
   - Next names `dimipaun/fugaro-rehearsal` and its edit, if its `fugaro.yaml` is still version 1;
   - the second summary names no change, apart from what really moved;
   - `fugaro doctor --project sandbox` has no `cli-below-required` finding, and the required CLI is 0.47.0.

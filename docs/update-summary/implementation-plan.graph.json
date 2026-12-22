@@ -16,7 +16,8 @@
      "internal/updatecheck/published.go",
      "internal/updatecheck/published_test.go",
      "internal/cli/update_version_stamp.go",
-     "docs/required-version-stamp/README.md"
+     "docs/required-version-stamp/README.md",
+     "docs/required-version-stamp/reconciliation.md"
     ]
    }
   },
@@ -30,10 +31,10 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/initflow/stage.go",
      "internal/initflow/loop.go",
      "internal/cli/update_version_stamp.go",
      "internal/cli/update_version_stamp_test.go",
+     "internal/cli/update_summaries_layer_test.go",
      "docs/design/update-in-flight.md"
     ]
    }
@@ -48,11 +49,11 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/init_stages.go",
      "internal/cli/repo_notices.go",
      "internal/cli/claude_gate.go",
      "internal/cli/doctor_config_version.go",
-     "internal/cli/repo_notices_owed_test.go"
+     "internal/cli/repo_notices_owed_test.go",
+     "internal/cli/update_screen_budget_test.go"
     ]
    }
   },
@@ -75,7 +76,7 @@
   },
   {
    "id": "T5",
-   "title": "infrastructure, credentials, locations and the repositories' move",
+   "title": "infrastructure, credentials and locations",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -85,15 +86,16 @@
     "paths": [
      "internal/cli/init_stages.go",
      "internal/cli/update_screen_summary.go",
-     "internal/cli/init_checkout_upgrade.go",
-     "internal/cli/update_summaries_repos_test.go",
-     "internal/cli/update_screen_todo_test.go"
+     "internal/cli/update_summaries_engine_test.go",
+     "internal/cli/update_screen_todo_test.go",
+     "internal/cli/init_report_test.go",
+     "internal/cli/locations_end_to_end_test.go"
     ]
    }
   },
   {
    "id": "T6",
-   "title": "images and plugin wording",
+   "title": "images wording",
    "run": null,
    "version": null,
    "tier": "small",
@@ -103,7 +105,6 @@
     "paths": [
      "internal/cli/init_images.go",
      "internal/cli/init_images_catalog.go",
-     "internal/cli/init_plugin_stage.go",
      "internal/cli/init_images_test.go",
      "internal/cli/update_images_screen_test.go"
     ]
@@ -111,6 +112,25 @@
   },
   {
    "id": "T7",
+   "title": "checkout and plugin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_refresh.go",
+     "internal/cli/upgrade_cloud.go",
+     "internal/cli/init_checkout_upgrade.go",
+     "internal/cli/init_plugin_stage.go",
+     "internal/cli/update_summaries_repos_test.go",
+     "internal/cli/update_converge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
    "title": "the repository stage is changed only by a change",
    "run": null,
    "version": null,
@@ -122,12 +142,13 @@
      "internal/cli/init.go",
      "internal/cli/init_repo_stage.go",
      "internal/cli/init_retire.go",
-     "internal/cli/update_repo_stage_summary_test.go"
+     "internal/cli/update_repo_stage_summary_test.go",
+     "internal/cli/update_summaries_repos_test.go"
     ]
    }
   },
   {
-   "id": "T8",
+   "id": "T9",
    "title": "the whole summary, pinned",
    "run": null,
    "version": null,
@@ -136,7 +157,9 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/update_summary_true_test.go"
+     "internal/cli/update_summary_true_test.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_summaries_engine_test.go"
     ]
    }
   }
@@ -150,36 +173,36 @@
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "T3's tailStep rule is behaviour T4's tests read"
-  },
-  {
-   "task": "T5",
-   "needs": "T3",
-   "reason": "one file: internal/cli/init_stages.go"
-  },
-  {
-   "task": "T8",
-   "needs": "T2",
-   "reason": "tests the finished screen"
-  },
-  {
-   "task": "T8",
-   "needs": "T4",
-   "reason": "tests the finished screen"
-  },
-  {
-   "task": "T8",
-   "needs": "T5",
-   "reason": "tests the finished screen"
-  },
-  {
-   "task": "T8",
-   "needs": "T6",
-   "reason": "tests the finished screen"
+   "reason": "calls T3's helper, whose behaviour T4's tests read"
   },
   {
    "task": "T8",
    "needs": "T7",
+   "reason": "one file: internal/cli/update_summaries_repos_test.go"
+  },
+  {
+   "task": "T9",
+   "needs": "T2",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T9",
+   "needs": "T4",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T9",
+   "needs": "T5",
+   "reason": "tests the finished screen; two files: internal/cli/init_stages.go, internal/cli/update_summaries_engine_test.go"
+  },
+  {
+   "task": "T9",
+   "needs": "T6",
+   "reason": "tests the finished screen"
+  },
+  {
+   "task": "T9",
+   "needs": "T8",
    "reason": "tests the finished screen"
   }
  ],
