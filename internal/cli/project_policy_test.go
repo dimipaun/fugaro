@@ -4922,3 +4922,34 @@ func TestConfigMirrorIsNeverShared(t *testing.T) {
 		t.Error("sharedNeverPublished misses config_mirror")
 	}
 }
+
+// TestProjectPolicyPublishGradesInFilesAndNoNode: a block in a file refuses once
+// a node exists; with no node only a block that becomes engines does, so a
+// block `fugaro update` leaves in place never strands the first publish.
+func TestProjectPolicyPublishGradesInFilesAndNoNode(t *testing.T) {
+	cfg := &localcfg.Config{}
+	write := func(body string) string {
+		p := filepath.Join(t.TempDir(), "c.yaml")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good := write("model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5}\n")
+	layer := write("defaults:\n  model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5}\n")
+	for name, c := range map[string]struct {
+		cfg, layer string
+		exists     bool
+		want       string
+	}{
+		"local file, node exists": {good, "", true, "the files"},
+		"layer file, node exists": {"", layer, true, "the files"},
+		"local file, no node":     {good, "", false, "the files"},
+		"hostile, no node":        {write("model_grades: {? [x] : 1, <<: {y: 2}}\n"), "", false, ""},
+		"no model, no node":       {write("model_grades:\n  strong: {access: open}\n"), "", false, ""},
+	} {
+		if got := gradesRemain(cfg, c.cfg, c.layer, nil, c.exists); got != c.want {
+			t.Errorf("%s: gradesRemain = %q, want %q", name, got, c.want)
+		}
+	}
+}
