@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -67,5 +68,16 @@ func TestFollowUpOfASluggedBranchLaunches(t *testing.T) {
 	spec := &task.Spec{RunID: "20260928-100000-beef", Branch: rb}
 	if got, err := budgetBranch(spec); err != nil || got != rb {
 		t.Fatalf("budgetBranch = %q, %v; want %q", got, err, rb)
+	}
+}
+
+func TestLaunchPrintsTheRunBranch(t *testing.T) {
+	newCloudFixture(t)
+	out, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", slugRunID, "Add a feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "branch fugaro/" + slugRunID + "--add-a-feature cut from"; !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
 	}
 }

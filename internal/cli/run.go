@@ -4729,7 +4729,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 		return err
 	}
 	if string(a) == string(b) {
-		spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
+		spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
 	}
 	return nil
 }
@@ -4802,7 +4802,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// between the first launch and the repeat would make this call embed a
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
-	spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
+	spec.ProjectLayer, spec.Skills, spec.RunBranch = have.ProjectLayer, have.Skills, have.RunBranch
 	return nil
 }
 
@@ -4822,6 +4822,7 @@ func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
 	clone.ProjectLayer, clone.Skills = nil, nil
 	clone.CLIVersion = ""
+	clone.RunBranch = ""
 	return clone.Marshal()
 }
 
