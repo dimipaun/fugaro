@@ -1267,6 +1267,7 @@ probe account carries predefined grants only).
 | 1460 | **An engine's coder effort reaches the implement stage and the record** ([`docs/craft-effort/`](craft-effort/implementation-plan.md), task **D1**): after the release and `fugaro update`, `engines set --effort coder=high` and a policy publish put `high` on the node, and the run's JSON shows `stage_efforts.implement: high` | See "Check 1460" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
+| 1550 | **Setup removes the default accounts' primitive roles on the project it creates** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), task **S1**): `fugaro setup --create-project` ends with doctor's `default-service-accounts` OK | See "Check 1550" below; **you** run it, at your own terminal; **no agent runs any step of it** | One scratch project. **OWNER-RUN, NOT RUN.** |
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
 | 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
@@ -29969,6 +29970,28 @@ gcloud run jobs list --project=<sandbox project> --region=<region>
 **Passes when** (a) steps 1 to 4 and (b) hold. **Fails when** any step errors with `Image … not found`, any step is refused, or the jobs need a command beyond these.
 
 **Restore.** Nothing to undo; `fugaro project repos rm bitbucket/<ws>/<tools-repo>` if the sandbox should not keep it.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1550: setup removes the default accounts' primitive roles on the project it creates (a scratch project of your own, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md) task **S1** (issue #6113). **Owner-run**, on the release carrying it. `<new-id>` is a new project ID, `<name>` its Fugaro project name.
+
+```bash
+# === Check 1550: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1550 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1550 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1550 stopped: never belong" >&2; exit 1; }
+echo "Check 1550 ready"
+```
+
+1. `fugaro setup --create-project <new-id>` with your usual flags, then `fugaro doctor --project <name>`. **FACT:** `default-service-accounts` is OK, and `gcloud projects get-iam-policy <new-id>` shows no `roles/editor` on `<number>-compute@developer.gserviceaccount.com`. A default account absent when setup ends is U1's answer: it appears with the Batch root, and doctor stays the backstop.
+2. Run `fugaro setup --project <name>` again. **FACT:** it changes no role.
+
+**Passes when** both hold. **Fails when** a default account keeps `roles/editor` or `roles/owner`, or the rerun changes the policy.
+
+**Restore.** Delete the scratch project.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
