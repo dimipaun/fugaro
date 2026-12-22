@@ -43,6 +43,8 @@ type gradeMigration struct {
 	// lines are what the converge's tail prints when it removes the blocks,
 	// for a run whose node write carries none (no grades left on the node).
 	lines []string
+	// all is every line the migration found, for the result's warnings.
+	all []string
 }
 
 // migrateGradesForPublish turns the grades into engines on a COPY of the config
@@ -68,6 +70,7 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 	if len(grades) == 0 {
 		if len(lines) > 0 {
 			g.settled = true
+			g.all = lines
 			return lc, g, lines
 		}
 		return lc, nil, nil
@@ -112,6 +115,7 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 		catalog[ge.engine] = e
 		next.Engines[ge.engine] = e
 	}
+	g.all = lines
 	return &next, g, lines
 }
 
@@ -317,6 +321,7 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 			return nil, nil, nil, err
 		}
 	}
+	g.all = lines
 	if _, ok := doc["model_grades"]; !ok {
 		return nil, g, lines, nil
 	}
