@@ -390,6 +390,9 @@ func TestImagesSkillRerunProposesDiffOnly(t *testing.T) {
 			t.Errorf("the rerun section never says %q, so a rerun on a machine whose config holds no catalog replaces the project's and is not stopped:\n%s", want, section)
 		}
 	}
+	if !strings.Contains(section, "a label Fugaro prints") {
+		t.Error("the rerun section never says to leave out the label the survey gives the stock base, so an agent copies it into the config as the operator's own description")
+	}
 	if !strings.Contains(readRepoFile(t, "internal/cli/image_catalog.go"), "written as the project's whole catalog") {
 		t.Error("`fugaro image add` no longer prints the note the rerun section tells the agent to stop on, so the sentence the user is asked to recognise is gone")
 	}
