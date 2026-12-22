@@ -102,7 +102,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
 			kinds[g] = kind
 		}
-		// Two Terraform stages in one group read as one total, not "1 resource, 1 resource".
+		// Two Terraform stages in one group read as one total, not "1 resource changed, 1 resource changed".
 		if n, ok := resourcesCount(text); ok {
 			if i, seen := resAt[g]; seen {
 				resN[g] += n
