@@ -148,7 +148,7 @@ func TestAccountsAddKeepsCommentsAndOrder(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
@@ -227,7 +227,7 @@ func TestAccountsAddWritesTheDeclaration(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -257,7 +257,7 @@ func TestAccountsAddConfirmsTheWideningItMakes(t *testing.T) {
 	accountsAddCheckout(t, "acme/other")
 	accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -281,7 +281,7 @@ func TestAccountsAddConfirmsTheRotationItMakes(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocalExistingAccount)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -467,7 +467,7 @@ func TestAccountsAddPrintsNoValueShape(t *testing.T) {
 	accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 	root := NewRootCmd()
-	cmd, _, err := root.Find([]string{"accounts", "add"})
+	cmd, _, err := root.Find([]string{"accounts", "add", "--shared"})
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -477,7 +477,7 @@ func TestAccountsAddPrintsNoValueShape(t *testing.T) {
 		}
 	}
 
-	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -533,7 +533,7 @@ func accountsAddUntypedWritesClaudeOAuth(t *testing.T, path, name string) *local
 func TestAccountsAddUntypedIsClaudeOAuth(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a"); err != nil {
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a"); err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
 	accountsAddUntypedWritesClaudeOAuth(t, path, "team-a")
@@ -545,7 +545,7 @@ func TestAccountsAddUntypedIsClaudeOAuth(t *testing.T) {
 func TestAccountsAddUntypedRerunWritesThePool(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy")
 	if err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
@@ -560,7 +560,7 @@ func TestAccountsAddUntypedRerunWritesThePool(t *testing.T) {
 func TestAccountsAddUntypedKeepsAnExistingType(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal+"\ncredentials:\n  - name: legacy\n    type: claude-oauth\n")
 	ownerAtTheTerminal(t)
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy"); err != nil {
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "legacy"); err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
@@ -578,7 +578,7 @@ func TestAccountsAddUntypedKeepsAnExistingType(t *testing.T) {
 func TestAccountsAddUntypedOnARoutingProjectIsServed(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocalTwoRepos+"\nmodel_routing:\n  - match: vendor/model-x\n    chain:\n      - {kind: vertex}\n")
 	ownerAtTheTerminal(t)
-	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a"); err != nil {
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a"); err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
 	lc := accountsAddUntypedWritesClaudeOAuth(t, path, "team-a")
