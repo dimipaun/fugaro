@@ -294,3 +294,20 @@ func TestEffortWarnsWhenTheServiceReleaseIsUnreadable(t *testing.T) {
 		t.Errorf("warnings = %q", w)
 	}
 }
+
+// A catalog image still built by the release behind (the rebuild did not
+// land) holds the effort back: the node carries none and the run says so.
+func TestUpdateHoldsEffortWhileACatalogImageIsStale(t *testing.T) {
+	r, _, _ := catalogStaleRigYAML(t, catalogStaleYAML+"crafts:\n  coder: { effort: high }\n", releaseBehindBuild(), thisReleaseBuild())
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if node := convergeNode(t, r); node.Crafts != nil && node.Crafts.Coder.Effort != "" {
+		t.Errorf("the node carries effort %q while a catalog image predates the release", node.Crafts.Coder.Effort)
+	}
+	if !strings.Contains(out+errOut, "craft efforts stay") {
+		t.Errorf("the update does not say the effort is held:\n%s%s", out, errOut)
+	}
+}

@@ -61,7 +61,7 @@ func effortHold(ctx context.Context, st *imagesStage) string {
 		st.e.r.warn("could not read the credentials service release from its image; publishing the effort anyway")
 	}
 	if set := st.staleCatalog(ctx, false); set.any() {
-		return fmt.Sprintf("%d catalog %s predate this release", len(set.entries), plural(len(set.entries), "image", "images"))
+		return fmt.Sprintf("%d catalog %s this release", len(set.entries), plural(len(set.entries), "image predates", "images predate"))
 	}
 	return ""
 }
