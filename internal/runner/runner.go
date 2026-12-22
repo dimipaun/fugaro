@@ -3658,9 +3658,6 @@ func (r *run) checkoutTree(ctx context.Context, repo *gitops.Repo) error {
 		// Review and evaluate read their configuration from the base branch
 		// (readBaseConfig), which is origin/<ref>, so it is fetched here.
 	default:
-		if err := r.refuseUnmintedRunBranch(); err != nil {
-			return err
-		}
 		pending := r.restoreLFS(ctx, repo, ref)
 		if err := repo.CheckoutNewBranch(ctx, ref, r.firstRunBranch()); err != nil {
 			return fmt.Errorf("checking out %s: %w", ref, err)
@@ -3880,7 +3877,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// this run talks to Bitbucket -- the git environment built below points
 	// every Bitbucket URL at it, so the clone, every fetch and the final push
 	// go through it.
-	if err := r.startProxiedGit(ctx); err != nil {
+	if err := r.startGit(ctx); err != nil {
 		return err
 	}
 
@@ -8591,6 +8588,15 @@ func clipBody(body string, limit int) string {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}
 	return body
+}
+
+// startGit is bootstrap's git setup: the forwarder, then the check that the
+// identity it holds names the branch this run will push, before any clone.
+func (r *run) startGit(ctx context.Context) error {
+	if err := r.startProxiedGit(ctx); err != nil {
+		return err
+	}
+	return r.refuseUnmintedRunBranch()
 }
 
 // refuseUnmintedRunBranch stops a first run whose identity names another

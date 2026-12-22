@@ -35,7 +35,7 @@ The Anthropic key is needed wherever a chain names `anthropic`, and refused at r
 
 If the project's other repositories already route a model, recommend the same.
 
-The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. A credential carries no repository list: an account, provider or key serves every repository the project's `allow_repos` admits, and that is the only gate; no repository names an account.
+The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. A person's own Claude token is `fugaro accounts add NAME`; a project account is `fugaro accounts add NAME --shared`. A credential carries no repository list: an account, provider or key serves every repository the project's `allow_repos` admits, and that is the only gate; no repository names an account.
 
 ## 3. `agent.models`
 
