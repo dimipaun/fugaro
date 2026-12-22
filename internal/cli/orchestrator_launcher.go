@@ -474,6 +474,9 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{len(ts.ShardEnv) > 0, "test shard variables"},
 		{ts.WriteReadonly, "a read-only paths exemption"},
+		// Refused by presence until a work item can declare them (IC3, H3).
+		{len(ts.Publish) > 0, "a publish request"},
+		{len(ts.PublicationInputs) > 0, "publication inputs"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},
