@@ -50,7 +50,7 @@ func planCreatedTeardown(ctx context.Context, c *Clients, project, gcpProject, f
 	}
 	// "Not managed" also covers a mark that could not be read or believed, and
 	// the installed path deletes permanently: only an absent marker takes it.
-	if _, labelled := p.Labels[inframanaged.ProjectLabelKey]; labelled && !out.Marked {
+	if !out.Marked {
 		if _, err := c.Storage.Objects.Get("fugaro-runs-"+gcpProject, inframanaged.MarkerObject).Context(ctx).Do(); !notFound(err) {
 			if short := inframanaged.ShortReason(why); short != "" {
 				return out, userErr("the managed mark of %s cannot be believed, so nothing is deleted (%s)", gcpProject, short)

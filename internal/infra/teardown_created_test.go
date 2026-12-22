@@ -134,9 +134,23 @@ func TestTeardownUnbelievedMarkDeletesNothing(t *testing.T) {
 			f.FailGet(tdGCP, 403, "PERMISSION_DENIED", "no")
 		}, false},
 		{"marker 404", func(_ *gcpfake.CRM, g *gcpfake.GCS) { g.Remove(bucket, "fugaro/managed.json") }, true},
+		{"no label, marker present", func(*gcpfake.CRM, *gcpfake.GCS) {}, false},
+		{"no label, marker 403", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("managed.json", 403, "PERMISSION_DENIED", "", "no")
+		}, false},
+		{"no label, marker 500", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("managed.json", 500, "INTERNAL", "", "no")
+		}, false},
+		{"no label, bucket 403", func(_ *gcpfake.CRM, g *gcpfake.GCS) {
+			g.RefusePath("/b/"+bucket, 403, "PERMISSION_DENIED", "", "no")
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, f, g := teardownCreatedRig(t, "true", true)
+			noLabel := strings.HasPrefix(tc.name, "no label")
+			c, f, g := teardownCreatedRig(t, "true", !noLabel)
+			if noLabel {
+				g.Put(bucket, "fugaro/managed.json", []byte(`{"version":1,"gcp_project":"`+tdGCP+`"}`))
+			}
 			tc.break_(f, g)
 			p, err := planCreatedTeardown(context.Background(), c, tdProject, tdGCP, "")
 			if tc.installed != (err == nil) || p.Created {
