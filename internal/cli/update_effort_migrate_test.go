@@ -252,3 +252,45 @@ func TestUpdateLevelTurnedOnByEffortFollowsMode(t *testing.T) {
 		t.Errorf("lines = %q, want one about l2 following the rigor mode", got)
 	}
 }
+
+// A cron or pipe update has nobody at the session: the effort publish loosens
+// nothing, so it publishes with one info line and asks nothing.
+func TestEffortPublishedWithNobodyAtTheSession(t *testing.T) {
+	rg := newEffortRig(t)
+	rg.e.r.o.yes = false
+	out := &syncBuf{}
+	rg.e.r.cmd.SetOut(out)
+	res, err := initflow.Run(t.Context(), []initflow.Stage{newEffortPublishStage(rg.e)}, rg.e.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rg.coderEffort(t); got != "high" {
+		t.Fatalf("coder effort = %q, want high (stages %+v)", got, res.Stages)
+	}
+	if n := strings.Count(out.String(), "note: "); n != 1 {
+		t.Errorf("%d info lines, want one:\n%s", n, out.String())
+	}
+}
+
+// A development build never moves the credentials service, so it holds.
+func TestEffortHeldOnADevelopmentBuild(t *testing.T) {
+	rg := newEffortRig(t)
+	was := Version
+	Version = "dev"
+	t.Cleanup(func() { Version = was })
+	if why := effortHold(t.Context(), rg.e.images); why != credentialsDevBuildHeld {
+		t.Errorf("hold = %q, want the development-build one", why)
+	}
+}
+
+// Unknown is not older: an unreadable service release carries on, with a line.
+func TestEffortWarnsWhenTheServiceReleaseIsUnreadable(t *testing.T) {
+	rg := newEffortRig(t)
+	seedInstallationTfvars(t, rg.e, "example.invalid/creds@sha256:"+strings.Repeat("a", 64))
+	if why := effortHold(t.Context(), rg.e.images); why != "" {
+		t.Fatalf("hold = %q, want none", why)
+	}
+	if w := rg.e.r.res.Warnings; len(w) != 1 || !strings.Contains(w[0], "credentials service release") || len(w[0]) > 140 {
+		t.Errorf("warnings = %q", w)
+	}
+}

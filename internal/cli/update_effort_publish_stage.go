@@ -49,10 +49,16 @@ func statesEffort(lc *localcfg.Config) bool {
 func effortHold(ctx context.Context, st *imagesStage) string {
 	ver := releaseVersion()
 	if ver == "" {
-		return ""
+		// A development build never moves the service, so an older one keeps
+		// refusing the node.
+		return credentialsDevBuildHeld
 	}
-	if rel, _, ok := installationServiceRelease(st.e.lc); ok && imagePredates(rel, ver) {
-		return fmt.Sprintf("the credentials service runs %s", rel)
+	if rel, _, ok := installationServiceRelease(st.e.lc); ok {
+		if imagePredates(rel, ver) {
+			return fmt.Sprintf("the credentials service runs %s", rel)
+		}
+	} else if _, named := installationServiceImageOf(st.e.lc); named {
+		st.e.r.warn("could not read the credentials service release from its image; publishing the effort anyway")
 	}
 	if set := st.staleCatalog(ctx, false); set.any() {
 		return fmt.Sprintf("%d catalog %s predate this release", len(set.entries), plural(len(set.entries), "image", "images"))
@@ -248,7 +254,7 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 	}
 	switch {
 	case p.why != "":
-		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts stay in the local config: " + p.why}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts stay in the local config: " + p.why + "; fugaro update publishes them once it clears"}, nil
 	case p.owed():
 		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts are not on the published policy"}, nil
 	}
@@ -282,7 +288,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	cmd := s.e.r.cmd
 	if err := s.e.r.asking(func() error {
-		return confirmStageWrite(cmd, p.lc, s.e.r.conditions(), s.e.r.gateStandsIn(), env.Yes, effortPublishWhat)
+		return confirmOwnWrite(cmd, p.lc, s.e.r.conditions(), s.e.r.gateStandsIn(), env.Yes, effortPublishWhat)
 	}); err != nil {
 		return initflow.Outcome{}, err
 	}
