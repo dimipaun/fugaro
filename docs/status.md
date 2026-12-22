@@ -148,7 +148,7 @@ As of 2026-12-21 (US Eastern), read from `main` at `27c2d643dd`.
 
 | Spec | State |
 | --- | --- |
-| craft-effort | plan only, 0/14 merged (#6080); D4630–D4645; effort is the node's alone (2026-12-21): R1 and P1 added and T2, T4, T5, T5b, T7 changed, none approved, the rest approved; owner-confirmed for 0.46.0; docs/craft-effort |
+| craft-effort | plan only, C1 merged on the integration branch (#6080); D4630–D4645; effort is the node's alone (2026-12-21): R1 and P1 added and T2, T4, T5, T5b, T7 changed, all approved by the owner 2026-12-21, none launched; owner-confirmed for 0.46.0; docs/craft-effort |
 | followups-after-0-44-0 | plan only, 0/19 merged (#6083); D4660–D4669; all approved by the owner, none launched, owner-confirmed for 0.46.0; docs/followups-after-0-44-0 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
