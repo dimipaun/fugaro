@@ -1085,6 +1085,11 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("provider = %+v, %v", before, err)
 	}
 
+	// The branch is the first run's, slugged from its title.
+	branch := before.PRs[0].Spec.Branch
+	if !strings.HasPrefix(branch, "fugaro/"+first) {
+		t.Fatalf("first run branch = %q, want one of run %s", branch, first)
+	}
 	now := time.Now().UTC()
 	const (
 		inlineBody  = "Please rename x to something clearer."
@@ -1105,7 +1110,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		PR             int
 	}
 	if err != nil || json.Unmarshal([]byte(out), &launch) != nil || launch.Status != "launched" || launch.PR != 1 ||
-		launch.Branch != "fugaro/"+first {
+		launch.Branch != branch {
 		t.Fatalf("run --pr 1: %s, %v", out, err)
 	}
 	var prev struct {
@@ -1125,7 +1130,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("provider = %+v, %v", st, err)
 	}
 	pr := st.PRs[0]
-	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != "fugaro/"+first {
+	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != branch {
 		t.Fatalf("the follow-up changed the PR: %+v, was %+v", pr.Spec, before.PRs[0].Spec)
 	}
 	if len(pr.Comments) != 2 || !strings.Contains(pr.Comments[0], "### Fugaro run `"+task.ShortRun(first)+"`") {
@@ -1164,7 +1169,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 	r.readObject(first, "session/session.json")
 	r.readObject(second, "session/session.json")
 	_, rec := r.launched(second)
-	if rec.FollowUp == nil || rec.FollowUp.Session != "resumed" || rec.FollowUp.PreviousRun != first || rec.Branch != "fugaro/"+first {
+	if rec.FollowUp == nil || rec.FollowUp.Session != "resumed" || rec.FollowUp.PreviousRun != first || rec.Branch != branch {
 		t.Fatalf("follow-up record = %+v (follow_up %+v)", rec, rec.FollowUp)
 	}
 	calls := testutil.FakeClaudeCalls(t, r.claude)
@@ -1203,7 +1208,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 	third := newRunIDAfter(t, second)
 	out, err = r.cli("run", "--repo", "acme/app", "--pr", "1", "--run-id", third, "--json")
 	prev.PreviousRun = ""
-	if err != nil || json.Unmarshal([]byte(out), &prev) != nil || prev.PreviousRun != second || !strings.Contains(out, `"branch": "fugaro/`+first+`"`) {
+	if err != nil || json.Unmarshal([]byte(out), &prev) != nil || prev.PreviousRun != second || !strings.Contains(out, `"branch": "`+branch+`"`) {
 		t.Fatalf("second run --pr 1: %s, %v", out, err)
 	}
 	if row := r.waitStatus(third, "succeeded", "failed", "infra_error", "cancelled"); row["status"] != "succeeded" {
@@ -1215,7 +1220,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("provider after the second follow-up = %+v, %v", st, err)
 	}
 	pr = st.PRs[0]
-	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != "fugaro/"+first {
+	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != branch {
 		t.Fatalf("the second follow-up changed the PR: %+v, was %+v", pr.Spec, before.PRs[0].Spec)
 	}
 	if len(pr.Comments) != 3 || !strings.Contains(pr.Comments[2], "### Fugaro run `"+task.ShortRun(third)+"`") ||
@@ -1234,7 +1239,7 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("the second follow-up's comments.json = %+v (the first fetched at %s)", snap3, firstSnap.Fetched)
 	}
 	_, rec3 := r.launched(third)
-	if rec3.FollowUp == nil || rec3.FollowUp.Session != "resumed" || rec3.FollowUp.PreviousRun != second || rec3.Branch != "fugaro/"+first {
+	if rec3.FollowUp == nil || rec3.FollowUp.Session != "resumed" || rec3.FollowUp.PreviousRun != second || rec3.Branch != branch {
 		t.Fatalf("second follow-up record = %+v (follow_up %+v)", rec3, rec3.FollowUp)
 	}
 	// Its implement resumed, and its prompt quotes what the first follow-up
