@@ -40,10 +40,14 @@ type TeardownPlan struct {
 	Input TeardownInput
 
 	// Created deletes the whole GCP project. It is true only on both pieces
-	// of evidence: CreatedLabel "true" and Marked.
+	// of evidence, CreatedLabel "true" and Marked, or on CreatedLabel "true"
+	// and Pending, when the mark can no longer be read.
 	Created      bool
 	CreatedLabel string
 	Marked       bool
+	// Pending says the GCP project is already pending deletion: nothing in it
+	// is read or deleted.
+	Pending bool
 
 	Roots []string
 	// Buckets are emptied before the roots are destroyed; StateBuckets are
