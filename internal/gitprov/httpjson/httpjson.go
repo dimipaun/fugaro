@@ -45,6 +45,8 @@ type StatusError struct {
 	URL    string
 	Status int
 	Body   string // at most 512 bytes of the response body
+	// RetryAfter is the response's Retry-After header, "" when it sent none.
+	RetryAfter string
 }
 
 func (e *StatusError) Error() string {
@@ -205,7 +207,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) (http
 			const ellipsis = "…"
 			excerpt = strings.ToValidUTF8(excerpt[:maxErrorBody-len(ellipsis)], "") + ellipsis
 		}
-		return nil, &StatusError{Method: method, URL: req.URL.Path, Status: resp.StatusCode, Body: excerpt}
+		return nil, &StatusError{Method: method, URL: req.URL.Path, Status: resp.StatusCode, Body: excerpt, RetryAfter: resp.Header.Get("Retry-After")}
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {

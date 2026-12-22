@@ -227,11 +227,25 @@ func ownerOf(name string) string {
 func sourceReach(repos map[string]RepoAccount, list []string, admits func(repo string) bool, named bool, q *reachQualifier, source string) ([]string, []string, error) {
 	if q == nil {
 		out, err := canonicalReach(repos, admits, named)
-		return out, nil, err
+		if err != nil {
+			return nil, nil, err
+		}
+		var warns []string
+		for _, entry := range list {
+			if p, ok := projectReach(entry); ok {
+				out, warns = appendProjectReach(out, warns, source, entry, p)
+			}
+		}
+		slices.Sort(out)
+		return slices.Compact(out), warns, nil
 	}
 	var out []string
 	var warns []string
 	for _, entry := range list {
+		if p, ok := projectReach(entry); ok {
+			out, warns = appendProjectReach(out, warns, source, entry, p)
+			continue
+		}
 		owner := ownerOf(entry)
 		if strings.Contains(entry, "*") {
 			providers := q.qualify(owner)
@@ -279,6 +293,23 @@ func sourceReach(repos map[string]RepoAccount, list []string, admits func(repo s
 	}
 	slices.Sort(out)
 	return slices.Compact(out), warns, nil
+}
+
+// projectReach is a <ws>/<key>/<repo> entry as the Bitbucket project pattern it
+// publishes: only Bitbucket has a third segment, so nothing has to qualify it.
+func projectReach(entry string) (string, bool) {
+	if strings.Count(entry, "/") != 2 {
+		return "", false
+	}
+	return "bitbucket/" + strings.ToLower(entry), true
+}
+
+// appendProjectReach adds pattern, or warns where it names no literal project.
+func appendProjectReach(out, warns []string, source, entry, pattern string) ([]string, []string) {
+	if _, _, _, ok := ProjectPattern(pattern); !ok {
+		return out, append(warns, unpublishedPatternWarning(source, entry, ValidWritePattern(pattern)))
+	}
+	return append(out, pattern), warns
 }
 
 // everyRepoReach is the reach of a value that serves every enrolled repository
