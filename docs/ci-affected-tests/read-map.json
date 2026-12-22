@@ -4744,6 +4744,7 @@
         "docs/m11-setup-and-skills/**",
         "docs/m9-budget-and-dashboard/**",
         "docs/pending-workflows/**",
+        "docs/pending-workflows/ci-console-unit.yml.snippet",
         "docs/pending-workflows/ci-terraform-root-loop.yml.snippet",
         "docs/plans/*",
         "docs/plans/**",
@@ -4963,6 +4964,9 @@
         "internal/yamledit/**",
         "mise.toml",
         "plugin/testdata/repos/existing-fugaro-yaml/repo/fugaro.yaml",
+        "scripts/release-bump.sh",
+        "scripts/release-gate.sh",
+        "scripts/retry.sh",
         "testdata/fixture-repo/**"
       ],
       "any": true
