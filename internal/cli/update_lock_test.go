@@ -894,6 +894,28 @@ func TestLostLeaseStopsAtStageBoundary(t *testing.T) {
 	}
 }
 
+// TestLostLeaseDoesNotPublishTheSharedConfig: the publish is a project write,
+// and a run that lost its lease has none to make.
+func TestLostLeaseDoesNotPublishTheSharedConfig(t *testing.T) {
+	r := sharedUpdateRigWithKey(t, false)
+	wait := testLeaseWait
+	wait.Renew = time.Hour
+	setLeaseWait(t, wait)
+	started, release := blockTheFirstPlan(t, r)
+
+	run := startUpdate(false)
+	waitForPath(t, started, "the update to be inside terraform plan")
+	stealLease(t, r, thief)
+	release()
+	out, errOut, _, err := run.wait(t)
+	if err == nil {
+		t.Fatalf("the update that lost its lease succeeded:\n%s%s", out, errOut)
+	}
+	if n := sharedWrites(r); n != 0 {
+		t.Errorf("the run that lost its lease wrote the shared config %d times:\n%s%s", n, out, errOut)
+	}
+}
+
 // TestOtherCommandsStillRefuse: the wait UP1b adds is the update door's own.
 // Every other converge still takes the workdir lock without waiting and is
 // refused in the one sentence it has always been refused in, naming the run
