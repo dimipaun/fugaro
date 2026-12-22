@@ -177,6 +177,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 			toRead = append(toRead, c)
 		}
 	}
+	if len(patterns) > 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), bulkCountLine(patterns, excluded+len(candidates), excluded, len(candidates)-len(toRead), len(toRead)))
+	}
 	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead)
 	if err != nil {
 		return err
@@ -362,35 +365,44 @@ func bulkJudged(entry string, patterns []string, projects map[string][]creds.Per
 	return false
 }
 
-// bulkReadPlans reads every repository in one walk (R5) and builds each one's
-// enrolment; a repository that cannot be enrolled gets its line instead.
+// bulkReadPlans reads the repositories one at a time, a line each on warn, and
+// builds each one's enrolment; a repository that cannot be enrolled gets its line instead.
 func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string) ([]reposEnrolment, []initflow.RepoLine, error) {
 	if len(toRead) == 0 {
 		return nil, nil, nil
 	}
-	in := repofiles.Input{}
-	for _, c := range toRead {
-		in.Repos = append(in.Repos, repofiles.Listed{Repo: projectpolicy.RepoName(c), Provider: providerOf(c)})
-	}
-	read, _, err := repofiles.Read(ctx, in, enrolledReadOpener(&cloudEnv{lc: lc}))
-	if err != nil {
-		return nil, nil, userErr("reading the repositories' fugaro.yaml was cancelled")
-	}
-	byName := map[string]repofiles.Repo{}
-	for _, r := range read {
-		byName[r.Provider+"/"+strings.ToLower(r.Repo)] = r
-	}
+	open := enrolledReadOpener(&cloudEnv{lc: lc})
 	layer, layerErr := enrolledLayer(ctx, enrolledIn{LC: lc, PublishedLayer: true})
 	allow, cat, imap, projectBase, err := reposViewAllowOf(ctx, lc, db)
 	if err != nil {
 		return nil, nil, err
 	}
+	readNames := map[string]bool{}
 	var plans []reposEnrolment
 	var lines []initflow.RepoLine
 	images := lc.WorkflowImages
-	for _, c := range toRead {
-		skip := func(state initflow.RepoState, why string) { lines = append(lines, bulkRepoLine(c, state, why)) }
-		r, ok := byName[c]
+	for i, c := range toRead {
+		skip := func(state initflow.RepoState, why string) {
+			ln := bulkRepoLine(c, state, why)
+			lines = append(lines, ln)
+			fmt.Fprintf(warn, "[%d/%d] %s  %s\n", i+1, len(toRead), ln.Repo, ln.Detail)
+		}
+		// One owner/name is read once, under its first provider (as one walk did).
+		name := strings.ToLower(projectpolicy.RepoName(c))
+		var r repofiles.Repo
+		ok := !readNames[name]
+		if ok {
+			readNames[name] = true
+			// One repository per read so its line is written before the next read starts.
+			read, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: projectpolicy.RepoName(c), Provider: providerOf(c)}}}, open)
+			if err != nil {
+				return nil, nil, userErr("reading the repositories' fugaro.yaml was cancelled")
+			}
+			ok = len(read) == 1
+			if ok {
+				r = read[0]
+			}
+		}
 		if !ok {
 			skip(initflow.RepoUnread, bulkNothingRead(c, toRead))
 			continue
@@ -438,8 +450,27 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			images = p.imageMap
 		}
 		plans = append(plans, p)
+		fmt.Fprintf(warn, "[%d/%d] %s  to enrol\n", i+1, len(toRead), c)
 	}
 	return plans, lines, nil
+}
+
+// bulkCountLine is the listing's one line; a zero part is left out.
+func bulkCountLine(patterns []string, listed, excluded, skipped, toRead int) string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{{excluded, "excluded"}, {skipped, "skipped"}, {toRead, "to read"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
+		}
+	}
+	line := fmt.Sprintf("listed %d repositories in %s", listed, pluginwire.Printable(strings.Join(patterns, ", ")))
+	if len(parts) > 0 {
+		line += ": " + strings.Join(parts, ", ")
+	}
+	return fitRunes(line, bulkLineMax)
 }
 
 // bulkImageMap is the workflow_images map the batch leaves, and every key it
