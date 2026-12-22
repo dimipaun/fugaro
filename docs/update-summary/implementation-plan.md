@@ -17,7 +17,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - `--json`: `warned` and `summary` already exist on a stage's result and keep their meaning. No format version moves.
 - The decoupling pass is on (`planning.decoupling: true`).
 
-**Waits outside this plan.** `update-reliability` P1 (PR #6359) writes `init.go`, `init_stages.go` and `update_screen_summary.go`; Q2 writes `init.go`, `update_screen_summary.go` and `init_retire.go`. T5 and T8 launch after both merge. Open PRs #6364, #6367 and #6370 write `init.go` and `init_retire.go` (T8), and #6369 `init_stages.go` (T5): launch after them, or rebase over whichever lands first. T6 shares `init_images_catalog.go` with `update-reliability` T4, which waits for PR #6356: launch after it, or rebase the same way. T1, T3 and T7 wait for nothing.
+**Waits outside this plan.** `update-reliability` P1 (PR #6359) writes `init.go`, `init_stages.go` and `update_screen_summary.go`; Q2 writes `init.go`, `update_screen_summary.go` and `init_retire.go`. T5 and T8 launch after both merge. Open PRs #6364, #6367 and #6370 write `init.go` and `init_retire.go` (T8): launch after them, or rebase over whichever lands first. T6 shares `init_images_catalog.go` with `update-reliability` T4, not merged yet: launch after it, or rebase the same way. T1, T3 and T7 wait for nothing.
 
 ## Global constraints and review focus
 
@@ -84,7 +84,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_orchestrator_size.go`, `internal/cli/update_runindex.go`, `internal/cli/update_quiet_steps_test.go` (new), and the existing tests of the three that pin the old place of a line.
 - Interfaces: consumes `oweRepoLines` (T3).
 - Tests: `TestLayerRoutingOfferIsANextItem`, `TestOrchestratorSizeIsAWarning`, `TestHeldRunIndexIsUnchanged`, `TestTheFileRemovalIsOfferedAsADiff` and `TestUpdateLeavesTheRebuildToTheWriterThatHoldsTheLease` (kept, reading the log).
-- Command: `go test ./internal/cli/ -run 'LayerRouting|FileRemoval|OrchestratorSize|RunIndex|Reindex|LeavesTheRebuild' -count=1`
+- Command: `go test ./internal/cli/ -run 'LayerRouting|FileRemoval|OfferedRemoval|OrchestratorSize|RunIndex|Reindex|LeavesTheRebuild' -count=1`
 - Red step: each step is drawn as changed today.
 - Depends on: T3 (calls its helper, whose plan-only and grouping behaviour T4's tests read).
 - Commit: `fix(update): a step that only reports is not a change`
@@ -121,12 +121,13 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `refreshPlan.current()` ignores planned builds for every repository: the build step builds nothing. A refresh with every base at its pin is `stepCurrent`, and the checkout stage is then unchanged.
   - "On new base" is gone. A skip reads `1 repository skipped`; a refresh that pinned a base itself reads `base <version> pinned`.
+  - With nothing pinned and a repository skipped, the stage ends warned, not changed, with that summary; the same when every repository is skipped. Today `Apply` gives a summary only when something was done.
   - A legacy check job moved while the plan is current stays in the log, as today.
   - The plugin reads `plugin 0.46.0`.
-- Files: `internal/cli/image_refresh.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/init_checkout_upgrade.go`, `internal/cli/init_plugin_stage.go`, `internal/cli/update_summaries_repos_test.go`, `internal/cli/image_refresh_upgrade_test.go`, and `internal/cli/update_converge_test.go`, which pins `installed <release>` on the plugin's line.
+- Files: `internal/cli/image_refresh.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/init_checkout_upgrade.go`, `internal/cli/init_plugin_stage.go`, `internal/cli/update_summaries_repos_test.go`, `internal/cli/image_refresh_upgrade_test.go`, and `internal/cli/update_converge_test.go` and `internal/cli/update_repo_blocked_test.go`, which look for `installed <release>`.
 - Interfaces: none outside the package.
-- Tests: `TestRepoWithNothingPinnedIsCurrent`, `TestCheckoutNamesOnlySkips`, `TestPluginSummaryNamesThePlugin`; `TestRefreshPlanCurrent`, `TestCheckoutSummaryCountsSkips`, `TestStageSummariesRepos` and `TestStageSummariesReposCountsASkip` move with the wording.
-- Command: `go test ./internal/cli/ -run 'RepoWithNothing|RefreshPlanCurrent|CheckoutNames|CheckoutSummary|PluginSummary|StageSummariesRepos|UpdateConverge|RepoBlocked|ImageRefresh' -count=1`
+- Tests: `TestRepoWithNothingPinnedIsCurrent`, `TestCheckoutNamesOnlySkips` (one skipped and all skipped, read from `summaryBlock`), `TestPluginSummaryNamesThePlugin`; `TestRefreshPlanCurrent`, `TestCheckoutSummaryCountsSkips`, `TestStageSummariesRepos` and `TestStageSummariesReposCountsASkip` move with the wording.
+- Command: `go test ./internal/cli/ -run 'RepoWithNothing|RefreshPlanCurrent|CheckoutNames|CheckoutSummary|PluginSummary|StageSummariesRepos|UpdateConverge|HoldsTheNodeAtItsVersion|InvalidCheckoutFugaroYAML|PluginLineDoesNotRead|ImageRefresh' -count=1`
 - Red step: a repository with the base already pinned answers `stepDone`.
 - Depends on: none.
 - Commit: `fix(update): a repository whose image did not move is not a change (D4892)`
@@ -149,7 +150,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### T9: the whole summary, pinned
 - Acceptance:
-  - A version-change update against the fakes, with `publishedRelease` stubbed to true, gives exactly: `5 cloud resources updated` (the fake's own count), `base <old> → <new>, N catalog images rebuilt`, `policy migrated to version 15, credentials service updated, required CLI <old> → <new>` (the version from the constant), `plugin <new>`; and a Next list with the plugin's item and one for the version 1 `fugaro.yaml`.
+  - A version-change update against the fakes, with `publishedRelease` stubbed to true, gives exactly: `5 cloud resources updated` (the fake's own count), `base <old> → <new>, N catalog images rebuilt` (with `, release images copied` when the fakes copy one), `policy migrated to version 15, credentials service updated, required CLI <old> → <new>` (the version from the constant), `plugin <new>`; and a Next list with the plugin's item and one for the version 1 `fugaro.yaml`.
   - The same update run again gives no group line for a step that changed nothing.
   - A step that changed something without a warning never shows its title in a group line, except the four that D4445 lets fall back to it.
   - `tailSummaries` drops the entries of the steps that never change anything, and `TestEveryTailStepHasAGroup` asks a summary only of a step that can.

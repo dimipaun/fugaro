@@ -126,7 +126,8 @@
      "internal/cli/init_plugin_stage.go",
      "internal/cli/update_summaries_repos_test.go",
      "internal/cli/image_refresh_upgrade_test.go",
-     "internal/cli/update_converge_test.go"
+     "internal/cli/update_converge_test.go",
+     "internal/cli/update_repo_blocked_test.go"
     ]
    }
   },
