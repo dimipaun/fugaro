@@ -5,6 +5,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -201,5 +202,48 @@ func TestBudgetForLauncherPoolKeepsCapsSetOwner(t *testing.T) {
 	g, _ := db.Value(budget.PathCapsGlobal).(map[string]any)
 	if fmt.Sprint(g["perRunMicros"]) != "1000000" || fmt.Sprint(g["dailyMicros"]) != "50000000" {
 		t.Errorf("global caps %v: owner's per-run stays, unset daily written", g)
+	}
+}
+
+func TestBudgetForLauncherPoolWritesNothingToAnEnforcingDatabase(t *testing.T) {
+	e, db, out := poolBudgetRig(t, "", true)
+	db.Set(budget.PathMode, budget.ModeEnforce)
+	db.Set(budget.PathModeSet, budget.ChosenByOwner)
+	db.Set(budget.PathCapsGlobal, map[string]any{"dailyMicros": 7 * usd1, "perRunMicros": 3 * usd1})
+	if why := e.enforceBudgetForLauncherPool(context.Background()); why != "" {
+		t.Fatalf("skipped: %s", why)
+	}
+	if db.Value(budget.PathCapsDefaults) != nil || db.Value(budget.PathCapsSet) != nil || db.Value(budget.PathModeSet) != budget.ChosenByOwner {
+		t.Errorf("an enforcing database was written to: defaults %v, capsSet %v", db.Value(budget.PathCapsDefaults), db.Value(budget.PathCapsSet))
+	}
+	if out.Len() != 0 || e.lc.Budget.Mode != budget.ModeEnforce {
+		t.Errorf("output %q, lc.Budget %+v", out, *e.lc.Budget)
+	}
+}
+
+func TestBudgetForLauncherPoolKeepsEveryOtherNodeOfConfig(t *testing.T) {
+	e, db, _ := poolBudgetRig(t, "", true)
+	seeded := map[string]any{
+		budget.PathKillGlobal:         map[string]any{"on": true, "by": "owner"},
+		"config/policy/shared":        map[string]any{"v": 1, "x": []any{"a", "b"}},
+		"config/admin/devices/uid1":   map[string]any{"name": "laptop"},
+		budget.PathLimits:             map[string]any{"maxReserveMicros": 9007199254740993},
+		"config/someFutureKey":        map[string]any{"k": "v"},
+		budget.PathCapsRepo("aurora"): map[string]any{"dailyMicros": 9007199254740993},
+	}
+	before := map[string]string{}
+	for p, v := range seeded {
+		db.Set(p, v)
+		b, _ := json.Marshal(db.Value(p))
+		before[p] = string(b)
+	}
+	if why := e.enforceBudgetForLauncherPool(context.Background()); why != "" {
+		t.Fatalf("skipped: %s", why)
+	}
+	for p, want := range before {
+		b, _ := json.Marshal(db.Value(p))
+		if string(b) != want {
+			t.Errorf("%s changed by the raise: %s, was %s", p, b, want)
+		}
 	}
 }

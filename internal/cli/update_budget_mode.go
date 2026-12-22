@@ -275,7 +275,7 @@ func (e *initEngine) enforceBudgetForLauncherPool(ctx context.Context) string {
 			wrote = append(wrote, c.name)
 		}
 	}
-	if mode != budget.ModeEnforce || len(wrote) > 0 {
+	if mode != budget.ModeEnforce {
 		if mode != budget.ModeEnforce {
 			cfg["mode"], cfg["modeSet"] = budget.ModeEnforce, budget.ChosenByUpdate
 		}
