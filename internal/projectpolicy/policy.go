@@ -110,6 +110,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1788,12 +1789,36 @@ const (
 // PauseStepHalt and PauseStepPause are the two steps `pause.on_exhausted` is
 // spelled with in this release (D3853): the steps a run may finish on. A list
 // ends in one of them, and the credentials service reads the list in order and
-// takes the first step it reaches. A `continue:<token>` step is the sequence
-// T6 adds; this release refuses it (ValidPause).
+// takes the first step it reaches. A `continue:<token>@<expiry>` step
+// (ContinueStep) comes before them and never ends a list.
 const (
-	PauseStepHalt  = "halt"
-	PauseStepPause = "pause"
+	PauseStepHalt     = "halt"
+	PauseStepPause    = "pause"
+	PauseStepContinue = "continue:"
 )
+
+var continueToken = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// ContinueStep reads a `continue:<token>@<expiry>` step: the service keeps
+// serving that subscription token past its included usage, which the account
+// bills as extra usage, until the RFC 3339 expiry (O2). A step with no expiry
+// or a malformed one is not a continue step: only a token marked for extra
+// usage with an expiry may continue.
+func ContinueStep(step string) (token string, expires time.Time, ok bool) {
+	rest, found := strings.CutPrefix(step, PauseStepContinue)
+	if !found {
+		return "", time.Time{}, false
+	}
+	token, at, found := strings.Cut(rest, "@")
+	if !found || !continueToken.MatchString(token) {
+		return "", time.Time{}, false
+	}
+	expires, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return "", time.Time{}, false
+	}
+	return token, expires, true
+}
 
 // Pause is the project's pause settings block (R11): whether pausing is on at
 // all, the in-job floor, the minimum and the maximum. Every member is optional
@@ -1975,7 +2000,13 @@ func validOnExhausted(steps []string, at string) error {
 		switch step {
 		case PauseStepHalt, PauseStepPause:
 		default:
-			return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: %q is not a step this release serves; write %q or %q",
+			if strings.HasPrefix(step, PauseStepContinue) {
+				if _, _, ok := ContinueStep(step); !ok {
+					return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: write continue:<token>@<RFC 3339 expiry>; a continue step needs an expiry", at, i)
+				}
+				continue
+			}
+			return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: %q is not a step this release serves; write %q, %q or continue:<token>@<expiry>",
 				at, i, step, PauseStepHalt, PauseStepPause)
 		}
 	}

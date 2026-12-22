@@ -4945,13 +4945,16 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 // install stands up or re-converges the installation: discovery, the state
 // bucket, the runs bucket's viewers, then plan, guard, confirm and apply,
 // and the local config.
-func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) error {
+func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) (written bool, err error) {
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
 	if err != nil || stop {
-		return err
+		return false, err
 	}
 	// 8. The local config.
-	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
+	if err := r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // refinedJobs completes the spec's jobs and budget block from the cloud, in

@@ -432,6 +432,35 @@ func (s *Selector) Place(ctx context.Context, run Run, c Credential) error {
 	return s.take(ctx, run, c, s.now(), set)
 }
 
+// ServeExhausted places a call on a credential whose own mark is a usage-limit
+// exhaustion and no other state, the one a `continue:` step serves past its
+// included usage: a broken or backed-off mark is refused (those are not a
+// usage limit the account's extra usage answers), and the tier's concurrency
+// cap is held as for any other placement. It takes the lease, so a second run
+// meets the same cap.
+func (s *Selector) ServeExhausted(ctx context.Context, run Run, c Credential) error {
+	now := s.now()
+	set := s.Settings.withDefaults()
+	if err := run.valid(); err != nil {
+		return err
+	}
+	marks, err := s.Store.Marks(ctx)
+	if err != nil {
+		return err
+	}
+	if m, ok := marks[c.Name]; !ok || m.State != StateExhausted {
+		return ErrNoCredential
+	}
+	leases, err := s.Store.Leases(ctx, now)
+	if err != nil {
+		return err
+	}
+	if !Free(leases, c.Name, now, run, set.forTier(c.Tier).concurrency()) {
+		return ErrNoCredential
+	}
+	return s.take(ctx, run, c, now, set)
+}
+
 // selectCredential is the selection Select and MayServe share, and `place` is
 // the whole difference between them: Select records the decision (take), which
 // is D154's stickiness and D142's lease written as one placement, and MayServe
