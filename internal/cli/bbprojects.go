@@ -30,6 +30,9 @@ var personProjects = func(lc *localcfg.Config) (creds.PersonProjectsClient, erro
 	return &creds.ServicePersonProjects{URL: url, HTTP: doctorClient(), IDToken: identity}, nil
 }
 
+// maxPersonProjectsAsk is what the person route takes in one request.
+const maxPersonProjectsAsk = 256
+
 // bbLookupError is a failed project lookup: never "in no project".
 type bbLookupError struct {
 	repo string
@@ -92,26 +95,56 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 			ask = append(ask, r)
 		}
 	}
-	var ans creds.PersonProjectsAnswer
 	client, err := personProjects(b.lc)
-	if err == nil {
-		ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: ask})
-	}
-	if err == nil {
-		for _, r := range ans.Repositories {
-			b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
+	for chunk := range slices.Chunk(ask, maxPersonProjectsAsk) {
+		// A failed chunk fails the rest unasked: the budget is per hour.
+		if err == nil {
+			var ans creds.PersonProjectsAnswer
+			ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: chunk})
+			if err == nil {
+				for _, r := range ans.Repositories {
+					b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
+				}
+			}
 		}
-		err = errors.New("the service did not answer for it")
-	}
-	for _, r := range ask {
-		if _, ok := b.got[r]; !ok {
-			b.failed[r] = &bbLookupError{repo: r, err: err}
+		why := err
+		if why == nil {
+			why = errors.New("the service did not answer for it")
+		}
+		for _, r := range chunk {
+			if _, ok := b.got[r]; !ok {
+				b.failed[r] = &bbLookupError{repo: r, err: why}
+			}
 		}
 	}
 	if p, ok := b.got[canonical]; ok {
 		return p, nil
 	}
 	return projectpolicy.RepoProject{}, b.failed[canonical]
+}
+
+// bbProjects is this update's one resolver, reading the config as it now is.
+func (r *initRun) bbProjects(lc *localcfg.Config) *bbProjects {
+	if r.projects == nil {
+		r.projects = newBBProjects(lc)
+	}
+	r.projects.mu.Lock()
+	defer r.projects.mu.Unlock()
+	if lc != nil {
+		r.projects.lc = lc
+	}
+	return r.projects
+}
+
+// retry forgets the failed lookups: the installation apply may have just
+// deployed the route an earlier ask found missing.
+func (b *bbProjects) retry() {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	clear(b.failed)
 }
 
 // failure is one of the lookups that failed, or nil.

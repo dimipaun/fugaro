@@ -51,7 +51,7 @@ func repoKeyYAML(provider string) string {
 // nothing else names it, so the bare key becomes that one provider's key.
 func TestMigrateImageMapOneProvider(t *testing.T) {
 	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/app": "go"})
-	images, dropped := migrateImageMap(context.Background(), lc, nil)
+	images, dropped, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, nil)
 	want := map[string]string{"github/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v", images, want)
@@ -67,7 +67,7 @@ func TestMigrateImageMapOneProvider(t *testing.T) {
 func TestMigrateImageMapTwoProviders(t *testing.T) {
 	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/app": "go"})
 	node := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/acme/app"}}
-	images, dropped := migrateImageMap(context.Background(), lc, node)
+	images, dropped, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, node)
 	want := map[string]string{"github/acme/app": "go", "bitbucket/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v", images, want)
@@ -84,7 +84,7 @@ func TestMigrateImageMapTwoProviders(t *testing.T) {
 // reached.
 func TestMigrateImageMapUnknownProvider(t *testing.T) {
 	lc := repoKeyConfig(map[string]string{"acme/app": ""}, map[string]string{"acme/app": "go"})
-	images, dropped := migrateImageMap(context.Background(), lc, nil)
+	images, dropped, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, nil)
 	want := map[string]string{"github/acme/app": "go", "bitbucket/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v", images, want)
@@ -101,7 +101,7 @@ func TestMigrateImageMapUnknownProvider(t *testing.T) {
 func TestMigrateImageMapReadsTheCheckoutOfThatRepository(t *testing.T) {
 	repoKeyCheckout(t, "https://github.com/acme/app.git", "bitbucket")
 	lc := repoKeyConfig(map[string]string{"acme/app": ""}, map[string]string{"acme/app": "go"})
-	images, _ := migrateImageMap(context.Background(), lc, nil)
+	images, _, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, nil)
 	want := map[string]string{"bitbucket/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v: the checkout of acme/app names its provider", images, want)
@@ -115,7 +115,7 @@ func TestMigrateImageMapReadsTheCheckoutOfThatRepository(t *testing.T) {
 func TestMigrateImageMapOtherCheckoutIgnored(t *testing.T) {
 	repoKeyCheckout(t, "https://github.com/acme/other.git", "bitbucket")
 	lc := repoKeyConfig(map[string]string{"acme/app": ""}, map[string]string{"acme/app": "go"})
-	images, _ := migrateImageMap(context.Background(), lc, nil)
+	images, _, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, nil)
 	want := map[string]string{"github/acme/app": "go", "bitbucket/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v: this checkout is acme/other's, so every provider still answers", images, want)
@@ -128,7 +128,7 @@ func TestMigrateImageMapOtherCheckoutIgnored(t *testing.T) {
 func TestMigrateImageMapWildcardAdmitKept(t *testing.T) {
 	lc := repoKeyConfig(nil, map[string]string{"acme/app": "go"})
 	node := &projectpolicy.Policy{AllowRepos: []string{"github/acme/*"}}
-	images, dropped := migrateImageMap(context.Background(), lc, node)
+	images, dropped, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, node)
 	want := map[string]string{"github/acme/app": "go"}
 	if !maps.Equal(images, want) {
 		t.Fatalf("the migrated map = %v, want %v", images, want)
@@ -142,7 +142,7 @@ func TestMigrateImageMapWildcardAdmitKept(t *testing.T) {
 // migration either, so nothing is written for it and the line naming it says so.
 func TestMigrateImageMapUnenrolled(t *testing.T) {
 	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/old": "go"})
-	images, dropped := migrateImageMap(context.Background(), lc, nil)
+	images, dropped, _ := migrateImageMap(context.Background(), newBBProjects(lc), lc, nil)
 	if len(images) != 0 {
 		t.Fatalf("the migrated map = %v, want nothing: acme/old is not one of the project's repositories", images)
 	}
@@ -158,7 +158,7 @@ func TestMigrateImageMapUnenrolled(t *testing.T) {
 func TestMigrateImageMapIdempotent(t *testing.T) {
 	ctx := context.Background()
 	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/app": "go"})
-	first, dropped := migrateImageMap(ctx, lc, nil)
+	first, dropped, _ := migrateImageMap(ctx, newBBProjects(lc), lc, nil)
 	if len(first) == 0 || len(dropped) != 0 {
 		t.Fatalf("the first run = %v, dropped %q", first, dropped)
 	}
@@ -166,7 +166,7 @@ func TestMigrateImageMapIdempotent(t *testing.T) {
 	// in place of the old one.
 	lc.ImageMap = nil
 	lc.RepoImages = first
-	second, dropped := migrateImageMap(ctx, lc, nil)
+	second, dropped, _ := migrateImageMap(ctx, newBBProjects(lc), lc, nil)
 	if !maps.Equal(first, second) {
 		t.Fatalf("the second run = %v, want the first run's %v", second, first)
 	}
@@ -180,7 +180,7 @@ func TestMigrateImageMapIdempotent(t *testing.T) {
 		ImageMap:   projectpolicy.ImageMap{"acme/app": "go"},
 	}
 	lc = repoKeyConfig(nil, nil)
-	nodeImages, dropped := migrateImageMap(ctx, lc, node)
+	nodeImages, dropped, _ := migrateImageMap(ctx, newBBProjects(lc), lc, node)
 	want := map[string]string{"github/acme/app": "svc"}
 	if !maps.Equal(nodeImages, want) || len(dropped) != 0 {
 		t.Fatalf("the node's map = %v, dropped %q, want %v and nothing", nodeImages, dropped, want)
@@ -269,7 +269,7 @@ func TestRepoImageKeyRefusesUnservedProvider(t *testing.T) {
 	})
 	t.Run("the migration writes the served providers instead", func(t *testing.T) {
 		lc := repoKeyConfig(map[string]string{"acme/app": "gitlab"}, map[string]string{"acme/app": "go"})
-		images, _ := migrateImageMap(ctx, lc, nil)
+		images, _, _ := migrateImageMap(ctx, newBBProjects(lc), lc, nil)
 		want := map[string]string{"github/acme/app": "go", "bitbucket/acme/app": "go"}
 		if !maps.Equal(images, want) {
 			t.Fatalf("the migrated map = %v, want %v: a provider this release does not serve is never a key", images, want)
