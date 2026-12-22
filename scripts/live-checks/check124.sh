@@ -645,6 +645,8 @@ print(d.get("run_id") or "")' "$SCRATCH/launch.json" 2>/dev/null || true)
   RUN_BRANCH=$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
 print(d.get("branch") or "")' "$SCRATCH/launch.json" 2>/dev/null || true)
+  # The delete below takes this name: only this run's own branch, else the bare one.
+  case "$RUN_BRANCH" in "fugaro/${RUN_ID}" | "fugaro/${RUN_ID}--"*) ;; *) RUN_BRANCH="" ;; esac
   local url
   url=$(python3 -c 'import json,sys
 d=json.load(open(sys.argv[1]))
@@ -802,16 +804,16 @@ except Exception:
 print(d.get("state") or "")' "$SCRATCH/decline.json" 2>/dev/null || true)
   run_capture "$SCRATCH/branch.err" "$SCRATCH/branch.out" \
     curl -fsS --config <(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$CHK124_TOKEN_FILE")") -X DELETE \
-    "https://api.bitbucket.org/2.0/repositories/${REPO}/refs/branches/fugaro/${RUN_ID}"
+    "https://api.bitbucket.org/2.0/repositories/${REPO}/refs/branches/${RUN_BRANCH:-fugaro/${RUN_ID}}"
   local branch_status=$RUN_STATUS
   run_capture "$SCRATCH/runs-after.txt" "$SCRATCH/err" fugaro runs ls --project "$INSTALL"
   local history
   history=$(grep -F "$RUN_ID" "$SCRATCH/runs-after.txt" || true)
   local branch_note
   if [ "$branch_status" = 0 ]; then
-    branch_note="the branch refs/branches/fugaro/${RUN_ID} was deleted"
+    branch_note="the branch refs/branches/${RUN_BRANCH:-fugaro/${RUN_ID}} was deleted"
   else
-    branch_note="the branch delete failed (exit ${branch_status}): $(oneline <"$SCRATCH/branch.err") — delete refs/branches/fugaro/${RUN_ID} by hand"
+    branch_note="the branch delete failed (exit ${branch_status}): $(oneline <"$SCRATCH/branch.err") — delete refs/branches/${RUN_BRANCH:-fugaro/${RUN_ID}} by hand"
   fi
   if [ "$code" = DECLINED ] && [ "$branch_status" = 0 ]; then
     fact decline PASS "the check's own litter is cleared: the pull request ${RUN_B_PR} is DECLINED (the API's own answer: $(oneline <"$SCRATCH/decline.json")) and ${branch_note}. The run's history is still there — '$(printf '%s' "$history" | oneline)' — which is the read-back: a run's record is history and is not restored by declining its pull request. Nothing was merged, and nothing but this pull request and this branch was touched"

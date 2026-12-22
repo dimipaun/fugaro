@@ -787,7 +787,7 @@ func TestModelsUseLevelEffortRefused(t *testing.T) {
 	for lvl, craft := range crafts {
 		for _, key := range []string{"agent.levels." + lvl + ".effort", "layer.defaults.agent.levels." + lvl + ".effort"} {
 			_, _, err := execute(t, "models", "use", key, "xhigh")
-			if err == nil || !strings.Contains(err.Error(), "agent.crafts."+craft+".effort") {
+			if err == nil || !strings.Contains(err.Error(), "crafts."+craft+".effort") || strings.Contains(err.Error(), "agent.crafts") {
 				t.Errorf("%s: want a refusal naming the craft key, got %v", key, err)
 				continue
 			}

@@ -683,9 +683,9 @@ func (s *Server) labelUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 // relabelled. The run id comes from the daemon's OWN intents (O3), and the
 // service refuses the write unless every one of these holds:
 //
-//   - the pull request's current head branch is exactly this run's branch,
-//     `fugaro/<run id>` and nothing else — not a branch that begins with it, and
-//     not another run's;
+//   - the pull request's current head branch is this run's branch,
+//     `fugaro/<run id>` or `fugaro/<run id>--<slug>` — not another run's, and
+//     not a branch that merely begins with the run id;
 //   - its head repository is the repository the label is written in, because a
 //     fork can carry a branch of that name (PRHead.Fork fails closed when GitHub
 //     reports no head repository at all, which is a deleted fork);

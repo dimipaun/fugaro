@@ -38,7 +38,7 @@ Read it all before concluding: `fugaro logs <run> --json` has every entry (`refe
 
 ## 2. The pull request
 
-A run that pushed has a branch (`fugaro/<run-id>`, or the PR's branch for a follow-up) and usually a pull request, in `row.pr_url`. A draft means the run wasn't sure of its work, or was halted or cancelled, and the work is there to read. Open the pull request and its report comment, and say what is in it. A run with `outcome` `none` pushed nothing, so there is no pull request — one exception: a PR a person closed or merged during the run stays in `row.pr_url`, and the reason says so.
+A run that pushed has a branch (`fugaro/<run-id>[--<slug>]`, or the PR's branch for a follow-up) and usually a pull request, in `row.pr_url`. A draft means the run wasn't sure of its work, or was halted or cancelled, and the work is there to read. Open the pull request and its report comment; say what is in it. A run with `outcome` `none` pushed nothing, so no pull request — except a PR a person closed or merged during the run stays in `row.pr_url`, and the reason says so.
 
 The draft pull request appears **early**: at the run's first checkpoint push, while the run is still going, with a **Fugaro status** section the runner keeps current. **Reviewers are requested only when the PR becomes ready**; a draft has none, so a draft nobody reviewed is not a sign nobody was told.
 
