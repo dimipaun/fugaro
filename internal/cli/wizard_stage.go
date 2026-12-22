@@ -95,7 +95,7 @@ func (r *initRun) wizardInputs(ctx context.Context) (name, fromCheckout string, 
 		// A still-creating resume owes one question (task W): see
 		// wizardResumesCreation. The rest are settled in the config it selects,
 		// which is why this is not the first-run list above.
-		if r.wizardResumesCreation(ctx) && r.o.rigor == "" {
+		if r.wizardResumesCreation(ctx) && r.o.rigor == "" && (r.pending == nil || r.pending.RigorPending == "") {
 			return "", "", []string{questionFor("--rigor").missing}, false
 		}
 		return "", "", nil, false

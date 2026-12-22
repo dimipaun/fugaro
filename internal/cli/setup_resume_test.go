@@ -3,11 +3,15 @@ package cli
 //fugaro:labels setup
 
 import (
+	"bufio"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -191,5 +195,101 @@ func TestTheInstallationStageArmsTheWrite(t *testing.T) {
 	e.writeFirstApplyPending()
 	if e.r.beforeFirstApply == nil {
 		t.Fatal("not armed")
+	}
+}
+
+func TestSetupResumeAsksNoAnsweredQuestion(t *testing.T) {
+	var out strings.Builder
+	r := &initRun{o: &initOptions{createProject: true}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	r.pending = &localcfg.Config{RigorPending: "critical", BudgetPending: &localcfg.BudgetPending{Amount: 50, Currency: "EUR"}}
+	s := &wizardStage{r: r}
+	if err := s.askRigor(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.askBudget(); err != nil {
+		t.Fatal(err)
+	}
+	if r.o.rigor != "critical" || r.o.budget != 50 || r.o.budgetCurrency != "EUR" || len(s.a.asked) != 0 || out.Len() != 0 {
+		t.Errorf("rigor %q budget %d %s asked %v out %q: the paused answers were not taken as they are", r.o.rigor, r.o.budget, r.o.budgetCurrency, s.a.asked, out.String())
+	}
+}
+
+func TestSetupResumeBudgetReachesAlertAndMarker(t *testing.T) {
+	o := &initOptions{createProject: true}
+	r := &initRun{o: o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{BudgetPending: &localcfg.BudgetPending{Amount: 50, Currency: "EUR"}}}
+	if err := (&wizardStage{r: r}).askBudget(); err != nil {
+		t.Fatal(err)
+	}
+	if n, c := o.budgetFigures(); n != 50 || c != "EUR" {
+		t.Errorf("budgetFigures = %d %s, want the carried 50 EUR", n, c)
+	}
+}
+
+func TestPauseCarriesTheAnswers(t *testing.T) {
+	e := pendingEngine(t, newInitRig(t))
+	e.r.o.rigor, e.r.o.budget, e.r.o.budgetCurrency = "critical", 50, "EUR"
+	e.writeFirstApplyPending()
+	if err := e.r.beforeFirstApply(); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(e.path)
+	if err != nil || lc.RigorPending != "critical" || lc.BudgetPending == nil || lc.BudgetPending.Amount != 50 || lc.BudgetPending.Currency != "EUR" {
+		t.Fatalf("the pre-apply config (%v) carries rigor %q budget %+v", err, lc.RigorPending, lc.BudgetPending)
+	}
+}
+
+func TestWriteConfigClearsBudgetPending(t *testing.T) {
+	lc, err := newProjectConfig("aurora", "proj-1234", "us-east5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.BudgetPending = &localcfg.BudgetPending{Amount: 50, Currency: "EUR"}
+	got, _, err := writeIntakeConfig(t, lc, infra.InstallationOutputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BudgetPending != nil {
+		t.Errorf("budget_pending survives writeConfig: %+v", got.BudgetPending)
+	}
+}
+
+func TestSetupResumeIgnoresABadCarriedBudget(t *testing.T) {
+	for name, b := range map[string]localcfg.BudgetPending{
+		"huge": {Amount: 1e12, Currency: "USD"}, "nan": {Amount: math.NaN(), Currency: "USD"},
+		"negative": {Amount: -5, Currency: "USD"}, "fractional": {Amount: 5.5, Currency: "USD"},
+		"bad currency": {Amount: 50, Currency: "x"},
+	} {
+		var out strings.Builder
+		r := &initRun{o: &initOptions{createProject: true}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{BudgetPending: &b}}
+		if err := (&wizardStage{r: r}).askBudget(); err != nil {
+			t.Fatal(err)
+		}
+		if r.o.budget != managed.DefaultBudgetAmount || !strings.Contains(out.String(), "budget_pending") {
+			t.Errorf("%s: budget %d, out %q: want the default and one warning", name, r.o.budget, out.String())
+		}
+	}
+}
+
+func TestResumeWithNoTerminalNeedsRigorOnlyWhenNotCarried(t *testing.T) {
+	for _, carried := range []string{"critical", ""} {
+		r := &initRun{o: &initOptions{createProject: true, asJSON: true}, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{RigorPending: carried}}
+		s := &wizardStage{r: r}
+		if err := s.askRigor(); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.o.rigor; got != carried {
+			t.Errorf("carried %q: rigor %q", carried, got)
+		}
+	}
+}
+
+func TestPauseCarriesTheAnswersAtBilling(t *testing.T) {
+	e := pendingEngine(t, newInitRig(t))
+	e.r.o.rigor, e.r.o.budget, e.r.o.budgetCurrency = "critical", 50, "EUR"
+	s := &projectStage{e: e}
+	_ = s.pause(nil)
+	lc, err := localcfg.Load(e.path)
+	if err != nil || lc.SetupPending != "billing" || lc.RigorPending != "critical" || lc.BudgetPending == nil || lc.BudgetPending.Amount != 50 {
+		t.Fatalf("the billing pause's config (%v): %+v", err, lc)
 	}
 }

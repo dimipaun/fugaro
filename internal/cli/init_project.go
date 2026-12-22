@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
@@ -821,6 +822,7 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 		// silence — and an answer written nowhere would be one no later run
 		// could recover.
 		carried := s.e.r.carryBakeAnswer(&next)
+		s.e.r.carryPauseAnswers(&next)
 		if err := s.e.r.writeLocalConfig(&next, s.e.path, nil, true); err != nil {
 			return err
 		}
@@ -833,6 +835,16 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 		detail = strings.Join(did, ", ") + "; billing pending"
 	}
 	return &initflow.BillingPausedError{Left: s.billingForAdminBecause(why), Detail: detail}
+}
+
+// carryPauseAnswers puts the wizard's rigor and budget answers into a pre-apply
+// write: the pause and a failed apply both stop the run before writeConfig, and
+// an answer written nowhere would be asked again on the rerun (#6108).
+func (r *initRun) carryPauseAnswers(next *localcfg.Config) {
+	r.carryRigorAnswer(next)
+	if r.o.budget > 0 {
+		next.BudgetPending = &localcfg.BudgetPending{Amount: float64(r.o.budget), Currency: r.o.budgetCurrency}
+	}
 }
 
 // writeFirstApplyPending arms the write a creating first run makes just before
@@ -849,6 +861,7 @@ func (e *initEngine) writeFirstApplyPending() {
 		next.Terraform.Operators = slices.Clone(e.spec.Launchers)
 		next.Terraform.Admins = slices.Clone(e.spec.Operators)
 		carried := e.r.carryBakeAnswer(&next)
+		e.r.carryPauseAnswers(&next)
 		if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
 			return err
 		}

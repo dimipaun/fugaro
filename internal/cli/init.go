@@ -987,6 +987,10 @@ type initRun struct {
 	// project Fugaro's itself (Created, Adopted) and one that made nothing.
 	resumedCreation string
 
+	// pending is the paused config a resumed first run selected, where the
+	// answers the pause carried are read from (askRigor, askBudget).
+	pending *localcfg.Config
+
 	// resumeConfirmed is whether the person typed the resumed project's ID to
 	// have it marked managed (confirmResumedMark).
 	resumeConfirmed bool
@@ -5944,6 +5948,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	next.RegistryHost = outs.RegistryHost
 	next.SetupPending = ""
+	next.BudgetPending = nil
 	next.LogView = outs.LogView
 	next.Terraform.StateBucket = spec.StateBucket
 	if r.o.operatorsChanged {
