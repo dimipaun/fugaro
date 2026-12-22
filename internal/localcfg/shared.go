@@ -368,6 +368,8 @@ func (c *Config) Shared() *Config {
 	// ParseShared refuses the key besides, because a shared config carrying it
 	// was not written by the converge.
 	s.RigorPending = ""
+	// Dropped for the same reason: one machine's hand-off, never a teammate's.
+	s.BudgetPending = nil
 	// Orchestrator travels the catalog's way, into the policy node, and is
 	// dropped here for the same reason the floor is: the block is what stops a
 	// launcher spending the project's budget faster than the owner allows — the
