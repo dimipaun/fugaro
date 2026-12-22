@@ -169,7 +169,7 @@
         },
         "description": {
           "type": "string",
-          "description": "The entry's own description. Absent when it has none."
+          "description": "The entry's own description, or a label for the stock Fugaro base when it has none. Absent otherwise."
         }
       }
     }
