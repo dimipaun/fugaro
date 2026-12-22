@@ -102,11 +102,11 @@ func TestRedactArgvURLs(t *testing.T) {
 	got := redactArgv([]string{"exec", "--remote", "fkuser:fakepass@git.example.com/o/r", "--repo", "https://fktoken@example.com/o/r",
 		"--remote=fktoken@example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
 		"--base-url", "https://h/v1?key=fktoken", "--base-url=https://h/v1#fktoken", "-base-url=https://h?key=fktoken", "https://h/x?t=fktoken", "--base-url=u:p@h.example?key=fktoken",
-		"fkuser:fakepass@h.example/x", "-base-url=fkuser:fakepass@h.example?key=fktoken", "fkuser:fakepass@h/x?next=https://y", "me@example.com"})
+		"fkuser:fakepass@h.example/x", "-base-url=fkuser:fakepass@h.example?key=fktoken", "fkuser:fakepass@h/x?next=https://y", "me@example.com", "u:p@h me@x", "u:p@h https://v@w"})
 	want := []string{"exec", "--remote", "git.example.com/o/r", "--repo", "https://example.com/o/r",
 		"--remote=example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
 		"--base-url", "https://h/v1", "--base-url=https://h/v1", "-base-url=https://h", "https://h/x", "--base-url=h.example",
-		"h.example/x", "-base-url=h.example", "h/x", "me@example.com"}
+		"h.example/x", "-base-url=h.example", "h/x", "me@example.com", `"h me@x"`, `"h https://w"`}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("redactArgv = %q, want %q", got, want)
 	}
