@@ -411,7 +411,6 @@
 "the creation fact of %s could not be read a second time, immediately before the write this step was admitted for, and a mark that cannot be read is not a permission: %w"
 "the account %s is running as could not be established from the credentials in force, and the audit record of a managed project's step has to name it, so this command leaves no trail and fails (D1014): run `gcloud auth application-default login` as the account that owns the project and run it again"
 "the step's audit record could not be written to gs://%s, and a managed step that leaves no trail fails the command (D1014): the operator's own account needs storage.objects.create under %s there"
-"%s: %s is not managed (%s), and no flag of this command turns an installation that is not managed into one: the command that flags an existing project managed is `%s`, run by its owner at their own terminal (D1541)"
 "this installation sets no_auth and names no storage or Resource Manager endpoint, so there is no cloud to read project %s's marks from: set endpoints.storage and endpoints.resource_manager in its project config, or run this against an installation"
 "nothing was removed: fugaro managed unflag takes the owner's own marks off a GCP project with the operator's credentials, so it is run by a person: %s"
 "nothing was removed: the project this command would unflag is the one the argument names, and %s is not the installation selected here: Fugaro project %s is installed in %s. Name %s, or select its installation with --project or --config"

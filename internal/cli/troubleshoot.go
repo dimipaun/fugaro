@@ -91,6 +91,9 @@ var (
 
 type troubleshootOptions struct {
 	asJSON bool
+	// cloud is --project and --config: the project the evidence, doctor and
+	// the cloud tier all act on.
+	cloud cloudOptions
 	// maxTurns and maxBudgetUSD are D1613's cap. They are flags rather than
 	// constants because a hard failure may need a longer look, and they are
 	// never absent: a diagnosis that ran unbounded on a metered key is the
@@ -236,6 +239,7 @@ printed and the same non-zero exit.`,
 		},
 	}
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print machine-readable output")
+	addCloudFlags(cmd, &o.cloud)
 	// The defaults are D1613's own, written out rather than left at zero: a
 	// zero field takes the same value (Cap.withDefaults), and a reference page
 	// that printed 0 would read as "no bound" to the person the cap protects.
@@ -252,7 +256,7 @@ func runTroubleshoot(cmd *cobra.Command, o *troubleshootOptions, ref string) err
 	}
 	// The configuration is read before anything else is collected: it is both
 	// one of the four evidence files and where D1607's model comes from.
-	res := readTroubleshootResolution(ctx)
+	res := readTroubleshootResolution(ctx, o.cloud)
 	// The credential is resolved before the evidence is collected: it decides
 	// which claude the diagnosis runs, and its refusal is one of the reasons
 	// D1608's offline path answers instead. Every value it can resolve is this
@@ -265,7 +269,7 @@ func runTroubleshoot(cmd *cobra.Command, o *troubleshootOptions, ref string) err
 		Commit:  Commit,
 		Getenv:  getenvOS,
 		GOOS:    runtime.GOOS,
-		Doctor:  troubleshootDoctor,
+		Doctor:  func(ctx context.Context) ([]byte, error) { return troubleshootDoctor(ctx, o.cloud) },
 		Config:  func(context.Context) ([]byte, error) { return res.text() },
 		Secrets: cliSecrets(getenvOS),
 	})
@@ -451,7 +455,7 @@ func troubleshootCloudTier(cmd *cobra.Command, o *troubleshootOptions, ev diagno
 		// the credential was refused — rather than a tier nobody launched.
 		return troubleshootOffline(cmd, o, ev, d, credErr)
 	}
-	job, err := troubleshootCloudPlan(ctx, ev)
+	job, err := troubleshootCloudPlan(ctx, ev, o.cloud)
 	if err != nil {
 		return troubleshootOffline(cmd, o, ev, d, troubleshootPlanDecline(err, credErr))
 	}
@@ -600,9 +604,12 @@ func (r troubleshootResolution) text() ([]byte, error) {
 // readTroubleshootResolution reads the two documents above, best effort: a
 // checkout whose file does not resolve falls through to the project layer's
 // own file, and every failure is a note rather than an error.
-func readTroubleshootResolution(ctx context.Context) troubleshootResolution {
+func readTroubleshootResolution(ctx context.Context, opts cloudOptions) troubleshootResolution {
 	var r troubleshootResolution
-	lc := selectedProjectConfigReadOnly(ctx)
+	lc, lcErr := selectedProjectErr(ctx, opts, resolveCheckout)
+	if lcErr != nil {
+		r.notes = append(r.notes, oneLine(lcErr.Error()))
+	}
 	// The checkout is resolved without recording it: this command explains a
 	// failure and changes nothing on the machine, and remembering a checkout
 	// is a write.
@@ -997,12 +1004,19 @@ func troubleshootEvidenceFile(ev diagnoseagent.Evidence, name string) string {
 // <run ID>` and what the evidence folder kept was `unknown command
 // "troubleshoot" for "doctor"` rather than doctor's own output. SetArgs with an
 // empty, non-nil slice is what says "this command and no arguments".
-var troubleshootDoctor = func(ctx context.Context) ([]byte, error) {
+var troubleshootDoctor = func(ctx context.Context, co cloudOptions) ([]byte, error) {
 	cmd := newDoctorCmd()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
 	cmd.SetErr(&buf)
-	cmd.SetArgs([]string{})
+	args := []string{}
+	if co.project != "" {
+		args = append(args, "--project", co.project)
+	}
+	if co.config != "" {
+		args = append(args, "--config", co.config)
+	}
+	cmd.SetArgs(args)
 	cmd.SetContext(ctx)
 	if err := cmd.Execute(); err != nil && buf.Len() == 0 {
 		return nil, err

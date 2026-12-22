@@ -864,6 +864,31 @@ func TestReposAddWritesNoKeyForAWorkflowOnTheBaseEntry(t *testing.T) {
 	}
 }
 
+// TestReposAddWritesNoKeyForTheMarkedDefault: a workflow that runs the entry the
+// catalog and the published node both mark as default needs no key, because the
+// launch resolves it anyway.
+//
+// Mutation (run, restore): drop the workflowKeyRedundant test in reposEnrolmentImage.
+func TestReposAddWritesNoKeyForTheMarkedDefault(t *testing.T) {
+	r := enrolRig(t)
+	node := addPolicyNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": "base", "tags": []string{"node"}, "source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"}},
+		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"}},
+	}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	out, _, err := r.enrol(t, enrolRepo, "--no-apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "left out: [web] run the default entry team, which needs no key"; !strings.Contains(out, want) {
+		t.Errorf("the plan does not say %q:\n%s", want, out)
+	}
+	if got := readFileString(t, r.cfg); strings.Contains(got, "workflow_images") {
+		t.Errorf("the run wrote a key for a workflow on the marked default:\n%s", got)
+	}
+}
+
 // TestReposAddAllowListOnlyWritesOnlyTheList is D2404: the behaviour the
 // command had before it converged survives as one flag, because a pattern has
 // no checkout, no fugaro.yaml and no image to converge — and it asks nothing.

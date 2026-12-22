@@ -116,12 +116,12 @@ var troubleshootAwait = troubleshootTimeout + backend.TaskTimeoutSlack
 // D2409's decline is the first thing here, before the project is even opened: a
 // failure that happened outside any checkout has no repository to be scoped to,
 // and the reason names the command that fixes it rather than a second failure.
-func troubleshootPlanJob(ctx context.Context, ev diagnoseagent.Evidence) (troubleshootCloudJob, error) {
+func troubleshootPlanJob(ctx context.Context, ev diagnoseagent.Evidence, co cloudOptions) (troubleshootCloudJob, error) {
 	repo, err := originRepo(ctx)
 	if err != nil {
 		return troubleshootCloudJob{}, userErr("the cloud diagnosis runs as a job of the repository this machine is in, and this directory is not a checkout of one: run `fugaro troubleshoot` from that repository's checkout, where the failed command ran, or log this machine in to Claude and the local diagnosis answers here instead")
 	}
-	env, err := openCloud(ctx, cloudOptions{})
+	env, err := openCloud(ctx, co)
 	if err != nil {
 		return troubleshootCloudJob{}, err
 	}

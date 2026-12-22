@@ -188,7 +188,7 @@ func TestConvergeDoorsAreRefusedAtTheDoorBesideALease(t *testing.T) {
 		r.add(t, "team-a")
 		otherMachine(t, r.initRig, heldBy)
 		ownerAtTheTerminal(t)
-		out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-b")
+		out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-b")
 		refused(t, out, errOut, err)
 		out, errOut, err = executeStdin(t, "", "accounts", "rm", "team-a")
 		refused(t, out, errOut, err)

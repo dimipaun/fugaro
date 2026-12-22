@@ -11,6 +11,7 @@ import (
 
 	roleaccess "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -147,6 +148,34 @@ func newUpdateCmdWith(o *initOptions) *cobra.Command {
 	return cmd
 }
 
+// creatingRun is whether this converge made the project, or resumed the one an
+// earlier run made: resumedCreation alone is set by any --create-project rerun
+// over a labelled project, so firstRun is required too.
+func (e *initEngine) creatingRun() bool {
+	return e.firstRun() && e.newMachine == "" && (e.r.res.Created != "" || e.r.resumedCreation != "")
+}
+
+// seedCreatedRoster writes the roster node a creating run's own lists make, in
+// the tail, once the Firebase stage has made the database: the roles step ran
+// before it and had no database to seed.
+func (e *initEngine) seedCreatedRoster(ctx context.Context, db *rtdb.Client) {
+	node, err := roleaccess.Read(ctx, db)
+	if err != nil || node.Found {
+		return
+	}
+	if migrated, err := roleaccess.Migrated(ctx, db); err != nil || migrated {
+		return
+	}
+	e.accessDB = db
+	if _, err := e.seedNode(node, e.runList(roleaccess.RoleOperator), e.runList(roleaccess.RoleAdmin)); err != nil {
+		e.r.warn(fmt.Sprintf("the roster was not seeded: %s", safetext.FieldErr(err)))
+		return
+	}
+	if err := e.landSeed(ctx); err != nil {
+		e.r.warn(fmt.Sprintf("the roster was not written: %s", safetext.FieldErr(err)))
+	}
+}
+
 // writeAdminList is D1940's step: the roster's project-scoped admins, derived
 // and published as the bucket object the intake reads (internal/access's
 // adminlist.go).
@@ -186,7 +215,8 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 	// outcome). `fugaro setup` creates an installation; the roster of one that
 	// exists is not its business, and a project it just created has no admins
 	// to derive from.
-	if o.doorName() != updateDoor.name || o.planOnly {
+	creating := e.creatingRun()
+	if (o.doorName() != updateDoor.name && !creating) || o.planOnly {
 		return
 	}
 	// Then the session, for the rule the three steps beside it keep
@@ -214,7 +244,10 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
 		return
 	}
-	if len(r.res.LeftForYou) > 0 {
+	// A creating run is the exception: its list comes from the roster this run
+	// seeds, and an owner step such as a secret's value is no reason to leave a
+	// new project with none.
+	if len(r.res.LeftForYou) > 0 && !creating {
 		return
 	}
 	// The roster is a node of the installation's budget database, reached over
@@ -237,6 +270,9 @@ func (e *initEngine) writeAdminList(ctx context.Context) {
 	if why := budgetDBUnadopted(ctx, e.lc, infra.NewDB(db, e.lc.Name, e.lc.GCPProject, ""), "the admin list was not written", selfCommand()+" update"); why != "" {
 		r.warn(why)
 		return
+	}
+	if creating {
+		e.seedCreatedRoster(ctx, db)
 	}
 	node, err := roleaccess.Read(ctx, db)
 	if err != nil {

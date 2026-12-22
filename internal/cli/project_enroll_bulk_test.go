@@ -789,3 +789,82 @@ func TestReposAddBulkPatternAndBareName(t *testing.T) {
 		}
 	}
 }
+
+// bulkRun is w.bulk with the stderr kept apart, so a test can watch it fill.
+func (w *bulkWorld) bulkRun(t *testing.T, errOut io.Writer, args ...string) (string, error) {
+	t.Helper()
+	cmd := NewRootCmd()
+	var out strings.Builder
+	cmd.SetIn(enrolNoStdin{t})
+	cmd.SetOut(&out)
+	cmd.SetErr(errOut)
+	cmd.SetArgs(NormalizeRepoArgs(append([]string{"project", "repos", "add"}, args...)))
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+func TestBulkEnrolPrintsTheListedCount(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "github/owner/repo-c")
+	w.serve(t, []string{"owner/repo-a", "owner/repo-b", "owner/repo-c"}, nil, 0)
+	_, errOut, err := w.bulk(t, "github/owner/*")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	// repo-a is the checkout's own root: skipped, not read.
+	want := "listed 3 repositories in github/owner/*: 1 skipped, 2 to read\n"
+	if !strings.Contains(errOut, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, errOut)
+	}
+}
+
+func TestBulkEnrolStreamsOneLinePerRepository(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "github/owner/repo-c")
+	w.serve(t, []string{"owner/repo-b", "owner/repo-c"}, nil, 0)
+	var mu sync.Mutex
+	var errOut strings.Builder
+	locked := writerFunc(func(p []byte) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return errOut.Write(p)
+	})
+	inner := enrolledReadOpener
+	var seen string
+	enrolledReadOpener = func(e *cloudEnv) gitprov.Opener {
+		open := inner(e)
+		return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+			if repo == "owner/repo-c" {
+				mu.Lock()
+				seen = errOut.String()
+				mu.Unlock()
+			}
+			return open(ctx, kind, repo)
+		}
+	}
+	if _, err := w.bulkRun(t, locked, "github/owner/*"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(seen, "[1/2] github/owner/repo-b  ") || strings.Contains(seen, "[2/2]") {
+		t.Errorf("before the second read stderr held %q, want only line 1", seen)
+	}
+	if !strings.Contains(errOut.String(), "[2/2] github/owner/repo-c  ") {
+		t.Errorf("no line for the second repository:\n%s", errOut.String())
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestBulkEnrolJSONUnchangedByProgress(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b")
+	w.serve(t, []string{"owner/repo-b"}, nil, 0)
+	out, errOut, err := w.bulk(t, "github/owner/*")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	for _, l := range []string{"listed ", "[1/1]"} {
+		if strings.Contains(out, l) {
+			t.Errorf("stdout carries progress %q:\n%s", l, out)
+		}
+	}
+}
