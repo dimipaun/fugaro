@@ -426,6 +426,8 @@ func stalledStopReason(r stalled.Reason) string {
 		return "its attempts are spent"
 	case stalled.ReasonSecurityPath:
 		return "it is a security path, and only a person may land one"
+	case stalled.ReasonKeptDraft:
+		return "kept a draft on request (`--draft`); a person decides"
 	default:
 		return "no run of ours is on it"
 	}
