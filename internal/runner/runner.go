@@ -3658,6 +3658,9 @@ func (r *run) checkoutTree(ctx context.Context, repo *gitops.Repo) error {
 		// Review and evaluate read their configuration from the base branch
 		// (readBaseConfig), which is origin/<ref>, so it is fetched here.
 	default:
+		if err := r.refuseUnmintedRunBranch(); err != nil {
+			return err
+		}
 		pending := r.restoreLFS(ctx, repo, ref)
 		if err := repo.CheckoutNewBranch(ctx, ref, r.firstRunBranch()); err != nil {
 			return fmt.Errorf("checking out %s: %w", ref, err)
@@ -8588,6 +8591,16 @@ func clipBody(body string, limit int) string {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}
 	return body
+}
+
+// refuseUnmintedRunBranch stops a first run whose identity names another
+// branch than its task's run_branch: a service that predates the field mints
+// the bare branch, and the run would do all its work to be refused at push.
+func (r *run) refuseUnmintedRunBranch() error {
+	if fb := r.branchClaim(); r.spec.RunBranch != "" && fb != "" && fb != r.spec.RunBranch {
+		return fmt.Errorf("the installation predates this CLI (its identity allows %s, the run needs %s); run `fugaro update`", fb, r.spec.RunBranch)
+	}
+	return nil
 }
 
 // firstRunBranch is the branch a first run pushes: the launcher's slugged
