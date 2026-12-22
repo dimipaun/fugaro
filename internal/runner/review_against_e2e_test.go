@@ -130,7 +130,7 @@ func reviewAgainstRun(t *testing.T, spec *task.ReviewSpec, verdict string, issue
 		r.haltDone = make(chan struct{})
 		r.budget = Budget{Start: now, Total: time.Hour, Reserve: time.Minute, Stage: time.Minute, Now: func() time.Time { return now }}
 		r.setLevelModel(policy.LevelL2, "claude-opus-5-5")
-		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5", Effort: "high"}}
+		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5"}}
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Stage: "review"}
 		r.d.OpenProvider = gitprov.Static(provider)
 		r.provider, r.repo, r.review = provider, repo, true
@@ -325,7 +325,7 @@ func TestReviewAgainstTaskPolicyForcesEndToEnd(t *testing.T) {
 		// The artifact's reviewer block records the level's own model, which the
 		// resolution above has just written: the stage's answer is set after it.
 		r.setLevelModel(policy.LevelL2, "claude-opus-5-5")
-		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5", Effort: "high"}}
+		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5"}}
 	})
 	if !r.policy.ReviewAgainstTaskForced() {
 		t.Fatal("the node's true did not reach the effective policy as the forcing value")
