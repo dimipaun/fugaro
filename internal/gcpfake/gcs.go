@@ -566,6 +566,10 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 			g.testPermissions(w, bucket, q["permissions"])
 			return
 		}
+		if rest == "" && r.Method == http.MethodDelete {
+			g.bucketDelete(w, bucket)
+			return
+		}
 		if (rest == "" || rest == "iam") && r.Method == http.MethodGet {
 			g.bucketGet(w, r, bucket, rest == "iam")
 			return
@@ -1032,6 +1036,28 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
+	// A delete that names a generation removes that version for good.
+	if s := r.URL.Query().Get("generation"); s != "" {
+		gen, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		if g.objectAt(bucket, name, gen) == nil {
+			g.notFound(w, bucket, name)
+			return
+		}
+		if cur := g.buckets[bucket][name]; cur != nil && cur.gen == gen {
+			delete(g.buckets[bucket], name)
+		}
+		k := bucket + "/" + name
+		g.versions[k] = slices.DeleteFunc(g.versions[k], func(o *object) bool { return o.gen == gen })
+		if len(g.versions[k]) == 0 {
+			delete(g.versions, k)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	o := g.buckets[bucket][name]
 	if o == nil {
 		g.notFound(w, bucket, name)
@@ -1043,6 +1069,26 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 	}
 	g.archive(bucket, name, o)
 	delete(g.buckets[bucket], name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// bucketDelete deletes an empty bucket; one holding any version is refused, as
+// GCS refuses it.
+func (g *GCS) bucketDelete(w http.ResponseWriter, bucket string) {
+	if g.meta[bucket] == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "The specified bucket does not exist.")
+		return
+	}
+	full := len(g.buckets[bucket]) > 0
+	for k := range g.versions {
+		full = full || strings.HasPrefix(k, bucket+"/")
+	}
+	if full {
+		writeError(w, http.StatusConflict, "CONFLICT", "The bucket you tried to delete is not empty.")
+		return
+	}
+	delete(g.meta, bucket)
+	delete(g.buckets, bucket)
 	w.WriteHeader(http.StatusNoContent)
 }
 

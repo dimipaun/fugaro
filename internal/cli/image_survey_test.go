@@ -437,6 +437,25 @@ func TestSurveySetupIsTheProjectOwnOrSaysWhyNot(t *testing.T) {
 	}
 }
 
+// TestSurveyLabelsTheFugaroBase: the survey names the stock base as image ls
+// does, so an agent reading only the survey does not take it for the project's.
+func TestSurveyLabelsTheFugaroBase(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	surveyStub(t, map[string]map[string]string{"acme/app": {}})
+	f.appendConfig(t, "image_source: ghcr.io/dimipaun\nimage_catalog:\n  entries:\n    - name: base\n      default: true\n      source: { kind: image, image: \"us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-base:0.45.1@sha256:"+strings.Repeat("a", 64)+"\" }\n")
+	const want = "Fugaro base (no project image yet)"
+	if doc := surveyDoc(t); len(doc.Setup.Catalog) != 1 || doc.Setup.Catalog[0].Description != want {
+		t.Errorf("catalog = %+v, want one entry described %q", doc.Setup.Catalog, want)
+	}
+	out, _, err := execute(t, "image", "survey")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, want) {
+		t.Errorf("image survey lacks %q:\n%s", want, out)
+	}
+}
+
 // executeSurveyCtx runs the command tree with a context the test controls.
 func executeSurveyCtx(t *testing.T, ctx context.Context, args ...string) (string, error) {
 	t.Helper()

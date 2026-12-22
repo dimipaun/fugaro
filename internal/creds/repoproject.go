@@ -40,7 +40,8 @@ type PinQuestion struct {
 	Repository string `json:"repository"`
 }
 
-// PersonProjectsRequest names canonical repositories, and pins to learn.
+// PersonProjectsRequest names canonical repositories, and pins to learn: at
+// most 256 of the two together.
 type PersonProjectsRequest struct {
 	Repositories []string      `json:"repositories,omitempty"`
 	Pins         []PinQuestion `json:"pins,omitempty"`

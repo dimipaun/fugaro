@@ -30,6 +30,9 @@ var personProjects = func(lc *localcfg.Config) (creds.PersonProjectsClient, erro
 	return &creds.ServicePersonProjects{URL: url, HTTP: doctorClient(), IDToken: identity}, nil
 }
 
+// personProjectsBatch is the most names the service takes in one request.
+const personProjectsBatch = 256
+
 // bbLookupError is a failed project lookup: never "in no project".
 type bbLookupError struct {
 	repo string
@@ -92,20 +95,23 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 			ask = append(ask, r)
 		}
 	}
-	var ans creds.PersonProjectsAnswer
-	client, err := personProjects(b.lc)
-	if err == nil {
-		ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: ask})
-	}
-	if err == nil {
-		for _, r := range ans.Repositories {
-			b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
+	client, clientErr := personProjects(b.lc)
+	for batch := range slices.Chunk(ask, personProjectsBatch) {
+		var ans creds.PersonProjectsAnswer
+		err := clientErr
+		if err == nil {
+			ans, err = client.PersonProjects(ctx, creds.PersonProjectsRequest{Repositories: batch})
 		}
-		err = errors.New("the service did not answer for it")
-	}
-	for _, r := range ask {
-		if _, ok := b.got[r]; !ok {
-			b.failed[r] = &bbLookupError{repo: r, err: err}
+		if err == nil {
+			for _, r := range ans.Repositories {
+				b.got[r.Repository] = projectpolicy.RepoProject{Key: r.Key, UUID: r.UUID}
+			}
+			err = errors.New("the service did not answer for it")
+		}
+		for _, r := range batch {
+			if _, ok := b.got[r]; !ok {
+				b.failed[r] = &bbLookupError{repo: r, err: err}
+			}
 		}
 	}
 	if p, ok := b.got[canonical]; ok {

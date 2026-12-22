@@ -1,0 +1,377 @@
+{
+ "schema_version": 3,
+ "plan": "docs/issues-6115-6138-6154-5928/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "H1",
+   "title": "the login says to clear the scrollback",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_add_claude_test.go",
+     "docs/project-claude-accounts.md"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "an unclassified member that differs is a loosening",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/projectpolicy/policy.go",
+     "internal/cli/init_policy_publish_test.go",
+     "docs/policy-migration.md"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "the craft-effort publish asks the classifier",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_effort_publish_stage.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/craft_effort_publish_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "the layer and migration stages write with nobody present",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/stage_nobody_layer_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P4",
+   "title": "four more update stages write with nobody present",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/repo_images_retire.go",
+     "internal/cli/update_keys.go",
+     "internal/cli/update_route.go",
+     "internal/cli/update_version_stamp.go",
+     "internal/cli/stage_nobody_update_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P5",
+   "title": "the missing tests and the widening banner",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_workspace.go",
+     "internal/cli/confirm_own_write_test.go"
+    ]
+   }
+  },
+  {
+   "id": "NP",
+   "title": "the no-prompt policy names destroy's one read",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/no-prompt-policy/reconciliation.md",
+     "CLAUDE.md"
+    ]
+   }
+  },
+  {
+   "id": "C-teardown",
+   "title": "the teardown contract",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown.go",
+     "internal/infra/teardown_stub.go",
+     "internal/infra/teardown_test.go",
+     "docs/issues-6115-6138-6154-5928/teardown-contract.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/infra/teardown_stub.go"
+   ]
+  },
+  {
+   "id": "T1",
+   "title": "a project Fugaro created",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown_created.go",
+     "internal/infra/teardown_created_test.go",
+     "internal/gcpfake/crm.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the roots of a project Fugaro was installed into",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown_roots.go",
+     "internal/infra/teardown_roots_test.go",
+     "internal/gcpfake/run.go",
+     "internal/gcpfake/scheduler.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the stores and the state buckets",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown_stores.go",
+     "internal/infra/teardown_stores_test.go",
+     "internal/gcpfake/gcs.go",
+     "internal/gcpfake/rtdb.go",
+     "internal/gcpfake/firestore.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "the command",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_destroy.go",
+     "internal/cli/project_destroy_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/noprompt_lint_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D2",
+   "title": "the open pull requests",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_destroy_prs.go",
+     "internal/cli/project_destroy_prs_test.go",
+     "internal/cli/project_destroy.go"
+    ]
+   }
+  },
+  {
+   "id": "I-teardown",
+   "title": "wire the teardown end to end",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown_stub.go",
+     "internal/infra/teardown_apply.go",
+     "internal/cli/project_destroy.go",
+     "internal/cli/project_destroy_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "DOC",
+   "title": "the docs and the checks",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/how-to/offboarding.md",
+     "website/content/cli-reference.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "R-teardown",
+   "title": "the teardown contract, amended",
+   "kind": "contract_change",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/teardown.go",
+     "docs/issues-6115-6138-6154-5928/teardown-contract.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "P1",
+   "needs": "P3",
+   "reason": "one file: internal/cli/init_policy_migrate.go, should P1 need it"
+  },
+  {
+   "task": "P2",
+   "needs": "P1",
+   "reason": "one file: internal/cli/init_policy_publish.go"
+  },
+  {
+   "task": "D1",
+   "needs": "C-teardown",
+   "reason": "calls the contract's plan and apply"
+  },
+  {
+   "task": "D2",
+   "needs": "D1",
+   "reason": "one file: internal/cli/project_destroy.go"
+  },
+  {
+   "task": "I-teardown",
+   "needs": "T1",
+   "reason": "the integration runs the created-project teardown"
+  },
+  {
+   "task": "I-teardown",
+   "needs": "T2",
+   "reason": "the integration runs the roots' destroy"
+  },
+  {
+   "task": "I-teardown",
+   "needs": "T3",
+   "reason": "the integration runs the stores' deletion"
+  },
+  {
+   "task": "I-teardown",
+   "needs": "D1",
+   "reason": "the integration runs the command"
+  },
+  {
+   "task": "I-teardown",
+   "needs": "D2",
+   "reason": "one file: internal/cli/project_destroy.go"
+  },
+  {
+   "task": "DOC",
+   "needs": "I-teardown",
+   "reason": "documents the finished command"
+  },
+  {
+   "task": "R-teardown",
+   "needs": "T2",
+   "reason": "it exists only once T2 raises it, after C-teardown has merged; it writes C-teardown's files"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C-teardown",
+   "was": {
+    "task": "D1",
+    "needs": "T1"
+   },
+   "integration": "I-teardown",
+   "reason": "the command needs the teardown's plan and apply shapes, not what it deletes"
+  },
+  {
+   "contract": "C-teardown",
+   "was": {
+    "task": "D1",
+    "needs": "T2"
+   },
+   "integration": "I-teardown",
+   "reason": "the command needs the teardown's plan and apply shapes, not what it deletes"
+  },
+  {
+   "contract": "C-teardown",
+   "was": {
+    "task": "D1",
+    "needs": "T3"
+   },
+   "integration": "I-teardown",
+   "reason": "the command needs the teardown's plan and apply shapes, not what it deletes"
+  }
+ ],
+ "contract_changes": [
+  {
+   "change": "R-teardown",
+   "contract": "C-teardown",
+   "raised_by": "T2",
+   "reason": "a field the plan type lacks (a legacy repos/<slug> root, the Firebase evidence)",
+   "affects": [
+    "T1",
+    "T2",
+    "T3",
+    "D1",
+    "I-teardown"
+   ]
+  }
+ ]
+}

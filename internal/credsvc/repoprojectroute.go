@@ -26,10 +26,10 @@ type callerNamer interface {
 	NameCaller(ctx context.Context, tok string) (string, error)
 }
 
-// refuseRunProjectsOutsider answers a call with no run identity: refused, with
-// one line where its token proves who called.
-func (s *Server) refuseRunProjectsOutsider(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	refuse := func() { s.refuse(w, StatusUnverified, ErrorUnverifiedRunIdentity, runProjectsCallers) }
+// refuseOutsider refuses a caller of another class, with one line where its
+// token proves who called.
+func (s *Server) refuseOutsider(ctx context.Context, w http.ResponseWriter, r *http.Request, purpose, typ, message string) {
+	refuse := func() { s.refuse(w, StatusUnverified, typ, message) }
 	tok, err := PersonBearerFromHTTP(r)
 	namer, ok := s.cfg.Auth.(callerNamer)
 	if err != nil || !ok {
@@ -41,7 +41,7 @@ func (s *Server) refuseRunProjectsOutsider(ctx context.Context, w http.ResponseW
 		s.refuseVerifier(w, err)
 		return
 	}
-	if err := s.audit.Write(ctx, AuditEvent{Caller: caller, Purpose: PurposeRunProjects, Status: ErrorUnverifiedRunIdentity}); err != nil {
+	if err := s.audit.Write(ctx, AuditEvent{Caller: caller, Purpose: purpose, Status: typ}); err != nil {
 		s.log.Error("credsvc: a refused call could not be audited", "error", err)
 	}
 	refuse()
