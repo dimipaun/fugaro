@@ -1696,7 +1696,7 @@ func (p *copyPlan) write(ctx context.Context, cmd *cobra.Command) (bundleAddResu
 }
 
 // confirm is the confirmation this write is made behind: the ordinary step,
-// confirmed by confirmStageWrite — nothing is asked at the owner's terminal
+// confirmed by confirmOwnWrite — nothing is asked at the owner's terminal
 // (D1540), --yes stands in where it reaches the stage, and --ask puts the
 // question back. The diff is printed either way.
 //
@@ -1707,7 +1707,7 @@ func (p *copyPlan) write(ctx context.Context, cmd *cobra.Command) (bundleAddResu
 // read.
 func (p *copyPlan) confirm(cmd *cobra.Command, yes bool, w io.Writer, managed bool, c initflow.Conditions) error {
 	p.print(w)
-	return confirmStageWrite(cmd, p.lc, c, managed, yes, p.what())
+	return confirmOwnWrite(cmd, p.lc, c, managed, yes, p.what())
 }
 
 // what names this write as the confirmation reads it.
