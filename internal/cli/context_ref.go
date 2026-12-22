@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -31,6 +35,21 @@ func contextKind(slug, repo string) string {
 }
 
 var pinnedCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// contextRead is how the launcher reads a private repository's refs: through
+// the credentials service, as the person who launches.
+type contextRead struct {
+	ServiceURL string
+	Identity   func(context.Context) (string, error)
+}
+
+func contextReadOf(lc *localcfg.Config) contextRead {
+	url := configuredCredentialsServiceURL(lc)
+	id, _ := personMintTokens(func(ctx context.Context) (personMint, error) {
+		return serviceReadIdentity(ctx, url, "reading a --context ref")
+	})
+	return contextRead{ServiceURL: url, Identity: id}
+}
 
 // contextRefResolve is the resolver pinContextRefs calls; tests replace it.
 var contextRefResolve = resolveContextRef
@@ -71,7 +90,10 @@ func contextRefProblem(ctx context.Context, ref string) string {
 
 // resolveContextRef is the commit of ref on repo: the exact branch, else the
 // tag (peeled when annotated); a name that is both or neither is refused.
-func resolveContextRef(ctx context.Context, kind, repo, ref string) (string, error) {
+func resolveContextRef(ctx context.Context, kind, repo, ref string, rd contextRead) (string, error) {
+	if kind == gitprov.KindBitbucket {
+		return resolveBitbucketContextRef(ctx, repo, ref, rd)
+	}
 	url, err := contextRefRemote(kind, repo)
 	if err != nil {
 		return "", err
@@ -85,10 +107,6 @@ func resolveContextRef(ctx context.Context, kind, repo, ref string) (string, err
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
-		if kind == gitprov.KindBitbucket {
-			// The launcher holds no Bitbucket credential, so a private repository's refs are unreadable here.
-			return "", fmt.Errorf("could not read the refs of %s: a private Bitbucket repository takes no @ref", repo)
-		}
 		return "", fmt.Errorf("could not read the refs of %s: %v", repo, err)
 	}
 	var branch, light, peeled string
@@ -120,9 +138,43 @@ func resolveContextRef(ctx context.Context, kind, repo, ref string) (string, err
 	return "", fmt.Errorf("%s has no branch or tag named %s", repo, ref)
 }
 
+// resolveBitbucketContextRef reads the ref list through the person proxy: the
+// launcher holds no Bitbucket credential, so an anonymous ls-remote cannot see
+// a private repository.
+func resolveBitbucketContextRef(ctx context.Context, repo, ref string, rd contextRead) (string, error) {
+	if rd.ServiceURL == "" {
+		return "", errNoServiceFor(repo)
+	}
+	owner, name, ok := gitprov.SplitRepo(repo)
+	if !ok {
+		return "", fmt.Errorf("repository %q must look like owner/name", repo)
+	}
+	p, err := openBitbucketRead(rd.ServiceURL, owner, name, rd.Identity)
+	if err != nil {
+		return "", err
+	}
+	r, ok := p.(interface {
+		ResolveRef(context.Context, string) (string, error)
+	})
+	if !ok {
+		return "", fmt.Errorf("the provider of %s cannot resolve a ref", repo)
+	}
+	cctx, cancel := context.WithTimeout(ctx, contextRefTimeout)
+	defer cancel()
+	sha, err := r.ResolveRef(cctx, ref)
+	var se *httpjson.StatusError
+	switch {
+	case errors.As(err, &se) && se.Status == http.StatusNotFound:
+		return "", fmt.Errorf("%s has no branch or tag named %s", repo, ref)
+	case errors.As(err, &se) && se.Status == http.StatusBadRequest:
+		return "", fmt.Errorf("%s is not admitted: run `%s project repos add %s --allow-list-only`", repo, selfCommand(), repo)
+	}
+	return sha, err
+}
+
 // pinContextRefs turns the flag's owner/name@ref entries into owner/name@<sha>;
 // a bare entry stays bare.
-func pinContextRefs(ctx context.Context, kind string, entries []string, info func(string)) ([]string, error) {
+func pinContextRefs(ctx context.Context, kind string, entries []string, rd contextRead, info func(string)) ([]string, error) {
 	out := make([]string, len(entries))
 	for i, e := range entries {
 		repo, ref := task.SplitContextEntry(e)
@@ -131,7 +183,7 @@ func pinContextRefs(ctx context.Context, kind string, entries []string, info fun
 			out[i] = e
 			continue
 		}
-		sha, err := contextRefResolve(ctx, kind, repo, ref)
+		sha, err := contextRefResolve(ctx, kind, repo, ref, rd)
 		if err != nil {
 			return nil, userErr("--context %s: %v", e, err)
 		}

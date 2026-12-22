@@ -1492,7 +1492,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// this wrote. A --retry takes no such flag (taskFlags), so a stored task
 	// keeps the repositories it was launched with.
 	if len(o.contextRepos) > 0 {
-		pinned, err := pinContextRefs(ctx, contextKind(slug, spec.Repo), o.contextRepos, func(l string) { fmt.Fprintln(warn, l) })
+		pinned, err := pinContextRefs(ctx, contextKind(slug, spec.Repo), o.contextRepos, contextReadOf(env.lc), func(l string) { fmt.Fprintln(warn, l) })
 		if err != nil {
 			return launchResult{}, err
 		}
