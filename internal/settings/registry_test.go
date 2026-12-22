@@ -755,3 +755,17 @@ func TestSettingsFollowupNeverShared(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsLevelEffortIgnored(t *testing.T) {
+	for _, lvl := range []string{"l1", "l2", "l3"} {
+		for _, key := range []string{"agent.levels." + lvl + ".effort", "layer.defaults.agent.levels." + lvl + ".effort"} {
+			m, ok := MetaOf(key)
+			if !ok {
+				t.Fatalf("%s: no meta", key)
+			}
+			if !strings.Contains(m.Description, "Ignored") {
+				t.Errorf("%s: description %q", key, m.Description)
+			}
+		}
+	}
+}

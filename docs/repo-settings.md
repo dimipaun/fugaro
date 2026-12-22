@@ -402,15 +402,15 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `agent.first_line_review` | project, repo | the owner kept it settable in a repository |
 | `agent.first_line_rounds` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l1.model` | project |  |
-| `agent.levels.l1.effort` | project, repo | the owner kept it settable in a repository |
+| `agent.levels.l1.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
 | `agent.levels.l1.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l1.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l2.model` | project |  |
-| `agent.levels.l2.effort` | project, repo | the owner kept it settable in a repository |
+| `agent.levels.l2.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
 | `agent.levels.l2.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l2.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l3.model` | project |  |
-| `agent.levels.l3.effort` | project, repo | the owner kept it settable in a repository |
+| `agent.levels.l3.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
 | `agent.levels.l3.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l3.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.adversarial_rounds` | project, repo | the owner kept it settable in a repository |

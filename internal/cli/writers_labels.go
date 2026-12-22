@@ -156,9 +156,17 @@ const (
 	reasonEngineAreas = "the layer file's `defaults.engine` area rules: `fugaro config publish` carries them, and the `fugaro engines` writer is not in the tree yet"
 )
 
+const reasonLevelEffort = "a level's effort is ignored: the review craft's effort decides (`fugaro models use crafts.<craft>.effort`)"
+
 // settingsLabelRows is the table: every row this file answers for. It is
 // ordered as the registry is, so the two read side by side.
 var settingsLabelRows = []settingsLabelRow{
+	{"agent.levels.l1.effort", labelFile, reasonLevelEffort},
+	{"agent.levels.l2.effort", labelFile, reasonLevelEffort},
+	{"agent.levels.l3.effort", labelFile, reasonLevelEffort},
+	{"layer.defaults.agent.levels.l1.effort", labelFile, reasonLevelEffort},
+	{"layer.defaults.agent.levels.l2.effort", labelFile, reasonLevelEffort},
+	{"layer.defaults.agent.levels.l3.effort", labelFile, reasonLevelEffort},
 	{"backend", labelFile, "the compute backend the installation launches runs on, stated in the local config: no command writes it, and cloud-run is the default (docs/backends.md)"},
 	{"base_images", labelPlumbing, "`fugaro setup` writes it from --base-image as it installs: the base image each workflow kind builds FROM"},
 	{"batch.boot_image", labelFile, reasonBatch},

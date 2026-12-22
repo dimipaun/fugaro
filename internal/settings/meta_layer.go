@@ -305,10 +305,9 @@ func registerLayerMeta() {
 		})
 		each("layer.defaults.agent.levels."+level+".effort", Meta{
 			Label:       "Level " + n + " effort",
-			Description: "The reasoning effort review level " + n + " asks its model for.",
+			Description: "Ignored: the review craft's effort decides.",
 			Group:       GroupProfiles,
-			Type:        TypeEnum,
-			Enum:        []string{"low", "medium", "high", "xhigh", "max"},
+			Type:        TypeString,
 		})
 		each("layer.defaults.agent.levels."+level+".none", Meta{
 			Label:       "Disable level " + n,

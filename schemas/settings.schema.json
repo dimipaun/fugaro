@@ -361,7 +361,7 @@
           "default": "unset = none"
         },
         "agent.levels.l1.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "agent.levels.l1.focus": {
           "default": "unset = none"
@@ -374,7 +374,7 @@
           "default": "unset = the run's rigor mode and the recipe decide"
         },
         "agent.levels.l2.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "agent.levels.l2.focus": {
           "default": "unset = none"
@@ -387,7 +387,7 @@
           "default": "unset = the run's rigor mode and the recipe decide"
         },
         "agent.levels.l3.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "agent.levels.l3.focus": {
           "default": "unset = none"
@@ -1137,7 +1137,7 @@
           "default": "unset = the run's rigor mode decides (rigor.DefaultRounds)"
         },
         "layer.defaults.agent.levels.l1.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "layer.defaults.agent.levels.l1.focus": {
           "default": "unset = none"
@@ -1149,7 +1149,7 @@
           "default": "unset = the run's rigor mode and the recipe decide"
         },
         "layer.defaults.agent.levels.l2.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "layer.defaults.agent.levels.l2.focus": {
           "default": "unset = none"
@@ -1161,7 +1161,7 @@
           "default": "unset = the run's rigor mode and the recipe decide"
         },
         "layer.defaults.agent.levels.l3.effort": {
-          "default": "unset = the model's own default"
+          "default": "unset = ignored: the review craft's effort decides"
         },
         "layer.defaults.agent.levels.l3.focus": {
           "default": "unset = none"
