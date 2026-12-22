@@ -19,7 +19,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** a change to a wire field's meaning, a new dependency. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a confirmation prompt, an authoritative IAM binding.
 - Wire formats only gain fields (`task.draft`, `task.run_branch`, the record's `draft_on_request`, `apply-status`'s `unpublished` and `unpublished_unread`). No version bump. An older runner or service refuses a task carrying a new field, loudly (D4827, D4828); the release notes' `### For operators` says runs fail until `fugaro update`.
 - Launch by the plan's edges: every pair of tasks that writes one file has an edge.
-- Cross-plan: main's `docs/fixes-after-0-45-1/` plan also edits `internal/cli/init_project.go` (its S1, S3), `internal/cli/run.go` (its C2) and `docs/gcp-live-checklist.md` (its D1). S1, D1, B5, K2 and B7 here start after those tasks land, or rebase on them.
+- Cross-plan: main's `docs/fixes-after-0-45-1/` plan also edits `internal/cli/init_project.go` (its S1, S3), `internal/cli/setup.go` (its S3), `internal/cli/run.go` (its C2) and `docs/gcp-live-checklist.md` (its D1). L1, S1, D1, B5, K2 and B7 here start after those tasks land, or rebase on them.
 - The decoupling pass is on (`planning.decoupling: true`).
 
 ## Global constraints and review focus
@@ -44,7 +44,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests: `TestSetupAsksTheRigorModeWithNoSilentDefault` (changed).
 - Command: `go test ./internal/cli/ -run 'TestSetupAsksTheRigorMode|TestSetupRigor|Docs' -count=1`
 - Red step: change the test's expected note first; it fails on `(default)`.
-- Depends on: none.
+- Depends on: none in this plan. Cross-plan: main's `docs/fixes-after-0-45-1/` S3 (`setup.go`).
 - Commit: `fix(setup): the rigor list labels pro (standard), not (default) (#6109)`
 - Reviewer tier: standard.
 
@@ -84,11 +84,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 2: setup cleans the default accounts (#6113)
 
 #### S1: setup removes the default accounts' primitive roles on a project it is creating
-- Acceptance: when `e.firstRun()` holds and the project was created by this run or by a resumed creation (`r.res.Created == id || r.resumedCreation == infra.CreatedLabelValue`, F29), after setup's last step that enables an API, setup removes `roles/editor` and `roles/owner` from every `defaultAccountRE` member. It does this with an etag'd read-modify-write of those members only, retrying on an etag conflict. A later `setup` on the same project, an adopted project and an unlabelled one are untouched. A failed removal is a one-line warning naming doctor's `gcloud` line, and setup goes on. `update` never does it. A row for Check 1550 goes in `docs/gcp-live-checklist.md`.
+- Acceptance: only when this run created the project (`r.res.Created == id`), or this machine's config records an unfinished setup and the label says created (`e.lc != nil && e.lc.SetupPending != "" && r.resumedCreation == infra.CreatedLabelValue`, F29), after setup's last step that enables an API, setup removes `roles/editor` and `roles/owner` from every `defaultAccountRE` member. It does this with an etag'd read-modify-write of those members only, at IAM policy version 3 on read and write (the project has conditional bindings), retrying on an etag conflict. A later `setup` on the same project, an adopted project and an unlabelled one are untouched. A failed removal is a one-line warning naming doctor's `gcloud` line, and setup goes on. `update` never does it. A row for Check 1550 goes in `docs/gcp-live-checklist.md`.
 - Files: `internal/infra/defaultaccounts.go` (new), `internal/infra/defaultaccounts_test.go` (new), `internal/cli/init_project.go`, `internal/cli/init_default_accounts_test.go` (new), `docs/gcp-live-checklist.md`.
 - Interfaces: `infra.RemoveDefaultAccountRoles(ctx, c *Clients, project string) (removed []string, err error)`, built on `DefaultAccountRisks`'s matcher.
-- Tests: `TestRemoveDefaultAccountRolesIsAnEtagdMemberEdit`, `TestRemoveDefaultAccountRolesKeepsOtherMembers`, `TestSetupRemovesDefaultAccountRolesOnACreatedProject`, `TestSetupRerunLeavesARestoredGrantAlone`, `TestSetupLeavesAnAdoptedProjectsDefaultAccountAlone`, `TestUpdateNeverRemovesDefaultAccountRoles`.
-- Command: `go test ./internal/infra/ -run TestRemoveDefaultAccountRoles -count=1 && go test ./internal/cli/ -run 'DefaultAccount|RestoredGrant' -count=1`
+- Tests: `TestRemoveDefaultAccountRolesIsAnEtagdMemberEdit`, `TestRemoveDefaultAccountRolesKeepsOtherMembers`, `TestSetupRemovesDefaultAccountRolesOnACreatedProject`, `TestSetupRerunLeavesARestoredGrantAlone`, `TestSetupWithoutConfigOverALabelledProjectLeavesTheGrant`, `TestRemoveDefaultAccountRolesKeepsAConditionalBinding`, `TestSetupLeavesAnAdoptedProjectsDefaultAccountAlone`, `TestUpdateNeverRemovesDefaultAccountRoles`.
+- Command: `go test ./internal/infra/ -run TestRemoveDefaultAccountRoles -count=1 && go test ./internal/cli/ -run 'DefaultAccount|RestoredGrant|LeavesTheGrant' -count=1`
 - Red step: the created-project test finds the editor binding still on the fake's policy.
 - Depends on: none in this plan. Cross-plan: main's `docs/fixes-after-0-45-1/` S1 and S3 (`init_project.go` and the resume they redefine).
 - Commit: `feat(setup): remove the default accounts' primitive roles on a project setup creates (#6113)`
@@ -117,7 +117,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Red step: no progress line is printed.
 - Depends on: K1, which adds the `Progress` field and makes the providers call it (a contract for one field costs more than the wait); S1, for one file (`docs/gcp-live-checklist.md`). Cross-plan: main's `docs/fixes-after-0-45-1/` D1 (the checklist).
 - Commit: `feat(image): print one progress line while the context is read (#6126)`
-- Reviewer tier: standard.
+- Reviewer tier: standard. Six files, one over the guide, because the checklist row belongs with the line it checks.
 
 ### Slice 4: the task fields (#6140, #6148)
 
@@ -128,6 +128,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - The new fields are documented in `schemas/task.schema.json` and `schemas/result.schema.json`.
   - `internal/task/branch.go` (new) holds `RunBranch(runID, title string) string`: R6's slug, a `--` separator, and the bare branch when the slug is empty.
   - `task.BranchRE` and `BranchRunID` widen in place, keeping their names, so both accept `fugaro/<run-id>--<slug>` and return the 20-character ID. Their callers need no edit.
+  - The strict decode in `task.Parse` gets the comment CLAUDE.md asks for: the task's writer can be newer than an older runner, and D4827 and D4828 accept the loud refusal.
   - Nothing writes or reads the new fields yet. That is safe on `main`: until B5, every task carries a bare branch.
 - Files: `internal/task/task.go`, `internal/task/branch.go` (new), `internal/task/branch_test.go` (new), `internal/runstore/runstore.go`, `schemas/task.schema.json`, `schemas/result.schema.json`.
 - Interfaces: produces the three fields, `RunBranch`, and the widened `BranchRE` and `BranchRunID`.
@@ -179,26 +180,25 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 6: a subject slug on run branches (#6148)
 
 #### B2: the credentials service pins the identity to the task's run branch
-- Acceptance: first, U4 is settled: `labelCorroborate` can read the run's `task.json`. If it cannot, stop and raise it. Then:
+- Acceptance:
   - `credsvc/launch_start.go` mints a first run's identity branch from the task's `run_branch` only when `branch` is empty, the mode is a coding run (not review, artifact or evaluate), `BranchRE` matches and `BranchRunID(run_branch)` equals the task's `run_id`, which `launch.go` already holds to the request's run. Any other `run_branch` is refused at launch. With none, it mints the bare branch. This is the rule that holds against a rewritten queued `task.json` (F27).
-  - U5 is settled first: `update` deploys the service before it rebuilds the images. If it does not, stop and raise it.
-  - `labelCorroborate` reads the run's `task.json`, refuses it unless its `run_id` and its `run_branch`'s run ID both equal the route's run ID, and compares the pull request's head branch exactly with that `run_branch`. A task it cannot read is "unavailable". A task that does not decode is refused. A task that is absent (an old pull request R5 or R8 relabels) compares with the bare branch only.
+  - `labelCorroborate` accepts a head branch that matches the widened `BranchRE` with `BranchRunID(head) == runID`, in place of the exact bare comparison. It reads no `task.json`, because a run can rewrite its own. The fixed-length ID before the separator keeps every other run's branch out (F21).
   - The git proxy keeps its exact comparisons with the identity's branch, unchanged. A test pins that a slugged identity passes them and another run's branch does not.
 - Files: `internal/credsvc/launch_start.go`, `internal/credsvc/labelroute.go`, `internal/credsvc/run_branch_test.go` (new), `internal/gitproxy/rules_run_branch_test.go` (new).
 - Interfaces: consumes `task.Spec.RunBranch` (F1).
-- Tests: `TestLaunchStartMintsTheTasksRunBranch`, `TestLaunchStartMintsTheBareBranchWithoutOne`, `TestLabelRouteAcceptsTheRunsOwnSluggedBranch`, `TestLabelRouteRefusesAnotherRunsSluggedBranch`, `TestLaunchStartRefusesARunBranchOfAnotherRun`, `TestLaunchStartRefusesARunBranchOnAFollowUp`, `TestLabelRouteRefusesATaskNamingAnotherRunsBranch`, `TestLabelRouteAbsentTaskComparesBare`, `TestGitproxyPinsASluggedIdentityExactly`. Mutation check: build the label route's branch from the run ID again, and `TestLabelRouteAcceptsTheRunsOwnSluggedBranch` must fail.
-- Command: `go test ./internal/credsvc/ -run 'RunBranch|LabelRoute' -count=1 && go test ./internal/gitproxy/ -run RunBranch -count=1`
+- Tests: `TestLaunchStartMintsTheTasksRunBranch`, `TestLaunchStartMintsTheBareBranchWithoutOne`, `TestLabelRouteAcceptsTheRunsOwnSluggedBranch`, `TestLabelRouteRefusesAnotherRunsSluggedBranch`, `TestLaunchStartRefusesARunBranchOfAnotherRun`, `TestLaunchStartRefusesARunBranchOnAFollowUp`, `TestLabelRouteAcceptsTheBareBranch`, `TestGitproxyRunBranchPinsASluggedIdentityExactly`. Mutation check: build the label route's branch from the run ID again, and `TestLabelRouteAcceptsTheRunsOwnSluggedBranch` must fail.
+- Command: `go test ./internal/credsvc/ -run 'RunBranch|BareBranch|LabelRoute' -count=1 && go test ./internal/gitproxy/ -run 'RunBranch' -count=1`
 - Red step: the identity's branch is the bare one.
 - Depends on: F1, for the field.
 - Commit: `feat(credsvc): pin a run's identity to its task's run branch (#6148)`
 - Reviewer tier: opus, independent review (security path; lands only on the owner's word).
 
 #### B3: readers take the launcher-written branch
-- Acceptance: `diagnose`, `followups` and the coordinator's declare take a first run's branch from its task's `run_branch`, and the bare form when it has none. They never take it from the job-written record (F23, F30).
-- Files: `internal/cli/diagnose.go`, `internal/cli/followups.go`, `ee/coordinator/cli/declare.go`, `internal/cli/branch_readers_test.go` (new).
+- Acceptance: `diagnose`, `followups` and the coordinator's declare take a first run's branch from its task's `run_branch`, and the bare form when it has none. They never take it from the job-written record (F23a, F30). `resumeTask` clears `run_branch` on the follow-up it builds, and falls back to `cmp.Or(rec.Branch, ts.Branch, ts.RunBranch, "fugaro/"+pausedID)` (F23).
+- Files: `internal/cli/diagnose.go`, `internal/cli/followups.go`, `internal/cli/resume_task.go`, `ee/coordinator/cli/declare.go`, `internal/cli/branch_readers_test.go` (new).
 - Interfaces: consumes `task.Spec.RunBranch` (F1).
-- Tests: `TestDiagnoseUsesTheTasksRunBranch`, `TestFollowupsFindsASluggedBranchsPR`, `TestFollowupsIgnoresARecordedBranchTheTaskDoesNotName`, `TestDeclareUsesTheTasksRunBranch`.
-- Command: `go test ./internal/cli/ -run 'TasksRunBranch|SluggedBranch|RecordedBranch' -count=1 && go test ./ee/coordinator/... -run TasksRunBranch -count=1 && go test ./internal/eeboundary/ -count=1`
+- Tests: `TestDiagnoseUsesTheTasksRunBranch`, `TestFollowupsFindsASluggedBranchsPR`, `TestFollowupsIgnoresARecordedBranchTheTaskDoesNotName`, `TestDeclareUsesTheTasksRunBranch`, `TestResumeOfASluggedRunContinuesItsBranch`.
+- Command: `go test ./internal/cli/ -run 'TasksRunBranch|SluggedBranch|RecordedBranch|SluggedRun' -count=1 && go test ./ee/coordinator/... -run TasksRunBranch -count=1 && go test ./internal/eeboundary/ -count=1`
 - Red step: the PR lookup asks for the bare branch.
 - Depends on: F1, for the field.
 - Commit: `fix(cli): read a run's branch from its task (#6148)`
@@ -216,7 +216,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### B5: the launcher writes the run branch
-- Acceptance: `createTask` (`run.go`), the one writer every first-run launch reaches (the `run` paths, the orchestrator daemon's launcher and the troubleshoot cloud tier), sets `run_branch = task.RunBranch(runID, title)` on a first coding run. `budgetBranch` (`launch_budget.go`) returns `spec.RunBranch` rather than recomputing it, so the ticket path and `launch_start` agree. The printed branch (`launchResult.Branch`) is that value too. An end-to-end test launches a titled run through the fakes, then a follow-up on its pull request, and both pass identity, validation and the fences. A test asserts that a first-run task stored by `run` and one stored by the orchestrator's launcher both carry `run_branch`. Its pull-request body carries the `### For operators` line, which goes into the release's notes at the cut: a run on an un-updated installation fails until `fugaro update` (D4827).
+- Acceptance: `createTask` (`run.go`), the one writer every first-run launch reaches (the `run` paths, the orchestrator daemon's launcher and the troubleshoot cloud tier), sets `run_branch = task.RunBranch(runID, title)` on a first coding run when the slug is not empty, and leaves it unset otherwise. U5 is settled first: `update` deploys the credentials service before it rebuilds the images. If it does not, stop and raise it. `budgetBranch` (`launch_budget.go`) returns `spec.RunBranch` rather than recomputing it, so the ticket path and `launch_start` agree. The printed branch (`launchResult.Branch`) is that value too. An end-to-end test launches a titled run through the fakes, then a follow-up on its pull request, and both pass identity, validation and the fences. A test asserts that a first-run task stored by `run` and one stored by the orchestrator's launcher both carry `run_branch`. Its pull-request body carries the `### For operators` line, which goes into the release's notes at the cut: a run on an un-updated installation fails until `fugaro update` (D4827).
 - Files: `internal/cli/run.go`, `internal/cli/launch_budget.go`, `internal/cli/run_branch_launch_test.go` (new).
 - Interfaces: consumes F1, B2, B3, B4.
 - Tests: `TestLaunchWritesTheRunBranch`, `TestOrchestratorLaunchWritesTheRunBranch`, `TestBudgetBranchReturnsTheTasksRunBranch`, `TestLaunchPrintsTheRunBranch`, `TestFollowUpOfASluggedBranchLaunches`.

@@ -217,6 +217,7 @@
     "paths": [
      "internal/cli/diagnose.go",
      "internal/cli/followups.go",
+     "internal/cli/resume_task.go",
      "ee/coordinator/cli/declare.go",
      "internal/cli/branch_readers_test.go"
     ]
