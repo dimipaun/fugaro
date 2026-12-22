@@ -495,13 +495,13 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
-	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil)
+	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, &pullConflictError{doc: d.name, keys: ce.keys}
 	}
 	if err != nil {
-		return nil, userErr("nothing was pulled: %s", strings.TrimPrefix(err.Error(), "nothing was published: "))
+		return nil, userErr("nothing was pulled: %s", err)
 	}
 	if err := s.check(d, merged); err != nil {
 		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)

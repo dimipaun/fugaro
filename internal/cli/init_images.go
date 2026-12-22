@@ -1065,7 +1065,7 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 				notCovered = "it replaces a tag in your registry"
 			}
 		}
-		err := r.confirmOrdinary(s.confirmText(pl, n, bytes, unpinned), "nothing was copied and nothing was pinned", notCovered)
+		err := r.confirmOrdinary(s.confirmText(pl, n, bytes, unpinned), s.undone(), notCovered)
 		o.yes = yes
 		if err != nil {
 			return initflow.Outcome{}, err
@@ -1178,9 +1178,18 @@ func (s *imagesStage) confirmReplace(pl []planned) error {
 		return &initflow.NeedsYouError{Left: promptLeft(initflow.Images, "run the command below: it asks you nothing and replaces "+strings.Join(kinds, ", ")+" when the plan is applied", args...)}
 	}
 	if !ok {
-		return userErr("not confirmed (the question was answered no); nothing was copied and nothing was pinned")
+		return userErr("not confirmed (the question was answered no); %s", s.undone())
 	}
 	return nil
+}
+
+// undone is what a refusal at this stage leaves: the base pin the first apply
+// deployed is already recorded.
+func (s *imagesStage) undone() string {
+	if s.e.basePinRecorded {
+		return "nothing was copied; the base pin stands"
+	}
+	return "nothing was copied and nothing was pinned"
 }
 
 // record writes the base images whose destination tag is the release image
