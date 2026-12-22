@@ -223,7 +223,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// The write used to ask before it rewrote the project's claude_accounts
 	// block; it asks nothing now (D1540) and the diff of that block is the proof
 	// this fixture reaches it.
-	"fugaro accounts add": {args: []string{"team-a"}, reaches: "claude_accounts"},
+	"fugaro accounts add": {args: []string{"team-a", "--shared"}, reaches: "claude_accounts"},
 	// The secrets pair is the allow-list block that is left: the sentence each
 	// prints is the only proof the run reached its write rather than a refusal;
 	// both fixtures need the entry, the allow one with a repository it does not
@@ -243,7 +243,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// so each runs to its own sentence rather than stopping at the block's own
 	// "no credential of this name is defined here".
 	"fugaro accounts pool add": {
-		args:    []string{"claude-pool", "team-a", "team-b"},
+		args:    []string{"claude-pool", "team-a", "team-b", "--shared"},
 		reaches: "declare pools.claude-pool.members = [team-a, team-b]",
 		seed:    closedStdinPoolSeed,
 	},
@@ -718,6 +718,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro project repos ls":       "prints the no-project-config refusal",
 	"fugaro project repos set":      "prints the no-project-config refusal: this world selects no project, and the selection is read before either of the command's two shapes is",
 	"fugaro project routing show":   "prints this world's config's routing line: no switch is written there, which reads as the direct route",
+	"fugaro project use":            "prints that no default project is set: this world has none",
 	"fugaro project routing unset":  "finds no routing block in this world's config, so the remove has nothing to remove and prints that there is no change",
 	"fugaro project show":           "prints the no-project-config refusal",
 	"fugaro project sync":           "refuses before its write: the deployed rules this world serves carry no policy marker",

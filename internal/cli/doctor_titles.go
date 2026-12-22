@@ -224,6 +224,7 @@ var doctorShorts = map[string]doctorShort{
 	"orchestrator-identity-not-read": {"part of the orchestrator's grants were not read, so they are unknown, not absent.", ""},
 	"orchestrator-state-size":        {"the orchestrator's state node is large, or could not be read.", "run `fugaro orchestrator state --sizes`"},
 	"orphan-project-accounts":        {"a project service account belongs to no repository any more.", ""},
+	"pause-continue":                 {"a continue step bills extra usage outside the budget.", ""},
 	"pause-overdue":                  {"a paused run was not resumed at its time.", ""},
 	"plugin-settings-caveat":         {"the plugin's wiring may touch the whole of .claude/settings.json.", ""},
 	"policy-mode-off":                {"the published policy says budget.mode: off, which stops every run.", "run `fugaro update`"},

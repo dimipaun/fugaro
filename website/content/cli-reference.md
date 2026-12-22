@@ -11666,7 +11666,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--max-budget-usd` | float64 | `1` | no | bound the diagnosis to this many US dollars |
 | `--max-turns` | int | `30` | no | bound the diagnosis to this many agent turns |
-| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
