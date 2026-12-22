@@ -76,6 +76,10 @@ const (
 	// prints.
 	whyKept = "the owner kept it settable in a repository"
 
+	// A level's effort still parses and decides nothing: the review craft's own
+	// effort does (craft-effort T3a), so the row stays for the reflection test.
+	whyLevelEffort = "it is ignored: a review craft's effort decides; " + whyKept
+
 	// The retired keys' sentences (R3 of
 	// docs/credentials-belong-to-models/reconciliation.md, reworded by MG5 of
 	// docs/model-credentials-routing/implementation-plan.md, F46): what a
@@ -170,15 +174,15 @@ var Scopes = []ScopeRow{
 	// like the roles' (XB1): it is the project's alone now, and its effort,
 	// none and focus stay the repository's to set.
 	{Key: "agent.levels.l1.model", In: InProject},
-	{Key: "agent.levels.l1.effort", In: InProject | InRepo, Why: whyKept},
+	{Key: "agent.levels.l1.effort", In: InProject | InRepo, Why: whyLevelEffort},
 	{Key: "agent.levels.l1.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l1.focus", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l2.model", In: InProject},
-	{Key: "agent.levels.l2.effort", In: InProject | InRepo, Why: whyKept},
+	{Key: "agent.levels.l2.effort", In: InProject | InRepo, Why: whyLevelEffort},
 	{Key: "agent.levels.l2.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l2.focus", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l3.model", In: InProject},
-	{Key: "agent.levels.l3.effort", In: InProject | InRepo, Why: whyKept},
+	{Key: "agent.levels.l3.effort", In: InProject | InRepo, Why: whyLevelEffort},
 	{Key: "agent.levels.l3.none", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.levels.l3.focus", In: InProject | InRepo, Why: whyKept},
 	{Key: "agent.adversarial_rounds", In: InProject | InRepo, Why: whyKept},
