@@ -747,7 +747,7 @@ func managementWorldAccountsAdd(t *testing.T) managementRun {
 	r := newAddRig(t)
 	ownerAtTheTerminal(t)
 	return managementRun{
-		args:  []string{"accounts", "add", "team-a"},
+		args:  []string{"accounts", "add", "--shared", "team-a"},
 		stdin: addToken() + "\n",
 		owner: true,
 		check: func(t *testing.T, out, _ string, err error) {
