@@ -228,10 +228,7 @@ func (e *initEngine) rewriteLayerRouting(ctx context.Context) {
 func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 	views, _ := e.repos(ctx)
 	var lines []initflow.RepoLine
-	type offered struct {
-		line initflow.RepoLine
-		diff string
-	}
+	type offered struct{ repo, diff string }
 	var offers []offered
 	for _, v := range views {
 		if len(v.YAML) == 0 {
@@ -243,16 +240,22 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 		if err != nil || len(notes) == 0 {
 			continue
 		}
-		line := newRepoLine(v.Repo, initflow.RepoNeedsYou, repoNoticeYAMLFile+": "+layerRoutingEdit)
+		detail := repoNoticeYAMLFile + ": " + layerRoutingEdit
+		if e.drawsSummary() {
+			detail += " (diff in the log)"
+		}
+		line := newRepoLine(v.Repo, initflow.RepoNeedsYou, detail)
 		lines = append(lines, line)
-		offers = append(offers, offered{line: line, diff: cappedDiffText(string(v.YAML), string(out))})
+		offers = append(offers, offered{repo: line.Repo, diff: cappedDiffText(string(v.YAML), string(out))})
 	}
 	if len(lines) == 0 {
 		return
 	}
 	e.reportRepos(layerRoutingStep, lines)
+	e.oweRepoLines(lines)
+	w := e.r.stageDetail()
 	for _, o := range offers {
-		fmt.Fprintf(e.r.w, "%s: %s: %s\n%s", o.line.Repo, o.line.State, o.line.Detail, o.diff)
+		fmt.Fprintf(w, "%s: %s\n%s", o.repo, repoNoticeYAMLFile, o.diff)
 	}
 }
 
