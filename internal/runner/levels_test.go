@@ -654,132 +654,14 @@ func TestLevelsPRBodyShowsHeads(t *testing.T) {
 	}
 }
 
-// TestLevelsAdversarialEffortOnAClaudeStageOnly: a level's effort reaches its
-// stage only where that stage is Claude's (L4.3's EffortVars). A stage on a
-// provider route runs with thinking off (MAX_THINKING_TOKENS=0), so the
-// variable is dropped rather than sent as a setting that would look applied and
-// do nothing (D725). The route is read off the stage's own model and the run's
-// background one (stageOnProviderRoute), and the resolver refuses an effort on
-// a model a provider serves, so the background is the one way a run can reach
-// this with a level effort set at all.
-func TestLevelsAdversarialEffortOnAClaudeStageOnly(t *testing.T) {
-	const effort = "high"
-	// The models are priced IDs and level 2 has one of its own: a budgeted run
-	// prices what it pins, and the same-model rule refuses the reviewer's own
-	// model twice (D721). Level 3 takes the reviewer's, which level 1 does not.
-	cfg := gwConfig(t, "  first_line_review: on\n  recipe: levels\n  adversarial_rounds: 2\n"+
-		"  levels:\n    l2: {model: "+opus+"}\n    l3: {effort: "+effort+"}\n")
-	cfg = strings.Replace(cfg, "agent:\n", "rigor:\n  default: critical\nagent:\n", 1)
-
-	t.Run("a Claude stage takes it", func(t *testing.T) {
-		g := newGWFiles(t, cfg, "observe", "50", levelsFiles)
-		rec, err := g.run(t, commitHandBack(handBackPR), review("ship", 0), review("ship", 0), review("ship", 0))
-		if err != nil || rec.Outcome != runstore.OutcomeReady {
-			t.Fatalf("rec = %+v, err = %v", rec, err)
-		}
-		if got := stageNames(rec); !eq(got, "implement", "review_first", "review", "adversarial") {
-			t.Fatalf("stages = %v", got)
-		}
-		if got := envValue(g.agent.calls[3].Env, "CLAUDE_CODE_EFFORT_LEVEL"); got != effort {
-			t.Errorf("the adversarial stage's CLAUDE_CODE_EFFORT_LEVEL = %q, want the level's own %q", got, effort)
-		}
-		// Level 2 names no effort of its own, and a level's effort is its own:
-		// neither the senior review nor the first line carries it.
-		for _, i := range []int{1, 2} {
-			if got := envValue(g.agent.calls[i].Env, "CLAUDE_CODE_EFFORT_LEVEL"); got != "" {
-				t.Errorf("call %d's CLAUDE_CODE_EFFORT_LEVEL = %q, want it unset", i, got)
-			}
-		}
-	})
-	t.Run("a provider stage drops it", func(t *testing.T) {
-		routed := strings.Replace(cfg, "background: "+haiku, "background: "+deepseek, 1)
-		if routed == cfg {
-			t.Fatal("the fixture's background model moved, so the run's background is not the provider's")
-		}
-		g := newGWFiles(t, routed, "enforce", "50", levelsFiles)
-		wireProviders(t, g, nil, "acme/app")
-		rec, err := g.run(t, commitHandBack(handBackPR), review("ship", 0), review("ship", 0), review("ship", 0))
-		if err != nil || rec.Outcome != runstore.OutcomeReady {
-			t.Fatalf("rec = %+v, err = %v: a provider-served background is not a refusal", rec, err)
-		}
-		if got := stageNames(rec); !eq(got, "implement", "review_first", "review", "adversarial") {
-			t.Fatalf("stages = %v", got)
-		}
-		if got := envValue(g.agent.calls[3].Env, "CLAUDE_CODE_EFFORT_LEVEL"); got != "" {
-			t.Errorf("the adversarial stage's CLAUDE_CODE_EFFORT_LEVEL = %q, want it unset: a provider serves %s, and a provider stage runs with thinking off", got, deepseek)
-		}
-	})
-}
-
-// TestLevelsRecordNoEffortWhenTheStageIsOnAProviderRoute: a level that names a
-// reasoning effort records it only when that effort reached the stage. A stage
-// on a provider route raises no thinking at all (G5, D725) — its pins carry the
-// route's variables, not the effort — so EffortVars answers nothing for it and
-// the round records the empty effort, the same statement the stage's own
-// environment makes, while the model it did run on is still the level's own.
-//
-// The route here is the *background* model's, which is what makes the case
-// reachable at all: a level whose own model a provider serves and which names an
-// effort is refused at bootstrap (config's D725 check), but a level on a Claude
-// model in a run whose background model the route serves is an ordinary
-// configuration, and its stage is on the route like any other (stagePins). This
-// is the whole reason reviewFacts asks EffortVars instead of printing the
-// level's effort back: without the route check the record would claim a
-// reasoning level the provider's calls never ran at.
-func TestLevelsRecordNoEffortWhenTheStageIsOnAProviderRoute(t *testing.T) {
-	const effort = "high"
-	cfg := gwConfig(t, "  first_line_review: on\n  recipe: levels\n  adversarial_rounds: 2\n"+
-		"  levels:\n    l2: {model: "+opus+"}\n    l3: {effort: "+effort+"}\n")
-	cfg = strings.Replace(cfg, "agent:\n", "rigor:\n  default: critical\nagent:\n", 1)
-	// The same configuration TestLevelsRecordTheReviewersModelAndEffort runs,
-	// but for one line: the background model is the provider's, so every stage
-	// of the run is on the route. That pair is the case — one line apart, the
-	// level's own effort is recorded or is not.
-	cfg = strings.Replace(cfg, "background: "+haiku, "background: "+deepseek, 1)
-	if !strings.Contains(cfg, "background: "+deepseek) {
-		t.Fatal("the fixture has no background model to put on the route")
-	}
-	// enforce, not observe: a provider's calls are real dollars, so the run
-	// refuses to make them with a cap that only watches (checkProviderModels).
-	g := newGWFiles(t, cfg, "enforce", "50", levelsFiles)
-	// The owner's provider claims deepseek/*, which is the background's model.
-	wireProviders(t, g, nil, "acme/app")
-	rec, err := g.run(t, commitHandBack(handBackPR), review("ship", 0), review("ship", 0), review("ship", 0))
-	if err != nil || rec.Outcome != runstore.OutcomeReady {
-		t.Fatalf("rec = %+v, err = %v", rec, err)
-	}
-	// Level 2 names a model of its own and no effort, so what it records about
-	// the route is the model it ran on and not an effort.
-	if senior := lastTier(t, rec, runstore.TierSenior); senior.Model != opus || senior.Effort != "" {
-		t.Errorf("the senior review recorded model %q, effort %q, want %q and none", senior.Model, senior.Effort, opus)
-	}
-	adv := lastTier(t, rec, runstore.TierAdversarial)
-	if adv.Model != sonnet {
-		t.Errorf("the adversarial review recorded model %q, want the reviewer slot's %q", adv.Model, sonnet)
-	}
-	if adv.Effort != "" {
-		t.Errorf("the adversarial review recorded effort %q, want none: the level named %q and the stage's route runs with thinking off", adv.Effort, effort)
-	}
-	// The line the pull request carries says the same: the model, no effort at
-	// all, and the head the round read.
-	body := onlyPR(t, g.provider).Body
-	want := "adversarial review: ship in round " + strconv.Itoa(adv.Round) + " (recorded: model " + sonnet + ", at " + adv.Head[:7] + ")"
-	if !strings.Contains(body, want) {
-		t.Errorf("the pull request does not say %q:\n%s", want, body)
-	}
-}
-
 // TestLevelsRecordTheReviewersModelAndEffort: each review round's summary keeps
 // what reviewed it — the model the stage was pinned to and the reasoning effort
-// that reached it (CLI 0.16.0) — beside the head it read, and the pull request's
-// review line prints the three. The two are read off the stage's own pins, so a
-// level with a model of its own records that one, a level that names no effort
-// records none, and the effort a level names on a Claude stage is the value the
-// stage's environment carries.
+// that reached it (CLI 0.16.0) — beside the head it read. A level's own effort
+// is no input to a stage any more (its craft's is, D4637), so none is recorded
+// here; TestReviewSummaryEffortFromCraft holds the craft's.
 func TestLevelsRecordTheReviewersModelAndEffort(t *testing.T) {
-	const effort = "high"
 	cfg := gwConfig(t, "  first_line_review: on\n  recipe: levels\n  adversarial_rounds: 2\n"+
-		"  levels:\n    l2: {model: "+opus+"}\n    l3: {effort: "+effort+"}\n")
+		"  levels:\n    l2: {model: "+opus+"}\n")
 	cfg = strings.Replace(cfg, "agent:\n", "rigor:\n  default: critical\nagent:\n", 1)
 	g := newGWFiles(t, cfg, "observe", "50", levelsFiles)
 	rec, err := g.run(t, commitHandBack(handBackPR), review("ship", 0), review("ship", 0), review("ship", 0))
@@ -798,8 +680,7 @@ func TestLevelsRecordTheReviewersModelAndEffort(t *testing.T) {
 		{"first-line", first, sonnet, ""},
 		// Level 2 names a model of its own and no effort.
 		{"senior", senior, opus, ""},
-		// Level 3 takes the reviewer's slot and the level's effort.
-		{"adversarial", adv, sonnet, effort},
+		{"adversarial", adv, sonnet, ""},
 	} {
 		if tc.got.Model != tc.model || tc.got.Effort != tc.effort {
 			t.Errorf("the %s review recorded model %q, effort %q, want %q and %q", tc.who, tc.got.Model, tc.got.Effort, tc.model, tc.effort)
@@ -814,7 +695,7 @@ func TestLevelsRecordTheReviewersModelAndEffort(t *testing.T) {
 	// The plan's last round is level 3's, so its facts are the ones the pull
 	// request's review line carries.
 	body := onlyPR(t, g.provider).Body
-	want := "adversarial review: ship in round " + strconv.Itoa(adv.Round) + " (recorded: model " + sonnet + ", effort " + effort + ", at " + adv.Head[:7] + ")"
+	want := "adversarial review: ship in round " + strconv.Itoa(adv.Round) + " (recorded: model " + sonnet + ", at " + adv.Head[:7] + ")"
 	if !strings.Contains(body, want) {
 		t.Errorf("the pull request does not say %q:\n%s", want, body)
 	}
