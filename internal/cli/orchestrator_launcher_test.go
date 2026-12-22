@@ -1114,6 +1114,7 @@ func TestResidentRunIsTheItemsRefusesAFieldNoLaunchWrites(t *testing.T) {
 		{"the review class", "the review class", func(ts *task.Spec) { ts.ReviewClass = true }},
 		{"a compression override", "a compression override", func(ts *task.Spec) { ts.CompressionOff = true }},
 		{"the debt mark", "the debt mark", func(ts *task.Spec) { ts.Debt = true }},
+		{"a draft request", "a draft request", func(ts *task.Spec) { ts.Draft = true }},
 		{"the security mark", "the security mark", func(ts *task.Spec) { ts.Security = true }},
 		{"a review spec", "a review spec", func(ts *task.Spec) { ts.ReviewSpec = &task.ReviewSpec{} }},
 		{"a findings follow-up", "a findings follow-up", func(ts *task.Spec) { ts.FromFindings = true }},
