@@ -115,8 +115,8 @@ func TestSetupAsksTheRigorModeWithNoSilentDefault(t *testing.T) {
 				t.Errorf("%s is listed above pro, and pro is the recommended answer:\n%s", after, printed)
 			}
 		}
-		if !strings.Contains(rigorLine(printed, rigor.Pro), "(default)") {
-			t.Errorf("pro's line does not say why it is the recommendation:\n%s", printed)
+		if l := rigorLine(printed, rigor.Pro); !strings.Contains(l, "(standard)") || strings.Contains(printed, "(default)") {
+			t.Errorf("pro is not labelled (standard), or a line says (default):\n%s", printed)
 		}
 	}
 	// hotfix is not a mode a layer sets (D834), so it is not one this question

@@ -574,13 +574,12 @@ type rigorChoice struct {
 	note string
 }
 
-// rigorChoices is the question's list, and `pro` first is the whole of what
-// "the recommended answer" is: it is rigor.Default, the mode every project that
-// says nothing already runs (D19), so the recommendation asks nobody to change
-// what they have. Hotfix is not in the list and is not writable: it is a
+// rigorChoices is the question's list. `pro` is first and labelled (standard), not
+// (default): it is what a project that says nothing runs, but the question has
+// no silent default. Hotfix is not in the list and is not writable: it is a
 // per-run mode (D12, D834), refused by name where it is typed or passed.
 var rigorChoices = []rigorChoice{
-	{mode: rigor.Pro, note: "(default)"},
+	{mode: rigor.Pro, note: "(standard)"},
 	{mode: rigor.Startup, note: "less spend"},
 	{mode: rigor.POC, note: "cheapest"},
 	{mode: rigor.Critical, note: "most review"},
