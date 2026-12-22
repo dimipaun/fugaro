@@ -12,7 +12,6 @@ package cli
 // have.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +25,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -237,18 +237,14 @@ const (
 
 // reviewGcloudLookPath and reviewGcloudRun are the two seams the mint is run
 // through, so that a test drives the real function with no binary and no
-// credential. The real runner CAPTURES gcloud's stderr and drops it: this
-// command's subject is a credential, and a refusal that quoted a child
-// process's own words would be another writer's value reaching an error.
+// credential. The real runner drops gcloud's stderr: this command's subject is
+// a credential, and a refusal that quoted a child process's own words would be
+// another writer's value reaching an error.
 var (
 	reviewGcloudLookPath = exec.LookPath
 	reviewGcloudRun      = func(ctx context.Context, args ...string) ([]byte, error) {
-		cmd := exec.CommandContext(ctx, reviewGcloudBin, args...)
-		// A leaked descendant holding the output pipe must not hold us.
-		cmd.WaitDelay = 5 * time.Second
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		return cmd.Output()
+		out, _, err := gcloudexec.Run(ctx, args...)
+		return out, err
 	}
 )
 
