@@ -147,3 +147,15 @@ func TestASlipWithoutAPinResolvesPerCall(t *testing.T) {
 		t.Fatalf("the pause record is %+v (found %v), want no pin for a slip with none", rec, found)
 	}
 }
+
+func TestGrantNeverPinsANameTheNodeHolds(t *testing.T) {
+	s := personalGrantSvc(t, lpPools())
+	declarePersonal(t, s, routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}, lpSharedPool, testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "", launcherPoolSource())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the grant is answered %d: %s", resp.StatusCode, answer)
+	}
+	if sl := grantedSlip(t, s, answer); sl.ResolvedPool != "" {
+		t.Errorf("the slip pins %q, a name the node holds", sl.ResolvedPool)
+	}
+}
