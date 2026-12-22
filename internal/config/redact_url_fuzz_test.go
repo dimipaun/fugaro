@@ -102,7 +102,7 @@ func TestRedactURLsInKeepsAPrincipalLabel(t *testing.T) {
 			t.Errorf("%q -> %q", in, got)
 		}
 	}
-	for _, in := range []string{"fkuser:fakepass@example.com/v1", "xuser:fakepass@example.com", "user:fakepass@h"} {
+	for _, in := range []string{"fkuser:fakepass@example.com/v1", "xuser:fakepass@example.com", "user:fakepass@h", "user:a:fakepass@example.com", "user:fakepass@x@example.com"} {
 		if got := RedactURLsIn(in); strings.Contains(got, "fakepass") {
 			t.Errorf("leak %q -> %q", in, got)
 		}

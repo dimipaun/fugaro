@@ -1187,7 +1187,7 @@ func schemelessUserinfo(s string) (int, bool) {
 	if c < 0 || strings.ContainsFunc(s[c:a], unicode.IsSpace) {
 		return 0, false
 	}
-	if isPrincipalLabel(s[:c], s[a+1:]) {
+	if !strings.ContainsAny(s[c+1:a], ":@") && isPrincipalLabel(s[:c], s[a+1:]) {
 		return 0, false
 	}
 	st := 0
