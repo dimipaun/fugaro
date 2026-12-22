@@ -518,7 +518,7 @@ func TestDoctorAllUsesTheScreen(t *testing.T) {
 	if strings.Contains(got, "info release:") || strings.Contains(got, "warning base-image:") {
 		t.Errorf("--all still prints the long lines:\n%s", got)
 	}
-	for _, want := range []string{"fugaro doctor: ", "Needs you", "Also read", "release", "shared-config", "runs-bucket-iam", "Summary"} {
+	for _, want := range []string{"fugaro doctor: ", "Needs you", "Also read", "release", "shared-config", "runs-bucket-iam", "SUMMARY"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("--all lacks %q:\n%s", want, got)
 		}

@@ -228,6 +228,8 @@ func newMapping(pairs ...*yaml.Node) *yaml.Node {
 // SplitLocal moves every top-level key isLocal accepts, and the one local
 // sub-field of credentials_service, out of doc into the local half. A document
 // with nothing to move comes back as it was, byte for byte, and local is nil.
+// Moving credentials_service.repo_claim_deployed_at, or a cut by lines that is
+// not safe (cutPairs), re-renders the project half.
 // A value the local file already holds wins in JoinLocal, which the writer
 // reads through first, so the split never sees two of them.
 func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, err error) {

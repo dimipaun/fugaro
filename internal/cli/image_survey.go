@@ -300,7 +300,7 @@ func surveySetup(ctx context.Context, env *cloudEnv, stderr io.Writer) imageSurv
 		for _, e := range cat.Entries {
 			out.Catalog = append(out.Catalog, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
-				Source: catalogSourceLine(e.Source), Description: e.Description,
+				Source: catalogSourceLine(e.Source), Description: catalogDescription(env.lc, *cat, e),
 			})
 		}
 	}

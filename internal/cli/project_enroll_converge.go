@@ -343,7 +343,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, configPath string, o
 	if err != nil {
 		return plan, err
 	}
-	if err := reposEnrolmentImage(&plan, lc, node, row); err != nil {
+	if err := reposEnrolmentImage(&plan, lc, node, row, *o.noApply); err != nil {
 		return plan, err
 	}
 	// The anchor last of the reads, and before the plan: it is the one write
@@ -690,8 +690,9 @@ func reposEnrolmentPolicyNode(ctx context.Context, lc *localcfg.Config, db *rtdb
 // because a file that states a map states the whole one (D1906). repo_images
 // is never read or written, so a project that keeps it empty keeps it empty.
 // A workflow that runs the default writes no key (workflowKeyRedundant), and
-// its entry still counts for the build.
-func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo) error {
+// its entry still counts for the build. Unless noApply, the run publishes this
+// config's catalog, so its default is the one the node will have.
+func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo, noApply bool) error {
 	plan.imageNow = lc.WorkflowImages
 	base := lc.WorkflowImages
 	if base == nil && node != nil {
@@ -703,6 +704,10 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		published = node.ImageCatalog
 	}
 	planDefault := jobImageDefaultEntry(lc.ImageCatalogEffective(published), catalog.Backend(lc.Backend()))
+	nodeDefault := planDefault
+	if noApply {
+		nodeDefault = node.DefaultEntry()
+	}
 	var next map[string]string
 	var have, onDefault []string
 	for _, w := range row.Workflows {
@@ -728,7 +733,7 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		}
 		// Source default already rules out a pin and an own image, so the zero
 		// Workflow stands in for the pin check workflowKeyRedundant makes.
-		if w.Source == reposViewImageDefault && workflowKeyRedundant(config.Workflow{}, w.Entry, planDefault, node.DefaultEntry()) {
+		if w.Source == reposViewImageDefault && workflowKeyRedundant(config.Workflow{}, w.Entry, planDefault, nodeDefault) {
 			onDefault = append(onDefault, w.Name)
 			continue
 		}

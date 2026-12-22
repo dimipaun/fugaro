@@ -27,7 +27,10 @@ import (
 
 var todoItemRE = regexp.MustCompile(`^\s+\d+\. `)
 
-func isRule(l string) bool { return l != "" && strings.Trim(l, "─-") == "" }
+func isRule(l string) bool {
+	l = strings.Replace(l, " SUMMARY ", "", 1)
+	return l != "" && strings.Trim(l, "─-") == ""
+}
 
 // budgetLines is the screen's lines less the ones the budget allows on top:
 // a kept line (screenLine: a warning, what is left for the person, a stop) with
