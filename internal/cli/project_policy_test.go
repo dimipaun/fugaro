@@ -3746,11 +3746,10 @@ func TestPublishKeepsReviewFloorTheConfigIsSilentAbout(t *testing.T) {
 	}
 }
 
-// TestProjectPolicyPublishDropsTheModelGrades: grades are retired
-// (docs/grade-engines, D4577), so a publish over a node that still carries a
-// model_grades block is not refused and writes the node without it; `fugaro
-// update` is what turns the grades into engines first.
-func TestProjectPolicyPublishDropsTheModelGrades(t *testing.T) {
+// TestProjectPolicyPublishRefusesWhileGradesRemain: a plain publish over a node
+// still carrying model_grades would drop them unmigrated (D4685, amending
+// D4577), so it refuses and writes nothing; `fugaro update` migrates them.
+func TestProjectPolicyPublishRefusesWhileGradesRemain(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     projectpolicy.Version,
@@ -3759,11 +3758,12 @@ func TestProjectPolicyPublishDropsTheModelGrades(t *testing.T) {
 			"strong": map[string]any{"model": "anthropic/claude-sonnet-5.5"},
 		},
 	})
-	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
-		t.Fatalf("the publish refused a node carrying a model_grades block: %v", err)
+	_, _, err := execute(t, "project", "policy", "publish")
+	if err == nil || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want a refusal naming fugaro update", err)
 	}
-	if raw := nodeJSON(t, f, projectpolicy.PathShared()); strings.Contains(raw, `"model_grades"`) {
-		t.Errorf("the node still carries the retired block:\n%s", raw)
+	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"model_grades"`) {
+		t.Errorf("the refused publish changed the node:\n%s", raw)
 	}
 }
 
@@ -4920,5 +4920,39 @@ func TestConfigMirrorIsNeverShared(t *testing.T) {
 	}
 	if !sharedNeverPublished(&localcfg.Config{ConfigMirror: &projectpolicy.ConfigMirror{Repo: "a/b"}}) {
 		t.Error("sharedNeverPublished misses config_mirror")
+	}
+}
+
+// TestProjectPolicyPublishGradesInFilesAndNoNode: a block in a file refuses once
+// a node exists; with no node only a block that becomes engines does, so a
+// block `fugaro update` leaves in place never strands the first publish.
+func TestProjectPolicyPublishGradesInFilesAndNoNode(t *testing.T) {
+	ten := 10
+	write := func(body string) string {
+		p := filepath.Join(t.TempDir(), "c.yaml")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good := write("model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5}\n")
+	layer := write("defaults:\n  model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5}\n")
+	for name, c := range map[string]struct {
+		lc         *localcfg.Config
+		cfg, layer string
+		exists     bool
+		want       string
+	}{
+		"local file, node exists": {&localcfg.Config{}, good, "", true, "the files"},
+		"layer file, node exists": {&localcfg.Config{}, "", layer, true, "the files"},
+		"local file, no node":     {&localcfg.Config{}, good, "", false, "the files"},
+		"hostile, no node":        {&localcfg.Config{}, write("model_grades: {? [x] : 1, <<: {y: 2}}\n"), "", false, ""},
+		"no model, no node":       {&localcfg.Config{}, write("model_grades:\n  strong: {access: open}\n"), "", false, ""},
+		"held engine, no node": {&localcfg.Config{Engines: config.Engines{"grade-strong": {
+			Strength: &ten, Crafts: map[string]config.Craft{"coder": {Model: "anthropic/claude-opus-5.5"}}}}}, good, "", false, ""},
+	} {
+		if got := gradesRemain(c.lc, c.cfg, c.layer, nil, c.exists); got != c.want {
+			t.Errorf("%s: gradesRemain = %q, want %q", name, got, c.want)
+		}
 	}
 }

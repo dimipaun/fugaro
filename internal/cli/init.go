@@ -5737,7 +5737,7 @@ func (r *initRun) effectiveVerifiers(ctx context.Context, lc *localcfg.Config) (
 // name the project: a config without a name takes theirs, and one with a
 // name must match it.
 func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) error {
-	outs, err := r.readOutputs(ctx, c, t, wd, lc, spec)
+	outs, err := r.readOutputsOnly(ctx, c, t, wd, spec)
 	switch {
 	case errors.Is(err, errNoState), errors.Is(err, infra.ErrNoOutputs):
 		if lc.Name == "" {
@@ -5783,12 +5783,8 @@ func noInstallationRefusal(stateBucket string) error {
 }
 
 func (r *initRun) readOutputs(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (infra.InstallationOutputs, error) {
-	exists, err := infra.CheckStateBucket(ctx, c, spec.Project, spec.StateBucket)
-	if err != nil {
+	if err := r.requireState(ctx, c, spec); err != nil {
 		return infra.InstallationOutputs{}, err
-	}
-	if !exists {
-		return infra.InstallationOutputs{}, fmt.Errorf("%w gs://%s", errNoState, spec.StateBucket)
 	}
 	verifiers, err := r.effectiveVerifiers(ctx, lc)
 	if err != nil {
@@ -5803,9 +5799,45 @@ func (r *initRun) readOutputs(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err != nil {
 		return infra.InstallationOutputs{}, err
 	}
-	backend, err := prepare(wd, spec, infra.Imports{}, verifiers, false)
-	if err != nil {
+	if _, err := prepare(wd, spec, infra.Imports{}, verifiers, false); err != nil {
 		return infra.InstallationOutputs{}, err
+	}
+	return r.stateOutputs(ctx, t, wd, spec)
+}
+
+// readOutputsOnly is for the modes that write no root: it writes the backend
+// config and nothing else, so no tfvars, no registry read and no history warning
+// (D4690).
+func (r *initRun) readOutputsOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, spec infra.InstallationSpec) (infra.InstallationOutputs, error) {
+	// PrepareWorkdir deleted the installation's tfvars; put back the file the
+	// run started with, unchanged and before any refusal, so the fence and carried keys survive.
+	if wd.PrevVars != nil {
+		if err := wd.WriteVars(wd.PrevVars); err != nil {
+			return infra.InstallationOutputs{}, userErr("restoring the tfvars: %v", err)
+		}
+	}
+	if err := r.requireState(ctx, c, spec); err != nil {
+		return infra.InstallationOutputs{}, err
+	}
+	return r.stateOutputs(ctx, t, wd, spec)
+}
+
+func (r *initRun) requireState(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec) error {
+	exists, err := infra.CheckStateBucket(ctx, c, spec.Project, spec.StateBucket)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return fmt.Errorf("%w gs://%s", errNoState, spec.StateBucket)
+	}
+	return nil
+}
+
+// stateOutputs writes the backend config and reads the outputs: the part both readers share.
+func (r *initRun) stateOutputs(ctx context.Context, t *tf.TF, wd *infra.Workdir, spec infra.InstallationSpec) (infra.InstallationOutputs, error) {
+	backend, err := wd.WriteBackend(spec.StateBucket, infra.StatePrefixInstallation)
+	if err != nil {
+		return infra.InstallationOutputs{}, userErr("%v", err)
 	}
 	if err := t.Init(ctx, backend); err != nil {
 		return infra.InstallationOutputs{}, remote(err)
