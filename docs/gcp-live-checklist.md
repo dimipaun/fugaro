@@ -1269,6 +1269,7 @@ probe account carries predefined grants only).
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
 | 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
+| 1551 | **`fugaro image build` reads a context fast and says so** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **K1** and **K2**, issue #6126): the progress line moves, the build succeeds, the context read takes under a fifth of the old time, and the credentials service log shows no 429 | See "Check 1551" below; **you** run it, at your own terminal; **no agent runs any step of it** | One image build. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
@@ -30036,6 +30037,29 @@ echo "Check 1541 ready"
 **Passes when** both hold. **Fails when** either is refused with "a private Bitbucket repository takes no @ref", or names a hash that is not the commit.
 
 **Restore.** Cancel both runs.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1551: `image build` reads a context in parallel and prints its progress (the sandbox, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md) tasks **K1** and **K2** (issue #6126). **Owner-run**, on the release carrying both. `<entry>` is a catalog entry of the sandbox Bitbucket repository with `context: .`.
+
+```bash
+# === Check 1551: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1551 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1551 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1551 stopped: never belong" >&2; exit 1; }
+echo "Check 1551 ready"
+```
+
+1. `fugaro image build <entry>`. **FACT:** stderr shows `reading context <repo>@<short commit>: <done>/<total> files`, rewritten in place on a terminal, and the build succeeds.
+2. Note the context read's time against the same build on the release before K1. **FACT:** it is under a fifth of it.
+3. Read the credentials service log for the window. **FACT:** it shows no 429 (U2: eight concurrent `src` reads).
+
+**Passes when** all three hold. **Fails when** a 429 appears, or the line does not move.
+
+**Restore.** Nothing to restore: the build is the entry's own.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
