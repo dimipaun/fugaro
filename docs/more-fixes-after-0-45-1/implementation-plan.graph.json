@@ -1,6 +1,6 @@
 {
  "schema_version": 3,
- "plan": "docs/fixes-after-0-45-1-batch/implementation-plan.md",
+ "plan": "docs/more-fixes-after-0-45-1/implementation-plan.md",
  "stream": "cli",
  "nodes": [
   {
@@ -116,7 +116,8 @@
      "internal/cli/catalog_copy.go",
      "internal/cli/image_build_catalog.go",
      "internal/cli/update_catalog_head.go",
-     "internal/cli/catalog_copy_progress_test.go"
+     "internal/cli/catalog_copy_progress_test.go",
+     "docs/gcp-live-checklist.md"
     ]
    }
   },
@@ -366,8 +367,13 @@
    "reason": "documents what B5 switches on"
   },
   {
-   "task": "B7",
+   "task": "K2",
    "needs": "S1",
+   "reason": "one file: docs/gcp-live-checklist.md"
+  },
+  {
+   "task": "B7",
+   "needs": "K2",
    "reason": "one file: docs/gcp-live-checklist.md"
   }
  ],
