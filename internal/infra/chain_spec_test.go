@@ -90,6 +90,12 @@ const chainLauncherPoolLC = repoRootLC + `model_routing:
       - { kind: launcher-pool }
 `
 
+// chainPoolsOnlyLC adds a published pool holding the built-in Vertex credential
+// that the table's chains do not name.
+const chainPoolsOnlyLC = `pools:
+  - { name: subscriptions, owner: owner@example.com, members: [vertex] }
+`
+
 // chainAnthropicLC is a table that names no Vertex anywhere: the project's own
 // Anthropic key, admitted to this repository, and nothing else.
 const chainAnthropicLC = repoRootLC + `model_routing:
@@ -292,7 +298,8 @@ func TestTheServiceIsPlannedVertexWhereNamed(t *testing.T) {
 	}{
 		{"the vertex kind", repoRootLC + chainVertexSource, true, true},
 		{"a pool whose members hold the built-in vertex credential", chainVertexPoolLC, true, true},
-		{"a launcher-pool source, which names no pool in the table", chainLauncherPoolLC, true, true},
+		{"a launcher-pool source and no Vertex pool", chainLauncherPoolLC, false, false},
+		{"a launcher-pool source and a published Vertex pool", chainLauncherPoolLC + chainPoolsOnlyLC, true, true},
 		{"the recorded per-repository fact", vertexRecordOf(repoRootLC), false, true},
 		{"the project's own Anthropic key and no Vertex anywhere", chainAnthropicLC, false, false},
 	} {
@@ -408,5 +415,37 @@ func TestServiceSwitchIsTheChainArm(t *testing.T) {
 	// beside it is false (D3326, F17).
 	if spec(chainElsewhereLC).Installation.CredentialsService == nil {
 		t.Error("the spec hands no service block: the address is the installation's")
+	}
+}
+
+func TestLauncherPoolReachesVertexOnlyThroughAVertexPool(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		lc   string
+		want bool
+	}{
+		{"no pool", chainLauncherPoolLC, false},
+		{"a pool with no Vertex member", repoRootLC + "credentials:\n  - { name: acme-key, type: openrouter }\npools:\n  - { name: p, owner: owner@example.com, members: [acme-key] }\n" + chainLauncherPoolLC[len(repoRootLC):], false},
+		{"a pool with a Vertex member", chainLauncherPoolLC + chainPoolsOnlyLC, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ChainsNameVertex(parseLC(t, tc.lc)); got != tc.want {
+				t.Errorf("ChainsNameVertex = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestNarrowingVertexPlansNothingDestructive: an installation that had Vertex only
+// through launcher-pool keeps its recorded Vertex fact, so the narrowing plans no
+// API disable and no grant removal.
+func TestNarrowingVertexPlansNothingDestructive(t *testing.T) {
+	lc := parseLC(t, vertexRecordOf(chainLauncherPoolLC))
+	s, err := Installation(lc, InstallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.EnableVertex {
+		t.Error("the narrowing planned the Vertex API off for an installation whose record says Vertex")
 	}
 }
