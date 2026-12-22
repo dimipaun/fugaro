@@ -1616,7 +1616,7 @@ func (s *Server) countBitbucketRequest(ctx context.Context, name bbtokens.Name) 
 // refuseThrottled answers a request no covering token can serve because every
 // one of them is held (R14): HTTP 429 and Retry-After, which is the one refusal
 // of this route that tells the caller to come back rather than that something is
-// wrong with what it sent.
+// wrong with what it sent. The body carries the same instant as reset_at.
 //
 // The wait is the store's own answer about the tokens this installation holds:
 // the EARLIEST end among the holds that have one, which is the reading the model
@@ -1634,10 +1634,17 @@ func (s *Server) countBitbucketRequest(ctx context.Context, name bbtokens.Name) 
 // about when bitbucket.org will serve the token again, and a number nothing
 // supports would be a promise made on the upstream's behalf.
 func (s *Server) refuseThrottled(ctx context.Context, w http.ResponseWriter, id Identity, purpose, credential string, snap bbtokens.Snapshot, refusal *bbtokens.Refusal) {
+	body := WireError{Error: ErrorExhaustedUntil, Message: refusal.Error()}
 	if hold, ok := s.throttledHold(ctx, snap); ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(hold.Seconds()))))
+		body.ResetAt = s.now().Add(hold).UnixMilli()
 	}
-	s.refuseCall(ctx, w, id, purpose, credential, "", http.StatusTooManyRequests, ErrorExhaustedUntil, refusal.Error())
+	// refuseCall's record, with a body that carries the reset.
+	if err := s.auditCall(ctx, id, purpose, credential, "", ErrorExhaustedUntil); err != nil {
+		s.log.Error("credsvc: a refused call could not be audited", "error", err)
+	}
+	s.logRefusal(ctx, id, ErrorExhaustedUntil, http.StatusTooManyRequests, body.Message, nil, nil)
+	WriteWireError(w, http.StatusTooManyRequests, body)
 }
 
 // throttledHold is how long the tokens this installation holds are held for:
