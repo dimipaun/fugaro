@@ -131,6 +131,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
 	"projectcfg_publish.go:withMemoryChanges":             "reads the file only to tell which project keys the caller changed in memory; the publish source is the file's own bytes",
+	"models_use.go:craftEffortWrite":                      "validates the edited text before saving it; applies nothing",
 	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasResolve":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasRmResolve":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",

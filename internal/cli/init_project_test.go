@@ -998,16 +998,20 @@ func TestCreatedButNotReadableSaysWait(t *testing.T) {
 }
 
 func TestCredentialNoteInBanner(t *testing.T) {
+	var key, quotaEnv string
 	write := func(t *testing.T, body string) {
 		t.Helper()
-		f := t.TempDir() + "/key.json"
-		if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+		key = t.TempDir() + "/key.json"
+		if err := os.WriteFile(key, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", f)
 	}
 	banner := func(t *testing.T) string {
-		out, _, _ := newProjectRig(t).run(t, true, "no\n", "--create-project")
+		r := newProjectRig(t)
+		// The rig points the credentials at its own file; the case's wins.
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", key)
+		t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", quotaEnv)
+		out, _, _ := r.run(t, true, "no\n", "--create-project")
 		return out
 	}
 	r := newProjectRig(t)
@@ -1032,7 +1036,7 @@ func TestCredentialNoteInBanner(t *testing.T) {
 		}
 	})
 	t.Run("environment's quota is sanitized", func(t *testing.T) {
-		t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "bad\x1b[31m;proj")
+		quotaEnv = "bad\x1b[31m;proj"
 		out := banner(t)
 		if strings.Contains(out, "\x1b") || !strings.Contains(out, "quota project bad??31m?proj") {
 			t.Errorf("%q", out)
