@@ -25,18 +25,17 @@ package main
 // Mint rather than printed.
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
+
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 )
 
 // gcloudBin is the binary the signer runs.
-const gcloudBin = "gcloud"
+const gcloudBin = gcloudexec.Bin
 
 // Runner runs gcloud with args. It is the signer's whole seam: a test replaces
 // it and no binary is run, and the real one is execRunner.
@@ -98,31 +97,16 @@ func (k KMS) Sign(ctx context.Context, payload []byte) ([]byte, error) {
 	return signature, nil
 }
 
-// execRunner runs gcloud for real: the owner's own environment, and therefore
-// the owner's own credentials, with one line of gcloud's stderr folded into the
-// error so a refusal reads as the reason it gave. The wait delay is
-// internal/billing's, for the same reason: a leaked descendant holding the
-// output pipe must not hang the tool.
+// execRunner runs gcloud for real (gcloudexec): the owner's own environment,
+// and therefore the owner's own credentials, with one line of gcloud's stderr
+// folded into the error so a refusal reads as the reason it gave.
 func execRunner(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, gcloudBin, args...)
-	cmd.WaitDelay = 5 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if line := firstLine(stderr.String()); line != "" {
+	_, line, err := gcloudexec.Run(ctx, args...)
+	if err != nil {
+		if line != "" {
 			return fmt.Errorf("%s %s: %w: %s", gcloudBin, strings.Join(args, " "), err, line)
 		}
 		return fmt.Errorf("%s %s: %w", gcloudBin, strings.Join(args, " "), err)
 	}
 	return nil
-}
-
-// firstLine is the first non-empty line of what gcloud printed, which is the
-// one that names the refusal.
-func firstLine(text string) string {
-	text = strings.TrimSpace(text)
-	if i := strings.IndexByte(text, '\n'); i >= 0 {
-		text = text[:i]
-	}
-	return text
 }

@@ -1,14 +1,13 @@
 package billing
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
-	"time"
 
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
 )
@@ -28,46 +27,26 @@ import (
 // under, restated for a source whose output is text rather than JSON.
 
 // GcloudBin is the binary both the fallback and the guided line name.
-const GcloudBin = "gcloud"
+const GcloudBin = gcloudexec.Bin
 
 // Runner runs gcloud with args and returns what it wrote to stdout. It is the
 // fallback's whole seam: a test replaces it and no binary is run, and the real
 // one is ExecRunner.
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-// ExecRunner runs gcloud with args as a child process. The answer is returned
-// rather than printed, and stderr — gcloud's own words about a refusal — is
-// folded into the error, which a caller prints as the reason the fallback did
-// not answer.
+// ExecRunner runs gcloud with args as a child process (gcloudexec). The answer
+// is returned rather than printed, and stderr — gcloud's own words about a
+// refusal — is folded into the error, which a caller prints as the reason the
+// fallback did not answer.
 func ExecRunner(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, GcloudBin, args...)
-	cmd.Env = gcloudEnv(cmd.Environ())
-	// A leaked descendant holding the output pipe must not hang us (see
-	// internal/image's runner, which waits the same way).
-	cmd.WaitDelay = 5 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, line, err := gcloudexec.Run(ctx, args...)
 	if err != nil {
-		if msg := firstLine(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("%s %s: %w: %s", GcloudBin, strings.Join(args, " "), err, msg)
+		if line != "" {
+			return nil, fmt.Errorf("%s %s: %w: %s", GcloudBin, strings.Join(args, " "), err, line)
 		}
 		return nil, fmt.Errorf("%s %s: %w", GcloudBin, strings.Join(args, " "), err)
 	}
 	return out, nil
-}
-
-// gcloudEnv is the child's environment: the operator's own — exec.Cmd's own
-// copy of it, so this file still names no package that could store what gcloud
-// answers with (TestGcloudOutputNeverStored) — with gcloud's prompt to enable
-// an API turned off, appended last so it wins over whatever the operator's own
-// environment says. The fallback runs `billing accounts list` and nothing
-// else, and the one thing this question must never do is offer to turn a
-// project's APIs on: that is a change to a project this run was not asked
-// about, and a prompt nobody answers hangs a question that was a read.
-func gcloudEnv(environ []string) []string {
-	out := append([]string{}, environ...)
-	return append(out, "CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false")
 }
 
 // Gcloud is the fallback's two seams. The zero value is the real gcloud: the
