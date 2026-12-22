@@ -32,12 +32,13 @@ import (
 // job that names nothing runs, what it is built from, and the digest the last
 // build of it recorded ("" when nothing built it yet).
 type catalogEntryRow struct {
-	Name        string   `json:"name"`
-	Tags        []string `json:"tags,omitempty"`
-	Default     bool     `json:"default,omitempty"`
-	Source      string   `json:"source"`
-	Description string   `json:"description,omitempty"`
-	Digest      string   `json:"digest,omitempty"`
+	Name    string   `json:"name"`
+	Tags    []string `json:"tags,omitempty"`
+	Default bool     `json:"default,omitempty"`
+	Source  string   `json:"source"`
+	// Description is the operator's own, or catalogDescription's label.
+	Description string `json:"description,omitempty"`
+	Digest      string `json:"digest,omitempty"`
 	// SourceCommit and ContextCommit are the commits the last build read; both
 	// are left out for an entry nothing built, and by `image survey`.
 	SourceCommit  string               `json:"source_commit,omitempty"`
@@ -119,7 +120,7 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			digest, source, context := catalogEntryDigest(ctx, env, records, e.Name)
 			out.Entries = append(out.Entries, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
-				Source: catalogSourceLine(e.Source), Description: catalogLsDescription(env.lc, *cat, e),
+				Source: catalogSourceLine(e.Source), Description: catalogDescription(env.lc, *cat, e),
 				Digest: digest, SourceCommit: source, ContextCommit: context,
 				Downloads: catalogDownloadRows(ctx, env, e.Downloads),
 			})
@@ -174,10 +175,10 @@ func catalogDownloadRows(ctx context.Context, env *cloudEnv, ds []config.Downloa
 	return rows
 }
 
-// catalogLsDescription is e's description, or, for the stock Fugaro base that
+// catalogDescription is e's description, or, for the stock Fugaro base that
 // fugaro update writes as an entry, a label so it does not read as an image of
 // the project's own.
-func catalogLsDescription(lc *localcfg.Config, cat config.Catalog, e config.Entry) string {
+func catalogDescription(lc *localcfg.Config, cat config.Catalog, e config.Entry) string {
 	if e.Description != "" || e.Source.Kind != config.SourceImage {
 		return e.Description
 	}
