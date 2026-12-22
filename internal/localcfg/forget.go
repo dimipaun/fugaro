@@ -1,0 +1,106 @@
+package localcfg
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
+
+var backupSuffixRE = regexp.MustCompile(`\.bak-\d{8}T\d{6}Z(-\d+)?$`)
+
+// ForgetProject removes what this machine keeps for project name: its files in
+// ProjectsDir and Fugaro's backups of them, its entries in the state documents
+// and its caches. The project config goes last, and only when all else went,
+// so a failure leaves what a retry needs.
+func ForgetProject(getenv func(string) string, name string) error {
+	path, err := ProjectPath(getenv, name)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	files := map[string]bool{}
+	for _, suffix := range []string{".yaml", ".local.yaml", ".repos.yaml", ".layer.yaml", ".pending.json"} {
+		files[name+suffix] = true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		base := backupSuffixRE.ReplaceAllString(e.Name(), "")
+		if files[base] && e.Name() != name+".yaml" {
+			errs = append(errs, os.Remove(filepath.Join(dir, e.Name())))
+		}
+	}
+	errs = append(errs, forgetState(getenv, name))
+	cache, err := UserDir(getenv, runtime.GOOS, DirCache)
+	if err != nil {
+		errs = append(errs, err)
+	} else {
+		for _, kind := range []string{"shared-config", "project-repos", "project-check"} {
+			if err := os.Remove(filepath.Join(cache, "fugaro", kind, name+".json")); !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		}
+		errs = append(errs, os.RemoveAll(filepath.Join(cache, "fugaro", "recipes", name)))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// forgetState drops project name from checkouts.json, update.json and
+// default-project.json. A document that is not there is left alone.
+func forgetState(getenv func(string) string, name string) error {
+	if !config.ProjectNameRE.MatchString(name) {
+		return nil
+	}
+	c, err := LoadCheckouts(getenv)
+	if err != nil {
+		return err
+	}
+	if _, ok := c.Projects[name]; ok {
+		delete(c.Projects, name)
+		if err := writeCheckouts(getenv, c); err != nil {
+			return err
+		}
+	}
+	u, err := LoadUpdateRecord(getenv)
+	if err != nil {
+		return err
+	}
+	if _, ok := u.Projects[name]; ok {
+		delete(u.Projects, name)
+		p, err := UpdateRecordPath(getenv)
+		if err != nil {
+			return err
+		}
+		data, err := json.MarshalIndent(u, "", "  ")
+		if err != nil {
+			return err
+		}
+		if err := writeCacheFile(p, append(data, '\n')); err != nil {
+			return err
+		}
+	}
+	def, err := ReadDefaultProject(getenv)
+	if err != nil || def != name {
+		return err
+	}
+	p, err := DefaultProjectPath(getenv)
+	if err != nil {
+		return err
+	}
+	return os.Remove(p)
+}
