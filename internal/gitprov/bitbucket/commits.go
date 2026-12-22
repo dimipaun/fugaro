@@ -218,8 +218,8 @@ func (p *Provider) Tree(ctx context.Context, path, ref string, limit gitprov.Tre
 	if dir != "" && dir != "." {
 		prefix = dir + "/"
 	}
-	var files []gitprov.TreeFile
-	var total int64
+	var items []gitprov.TreeItem
+	var rels, paths []string
 	for _, e := range entries {
 		if e.Type != "commit_file" {
 			continue
@@ -228,20 +228,27 @@ func (p *Provider) Tree(ctx context.Context, path, ref string, limit gitprov.Tre
 		if !ok || rel == "" {
 			continue
 		}
-		// The read is bounded by what the ceiling has left, so a listing that
-		// understated a file's size cannot carry the tree over it.
-		data, _, err := p.srcFile(ctx, e.Path, resolved, limit.MaxBytes-total)
+		items = append(items, gitprov.TreeItem{Path: e.Path, Size: e.Size})
+		rels, paths = append(rels, rel), append(paths, e.Path)
+	}
+	// Each read is bounded by what the ceiling has left, so a listing that
+	// understated a file's size cannot carry the tree over it.
+	datas, err := gitprov.ReadTreeFiles(ctx, items, limit, func(ctx context.Context, i int, max int64) ([]byte, error) {
+		data, _, err := p.srcFile(ctx, paths[i], resolved, max)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", pluginwire.Printable(e.Path), err)
+			return nil, fmt.Errorf("reading %s: %w", pluginwire.Printable(paths[i]), err)
 		}
-		files = append(files, gitprov.TreeFile{Path: rel, Data: data})
-		total += int64(len(data))
-		// The bytes that arrived are what the ceiling is about, and the
-		// listing is only what they were checked against (srcListing).
-		if total > limit.MaxBytes {
-			return nil, fmt.Errorf("reading %s: the directory at %s holds more than %d files or more than %d bytes: %w",
-				at, pluginwire.Printable(ref), limit.MaxFiles, limit.MaxBytes, gitprov.ErrTreeTooLarge)
-		}
+		return data, nil
+	}, func() error {
+		return fmt.Errorf("reading %s: the directory at %s holds more than %d files or more than %d bytes: %w",
+			at, pluginwire.Printable(ref), limit.MaxFiles, limit.MaxBytes, gitprov.ErrTreeTooLarge)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var files []gitprov.TreeFile
+	for i, d := range datas {
+		files = append(files, gitprov.TreeFile{Path: rels[i], Data: d})
 	}
 	return files, nil
 }

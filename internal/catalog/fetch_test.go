@@ -374,7 +374,7 @@ func TestCatalogResolveBoundsTheContext(t *testing.T) {
 	if !strings.Contains(err.Error(), "agent") {
 		t.Errorf("the refusal %q does not name the entry", err)
 	}
-	if want := (gitprov.TreeLimit{MaxFiles: MaxContextFiles, MaxBytes: MaxContextBytes}); recorded != want {
+	if want := (gitprov.TreeLimit{MaxFiles: MaxContextFiles, MaxBytes: MaxContextBytes}); recorded.MaxFiles != want.MaxFiles || recorded.MaxBytes != want.MaxBytes {
 		t.Errorf("the read was bounded by %+v, want %+v", recorded, want)
 	}
 }

@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
@@ -33,6 +35,12 @@ type commitsServer struct {
 	tok    string
 	routes map[string]commitsReply
 	seen   []string
+	mu     sync.Mutex
+	// delay holds every file read that long and peak records the most in
+	// flight, for a test about parallel reads.
+	delay    time.Duration
+	inflight int
+	peak     int
 }
 
 func newCommitsServer(t *testing.T) *commitsServer {
@@ -43,8 +51,19 @@ func newCommitsServer(t *testing.T) *commitsServer {
 		if r.URL.RawQuery != "" {
 			at += "?" + r.URL.RawQuery
 		}
+		f.mu.Lock()
 		f.seen = append(f.seen, at)
 		reply, ok := f.routes[at]
+		delay := f.delay
+		if delay > 0 && strings.HasPrefix(at, srcBase) && !strings.Contains(at, "?") {
+			f.inflight++
+			f.peak = max(f.peak, f.inflight)
+			defer func() { f.mu.Lock(); f.inflight--; f.mu.Unlock() }()
+		}
+		f.mu.Unlock()
+		if delay > 0 {
+			time.Sleep(delay)
+		}
 		if !ok {
 			w.Header().Set("Content-Type", "application/json")
 			http.Error(w, `{"error": "no route"}`, http.StatusNotFound)
