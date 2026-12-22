@@ -1203,13 +1203,13 @@ func TestForgetRefusesAFenceTheMarksNoLongerAdmitTo(t *testing.T) {
 // (TestConfigOnlyKeepsTheManagedDeployerScope) and --print-vars prints it
 // (TestPrintVarsKeepsTheManagedDeployerScope).
 
-// TestConfigOnlyKeepsTheManagedDeployerScope: --config-only writes no tfvars
-// (D4690), so it cannot write the installation's document without the deployer's
-// scope. The first run is the control: a setup of a managed project writes the
-// key, so the check that the second run leaves no document is not vacuous.
+// TestConfigOnlyKeepsTheManagedDeployerScope: --config-only writes no new
+// tfvars (D4690), but the run's workdir rebuild deletes the installation's, so
+// the file it started with must come back: without it --print-vars, the fence
+// check and the next update's carried keys find nothing.
 //
-// Mutation (run, restore): make --config-only call readOutputs: the second run
-// rewrites the document and the file appears.
+// Mutation (run, restore): drop the WriteVars(wd.PrevVars) restore from
+// readOutputsOnly: --print-vars prints no managed_deployer_scoped and this fails.
 func TestConfigOnlyKeepsTheManagedDeployerScope(t *testing.T) {
 	r := newInitRig(t)
 	r.managedRuns(t, initProjectName, initProject)
@@ -1224,8 +1224,19 @@ func TestConfigOnlyKeepsTheManagedDeployerScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update --config-only: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(r.root(), infra.VarsFile)); err == nil {
-		t.Error("--config-only wrote the root's tfvars")
+	if got := r.tfvars(t)["managed_deployer_scoped"]; got != true {
+		t.Errorf("tfvars[managed_deployer_scoped] = %v after --config-only, want true", got)
+	}
+	out, _, err = executeStdin(t, "", "setup", "--print-vars")
+	if err != nil {
+		t.Fatalf("setup --print-vars: %v\n%s", err, out)
+	}
+	var printed map[string]any
+	if err := json.Unmarshal([]byte(out), &printed); err != nil {
+		t.Fatalf("--print-vars printed no JSON document: %v\n%s", err, out)
+	}
+	if got := printed["managed_deployer_scoped"]; got != true {
+		t.Errorf("--print-vars printed managed_deployer_scoped = %v after --config-only, want true", got)
 	}
 }
 

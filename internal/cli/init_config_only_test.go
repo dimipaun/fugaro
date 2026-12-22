@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 )
 
@@ -49,6 +50,9 @@ func TestConfigOnlyMakesNoRegistryCall(t *testing.T) {
 	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(b), "artifact_registry: "+r.ar.URL+"/", "artifact_registry: "+srv.URL+"/", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Without a budget backend the history image check never runs, so the
+	// zero hits below would hold for the old code too.
+	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 5, firebase_project: "+fpID+", rtdb_url: "+gcpfake.NewRTDB(t).URL+" }\n")
 	out, _, err := executeStdin(t, "", "setup", "--config-only")
 	if err != nil || hits.Load() != 0 || strings.Contains(out, "history") {
 		t.Fatalf("err %v, %d registry calls, output:\n%s", err, hits.Load(), out)

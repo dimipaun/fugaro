@@ -5812,6 +5812,13 @@ func (r *initRun) readOutputsOnly(ctx context.Context, c *infra.Clients, t *tf.T
 	if err := r.requireState(ctx, c, spec); err != nil {
 		return infra.InstallationOutputs{}, err
 	}
+	// PrepareWorkdir deleted the installation's tfvars; put back the file the
+	// run started with, unchanged, so the fence and carried keys survive.
+	if wd.PrevVars != nil {
+		if err := wd.WriteVars(wd.PrevVars); err != nil {
+			return infra.InstallationOutputs{}, userErr("restoring the tfvars: %v", err)
+		}
+	}
 	return r.stateOutputs(ctx, t, wd, spec)
 }
 
