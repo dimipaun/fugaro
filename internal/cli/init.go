@@ -1180,6 +1180,10 @@ type initRun struct {
 	// unsetOrchestratorBlock).
 	rootPlanEmpty bool
 	rootApplied   bool
+	// beforeFirstApply runs once, after the confirmation and before the
+	// installation root's first apply: a creating first run records its
+	// members there, so a failed apply resumes (writeFirstApplyPending).
+	beforeFirstApply func() error
 	// rootSkipped is whether the last install-root call found its inputs equal
 	// to a stored fingerprint and planned nothing at all (D3464). It is that
 	// call's own outcome beside the pair above, and what the stage says
@@ -5088,6 +5092,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// and a value left over from the stage before it would answer for a plan
 	// that stage made.
 	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	// Taken here so a call that returns before its apply (an empty plan, a
+	// skip, a deferred guard) never leaves it for a later root's apply.
+	first := r.beforeFirstApply
+	r.beforeFirstApply = nil
 	r.rootDeferredLine = ""
 	spec, im, verifiers, retiredCopies, err := r.installationPlanInputs(ctx, c, lc, spec, true)
 	if err != nil {
@@ -5388,6 +5396,13 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// reached an apply: what it may have created is state, and the
 		// document that names it must stay the one that is planned.
 		r.rootApplied = true
+		if first != nil {
+			f := first
+			first = nil
+			if err := f(); err != nil {
+				return plan, err
+			}
+		}
 		if err := r.applyAndRecord(ctx, t); err != nil {
 			return plan, err
 		}
