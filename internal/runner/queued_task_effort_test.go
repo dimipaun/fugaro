@@ -1,6 +1,6 @@
-//fugaro:labels core
-
 package runner_test
+
+//fugaro:labels core
 
 import (
 	"testing"

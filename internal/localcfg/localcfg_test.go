@@ -3549,3 +3549,17 @@ func TestLocalCraftEffort(t *testing.T) {
 		t.Errorf("err = %v, warnings = %v", err, c.Warnings())
 	}
 }
+
+func TestBudgetRTDBURLLineCarriesNoUserinfo(t *testing.T) {
+	c := &Config{Budget: &Budget{RTDBURL: "https://u:p@db.firebaseio.com"}}
+	var lines []string
+	c.validateBudget(func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) })
+	if len(lines) == 0 {
+		t.Fatal("a URL with userinfo was accepted")
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "u:p") {
+			t.Errorf("the line carries the userinfo: %q", l)
+		}
+	}
+}

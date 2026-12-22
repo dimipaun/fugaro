@@ -8188,6 +8188,9 @@ func (r *run) finalize(ctx context.Context) error {
 	if r.spec.ChangeSet != nil && ready {
 		held, verdict = true, runstore.VerdictShip
 		ready, reason = false, changeSetHoldReason(r.spec.ChangeSet)
+	} else if r.spec.Draft && ready {
+		held, ready, reason = true, false, draftOnRequestReason
+		r.rec.DraftOnRequest = true
 	}
 	// Finalize's push must not outlive its token either; a short reserve
 	// still asks for at least what bootstrap's fetch does.
