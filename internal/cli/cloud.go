@@ -97,6 +97,12 @@ type cloudEnv struct {
 	// decision reads it again on the path where the local budget mode is off.
 	// One launch must not be admitted against two different policies.
 	policy policyReadOnce
+	// projects is this command's one Bitbucket project lookup (bbProjectsOf),
+	// projectsNoted whether a launch already said one failed, and launchWarn
+	// where it says so.
+	projects      *bbProjects
+	projectsNoted bool
+	launchWarn    io.Writer
 	// stageAccountNote is whether this invocation has printed the note that a
 	// cascade run skips the project's stage accounts: claudeAccountFor is
 	// called once per stage the launch resolves (and twice more for the mix
