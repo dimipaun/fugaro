@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -6397,6 +6398,9 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
+// twoPoolsRefusal is the service's D4762 line, which says what to do.
+var twoPoolsRefusal = regexp.MustCompile(`you have \d+ pools of your own: choose one with fugaro accounts pool designate POOL`)
+
 // slipGrantOverService is the grant call: it presents the launcher's own
 // identity token to the grant route and reads the slip's id out of the answer.
 //
@@ -6447,6 +6451,12 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
+		// Only the one refusal a person can act on is repeated, matched whole, so
+		// no other body text reaches a warning.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if line := twoPoolsRefusal.Find(body); line != nil {
+			return credsvc.SlipGrantResponse{}, errors.New(string(line))
+		}
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSlipAnswerBytes+1))

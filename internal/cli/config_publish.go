@@ -955,11 +955,8 @@ func fanOutLayerSplit(ctx context.Context, rep *report.Reporter, w, log io.Write
 				config.ReposKey, oneLineCLI(err.Error()), remaining, len(repos)), true)
 			return failed + remaining
 		}
-		// The provider resolves exactly as a launch's own env.repoSlug
-		// does (the local config, else the checkout whose origin is this
-		// repo), never guessed from the layer's defaults.git.provider:
-		// Repo.Provider's own doc says empty means "the checkout decides",
-		// and guessing wrong would write a copy under the wrong slug.
+		// The provider resolves as a launch's own env.repoSlug does: the local
+		// config, which holds the layer's default for an entry that states none.
 		slug, err := env.repoSlug(repo, checkoutOf(ctx, repo))
 		if err != nil {
 			layerSays(rep, w, log, repo, fmt.Sprintf("skipped: provider of %s is not known here: set repos.<name>.provider in the local config or publish from its checkout; its copy was not written", repo), true)

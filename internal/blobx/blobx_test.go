@@ -1786,3 +1786,22 @@ func TestGetFileExactlyDoesNotReplaceWithoutReplace(t *testing.T) {
 		})
 	}
 }
+
+func TestGetFileExactlyReturnsTheGeneration(t *testing.T) {
+	ctx := context.Background()
+	b := gcpfake.NewGCS(t).Bucket(t, "runs")
+	gen, err := b.Create(ctx, "k", []byte("abc"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("abc"))
+	dest := filepath.Join(t.TempDir(), "o")
+	_, _, got, err := b.GetFileExactlyGen(ctx, "k", dest, hex.EncodeToString(sum[:]), 3, false, false)
+	if err != nil || got != gen {
+		t.Fatalf("gen = %d, %v; want %d", got, err, gen)
+	}
+	_, _, got, err = b.GetFileExactlyGen(ctx, "k", dest+"2", strings.Repeat("0", 64), 3, false, false)
+	if !errors.Is(err, blobx.ErrMismatch) || got != gen {
+		t.Fatalf("mismatch gen = %d, %v; want %d with ErrMismatch", got, err, gen)
+	}
+}
