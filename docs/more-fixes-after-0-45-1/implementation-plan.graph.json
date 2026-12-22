@@ -67,6 +67,21 @@
    }
   },
   {
+   "id": "RM1",
+   "title": "repos rm removes what it finds for a repository the allow-list does not admit",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_repos_rm.go",
+     "internal/cli/project_repos_rm_test.go"
+    ]
+   }
+  },
+  {
    "id": "S1",
    "title": "setup removes the default accounts' primitive roles on a project it is creating",
    "run": null,
