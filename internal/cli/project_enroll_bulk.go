@@ -164,10 +164,19 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		lines = append(lines, bulkRepoLine(m, initflow.RepoSkipped, bulkMalformedDetail))
 	}
 	var toRead []string
+	admits := newBBProjects(lc)
+	admits.Want(node.AllowRepos, slices.Collect(maps.Keys(candidates))...)
 	for _, c := range slices.Sorted(maps.Keys(candidates)) {
 		provider, ownerName, _ := strings.Cut(c, "/")
+		var by string
+		var lookup error
+		if candidates[c] {
+			by, lookup = admittingEntry(ctx, admits, node.AllowRepos, node.BitbucketProjectPins, c)
+		}
 		switch {
-		case candidates[c] && !projectpolicy.AdmitRepo(node.AllowRepos, c):
+		case lookup != nil:
+			lines = append(lines, bulkRepoLine(c, initflow.RepoUnread, oneLineCLI(lookup.Error())))
+		case candidates[c] && by == "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoDone, "already enrolled"))

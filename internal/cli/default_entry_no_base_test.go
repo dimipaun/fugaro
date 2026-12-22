@@ -3,6 +3,7 @@ package cli
 //fugaro:labels unplaced
 
 import (
+	"context"
 	"maps"
 	"os"
 	"slices"
@@ -38,7 +39,7 @@ func TestLaunchWithNoBaseEntry(t *testing.T) {
 		t.Fatalf("policy: %v", err)
 	}
 
-	profile, entry, err := resolveProfileJob(lc, p, "web", config.Workflow{}, "github", "acme/app")
+	profile, entry, err := resolveProfileJob(context.Background(), lc, nil, p, "web", config.Workflow{}, "github", "acme/app")
 	if err != nil {
 		t.Fatalf("the launch is refused: %v", err)
 	}

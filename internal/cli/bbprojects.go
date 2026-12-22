@@ -116,12 +116,35 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 
 // failure is one of the lookups that failed, or nil.
 func (b *bbProjects) failure() error {
+	if b == nil {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range slices.Sorted(maps.Keys(b.failed)) {
 		return b.failed[r]
 	}
 	return nil
+}
+
+// admittingEntry is the entry of allow that admits canonical, one that matches
+// by name before a project one; "" is none.
+func admittingEntry(ctx context.Context, r projectpolicy.ProjectResolver, allow []string, pins map[string]string, canonical string) (string, error) {
+	for _, e := range allow {
+		if projectpolicy.MatchRepo(e, canonical) {
+			return e, nil
+		}
+	}
+	for _, e := range allow {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, r, []string{e}, pins, canonical)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return e, nil
+		}
+	}
+	return "", nil
 }
 
 // bbProjectsOf is this command's one resolver.

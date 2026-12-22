@@ -60,6 +60,11 @@ func runProjectReposLs(cmd *cobra.Command, o *projectReposOptions, asJSON bool) 
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := v.Allow.projects.failure(); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: %v\n", err)
+		}
+	}()
 	out := cmd.OutOrStdout()
 	// A read of what has run here that did not answer is an error in this
 	// command, in both output forms, and never a state the listing carries: the
@@ -233,6 +238,9 @@ func reposLsListCell(values []string) string {
 // reposLsPublishedCell is a row's published half: the entry that admits it, or
 // the word for an allow-list that does not.
 func reposLsPublishedCell(p reposViewRepoPublished) string {
+	if p.unread != nil {
+		return "allow-list unknown: project lookup failed"
+	}
 	if !p.Admitted {
 		return "not admitted"
 	}
