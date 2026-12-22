@@ -88,6 +88,13 @@ func (f *Scheduler) SetJob(project, region, name, uri, email string) {
 	}
 }
 
+// SetState sets an existing job's state, such as "ENABLED", by full name.
+func (f *Scheduler) SetState(full, state string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jobs[full]["state"] = state
+}
+
 func (f *Scheduler) handle(w http.ResponseWriter, r *http.Request, _ []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -112,6 +119,10 @@ func (f *Scheduler) handle(w http.ResponseWriter, r *http.Request, _ []byte) {
 	if m := schedulerPauseRE.FindStringSubmatch(r.URL.Path); m != nil && r.Method == http.MethodPost {
 		if f.jobs[m[1]] == nil {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "Job not found.")
+			return
+		}
+		if f.jobs[m[1]]["state"] != "ENABLED" {
+			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Job.state must be ENABLED for PauseJob.")
 			return
 		}
 		f.jobs[m[1]]["state"] = "PAUSED"

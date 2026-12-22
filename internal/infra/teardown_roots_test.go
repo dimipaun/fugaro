@@ -44,6 +44,8 @@ type teardownRig struct {
 	gcs   *gcpfake.GCS
 	sched *gcpfake.Scheduler
 	log   string
+	// script is the fake terraform's; a test may change it before destroying.
+	script map[string]any
 }
 
 const (
@@ -52,6 +54,12 @@ const (
 	rdUser = `module.installation.google_project_iam_member.launcher["user:a@example.com"]`
 	rdOurs = `module.firebase.google_project_iam_member.history_database`
 )
+
+// scriptedDelete is a fake plan that deletes one resource.
+func scriptedDelete(typ, before string) map[string]any {
+	return map[string]any{"stdout": `{"format_version":"1.2","resource_changes":[{"address":"x.y","mode":"managed","type":"` +
+		typ + `","change":{"actions":["delete"],"before":` + before + `}}]}`}
+}
 
 // newTeardownRig is an installation with an installation, a firebase, a legacy
 // repository and a managed state, on a fake terraform.
@@ -76,7 +84,7 @@ func newTeardownRig(t *testing.T) *teardownRig {
 	r.run.AddJob("fugaro-history", "1", "512Mi")
 
 	sa := [3]string{"module.installation.google_service_account.history", "google_service_account", `{"email":"history@proj-1234.iam.gserviceaccount.com"}`}
-	script, err := json.Marshal(map[string]any{
+	r.script = map[string]any{
 		"show -json@installation": map[string]any{"stdout": teardownState(t, sa,
 			[3]string{rdJob, "google_cloud_run_v2_job", `{"project":"proj-1234","location":"us-east5","name":"fugaro-history","deletion_protection":true}`},
 			[3]string{rdUser, "google_project_iam_member", `{"project":"proj-1234","role":"roles/run.invoker","member":"user:a@example.com"}`},
@@ -86,14 +94,13 @@ func newTeardownRig(t *testing.T) *teardownRig {
 			[3]string{rdOurs, "google_project_iam_member", `{"project":"proj-1234","role":"roles/firebasedatabase.admin","member":"serviceAccount:history@proj-1234.iam.gserviceaccount.com"}`})},
 		"show -json": map[string]any{"stdout": teardownState(t)},
 		"plan":       map[string]any{"exit": 2},
-	})
-	if err != nil {
-		t.Fatal(err)
+		"show":       scriptedDelete("google_project_iam_member", `{"member":"serviceAccount:history@proj-1234.iam.gserviceaccount.com"}`),
 	}
 	opts := func(url string) []option.ClientOption {
 		return []option.ClientOption{option.WithEndpoint(url), option.WithoutAuthentication()}
 	}
 	c := &Clients{}
+	var err error
 	if c.Run, err = run.NewService(ctx, opts(r.run.URL+"/")...); err != nil {
 		t.Fatal(err)
 	}
@@ -111,6 +118,10 @@ func newTeardownRig(t *testing.T) *teardownRig {
 		stateBucket: "fugaro-tfstate-" + rdGCP, managedStateBucket: "fugaro-managed-tfstate-" + rdGCP,
 		terraform: func(w *Workdir) (*tf.TF, error) {
 			env, err := tf.Env(os.Environ(), w.Dir, cache)
+			if err != nil {
+				return nil, err
+			}
+			script, err := json.Marshal(r.script)
 			if err != nil {
 				return nil, err
 			}
@@ -240,6 +251,7 @@ func TestTeardownPausesTheOrchestratorTick(t *testing.T) {
 	}
 	full := "projects/proj-1234/locations/us-east5/jobs/fugaro-tick"
 	r.sched.SetJob(rdGCP, "us-east5", "fugaro-tick", "https://example.invalid", "tick@example.invalid")
+	r.sched.SetState(full, "ENABLED")
 	pause := func() {
 		t.Helper()
 		if err := pauseOrchestratorTick(ctx, r.in.c, plan.tick.project, plan.tick.region, plan.tick.name); err != nil {
@@ -247,6 +259,7 @@ func TestTeardownPausesTheOrchestratorTick(t *testing.T) {
 		}
 	}
 	pause()
+	pause() // a rerun finds it paused
 	if got := r.sched.Paused(); !slices.Equal(got, []string{full}) {
 		t.Errorf("paused %v", got)
 	}
@@ -256,5 +269,54 @@ func TestTeardownPausesTheOrchestratorTick(t *testing.T) {
 	}
 	if err := pauseOrchestratorTick(ctx, r.in.c, "", "", ""); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestTeardownRefusesAnUnlistedTypeInTheState(t *testing.T) {
+	r := newTeardownRig(t)
+	r.script["show -json@managed"] = map[string]any{"stdout": teardownState(t,
+		[3]string{"google_sql_database_instance.x", "google_sql_database_instance", `{}`})}
+	if _, err := destroyRootsFromState(context.Background(), r.in); err == nil || !strings.Contains(err.Error(), "google_sql_database_instance") {
+		t.Errorf("err %v", err)
+	}
+	calls := r.calls(t)
+	if len(withPrefix(calls, "apply")) != 0 || len(withPrefix(calls, "state rm")) != 0 || len(r.run.JobDeletes()) != 0 {
+		t.Errorf("something changed: %v", calls)
+	}
+}
+
+func TestTeardownRefusesAPlanThatDeletesWhatIsLeft(t *testing.T) {
+	for name, del := range map[string][2]string{
+		"unlisted type": {"google_sql_database_instance", `{}`},
+		"database":      {"google_firebase_database_instance", `{}`},
+		"other's grant": {"google_project_iam_member", `{"member":"user:a@example.com"}`},
+		"protected job": {"google_cloud_run_v2_job", `{"deletion_protection":true}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newTeardownRig(t)
+			r.script["show"] = scriptedDelete(del[0], del[1])
+			if _, err := destroyRootsFromState(context.Background(), r.in); err == nil || !strings.Contains(err.Error(), "x.y") {
+				t.Errorf("err %v", err)
+			}
+			if got := withPrefix(r.calls(t), "apply"); len(got) != 0 {
+				t.Errorf("applied in %v", got)
+			}
+		})
+	}
+}
+
+func TestTeardownFirebaseRootUsesItsOwnProject(t *testing.T) {
+	r := newTeardownRig(t)
+	r.in.firebaseProject = "fb-5678"
+	r.destroy(t)
+	for root, want := range map[string]string{"firebase": "fb-5678", "installation": rdGCP} {
+		b, err := os.ReadFile(filepath.Join(r.in.workdir, root, root, VarsFile))
+		var vars map[string]string
+		if err == nil {
+			err = json.Unmarshal(b, &vars)
+		}
+		if err != nil || vars["project"] != want {
+			t.Errorf("%s: project %q, want %q (%v)", root, vars["project"], want, err)
+		}
 	}
 }

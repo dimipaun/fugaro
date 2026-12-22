@@ -23,6 +23,9 @@ import (
 type rootDestroy struct {
 	c                  *Clients
 	gcpProject, region string
+	// firebaseProject is TeardownInput.FirebaseProject: gcpProject or "" means
+	// it is not a separate one.
+	firebaseProject    string
 	stateBucket        string
 	managedStateBucket string
 	workdir            string
@@ -48,6 +51,8 @@ type rootDestroyPlan struct {
 	roots []stateRoot
 	// left is what is taken out of the state and stays, in words.
 	left []string
+	// ours are the members that are accounts these states created.
+	ours map[string]bool
 	// tick is the cloud orchestrator's scheduler job; zero when there is none.
 	tick cloudJob
 }
@@ -229,8 +234,13 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 	}
 	resources := make([][]stateResource, len(refs))
 	ours := map[string]bool{}
+	plan.ours = ours
 	for i, ref := range refs {
-		wd, err := prepareRootDestroyWorkdir(in.workdir, ref.name, in.gcpProject, in.region)
+		project := in.gcpProject
+		if ref.name == "firebase" && in.firebaseProject != "" {
+			project = in.firebaseProject
+		}
+		wd, err := prepareRootDestroyWorkdir(in.workdir, ref.name, project, in.region)
 		if err != nil {
 			return plan, err
 		}
@@ -255,6 +265,9 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 			}
 		}
 		for _, r := range resources[i] {
+			if !tf.AllowedType(r.Type) {
+				return plan, userErr("root %s holds %s, a type Fugaro does not declare; remove it from the state first", ref.name, r.Address)
+			}
 			if r.Type == "google_service_account" && r.Values.Email != "" {
 				ours["serviceAccount:"+r.Values.Email] = true
 			}
@@ -326,12 +339,37 @@ func destroyRootsFromState(ctx context.Context, in rootDestroy) ([]string, error
 			return plan.left, fmt.Errorf("root %s: %w", root.name, err)
 		}
 		if changed {
+			p, err := root.t.Show(ctx, PlanFile)
+			if err != nil {
+				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+			}
+			if err := guardRootDestroy(p, plan.ours); err != nil {
+				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+			}
 			if err := root.t.Apply(ctx, PlanFile); err != nil {
 				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
 			}
 		}
 	}
 	return plan.left, nil
+}
+
+// guardRootDestroy refuses a destroy plan that deletes what the teardown must
+// leave: the state may have changed since it was read.
+func guardRootDestroy(p *tf.Plan, ours map[string]bool) error {
+	for _, rc := range p.ResourceChanges {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		member, _ := rc.Change.Before["member"].(string)
+		protected, _ := rc.Change.Before["deletion_protection"].(bool)
+		if !tf.AllowedType(rc.Type) || rc.Type == "google_firebase_database_instance" ||
+			(rc.Type == "google_project_iam_member" && !ours[member]) ||
+			(rc.Type == "google_cloud_run_v2_job" && protected) {
+			return userErr("the plan would delete %s, which destroy must not, so it is not applied", rc.Address)
+		}
+	}
+	return nil
 }
 
 // deleteCloudJob deletes a Cloud Run job and waits for the delete to land: the
@@ -368,7 +406,12 @@ func pauseOrchestratorTick(ctx context.Context, c *Clients, project, region, nam
 		return nil
 	}
 	full := "projects/" + project + "/locations/" + region + "/jobs/" + name
-	if _, err := c.Scheduler.Projects.Locations.Jobs.Pause(full, &scheduler.PauseJobRequest{}).Context(ctx).Do(); err != nil && !notFound(err) {
+	// Pause refuses a job that is not enabled, so a rerun reads it first.
+	j, err := c.Scheduler.Projects.Locations.Jobs.Get(full).Context(ctx).Do()
+	if err == nil && j.State != "PAUSED" {
+		_, err = c.Scheduler.Projects.Locations.Jobs.Pause(full, &scheduler.PauseJobRequest{}).Context(ctx).Do()
+	}
+	if err != nil && !notFound(err) {
 		return fmt.Errorf("pausing scheduler job %s: %w", name, err)
 	}
 	return nil
