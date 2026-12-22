@@ -1963,7 +1963,6 @@ func TestReviewLevelsNoneModelIsNone(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ name, doc, want string }{
-		{"model: none beside an effort", `{"l2":{"model":"none","effort":"high"}}`, "model: none beside effort"},
 		{"model: none beside a written none: false", `{"l2":{"model":"none","none":false}}`, "model: none beside none: false"},
 		{"model: none beside a focus", `{"l1":{"model":"none","focus":"the migration"}}`, "model: none beside focus"},
 	} {
@@ -2005,9 +2004,6 @@ func TestReviewLevelsRefusesUnknownKey(t *testing.T) {
 		{"an unknown key inside a level beside a real one", `{"l2":{"effort":"high","model_name":"claude-opus-5-5"}}`, "model_name"},
 		{"an unknown key in the last level of three", `{"l1":{"none":true},"l2":{"none":true},"l3":{"off":true}}`, "off"},
 		{"an unknown block", `{"reviewLevels":{"l1":{"none":true}}}`, "reviewLevels"},
-		{"an effort outside the closed set", `{"l3":{"effort":"auto"}}`, "auto"},
-		{"an effort the binary would drop in silence", `{"l3":{"effort":"xhigh "}}`, "xhigh"},
-		{"an upper-case effort", `{"l2":{"effort":"HIGH"}}`, "HIGH"},
 		{"none: true beside another key", `{"l2":{"none":true,"model":"claude-opus-5-5"}}`, "none: true"},
 		{"a focus over the bound", `{"l3":{"focus":"` + strings.Repeat("a", config.MaxLevelFocusBytes+1) + `"}}`, "longer than"},
 		{"a focus with a bidi override", `{"l3":{"focus":"the ‮migration"}}`, "U+202E"},

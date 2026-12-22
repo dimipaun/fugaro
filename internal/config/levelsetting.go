@@ -64,9 +64,8 @@ type LevelSetting struct {
 	// (NoneModel), and validate folds it into Off rather than reading it as a
 	// model.
 	Model string `json:"model,omitempty" yaml:"model"`
-	// Effort is a value of Efforts, or empty for the model's own default.
-	// It is refused for a provider route (D725), where it would be a setting
-	// that looks applied and is not: those stages run with thinking off.
+	// Effort is still decoded so an old task, layer or repo file parses, and
+	// is honoured nowhere: a craft's effort decides one (D4630).
 	Effort string `json:"effort,omitempty" yaml:"effort"`
 	// Off is the YAML/JSON key `none`: true turns this level off. It is the
 	// one key whose name is not the field's, because `none` is what an owner
@@ -329,11 +328,8 @@ func levelJSONKeys(data []byte) ([]string, error) {
 // validate checks one level's settings under name.
 func (s *LevelSetting) validate(name string) error {
 	var errs []error
-	if s.Effort != "" && !ValidEffort(s.Effort) {
-		errs = append(errs, fmt.Errorf("%s.effort %q must be one of %s", name, s.Effort, strings.Join(Efforts, ", ")))
-	}
 	switch {
-	case s.Off && (s.Model != "" || s.Effort != "" || s.Focus != ""):
+	case s.Off && (s.Model != "" || s.Focus != ""):
 		errs = append(errs, fmt.Errorf("%s has none: true beside another key: a level that is off has no settings", name))
 	case s.Model == NoneModel:
 		// The literal model name none is the level's own switch written the
@@ -369,9 +365,6 @@ func (s *LevelSetting) validate(name string) error {
 // run has none of, and a written `none: false`, which says the level does run.
 func (s *LevelSetting) besideNoneModel() []string {
 	var out []string
-	if s.Effort != "" {
-		out = append(out, "effort")
-	}
 	if s.Focus != "" {
 		out = append(out, "focus")
 	}
