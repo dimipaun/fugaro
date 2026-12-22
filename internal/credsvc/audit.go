@@ -307,6 +307,9 @@ const (
 	// Its line names the person, the repository's slug when the check names one
 	// and the credential checked, and no run or job.
 	PurposePersonCheck = "person_check"
+	// PurposeRunProjects is a run asking for its repositories' Bitbucket
+	// projects (D4744). A refused caller of another class has no run and no job.
+	PurposeRunProjects = "run_projects"
 	// PurposeSettleMint is one settle token the coordinator asked for (G10b,
 	// D3910): bound to a change set's repositories and heads. Its line names the
 	// coordinator, one repository of the set per line, and no run or job.
@@ -483,7 +486,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken,
 		PurposeStorageToken,
@@ -523,7 +526,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
-		purpose == PurposeContextToken ||
+		purpose == PurposeContextToken || purpose == PurposeRunProjects ||
 		purpose == PurposeStorageToken
 }
 
@@ -561,7 +564,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
-		purpose == PurposeBuildProxy ||
+		purpose == PurposeBuildProxy || purpose == PurposeRunProjects ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke
 }
