@@ -37,6 +37,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -688,6 +689,8 @@ func reposEnrolmentPolicyNode(ctx context.Context, lc *localcfg.Config, db *rtdb
 // about which entry it runs. A file that names no map starts from the node's,
 // because a file that states a map states the whole one (D1906). repo_images
 // is never read or written, so a project that keeps it empty keeps it empty.
+// A workflow that runs the default writes no key (workflowKeyRedundant), and
+// its entry still counts for the build.
 func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo) error {
 	plan.imageNow = lc.WorkflowImages
 	base := lc.WorkflowImages
@@ -695,6 +698,11 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 		base = node.WorkflowImages
 	}
 	plan.imageMap = plan.imageNow
+	var published *config.Catalog
+	if node != nil {
+		published = node.ImageCatalog
+	}
+	planDefault := jobImageDefaultEntry(lc.ImageCatalogEffective(published), catalog.Backend(lc.Backend()))
 	var next map[string]string
 	var have []string
 	for _, w := range row.Workflows {
@@ -716,6 +724,10 @@ func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projec
 			plan.imageEntries = append(plan.imageEntries, entry)
 		}
 		if _, ok := base[key]; ok {
+			continue
+		}
+		// The launch resolves the default without a key, as update's drop does.
+		if w.Source == reposViewImageDefault && workflowKeyRedundant(config.Workflow{}, w.Entry, planDefault, node.DefaultEntry()) {
 			continue
 		}
 		if next == nil {
