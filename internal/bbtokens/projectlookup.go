@@ -149,12 +149,13 @@ func NewProjectLookup(records []Record, tokens BundleTokens, client *http.Client
 // "" is the answer "this token does not cover the repository", and it is the
 // answer for every case in which the question cannot be put or is refused: the
 // name is not a project record, the record states no project UUID, the bundle
-// holds no value for it, bitbucket.org answered 403 or 404, or the answer
-// itself states no project UUID. A caller that cannot be told yes must read no.
+// holds no value for it, or bitbucket.org answered 403 or 404. A caller that
+// cannot be told yes must read no.
 //
 // An error is the LOOKUP failing — a canonical that names no Bitbucket
-// repository, bitbucket.org unreachable, or a status that is neither an answer
-// nor a refusal — and no error carries the token's value.
+// repository, bitbucket.org unreachable, a status that is neither an answer nor
+// a refusal, or a 200 that names no project — and no error carries the
+// token's value.
 func (l *ProjectLookup) ProjectOf(ctx context.Context, canonical string, tok Name) (string, error) {
 	workspace, repo, err := splitCanonicalRepo(canonical)
 	if err != nil {
@@ -185,7 +186,7 @@ func (l *ProjectLookup) ProjectOf(ctx context.Context, canonical string, tok Nam
 	switch status {
 	case http.StatusOK:
 		if uuid == "" {
-			return "", nil
+			return "", fmt.Errorf("bitbucket.org named no project for %s", canonical)
 		}
 		l.hold(canonical, uuid, "")
 		return uuid, nil

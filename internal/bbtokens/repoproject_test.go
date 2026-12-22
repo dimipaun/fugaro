@@ -149,4 +149,14 @@ func TestRepoProjectNamedNoneIsAnError(t *testing.T) {
 	if err == nil || got != (projectpolicy.RepoProject{}) {
 		t.Fatalf("RepoProjectOf = %v, %v", got, err)
 	}
+
+	// The same through admission, where a project token's own lookup is what
+	// would cover the repository.
+	records := []Record{projectRecord(tokCI, projectUUID)}
+	snap := Snapshot{Bundle: testTokens{tokCI: "ci-value"}}
+	l = NewProjectLookup(records, snap.Bundle, f.client())
+	got, err = l.Admission(NewSelector(records, l, fakeStatus{}), snap).RepoProject(context.Background(), acmeApp)
+	if err == nil || got != (projectpolicy.RepoProject{}) {
+		t.Fatalf("project token: RepoProject = %v, %v", got, err)
+	}
 }
