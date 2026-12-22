@@ -424,3 +424,9 @@ func TestTightenUSDAndStopFractionTakeTheBaseline(t *testing.T) {
 		t.Errorf("a project that sets review_stop_fraction: %v, want 0.2", got)
 	}
 }
+
+func TestTightenHasNoEffortRule(t *testing.T) {
+	if tightenRule("agent.levels.l2.effort") != tightenReplace {
+		t.Fatal("a level's effort is ignored, not tightened")
+	}
+}
