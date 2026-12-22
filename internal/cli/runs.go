@@ -1218,6 +1218,9 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 	}
 	rows, dropped := gate.listed(rows)
 	noteDropped(f.warn, dropped)
+	if note := gate.lookupNote(); note != "" {
+		fmt.Fprintln(f.warn, note)
+	}
 	page, err := pageRows(rows, o.after, o.limit)
 	if err != nil {
 		return lsRead{}, err
@@ -1272,6 +1275,9 @@ func gateRead(gate accessRowGate, read lsRead, warn io.Writer) lsRead {
 		read.tot = runview.Sum(read.rows)
 	}
 	noteDropped(warn, dropped)
+	if note := gate.lookupNote(); note != "" {
+		fmt.Fprintln(warn, note)
+	}
 	return read
 }
 

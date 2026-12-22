@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -150,6 +151,11 @@ type routeFacts struct {
 	// accounts admitting it. The reach is allow_data_to where the node carries
 	// it and the allow_repos mirror otherwise (R6).
 	admissions map[string][]string
+	// byProject is the Bitbucket repositories a project pattern of the token
+	// block or of a record's coverage reaches, and unlooked those whose project
+	// could not be looked up: their route is not decided.
+	byProject map[string]bool
+	unlooked  map[string]error
 }
 
 // routeFactsOf reads what the derivation needs. It answers a routeSkip for
@@ -191,14 +197,55 @@ func routeFactsOf(ctx context.Context, r *initRun, lc *localcfg.Config) (routeFa
 	if err != nil {
 		return routeFacts{}, err
 	}
-	return routeFacts{
+	facts := routeFacts{
 		names:       names,
 		providerKey: r.credsProviderKey,
 		bitbucket:   r.credsBitbucket || r.credsBitbucketTyped,
 		appKey:      r.credsAppKey,
 		policy:      policy,
 		admissions:  admissions,
-	}, nil
+		byProject:   map[string]bool{},
+		unlooked:    map[string]error{},
+	}
+	if facts.bitbucket {
+		facts.lookUpProjects(ctx, lc)
+	}
+	return facts, nil
+}
+
+// lookUpProjects asks, once, about the Bitbucket repositories no plain pattern
+// reaches and a project pattern might.
+func (f routeFacts) lookUpProjects(ctx context.Context, lc *localcfg.Config) {
+	var lists [][]string
+	if t := f.policy.BitbucketToken; t != nil {
+		lists = append(lists, t.AllowRepos)
+	}
+	if ts := f.policy.BitbucketTokens; ts != nil {
+		for _, e := range ts.Entries {
+			lists = append(lists, e.Coverage)
+		}
+	}
+	var repos []string
+	for repo, entry := range lc.Repos {
+		if c, err := projectpolicy.Canonical(entry.Provider, repo); err == nil && entry.Provider == gitprov.KindBitbucket && !f.bitbucketReaches(c) {
+			repos = append(repos, c)
+		}
+	}
+	projects := newBBProjects(lc)
+	projects.Want(slices.Concat(lists...), repos...)
+	for _, c := range slices.Sorted(slices.Values(repos)) {
+		for _, list := range lists {
+			ok, err := projectpolicy.AdmitRepoIn(ctx, projects, list, f.policy.BitbucketProjectPins, c)
+			if err != nil {
+				f.unlooked[c] = err
+				break
+			}
+			if ok {
+				f.byProject[c] = true
+				break
+			}
+		}
+	}
 }
 
 // holder is where one kind of one repository's credentials is served from:
@@ -281,6 +328,9 @@ func (f routeFacts) modelServes(slug string) bool {
 // matched with MatchRepo, which is the one implementation of "does this
 // pattern admit this repository" (the selector uses it too, bbtokens).
 func (f routeFacts) bitbucketReaches(canonical string) bool {
+	if f.byProject[canonical] {
+		return true
+	}
 	if f.policy.BitbucketToken != nil && projectpolicy.AdmitRepo(f.policy.BitbucketToken.AllowRepos, canonical) {
 		return true
 	}
@@ -523,6 +573,9 @@ func (p *routePublication) rowFor(repo string, entry localcfg.Repo, facts routeF
 	if err != nil {
 		return unknown(fmt.Sprintf("its repository name is not one a record's key can be made from: %v", err))
 	}
+	if err := facts.unlooked[canonical]; err != nil {
+		return unknown(err.Error())
+	}
 	route := creds.Route{Version: creds.RouteVersion, Address: p.address}
 	for _, kind := range creds.Kinds {
 		route = routeWithKind(route, kind, facts.holder(kind, entry.Provider, canonical, slug))
@@ -704,6 +757,12 @@ func (p *routePublication) idle() (string, bool) {
 	switch {
 	case writes == 0 && removes == 0 && p.removes:
 		return p.why + ": this project publishes no route and has published none", true
+	case writes == 0 && removes == 0 && len(p.unknown) > 0:
+		var why []string
+		for _, u := range p.unknown {
+			why = append(why, safetext.Field(u.repo)+": "+u.why)
+		}
+		return fmt.Sprintf("%d route(s) published; undecided, left as they are: %s", len(p.rows), strings.Join(why, "; ")), true
 	case writes == 0 && removes == 0:
 		return fmt.Sprintf("every route of this project is published and carries what this installation's bundle and policy say (%d record(s) at %s)", len(p.rows), creds.RoutePathParent()), true
 	}
