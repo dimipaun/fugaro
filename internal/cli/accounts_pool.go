@@ -102,12 +102,11 @@ type accountsPoolWriteOptions struct {
 	allowUsers     []string
 	layer          string
 	yes            bool
-	// personal is --personal (PL9): the pool is the caller's OWN, kept at the
-	// installation's credentials service and served to the runs that caller
-	// launches, rather than an entry of this project's config. It carries none
-	// of the config flags above, because none of them has a field in that
-	// record.
-	personal bool
+	// shared is --shared: the pool is an entry of this project's config. Without
+	// it the pool is the caller's OWN, kept at the installation's credentials
+	// service and served to the runs that caller launches (D4761); it carries
+	// none of the config flags above, because none has a field in that record.
+	shared bool
 }
 
 func newAccountsPoolLsCmd() *cobra.Command {
@@ -567,7 +566,7 @@ session declares one like any other local-config write (D3425 as amended, AG3).`
 	f.StringVar(&o.owner, "owner", "", "the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has")
 	f.StringArrayVar(&o.allowUsers, "allow-user", nil, "another person the pool is served to, by email; repeat the flag for each. Left out, a pool that exists keeps the users it has")
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
-	f.BoolVar(&o.personal, "personal", false, "record the pool as YOUR OWN, at the installation's credentials service, rather than in this project's config: it is served to the runs you launch and to nobody else, its members are the names of containers of your own, and its flags are --rule and the member list alone")
+	f.BoolVar(&o.shared, "shared", false, "declare the pool in this project's config instead of keeping it as your own (served to the runs you launch and to nobody else). --owner, --allow-user, --strategy, --layer and --service-account need it")
 	return cmd
 }
 
@@ -577,6 +576,13 @@ session declares one like any other local-config write (D3425 as amended, AG3).`
 // answer and the document's own rules are the shared gate's (F4, T3), so the
 // pool's two writes ask for a layer exactly as `settings set` does.
 func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o accountsPoolWriteOptions) error {
+	if o.shared {
+		if err := poolMineRefusal(name, ""); err != nil {
+			return err
+		}
+	} else if err := poolAddSharedOnly(o); err != nil {
+		return err
+	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
@@ -585,7 +591,7 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	// admin gate's act and not this file's write: it is recorded at the
 	// installation's credentials service, keyed on the person's own verified
 	// subject (PL9, R26).
-	if o.personal {
+	if !o.shared {
 		return runAccountsPoolAddPersonal(cmd, name, members, o, lc)
 	}
 	if err := accessGateProject(cmd.Context(), lc, nil, "nothing was written", "declaring a model pool"); err != nil {
@@ -964,7 +970,7 @@ func accountsPoolNames(pools []config.Pool) string {
 // prints for the person to run at their own terminal: this same write, spelled
 // whole.
 func accountsPoolAddCommand(name string, members []string, o accountsPoolWriteOptions) string {
-	parts := []string{"fugaro", "accounts", "pool", "add", quoteWord(name)}
+	parts := []string{"fugaro", "accounts", "pool", "add", quoteWord(name), "--shared"}
 	for _, m := range members {
 		parts = append(parts, quoteWord(m))
 	}

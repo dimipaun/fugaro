@@ -43,7 +43,7 @@ func TestAccountsAddRefusesInAnAgentSession(t *testing.T) {
 		before := readFileString(t, path)
 		t.Setenv(accountsAddAgent, "1")
 
-		out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
+		out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a")
 		if err == nil {
 			t.Fatalf("the command wrote on a project that is not managed:\n%s", out)
 		}
@@ -63,7 +63,7 @@ func TestAccountsAddRefusesInAnAgentSession(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(marker, "1")
 
-			out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
+			out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a")
 			if err == nil {
 				t.Fatal("the command wrote in a coding agent's session")
 			}
@@ -117,7 +117,7 @@ func TestAccountsAddAsksNothing(t *testing.T) {
 	ownerAtTheTerminal(t)
 	writes := r.secretWrites(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -161,7 +161,7 @@ func TestAccountsAddRotationRerunRefusesInAnAgentSession(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(marker, "1")
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 			if err == nil {
 				t.Fatalf("a rotation re-run wrote in a coding agent's session:\n%s", out)
 			}
@@ -202,7 +202,7 @@ func TestAccountsAddRotationRerunAsksNothing(t *testing.T) {
 	ownerAtTheTerminal(t)
 	writes := r.secretWrites(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -228,7 +228,7 @@ func TestAccountsAddWideningAllowDataToIsRefusedInASession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil || err.Error() != accountsAddRefusalAgent {
 		t.Errorf("the declaration ended %v, want the agent refusal\n%s", err, out)
 	}

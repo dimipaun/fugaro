@@ -482,7 +482,7 @@ func TestAccountsAddClosesOnItsOwnStepsAndNotTheLoops(t *testing.T) {
 	cmd.SetIn(strings.NewReader(addToken() + "\n"))
 	cmd.SetOut(&both)
 	cmd.SetErr(&both)
-	cmd.SetArgs(NormalizeArgs([]string{"accounts", "add", "team-a"}))
+	cmd.SetArgs(NormalizeArgs([]string{"accounts", "add", "--shared", "team-a"}))
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("accounts add team-a: %v\n%s", err, both.String())
 	}

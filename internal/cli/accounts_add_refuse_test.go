@@ -39,7 +39,7 @@ func TestAccountsAddRefusesAName(t *testing.T) {
 
 			// The name goes after -- because one of the table's own cases
 			// starts with a dash, and a name is a name however it begins.
-			_, _, err := execute(t, "accounts", "add", "--", tc.name)
+			_, _, err := execute(t, "accounts", "add", "--shared", "--", tc.name)
 			if err == nil {
 				t.Fatalf("%q was accepted as an account name", tc.name)
 			}
@@ -75,7 +75,7 @@ func TestAccountsAddIgnoresTheProfileList(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocalTwoRepos)
 	ownerAtTheTerminal(t)
 
-	out, _, _ := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, _ := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if !strings.Contains(out, "declare claude_accounts.team-a;") {
 		t.Fatalf("the command did not reach its write for an account narrower than the profile:\n%s", out)
 	}
