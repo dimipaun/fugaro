@@ -75,7 +75,7 @@ func TestRunDefaultIsShort(t *testing.T) {
 		t.Errorf("the launch's first line is %q, want the step %q:\n%s", got, want, out)
 	}
 	for _, want := range []string{
-		"  branch fugaro/20260927-100000-abcd cut from main\n",
+		"  branch fugaro/20260927-100000-abcd--add-a-feature cut from main\n",
 		"  logs https://",
 	} {
 		if !strings.Contains(out, want) {
@@ -253,7 +253,7 @@ func TestRunWritesALog(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20260927-100000-abcd", "Add a feature"); err != nil {
 		t.Fatal(err)
 	}
-	if _, log := onlyLog(t, "run"); !strings.Contains(log, "branch fugaro/20260927-100000-abcd cut from main") {
+	if _, log := onlyLog(t, "run"); !strings.Contains(log, "branch fugaro/20260927-100000-abcd--add-a-feature cut from main") {
 		t.Errorf("the launch's log does not hold the branch it cut:\n%s", log)
 	}
 }

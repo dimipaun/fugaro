@@ -43,6 +43,8 @@ type gradeMigration struct {
 	// lines are what the converge's tail prints when it removes the blocks,
 	// for a run whose node write carries none (no grades left on the node).
 	lines []string
+	// all is every line the migration found, for the result's warnings.
+	all []string
 }
 
 // migrateGradesForPublish turns the grades into engines on a COPY of the config
@@ -96,14 +98,14 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 			// with its model, and its block goes like a migrated one, so the
 			// line does not come back on every update.
 			if !sameGradeEngine(have, gr.Model, ge.strength) {
-				lines = append(lines, fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, gr.Model))
+				lines = append(lines, g.named(fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, gr.Model)))
 			}
 			continue
 		}
 		g.settled = false
 		e := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: gr.Model}}}
 		if other := strengthHolder(catalog, ge.strength); other != "" {
-			lines = append(lines, fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, gr.Model))
+			lines = append(lines, g.named(fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, gr.Model)))
 		} else {
 			s := ge.strength
 			e.Strength = &s
@@ -289,7 +291,7 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 		n, onNode := node[ge.grade]
 		if inFile && f.Model != "" && (!onNode || n.Model != f.Model) {
 			if have, ok := catalog[ge.engine]; !ok || !sameGradeEngine(have, f.Model, ge.strength) {
-				lines = append(lines, fmt.Sprintf("grade %s differs from the published one: fugaro engines set %s --craft coder=%s --strength %d", ge.grade, ge.engine, f.Model, ge.strength))
+				lines = append(lines, g.named(fmt.Sprintf("grade %s differs from the published one: fugaro engines set %s --craft coder=%s --strength %d", ge.grade, ge.engine, f.Model, ge.strength)))
 			}
 		}
 		if !onNode || n.Model == "" {
@@ -300,13 +302,13 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 		}
 		if have, taken := catalog[ge.engine]; taken {
 			if !sameGradeEngine(have, n.Model, ge.strength) {
-				lines = append(lines, fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, n.Model))
+				lines = append(lines, g.named(fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, n.Model)))
 			}
 			continue
 		}
 		e := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: n.Model}}}
 		if other := strengthHolder(catalog, ge.strength); other != "" {
-			lines = append(lines, fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, n.Model))
+			lines = append(lines, g.named(fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, n.Model)))
 		} else {
 			s := ge.strength
 			e.Strength = &s
@@ -355,4 +357,12 @@ func gradesRemain(lc *localcfg.Config, configPath, layerPath string, node json.R
 		return "the node"
 	}
 	return ""
+}
+
+// named records a line --json's warnings carry: only the ones that say the
+// migration left something unmigrated, never a "now engine" success the
+// result would show for a node nothing was published to.
+func (g *gradeMigration) named(line string) string {
+	g.all = append(g.all, line)
+	return line
 }
