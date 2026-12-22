@@ -1419,6 +1419,11 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			continue
 		}
 		set := selfCommand() + " secrets set " + quoteWord(name)
+		if s.scopeLocalIn(tg, name) && !projectScopeName(s.e.lc, name, tg.repo) {
+			// Only the repository's project admits it, which the bare command
+			// does not look up.
+			set += " --project-wide"
+		}
 		if !s.scopeLocalIn(tg, name) {
 			// The line is a repository-scope store, and a name D2313 disables
 			// never reaches it: no shared job mounts a repository-level secret,

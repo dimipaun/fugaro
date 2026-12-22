@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -164,38 +166,33 @@ func doctorProjectPins(ctx context.Context, projects *bbProjects, lc *localcfg.C
 			}
 		}
 	}
-	var repos []string
-	for _, c := range doctorCanonicalRepos(lc) {
-		if strings.HasPrefix(c, "bitbucket/") {
-			repos = append(repos, c)
+	var out []doctorCheck
+	var pinned, unpinned []string
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		if _, ok := pinOf(p.BitbucketProjectPins, name); ok {
+			pinned = append(pinned, name)
+		} else {
+			unpinned = append(unpinned, name)
 		}
 	}
-	var out []doctorCheck
-	var unpinned []string
-	for _, name := range slices.Sorted(maps.Keys(named)) {
-		uuid := ""
-		for k, v := range p.BitbucketProjectPins {
-			if strings.EqualFold(k, name) {
-				uuid = v
-			}
+	// Asked as pin questions: a repository lookup has the pins applied, so a
+	// reused key would answer "none" and never be seen.
+	var ans creds.PersonProjectsAnswer
+	var askErr error
+	if len(pinned) > 0 {
+		req, err := pinRequest(ctx, lc, pinned)
+		if err == nil && len(req.Pins) > 0 {
+			req.Repositories = nil
+			ans, err = askPins(ctx, lc, req)
 		}
-		if uuid == "" {
-			unpinned = append(unpinned, name)
-			continue
-		}
-		ws, key, _ := strings.Cut(name, "/")
-		for _, repo := range repos {
-			if !strings.HasPrefix(repo, "bitbucket/"+ws+"/") {
-				continue
-			}
-			projects.Want([]string{"bitbucket/" + name + "/*"}, repos...)
-			proj, err := projects.RepoProject(ctx, repo)
-			if err == nil && strings.EqualFold(proj.Key, key) && !strings.EqualFold(proj.UUID, uuid) {
-				out = append(out, doctorCheck{ID: "bitbucket-project-repointed", Severity: "warning",
-					Problem: fmt.Sprintf("Bitbucket project %s is now another project than the pinned one; only the pinned one is admitted", pluginwire.Printable(name)),
-					Fix:     "to take the new one, remove the entry and add it again"})
-				break
-			}
+		askErr = err
+	}
+	for _, name := range pinned {
+		was, _ := pinOf(p.BitbucketProjectPins, name)
+		if got, _ := pinOf(ans.Pins, name); got != "" && !strings.EqualFold(got, was) {
+			out = append(out, doctorCheck{ID: "bitbucket-project-repointed", Severity: "warning",
+				Problem: fmt.Sprintf("Bitbucket project %s is now another project than the pinned one; only the pinned one is admitted", pluginwire.Printable(name)),
+				Fix:     "to take the new one, remove the entry and add it again"})
 		}
 	}
 	if len(unpinned) > 0 {
@@ -203,7 +200,7 @@ func doctorProjectPins(ctx context.Context, projects *bbProjects, lc *localcfg.C
 			Problem: "Bitbucket projects matched by key, not pinned: " + pluginwire.Printable(namesCapped(unpinned)),
 			Fix:     selfCommand() + " project policy publish"})
 	}
-	if err := projects.failure(); err != nil {
+	if err := cmp.Or(projects.failure(), askErr); err != nil {
 		out = append(out, doctorCheck{ID: "bitbucket-project-unread", Severity: "warning",
 			Problem: oneLineCLI(err.Error()), Fix: "rerun doctor when the credentials service answers"})
 	}

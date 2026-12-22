@@ -15,7 +15,9 @@ import (
 
 func bbPinChecks(t *testing.T, pins projectpolicy.ProjectPins) map[string]string {
 	t.Helper()
-	useFakeProjects(t, &fakeProjects{keys: map[string]string{"bitbucket/ws/a": "CORE"}})
+	// The service applies pins to a repository lookup, so a reused key is
+	// "none" there and only the pin question shows the new UUID.
+	useFakeProjects(t, &fakeProjects{keys: map[string]string{"bitbucket/ws/a": ""}, uuids: map[string]string{"ws/core": "uuid-new"}})
 	lc := &localcfg.Config{Repos: map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}}}
 	got := map[string]string{}
 	for _, c := range doctorProjectPins(context.Background(), newBBProjects(lc), lc, &projectpolicy.Policy{
@@ -32,7 +34,6 @@ func TestDoctorNamesUnpinnedProject(t *testing.T) {
 	}
 }
 
-// The fake answers no UUID, which is not the pinned one.
 func TestDoctorNamesRepointedPin(t *testing.T) {
 	got := bbPinChecks(t, projectpolicy.ProjectPins{"ws/core": "uuid-old"})
 	if len(got) != 1 || !strings.Contains(got["bitbucket-project-repointed"], "ws/core") {

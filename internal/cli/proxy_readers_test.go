@@ -23,10 +23,10 @@ func proxyKeyConfig(proxy bool) *localcfg.Config {
 func TestDoctorReadsNoProxyKey(t *testing.T) {
 	for _, proxy := range []bool{true, false} {
 		lc := proxyKeyConfig(proxy)
-		if ok, err := bitbucketAdmits(context.Background(), nil, lc, "workspace-a/repo-a"); err != nil || !ok {
+		if ok, err := bitbucketAdmits(context.Background(), nil, lc, nil, "workspace-a/repo-a"); err != nil || !ok {
 			t.Errorf("proxy=%t: repository not admitted, want admitted whatever the key says", proxy)
 		}
-		if got, _ := proxiedBitbucketRepos(context.Background(), nil, lc); len(got) != 1 {
+		if got, _ := proxiedBitbucketRepos(context.Background(), nil, lc, nil); len(got) != 1 {
 			t.Errorf("proxy=%t: admitted repositories = %v, want one", proxy, got)
 		}
 	}
@@ -34,7 +34,7 @@ func TestDoctorReadsNoProxyKey(t *testing.T) {
 	e := lc.ProjectSecrets[config.BitbucketSecret]
 	e.AllowDataTo = []string{"workspace-b/*"}
 	lc.ProjectSecrets[config.BitbucketSecret] = e
-	if ok, _ := bitbucketAdmits(context.Background(), nil, lc, "workspace-a/repo-a"); ok {
+	if ok, _ := bitbucketAdmits(context.Background(), nil, lc, nil, "workspace-a/repo-a"); ok {
 		t.Error("a written allow list must still narrow admission")
 	}
 }

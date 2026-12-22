@@ -280,3 +280,15 @@ func TestSecretsStageProjectLookup(t *testing.T) {
 		}
 	}
 }
+
+// A secret only the repository's Bitbucket project admits is stored by name
+// with --project-wide: the bare command looks no project up.
+func TestLeftCommandProjectWide(t *testing.T) {
+	r := listRig(t)
+	r.e.lc.WorkflowSecrets = map[string]config.ProjectSecret{"nexus-pass": {AllowDataTo: []string{"acme/core/*"}}}
+	tg := &secretTarget{repo: "acme/app", provider: "bitbucket", project: projectpolicy.RepoProject{Key: "CORE"}}
+	cmds := r.stage.leftCommands(tg, []string{"nexus-pass"}, nil)
+	if len(cmds) != 1 || !strings.HasSuffix(cmds[0], "secrets set nexus-pass --project-wide") {
+		t.Errorf("fix lines %q, want the --project-wide store of nexus-pass", cmds)
+	}
+}
