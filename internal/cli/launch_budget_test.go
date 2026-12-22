@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -1345,6 +1346,17 @@ func TestOlderCLIIsToldToUpgrade(t *testing.T) {
 	for _, bad := range []string{"publish --delete", "rewrites the node in place", "refresh the runner image", policySince} {
 		if strings.Contains(msg, bad) {
 			t.Errorf("policySkewRefusal of a version-%d node over a version-%d binary says %q, which is another state's remedy: %s", ve.Found, ve.Understood, bad, msg)
+		}
+	}
+}
+
+func TestBudgetBranchOnlyForImplementingModes(t *testing.T) {
+	const id = "20260101-000000-ab12"
+	for mode, want := range map[string]string{"": "fugaro/" + id, recipe.ModeImplement: "fugaro/" + id,
+		recipe.ModeReview: "", recipe.ModeArtifact: "", recipe.ModeEvaluate: ""} {
+		got, err := budgetBranch(&task.Spec{RunID: id, Mode: mode})
+		if err != nil || got != want {
+			t.Errorf("mode %q: budgetBranch = %q, %v, want %q", mode, got, err, want)
 		}
 	}
 }
