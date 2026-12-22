@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -72,6 +73,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	rank := map[report.Kind]int{report.KindDone: 0, report.KindLeft: 1, report.KindFailed: 2}
 	kinds := map[string]report.Kind{}
 	steps := map[string][]string{}
+	resAt, resN := map[string]int{}, map[string]int{}
 	other := 0
 	var todo []string
 	for _, it := range items {
@@ -100,6 +102,15 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
 			kinds[g] = kind
 		}
+		// Two Terraform stages in one group read as one total, not "1 resource changed, 1 resource changed".
+		if n, ok := resourcesCount(text); ok {
+			if i, seen := resAt[g]; seen {
+				resN[g] += n
+				steps[g][i] = resourcesText(resN[g])
+				continue
+			}
+			resAt[g], resN[g] = len(steps[g]), n
+		}
 		steps[g] = append(steps[g], text)
 	}
 	b := report.SummaryBlock{Header: e.summaryHeader(o), Other: other, ASCII: boolFlag(r.cmd, "ascii")}
@@ -124,6 +135,19 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	}
 	b.Rerun = r.rep.RerunLine()
 	return b
+}
+
+// resourcesCount reads back the count resourcesText wrote.
+func resourcesCount(s string) (int, bool) {
+	num, ok := strings.CutSuffix(s, " resources changed")
+	if !ok {
+		num, ok = strings.CutSuffix(s, " resource changed")
+	}
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(num)
+	return n, err == nil
 }
 
 // summaryHeader is `fugaro update <release> · <project> (<GCP project>) ·
