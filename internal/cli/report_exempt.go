@@ -310,6 +310,7 @@ var exemptAnswers = map[string]string{
 	"project repos set":          "writes one repository's workflow selection or one job profile, and prints the row it wrote",
 	"project routing set":        "writes the project's routing posture into this machine's project config, and prints it",
 	"project routing unset":      "removes the project's routing posture from this machine's project config, and prints the result",
+	"project use":                "sets or prints this machine's default project, and prints it",
 	"project repos rm":           "removes one repository from the policy's allow-list, and prints what it dropped",
 	"project sync":               "offers the installed repositories the allow-list does not admit, printing its own account by hand",
 	"recipes publish":            "publishes one recipe to the project, printing its own account of the write by hand",

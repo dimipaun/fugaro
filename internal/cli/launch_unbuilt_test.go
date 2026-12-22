@@ -25,6 +25,7 @@ func unbuiltWorld(t *testing.T, deployed string) *projectJobFixture {
 	t.Helper()
 	f := newUnmappedProjectJobFixtureEntry(t, `"github/acme/app"`, deployed)
 	f.appendConfig(t, unmappedMarkedDefaultCatalogYAML)
+	publishMarkedDefaultNode(t, f)
 	projectJobCheckout(t)
 	return f
 }
@@ -104,6 +105,7 @@ func TestLaunchNotDeployedKeepsItsLineWhenTheReadFails(t *testing.T) {
 
 func TestLaunchLineOfALongEntryStaysUnder140(t *testing.T) {
 	f := newUnmappedProjectJobFixtureEntry(t, `"github/acme/app"`, "node")
+	publishMarkedDefaultNode(t, f)
 	long := strings.Repeat("a", 40)
 	f.appendConfig(t, "image_catalog:\n  entries:\n    - name: "+long+"\n      source: { kind: inline, inline: \"ARG FUGARO_BASE\\nFROM ${FUGARO_BASE}\\n\" }\n      default: true\n")
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))

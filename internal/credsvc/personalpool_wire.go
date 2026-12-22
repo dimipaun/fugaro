@@ -2,8 +2,7 @@ package credsvc
 
 // The list and remove routes' wire (D4767, D4768). Contract: neither body names
 // an owner and none carries a value; the service keys both on the caller's
-// verified subject and serves the launcher class alone. Until the handlers land
-// the server answers 404.
+// verified subject and serves the launcher class alone.
 const (
 	PersonalPoolListPath = "/v1/pool/personal/list"
 	PersonalPoolRmPath   = "/v1/pool/personal/rm"

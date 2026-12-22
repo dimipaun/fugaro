@@ -86,7 +86,7 @@ func TestCraftAccessIsRetired(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 	}
-	for _, want := range []string{"crafts.coder.access", "is retired", "`fugaro routing set`", "`fugaro accounts pool add`", "nothing was written"} {
+	for _, want := range []string{"crafts.coder.access", "is retired", "`fugaro routing set`", "`fugaro accounts pool add --shared`", "nothing was written"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}

@@ -734,6 +734,7 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 	if have.PR != pr || have.Task != text || have.Batch != o.batch || (o.title != "" && have.Title != o.title) || string(a) != string(b) || (o.recipe != "" && o.recipe != haveRecipe) ||
 		(o.token != "" && token != cmp.Or(have.OAuthToken, config.DefaultClaudeAccount)) ||
 		(o.planTask != "" && have.PlanTask != o.planTask) ||
+		(o.draft && !have.Draft) ||
 		(o.rigor != "" && string(have.Rigor) != o.rigor) ||
 		(o.ownerRuled != "" && have.OwnerRuled != o.ownerRuled) ||
 		(o.tier != "" && string(have.Tier) != o.tier) ||
@@ -980,6 +981,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: repo, Ref: c.Ref, BaseBranch: specBaseBranch(c.Ref), Workflow: workflow, Task: text,
 		Title:          title,
 		PlanTask:       o.planTask,
+		Draft:          o.draft,
 		CompressionOff: c.CompressionOff,
 		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,

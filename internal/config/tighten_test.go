@@ -128,17 +128,6 @@ func TestTightenOnly(t *testing.T) {
 			tightText: "0.9",
 			get:       func(c *Config) string { return ftoa(c.Agent.ReviewStopFraction) },
 		},
-		{
-			name:      "levels_effort",
-			project:   "{ git: { provider: github }, agent: { levels: { l3: { effort: medium } } } }",
-			loose:     "agent:\n  levels:\n    l3: { effort: low }\n",
-			tight:     "agent:\n  levels:\n    l3: { effort: xhigh }\n",
-			path:      "agent.levels.l3.effort",
-			projText:  "medium",
-			looseText: "low",
-			tightText: "xhigh",
-			get:       func(c *Config) string { return c.Agent.Levels.L3.Effort },
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := tightenLayer(t, tc.project)
@@ -198,12 +187,12 @@ func TestTightenOnly(t *testing.T) {
 	t.Run("levels_none", func(t *testing.T) {
 		// A level on beats off: the project turns the level on and the
 		// repository turns it off, so the off is dropped and recorded.
-		on := tightenLayer(t, "{ git: { provider: github }, agent: { levels: { l3: { effort: high } } } }")
+		on := tightenLayer(t, "{ git: { provider: github }, agent: { levels: { l3: { focus: high } } } }")
 		c, res, ps := Resolve([]byte(minimalRepo+"agent:\n  levels:\n    l3: { none: true }\n"), on)
 		if len(ps) > 0 {
 			t.Fatalf("the repository turns the project's level off: %s", problemsText(ps))
 		}
-		if l3 := c.Agent.Levels.L3; l3 == nil || l3.Off || l3.Effort != "high" {
+		if l3 := c.Agent.Levels.L3; l3 == nil || l3.Off || l3.Focus != "high" {
 			t.Errorf("the repository turns the project's level off: l3 = %+v, want the project's level on", l3)
 		}
 		want := []policy.Ignored{{Key: "agent.levels.l3.none", Value: "true", Effective: "false", Source: SourceProject}}
@@ -214,12 +203,12 @@ func TestTightenOnly(t *testing.T) {
 		// The other direction tightens, so it wins: a repository turns on a
 		// level the project turned off.
 		off := tightenLayer(t, "{ git: { provider: github }, agent: { levels: { l3: { none: true } } } }")
-		c, res, ps = Resolve([]byte(minimalRepo+"agent:\n  levels:\n    l3: { effort: xhigh }\n"), off)
+		c, res, ps = Resolve([]byte(minimalRepo+"agent:\n  levels:\n    l3: { focus: xhigh }\n"), off)
 		if len(ps) > 0 {
 			t.Fatalf("the repository turns the project's none back on: %s", problemsText(ps))
 		}
-		if l3 := c.Agent.Levels.L3; l3 == nil || l3.Off || l3.Effort != "xhigh" {
-			t.Errorf("the repository turns the project's none back on: l3 = %+v, want it on at xhigh", l3)
+		if l3 := c.Agent.Levels.L3; l3 == nil || l3.Off || l3.Focus != "xhigh" {
+			t.Errorf("the repository turns the project's none back on: l3 = %+v, want it on", l3)
 		}
 		if len(res.Ignored) != 0 {
 			t.Errorf("the repository turns the project's none back on: ignored = %+v, want none", res.Ignored)
@@ -314,7 +303,7 @@ func TestTightenOnly(t *testing.T) {
 // the file resolves with no problem of its own — release B, not release A, is
 // what refuses one.
 func TestProjectRaiseKeepsRepoFileValid(t *testing.T) {
-	l := tightenLayer(t, "{ git: { provider: github }, agent: { review_rounds: 8, max_budget_usd: 40, first_line_review: on, first_line_rounds: 3, adversarial_rounds: 9, review_stop_fraction: 0.9, levels: { l3: { effort: max, focus: project } } } }")
+	l := tightenLayer(t, "{ git: { provider: github }, agent: { review_rounds: 8, max_budget_usd: 40, first_line_review: on, first_line_rounds: 3, adversarial_rounds: 9, review_stop_fraction: 0.9, levels: { l3: { focus: project } } } }")
 	repo := minimalRepo + `agent:
   review_rounds: 1
   max_budget_usd: 100
@@ -323,7 +312,7 @@ func TestProjectRaiseKeepsRepoFileValid(t *testing.T) {
   adversarial_rounds: 1
   review_stop_fraction: 0.1
   levels:
-    l3: { effort: low, focus: repo }
+    l3: { focus: repo }
 `
 	c, res, ps := Resolve([]byte(repo), l)
 	if len(ps) > 0 {
@@ -333,14 +322,13 @@ func TestProjectRaiseKeepsRepoFileValid(t *testing.T) {
 		c.Agent.FirstLineRounds != 3 || c.Agent.AdversarialRounds != 9 || c.Agent.ReviewStopFraction != 0.9 {
 		t.Errorf("agent = %+v, want the project's values", c.Agent)
 	}
-	if l3 := c.Agent.Levels.L3; l3 == nil || l3.Effort != "max" || l3.Focus != "project\n\nrepo" {
-		t.Errorf("agent.levels.l3 = %+v, want the project's effort and both focus texts", l3)
+	if l3 := c.Agent.Levels.L3; l3 == nil || l3.Focus != "project\n\nrepo" {
+		t.Errorf("agent.levels.l3 = %+v, want both focus texts", l3)
 	}
 	want := []policy.Ignored{
 		{Key: "agent.adversarial_rounds", Value: "1", Effective: "9", Source: SourceProject},
 		{Key: "agent.first_line_review", Value: "off", Effective: "on", Source: SourceProject},
 		{Key: "agent.first_line_rounds", Value: "1", Effective: "3", Source: SourceProject},
-		{Key: "agent.levels.l3.effort", Value: "low", Effective: "max", Source: SourceProject},
 		{Key: "agent.max_budget_usd", Value: "100", Effective: "40", Source: SourceProject},
 		{Key: "agent.review_rounds", Value: "1", Effective: "8", Source: SourceProject},
 		{Key: "agent.review_stop_fraction", Value: "0.1", Effective: "0.9", Source: SourceProject},
@@ -434,5 +422,11 @@ func TestTightenUSDAndStopFractionTakeTheBaseline(t *testing.T) {
 	}
 	if got := TightenStopFraction(c, c.Agent.ReviewStopFraction); got != 0.2 {
 		t.Errorf("a project that sets review_stop_fraction: %v, want 0.2", got)
+	}
+}
+
+func TestTightenHasNoEffortRule(t *testing.T) {
+	if tightenRule("agent.levels.l2.effort") != tightenReplace {
+		t.Fatal("a level's effort is ignored, not tightened")
 	}
 }

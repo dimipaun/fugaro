@@ -146,7 +146,7 @@ func (l launcherPools) solePersonalPool(ctx context.Context, principal routing.P
 	if !ok {
 		return "", errNoDesignationStore
 	}
-	pools, err := personalPoolsOf(ctx, db, principal, project)
+	pools, err := personalPoolsOf(ctx, db, principal, project, false)
 	if err != nil {
 		return "", err
 	}

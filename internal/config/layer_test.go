@@ -1208,7 +1208,7 @@ func TestLayerLevelsOverlay(t *testing.T) {
 	repo := minimalRepo + `agent:
   levels:
     l1: { focus: the migration and its rollback }
-    l2: { effort: xhigh }
+    l2: { focus: watch auth }
 workflows:
   default:
     commands: { build: make, test: make test }
@@ -1224,8 +1224,8 @@ workflows:
 	if levels.L1.Model != "claude-haiku-4-5" || levels.L1.Effort != "low" || levels.L1.Focus != "the migration and its rollback" {
 		t.Errorf("agent.levels.l1 = %+v, want the project's model and effort beside the repository's focus", levels.L1)
 	}
-	if levels.L2.Model != "" || levels.L2.Effort != "xhigh" {
-		t.Errorf("agent.levels.l2 = %+v, want the repository's own effort and no model: a repository's level model is the project's", levels.L2)
+	if levels.L2.Model != "" || levels.L2.Focus != "watch auth" {
+		t.Errorf("agent.levels.l2 = %+v, want the repository's own focus and no model: a repository's level model is the project's", levels.L2)
 	}
 	if !levels.L3.Off || levels.L3.Model != "" {
 		t.Errorf("agent.levels.l3 = %+v, want the project's none", levels.L3)
@@ -1237,7 +1237,7 @@ workflows:
 		"agent.levels.l1.model":    SourceProject,
 		"agent.levels.l1.effort":   SourceProject,
 		"agent.levels.l1.focus":    SourceRepo,
-		"agent.levels.l2.effort":   SourceRepo,
+		"agent.levels.l2.focus":    SourceRepo,
 		"agent.levels.l3.none":     SourceProject,
 		"agent.adversarial_rounds": SourceProject,
 	} {
@@ -1252,11 +1252,11 @@ workflows:
 	_, ps = ParseProjectRepos([]byte(head+`defaults:
   agent:
     levels:
-      l2: { effort: auto }
+      l2: { focus: "two\nlines" }
     adversarial_rounds: 11
 `), testAnchor)
-	if !hasProblem(ps, "defaults.agent.levels.l2", `effort "auto" must be one of low, medium, high, xhigh, max`, 0) {
-		t.Errorf("defaults.agent.levels.l2 with effort: auto: %s", problemsText(ps))
+	if !hasProblem(ps, "defaults.agent.levels.l2", "holds a character it may not carry", 0) {
+		t.Errorf("defaults.agent.levels.l2 with a bad focus: %s", problemsText(ps))
 	}
 	if !hasProblem(ps, "defaults.agent.adversarial_rounds", "must be between 1 and 10", 0) {
 		t.Errorf("defaults.agent.adversarial_rounds: 11: %s", problemsText(ps))
@@ -1301,9 +1301,8 @@ func TestLayerLevelsNoneReplacesTheLevel(t *testing.T) {
 			name:       "the repository turns the project's none back on",
 			level:      "l3",
 			layerLevel: "      l3: { none: true }\n",
-			repoLevel:  "    l3: { effort: xhigh }\n",
-			effort:     "xhigh",
-			repoSource: "agent.levels.l3.effort",
+			repoLevel:  "    l3: { focus: x }\n",
+			repoSource: "agent.levels.l3.focus",
 			goneSource: "agent.levels.l3.none",
 		},
 		{
@@ -1318,9 +1317,8 @@ func TestLayerLevelsNoneReplacesTheLevel(t *testing.T) {
 			name:       "the repository turns the project's model-name none back on",
 			level:      "l3",
 			layerLevel: "      l3: { model: none }\n",
-			repoLevel:  "    l3: { effort: xhigh }\n",
-			effort:     "xhigh",
-			repoSource: "agent.levels.l3.effort",
+			repoLevel:  "    l3: { focus: x }\n",
+			repoSource: "agent.levels.l3.focus",
 			goneSource: "agent.levels.l3.none",
 		},
 	} {
