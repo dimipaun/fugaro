@@ -723,6 +723,11 @@ type run struct {
 	// read once (readonlyRead); what the guard put back is on the record.
 	readonly     []string
 	readonlyRead bool
+	// readonlyErr keeps a config refusal, so the line prints once.
+	readonlyErr error
+	// commitOf reads a ref's commit at bootstrap; nil is the repo's own. A
+	// seam: a failed read has no honest way to be made in a test.
+	commitOf func(context.Context, *gitops.Repo, string) (string, error)
 	// verifySettings is the verify settings bootstrap resolved from the
 	// workflow, handed to this run's own verifies from memory so a workflow.json
 	// the agent rewrites reaches neither the command nor the shard selection
@@ -3654,7 +3659,7 @@ func (r *run) checkoutTree(ctx context.Context, repo *gitops.Repo) error {
 		// (readBaseConfig), which is origin/<ref>, so it is fetched here.
 	default:
 		pending := r.restoreLFS(ctx, repo, ref)
-		if err := repo.CheckoutNewBranch(ctx, ref, "fugaro/"+r.spec.RunID); err != nil {
+		if err := repo.CheckoutNewBranch(ctx, ref, r.firstRunBranch()); err != nil {
 			return fmt.Errorf("checking out %s: %w", ref, err)
 		}
 		r.saveLFS(ctx, repo, pending)
@@ -4060,7 +4065,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 			return err
 		}
 	default:
-		branch := "fugaro/" + spec.RunID
+		branch := r.firstRunBranch()
 		r.rec.Branch = branch
 		// The start commit, read at once and locally: a checkpoint never
 		// pushes a tip at or behind it (nothing of the agent's yet), and it
@@ -4068,8 +4073,9 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// against (workBase) — the task's ref, which is not the base branch
 		// when the run was started from another one. Recorded as it is read,
 		// so what the guard compared against is in the record.
-		r.startSHA, startErr = repo.CommitOf(ctx, "refs/heads/"+branch)
-		r.rec.StartSHA = r.startSHA
+		if startErr = r.readStart(ctx, repo, branch); startErr != nil && r.guardCoversStart() {
+			return startErr
+		}
 		data, err := config.ReadFugaroYAML(filepath.Join(r.d.WorkDir, "fugaro.yaml"))
 		if err != nil {
 			return fmt.Errorf("reading fugaro.yaml at %s: %w", spec.Ref, err)
@@ -8182,6 +8188,9 @@ func (r *run) finalize(ctx context.Context) error {
 	if r.spec.ChangeSet != nil && ready {
 		held, verdict = true, runstore.VerdictShip
 		ready, reason = false, changeSetHoldReason(r.spec.ChangeSet)
+	} else if r.spec.Draft && ready {
+		held, ready, reason = true, false, draftOnRequestReason
+		r.rec.DraftOnRequest = true
 	}
 	// Finalize's push must not outlive its token either; a short reserve
 	// still asks for at least what bootstrap's fetch does.
@@ -8579,4 +8588,14 @@ func clipBody(body string, limit int) string {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}
 	return body
+}
+
+// firstRunBranch is the branch a first run pushes: the launcher's slugged
+// run_branch, which the credentials service mints into the identity, else the
+// bare one (a task from a launcher that predates the field).
+func (r *run) firstRunBranch() string {
+	if r.spec.RunBranch != "" {
+		return r.spec.RunBranch
+	}
+	return "fugaro/" + r.spec.RunID
 }

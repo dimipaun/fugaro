@@ -1025,6 +1025,21 @@ func TestPushRefusesNonRunBranches(t *testing.T) {
 	}
 }
 
+func TestPushGuardAcceptsASluggedRunBranch(t *testing.T) {
+	repo, remote := setup(t)
+	b := "fugaro/01JABCDEF--add-a-feature"
+	if err := repo.CheckoutNewBranch(ctx, "main", b); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CommitEmpty(ctx, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Push(ctx, b); err != nil {
+		t.Fatalf("Push(%q) = %v", b, err)
+	}
+	testutil.Git(t, remote, "rev-parse", "refs/heads/"+b)
+}
+
 func TestShowFile(t *testing.T) {
 	repo, remote := setup(t)
 	other := filepath.Join(t.TempDir(), "other")

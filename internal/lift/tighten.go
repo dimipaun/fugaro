@@ -45,8 +45,8 @@ import (
 //     config.DefaultReviewStopFraction for the stop rule. Those are the drops
 //     that end a run earlier than its file asks, which is what this item is
 //     named for.
-//   - A key whose baseline is the run's mode — a level's switch and effort,
-//     and the three round counts — is named nowhere here. update cannot know a
+//   - A key whose baseline is the run's mode — a level's switch and
+//     the three round counts — is named nowhere here. update cannot know a
 //     run's mode (the task, the paths and the request decide it), so the
 //     baseline belongs where the mode is known: RT2's own resolution at the
 //     run, which takes the tighter of the repository's value and the mode's
@@ -113,8 +113,6 @@ func tightenKindOf(path string) tightenKind {
 		return tightenReplace
 	}
 	switch {
-	case strings.HasSuffix(level, ".effort"):
-		return tightenRank
 	case strings.HasSuffix(level, ".none"):
 		return tightenSwitch
 	}
@@ -209,7 +207,7 @@ func levelOffLine(repo string, layer map[string]any, w tightenValue) string {
 	return fmt.Sprintf("%s: %s %s dropped; the project runs %s", repo, w.path, w.text, levelOf(w.path))
 }
 
-// levelOf is the review level a tighten path names: agent.levels.l2.effort is l2.
+// levelOf is the review level a tighten path names: agent.levels.l2.none is l2.
 func levelOf(path string) string {
 	segs := strings.Split(path, ".")
 	if len(segs) < 3 {
@@ -305,7 +303,7 @@ func silentTightenDrop(repo string, w tightenValue) string {
 }
 
 // tightenRankOf is a scalar's rank in its key's own order: off < auto < on for
-// agent.first_line_review, and its index in config.Efforts for an effort.
+// agent.first_line_review.
 func tightenRankOf(path, text string) (int, bool) {
 	switch path {
 	case "agent.first_line_review":
@@ -318,9 +316,6 @@ func tightenRankOf(path, text string) (int, bool) {
 			return 2, true
 		}
 		return 0, false
-	}
-	if i := slices.Index(config.Efforts, text); i >= 0 {
-		return i, true
 	}
 	return 0, false
 }

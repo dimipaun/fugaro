@@ -383,13 +383,13 @@ func TestPoolAddRefusesAFlowMemberList(t *testing.T) {
 func TestPoolRmDropsThePoolAndAnEmptyBlock(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	if _, _, err := execute(t, "accounts", "pool", "rm", "routes"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "rm", "routes", "--shared"); err != nil {
 		t.Fatalf("accounts pool rm: %v", err)
 	}
 	if block := accountsPoolBlock(t, path); strings.Contains(block, "name: routes") {
 		t.Errorf("the pool was not removed:\n%s", block)
 	}
-	out, _, err := execute(t, "accounts", "pool", "rm", "claude")
+	out, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared")
 	if err != nil {
 		t.Fatalf("accounts pool rm (last): %v\n%s", err, out)
 	}
@@ -417,7 +417,7 @@ func TestPoolRmDropsThePoolAndAnEmptyBlock(t *testing.T) {
 func TestPoolRmClearsTheCraftThatNamedThePool(t *testing.T) {
 	path := accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolCraftsOnPool+accountsPoolPools)
 
-	out, _, err := execute(t, "accounts", "pool", "rm", "claude")
+	out, _, err := execute(t, "accounts", "pool", "rm", "claude", "--shared")
 	if err != nil {
 		t.Fatalf("accounts pool rm with a craft naming the pool: %v\n%s", err, out)
 	}
@@ -451,7 +451,7 @@ func TestPoolRmRefusesAPoolThatIsNotDefined(t *testing.T) {
 	path := accountsPoolHome(t, "")
 	before := readFileString(t, path)
 
-	_, _, err := execute(t, "accounts", "pool", "rm", "claud")
+	_, _, err := execute(t, "accounts", "pool", "rm", "claud", "--shared")
 	if err == nil {
 		t.Fatal("an undefined pool was removed without a complaint")
 	}
@@ -484,7 +484,7 @@ func TestPoolWritesLandInAgentSession(t *testing.T) {
 			gone string
 		}{
 			{"add", []string{"accounts", "pool", "add", "--shared", "fresh", "oauth-one"}, "name: fresh", ""},
-			{"rm", []string{"accounts", "pool", "rm", "routes"}, "", "name: routes"},
+			{"rm", []string{"accounts", "pool", "rm", "routes", "--shared"}, "", "name: routes"},
 		} {
 			t.Run(marker+"/"+tc.name, func(t *testing.T) {
 				path := accountsPoolHome(t, "")

@@ -703,7 +703,7 @@ Subcommands:
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
-- `fugaro accounts pool rm` -- Remove a pool from this project's config
+- `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
 
@@ -881,8 +881,8 @@ selects by tier, so neither can walk an order that spans them, and a pool that
 names both is refused when it is declared. Name two pools, one per half, and let
 each craft's access name the one its stages need.
 
-The table is offline: it reads the selected project's config file and reaches no
-bucket, no database and no host.
+The project table is read from the selected project's config file; your own pools
+come from the credentials service, and one line says so when they were not read.
 
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
@@ -917,9 +917,13 @@ This command has no subcommands.
 
 ## `fugaro accounts pool rm`
 
-Remove a pool from this project's config
+Remove a pool of your own, or with --shared one from this project's config
 
-Remove pools.<NAME> from this project's config: the pool goes, and a craft whose
+Without --shared, remove your own pool NAME at the credentials service: your
+designation of it goes too, and the tokens in it stay. A coding agent's session
+is refused.
+
+With --shared, remove pools.<NAME> from this project's config: the pool goes, and a craft whose
 access names it is cleared with it rather than left pointing at nothing.
 
 A pool is declared in this installation's own config, and this command removes
@@ -945,6 +949,7 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
+| `--shared` | bool | `false` | no | remove the pool from this project's config instead of removing one of your own |
 
 Subcommands:
 
@@ -3822,7 +3827,7 @@ Write one engine into this machine's project layer file: `defaults.engines.NAME`
 replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
 may repeat; crafts left out come from --extends, one level only. --strength N
 orders the engine for the escalation ladder; given alone, it sets only the
-strength of an engine the file already holds.
+strength of an engine the file holds, or copies one only the published policy holds.
 
 The catalog is checked before a byte is written. The write ends with
 `next: fugaro update`, which publishes it; it asks nothing.
@@ -7281,6 +7286,7 @@ Subcommands:
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
+- `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project profile` -- The project's job profiles: the shapes its jobs are deployed as
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -7535,6 +7541,63 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for break |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project orchestrator`
+
+Turn the project's orchestrator off or on
+
+Usage: `fugaro project orchestrator`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for orchestrator |
+
+Subcommands:
+
+- `fugaro project orchestrator off` -- Publish orchestrator_enabled: false; the daemon launches nothing
+- `fugaro project orchestrator on` -- Clear orchestrator_enabled; the daemon launches runs again
+
+## `fugaro project orchestrator off`
+
+Publish orchestrator_enabled: false; the daemon launches nothing
+
+Usage: `fugaro project orchestrator off`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for off |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project orchestrator on`
+
+Clear orchestrator_enabled; the daemon launches runs again
+
+Usage: `fugaro project orchestrator on`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for on |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
@@ -9370,6 +9433,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the credentials service serves the read: on GitHub it needs the App installed on the repository. Refused where the installation's credentials service does not serve the repository |
 | `--continues` | string | "" | no | continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves |
+| `--draft` | bool | `false` | no | keep the pull request a draft: the run does every stage, then leaves it unreviewed and not ready for a person to mark; a --pr follow-up needs it again |
 | `--engine` | string | "" | no | start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given |
 | `--env` | stringArray | `[]` | no | set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own |
 | `--fan-out` | bool | `false` | no | launch one independent run of the brief per repository --repo and --repo-glob select, under one batch label (--batch, else fanout-<first run id>): every member is judged before the first run starts, and a refused one stops the launch. Each --context ref is pinned once, so every run reads the same commit. Refused with --change-set, --pr, --attempts, --run-id, --retry, --continues and --plan-task |

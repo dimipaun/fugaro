@@ -38,6 +38,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -295,8 +296,11 @@ type chainWorld struct {
 	side  *e2eSide
 	svc   *e2eService
 
-	google  *e2eGoogle
-	now     time.Time
+	google *e2eGoogle
+	now    time.Time
+	// source replaces the bundle's one document with one that also reads
+	// per-secret containers, which a person's own pool needs.
+	source  credsvc.BundleSource
 	launch  string
 	runTok  string
 	jobTok  string
@@ -354,7 +358,7 @@ func (w *chainWorld) answers() {
 	srv, err := credsvc.NewServer(credsvc.Config{
 		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(io.Discard, nil),
-		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
+		Bundles:         &credsvc.BundleLoader{Source: cmp.Or[credsvc.BundleSource](w.source, e2eBundle{chainBundleDoc(t)})},
 		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
@@ -453,7 +457,25 @@ type chainLaunchRun struct {
 // launcher's own environment answer — which is where claim 5 is read.
 func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 	t := w.t
-	run := "20261129-120000-" + map[string]string{chainAppRepo: "aa11", chainOtherRepo: "bb22"}[repo]
+	r, warned := w.launchChainRun(prov, repo, account, "20261129-120000-"+map[string]string{chainAppRepo: "aa11", chainOtherRepo: "bb22"}[repo])
+	if len(r.env) != 1 {
+		t.Fatalf("the launch hands the run the environment %v, want one entry: a run of a migrated installation is served under a slip (%s)", r.env, warned)
+	}
+	name, id, _ := strings.Cut(r.env[0], "=")
+	if name != envSlip || !slipIDUsable(id) {
+		t.Fatalf("the launch's environment entry is %q, want the run's slip id: %s", r.env[0], warned)
+	}
+	r.slip = id
+	r.claim = r.claimSlip()
+	return r
+}
+
+// launchChainRun is the launch up to the slip's grant: the run's environment
+// as the launcher builds it, and what the launch warned. A grant the service
+// refuses is a warning and an empty environment, and a caller that expects one
+// reads it here.
+func (w *chainWorld) launchChainRun(prov, repo, account, run string) (*chainLaunchRun, string) {
+	t := w.t
 	r := &chainLaunchRun{
 		w: w, run: run, account: account, repo: repo, prov: prov,
 		slug: chainSlug(t, prov, repo),
@@ -487,16 +509,7 @@ func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 		t.Fatalf("the launch's slip was refused: %v", err)
 	}
 	r.env = slipEnv
-	if len(r.env) != 1 {
-		t.Fatalf("the launch hands the run the environment %v, want one entry: a run of a migrated installation is served under a slip (%s)", r.env, warned.String())
-	}
-	name, id, _ := strings.Cut(r.env[0], "=")
-	if name != envSlip || !slipIDUsable(id) {
-		t.Fatalf("the launch's environment entry is %q, want the run's slip id: %s", r.env[0], warned.String())
-	}
-	r.slip = id
-	r.claim = r.claimSlip()
-	return r
+	return r, warned.String()
 }
 
 // env is the launch's own environment over the migrated configuration: the
@@ -966,7 +979,7 @@ func (w *chainWorld) consoleDocuments(t *testing.T, ctx context.Context) (run, p
 	// No bundle was read for this recording: the console's fixture is the
 	// document of a run, and a run process reads none (readCredentialsBundle's
 	// own fence), so no member carries in_bundle (R2, D4153).
-	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures, accountsPoolBundle{}); err != nil {
+	if err := writeAccountsPoolLsJSON(&poolBuf, w.lc, w.lc.Pools, figures, accountsPoolBundle{}, nil); err != nil {
 		t.Fatalf("writing the recorded pools document: %v", err)
 	}
 	return runBuf.Bytes(), poolBuf.Bytes()

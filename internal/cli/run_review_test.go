@@ -263,16 +263,16 @@ func TestRunReviewLevelsFlagWritesTaskField(t *testing.T) {
 		t.Fatalf("review_levels = %+v, want none without the flag", spec.ReviewLevels)
 	}
 	// A document this launcher refuses is refused before any cloud call: an
-	// effort outside the closed set is the launcher's mistake, and a runner
-	// would never refuse it (L1.1).
+	// unknown key is the launcher's mistake, and a runner would never refuse
+	// it (L1.1).
 	bad := filepath.Join(dir, "bad.yaml")
-	if err := os.WriteFile(bad, []byte("l2:\n  effort: veryhigh\n"), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte("l2:\n  efforts: high\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := len(f.run.Executions())
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261007-100000-abcf", "--review-levels", bad, "do the thing")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "effort") {
-		t.Fatalf("err = %v, want a refused effort", err)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "efforts") {
+		t.Fatalf("err = %v, want a refused unknown key", err)
 	}
 	if n := len(f.run.Executions()); n != before {
 		t.Fatalf("the refused launch started %d executions, want the %d it ran before", n, before)
