@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -581,6 +582,25 @@ func TestNonAdminCannotListTheSharedScope(t *testing.T) {
 	}
 	if len(answer.Secrets) != 1 || answer.Secrets[0].ID != shared || answer.Secrets[0].Scope != ScopeShared {
 		t.Fatalf("the admin's list answer is %+v, want %s in the shared scope", answer.Secrets, shared)
+	}
+}
+
+// TestIntakeMissingAdminListNamesTheFix: a list object that is not there is
+// the one read failure the caller can fix, so the refusal says so; any other
+// read error keeps the catch-all sentence.
+func TestIntakeMissingAdminListNamesTheFix(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("%w: %w", errAdminListMissing, errors.New("gone")), "run fugaro update"},
+		{errors.New("the derived list could not be read"), "could not read the state"},
+	} {
+		f := newFixtureAdmins(t, []string{testOwnerEmail, testAdminEmail}, fakeAdmins{err: c.err})
+		w := f.post(t, ListPath, f.token(t, testAdminEmail, testAdminSub), `{"scope":"shared"}`)
+		if w.Code != http.StatusServiceUnavailable || errorType(t, w) != ErrorStateUnavailable || !strings.Contains(w.Body.String(), c.want) {
+			t.Fatalf("with %v: got %d %s, want 503 %s naming %q", c.err, w.Code, w.Body.String(), ErrorStateUnavailable, c.want)
+		}
 	}
 }
 

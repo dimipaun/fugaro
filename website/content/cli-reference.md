@@ -199,8 +199,12 @@ Subcommands:
 
 Declare a named Claude account
 
-Declare a named Claude OAuth account in this project, and converge the
-installation on it.
+Store a Claude token of your own and put it in your pool (--pool, default mine,
+created if missing). It is served to the runs you launch and to nobody else, and
+writes no config. Run it at your own terminal: an agent's session is refused.
+
+With --shared, declare a named Claude OAuth account in this project instead, and
+converge the installation on it.
 
 It declares claude_accounts.<name>. The account serves every repository the
 project admits (allow_repos), through the credentials service.
@@ -268,8 +272,8 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
-| `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes |
-| `--pool` | string | "" | no | put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--pool` | string | "" | no | put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--shared` | bool | `false` | no | declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
 
 Subcommands:
@@ -707,8 +711,12 @@ Subcommands:
 
 Declare a pool with these members, in this order
 
-Declare pools.<NAME> in this project: the credentials it walks, in the order it
-walks them, and the people it is served to.
+Declare a pool of your own: NAME and the containers of yours it walks (--rule
+sets how). It is served to the runs you launch and to nobody else, and writes no
+config. An agent's session is refused.
+
+With --shared, declare pools.<NAME> in this project: the credentials it walks, in
+the order it walks them, and the people it is served to.
 
 The members are credential names the same config defines (fugaro accounts ls
 names the accounts; the Claude OAuth ones a credential entry each), and they are
@@ -753,8 +761,9 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-A pool names only accounts this config already declares, so a coding agent's
-session declares one like any other local-config write (D3425 as amended, AG3).
+A shared pool names only accounts this config already declares, so a coding
+agent's session declares one like any other local-config write (D3425 as amended,
+AG3).
 
 Usage: `fugaro accounts pool add NAME [MEMBER...]`
 
@@ -766,9 +775,9 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--layer` | string | "" | no | the layer to write (local, project, repo) |
 | `--owner` | string | "" | no | the person the pool is served to, by email: the owner a craft's access is checked against. Left out, a pool that exists keeps the owner it has |
-| `--personal` | bool | `false` | no | record the pool as YOUR OWN, at the installation's credentials service, rather than in this project's config: it is served to the runs you launch and to nobody else, its members are the names of containers of your own, and its flags are --rule and the member list alone |
 | `--rule` | string | "" | no | how the service picks among the members the pool can use (ordered, round-robin, failover). Left out, a pool that exists keeps the rule it has and is served by its strategy |
 | `--service-account` | string | "" | no | the address of the service account this pool belongs to, written as the pool's principal |
+| `--shared` | bool | `false` | no | declare the pool in this project's config instead of keeping it as your own (served to the runs you launch and to nobody else). --owner, --allow-user, --strategy, --layer and --service-account need it |
 | `--strategy` | string | "" | no | how the pool walks its members: failover (the default: try them in order) or round-robin (share the load). Left out, a pool that exists keeps the strategy it has |
 
 Subcommands:
@@ -860,7 +869,7 @@ This command has no subcommands.
 
 List the named pools and the members each one walks
 
-List the pools the installation's own config defines (pools, docs/model-crafts/spec.md §2): each pool's
+List the shared pools the installation's own config defines (pools, docs/model-crafts/spec.md §2): each pool's
 strategy, its members in the order it walks them, and which half of a run
 serves them.
 

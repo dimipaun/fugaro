@@ -18,7 +18,7 @@ func TestAgentSessionCannotAddAnAccount(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("an agent session added an account:\n%s", out)
 	}
@@ -47,7 +47,7 @@ func TestOwnerTerminalAddsAnAccount(t *testing.T) {
 	writes := r.secretWrites(t)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "team-a")
+	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("the owner's own terminal was refused: %v\n%s", err, out)
 	}
