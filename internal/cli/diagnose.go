@@ -1442,7 +1442,11 @@ func diagnoseMessages(ctx context.Context, env *cloudEnv, s *runstore.Store, rec
 				continue
 			}
 			if !asked {
-				pr, note = diagnoseOpenPR(ctx, env, repo, s.RunID(), warn)
+				branch := gitops.RunBranchPrefix + s.RunID()
+				if ts, err := readTask(ctx, env, s.Slug(), s.RunID()); err == nil && ts.RunBranch != "" {
+					branch = ts.RunBranch
+				}
+				pr, note = diagnoseOpenPR(ctx, env, repo, branch, warn)
 				asked = true
 			}
 			f.Line, f.LineNote = messageResendLine(repo, pr, f.Text), note
@@ -1534,7 +1538,7 @@ var openDiagnoseProvider = OpenProvider
 // the line would then follow up on. Every failure is a note and never an error:
 // the diagnosis is about the run, and this is one line of it that could not be
 // built.
-func diagnoseOpenPR(ctx context.Context, env *cloudEnv, repo, runID string, warn io.Writer) (int, string) {
+func diagnoseOpenPR(ctx context.Context, env *cloudEnv, repo, branch string, warn io.Writer) (int, string) {
 	co := checkoutConfig(ctx, repo)
 	if co == nil {
 		co = &config.Config{}
@@ -1557,7 +1561,6 @@ func diagnoseOpenPR(ctx context.Context, env *cloudEnv, repo, runID string, warn
 	if !ok {
 		return 0, fmt.Sprintf("%s cannot read a pull request by its source branch", pluginwire.Printable(kind))
 	}
-	branch := gitops.RunBranchPrefix + runID
 	info, found, err := r.PullRequestByBranch(ctx, branch)
 	switch {
 	case err != nil:
