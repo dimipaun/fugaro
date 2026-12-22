@@ -1678,3 +1678,21 @@ func TestTroubleshootCloudTierOpensTheNamedProject(t *testing.T) {
 		t.Fatalf("the cloud tier planned with %+v, want project borealis", got)
 	}
 }
+
+// Mutation (run, restore): readTroubleshootResolution(ctx, cloudOptions{}) in
+// runTroubleshoot.
+func TestTroubleshootEvidenceConfigNamesTheFlagsProject(t *testing.T) {
+	x := tsSetup(t)
+	tsSecondProject(t)
+	x.id = tsFailedLog(t, time.Now().UTC(), "error: the project layer refuses it", "Failed in 2.1s")
+	if _, _, err := tsRun(t, x, "--project", "borealis"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile(filepath.Join(x.reqs[0].EvidenceDir, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cfg), "borealis") {
+		t.Fatalf("the evidence config does not name borealis:\n%s", cfg)
+	}
+}

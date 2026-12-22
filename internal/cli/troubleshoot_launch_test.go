@@ -328,3 +328,25 @@ func TestTroubleshootLaunchWritesNoTaskWhenRefused(t *testing.T) {
 		t.Errorf("the refused launch left %s behind (%d entries), want it untouched", dir, len(entries))
 	}
 }
+
+// TestTroubleshootPlanOpensTheConfigTheFlagNames: the project's config lives
+// outside the projects directory and nothing else points at it, so only the
+// command's own --config lets the plan open the project.
+//
+// Mutation (run, restore): openCloud(ctx, cloudOptions{}) in troubleshootPlanJob.
+func TestTroubleshootPlanOpensTheConfigTheFlagNames(t *testing.T) {
+	tcLaunchFixture(t)
+	path := os.Getenv("FUGARO_CONFIG")
+	moved := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+	job, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{config: moved})
+	if err != nil {
+		t.Fatalf("planning with --config: %v", err)
+	}
+	if job.env.lc.Name != "aurora" {
+		t.Fatalf("the plan opened project %q, want aurora", job.env.lc.Name)
+	}
+}

@@ -1643,8 +1643,12 @@ flag	tell	value		--project
 flag	tell	value		--region
 flag	troubleshoot	bool		--json
 flag	troubleshoot	bool	-h	--help
+flag	troubleshoot	value		--config
+flag	troubleshoot	value		--gcp-project
 flag	troubleshoot	value		--max-budget-usd
 flag	troubleshoot	value		--max-turns
+flag	troubleshoot	value		--project
+flag	troubleshoot	value		--region
 flag	update	bool		--ask
 flag	update	bool		--bake-repos
 flag	update	bool		--check
