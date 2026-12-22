@@ -16,6 +16,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -369,6 +370,121 @@ func TestAccountsAddOwnPoolRefusesAnAgentSession(t *testing.T) {
 			}
 			if len(*calls) != 0 || len(*seen) != 0 {
 				t.Errorf("%s reached a service: %#v %#v", env, *calls, *seen)
+			}
+		})
+	}
+}
+
+func fakePersonalList(t *testing.T, pools []credsvc.PersonalPoolRecord, err error) *int {
+	t.Helper()
+	calls := 0
+	prev := accountsPoolPersonalListDo
+	accountsPoolPersonalListDo = func(context.Context, string) ([]credsvc.PersonalPoolRecord, error) {
+		calls++
+		return pools, err
+	}
+	t.Cleanup(func() { accountsPoolPersonalListDo = prev })
+	return &calls
+}
+
+func minePool() credsvc.PersonalPoolRecord {
+	return credsvc.PersonalPoolRecord{Pool: "mine", Rule: routing.RuleFailover, Members: []string{"one", "two"}}
+}
+
+func TestPoolLsShowsYourOwnPools(t *testing.T) {
+	intakeFixture(t)
+	fakePersonalList(t, []credsvc.PersonalPoolRecord{minePool()}, nil)
+	out, _, err := execute(t, "accounts", "pool", "ls")
+	if err != nil {
+		t.Fatalf("pool ls: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "your own pools") || !strings.Contains(out, "mine") || !strings.Contains(out, "one, two") {
+		t.Errorf("your own pools are not listed:\n%s", out)
+	}
+}
+
+func TestPoolLsJSONKeepsPoolsForTheProject(t *testing.T) {
+	intakeFixture(t)
+	fakePersonalList(t, []credsvc.PersonalPoolRecord{minePool()}, nil)
+	out, _, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil {
+		t.Fatalf("pool ls --json: %v\n%s", err, out)
+	}
+	var doc routing.PoolListDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("not a document: %v\n%s", err, out)
+	}
+	if len(doc.PersonalPools) != 1 || doc.PersonalPools[0].Name != "mine" {
+		t.Errorf("personal_pools = %#v, want mine", doc.PersonalPools)
+	}
+	for _, p := range doc.Pools {
+		if p.Name == "mine" {
+			t.Errorf("your own pool leaked into pools: %#v", doc.Pools)
+		}
+	}
+}
+
+func TestPoolLsWithoutTheServiceSaysSo(t *testing.T) {
+	intakeFixture(t)
+	fakePersonalList(t, nil, errors.New("the installation's credentials service could not be reached"))
+	out, _, err := execute(t, "accounts", "pool", "ls")
+	if err != nil {
+		t.Fatalf("pool ls: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "your own pools were not read") {
+		t.Errorf("no line says your own pools were not read:\n%s", out)
+	}
+	jout, _, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil || strings.Contains(jout, "personal_pools") {
+		t.Errorf("json: err %v, key present when unread:\n%s", err, jout)
+	}
+}
+
+func TestPoolLsInAnAgentSessionSkipsYourOwn(t *testing.T) {
+	intakeFixture(t)
+	t.Setenv("CLAUDECODE", "1")
+	calls := fakePersonalList(t, []credsvc.PersonalPoolRecord{minePool()}, nil)
+	out, errOut, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil {
+		t.Fatalf("pool ls: %v\n%s", err, out)
+	}
+	if *calls != 0 || !strings.Contains(errOut, "your own pools were not read") || strings.Contains(out, "personal_pools") {
+		t.Errorf("calls %d, stderr %q, output:\n%s", *calls, errOut, out)
+	}
+}
+
+func TestPoolRmRemovesYourOwn(t *testing.T) {
+	intakeFixture(t)
+	var got []string
+	prev := accountsPoolPersonalRmDo
+	accountsPoolPersonalRmDo = func(_ context.Context, _, pool string) (bool, error) {
+		got = append(got, pool)
+		return pool == "mine", nil
+	}
+	t.Cleanup(func() { accountsPoolPersonalRmDo = prev })
+	out, _, err := execute(t, "accounts", "pool", "rm", "mine")
+	if err != nil || !strings.Contains(out, "removed your pool mine") {
+		t.Fatalf("rm: %v\n%s", err, out)
+	}
+	if _, _, err := execute(t, "accounts", "pool", "rm", "other"); err == nil {
+		t.Error("removing a pool you do not hold succeeded")
+	}
+	if strings.Join(got, ",") != "mine,other" {
+		t.Errorf("calls = %v", got)
+	}
+}
+
+func TestPoolRmRefusesAnAgentSession(t *testing.T) {
+	for _, env := range []string{"CLAUDECODE", "FUGARO_RUN"} {
+		t.Run(env, func(t *testing.T) {
+			intakeFixture(t)
+			t.Setenv(env, "1")
+			calls := 0
+			prev := accountsPoolPersonalRmDo
+			accountsPoolPersonalRmDo = func(context.Context, string, string) (bool, error) { calls++; return true, nil }
+			t.Cleanup(func() { accountsPoolPersonalRmDo = prev })
+			if _, _, err := execute(t, "accounts", "pool", "rm", "mine"); err == nil || calls != 0 {
+				t.Errorf("err %v, calls %d", err, calls)
 			}
 		})
 	}

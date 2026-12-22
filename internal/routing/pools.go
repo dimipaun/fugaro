@@ -342,6 +342,9 @@ type (
 		// Pools are the project's pools. An empty list is a fact — the project
 		// has no pool — and never a null.
 		Pools []PoolEntry `json:"pools"`
+		// PersonalPools are the caller's own pools (D4768): absent where they
+		// were not read, and never a stand-in for Pools.
+		PersonalPools []PoolEntry `json:"personal_pools,omitempty"`
 	}
 
 	// PoolEntry is one pool and who has designated it.

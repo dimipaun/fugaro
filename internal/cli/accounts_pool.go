@@ -13,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -164,8 +165,22 @@ func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
 	if lc != nil {
 		pools, credentials = lc.Pools, lc.Credentials
 	}
+	var mine []credsvc.PersonalPoolRecord
+	why := ""
+	if lc != nil {
+		mine, why = personalPoolsRead(cmd.Context(), lc)
+	}
 	if !o.json {
-		return writeAccountsPoolLs(cmd.OutOrStdout(), pools, credentials, lc)
+		if err := writeAccountsPoolLs(cmd.OutOrStdout(), pools, credentials, lc); err != nil {
+			return err
+		}
+		if lc != nil {
+			writePersonalPoolsLs(cmd.OutOrStdout(), mine, why)
+		}
+		return nil
+	}
+	if why != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "your own pools were not read: "+why)
 	}
 	figures, note, err := accountsPoolFiguresOf(cmd.Context(), lc, pools)
 	if err != nil {
@@ -192,7 +207,7 @@ func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
 			fmt.Fprintln(cmd.ErrOrStderr(), "the credentials service's bundle was not read, so no member says whether it is in it")
 		}
 	}
-	return writeAccountsPoolLsJSON(cmd.OutOrStdout(), lc, pools, figures, bundle)
+	return writeAccountsPoolLsJSON(cmd.OutOrStdout(), lc, pools, figures, bundle, personalEntries(mine, why))
 }
 
 // accountsPoolBundle is what this command read of the credentials service's
@@ -400,8 +415,8 @@ func accountsPoolMembers(pools []config.Pool) []string {
 // member the project's pools hold carries whether the bundle serves it, and no
 // member of a personal pool does, whose members are that person's per-user
 // containers and never the project's bundle (D3179 as amended, F55).
-func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Pool, figures map[string]accountsPoolFigures, bundle accountsPoolBundle) error {
-	doc := routing.PoolListDoc{Project: "", Pools: []routing.PoolEntry{}}
+func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Pool, figures map[string]accountsPoolFigures, bundle accountsPoolBundle, personal []routing.PoolEntry) error {
+	doc := routing.PoolListDoc{Project: "", Pools: []routing.PoolEntry{}, PersonalPools: personal}
 	if lc != nil {
 		doc.Project = lc.Name
 	}
@@ -442,6 +457,23 @@ func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Po
 		doc.Pools = append(doc.Pools, entry)
 	}
 	return writeJSON(w, doc)
+}
+
+// personalEntries is nil where your own pools were not read, so the key is
+// absent rather than an empty fact.
+func personalEntries(mine []credsvc.PersonalPoolRecord, why string) []routing.PoolEntry {
+	if why != "" {
+		return nil
+	}
+	out := make([]routing.PoolEntry, 0, len(mine))
+	for _, p := range mine {
+		e := routing.PoolEntry{Name: p.Pool, Rule: p.Rule, Principal: p.Principal, Members: []routing.PoolMember{}}
+		for _, m := range p.Members {
+			e.Members = append(e.Members, routing.PoolMember{Name: m, State: string(creds.StateAvailable)})
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func writeAccountsPoolLs(w interface {
@@ -797,8 +829,12 @@ func newAccountsPoolRmCmd() *cobra.Command {
 	var o accountsPoolWriteOptions
 	cmd := &cobra.Command{
 		Use:   "rm NAME",
-		Short: "Remove a pool from this project's config",
-		Long: `Remove pools.<NAME> from this project's config: the pool goes, and a craft whose
+		Short: "Remove a pool of your own, or with --shared one from this project's config",
+		Long: `Without --shared, remove your own pool NAME at the credentials service: your
+designation of it goes too, and the tokens in it stay. A coding agent's session
+is refused.
+
+With --shared, remove pools.<NAME> from this project's config: the pool goes, and a craft whose
 access names it is cleared with it rather than left pointing at nothing.
 
 A pool is declared in this installation's own config, and this command removes
@@ -819,10 +855,18 @@ as amended, AG3).`,
 		RunE: func(cmd *cobra.Command, args []string) error { return runAccountsPoolRm(cmd, args[0], o) },
 	}
 	cmd.Flags().StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
+	cmd.Flags().BoolVar(&o.shared, "shared", false, "remove the pool from this project's config instead of removing one of your own")
 	return cmd
 }
 
 func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptions) error {
+	if !o.shared {
+		_, lc, err := settingsSelection()
+		if err != nil {
+			return err
+		}
+		return runAccountsPoolRmPersonal(cmd, name, lc)
+	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
