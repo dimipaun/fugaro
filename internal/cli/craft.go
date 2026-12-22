@@ -134,6 +134,10 @@ type craftLsRow struct {
 	// "local", "project"), the craft it was inherited from ("inherited from
 	// coder"), or "default" when nothing set it.
 	ModelFrom string `json:"model_from"`
+	// Effort is the reasoning effort the craft's stages run at, and EffortFrom
+	// where it came from, spelled as ModelFrom is; both absent when none is set.
+	Effort     string `json:"effort,omitempty"`
+	EffortFrom string `json:"effort_from,omitempty"`
 	// Chain is where this craft's calls go out: the sources of the entry the
 	// project's routing table resolves Model to, in the order the project wrote
 	// them, first usable one wins, each spelled the way `fugaro routing ls`
@@ -199,6 +203,7 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 		chain, chainWhy := craftLsChain(table, serves.repo, e.Model)
 		doc.Crafts = append(doc.Crafts, craftLsRow{
 			Craft: name, Model: e.Model, ModelFrom: e.ModelFrom,
+			Effort: e.Effort, EffortFrom: e.EffortFrom,
 			Chain: chain, ChainProblem: chainWhy,
 			Servable: why == "", ModelProblem: why,
 		})
@@ -498,7 +503,7 @@ func writeCraftLs(cmd *cobra.Command, doc craftLsDoc) error {
 	}
 	fmt.Fprintln(w)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "CRAFT\tMODEL\tMODEL FROM\tCHAIN\tSERVES")
+	fmt.Fprintln(tw, "CRAFT\tMODEL\tMODEL FROM\tEFFORT\tEFFORT FROM\tCHAIN\tSERVES")
 	for _, r := range doc.Crafts {
 		model := r.Model
 		if model == "" {
@@ -518,8 +523,13 @@ func writeCraftLs(cmd *cobra.Command, doc craftLsDoc) error {
 		case r.ModelProblem != "":
 			serves = "no: " + r.ModelProblem
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+		effort, effortFrom := r.Effort, r.EffortFrom
+		if effort == "" {
+			effort, effortFrom = "—", "—"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			cellOneLine(r.Craft), cellOneLine(model), cellOneLine(r.ModelFrom),
+			cellOneLine(effort), cellOneLine(effortFrom),
 			cellOneLine(chain), oneLine(serves))
 	}
 	if err := tw.Flush(); err != nil {

@@ -114,6 +114,7 @@ type enginesSetOptions struct {
 	extends         string
 	description     string
 	crafts          []string
+	efforts         []string
 	strength        int
 }
 
@@ -136,6 +137,7 @@ The catalog is checked before a byte is written. The write ends with
 	f := cmd.Flags()
 	settingsAimFlags(cmd, &o.project, &o.config)
 	f.StringArrayVar(&o.crafts, "craft", nil, "a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets")
+	f.StringArrayVar(&o.efforts, "effort", nil, "a craft and its effort, as CRAFT=EFFORT; repeat for each craft; written in this machine's config")
 	f.StringVar(&o.extends, "extends", "", "the engine whose crafts this one inherits when it leaves them out")
 	f.StringVar(&o.description, "description", "", "what the engine is for, as `engines list` prints it")
 	f.IntVar(&o.strength, "strength", 0, "the engine's rank for the escalation ladder: a whole number from 1 up, unique in the catalog")
@@ -146,6 +148,29 @@ The catalog is checked before a byte is written. The write ends with
 const enginesAskHelp = "in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer"
 
 func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
+	keys := make([]string, len(o.efforts))
+	values := make([]string, len(o.efforts))
+	for i, e := range o.efforts {
+		craft, effort, ok := strings.Cut(e, "=")
+		keys[i], values[i] = "engines."+name+".crafts."+craft+".effort", effort
+		if !ok || !craftEffortKey(keys[i]) || !config.ValidEffort(effort) {
+			return userErr("--effort %s is not CRAFT=EFFORT, a craft and one of %s; nothing was written", safetext.Field(e), strings.Join(config.Efforts, ", "))
+		}
+	}
+	if len(keys) == 0 || len(o.crafts) > 0 || o.extends != "" || o.description != "" || cmd.Flags().Changed("strength") {
+		if err := runEnginesSetLayer(cmd, name, o); err != nil {
+			return err
+		}
+	}
+	for i, key := range keys {
+		if err := craftEffortWrite(cmd, settingsWriteOptions{project: o.project, config: o.config}, key, values[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runEnginesSetLayer(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	strengthSet := cmd.Flags().Changed("strength")
 	if strengthSet && o.strength < 1 {
 		return userErr("--strength %d: a strength is a whole number from 1 up; nothing was written", o.strength)

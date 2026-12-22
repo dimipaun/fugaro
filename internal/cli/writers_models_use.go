@@ -22,6 +22,15 @@ func init() {
 	}
 }
 
+// craftEffortWriter is the local config's effort rows: the key is this
+// machine's, and a run reads it only once the policy stage publishes it (D4643).
+var craftEffortWriter = settings.Writer{
+	Command: "fugaro models use",
+	Argv:    []string{"models", "use", settings.KeyPlaceholder, "<value>"},
+	Store:   settings.StoreLocal,
+	Node:    true,
+}
+
 // modelsUseWriters is the table: every key `models use` writes, and nothing
 // wider than the keys it writes.
 //
@@ -135,6 +144,14 @@ var modelsUseWriters = []struct {
 			Argv:    []string{"models", "use", settings.KeyPlaceholder, "<value>", "--layer", "project"},
 			Store:   settings.StoreProject,
 		},
+	},
+	{
+		pattern: "crafts.*.effort",
+		writer:  craftEffortWriter,
+	},
+	{
+		pattern: "engines.*.crafts.*.effort",
+		writer:  craftEffortWriter,
 	},
 	{
 		pattern: "layer.claude_models",
