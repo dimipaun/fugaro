@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -236,46 +240,68 @@ func (e *initEngine) enforceBudgetForLauncherPool(ctx context.Context) string {
 	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "the budget was left as it is", selfCommand()+" update"); why != "" {
 		return why
 	}
-	var mode, set, capsSet string
-	var global budget.GlobalCaps
-	var defaults budget.DefaultCaps
-	for _, rd := range []struct {
-		path string
-		out  any
-	}{{budget.PathMode, &mode}, {budget.PathModeSet, &set}, {budget.PathCapsSet, &capsSet}, {budget.PathCapsGlobal, &global}, {budget.PathCapsDefaults, &defaults}} {
-		if _, err := db.Get(ctx, rd.path, rd.out); err != nil {
-			return fmt.Sprintf("%s could not be read (%s)", rd.path, safetext.FieldErr(err))
-		}
+	// One read of the whole config node and one conditional write of it, so a
+	// concurrent `fugaro budget set` is never overwritten by what was read before it.
+	var cfg map[string]any
+	etag, found, err := getETagNumbers(ctx, db, "config", &cfg)
+	if err != nil {
+		return fmt.Sprintf("config could not be read (%s)", safetext.FieldErr(err))
+	}
+	if !found || cfg == nil {
+		cfg = map[string]any{}
+	}
+	str := func(k string) string { s, _ := cfg[k].(string); return s }
+	mode, set, capsSet := str("mode"), str("modeSet"), str("capsSet")
+	hasCap := func(node, k string) bool {
+		caps, _ := cfg["caps"].(map[string]any)
+		n, _ := caps[node].(map[string]any)
+		return n[k] != nil
 	}
 	if set == budget.ChosenByOwner && mode != budget.ModeEnforce {
 		return "an owner chose the budget mode; to enforce: fugaro budget set --global --mode enforce"
 	}
-	if mode != budget.ModeEnforce || capsMissing(global, defaults) {
-		updates := map[string]any{}
-		var wrote []string
-		if mode != budget.ModeEnforce {
-			updates[budget.PathMode] = budget.ModeEnforce
-			updates[budget.PathModeSet] = budget.ChosenByUpdate
+	capsList := []struct {
+		node, key string
+		usd       budget.Micros
+		name      string
+	}{
+		{"global", "perRunMicros", launcherPoolPerRunUSD, "$5 a run"},
+		{"global", "dailyMicros", launcherPoolDailyUSD, "$50 a day"},
+		{"defaults", "repoDailyMicros", launcherPoolRepoDailyUSD, "$20 a day per repository"},
+	}
+	var wrote []string
+	for _, c := range capsList {
+		if !hasCap(c.node, c.key) {
+			wrote = append(wrote, c.name)
 		}
-		for _, c := range []struct {
-			set  bool
-			path string
-			usd  budget.Micros
-			name string
-		}{
-			{global.PerRunMicros != nil, budget.PathCapsGlobal + "/perRunMicros", launcherPoolPerRunUSD, "$5 a run"},
-			{global.DailyMicros != nil, budget.PathCapsGlobal + "/dailyMicros", launcherPoolDailyUSD, "$50 a day"},
-			{defaults.RepoDailyMicros != nil, budget.PathCapsDefaults + "/repoDailyMicros", launcherPoolRepoDailyUSD, "$20 a day per repository"},
-		} {
-			if !c.set {
-				updates[c.path] = c.usd * microsPerUSD
-				wrote = append(wrote, c.name)
+	}
+	if mode != budget.ModeEnforce || len(wrote) > 0 {
+		if mode != budget.ModeEnforce {
+			cfg["mode"], cfg["modeSet"] = budget.ModeEnforce, budget.ChosenByUpdate
+		}
+		caps, _ := cfg["caps"].(map[string]any)
+		if caps == nil {
+			caps = map[string]any{}
+			cfg["caps"] = caps
+		}
+		for _, c := range capsList {
+			if hasCap(c.node, c.key) {
+				continue
 			}
+			n, _ := caps[c.node].(map[string]any)
+			if n == nil {
+				n = map[string]any{}
+				caps[c.node] = n
+			}
+			n[c.key] = int64(c.usd) * microsPerUSD
 		}
 		if len(wrote) > 0 && capsSet != budget.ChosenByOwner {
-			updates[budget.PathCapsSet] = budget.ChosenByUpdate
+			cfg["capsSet"] = budget.ChosenByUpdate
 		}
-		if err := db.Patch(ctx, "", updates); err != nil {
+		if err := db.PutIfMatch(ctx, "config", etag, cfg); err != nil {
+			if errors.Is(err, rtdb.ErrPrecondition) {
+				return "the budget changed while update read it"
+			}
 			return fmt.Sprintf("writing the budget failed (%s)", safetext.FieldErr(err))
 		}
 		if mode != budget.ModeEnforce {
@@ -300,12 +326,6 @@ func orObserve(mode string) string {
 	return mode
 }
 
-// capsMissing is whether a cap enforce needs is unset, the three the raise above
-// refuses to enforce without.
-func capsMissing(g budget.GlobalCaps, d budget.DefaultCaps) bool {
-	return g.DailyMicros == nil || g.PerRunMicros == nil || d.RepoDailyMicros == nil
-}
-
 // capsStillUpdates adds the caps update seeded to the summary's To do for as
 // long as no owner has written one (R13a).
 func (e *initEngine) capsStillUpdates(ctx context.Context) {
@@ -321,4 +341,17 @@ func (e *initEngine) capsStillUpdates(ctx context.Context) {
 	if found, err := db.Get(ctx, budget.PathCapsSet, &capsSet); err == nil && found && capsSet == budget.ChosenByUpdate {
 		e.r.owe(launcherPoolCapsStillLine)
 	}
+}
+
+// getETagNumbers is GetETag with whole numbers kept whole: a map[string]any
+// decoded the usual way turns a micro-dollar cap into a float on the way back.
+func getETagNumbers(ctx context.Context, db *rtdb.Client, path string, out *map[string]any) (string, bool, error) {
+	var raw json.RawMessage
+	etag, found, err := db.GetETag(ctx, path, &raw)
+	if err != nil || !found {
+		return etag, false, err
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	return etag, true, d.Decode(out)
 }

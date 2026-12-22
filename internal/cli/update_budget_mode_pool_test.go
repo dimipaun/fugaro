@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -153,5 +154,52 @@ func TestUpdateSummaryNamesTheCapsItWrote(t *testing.T) {
 	e.capsStillUpdates(context.Background())
 	if len(e.r.owed) != 0 {
 		t.Errorf("owed = %q once an owner wrote a cap", e.r.owed)
+	}
+}
+
+type beforeWrite struct{ do func() }
+
+func (b beforeWrite) RoundTrip(r *http.Request) (*http.Response, error) {
+	if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && b.do != nil {
+		b.do()
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestBudgetForLauncherPoolLosesToAConcurrentOwnerWrite(t *testing.T) {
+	e, db, out := poolBudgetRig(t, "", true)
+	budgetTransport = beforeWrite{do: func() {
+		db.Set(budget.PathModeSet, budget.ChosenByOwner)
+		db.Set(budget.PathCapsGlobal, map[string]any{"perRunMicros": 1 * usd1})
+	}}
+	t.Cleanup(func() { budgetTransport = nil })
+	why := e.enforceBudgetForLauncherPool(context.Background())
+	if why != "the budget changed while update read it" {
+		t.Errorf("answer %q", why)
+	}
+	if db.Value(budget.PathMode) != budget.ModeObserve || db.Value(budget.PathModeSet) != budget.ChosenByOwner {
+		t.Errorf("the owner's mode was overwritten: %v / %v", db.Value(budget.PathMode), db.Value(budget.PathModeSet))
+	}
+	if g, _ := db.Value(budget.PathCapsGlobal).(map[string]any); fmt.Sprint(g["perRunMicros"]) != "1000000" || g["dailyMicros"] != nil {
+		t.Errorf("the owner's cap was overwritten: %v", g)
+	}
+	if e.lc.Budget.Mode != "" || strings.Contains(out.String(), "enforce") {
+		t.Errorf("a lost write was reported or published: %+v\n%s", *e.lc.Budget, out)
+	}
+}
+
+func TestBudgetForLauncherPoolKeepsCapsSetOwner(t *testing.T) {
+	e, db, _ := poolBudgetRig(t, "", true)
+	db.Set(budget.PathCapsSet, budget.ChosenByOwner)
+	db.Set(budget.PathCapsGlobal, map[string]any{"perRunMicros": 1 * usd1})
+	if why := e.enforceBudgetForLauncherPool(context.Background()); why != "" {
+		t.Fatalf("skipped: %s", why)
+	}
+	if got := db.Value(budget.PathCapsSet); got != budget.ChosenByOwner {
+		t.Errorf("capsSet = %v, want owner kept", got)
+	}
+	g, _ := db.Value(budget.PathCapsGlobal).(map[string]any)
+	if fmt.Sprint(g["perRunMicros"]) != "1000000" || fmt.Sprint(g["dailyMicros"]) != "50000000" {
+		t.Errorf("global caps %v: owner's per-run stays, unset daily written", g)
 	}
 }
