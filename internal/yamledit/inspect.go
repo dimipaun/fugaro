@@ -181,8 +181,20 @@ func (d *doc) blockScalarLines(n *yaml.Node, base int, out map[int]bool) {
 	}
 	line := d.lines.lineOf(start)
 	head := d.src[start:d.lines.contentEnd(line)]
+	// The node sits at an anchor or tag when it has one; no indicator on this
+	// line means its content is not measurable, so nothing is skipped.
+	var ind []byte
+	for _, f := range bytes.Fields(head) {
+		if f[0] == '|' || f[0] == '>' {
+			ind = f
+			break
+		}
+	}
+	if ind == nil {
+		return
+	}
 	content := 0
-	for _, b := range head[1:] {
+	for _, b := range ind[1:] {
 		if b >= '1' && b <= '9' {
 			content = base + int(b-'0')
 			break

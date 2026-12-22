@@ -1300,6 +1300,24 @@ func TestRefusals(t *testing.T) {
 			yamledit.ReasonTabIndentation,
 		},
 		{
+			"a tab before a comment after a tagged block scalar with a digit",
+			"a:\n  k: !!str |4\n   # c\n   \t# d\n  z: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab before a comment after an anchored block scalar with a digit",
+			" k: &a |4\n  # c\n   \t# c\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab after a block scalar whose indicator is on the next line",
+			"a:\n  k: !!str\n    |4\n   # c\n   \t# d\n  z: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
 			"a merge key where a key would be created",
 			"base: &base\n  x: 1\nprod:\n  <<: *base\n",
 			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"prod", "replicas"}, "2") },
