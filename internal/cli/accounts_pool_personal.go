@@ -1,4 +1,4 @@
-// accounts_pool_personal.go is `--personal` (PL9): the pools a person keeps for
+// accounts_pool_personal.go is the default of `accounts add` and `accounts pool add` (PL9, D4761): the pools a person keeps for
 // THEMSELVES in a project, and the token that goes into one.
 //
 // A personal pool is not a pool of the project's config: a member of the project
@@ -12,11 +12,11 @@
 //
 // Two commands carry the half:
 //
-//   - `fugaro accounts pool add NAME --personal [--rule R] [MEMBER...]` records
+//   - `fugaro accounts pool add NAME [--rule R] [MEMBER...]` records
 //     the pool — its rule and the members it walks, the idiom that command
 //     already has, so a member left out of a list you give is a member the pool
 //     no longer walks;
-//   - `fugaro accounts add NAME --pool POOL --personal` stores the token you
+//   - `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing) stores the token you
 //     paste in YOUR OWN container through the intake and adds it to the pool.
 //
 // Nothing either command prints or sends carries a value, and the service's
@@ -47,6 +47,55 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
+
+// personalPoolDefault is the pool `accounts add` fills when --pool is left out;
+// no shared pool may take the name (D4761, R6).
+const personalPoolDefault = "mine"
+
+// sharedOnly is the refusal of a flag that only a shared declaration reads (R5).
+func sharedOnly(flag string) error {
+	return userErr("`%s` is for a shared pool: add `--shared`", flag)
+}
+
+func accountsAddSharedOnly(o accountsAddOptions) error {
+	switch {
+	case o.typ != "":
+		return sharedOnly("--type")
+	case o.ask:
+		return sharedOnly("--ask")
+	case o.yes:
+		return sharedOnly("--yes")
+	}
+	return nil
+}
+
+func poolAddSharedOnly(o accountsPoolWriteOptions) error {
+	switch {
+	case o.owner != "":
+		return sharedOnly("--owner")
+	case len(o.allowUsers) > 0:
+		return sharedOnly("--allow-user")
+	case o.strategy != "":
+		return sharedOnly("--strategy")
+	case o.layer != "":
+		return sharedOnly("--layer")
+	case o.serviceAccount != "":
+		return sharedOnly("--service-account")
+	}
+	return nil
+}
+
+// poolMineRefusal keeps the name of the personal default out of the config's
+// pools: a shared pool called mine would hide a person's own (R6). The loader
+// still loads one that is already there.
+func poolMineRefusal(names ...string) error {
+	for _, n := range names {
+		if n == personalPoolDefault {
+			return userErr("`%s` is the name of your own pool: give a shared pool another name", personalPoolDefault)
+		}
+	}
+	return nil
+}
 
 // maxPersonalPoolAnswerBytes bounds the answer either route of this half is read
 // into: one record, whose longest part is a member list.
@@ -199,31 +248,18 @@ func personalPoolServiceURL(lc *localcfg.Config) (string, error) {
 	return raw, nil
 }
 
-// runAccountsPoolAddPersonal is `fugaro accounts pool add NAME --personal`: the
+// runAccountsPoolAddPersonal is `fugaro accounts pool add NAME`: the
 // caller's own pool in this project, recorded at the installation's credentials
 // service. lc is the config the command already selected.
 //
 // The order is the designation command's: the refusals, the names, the address
 // out of the project's own config, and only then the call.
 func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []string, o accountsPoolWriteOptions, lc *localcfg.Config) error {
-	// The flags a personal pool has no field for are refused rather than ignored:
-	// an owner, a service account, a strategy and a layer are the project CONFIG's
-	// answers, and this record is not a config entry.
-	switch {
-	case o.owner != "" || len(o.allowUsers) > 0:
-		return userErr("--personal is served to you alone (R9): --owner and --allow-user name who a config pool is served to; nothing was recorded")
-	case o.serviceAccount != "":
-		return userErr("a pool of your own is one person's, and --service-account is a config pool's principal (D3181); nothing was recorded")
-	case o.strategy != "":
-		return userErr("--personal takes --rule and not --strategy: a pool of your own keeps no config to write a strategy in; nothing was recorded")
-	case o.layer != "":
-		return userErr("--personal records your pool at the credentials service and not in a layer of your config, so --layer does not apply; nothing was recorded")
-	}
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err
 	}
 	if msg := config.ValidCredentialRef(name); msg != "" {
-		return userErr("accounts pool add --personal needs a pool's name: %s", msg)
+		return userErr("accounts pool add needs a pool's name: %s", msg)
 	}
 	if !routing.Rule(o.rule).Valid() {
 		return userErr("--rule %s is not one this release serves pools by; want %s; nothing was recorded",
@@ -231,7 +267,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 	}
 	for _, m := range members {
 		if msg := personalPoolMemberName(m); msg != "" {
-			return userErr("--personal: %s", msg)
+			return userErr("%s", msg)
 		}
 	}
 	serviceURL, err := personalPoolServiceURL(lc)
@@ -274,7 +310,7 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 	return nil
 }
 
-// runAccountsAddPersonal is `fugaro accounts add NAME --pool POOL --personal`:
+// runAccountsAddPersonal is `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing):
 // the token a person pastes goes into THEIR OWN container of this project through
 // the intake, and the pool is recorded as walking it. lc is the config the
 // command already selected.
@@ -285,26 +321,17 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 // from a member that is not there.
 func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOptions, lc *localcfg.Config) error {
 	ctx := cmd.Context()
-	if o.pool == "" {
-		return userErr("--personal stores your own token in a pool of YOURS, so it takes --pool: name the pool to put it in; nothing was stored")
-	}
-	// The flags of the config half are refused rather than ignored: this path
-	// writes no config at all — the pool is at the credentials service and the
-	// token is in your own container — so a type and the
-	// confirmation flags have nothing to act on here.
-	switch {
-	case o.typ != "":
-		return userErr("--personal declares no credential, so --type does not apply: your token lives in your own container, listed by no account; nothing stored")
-	case o.ask || o.yes:
-		return userErr("--personal asks nothing, so --ask and --yes have nothing to stand in for: drop them; nothing was stored")
-	}
 	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
 		return err
 	}
 	if ps := config.ValidateClaudeAccounts(map[string]config.ClaudeAccount{name: {}}); len(ps) > 0 {
 		return userErr("%s", ps[0].Message)
 	}
-	if msg := config.ValidCredentialRef(o.pool); msg != "" {
+	pool := o.pool
+	if pool == "" {
+		pool = personalPoolDefault
+	}
+	if msg := config.ValidCredentialRef(pool); msg != "" {
 		return userErr("--pool needs a pool's name: %s", msg)
 	}
 	serviceURL, err := personalPoolServiceURL(lc)
@@ -321,13 +348,12 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	// The pool is read first, and it is the caller's OWN record the service
 	// answers: a pool somebody else declared is one this caller has not, so the
 	// read refuses it — which is "nobody else fills it" seen from this side (R9).
-	rec, found, err := accountsPoolPersonalReadDo(ctx, serviceURL, o.pool)
+	rec, found, err := accountsPoolPersonalReadDo(ctx, serviceURL, pool)
 	if err != nil {
 		return err
 	}
 	if !found {
-		return userErr("you have no personal pool %s in this project: declare it with `fugaro accounts pool add %s --personal`; nothing was stored",
-			pluginwire.Printable(o.pool), pluginwire.Printable(o.pool))
+		rec = credsvc.PersonalPoolRecord{Pool: pool, Rule: routing.RuleFailover}
 	}
 	if o.claude {
 		if err := runClaudeLogin(cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {

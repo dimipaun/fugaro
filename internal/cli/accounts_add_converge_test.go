@@ -177,7 +177,7 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	r.add(t, "team-a")
 
 	rotated := strings.Repeat("m", 48)
-	out, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("the second run: %v\n%s", err, out)
 	}
@@ -219,7 +219,7 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	// And a third run changes no key at all either: it reads the
 	// config, stores the value and converges. (The confirmation's own rotation
 	// sentence, which a widening re-run prints, is A1's — accounts_add_test.go.)
-	third, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a")
+	third, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("the third run: %v\n%s", err, third)
 	}
@@ -289,7 +289,7 @@ func TestAccountsAddClaudeOAuthRunProcessNamesCredsSet(t *testing.T) {
 	ownerAtTheTerminal(t)
 	t.Setenv("FUGARO_RUN", "aurora/run-1")
 
-	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add in a run's own process: %v\n%s", err, out)
 	}
@@ -497,7 +497,7 @@ func TestAccountsAddFailsWhenAStageIsLeftForTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("the command exited 0 with a stage left for the owner:\n%s", out)
 	}
