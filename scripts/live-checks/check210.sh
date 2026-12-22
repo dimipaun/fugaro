@@ -1314,7 +1314,11 @@ step_branch() {
     unmeasured branch "git ls-remote did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): without the remote's own branch list this check cannot tell a shadow that published from one that did not, which is the reading it exists for. What git printed is in $SCRATCH/remote.err"
     return 0
   fi
-  local champion_branch="fugaro/${RUN_ID}" challenger_branch="fugaro/${CHALLENGER_ID}" has_champion=no has_challenger=no
+  local champion_branch challenger_branch has_champion=no has_challenger=no
+  # The row's own branch: a slugged branch is not fugaro/<id>; the bare name only when the row names none.
+  champion_branch=$(rcol "$(rows_row "$SCRATCH/arms.txt" "$RUN_ID")" 7)
+  challenger_branch=$(rcol "$(rows_row "$SCRATCH/arms.txt" "$CHALLENGER_ID")" 7)
+  : "${champion_branch:=fugaro/${RUN_ID}}" "${challenger_branch:=fugaro/${CHALLENGER_ID}}"
   if grep -q "refs/heads/${champion_branch}\$" "$SCRATCH/remote.out"; then has_champion=yes; fi
   if grep -q "refs/heads/${challenger_branch}\$" "$SCRATCH/remote.out"; then has_challenger=yes; fi
   if [ "$has_champion" != yes ]; then

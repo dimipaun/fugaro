@@ -564,10 +564,10 @@
           "default": "unset = Fugaro's own grace period"
         },
         "budget_pending.amount": {
-          "default": "unset = none: the wizard's budget answer has been written into the installation"
+          "default": "unset = none: the wizard's budget answer has been applied"
         },
         "budget_pending.currency": {
-          "default": "unset = none: the wizard's budget answer has been written into the installation"
+          "default": "unset = none: the wizard's budget answer has been applied"
         },
         "build.machine_type": {
           "$comment": "localcfg.DefaultBuildMachineType",

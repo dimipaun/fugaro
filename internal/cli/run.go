@@ -2664,7 +2664,7 @@ func reviewLevelsFlag(cmd *cobra.Command, o *runOptions) error {
 	}
 	for _, l := range []*config.LevelSetting{levels.L1, levels.L2, levels.L3} {
 		if l != nil && l.Effort != "" {
-			return userErr("--review-levels: no effort here; set agent.crafts.<craft>.effort in the local config")
+			return userErr("--review-levels: no effort here; set crafts.<craft>.effort in the local config")
 		}
 	}
 	o.reviewLevels = levels

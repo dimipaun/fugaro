@@ -43,6 +43,7 @@ package e2e
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"encoding/hex"
@@ -415,8 +416,8 @@ func (r *liveRig) cleanupRun(id string) {
 // branch is cleaned up only when it has the Fugaro form and its first run
 // is a live-test run too (a live-* batch).
 func (r *liveRig) branchOf(ctx context.Context, s *runstore.Store, id string) (string, bool) {
-	own := gitops.RunBranchPrefix + id
 	spec, err := s.ReadTask(ctx)
+	own := cmp.Or(spec.RunBranch, gitops.RunBranchPrefix+id)
 	if err != nil || spec.Branch == "" || spec.Branch == own {
 		return own, true
 	}
@@ -575,8 +576,8 @@ func TestLiveSandboxRun(t *testing.T) {
 		t.Fatalf("run: %s, %v", out, err)
 	}
 	liveFact(t, "run %s launched execution %s on branch %s", launch.Run, launch.Execution, launch.Branch)
-	if launch.Run != r.slug+"/"+id || launch.Branch != gitops.RunBranchPrefix+id {
-		t.Fatalf("launch %+v: want run %s/%s on %s%s", launch, r.slug, id, gitops.RunBranchPrefix, id)
+	if launch.Run != r.slug+"/"+id || launch.Branch != task.RunBranch(id, liveTask) {
+		t.Fatalf("launch %+v: want run %s/%s on %s", launch, r.slug, id, task.RunBranch(id, liveTask))
 	}
 	r.checkExecutionTimeout(ctx, launch.Execution)
 
@@ -884,7 +885,7 @@ func TestLiveSandboxFollowUp(t *testing.T) {
 	// 1. The first run, whose PR the follow-ups continue.
 	id := newRunID(t)
 	t.Cleanup(func() { r.cleanupRun(id) })
-	branch := gitops.RunBranchPrefix + id
+	branch := task.RunBranch(id, liveTask)
 	if l := r.launch("--repo", liveRepo, "--run-id", id, "--batch", batch, total, "--json", liveTask); l.Branch != branch {
 		t.Fatalf("launch %+v: want branch %s", l, branch)
 	}
