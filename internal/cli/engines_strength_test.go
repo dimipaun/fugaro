@@ -5,6 +5,8 @@ package cli
 import (
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // The tests here pin C1 of docs/grade-engines: `fugaro engines set --strength`
@@ -22,13 +24,6 @@ func TestEnginesSetStrengthAloneKeepsTheCrafts(t *testing.T) {
 	e := enginesRead(t, path).Defaults.Engines["fast"]
 	if e.Strength == nil || *e.Strength != 10 || e.Crafts["coder"].Model != "vendor/model-a" {
 		t.Fatalf("engine = %+v, want strength 10 and its coder kept", e)
-	}
-	before := readFileString(t, path)
-	if _, _, err := execute(t, "engines", "set", "new", "--strength", "30"); err == nil || !strings.Contains(err.Error(), "--craft") {
-		t.Errorf("err = %v, want a new engine refused naming --craft", err)
-	}
-	if readFileString(t, path) != before {
-		t.Error("a refused write changed the file")
 	}
 }
 
@@ -78,5 +73,41 @@ func TestEnginesListShowsTheStrength(t *testing.T) {
 	}
 	if !strings.Contains(js, `"strength": 10`) {
 		t.Errorf("the JSON does not carry the strength:\n%s", js)
+	}
+}
+
+func TestEnginesSetStrengthCopiesANodeOnlyEngine(t *testing.T) {
+	f := newCloudFixture(t)
+	engineCheckout(t, f, runEngineRepoYAML)
+	path := settingsManagedLayerFile(t, "version: 1\nproject: aurora\ngcp_project: proj-1234\n"+strengthLayerBody)
+	publishEngines(t, f, `"engines":{"node-only":{"description":"d","crafts":{"coder":{"model":"vendor/model-a"},"senior-review":{"model":"vendor/model-b"}}}}`)
+	noAgentSession(t)
+	noTerminal(t)
+	if out, _, err := execute(t, "engines", "set", "node-only", "--strength", "40"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	l, ps := config.ParseProjectRepos([]byte(readFileString(t, path)), config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
+	if len(ps) > 0 {
+		t.Fatal(ps[0].String())
+	}
+	e := l.Defaults.Engines["node-only"]
+	if e.Strength == nil || *e.Strength != 40 || e.Description != "d" || e.Crafts["coder"].Model != "vendor/model-a" || e.Crafts["senior-review"].Model != "vendor/model-b" {
+		t.Fatalf("engine = %+v, want the node's engine whole with strength 40", e)
+	}
+}
+
+func TestEnginesSetStrengthUnknownEngineRefuses(t *testing.T) {
+	f := newCloudFixture(t)
+	engineCheckout(t, f, runEngineRepoYAML)
+	path := settingsManagedLayerFile(t, "version: 1\nproject: aurora\ngcp_project: proj-1234\n"+strengthLayerBody)
+	publishEngines(t, f, `"engines":{"other":{"crafts":{"coder":{"model":"vendor/model-a"}}}}`)
+	noAgentSession(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+	if _, _, err := execute(t, "engines", "set", "ghost", "--strength", "40"); err == nil || !strings.Contains(err.Error(), "neither") {
+		t.Fatalf("err = %v, want the unknown engine refused", err)
+	}
+	if readFileString(t, path) != before {
+		t.Error("a refused write changed the file")
 	}
 }

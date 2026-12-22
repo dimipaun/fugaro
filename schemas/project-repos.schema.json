@@ -426,8 +426,8 @@
           "description": "The exact model ID this level runs (config.LevelSetting.Model). The literal `none` is not an ID: it is the level's own switch written the other way (config.NoneModel), so `model: none` is exactly `none: true`: the level does not run, the settings beside it are refused, and the string never resolves as a model name. Absent leaves the level on the model its own layer resolves — agent.models.reviewer for a senior level — and it is bounded by allowed_models as every other model setting is, which the runner checks rather than this schema."
         },
         "effort": {
-          "enum": ["low", "medium", "high", "xhigh", "max"],
-          "description": "The reasoning effort this level runs at (config.LevelSetting.Effort, config.Efforts): the five values the pinned Claude Code accepts, from the least to the most, as measured against Claude Code 2.1.283 (docs/multi-model.md). Absent asks for none, which is the model's own default — that is not the same as \"auto\" or \"unset\", which are not values here. The vocabulary is closed in both directions: a value outside it is refused by config.ReviewLevels.Validate, because Claude Code would take it without a word."
+          "type": "string",
+          "description": "Accepted and ignored (config.LevelSetting.Effort): a review level's effort is no longer read; a craft's effort, agent.crafts.<craft>.effort, sets it."
         },
         "none": {
           "type": "boolean",
