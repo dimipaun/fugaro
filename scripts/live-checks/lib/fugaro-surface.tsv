@@ -176,6 +176,7 @@ cmd	project routing show
 cmd	project routing unset
 cmd	project show
 cmd	project sync
+cmd	project use
 cmd	reaper
 cmd	recipe
 cmd	recipes
@@ -1175,6 +1176,8 @@ flag	project sync	value		--gcp-project
 flag	project sync	value		--github-app-id
 flag	project sync	value		--project
 flag	project sync	value		--region
+flag	project use	bool		--json
+flag	project use	bool	-h	--help
 flag	reaper	bool		--dry-run
 flag	reaper	bool	-h	--help
 flag	reaper	value		--config
