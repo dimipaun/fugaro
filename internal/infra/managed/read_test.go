@@ -332,36 +332,25 @@ func TestReadBudgetAnswersWhatTheFactRecords(t *testing.T) {
 	}
 }
 
-// Every way of not being managed, each answered with false and a one-line
-// reason a person can act on. The table is the whole failure surface the
-// task names — no bucket, a bucket in another project, an unlabelled
-// bucket, an absent object, an unreadable object, one naming another
-// project, one of a version this build does not know — plus the ones the
-// fail-closed rule adds: a project whose number cannot be read or is zero, an
-// object this build cannot parse (an unknown field, a key spelled
-// differently, a key that appears twice, a second value after it), the
-// figures each version carries judged by the rule the write holds (the
-// version-2 and version-3 budget, and the version-3 image build bound), and
-// the object read itself failing every way it can — a 403, a 404, a 5xx, a
-// body that dies mid-read, a request the context ends — because a fail-open
-// mutation of that one branch is the mutation a table that only ever failed
-// the bucket read would not catch. A row whose read fails outright (a 5xx, or
-// a dead context: not an answer) is marked, and is still not managed.
-func TestIsManagedRefusesEveryMismatch(t *testing.T) {
-	for name, tc := range map[string]struct {
-		// world is the installation as this row has it, the object
-		// included: the mismatch is whatever the row leaves out or changes.
-		world func(t *testing.T) (*storage.Service, *crm.Service)
-		// ctx is the context the row's read is made with; nil is a live
-		// one.
-		ctx context.Context
-		// reason is what the refusal must say, a substring: a refusal a
-		// person cannot act on is the same as no refusal.
-		reason string
-		// fails is whether the answer is a failure rather than an answer
-		// (an API that did not answer, not an API that said no).
-		fails bool
-	}{
+type notManagedCase struct {
+	// world is the installation as this row has it, the object
+	// included: the mismatch is whatever the row leaves out or changes.
+	world func(t *testing.T) (*storage.Service, *crm.Service)
+	// ctx is the context the row's read is made with; nil is a live
+	// one.
+	ctx context.Context
+	// reason is what the refusal must say, a substring: a refusal a
+	// person cannot act on is the same as no refusal.
+	reason string
+	// fails is whether the answer is a failure rather than an answer
+	// (an API that did not answer, not an API that said no).
+	fails bool
+	// short is the ShortReason the refusal must give.
+	short string
+}
+
+func notManagedCases() map[string]notManagedCase {
+	return map[string]notManagedCase{
 		"no runs bucket": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
 				s, _ := newStorage(t)
@@ -369,6 +358,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "is not there",
+			short:  "no runs bucket",
 		},
 		// The state every project marked before Task 3.0 is in: the fact is
 		// there and perfect, and nothing has ever written the label. It is
@@ -393,6 +383,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 			// which is what the round-2 review found in the sentence this
 			// replaced.
 			reason: "carries no fugaro_managed label, so " + testFugaroProject + " is not managed: a managed project carries both marks, the creation fact in its runs bucket and the label on the project itself, and a project that has the fact without the label is marked again by hand, on the account that owns it (docs/managed-projects/spec.md)",
+			short:  "no fugaro_managed label",
 		},
 		// The label is missing AND the object read fails: the label alone
 		// decides this project (read.go's last return), and the read's error
@@ -411,6 +402,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "carries no fugaro_managed label, so " + testFugaroProject + " is not managed: a managed project carries both marks, the creation fact in its runs bucket and the label on the project itself, and a project that has the fact without the label is marked again by hand, on the account that owns it (docs/managed-projects/spec.md)",
+			short:  "no fugaro_managed label",
 		},
 		"a project whose fugaro_managed label says something else": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -421,6 +413,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "carries fugaro_managed=false, not true",
+			short:  "fugaro_managed is not true",
 		},
 		"a bucket in another project": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -431,6 +424,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "belongs to project number 999",
+			short:  "the runs bucket is another project's",
 		},
 		"a bucket with no label": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -441,6 +435,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "fugaro=managed",
+			short:  "the runs bucket is not marked managed",
 		},
 		"a bucket labelled by someone else": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -451,6 +446,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "fugaro=managed",
+			short:  "the runs bucket is not marked managed",
 		},
 		"no object at all": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -458,6 +454,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: MarkerObject,
+			short:  "no managed marker in the runs bucket",
 		},
 		"an object the read is not allowed (403)": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -467,6 +464,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: MarkerObject,
+			short:  "no managed marker in the runs bucket",
 		},
 		"an object the read is told is not there (404)": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -476,6 +474,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: MarkerObject,
+			short:  "no managed marker in the runs bucket",
 		},
 		"the object read fails (500)": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -485,6 +484,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading gs://" + testBucket + "/" + MarkerObject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		// The API's own error text is untrusted like any other text this
@@ -502,6 +502,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading gs://" + testBucket + "/" + MarkerObject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		"the object's body dies mid-read": {
@@ -518,6 +519,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading gs://" + testBucket + "/" + MarkerObject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		"a context that is already done": {
@@ -528,6 +530,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading project " + testProject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		"a context that ends while the object is read": {
@@ -542,6 +545,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading gs://" + testBucket + "/" + MarkerObject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		"an object that is not there when read": {
@@ -552,6 +556,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: MarkerObject,
+			short:  "no managed marker in the runs bucket",
 		},
 		"an empty object": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -560,6 +565,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"an object that is not JSON": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -568,6 +574,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"an object bigger than any marker": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -576,6 +583,16 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "bytes",
+			short:  "the marker is too big",
+		},
+		"an object naming a project whose name holds a phrase of another reason": {
+			world: func(t *testing.T) (*storage.Service, *crm.Service) {
+				s, f, c, _ := managedWorld(t)
+				f.Put(testBucket, MarkerObject, []byte(`{"version":1,"gcp_project":"is not there, so"}`))
+				return s, c
+			},
+			reason: "names project",
+			short:  "the marker names another project",
 		},
 		"an object naming another project": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -584,6 +601,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "names project proj-9999",
+			short:  "the marker names another project",
 		},
 		"a version this build does not know": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -592,6 +610,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "version",
+			short:  "the marker records no valid budget",
 		},
 		"a field this build does not know": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -600,6 +619,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		// The budget version (Task 4.2). Version 2 means "this creation was
 		// required to choose an amount and did", so an object of that version
@@ -615,6 +635,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with an amount of 0": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -623,6 +644,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with a budget and no currency": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -631,6 +653,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		// The amount is a monthly line above 0, so a negative one is no more
 		// an amount than 0 is.
@@ -641,6 +664,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with a newline inside the currency": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -649,6 +673,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with the largest int64 amount": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -657,6 +682,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with an amount one above the ceiling": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -665,6 +691,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 2 with a negative amount": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -673,6 +700,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		// A version-1 object carries no budget: version 1 is a creation that
 		// was never required to choose one, so a budget in it is a field
@@ -688,6 +716,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 2 with a budget field spelled differently": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -696,6 +725,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 2 with a budget field this build does not write": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -704,6 +734,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"a budget that is not an object": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -712,6 +743,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		// The builds version (M5, D1013). Version 3 is the version that
 		// carries the bound on billable image builds beside the amount, so an
@@ -727,6 +759,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 3 with a budget that fails the check": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -735,6 +768,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no budget amount",
+			short:  "the marker records no valid budget",
 		},
 		"version 3 with no bound recorded": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -743,6 +777,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no image build bound",
+			short:  "the marker records no image build bound",
 		},
 		// The zero of the field is the same reading as the key being absent
 		// (marker.go's own note on the field), and 0 builds is not a bound any
@@ -754,6 +789,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no image build bound",
+			short:  "the marker records no image build bound",
 		},
 		"version 3 with a negative bound": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -762,6 +798,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no image build bound",
+			short:  "the marker records no image build bound",
 		},
 		"version 3 with a bound above the ceiling": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -770,6 +807,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no image build bound",
+			short:  "the marker records no image build bound",
 		},
 		"version 3 with the largest int64 bound": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -778,6 +816,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "records no image build bound",
+			short:  "the marker records no image build bound",
 		},
 		// The bound is a version-3 field and no other version carries it, the
 		// same rule the budget has for version 1: the shape check refuses it
@@ -790,6 +829,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 2 with an image build bound": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -798,6 +838,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 3 with the bound spelled differently": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -806,6 +847,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 3 with the bound twice": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -814,6 +856,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		// A count the shape check lets through (it is a value of the right
 		// kind) and CheckImageBuilds refuses: the row is what makes the two
@@ -825,6 +868,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"version 3 with a bound that is a string": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -833,6 +877,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"an object with a second value after it": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -841,6 +886,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"a project and a bucket with no number": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -852,6 +898,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "no number",
+			short:  "the GCP project has no number",
 		},
 		"keys spelled differently": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -860,6 +907,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"a key that appears twice": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -868,6 +916,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "not a marker",
+			short:  "the marker cannot be read",
 		},
 		"a project whose number is denied": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -877,6 +926,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "cannot be read",
+			short:  "the GCP project cannot be read",
 		},
 		"a project that is not there": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -887,6 +937,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "cannot be read",
+			short:  "the GCP project cannot be read",
 		},
 		"a bucket read that fails": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
@@ -896,6 +947,7 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading gs://" + testBucket,
+			short:  "the managed read failed",
 			fails:  true,
 		},
 		"a project read that fails": {
@@ -906,9 +958,29 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 				return s, c
 			},
 			reason: "reading project " + testProject,
+			short:  "the managed read failed",
 			fails:  true,
 		},
-	} {
+	}
+}
+
+// Every way of not being managed, each answered with false and a one-line
+// reason a person can act on. The table is the whole failure surface the
+// task names — no bucket, a bucket in another project, an unlabelled
+// bucket, an absent object, an unreadable object, one naming another
+// project, one of a version this build does not know — plus the ones the
+// fail-closed rule adds: a project whose number cannot be read or is zero, an
+// object this build cannot parse (an unknown field, a key spelled
+// differently, a key that appears twice, a second value after it), the
+// figures each version carries judged by the rule the write holds (the
+// version-2 and version-3 budget, and the version-3 image build bound), and
+// the object read itself failing every way it can — a 403, a 404, a 5xx, a
+// body that dies mid-read, a request the context ends — because a fail-open
+// mutation of that one branch is the mutation a table that only ever failed
+// the bucket read would not catch. A row whose read fails outright (a 5xx, or
+// a dead context: not an answer) is marked, and is still not managed.
+func TestIsManagedRefusesEveryMismatch(t *testing.T) {
+	for name, tc := range notManagedCases() {
 		t.Run(name, func(t *testing.T) {
 			ctx := tc.ctx
 			if ctx == nil {
@@ -1434,4 +1506,36 @@ func olderMarkerRead(data []byte) (olderMarker, error) {
 		return olderMarker{}, fmt.Errorf("version %d is not one this build knows (%d, %d and %d)", m.Version, MarkerVersion, MarkerVersionBudget, MarkerVersionBuilds)
 	}
 	return m, nil
+}
+
+func TestEveryNotManagedCaseHasAShortReason(t *testing.T) {
+	for name, tc := range notManagedCases() {
+		s, c := tc.world(t)
+		ctx := tc.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		_, reason, _ := IsManaged(ctx, s, c, testFugaroProject, testProject)
+		if got := ShortReason(reason); got != tc.short {
+			t.Errorf("%s: ShortReason(%q) = %q, want %q", name, reason, got, tc.short)
+		}
+	}
+	seen := map[string]bool{}
+	for _, r := range shortReasons {
+		if r.short == "" || len(r.short) > 45 || seen[r.short] {
+			t.Errorf("short reason %q is empty, over 45 characters or repeated", r.short)
+		}
+		seen[r.short] = true
+		for _, cmd := range []string{"gcloud", "fugaro ", "--"} {
+			if strings.Contains(r.short, cmd) {
+				t.Errorf("short reason %q names a command", r.short)
+			}
+		}
+	}
+}
+
+func TestShortReasonOfAnUnknownReasonIsEmpty(t *testing.T) {
+	if got := ShortReason("something new went wrong"); got != "" {
+		t.Errorf("ShortReason = %q, want empty", got)
+	}
 }

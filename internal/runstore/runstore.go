@@ -1721,8 +1721,12 @@ type Record struct {
 	// a run that asked nothing carries the field absent. Additive, so an old
 	// reader sees the record it always saw and the format's version stays 1
 	// (F21).
-	NeedsGuidance bool   `json:"needs_guidance,omitempty"`
-	Reason        string `json:"reason,omitempty"`
+	NeedsGuidance bool `json:"needs_guidance,omitempty"`
+	// DraftOnRequest is set on a run whose pull request was kept a draft
+	// because the task asked for it (--draft); Outcome stays draft and Reason
+	// says so. Additive: the format's version stays 1.
+	DraftOnRequest bool   `json:"draft_on_request,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 	// FailureClass is why the run did not end succeeded, in the closed
 	// vocabulary of internal/failure (docs/failure-classes/design.md §3). It
 	// is additive beside Reason, which keeps its text and its meaning: the

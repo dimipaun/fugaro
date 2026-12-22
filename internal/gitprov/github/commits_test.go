@@ -60,7 +60,13 @@ func treeListing(truncated bool, entries ...string) string {
 // treeEntryJSON is one entry of a listing: a file with the object id and size
 // its read answers with, or a "tree"/"commit" entry, which is not a file.
 func treeEntryJSON(path, kind string, size int) string {
-	return fmt.Sprintf(`{"path": %q, "mode": "100644", "type": %q, "size": %d, "sha": %q}`, path, kind, size, blobSHA)
+	return treeEntryJSONSHA(path, kind, size, blobSHA)
+}
+
+// treeEntryJSONSHA is treeEntryJSON with the object id given: files read in
+// parallel are told apart by it, not by the order of the requests.
+func treeEntryJSONSHA(path, kind string, size int, sha string) string {
+	return fmt.Sprintf(`{"path": %q, "mode": "100644", "type": %q, "size": %d, "sha": %q}`, path, kind, size, sha)
 }
 
 // blobReply is the git blob API's answer: the file's bytes, base64, wrapped
@@ -77,17 +83,13 @@ func blobReply(b []byte) string {
 func TestTreeReadsTheFilesUnderThePathAtTheCommit(t *testing.T) {
 	def := []byte("FROM example.invalid/base\n")
 	src := []byte("package main\n")
-	p := contentsProvider(t, append(mintExchanges(t),
-		contentsExchange(t, "/repos/acme/web/git/trees/"+commitSHA+"?recursive=1", 200, treeListing(false,
-			treeEntryJSON("ci/Dockerfile", "blob", len(def)),
-			treeEntryJSON("ci/src", "tree", 0),
-			treeEntryJSON("ci/src/main.go", "blob", len(src)),
-			treeEntryJSON("ci/vendor", "commit", 0),
-			treeEntryJSON("web/index.html", "blob", 5),
-		)),
-		contentsExchange(t, "/repos/acme/web/git/blobs/"+blobSHA, 200, blobReply(def)),
-		contentsExchange(t, "/repos/acme/web/git/blobs/"+blobSHA, 200, blobReply(src)),
-	)...)
+	p, _ := treeServer(t, treeListing(false,
+		treeEntryJSONSHA("ci/Dockerfile", "blob", len(def), blobSHA),
+		treeEntryJSON("ci/src", "tree", 0),
+		treeEntryJSONSHA("ci/src/main.go", "blob", len(src), otherSHA),
+		treeEntryJSON("ci/vendor", "commit", 0),
+		treeEntryJSON("web/index.html", "blob", 5),
+	), map[string][]byte{blobSHA: def, otherSHA: src})
 	files, err := p.Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 1 << 20})
 	if err != nil {
 		t.Fatalf("Tree: %v", err)
@@ -176,8 +178,7 @@ func TestTreeReadsAFileAtTheBlobReplyBound(t *testing.T) {
 }
 
 // TestTreeRefusesATreeOverItsLimit: a directory over the byte ceiling is
-// refused as soon as the listing says so — the file that took it over is not
-// fetched, which is the exchange this fixture does not hold.
+// refused as soon as the listing says so, before any file is fetched.
 func TestTreeRefusesATreeOverItsLimit(t *testing.T) {
 	first := []byte("one\n")
 	second := []byte("two\n")
@@ -186,7 +187,6 @@ func TestTreeRefusesATreeOverItsLimit(t *testing.T) {
 			treeEntryJSON("ci/a", "blob", len(first)),
 			treeEntryJSON("ci/b", "blob", len(second)),
 		)),
-		contentsExchange(t, "/repos/acme/web/git/blobs/"+blobSHA, 200, blobReply(first)),
 	)...)
 	_, err := p.Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: int64(len(first) + len(second) - 1)})
 	if err == nil {
@@ -222,8 +222,7 @@ func TestTreeRefusesBytesTheListingUnderstated(t *testing.T) {
 	}
 }
 
-// TestTreeRefusesMoreFilesThanItsLimit: the same, by count — the second file
-// is over the ceiling of one and is never read.
+// TestTreeRefusesMoreFilesThanItsLimit: the same, by count — no file is read.
 func TestTreeRefusesMoreFilesThanItsLimit(t *testing.T) {
 	one := []byte("one\n")
 	p := contentsProvider(t, append(mintExchanges(t),
@@ -231,7 +230,6 @@ func TestTreeRefusesMoreFilesThanItsLimit(t *testing.T) {
 			treeEntryJSON("ci/a", "blob", len(one)),
 			treeEntryJSON("ci/b", "blob", len(one)),
 		)),
-		contentsExchange(t, "/repos/acme/web/git/blobs/"+blobSHA, 200, blobReply(one)),
 	)...)
 	_, err := p.Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 1, MaxBytes: 1 << 20})
 	if err == nil || !strings.Contains(err.Error(), gitprov.ErrTreeTooLarge.Error()) {

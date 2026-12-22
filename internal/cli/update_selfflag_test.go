@@ -169,8 +169,7 @@ func TestUpdateRefusesUnmanaged(t *testing.T) {
 		// The read's own reason, so the refusal says which half is missing
 		// rather than only that something is.
 		managed.ProjectLabelKey,
-		"the command that flags an existing project managed is `fugaro managed flag`",
-		"run by its owner at their own terminal",
+		"run fugaro managed flag at your own terminal",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("the refusal does not say %q:\n%s", want, said)

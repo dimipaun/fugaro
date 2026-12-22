@@ -55,7 +55,7 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 }
 
 // TestUpdateScreenSumsResourcesInAGroup: two Terraform stages in one group read
-// as one total, not "1 resource changed, 1 resource changed".
+// as one total, not "1 resource, 1 resource".
 func TestUpdateScreenSumsResourcesInAGroup(t *testing.T) {
 	e, out, _ := screenRun(t)
 	e.endScreen(&initflow.Result{Stages: []initflow.StageResult{
@@ -63,7 +63,7 @@ func TestUpdateScreenSumsResourcesInAGroup(t *testing.T) {
 		{Name: initflow.Rules, State: initflow.Changed, Summary: "published the rules"},
 		{Name: initflow.Compute, State: initflow.Changed, Summary: resourcesText(2)},
 	}})
-	if !strings.Contains(out.String(), "Infrastructure  3 resources changed, published the rules\n") {
+	if !strings.Contains(out.String(), "Infrastructure  3 resources, published the rules\n") {
 		t.Errorf("the group does not sum its resources:\n%s", out)
 	}
 }

@@ -551,7 +551,7 @@ func TestTheAccountsConvergeTakesTheWorkdirLock(t *testing.T) {
 	defer func() { _ = lock.Release() }()
 
 	before := len(r.calls(t))
-	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("the accounts converge ran while a converge held the workdirs:\n%s%s", out, errOut)
 	}
