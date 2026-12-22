@@ -5,7 +5,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"strings"
 	"testing"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
