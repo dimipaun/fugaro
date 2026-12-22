@@ -488,6 +488,20 @@ The workspace adds **no endpoint to a member's own API** — the member's `/oaut
 
 **Every run reads the whole published store.** The run's storage token carries a second rule: reads of objects under `fugaro/skills/`, by name, with no list and no write. A run can read every published object, not only those its pin names; the runner checks each pinned object's size and sha256 before laying it out, so a replaced object is refused, not loaded. The credentials service account gains one matching grant, a sibling of its four-root grant: `roles/storage.objectViewer` on the runs bucket, conditioned to object names under `fugaro/skills/`.
 
+### Local runs
+
+A run may execute in Docker on a member's own machine. It is off until an operator sets `local_runs.mode`.
+
+A relay process on that machine adds the member's own Google ID token to the container's calls and forwards only a local run's routes to the project's credentials service. The service honours a local run's token only with that same person at the door, on those routes, until the launch's timeout or the run's end. The budget is enforced and the model keys stay in the service, as in the cloud.
+
+The mode decides what reaches the machine:
+
+- `off`: nothing.
+- `no-secrets`: the run's token, its GitHub token (Bitbucket stays behind the proxy) and the storage token for its own files.
+- `all`: those, and the workflow's declared secrets.
+
+Nothing tells a member's container from the member: anyone who can launch locally can claim a local run by hand and hold what it would hold. `docker inspect` shows a container's environment to anyone with the Docker socket. The run token crosses Docker Desktop's VM link to the relay in cleartext. `fugaro exec` is unchanged: it never calls the service and uses your own credentials.
+
 ### Known limits
 
 These are real, current gaps. Each is a decision or a later hardening item, not an oversight.

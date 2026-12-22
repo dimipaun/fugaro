@@ -1539,7 +1539,7 @@ func RequestFromHTTP(r *http.Request) (Request, error) {
 	if !ValidJobName(job) {
 		return Request{}, fmt.Errorf("credsvc: the %s header is not a Cloud Run job name", HeaderRunJob)
 	}
-	return Request{RunIDToken: run, JobIDToken: bearer, Job: job}, nil
+	return Request{RunIDToken: run, JobIDToken: bearer, Job: job, Path: r.URL.Path}, nil
 }
 
 // optionalHeader returns the single value of a request header the call may
