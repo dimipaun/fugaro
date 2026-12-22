@@ -359,6 +359,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		pub := *next
 		pub.ImageMap = lc.ImageMap
 		lc, m.lc, m.next, m.dropped, m.migratedMap = &pub, &pub, next, dropped, true
+	} else {
+		// A migration left undone says why here.
+		m.derivedWarns = append(m.derivedWarns, dropped...)
 	}
 	// A held repository keeps the entry the node already carries (O4, D3644 as
 	// amended): the publish reaches every other repository and leaves this one
@@ -595,7 +598,11 @@ func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *proj
 	if served == nil {
 		return lc, nil, false
 	}
-	images, dropped := migrateImageMap(ctx, lc, node)
+	images, dropped, err := migrateImageMap(ctx, newBBProjects(lc), lc, node)
+	if err != nil {
+		// The legacy map the readers serve stays until a lookup answers.
+		return lc, []string{"the image map is left as it is: " + err.Error()}, false
+	}
 	if len(images) == 0 {
 		// Every name was dropped: no enrolled repository has one of them, so no
 		// job reached any of them before the migration either and there is

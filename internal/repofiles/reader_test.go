@@ -1030,3 +1030,44 @@ func TestFailedWritesTheStatusNotTheRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestReasonNamesTheThrottleAndItsWait(t *testing.T) {
+	until := time.Date(2026, 12, 22, 14, 5, 0, 0, time.Local)
+	f := newBitServer(t, "acme/app")
+	f.repo([]byte("x: 1\n"), nil)
+	f.fail(f.at(""), http.StatusTooManyRequests,
+		fmt.Sprintf(`{"error":"exhausted_until","message":"for the log","reset_at":%d}`, until.UnixMilli()))
+	r := readRepo(t, context.Background(), "acme/app", "bitbucket", f.provider(t))
+	if want := "Bitbucket rate limit reached; retry after 14:05"; !strings.HasSuffix(r.Unread, ": "+want) {
+		t.Errorf("Unread = %q, want it to end %q", r.Unread, want)
+	}
+}
+
+func TestReasonWithNoWaitSaysRetryLater(t *testing.T) {
+	err := &httpjson.StatusError{Status: http.StatusTooManyRequests, Body: `{"error":"exhausted_until"}`}
+	if got := reason(err); got != "Bitbucket rate limit reached; retry later" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+func TestThrottleOfReadsARawStatusError(t *testing.T) {
+	se := &httpjson.StatusError{Status: http.StatusTooManyRequests, Body: `{"error":"exhausted_until"}`, RetryAfter: "60"}
+	before := time.Now()
+	th, ok := ThrottleOf(fmt.Errorf("resolving the branch: %w", se))
+	if !ok || th.Until.Before(before.Add(time.Minute)) || th.Until.After(time.Now().Add(time.Minute)) {
+		t.Errorf("ThrottleOf = %+v, %v; want a wait of one minute", th, ok)
+	}
+	var again Throttled
+	if !errors.As(fmt.Errorf("x: %w", th), &again) || again != th {
+		t.Errorf("errors.As did not find %+v", th)
+	}
+	for _, other := range []error{
+		errors.New("HTTP 429: exhausted_until"),
+		&httpjson.StatusError{Status: http.StatusTooManyRequests, Body: "slow down"},
+		&httpjson.StatusError{Status: http.StatusBadRequest, Body: `{"error":"request_refused"}`},
+	} {
+		if _, ok := ThrottleOf(other); ok {
+			t.Errorf("ThrottleOf(%v) is a throttle", other)
+		}
+	}
+}

@@ -25,6 +25,7 @@ Both are `POST`, JSON.
 - Repositories are canonical (`bitbucket/<ws>/<slug>`).
 - The run route's identity header is `X-Fugaro-Run-Identity`.
 - A failed or unbudgeted lookup is never "none": that repository is left out of the answer, and a client's resolver returns an error for an asked repository that is missing.
+- The person route takes at most 256 repositories and pins in one request.
 - "None" is an entry with no `key` and `uuid`. A hidden and a missing repository answer alike.
 - A pin is answered only when the named repository is in that project; otherwise it is absent.
 - Clients: `creds.RunProjectsClient`, `creds.PersonProjectsClient`.

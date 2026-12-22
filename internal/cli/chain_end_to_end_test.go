@@ -475,6 +475,16 @@ func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 // refuses is a warning and an empty environment, and a caller that expects one
 // reads it here.
 func (w *chainWorld) launchChainRun(prov, repo, account, run string) (*chainLaunchRun, string) {
+	w.t.Helper()
+	r, warned, err := w.tryLaunchChainRun(prov, repo, account, run)
+	if err != nil {
+		w.t.Fatalf("the launch's slip was refused: %v", err)
+	}
+	return r, warned
+}
+
+// tryLaunchChainRun is launchChainRun for a launch that may be refused.
+func (w *chainWorld) tryLaunchChainRun(prov, repo, account, run string) (*chainLaunchRun, string, error) {
 	t := w.t
 	r := &chainLaunchRun{
 		w: w, run: run, account: account, repo: repo, prov: prov,
@@ -505,11 +515,8 @@ func (w *chainWorld) launchChainRun(prov, repo, account, run string) (*chainLaun
 		t.Fatalf("the launch's grant would cover no source of the migrated table for %s: the run's models resolved to %v", repo, models)
 	}
 	slipEnv, err := runSlipEnv(context.Background(), w.env(), spec, r.slug, account, w.svc.address())
-	if err != nil {
-		t.Fatalf("the launch's slip was refused: %v", err)
-	}
 	r.env = slipEnv
-	return r, warned.String()
+	return r, warned.String(), err
 }
 
 // env is the launch's own environment over the migrated configuration: the

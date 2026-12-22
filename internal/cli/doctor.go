@@ -2816,7 +2816,8 @@ func doctorCanonicalRepos(lc *localcfg.Config) []string {
 // guessed: the checkout's fugaro.yaml decides it, and doctor does not read a
 // repository's file to answer a question about the project's policy.
 func doctorAllowListUncovered(lc *localcfg.Config, retired []string, p *projectpolicy.Policy) *doctorCheck {
-	refused := policyRefusedRepos(lc, retired, p.AllowRepos)
+	// A failed project lookup claims nothing about that repository.
+	refused, _ := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, retired, p)
 	if len(refused) == 0 {
 		return nil
 	}

@@ -5,6 +5,7 @@
 package infra
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
@@ -195,6 +196,10 @@ type Inputs struct {
 	// nothing" is a different answer from "not read", and only the first one
 	// refuses a local entry that proxies a repository the node does not.
 	Policy *projectpolicy.Policy
+	// Projects answers the Bitbucket project Policy's and the secret lists'
+	// project entries need; nil admits by none of them. A failed lookup fails
+	// the spec, so nothing already applied is changed on a guess.
+	Projects projectpolicy.ProjectResolver
 	// CopiedWorkflowSecrets names the workflow secrets whose value the
 	// installation holds in its own fugaro_p_<name> grammar — the project
 	// record the update wrote once the copy was made (IS5, D3325) — as the
@@ -822,6 +827,8 @@ type RepoSpec struct {
 
 // repoCtx is what every workflow of a repository shares.
 type repoCtx struct {
+	// project is the repository's Bitbucket project, zero unless a list needs it.
+	project      projectpolicy.RepoProject
 	in           Inputs
 	lc           *localcfg.Config
 	provider     string
@@ -952,6 +959,9 @@ func resolve(in Inputs) (*repoCtx, error) {
 	default:
 		return nil, userErr("git.provider %q is not bitbucket or github", c.provider)
 	}
+	if err := c.resolveProject(); err != nil {
+		return nil, err
+	}
 	if err := c.resolveBitbucketProxied(); err != nil {
 		return nil, err
 	}
@@ -970,6 +980,42 @@ func resolve(in Inputs) (*repoCtx, error) {
 	// the key went (CredentialsServiceAddress, D3326, F17).
 	c.credentialsServiceAddressed = installed
 	return c, nil
+}
+
+// resolveProject asks for the repository's Bitbucket project when a project
+// entry, and no plain one, could admit it: the token block's allow_repos, or a
+// project_secrets or workflow_secrets list.
+func (c *repoCtx) resolveProject() error {
+	if c.provider != gitprov.KindBitbucket || c.in.Projects == nil {
+		return nil
+	}
+	canonical, err := projectpolicy.Canonical(c.provider, c.in.Repo)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	ws, _, _ := strings.Cut(c.in.Repo, "/")
+	needs := false
+	if p := c.in.Policy; p != nil && p.BitbucketToken != nil && !projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) {
+		needs = slices.ContainsFunc(p.BitbucketToken.AllowRepos, func(e string) bool {
+			w, _, _, ok := projectpolicy.ProjectPattern(e)
+			return ok && strings.EqualFold(w, ws)
+		})
+	}
+	for _, lists := range []map[string]config.ProjectSecret{c.lc.ProjectSecrets, c.lc.WorkflowSecrets} {
+		for _, s := range lists {
+			needs = needs || !s.AllowsData(c.in.Repo) && slices.ContainsFunc(s.AllowDataTo, func(e string) bool {
+				seg := strings.Split(e, "/")
+				return len(seg) == 3 && strings.EqualFold(seg[0], ws)
+			})
+		}
+	}
+	if !needs {
+		return nil
+	}
+	if c.project, err = c.in.Projects.RepoProject(context.Background(), canonical); err != nil {
+		return &UserError{Err: err}
+	}
+	return nil
 }
 
 // resolveBitbucketProxied decides the per-repository fact of the flip
@@ -1020,7 +1066,11 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 	}
 	var nodeProxies bool
 	if b := c.in.Policy.BitbucketToken; b != nil {
-		nodeProxies = b.Proxy && projectpolicy.AdmitRepo(b.AllowRepos, canonical)
+		admitted, err := projectpolicy.AdmitRepoIn(context.Background(), c.in.Projects, b.AllowRepos, c.in.Policy.BitbucketProjectPins, canonical)
+		if err != nil {
+			return &UserError{Err: err}
+		}
+		nodeProxies = b.Proxy && admitted
 	}
 	c.bitbucketProxied = nodeProxies
 
@@ -1109,6 +1159,25 @@ func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
 		}
 	}
 	return false
+}
+
+// SharedRepoIn is SharedRepo with project patterns decided by r. A failed
+// lookup is its error, never a "no".
+func SharedRepoIn(ctx context.Context, r projectpolicy.ProjectResolver, p *projectpolicy.Policy, provider, repo string) (bool, error) {
+	if p == nil || !SharedJobProvider(provider) {
+		return false, nil
+	}
+	canonical, err := projectpolicy.Canonical(provider, repo)
+	if err != nil {
+		return false, nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.Profiles)) {
+		ok, err := p.AdmitsIn(ctx, r, name, canonical)
+		if err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
 }
 
 // localRepo is the local config's entry for repo, matched as fugaro run
@@ -1666,7 +1735,7 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 			// context has) and so the same answer ignoredRepoSecret and
 			// B3.1's record read: a name this says no to is one D2313 leaves
 			// storeless here, with no row for the service to serve.
-			_, ok := ProjectSecretCandidateFromNode(c.lc, name, c.in.Repo, c.provider, c.in.Policy)
+			_, ok := ProjectSecretCandidateIn(c.lc, name, c.in.Repo, c.provider, c.in.Policy, c.project)
 			return ok
 		})
 	}
@@ -1878,11 +1947,16 @@ func (c *repoCtx) projectSecretCandidates(rs RepoSpec) (map[string]string, map[s
 	out := map[string]string{}
 	var nodeOnly map[string]bool
 	add := func(logical string) {
-		if id, ok := ProjectSecretCandidate(c.lc, logical, c.in.Repo); ok {
+		// The pins alone: no token block, so this is the local config's answer.
+		var local projectpolicy.Policy
+		if c.in.Policy != nil {
+			local.BitbucketProjectPins = c.in.Policy.BitbucketProjectPins
+		}
+		if id, ok := ProjectSecretCandidateIn(c.lc, logical, c.in.Repo, c.provider, &local, c.project); ok {
 			out[logical] = id
 			return
 		}
-		id, ok := ProjectSecretCandidateFromNode(c.lc, logical, c.in.Repo, c.provider, c.in.Policy)
+		id, ok := ProjectSecretCandidateIn(c.lc, logical, c.in.Repo, c.provider, c.in.Policy, c.project)
 		if !ok {
 			return
 		}
@@ -1968,10 +2042,20 @@ func ProjectSecretCandidate(lc *localcfg.Config, logical, repo string) (id strin
 // then nothing here is added, which is the answer every caller gave before
 // this function existed.
 func ProjectSecretCandidateFromNode(lc *localcfg.Config, logical, repo, provider string, p *projectpolicy.Policy) (id string, ok bool) {
+	return ProjectSecretCandidateIn(lc, logical, repo, provider, p, projectpolicy.RepoProject{})
+}
+
+// ProjectSecretCandidateIn is ProjectSecretCandidateFromNode for a caller that
+// knows the repository's Bitbucket project.
+func ProjectSecretCandidateIn(lc *localcfg.Config, logical, repo, provider string, p *projectpolicy.Policy, project projectpolicy.RepoProject) (id string, ok bool) {
+	var pins map[string]string
+	if p != nil {
+		pins = p.BitbucketProjectPins
+	}
 	if lc == nil || logical == "" {
 		return "", false
 	}
-	eligible := config.AllowedForProjectSecret(lc.ProjectSecrets, logical, repo)
+	eligible := config.AllowedForProjectSecretIn(lc.ProjectSecrets, logical, repo, provider, project, pins)
 	_, listed := lc.ProjectSecrets[logical]
 	swept := config.ProjectScopeByDefault(logical)
 	if !eligible && swept {
@@ -2017,9 +2101,9 @@ func ProjectSecretCandidateFromNode(lc *localcfg.Config, logical, repo, provider
 		// provider already answers for (D1262). Unlike the sweep this block
 		// has no default: an entry is the whole gate, so a name with none
 		// mounts nowhere.
-		eligible = config.AllowedForWorkflowSecret(lc.WorkflowSecrets, logical, repo)
+		eligible = config.AllowedForWorkflowSecretIn(lc.WorkflowSecrets, logical, repo, provider, project, pins)
 	}
-	if !eligible && projectSecretFromNode(lc, logical, repo, provider, p) {
+	if !eligible && projectSecretFromNode(lc, logical, repo, provider, p, project) {
 		eligible = true
 	}
 	if !eligible {
@@ -2031,7 +2115,7 @@ func ProjectSecretCandidateFromNode(lc *localcfg.Config, logical, repo, provider
 // projectSecretFromNode is the published node's half of the answer, and it is
 // asked only for the one name the node carries a project_secrets-derived block
 // for. The four conditions are ProjectSecretCandidateFromNode's, in its order.
-func projectSecretFromNode(lc *localcfg.Config, logical, repo, provider string, p *projectpolicy.Policy) bool {
+func projectSecretFromNode(lc *localcfg.Config, logical, repo, provider string, p *projectpolicy.Policy, project projectpolicy.RepoProject) bool {
 	if logical != config.BitbucketSecret || p == nil || p.BitbucketToken == nil {
 		return false
 	}
@@ -2045,7 +2129,15 @@ func projectSecretFromNode(lc *localcfg.Config, logical, repo, provider string, 
 	if err != nil {
 		return false
 	}
-	return projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical)
+	// The resolver only replays the answer in hand, so it cannot fail.
+	ok, _ := projectpolicy.AdmitRepoIn(context.Background(), knownProject(project), p.BitbucketToken.AllowRepos, p.BitbucketProjectPins, canonical)
+	return ok
+}
+
+type knownProject projectpolicy.RepoProject
+
+func (k knownProject) RepoProject(context.Context, string) (projectpolicy.RepoProject, error) {
+	return projectpolicy.RepoProject(k), nil
 }
 
 // MountSecretID is the one place that answers "which secret ID does this
