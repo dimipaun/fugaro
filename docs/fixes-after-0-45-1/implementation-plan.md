@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; no task is approved.** Each task needs the owner's explicit go. The fixes join the 0.46.0 list, not its gate (D4808). Answers that shaped the plan:
+**Status: nothing is implemented; all 15 tasks approved by the owner on 2026-12-21, none launched.** The fixes join the 0.46.0 list, not its gate (D4808). Answers that shaped the plan:
 - D4800, D4801: a creating first run writes `setup_pending: installation` and its member lists before its first apply, and a rerun with that mark and this project's `fugaro_created` label resumes as a first run (S1).
 - D4802: the pause carries the rigor and budget answers (S2, S3).
 - D4803 (amended after review, confirmed by the owner 2026-12-21): the empty `image_source` is filled before the managed gate, on setup and update; `baseOwner` stays fail-closed (I1).
