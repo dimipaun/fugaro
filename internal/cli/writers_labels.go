@@ -73,10 +73,18 @@ var settingsUnwrittenOwners = map[string]bool{
 //     repository's own — `fugaro rigor set --layer repo` is refused for them,
 //     and `rigor set`'s own file registers the layer's rows alone. Their labels
 //     name the writer of each key's new home.
+//   - T3c's six level-effort rows: `models` owns them, the key is ignored and
+//     the craft's effort decides, so no command writes them.
 var settingsUnwrittenKeys = map[string]bool{
-	"batch.secrets": true,
-	"rigor.areas":   true,
-	"rigor.default": true,
+	"batch.secrets":                         true,
+	"agent.levels.l1.effort":                true,
+	"agent.levels.l2.effort":                true,
+	"agent.levels.l3.effort":                true,
+	"layer.defaults.agent.levels.l1.effort": true,
+	"layer.defaults.agent.levels.l2.effort": true,
+	"layer.defaults.agent.levels.l3.effort": true,
+	"rigor.areas":                           true,
+	"rigor.default":                         true,
 }
 
 // Two task-scoped exemptions have stood here and are gone, both because the

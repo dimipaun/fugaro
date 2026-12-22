@@ -531,6 +531,9 @@ func TestPublishSharedTreatsABadExistingObjectAsAbsent(t *testing.T) {
 }
 
 func TestRepoOnboardingPublishesAndKeepsOtherReposPublished(t *testing.T) {
+	// A layer cached for "aurora" by an earlier test would state a provider the publish then omits.
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	e, _ := stageEngine(t, "", nil)
 	dir := sharedRuns(t)
 	writePublished(t, dir, publishedWithOtherRepo)
