@@ -5,6 +5,8 @@ package cli
 import (
 	"context"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -158,20 +160,46 @@ func TestContextReposBitbucketNoAppWarning(t *testing.T) {
 	}
 }
 
-// TestContextRefBitbucketReadsBitbucket: the ref of a Bitbucket context
-// repository is read from Bitbucket, never from GitHub, and an unreadable one
-// says why in one line.
-func TestContextRefBitbucketReadsBitbucket(t *testing.T) {
-	url, err := contextRefRemote("bitbucket", bbContextRepo)
-	if err != nil || !strings.HasPrefix(url, "https://bitbucket.org/"+bbContextRepo) {
-		t.Fatalf("contextRefRemote(bitbucket) = %q, %v, want a bitbucket.org URL", url, err)
+// bbRefProxy answers the person proxy's ref list; no git call is made.
+func bbRefProxy(t *testing.T, status int, body string) (contextRead, *[]string) {
+	t.Helper()
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	id := func(context.Context) (string, error) { return "id-token", nil }
+	return contextRead{ServiceURL: srv.URL, Identity: id}, &paths
+}
+
+func TestContextRefBitbucketUsesTheProxy(t *testing.T) {
+	sha := strings.Repeat("d", 40)
+	rd, paths := bbRefProxy(t, 200, `{"values":[{"type":"branch","name":"main","target":{"hash":"`+sha+`"}}]}`)
+	got, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", rd)
+	if err != nil || got != sha {
+		t.Fatalf("resolve = %q, %v, want %s", got, err, sha)
 	}
-	old := contextRefRemote
-	contextRefRemote = func(string, string) (string, error) { return t.TempDir() + "/none.git", nil }
-	t.Cleanup(func() { contextRefRemote = old })
-	_, err = resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main")
-	if err == nil || !strings.Contains(err.Error(), "takes no @ref") {
-		t.Fatalf("an unreadable Bitbucket ref = %v, want the private-repository cause", err)
+	if len(*paths) != 1 || !strings.HasPrefix((*paths)[0], "/v1/bitbucket/proxy/") {
+		t.Fatalf("the proxy saw %v", *paths)
+	}
+}
+
+func TestContextRefBitbucketWithNoService(t *testing.T) {
+	_, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", contextRead{})
+	if err == nil || !strings.Contains(err.Error(), "does not serve") {
+		t.Fatalf("err = %v, want the no-service line", err)
+	}
+	fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
+}
+
+func TestContextRefBitbucketNotAdmitted(t *testing.T) {
+	rd, _ := bbRefProxy(t, 400, `{"error":"request refused: not_admitted"}`)
+	_, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", rd)
+	if err == nil || !strings.Contains(err.Error(), "project repos add "+bbContextRepo+" --allow-list-only") {
+		t.Fatalf("err = %v, want the allow-list line", err)
 	}
 	fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
 }
@@ -181,7 +209,7 @@ func fanOutKinds(t *testing.T) *[]string {
 	t.Helper()
 	var kinds []string
 	old := contextRefResolve
-	contextRefResolve = func(_ context.Context, kind, _, _ string) (string, error) {
+	contextRefResolve = func(_ context.Context, kind, _, _ string, _ contextRead) (string, error) {
 		kinds = append(kinds, kind)
 		return strings.Repeat("a", 40), nil
 	}
@@ -243,5 +271,19 @@ func TestFanOutMixedProvidersReadNoContextRef(t *testing.T) {
 	}
 	if len(*kinds) != 0 {
 		t.Fatalf("the refused fan-out read refs as %v", *kinds)
+	}
+}
+
+func TestContextRefBitbucketOtherRefusalsAreOneLine(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{{400, `{"error":"request refused: proxy_off"}`}, {503, "line one\r\nforged: line\n" + strings.Repeat("x", 600)}} {
+		rd, _ := bbRefProxy(t, tc.status, tc.body)
+		_, err := resolveContextRef(context.Background(), "bitbucket", bbContextRepo, "main", rd)
+		if err == nil || strings.ContainsAny(err.Error(), "\r\n") || strings.Contains(err.Error(), "forged") || strings.Contains(err.Error(), "allow-list-only") || !strings.Contains(err.Error(), "HTTP ") {
+			t.Fatalf("HTTP %d: err = %v, want one line with the status and no body", tc.status, err)
+		}
+		fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
 	}
 }
