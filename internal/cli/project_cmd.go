@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectUseCmd())
 	return cmd
 }
 
@@ -1964,6 +1964,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			}
 			if c.Access == "" {
 				c.Access = q.Access
+			}
+			if c.Effort == "" {
+				c.Effort = q.Effort
 			}
 		}
 		out = withCraft(out, name, c)

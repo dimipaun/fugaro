@@ -695,3 +695,27 @@ func TestCountPlanReadsAReplaceAsTerraformDoes(t *testing.T) {
 		t.Errorf("counts = %+v, want 2 creates and 2 deletes, as terraform's \"2 to add, 2 to destroy\"", got)
 	}
 }
+
+// A resource outside module.installation that does not wait for it races the
+// APIs the module enables, and a fresh project refuses it (#6114).
+func TestInstallationRootWaitsForTheModule(t *testing.T) {
+	b, err := fs.ReadFile(terraform.FS, "gcp/roots/installation/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blockRE := regexp.MustCompile(`(?ms)^(resource "[a-z_0-9]+" "[a-z_0-9]+"|module "[a-z_0-9]+") \{\n(.*?)^\}`)
+	dependsRE := regexp.MustCompile(`(?m)^\s*depends_on\s*=\s*\[[^\]]*module\.installation[,\]\s]`)
+	n := 0
+	for _, m := range blockRE.FindAllStringSubmatch(string(b), -1) {
+		if m[1] == `module "installation"` {
+			continue
+		}
+		n++
+		if !dependsRE.MatchString(m[2]) {
+			t.Errorf("%s has no depends_on naming module.installation", m[1])
+		}
+	}
+	if n == 0 {
+		t.Fatal("no block found outside module.installation")
+	}
+}

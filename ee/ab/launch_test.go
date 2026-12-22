@@ -21,15 +21,18 @@ import (
 
 	"gocloud.dev/blob"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -91,6 +94,9 @@ const (
 // nothing else) and the address the launcher will send its own ID token to.
 type abTicketService struct {
 	*httptest.Server
+	// launch answers the launch route a profile job is started through; unset
+	// until the fixture has a fake Cloud Run to start on.
+	launch func(identitywire.LaunchRequest) (int, []byte)
 }
 
 func newABTicketService(t *testing.T) *abTicketService {
@@ -98,11 +104,26 @@ func newABTicketService(t *testing.T) *abTicketService {
 	s := &abTicketService{}
 	expires := time.Now().Add(time.Hour)
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == identitywire.LaunchPath && s.launch != nil {
+			var req identitywire.LaunchRequest
+			if json.NewDecoder(r.Body).Decode(&req) != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if req.Probe {
+				_, _ = io.WriteString(w, `{"admitted":true}`)
+				return
+			}
+			status, body := s.launch(req)
+			w.WriteHeader(status)
+			_, _ = w.Write(body)
+			return
+		}
 		if r.URL.Path != identitywire.TicketPath {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"ticket":"`+abTicketValue+`","expires_at":"`+expires.UTC().Format(time.RFC3339)+`"}`)
 	}))
 	t.Cleanup(s.Close)
@@ -249,6 +270,7 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 	}
 	f := &abLaunchFixture{dir: dir, runs: runs, bucket: "file://" + runs, slug: slug, run: run, db: db}
 	svc := newABTicketService(t)
+	svc.launch = func(req identitywire.LaunchRequest) (int, []byte) { return f.startRun(t, svc.URL, req) }
 	abFakeGcloud(t)
 	cfg := "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\n" +
 		"runs_bucket: fugaro-runs-proj-1234\nbucket_url: " + f.bucket + "\n" +
@@ -431,6 +453,38 @@ func abLaunchJSON(t *testing.T, out string) abLaunchDoc {
 		t.Fatalf("the launch's --json document: %v (%q)", err, out)
 	}
 	return doc
+}
+
+// startRun starts the run a launch route POST names on the fixture's fake Cloud
+// Run, as the credentials service does.
+func (f *abLaunchFixture) startRun(t *testing.T, service string, req identitywire.LaunchRequest) (int, []byte) {
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Errorf("the fake route could not open the bucket: %v", err)
+		return http.StatusInternalServerError, nil
+	}
+	defer b.Close()
+	spec, err := runstore.Open(b, req.Slug, req.Run).ReadTask(ctx)
+	if err != nil {
+		t.Errorf("the fake route found no task for the run: %v", err)
+		return http.StatusInternalServerError, nil
+	}
+	be, err := gcp.New(ctx, gcp.Options{GCPProject: f.run.Project, Region: f.run.Region, Endpoints: gcp.Endpoints{Run: f.run.URL + "/", NoAuth: true}})
+	if err != nil {
+		t.Errorf("the fake route could not open the backend: %v", err)
+		return http.StatusInternalServerError, nil
+	}
+	env := credsvc.LaunchEnvFor(req, credsvc.Launched{Ticket: abTicketValue, URL: service, KeysServed: true, Review: spec.Mode == recipe.ModeReview || spec.ReviewClass})
+	ref, err := be.Launch(ctx, backend.LaunchSpec{
+		Repo: backend.RepoRef{Repo: spec.Repo, Slug: req.Slug}, Workflow: spec.Workflow, RunID: req.Run,
+		Job: gcp.ProfileJobName(req.Profile, req.Entry), Timeout: time.Duration(req.TimeoutSeconds) * time.Second, Env: env,
+	})
+	if err != nil {
+		return http.StatusServiceUnavailable, []byte(`{"error":"` + identitywire.LaunchUnknown + `"}`)
+	}
+	out, _ := json.Marshal(identitywire.LaunchResponse{Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL})
+	return http.StatusOK, out
 }
 
 // taskOf is the task a launch stored for run, read the way its job reads it.

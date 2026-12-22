@@ -67,6 +67,9 @@ var (
 	// errNotAdmin is a caller that is not on the derived admin list asking for
 	// the project-shared prefix (D1935, D1940).
 	errNotAdmin = errors.New("the caller is not on the derived admin list")
+	// errAdminListMissing is the list object not being there at all, which
+	// the caller can fix with `fugaro update`; any other read error stays opaque.
+	errAdminListMissing = errors.New("the derived admin list is missing")
 	// errNoSuchSecret is a rotation or a delete of a container that is not
 	// there.
 	errNoSuchSecret = errors.New("no such container")

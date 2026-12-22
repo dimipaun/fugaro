@@ -58,7 +58,7 @@ func tcLaunchFixture(t *testing.T) (*projectJobFixture, troubleshootCloudJob) {
 // the seam the tier calls.
 func tcLaunchPlan(t *testing.T) troubleshootCloudJob {
 	t.Helper()
-	job, err := troubleshootCloudPlan(t.Context(), tcEvidence())
+	job, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{})
 	if err != nil {
 		t.Fatalf("planning the cloud diagnosis: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestTroubleshootLaunchRefusedForAViewer(t *testing.T) {
 func TestTroubleshootLaunchOutsideACheckoutDeclines(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	_, err := troubleshootCloudPlan(t.Context(), tcEvidence())
+	_, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{})
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a plan outside a checkout: err = %v (exit %d), want a refusal", err, ExitCode(err))
 	}
@@ -326,5 +326,27 @@ func TestTroubleshootLaunchWritesNoTaskWhenRefused(t *testing.T) {
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		entries, _ := os.ReadDir(dir)
 		t.Errorf("the refused launch left %s behind (%d entries), want it untouched", dir, len(entries))
+	}
+}
+
+// TestTroubleshootPlanOpensTheConfigTheFlagNames: the project's config lives
+// outside the projects directory and nothing else points at it, so only the
+// command's own --config lets the plan open the project.
+//
+// Mutation (run, restore): openCloud(ctx, cloudOptions{}) in troubleshootPlanJob.
+func TestTroubleshootPlanOpensTheConfigTheFlagNames(t *testing.T) {
+	tcLaunchFixture(t)
+	path := os.Getenv("FUGARO_CONFIG")
+	moved := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FUGARO_CONFIG", "")
+	job, err := troubleshootCloudPlan(t.Context(), tcEvidence(), cloudOptions{config: moved})
+	if err != nil {
+		t.Fatalf("planning with --config: %v", err)
+	}
+	if job.env.lc.Name != "aurora" {
+		t.Fatalf("the plan opened project %q, want aurora", job.env.lc.Name)
 	}
 }
