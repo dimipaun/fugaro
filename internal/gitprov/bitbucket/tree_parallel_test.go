@@ -1,8 +1,12 @@
 package bitbucket
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -73,5 +77,54 @@ func TestBitbucketTreeParallelNamesTheFailingFile(t *testing.T) {
 	_, err := f.provider(t).Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 100, MaxBytes: 1 << 20})
 	if err == nil || !strings.Contains(err.Error(), "ci/f05") {
 		t.Fatalf("Tree error = %v, want it to name ci/f05", err)
+	}
+}
+
+type countingTransport struct {
+	rt   http.RoundTripper
+	read *int64
+}
+
+func (c countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.rt.RoundTrip(r)
+	if err == nil && strings.HasSuffix(r.URL.Path, "/ci/f01") {
+		resp.Body = countingBody{resp.Body, c.read}
+	}
+	return resp, err
+}
+
+type countingBody struct {
+	io.ReadCloser
+	n *int64
+}
+
+func (b countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	atomic.AddInt64(b.n, int64(n))
+	return n, err
+}
+
+// TestBitbucketTreeParallelReadsNoMoreThanItsCap: a body far over the ceiling
+// is read only up to its cap and one byte, counted at the client.
+func TestBitbucketTreeParallelReadsNoMoreThanItsCap(t *testing.T) {
+	f := newCommitsServer(t)
+	// File 1's cap is 100 minus file 0's 90, whether or not file 0 has arrived;
+	// the counter sees file 1's body alone.
+	parallelTree(f, 2, func(i int) int { return []int{90, 1}[i] }, func(i int) string {
+		return strings.Repeat("x", []int{90, 1 << 20}[i])
+	})
+	var read int64
+	hc := f.srv.Client()
+	hc.Transport = countingTransport{hc.Transport, &read}
+	p, err := New(Options{Workspace: "acme", Slug: "web", Token: f.tok, BaseURL: f.srv.URL + "/2.0", HTTP: hc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 100})
+	if !errors.Is(err, gitprov.ErrTreeTooLarge) {
+		t.Fatalf("Tree = %v, want %v", err, gitprov.ErrTreeTooLarge)
+	}
+	if got := atomic.LoadInt64(&read); got > 10+1 {
+		t.Errorf("the client read %d file bytes, want at most its cap of 10 and one", got)
 	}
 }

@@ -407,11 +407,19 @@ type TreeItem struct {
 // against the byte ceiling before it starts and is handed what the ceiling
 // has left (max), so reads in flight together cannot fetch past it; one that
 // returns more than max, or a total over the ceiling, ends the read with
-// over(). The first error cancels the reads still running.
+// over(), as does a negative listed size. With understated positive sizes up
+// to treeReadWorkers reads in flight can each fetch up to MaxBytes minus what
+// has arrived; the result is still refused. The first error cancels the
+// reads still running.
 func ReadTreeFiles(ctx context.Context, items []TreeItem, limit TreeLimit,
 	read func(ctx context.Context, i int, max int64) ([]byte, error), over func() error) ([][]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	for _, it := range items {
+		if it.Size < 0 {
+			return nil, over()
+		}
+	}
 	out := make([][]byte, len(items))
 	var (
 		mu       sync.Mutex
@@ -437,7 +445,7 @@ func ReadTreeFiles(ctx context.Context, items []TreeItem, limit TreeLimit,
 			break
 		}
 		mu.Lock()
-		left := max(limit.MaxBytes-done-reserved, 0)
+		left := max(min(limit.MaxBytes-done, limit.MaxBytes-done-reserved), 0)
 		reserved += items[i].Size
 		mu.Unlock()
 		wg.Add(1)

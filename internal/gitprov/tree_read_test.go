@@ -51,3 +51,39 @@ func TestReadTreeFilesRefusesAReadPastItsCap(t *testing.T) {
 		t.Fatalf("err = %v, want %v", err, ErrTreeTooLarge)
 	}
 }
+
+// TestReadTreeFilesRefusesANegativeListedSize: a negative size must not widen
+// the cap of the reads after it.
+func TestReadTreeFilesRefusesANegativeListedSize(t *testing.T) {
+	var caps []int64
+	_, err := ReadTreeFiles(context.Background(), []TreeItem{{"a", -1 << 50}, {"b", 1}}, TreeLimit{MaxBytes: 100},
+		func(_ context.Context, _ int, max int64) ([]byte, error) { caps = append(caps, max); return nil, nil },
+		func() error { return ErrTreeTooLarge })
+	if !errors.Is(err, ErrTreeTooLarge) {
+		t.Fatalf("err = %v, want %v", err, ErrTreeTooLarge)
+	}
+	for _, c := range caps {
+		if c > 100 {
+			t.Errorf("cap %d is over the ceiling", c)
+		}
+	}
+}
+
+// TestReadTreeFilesRefusesAReadPastItsCapWithinTheTotal: the read is over its
+// own cap though the total is under the ceiling.
+func TestReadTreeFilesRefusesAReadPastItsCapWithinTheTotal(t *testing.T) {
+	items := []TreeItem{{"a", 90}, {"b", 1}}
+	hold := make(chan struct{})
+	_, err := ReadTreeFiles(context.Background(), items, TreeLimit{MaxBytes: 100},
+		func(_ context.Context, i int, _ int64) ([]byte, error) {
+			if i == 0 {
+				<-hold
+				return nil, nil
+			}
+			defer close(hold)
+			return make([]byte, 50), nil // cap for b is 100-90 reserved by a
+		}, func() error { return ErrTreeTooLarge })
+	if !errors.Is(err, ErrTreeTooLarge) {
+		t.Fatalf("err = %v, want %v", err, ErrTreeTooLarge)
+	}
+}
