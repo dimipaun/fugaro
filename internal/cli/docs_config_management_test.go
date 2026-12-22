@@ -498,7 +498,7 @@ const (
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 594
+	cfmRegistryRows   = 583
 	cfmAllowlistNamed = 129
 )
 

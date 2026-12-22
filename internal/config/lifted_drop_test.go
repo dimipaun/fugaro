@@ -45,15 +45,10 @@ type liftRow struct {
 func liftRows() []liftRow {
 	return []liftRow{
 		{"ab.rate", "ab: {rate: 0}", abRateRead, "0", ""},
-		{"agent.crafts.coder.effort", "agent: {crafts: {coder: {effort: low}}}", craftEffortRead(CraftCoder), "low", "defaults: {agent: {crafts: {coder: {effort: high}}}}"},
 		{"agent.crafts.coder.model", "agent: {crafts: {coder: {model: repo-9}}}", craftModelRead(CraftCoder), "repo-9", "defaults: {agent: {crafts: {coder: {model: proj-5}}}}"},
-		{"agent.crafts.merge-judge.effort", "agent: {crafts: {merge-judge: {effort: low}}}", craftEffortRead(CraftMergeJudge), "low", "defaults: {agent: {crafts: {merge-judge: {effort: high}}}}"},
 		{"agent.crafts.merge-judge.model", "agent: {crafts: {merge-judge: {model: repo-9}}}", craftModelRead(CraftMergeJudge), "repo-9", "defaults: {agent: {crafts: {merge-judge: {model: proj-5}}}}"},
-		{"agent.crafts.review.effort", "agent: {crafts: {review: {effort: low}}}", craftEffortRead(CraftReview), "low", "defaults: {agent: {crafts: {review: {effort: high}}}}"},
 		{"agent.crafts.review.model", "agent: {crafts: {review: {model: repo-9}}}", craftModelRead(CraftReview), "repo-9", "defaults: {agent: {crafts: {review: {model: proj-5}}}}"},
-		{"agent.crafts.security-review.effort", "agent: {crafts: {security-review: {effort: low}}}", craftEffortRead(CraftSecurityReview), "low", "defaults: {agent: {crafts: {security-review: {effort: high}}}}"},
 		{"agent.crafts.security-review.model", "agent: {crafts: {security-review: {model: repo-9}}}", craftModelRead(CraftSecurityReview), "repo-9", "defaults: {agent: {crafts: {security-review: {model: proj-5}}}}"},
-		{"agent.crafts.senior-review.effort", "agent: {crafts: {senior-review: {effort: low}}}", craftEffortRead(CraftSeniorReview), "low", "defaults: {agent: {crafts: {senior-review: {effort: high}}}}"},
 		{"agent.crafts.senior-review.model", "agent: {crafts: {senior-review: {model: repo-9}}}", craftModelRead(CraftSeniorReview), "repo-9", "defaults: {agent: {crafts: {senior-review: {model: proj-5}}}}"},
 		{"agent.levels.l1.model", "agent: {levels: {l1: {model: repo-9}}}", levelModelRead("l1"), "repo-9", "defaults: {agent: {levels: {l1: {model: proj-5}}}}"},
 		{"agent.levels.l2.model", "agent: {levels: {l2: {model: repo-9}}}", levelModelRead("l2"), "repo-9", "defaults: {agent: {levels: {l2: {model: proj-5}}}}"},
@@ -316,10 +311,6 @@ func abRateRead(c *Config) string {
 // craftModelRead is a craft's model, with nothing inherited.
 func craftModelRead(name string) func(*Config) string {
 	return func(c *Config) string { return c.Agent.Crafts.Of(name).Model }
-}
-
-func craftEffortRead(name string) func(*Config) string {
-	return func(c *Config) string { return c.Agent.Crafts.Of(name).Effort }
 }
 
 // agentModelRead is agent.model, the model every role falls back to.

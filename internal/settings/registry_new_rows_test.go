@@ -16,13 +16,26 @@ import (
 // spelling exists, because the loader refuses it in every layer that could state
 // it, or the key belongs to a command outside the settings surface, which the
 // settings registry neither reads nor writes.
+const effortIgnored = "a craft's effort is the local config's alone (D4643): a repository's or a layer's is dropped with a note, so the key a person sets is crafts.<craft>.effort"
+
 var registryFieldExemptions = map[string]string{
-	"ab.challengers":         "the project layer's alone (validateRepoAB refuses every leaf but rate in a repository's file), so the key a person can set is layer.ab.challengers and no repository has this one",
-	"ab.exchange_rate":       "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.exchange_rate",
-	"ab.judge_model":         "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.judge_model",
-	"ab.max_pairs_per_day":   "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.max_pairs_per_day",
-	"ab.repos":               "the project layer's alone (validateRepoAB refuses it in a repository's file, D3297), so the key a person can set is layer.ab.repos",
-	"workflows.*.image_name": "the image catalog's key: `fugaro image promote` wrote it into the checkout's fugaro.yaml, and it is gone with the per-repository image commands (job-model IM5), so no settings command reads or writes it — the configuration audit's C-not-S list carries it for that reason, and R1's row list does not name it",
+	"ab.challengers":                                     "the project layer's alone (validateRepoAB refuses every leaf but rate in a repository's file), so the key a person can set is layer.ab.challengers and no repository has this one",
+	"ab.exchange_rate":                                   "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.exchange_rate",
+	"ab.judge_model":                                     "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.judge_model",
+	"ab.max_pairs_per_day":                               "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.max_pairs_per_day",
+	"ab.repos":                                           "the project layer's alone (validateRepoAB refuses it in a repository's file, D3297), so the key a person can set is layer.ab.repos",
+	"agent.crafts.coder.effort":                          effortIgnored,
+	"agent.crafts.review.effort":                         effortIgnored,
+	"agent.crafts.senior-review.effort":                  effortIgnored,
+	"agent.crafts.security-review.effort":                effortIgnored,
+	"agent.crafts.merge-judge.effort":                    effortIgnored,
+	"layer.defaults.agent.crafts.coder.effort":           effortIgnored,
+	"layer.defaults.agent.crafts.review.effort":          effortIgnored,
+	"layer.defaults.agent.crafts.senior-review.effort":   effortIgnored,
+	"layer.defaults.agent.crafts.security-review.effort": effortIgnored,
+	"layer.defaults.agent.crafts.merge-judge.effort":     effortIgnored,
+	"layer.defaults.engines.*.crafts.*.effort":           effortIgnored,
+	"workflows.*.image_name":                             "the image catalog's key: `fugaro image promote` wrote it into the checkout's fugaro.yaml, and it is gone with the per-repository image commands (job-model IM5), so no settings command reads or writes it — the configuration audit's C-not-S list carries it for that reason, and R1's row list does not name it",
 }
 
 // registryHasAnAncestorRow is the registry's own rule for the leaves inside a
