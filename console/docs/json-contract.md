@@ -4239,6 +4239,8 @@ same command's write arm — is a rule 6 row the console does not spawn yet
 | `current` | bool | never | never | whether the record was stamped against the project config **as it stands**. `false` means the config changed since the last successful apply, so what is owed may be older than the config — or newer than it. It is a fact about the stamp, not a refusal |
 | `pending` | array | never | never | what is still owed, in the order it runs — one row per step, the table below. **It is written even when it is empty**: `[]` is "nothing is owed", a true answer, and a different one from a document that could not be read at all. **No step appears twice**, whatever queued it, because the record is keyed by step |
 | `applied` | array | **yes — for `--status`** | never | the steps a run answered, in the order they ran. **`--status` runs none and the key is absent from its document**, not present-and-empty: the write arm is the only one that carries it, and then only when it answered something |
+| `unpublished` | array | **yes** | the config documents with unpublished changes, `layer` or `project`; absent when none or when the bucket was not read. Additive: a reader that does not know it ignores it |
+| `unpublished_unread` | string | **yes** | why the bucket could not be read to say so: one line, the cause. Absent when it was read |
 
 **One row of `pending`:**
 

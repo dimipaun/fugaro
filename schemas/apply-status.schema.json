@@ -71,6 +71,21 @@
         }
       }
     },
+    "unpublished": {
+      "type": "array",
+      "description": "The config documents with changes not yet published (`config publish`): `layer` or `project`. Absent when there are none or the bucket was not read.",
+      "items": {
+        "enum": [
+          "layer",
+          "project"
+        ]
+      }
+    },
+    "unpublished_unread": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the bucket could not be read to say it: one line, the cause."
+    },
     "applied": {
       "type": "array",
       "description": "The steps a run answered, in the order they ran. It is absent for `--status`, which runs none, and it is never present-and-empty for a run: a run that answered nothing has nothing to report as applied. A step is here only when its own answer said the work is done — `changed`, `done` or `skipped`, the last being the read-only check finding nothing to do (D1575) — and a step that failed, was blocked or was left for the person is in `pending` instead (D1563).",
