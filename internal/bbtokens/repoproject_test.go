@@ -109,3 +109,44 @@ func TestRepoProjectEvictsOn403(t *testing.T) {
 		t.Fatal("a token with no value answered")
 	}
 }
+
+func TestCoverageByProjectSpendsNoWiderToken(t *testing.T) {
+	f := newProjectFake(t)
+	f.reply("acme", "app", http.StatusOK, projectUUID)
+	records := []Record{{Name: "bitbucket-token--one", Type: TypeRepo, Coverage: []string{acmeApp}}}
+	snap := Snapshot{
+		Policy: legacyPolicy("bitbucket/acme/acme/*"),
+		Bundle: testTokens{"bitbucket-token--one": "one-value", LegacyName: "legacy-value"},
+	}
+	l := NewProjectLookup(records, snap.Bundle, f.client())
+	got, err := l.Admission(NewSelector(records, l, fakeStatus{}), snap).RepoProject(context.Background(), acmeApp)
+	if err != nil || got != acmeProject {
+		t.Fatalf("RepoProject = %v, %v", got, err)
+	}
+	if seen := f.seen(); len(seen) != 1 || seen[0].auth != "Bearer one-value" {
+		t.Fatalf("asked %+v, want the repository token alone", seen)
+	}
+}
+
+func TestCoverageByProjectHeldTokenIsNotAsked(t *testing.T) {
+	for state, class := range map[State]RefusalClass{StateBroken: ClassBroken, StateExhausted: ClassThrottled} {
+		f := newProjectFake(t)
+		snap := Snapshot{Policy: legacyPolicy("bitbucket/acme/acme/*"), Bundle: testTokens{LegacyName: "legacy-value"}}
+		l := NewProjectLookup(nil, snap.Bundle, f.client())
+		status := fakeStatus{marks: map[Name]Status{LegacyName: {State: state}}}
+		_, err := NewSelector(nil, l, status).Select(context.Background(), snap, acmeApp, false)
+		if ref := refusalClass(t, err); ref.Class != class || len(f.seen()) != 0 {
+			t.Errorf("%s: %v after %d calls, want %s and none", state, err, len(f.seen()), class)
+		}
+	}
+}
+
+func TestRepoProjectNamedNoneIsAnError(t *testing.T) {
+	f := newProjectFake(t)
+	f.reply("acme", "app", http.StatusOK, "")
+	l := NewProjectLookup(nil, testTokens{tokCI: "ci-value"}, f.client())
+	got, err := l.RepoProjectOf(context.Background(), acmeApp, tokCI)
+	if err == nil || got != (projectpolicy.RepoProject{}) {
+		t.Fatalf("RepoProjectOf = %v, %v", got, err)
+	}
+}

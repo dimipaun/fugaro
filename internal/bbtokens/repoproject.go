@@ -47,9 +47,10 @@ func (l *ProjectLookup) RepoProjectOf(ctx context.Context, canonical string, tok
 	}
 	switch status {
 	case http.StatusOK:
-		if ans.Key != "" && ans.UUID != "" {
-			l.hold(key, ans.UUID, ans.Key)
+		if ans.Key == "" || ans.UUID == "" {
+			return none, fmt.Errorf("bitbucket.org named no project for %s", canonical)
 		}
+		l.hold(key, ans.UUID, ans.Key)
 		return ans, nil
 	case http.StatusForbidden, http.StatusNotFound:
 		l.Evict(canonical)

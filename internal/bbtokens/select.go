@@ -79,6 +79,7 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 		repos     []candidate
 		projects  []Record
 		wider     []candidate
+		byProject []Record
 		throttled bool
 		broken    bool
 		// failed is why a record's reach could not be settled. It changes no
@@ -120,16 +121,9 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 			throttled = true
 			continue
 		}
-		// Coverage by project is read with the candidate record's own token
-		// (R3, F13), and only once its status says it can be spent.
 		if !plain {
-			ok, err := projectpolicy.AdmitRepoIn(ctx, tokenProjects{s.resolver, rec.Name}, rec.Coverage, pins, canonical)
-			if err != nil {
-				failed = err
-			}
-			if !ok {
-				continue
-			}
+			byProject = append(byProject, rec)
+			continue
 		}
 		switch rec.Type {
 		case TypeRepo:
@@ -138,6 +132,23 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 			projects = append(projects, rec)
 		default:
 			wider = append(wider, candidate{rec: rec, rank: rankOf(rec)})
+		}
+	}
+
+	// Coverage by project is read with the candidate record's own token (R3,
+	// F13), and only when no narrower token already serves.
+	coversByProject := func(rec Record) bool {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, tokenProjects{s.resolver, rec.Name}, rec.Coverage, pins, canonical)
+		if err != nil {
+			failed = err
+		}
+		return ok
+	}
+	if len(repos) == 0 {
+		for _, rec := range byProject {
+			if rec.Type == TypeRepo && coversByProject(rec) {
+				repos = append(repos, candidate{rec: rec, rank: rankOf(rec)})
+			}
 		}
 	}
 
@@ -157,6 +168,14 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 				failed = err
 			}
 			if ok {
+				usable = append(usable, candidate{rec: rec, rank: rankOf(rec)})
+			}
+		}
+	}
+
+	if len(usable) == 0 {
+		for _, rec := range byProject {
+			if rec.Type != TypeRepo && coversByProject(rec) {
 				usable = append(usable, candidate{rec: rec, rank: rankOf(rec)})
 			}
 		}
