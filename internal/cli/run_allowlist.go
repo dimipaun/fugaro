@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
@@ -115,7 +116,21 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	if err != nil {
 		return err
 	}
-	if err := requireAccess(ctx, env, accesslib.ActionLaunch, canonical, "nothing was launched"); err != nil {
+	env.launchWarn = warn
+	if found {
+		// Every repository this launch asks about, in one question.
+		patterns, repos := p.AllowRepos, []string{canonical}
+		if p.BitbucketToken != nil {
+			patterns = append(slices.Clone(patterns), p.BitbucketToken.AllowRepos...)
+		}
+		for _, repo := range contextBareNames(spec.ContextRepos) {
+			if c, err := projectpolicy.Canonical(kind, repo); err == nil {
+				repos = append(repos, c)
+			}
+		}
+		env.bbProjectsOf().Want(patterns, repos...)
+	}
+	if err := requireLaunchAccess(ctx, env, accesslib.ActionLaunch, canonical, "nothing was launched"); err != nil {
 		return err
 	}
 	if !found {
@@ -136,7 +151,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		// refuse every launch of an installation that has published nothing.
 		return nil
 	}
-	if err := allowListRefusal(p, kind, spec.Repo); err != nil {
+	if err := allowListRefusal(ctx, env, p, kind, spec.Repo); err != nil {
 		return err
 	}
 	// Every read-only context repository is admitted the way the run's own
@@ -166,7 +181,15 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		}
 		for _, repo := range append([]string{spec.Repo}, contextBareNames(spec.ContextRepos)...) {
 			canonical, err := projectpolicy.Canonical(kind, repo)
-			if err != nil || !projectpolicy.AdmitRepo(b.AllowRepos, canonical) {
+			ok := err == nil
+			if ok {
+				var lookup error
+				if ok, lookup = projectpolicy.AdmitRepoIn(ctx, env.bbProjectsOf(), b.AllowRepos, p.BitbucketProjectPins, canonical); lookup != nil {
+					env.noteProjects(lookup)
+					ok = true
+				}
+			}
+			if !ok {
 				return userErr("--context needs bitbucket_token.allow_repos to admit %s", repo)
 			}
 		}
@@ -176,10 +199,13 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		if err != nil {
 			return userErr("the context repository %q cannot be named in the project's allow-list: %v", repo, err)
 		}
-		if err := requireAccess(ctx, env, accesslib.ActionViewRepo, canonical, "nothing was launched"); err != nil {
+		if err := requireLaunchAccess(ctx, env, accesslib.ActionViewRepo, canonical, "nothing was launched"); err != nil {
 			return err
 		}
-		if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+		ok, lookup := projectpolicy.AdmitRepoIn(ctx, env.bbProjectsOf(), p.AllowRepos, p.BitbucketProjectPins, canonical)
+		if lookup != nil {
+			env.noteProjects(lookup)
+		} else if !ok {
 			return userErr("--context: allow_repos does not admit it: run '%s project repos add %s'", selfCommand(), canonical)
 		}
 	}
@@ -189,13 +215,19 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 // allowListRefusal is the launcher's twin of the run's allow-list refusal: the
 // same refusal, from the same policy, worded by projectpolicy.NotAdmitted.
 // provider must be the kind derived from the slug (launchPolicyGates'), never
-// a value this launcher chose.
-func allowListRefusal(p *projectpolicy.Policy, provider, repo string) error {
+// a value this launcher chose. A failed project lookup refuses nothing here:
+// it is noted and the service decides.
+func allowListRefusal(ctx context.Context, env *cloudEnv, p *projectpolicy.Policy, provider, repo string) error {
 	canonical, err := launchCanonical(provider, repo)
 	if err != nil {
 		return err
 	}
-	if projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+	ok, err := projectpolicy.AdmitRepoIn(ctx, env.bbProjectsOf(), p.AllowRepos, p.BitbucketProjectPins, canonical)
+	if err != nil {
+		env.noteProjects(err)
+		return nil
+	}
+	if ok {
 		return nil
 	}
 	return userErr("%s. The launch stops before any execution exists", projectpolicy.NotAdmitted(p.AllowRepos, canonical))
@@ -223,18 +255,22 @@ func allowListRefusal(p *projectpolicy.Policy, provider, repo string) error {
 // provider and repo must be the pair this launch is for: the kind derived from
 // the repository (the caller's own comparison of it with the profile's), never
 // a value chosen to make the check pass.
-func profileAdmissionRefusal(p *projectpolicy.Policy, profile, provider, repo string) error {
+func profileAdmissionRefusal(ctx context.Context, projects projectpolicy.ProjectResolver, note func(error), p *projectpolicy.Policy, profile, provider, repo string) error {
 	canonical, err := launchCanonical(provider, repo)
 	if err != nil {
 		return err
 	}
-	refusal, err := p.AdmissionRefusal(profile, canonical)
-	if err != nil {
+	if _, err := p.ProfileFor(profile); err != nil {
 		// ProfileFor's fail-closed error for a profile the policy does not
 		// define, which is not a refusal: the caller has already resolved the
 		// profile, so this cannot happen here, and it is reported as the halt
 		// it is rather than as an unenrolled repository.
 		return userErr("this launch would run on the job profile %q, which the published policy cannot be read for: %v", profile, err)
+	}
+	refusal, err := p.AdmissionRefusalIn(ctx, projects, profile, canonical)
+	if err != nil {
+		note(err) // only a resolver fails here, and a nil one never does
+		return nil
 	}
 	if refusal == "" {
 		return nil

@@ -2959,6 +2959,12 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if k, ok := liftedKeyAt(key); ok {
 		return userErr("%s", k.Why)
 	}
+	if lvl, craft, ok := levelEffortCraft(key); ok {
+		if value == "" {
+			value = "<effort>"
+		}
+		return userErr("agent.levels.%s.effort is retired: fugaro models use crafts.%s.effort %s", lvl, craft, value)
+	}
 	lookup := settingsWriteRow
 	switch {
 	case list:

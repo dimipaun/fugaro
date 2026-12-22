@@ -31,6 +31,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -132,10 +134,18 @@ func (l launcherPools) LauncherPool(ctx context.Context, principal routing.Princ
 
 // errTwoPersonalPools is the call's refusal when a person with no designation
 // holds two or more pools of their own: choosing one is theirs (D4762, R3a).
-type errTwoPersonalPools struct{ n int }
+type errTwoPersonalPools struct {
+	n     int
+	names []string // sorted; an unreadable record has none
+}
 
 func (e *errTwoPersonalPools) Error() string {
-	return fmt.Sprintf("you have %d pools of your own: choose one with fugaro accounts pool designate POOL", e.n)
+	// The names come last: fugaro run matches the sentence before them.
+	msg := fmt.Sprintf("you have %d pools of your own: choose one with fugaro accounts pool designate POOL", e.n)
+	if len(e.names) > 0 {
+		msg += " (" + strings.Join(e.names, ", ") + ")"
+	}
+	return msg
 }
 
 // solePersonalPool is the name of the one non-empty personal pool the principal
@@ -152,7 +162,14 @@ func (l launcherPools) solePersonalPool(ctx context.Context, principal routing.P
 	}
 	switch {
 	case len(pools) > 1:
-		return "", &errTwoPersonalPools{n: len(pools)}
+		two := &errTwoPersonalPools{n: len(pools)}
+		for _, p := range pools {
+			if p.readable {
+				two.names = append(two.names, p.rec.Pool)
+			}
+		}
+		slices.Sort(two.names)
+		return "", two
 	case len(pools) == 1 && pools[0].readable:
 		return pools[0].rec.Pool, nil
 	}

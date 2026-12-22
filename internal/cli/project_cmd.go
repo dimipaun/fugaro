@@ -276,8 +276,8 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			return gate.recorded(ctx)
 		}
 		layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
-		if where := gradesRemain(lc, configPath, layerPath, raw, exists); where != "" {
-			return userErr("model_grades remain in %s: run `fugaro update` to turn them into engines; nothing was published", where)
+		if err := gradesRefusal(lc, configPath, layerPath, raw, exists); err != nil {
+			return err
 		}
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {

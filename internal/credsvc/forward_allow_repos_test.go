@@ -1,6 +1,7 @@
 package credsvc
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -14,10 +15,10 @@ func TestForwardStillGatesAllowRepos(t *testing.T) {
 	shared := &projectpolicy.Policy{AllowRepos: []string{testRepo}}
 	for _, allow := range [][]string{nil, {testOtherRepoPath}} {
 		p := projectpolicy.Provider{ModelProvider: config.ModelProvider{AllowDataTo: allow}}
-		if _, why := providerRepoAllowed(shared, "p", p, testRepo); why != "" {
+		if _, why, _ := (&Server{}).providerRepoAllowed(context.Background(), shared, "p", p, testRepo); why != "" {
 			t.Errorf("allow_data_to %v: admitted repo refused: %s", allow, why)
 		}
-		if _, why := providerRepoAllowed(shared, "p", p, testOtherRepo); why == "" {
+		if _, why, _ := (&Server{}).providerRepoAllowed(context.Background(), shared, "p", p, testOtherRepo); why == "" {
 			t.Errorf("allow_data_to %v: repo outside allow_repos served", allow)
 		}
 	}
@@ -34,7 +35,11 @@ func TestTheOfferingGatesAllowRepos(t *testing.T) {
 	}
 	name := projectEntryKeyFor(t, routedProvider)
 	has := func(repoPath, canonical string) bool {
-		return slices.ContainsFunc(ownNamedEntries(nil, s.policy.shared, b, testSlug(t, repoPath), canonical),
+		entries, err := s.server.ownNamedEntries(context.Background(), nil, s.policy.shared, b, testSlug(t, repoPath), canonical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(entries,
 			func(c creds.Credential) bool { return c.Name == name })
 	}
 	if !has(testRepoPath, testRepo) {

@@ -416,7 +416,7 @@ func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identi
 			return scope, true
 		}
 	}
-	fault, admitted := runRepoAdmission(ctx, sc, canonical, scope.Repo)
+	fault, admitted := s.runRepoAdmission(ctx, sc, canonical)
 	if fault != nil {
 		// A policy that could not be read is the service's own failure and is
 		// answered as unavailable, never as a verdict about the call (R3).
@@ -438,16 +438,23 @@ func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identi
 //
 // It answers (fault, admitted): fault is a *ScopeFault for a policy that could
 // not be read, which the route answers as unavailable rather than as a verdict
-// about the call, and nil otherwise. The verdict itself is bodyRepoAdmitted's,
-// read with the resolved canonical name where a body route reads one from the
+// about the call, and nil otherwise. The verdict itself is s.admits', read
+// with the resolved canonical name where a body route reads one from the
 // request, so a run route and a body route cannot disagree about what an
 // allow_repos admits.
-func runRepoAdmission(ctx context.Context, sc Scope, canonical, slug string) (*ScopeFault, bool) {
-	allow, published, err := bodyRepoPolicy(ctx, sc.Policy())
+func (s *Server) runRepoAdmission(ctx context.Context, sc Scope, canonical string) (*ScopeFault, bool) {
+	p, err := bodyRepoPolicy(ctx, sc.Policy())
 	if err != nil {
 		return bodyRepoFault(err), false
 	}
-	return nil, bodyRepoAdmitted(allow, published, bodyRepo{canonical: canonical, slug: slug})
+	if p == nil {
+		return nil, false
+	}
+	admitted, err := s.admits(ctx, p, p.AllowRepos, canonical)
+	if err != nil {
+		return &ScopeFault{What: unreadProject, Err: err}, false
+	}
+	return nil, admitted
 }
 
 // profileJobScope is the profile-job class's gate on the claim set, and it is
@@ -498,10 +505,18 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	// the mapping, per call (D3741, R3): a repository removed from allow_repos
 	// stops being served a profile job's credential within the policy read's
 	// freshness, and this route has the policy in hand to read the list from.
-	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+	admitted, err := s.admits(ctx, p, p.AllowRepos, canonical)
+	if err != nil {
+		return fmt.Errorf("%w: "+unreadProject, ErrUnavailable)
+	}
+	if !admitted {
 		return fmt.Errorf("%w: the project's published policy does not admit the run's repository", ErrUnverified)
 	}
-	if profileJobMapped(p, canonical, scope.Workflow, scope.Job) {
+	why, err := profileJobRefusal(ctx, serviceProjects{s, p}, p, canonical, scope.Workflow, scope.Job)
+	if err != nil {
+		return fmt.Errorf("%w: "+unreadProject, ErrUnavailable)
+	}
+	if why == "" {
 		return nil
 	}
 	return fmt.Errorf("%w: "+refusalRunJob, ErrUnverified)

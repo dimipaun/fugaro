@@ -1758,7 +1758,7 @@ func TestBuildTokenSkipsUnservedKey(t *testing.T) {
 
 	t.Run("the unserved key is not in the entry's set", func(t *testing.T) {
 		s, _ := buildSvc(t, policy)
-		entry, err := s.server.buildEntryRepos(s.policy.shared, BuildTokenRequest{Request: buildtoken.Request{
+		entry, err := s.server.buildEntryRepos(context.Background(), s.policy.shared, BuildTokenRequest{Request: buildtoken.Request{
 			Entry: buildEntry, BuildID: buildBuildID, Provider: gitprov.KindGitHub,
 			Repositories: []string{testRepoPath}, TTLSeconds: 600,
 		}})

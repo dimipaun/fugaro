@@ -730,7 +730,8 @@ func (s *wizardStage) askRigor() error {
 	if !o.createProject {
 		return nil
 	}
-	if o.rigor == "" && r.pending != nil {
+	saved := o.rigor == "" && r.pending != nil && r.pending.RigorPending != ""
+	if saved {
 		o.rigor = r.pending.RigorPending
 	}
 	if o.rigor != "" {
@@ -740,12 +741,18 @@ func (s *wizardStage) askRigor() error {
 		// is not a looser door to the same key.
 		mode, err := setupRigorMode(o.rigor)
 		if err != nil {
+			if saved {
+				return userErr("rigor_pending: %s in the project config: %v", pluginwire.Printable(o.rigor), err)
+			}
 			// ": " and not " is ": D834's sentence names hotfix itself
 			// ("hotfix is not a mode a layer sets"), so the flag's own line
 			// cannot complete it with a second "is".
 			return userErr("--rigor %s: %v", pluginwire.Printable(o.rigor), err)
 		}
 		o.rigor = string(mode)
+		if saved {
+			s.took = append(s.took, "rigor "+o.rigor)
+		}
 		return nil
 	}
 	if !r.canAsk() {
@@ -800,6 +807,7 @@ func (s *wizardStage) askRigor() error {
 // must not reach the installation without one.
 func (s *wizardStage) askBudget() error {
 	r, o := s.r, s.r.o
+	defer s.sayResumed()
 	if !o.createProject || o.budget > 0 {
 		return nil
 	}
@@ -811,6 +819,7 @@ func (s *wizardStage) askBudget() error {
 		// after the apply.
 		if a == math.Trunc(a) && (managed.Budget{Amount: int64(a), Currency: c}).Check() == nil {
 			o.budget, o.budgetCurrency = int64(a), c
+			s.took = append(s.took, fmt.Sprintf("budget %d %s", int64(a), c))
 			return nil
 		}
 		fmt.Fprintf(r.w, "warning: budget_pending is not a valid amount and currency; it is ignored\n")
@@ -836,6 +845,15 @@ func (s *wizardStage) askBudget() error {
 	}
 	o.budget, o.budgetCurrency = amount, managed.DefaultBudgetCurrency
 	return nil
+}
+
+// sayResumed names the answers a resumed run took rather than asked for.
+func (s *wizardStage) sayResumed() {
+	if len(s.took) == 0 {
+		return
+	}
+	fmt.Fprintf(s.r.w, "resuming setup with the saved %s\n", strings.Join(s.took, " and "))
+	s.took = nil
 }
 
 // budgetAnswer is the budget question's own reading of an answer: a whole

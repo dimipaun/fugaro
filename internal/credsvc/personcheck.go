@@ -315,16 +315,26 @@ func bitbucketWorkspaceOf(ws string) (string, bool) {
 }
 
 // workspaceNamed reports whether an allow_repos entry names the workspace in
-// its provider and workspace segments (R4): "*", "bitbucket/*/*" and
-// "*/ws/*" all do.
+// its provider and workspace segments (R4): "*", "bitbucket/*/*", "*/ws/*" and a
+// project pattern of the workspace all do.
 func workspaceNamed(allow []string, ws string) bool {
 	for _, e := range allow {
 		segs := strings.Split(e, "/")
 		if e == "*" || (len(segs) == 3 && config.MatchSegment(segs[0], gitprov.KindBitbucket) && config.MatchSegment(segs[1], ws)) {
 			return true
 		}
+		if pws, _, _, ok := projectpolicy.ProjectPattern(e); ok && pws == ws {
+			return true
+		}
 	}
 	return false
+}
+
+// listedProject answers with the project the workspace listing itself named.
+type listedProject projectpolicy.RepoProject
+
+func (p listedProject) RepoProject(context.Context, string) (projectpolicy.RepoProject, error) {
+	return projectpolicy.RepoProject(p), nil
 }
 
 // listBitbucketWorkspace answers the workspace listing: credential names the
@@ -399,7 +409,12 @@ func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *
 			byProject[k] = p
 		}
 		canonical, err := projectpolicy.Canonical(gitprov.KindBitbucket, rp.Name)
-		if err != nil || !strings.HasPrefix(canonical, "bitbucket/"+ws+"/") || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		admitted := false
+		if err == nil && strings.HasPrefix(canonical, "bitbucket/"+ws+"/") {
+			// listedProject never errors.
+			admitted, _ = projectpolicy.AdmitRepoIn(ctx, listedProject{Key: rp.ProjectKey, UUID: rp.ProjectUUID}, shared.AllowRepos, shared.BitbucketProjectPins, canonical)
+		}
+		if !admitted {
 			ans.NotAdmitted++
 			continue
 		}

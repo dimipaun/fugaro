@@ -79,7 +79,7 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 	// them down; they were read from the scope (ServeHTTP), and so is every
 	// reader below.
 	sc := scopeOfCall(ctx, s)
-	pool, err := sc.Offering().Offering(ctx, b)
+	pool, err := s.offeringOf(ctx, b)
 	if err != nil {
 		// The scope could not read what it offers: the refusal's own sentence is
 		// the answer, and it travels as this error rather than as an empty list,
@@ -132,7 +132,10 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 	// its own Anthropic one (D3008) on exactly the projects that publish crafts.
 	// A review caller above is served by its own list and never by this one, so
 	// the accessor is read only for a caller that is served from a pool at all.
-	cands = ownNamedEntries(cands, shared, b, id.Slug, canonical)
+	cands, err = s.ownNamedEntries(ctx, cands, shared, b, id.Slug, canonical)
+	if err != nil {
+		return nil, creds.StrategyFailover, "", nil, err
+	}
 	hasA := false
 	for _, c := range cands {
 		if c.Tier == creds.TierA {
@@ -224,7 +227,7 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 	if hasA && len(admitted) == 0 && len(out) == 0 {
 		return nil, creds.StrategyFailover, "", nil, &poolRefusal{
 			class:   ErrorNoCandidateCredentials,
-			message: noAccountServesMessage(shared, canonical),
+			message: s.noAccountServesMessage(ctx, shared, canonical),
 			tried:   skipped,
 		}
 	}
@@ -337,7 +340,7 @@ func personHalfOf(sc Scope) (PersonScope, bool) {
 //
 // The list is a copy and never the scope's own slice: what a reader answered is
 // the reader's, and this function only ever adds to it.
-func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *Bundle, slug, canonical string) []creds.Credential {
+func (s *Server) ownNamedEntries(ctx context.Context, cands []creds.Credential, shared *projectpolicy.Policy, b *Bundle, slug, canonical string) ([]creds.Credential, error) {
 	var providers []string
 	if shared != nil {
 		providers = make([]string, 0, len(shared.Providers))
@@ -352,7 +355,9 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 		// repository the project's allow_repos does not admit is never
 		// offered the project entry (providerRepoAllowed, the route's own
 		// predicate).
-		if _, why := providerRepoAllowed(shared, name, shared.Providers[name], canonical); why != "" {
+		if _, why, err := s.providerRepoAllowed(ctx, shared, name, shared.Providers[name], canonical); err != nil {
+			return nil, err
+		} else if why != "" {
 			continue
 		}
 		c, ok := ownNamedEntry(b, slug, name, creds.TierC)
@@ -369,7 +374,7 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 		extra = append(extra, c)
 	}
 	if len(extra) == 0 {
-		return cands
+		return cands, nil
 	}
 	out := make([]creds.Credential, 0, len(cands)+len(extra))
 	out = append(out, cands...)
@@ -379,7 +384,7 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 		}
 		out = append(out, c)
 	}
-	return out
+	return out, nil
 }
 
 // ownNamedEntry is one named entry of C1's family, offered with the tier the
@@ -553,12 +558,16 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 	if !found || shared == nil {
 		return map[string]bool{}, nil
 	}
-	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
-		return map[string]bool{}, nil
+	if ok, err := s.admits(ctx, shared, shared.AllowRepos, canonical); err != nil || !ok {
+		return map[string]bool{}, err
 	}
 	out := make(map[string]bool, len(shared.Accounts))
 	for name, acct := range shared.Accounts {
-		if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
+		ok, err := s.admits(ctx, shared, acct.Reach(), canonical)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			out[name] = true
 		}
 	}
@@ -1318,9 +1327,15 @@ func noCandidatesMessage(tried []Tried) string {
 // Both are one line and neither pairs an account with the repository (F14):
 // what an account may serve is its own record's to say, and it is printed by
 // the account's own commands and never by a refusal about a repository.
-func noAccountServesMessage(shared *projectpolicy.Policy, canonical string) string {
+func (s *Server) noAccountServesMessage(ctx context.Context, shared *projectpolicy.Policy, canonical string) string {
 	repo := projectpolicy.RepoName(canonical)
-	if shared == nil || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+	admitted := false
+	var err error
+	if shared != nil {
+		admitted, err = s.admits(ctx, shared, shared.AllowRepos, canonical)
+	}
+	// A failed lookup is not "not admitted".
+	if err == nil && !admitted {
 		return "the project's allow_repos does not admit " + repo + ": run fugaro project repos add " + repo
 	}
 	return "no account may serve " + repo + ": run fugaro update to republish the accounts"

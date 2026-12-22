@@ -597,7 +597,9 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
 			}
 			ent := t.source(head)
-			src, dropped, err := writeCatalogDockerfileProgress(ctx, rb, reading.opener, t.spec.Provider, ent, bakePlan, contextProgress(cmd.ErrOrStderr(), ent.Source.Repo))
+			progress, endProgress := contextProgress(cmd.ErrOrStderr(), ent.Source.Repo)
+			src, dropped, err := writeCatalogDockerfileProgress(ctx, rb, reading.opener, t.spec.Provider, ent, bakePlan, progress)
+			endProgress()
 			if err != nil {
 				// A provider opened without the credential its environment did
 				// not carry fails here with its own sentence, which is left

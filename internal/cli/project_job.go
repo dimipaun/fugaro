@@ -345,7 +345,9 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
 	}
 	provider := e.repoProvider(spec.Repo, co)
-	profile, entry, err := resolveProfileJob(e.lc, p, spec.Workflow, w, provider, spec.Repo)
+	profile, entry, err := resolveProfileJobWith(e.lc, p, spec.Workflow, w, provider, spec.Repo, func(profile string) error {
+		return profileAdmissionRefusal(ctx, e.bbProjectsOf(), e.noteProjects, p, profile, provider, spec.Repo)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +391,15 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 // status row's job check both call it, so the row names the job a launch would
 // land on; gcp.ProfileJobName of the two results is that job's name.
 func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
+	return resolveProfileJobWith(lc, p, workflow, w, provider, repo, func(profile string) error {
+		// No resolver: no project pattern admits here.
+		return profileAdmissionRefusal(context.Background(), nil, nil, p, profile, provider, repo)
+	})
+}
+
+// resolveProfileJobWith is resolveProfileJob with the profile's admission
+// judged by admit.
+func resolveProfileJobWith(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string, admit func(profile string) error) (profile, entry string, err error) {
 	// A workflow that names no job profile runs on the default profile, the
 	// rule the runner's candidate logic answers with the same function
 	// (internal/runner's ProjectJobDefaultProfile), so the two cannot resolve
@@ -425,7 +436,7 @@ func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow st
 	// narrower of the two, so a repository whose own fugaro.yaml selects a
 	// profile it is not admitted to would otherwise reach Cloud Run, take the
 	// claim and mint the token, and stop only in the runner.
-	if err := profileAdmissionRefusal(p, profile, provider, repo); err != nil {
+	if err := admit(profile); err != nil {
 		return "", "", err
 	}
 	canonical, err := launchCanonical(provider, repo)

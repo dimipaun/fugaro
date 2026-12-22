@@ -106,9 +106,24 @@ func TestRedactArgvURLs(t *testing.T) {
 	want := []string{"exec", "--remote", "git.example.com/o/r", "--repo", "https://example.com/o/r",
 		"--remote=example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
 		"--base-url", "https://h/v1", "--base-url=https://h/v1", "-base-url=https://h", "https://h/x", "--base-url=h.example",
-		"h.example/x", "-base-url=h.example", "h/x", "me@example.com", `"h me@x"`, `"h https://w"`}
+		"h.example/x", "-base-url=h.example", "h/x", "me@example.com", "x", `"h https://w"`}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("redactArgv = %q, want %q", got, want)
+	}
+}
+
+func TestRedactArgvElementWithASpace(t *testing.T) {
+	for _, in := range []string{"fkuser:pa ss@host", "fkuser:pa ss:x@host", "fkuser:pa ss@db.example.com", "user:pa ss@db.example.com", "--remote=fkuser:pa ss@host", "fkuser:pa ss:x@host/o/r", "fkuser:p@ss pa@host"} {
+		got := strings.Join(redactArgv([]string{"exec", in}), " ")
+		for _, leak := range []string{"fkuser", "pa", "ss:x"} {
+			if strings.Contains(got, leak) {
+				t.Errorf("redactArgv(%q) = %q, holds %q", in, got, leak)
+			}
+		}
+	}
+	const prose = "fix: mail bob@example.com"
+	if got := redactArgv([]string{prose}); got[0] != `"`+prose+`"` {
+		t.Errorf("redactArgv(%q) = %q", prose, got[0])
 	}
 }
 

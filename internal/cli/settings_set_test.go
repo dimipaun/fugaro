@@ -3317,3 +3317,13 @@ func TestSettingsContinueAddedJudgesEveryWriteSpelling(t *testing.T) {
 		t.Errorf("the keep sentence = %q: want one naming a continue step, within 140 characters", keep)
 	}
 }
+
+func TestSettingsSetLevelEffortNamesTheCraftKey(t *testing.T) {
+	settingsWriteHome(t)
+	for key, craft := range map[string]string{"agent.levels.l1.effort": "review", "layer.defaults.agent.levels.l3.effort": "security-review"} {
+		_, _, err := execute(t, "settings", "set", key, "high", "--layer", "repo")
+		if err == nil || !strings.Contains(err.Error(), "fugaro models use crafts."+craft+".effort high") {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+}

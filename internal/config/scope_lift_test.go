@@ -82,7 +82,8 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 			t.Errorf("%s is a key D3237 kept and has no Scopes row", key)
 			continue
 		}
-		if !strings.Contains(row.Why, whyKept) {
+		// A level's effort is ignored, so its sentence does not also call it settable.
+		if row.Why != whyLevelEffort && !strings.Contains(row.Why, whyKept) {
 			t.Errorf("%s is a row D3237 kept, and its Why does not say so: %q", key, row.Why)
 		}
 	}
@@ -130,7 +131,7 @@ func TestKeptRowsCiteD3237(t *testing.T) {
 			t.Errorf("docs/repo-settings.md's scope table has no row for %s", key)
 			continue
 		}
-		if !strings.Contains(why, whyKept) {
+		if why != whyLevelEffort && !strings.Contains(why, whyKept) {
 			t.Errorf("docs/repo-settings.md's row for %s does not say the owner kept it: %q", key, why)
 		}
 	}

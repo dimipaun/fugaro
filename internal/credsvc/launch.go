@@ -172,7 +172,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
 	sc := scopeOfCall(ctx, s)
 	var fault *ScopeFault
-	switch err := s.cfg.Identity.Scope.Check(ctx, idc, ask); {
+	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), idc, ask); {
 	case err == nil:
 	case errors.As(err, &fault):
 		unavailable("the launch scope could not be judged", err)
@@ -181,7 +181,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		refuse(StatusRequestRefused, identitywire.LaunchNoScope)
 		return
 	}
-	if _, err := ticketRepoClaim(ctx, sc, req.Slug, canonical); err != nil {
+	if _, err := s.ticketRepoClaim(ctx, sc, req.Slug, canonical); err != nil {
 		var repoFault *ScopeFault
 		if errors.As(err, &repoFault) {
 			unavailable("the allow-list could not be read", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -105,10 +106,33 @@ func requireAccess(ctx context.Context, env *cloudEnv, action accesslib.Action, 
 	if err != nil || !placed {
 		return err
 	}
-	if accesslib.Allowed(in, caller, action, repo) {
+	projects := env.bbProjectsOf()
+	ok, err := accesslib.AllowedIn(ctx, projects, in, caller, action, repo)
+	if err != nil {
+		return userErr("%s: %w", what, err)
+	}
+	if ok {
 		return nil
 	}
 	return accessRunRefusal(env, in, caller, action, repo, what)
+}
+
+// requireLaunchAccess is requireAccess for the launch pre-check: a failed
+// project lookup leaves admission to the service, while the role must still
+// hold without any project pattern.
+func requireLaunchAccess(ctx context.Context, env *cloudEnv, action accesslib.Action, repo, what string) error {
+	err := requireAccess(ctx, env, action, repo, what)
+	var lookup *bbLookupError
+	if !errors.As(err, &lookup) {
+		return err
+	}
+	in, caller, placed, judgeErr := accessRunJudge(ctx, env, what)
+	in.AllowRepos = []string{"*"}
+	if judgeErr == nil && placed && accesslib.Allowed(in, caller, action, repo) {
+		env.noteProjects(lookup)
+		return nil
+	}
+	return err
 }
 
 // requireRunAccess is requireAccess for a run a command has located (cancel,
@@ -232,10 +256,10 @@ func accessInput(ctx context.Context, env *cloudEnv) (in accesslib.Input, placed
 	// implicit admins (F22). Reading it as "nothing to check" is what would let
 	// the last grant's revocation hand these commands to whoever asks next.
 	in = accesslib.Input{
-		Grants:     grants,
-		Implicit:   userImplicitAdmins(env.lc),
-		AllowRepos: accessAllowRepos(ctx, env),
+		Grants:   grants,
+		Implicit: userImplicitAdmins(env.lc),
 	}
+	in.AllowRepos, in.ProjectPins = accessAllowRepos(ctx, env)
 	return in, true, nil
 }
 
@@ -311,12 +335,12 @@ func accessStoredGrants(ctx context.Context, env *cloudEnv) (grants []accesslib.
 // gate refuses that one itself, one step before this check runs, and reading
 // the logs of a run that already exists is not a policy decision — the run is
 // there whether the policy still admits its repository or not.
-func accessAllowRepos(ctx context.Context, env *cloudEnv) []string {
+func accessAllowRepos(ctx context.Context, env *cloudEnv) (allow []string, pins map[string]string) {
 	p, found, err := env.policy.read(ctx, env.lc)
 	if err != nil || !found {
-		return []string{"*"}
+		return []string{"*"}, nil
 	}
-	return p.AllowRepos
+	return p.AllowRepos, p.BitbucketProjectPins
 }
 
 // accessRunRepo is the canonical repository a run belongs to, from the slug it
@@ -381,6 +405,9 @@ func accessSlugRepo(lc *localcfg.Config, slug string) (string, bool) {
 type accessRowGate struct {
 	in     accesslib.Input
 	caller string
+	// ctx is the command's, for the project lookup the rows are judged with.
+	ctx      context.Context
+	projects *bbProjects
 	// inert is the state in which there is nothing to judge: the installation
 	// with no roster at all, and the service account's credential, which no
 	// roster can place (accessRunJudge). Every row is listed then, and no caller
@@ -400,7 +427,7 @@ func accessRowsGate(ctx context.Context, env *cloudEnv) (accessRowGate, error) {
 	if !placed {
 		return accessRowGate{inert: true}, nil
 	}
-	return accessRowGate{in: in, caller: caller}, nil
+	return accessRowGate{in: in, caller: caller, ctx: ctx, projects: env.bbProjectsOf()}, nil
 }
 
 // listed is the rows this credential may read, and how many it may not. A row
@@ -414,6 +441,15 @@ func (g accessRowGate) listed(rows []runview.Row) (kept []runview.Row, dropped i
 	if g.inert {
 		return rows, 0
 	}
+	patterns := slices.Clone(g.in.AllowRepos)
+	for _, grant := range g.in.Grants {
+		patterns = append(patterns, grant.Scope.Repos...)
+	}
+	for _, r := range rows {
+		if canonical, ok := accessRunRepo(rowSlug(r), r.Repo); ok {
+			g.projects.Want(patterns, canonical)
+		}
+	}
 	for _, r := range rows {
 		if g.visible(r) {
 			kept = append(kept, r)
@@ -426,14 +462,28 @@ func (g accessRowGate) listed(rows []runview.Row) (kept []runview.Row, dropped i
 
 // visible is whether this credential may read one row's repository.
 func (g accessRowGate) visible(r runview.Row) bool {
-	slug, _, err := runstore.ParseRef(r.Run)
-	if err != nil {
-		slug = r.Run
-	}
-	if canonical, ok := accessRunRepo(slug, r.Repo); ok {
-		return accesslib.Allowed(g.in, g.caller, accesslib.ActionViewRepo, canonical)
+	if canonical, ok := accessRunRepo(rowSlug(r), r.Repo); ok {
+		// A failed lookup hides the row; lookupNote says why.
+		ok, _ := accesslib.AllowedIn(g.ctx, g.projects, g.in, g.caller, accesslib.ActionViewRepo, canonical)
+		return ok
 	}
 	return accesslib.EffectiveAtProject(g.in, g.caller).AtLeast(accesslib.RoleViewer)
+}
+
+func rowSlug(r runview.Row) string {
+	slug, _, err := runstore.ParseRef(r.Run)
+	if err != nil {
+		return r.Run
+	}
+	return slug
+}
+
+// lookupNote is the line a listing adds when a project lookup failed, or "".
+func (g accessRowGate) lookupNote() string {
+	if g.projects == nil || g.projects.failure() == nil {
+		return ""
+	}
+	return fmt.Sprintf("note: %v; its runs may be hidden", g.projects.failure())
 }
 
 // accessRunRefusal is what a repository the credential holds no role in reads: the
@@ -444,14 +494,16 @@ func accessRunRefusal(env *cloudEnv, in accesslib.Input, caller string, action a
 	if !ok {
 		return accessUnworded(action, what)
 	}
-	if !projectpolicy.AdmitRepo(in.AllowRepos, repo) {
+	// requireAccess asked already, so these read the resolver's cache.
+	projects := env.bbProjectsOf()
+	if ok, _ := projectpolicy.AdmitRepoIn(context.Background(), projects, in.AllowRepos, in.ProjectPins, repo); !ok {
 		// The published policy answers this one and no grant can change it, so
 		// the policy's own refusal is the sentence a person needs (F27; the
 		// launcher's twin of it reads the same words).
 		return userErr("%s: %s holds no role in %s and no grant can make one: %s", what, caller, repo, projectpolicy.NotAdmitted(in.AllowRepos, repo))
 	}
 	held := "no role"
-	if r := accesslib.Effective(in, caller, repo); r != accesslib.RoleNone {
+	if r, _ := accesslib.EffectiveIn(context.Background(), projects, in, caller, repo); r != accesslib.RoleNone {
 		held = "the role " + string(r)
 	}
 	return userErr("%s: %s %s needs the role %s in it, and the credential this command is using (%s) holds %s there.%s",
