@@ -413,6 +413,9 @@ type Policy struct {
 	// is: an environment value on a shared job is launcher-writable, and every
 	// run of the project is held to one list.
 	BitbucketAPIRoots []string `json:"bitbucket_api_roots,omitempty"`
+	// BitbucketProjectPins pins a project pattern's "<workspace>/<key>" to the
+	// project's UUID, so a reused key never widens admission (D4746).
+	BitbucketProjectPins ProjectPins `json:"bitbucket_project_pins,omitempty"`
 
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer
@@ -995,7 +998,7 @@ var knownTopLevelKeys = map[string]bool{
 	"providers": true, "model_prices": true, "routing": true,
 	"profiles": true, "clone_urls": true, "accounts": true,
 	"credentials": true, "base_branch": true,
-	"bitbucket_token": true, "bitbucket_tokens": true, "bitbucket_api_roots": true,
+	"bitbucket_token": true, "bitbucket_tokens": true, "bitbucket_api_roots": true, "bitbucket_project_pins": true,
 	"review_floor": true, "verifier_accounts": true,
 	"followup":      true,
 	"image_catalog": true,
@@ -2668,6 +2671,11 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		p.Profiles = ps
 		if err := validProfiles(p.Profiles); err != nil {
 			return nil, true, err
+		}
+	}
+	if praw, ok := doc["bitbucket_project_pins"]; ok && !IsNull(praw) {
+		if err := json.Unmarshal(praw, &p.BitbucketProjectPins); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: bitbucket_project_pins: %w", err)
 		}
 	}
 	if rraw, ok := doc["bitbucket_api_roots"]; ok && !IsNull(rraw) {
