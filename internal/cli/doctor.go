@@ -157,6 +157,25 @@ func unreadRouting(cs []doctorCheck) []doctorCheck {
 	return cs
 }
 
+// doctorProjectDefaultCheck names the saved default project; nil when none is
+// saved, it cannot be read, or the session is an agent's (which never reads it).
+func doctorProjectDefaultCheck(getenv func(string) string, terminal bool) *doctorCheck {
+	if agentMarker(getenv, terminal) != "" {
+		return nil
+	}
+	name, err := localcfg.ReadDefaultProject(getenv)
+	if err != nil || name == "" {
+		return nil
+	}
+	if names, err := localcfg.Projects(getenv); err == nil && !slices.Contains(names, name) {
+		return &doctorCheck{ID: "project-default", Severity: "warning",
+			Problem: fmt.Sprintf("the default project %q has no project config", name),
+			Fix:     "run fugaro project use <name>"}
+	}
+	return &doctorCheck{ID: "project-default", OK: true, Severity: "info",
+		Problem: fmt.Sprintf("the default project is %s", name)}
+}
+
 // doctorProviderSecretNamesCheck is doctor's "provider-secret-name" finding:
 // every provider of the local config whose key is not stored under the name
 // the convention gives it (<provider>-api-key, providerSecretConvention in
@@ -426,6 +445,9 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		return emitDoctor(cmd, o, asJSON, view)
 	}
 	o.Checks = append(o.Checks, cliVersionCheck(ctx, Version, time.Now()))
+	if c := doctorProjectDefaultCheck(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); c != nil {
+		o.Checks = append(o.Checks, *c)
+	}
 
 	// Distinguishing "no installation at all" from every other selection
 	// refusal (ambiguous projects, a wrong --project) needs the raw list,

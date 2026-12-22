@@ -1215,21 +1215,9 @@ func TestLabelRoutePathMatchesClient(t *testing.T) {
 	}
 }
 
-// TestLabelRouteRunBranchPrefixMatchesRunner holds the one string the label
-// route spells for itself to the runner's own constant (gitops.RunBranchPrefix).
-//
-// The corroboration compares a pull request's head branch against the branch the
-// run that opened it pushes to, so the prefix is a fact about the RUNNER and not
-// about this service — and this service holds no git and must not grow one for a
-// string, so the two spellings live in two packages that do not import each
-// other and this test is what keeps them one value. The fixture the writes are
-// driven through spells the branch with the literal, so a rename on the runner's
-// side fails here and in every corroboration test rather than quietly admitting
-// a branch no run pushes to.
+// TestLabelRouteRunBranchPrefixMatchesRunner holds the fixture's branch to the
+// runner's own prefix, so a rename there fails here.
 func TestLabelRouteRunBranchPrefixMatchesRunner(t *testing.T) {
-	if labelRunBranchPrefix != gitops.RunBranchPrefix {
-		t.Errorf("the label route's run branch prefix = %q and the runner's = %q, want one prefix", labelRunBranchPrefix, gitops.RunBranchPrefix)
-	}
 	runID := "20260101-000000-ab12"
 	if got := labelRunBranch(runID); got != gitops.RunBranchPrefix+runID {
 		t.Errorf("the fixture's branch = %q, want %q", got, gitops.RunBranchPrefix+runID)

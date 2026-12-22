@@ -135,7 +135,6 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| credsrv-on-exhausted | 11/12 | I1 not launched (the three outcomes, end to end); T6 is on `main` (Check 1040 passed 2026-12-21); D3850 to D3853 answered 2026-12-09; docs/credsrv-on-exhausted |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -190,6 +189,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `d65b270487`.
 | coupling-rigidity-audit | none (5/5; CR10 and CR11 ruled public on 2026-12-05); the second pass only on request |
 | credentials-belong-to-models | superseded by model-credentials-routing (2026-11-21): 5/38 merged; every not-merged task is withdrawn and carried by the new plan, and the owner halted any launch from this one |
 | credentials-identity-repo | none (13/13; T9 the phase-2 gate and table drop #5115, T10 #5212, T11 #5211) |
+| credsrv-on-exhausted | none (12/12; Check 1040 passed 2026-12-21); docs/credsrv-on-exhausted |
 | diagnose-agent | none (Checks 410 and 411 passed 2026-12-06, 412 on 2026-12-01) |
 | desktop-console | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | desktop-console-v2 | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
