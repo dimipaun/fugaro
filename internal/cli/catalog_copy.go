@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/catalog"
@@ -71,6 +72,12 @@ const catalogDockerfileType = "text/plain; charset=utf-8"
 // out loud (noteBakeDropped); a definition that already carries a bake does not
 // differ from what a build composes, so nothing is dropped and no line is owed.
 func writeCatalogDockerfile(ctx context.Context, b *blobx.Bucket, open gitprov.Opener, kind string, e config.Entry, bake imagebake.Plan) (catalog.Resolved, string, error) {
+	return writeCatalogDockerfileProgress(ctx, b, open, kind, e, bake, nil)
+}
+
+// writeCatalogDockerfileProgress is writeCatalogDockerfile that reports the
+// context read to progress, nil on every path but the image build.
+func writeCatalogDockerfileProgress(ctx context.Context, b *blobx.Bucket, open gitprov.Opener, kind string, e config.Entry, bake imagebake.Plan, progress func(commit string, done, total int)) (catalog.Resolved, string, error) {
 	// The keys first: a name that is not one is refused before any credential
 	// is used to read a definition, and the refusal is the helper's own
 	// sentence (it does not repeat the name, which is what reached it).
@@ -87,7 +94,7 @@ func writeCatalogDockerfile(ctx context.Context, b *blobx.Bucket, open gitprov.O
 			return catalog.Resolved{}, "", err
 		}
 	}
-	src, err := catalog.Resolve(ctx, open, kind, e)
+	src, err := catalog.ResolveWithProgress(ctx, open, kind, e, progress)
 	if err != nil {
 		return catalog.Resolved{}, "", err
 	}
@@ -266,3 +273,29 @@ const (
 // interleaving the read-back refuses (refuseMixedCatalogCopy) and the one
 // nothing else can put in a test's way.
 var catalogCopyRace = func(ctx context.Context, b *blobx.Bucket, e config.Entry) {}
+
+// contextProgress is the context read's one line on w: rewritten in place on
+// a terminal, one line every 25 files otherwise so a log stays short. The
+// repository is the entry's own text, so it is made printable.
+func contextProgress(w io.Writer, repo string) func(commit string, done, total int) {
+	tty := writerIsTerminal(w)
+	// Past the invocation log's tee: a rewritten frame is for the screen.
+	for t, ok := w.(*termTee); ok; t, ok = w.(*termTee) {
+		w = t.w
+	}
+	repo = pluginwire.Printable(repo)
+	return func(commit string, done, total int) {
+		if !tty && done%25 != 0 && done != total {
+			return
+		}
+		line := fmt.Sprintf("reading context %s@%s: %d/%d files", repo, pluginwire.Printable(shortSha(commit)), done, total)
+		if !tty {
+			fmt.Fprintln(w, line)
+			return
+		}
+		fmt.Fprint(w, "\r\x1b[K"+line)
+		if done == total {
+			fmt.Fprintln(w)
+		}
+	}
+}

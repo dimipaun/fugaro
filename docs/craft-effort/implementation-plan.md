@@ -196,8 +196,8 @@ Answers that shaped it: effort leaves the levels and the task (D4630, D4631 as a
 
 ### D1: docs and the owner check
 
-- Change: `docs/multi-model.md` ("How the pinned Claude Code takes an effort setting") and `docs/project-layer.md` say effort is a craft's; any docs test pinning a level-effort sentence moves with it (both places); the release notes' `### For operators` is "run `fugaro update`" and what it prints (T7's lines, the hold), and the notes say triage now runs at senior-review's effort (D4637); Check 1460 joins `docs/gcp-live-checklist.md`.
-- Files: `docs/multi-model.md`, `docs/project-layer.md`, `docs/gcp-live-checklist.md`, `docs/releases/vX.Y.Z.md`.
+- Change: `docs/multi-model.md` (a new "Effort is a craft's" section beside "How the pinned Claude Code takes an effort setting") says effort is a craft's; any docs test pinning a level-effort sentence moves with it (both places); the release notes' `### For operators` is "run `fugaro update`" and what it prints (T7's lines, the hold), and the notes say triage now runs at senior-review's effort (D4637); Check 1460 joins `docs/gcp-live-checklist.md`.
+- Files: `docs/multi-model.md`, `docs/gcp-live-checklist.md`, `docs/releases/vX.Y.Z.md`.
 - Acceptance: `go test ./internal/cli/ -run Docs -count=1` passes.
 - Depends on: T3b, T3c, T3d, T5b, T6, I1 (what the docs describe).
 - Commit: `docs: effort is a craft's (D1, Check 1460)`.

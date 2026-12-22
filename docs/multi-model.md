@@ -235,7 +235,7 @@ So a per-process mechanism exists, and L4.3 stands. It should set `CLAUDE_CODE_E
 
 ### Effort is a craft's
 
-A craft's effort (`low`, `medium`, `high`, `xhigh`, `max`) is set in the local config (`crafts.<craft>.effort`, or `fugaro models use crafts.<craft>.effort <value>`; for an engine, `fugaro engines set --effort CRAFT=EFFORT`) and `fugaro update` publishes it to the project's node. Every stage takes its craft's effort: the review levels map to `review`, `senior-review` and `security-review`, and triage now runs at `senior-review`'s. `agent.levels.<level>.effort` is ignored, and so is an effort in a repository's `agent.crafts`. A run's record names what reached each stage in `stage_efforts`. A checkout's own `.claude/settings.json` effort does not apply.
+A craft's effort (`low`, `medium`, `high`, `xhigh`, `max`) is set in the local config (`crafts.<craft>.effort`, or `fugaro models use crafts.<craft>.effort <value>`; for an engine, `fugaro engines set --effort CRAFT=EFFORT`) and `fugaro update` publishes it to the project's node. Every stage takes its craft's effort: the review levels map to `review`, `senior-review` and `security-review`, and triage now runs at `senior-review`'s. `agent.levels.<level>.effort` is ignored, and so is an effort in a repository's `agent.crafts`. A run's record names what reached each stage in `stage_efforts`.
 
 ## The senior reviewer on a provider route
 
