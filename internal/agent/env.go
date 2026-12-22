@@ -535,8 +535,9 @@ func EffortVars(effort string, provider bool) (map[string]string, error) {
 
 // NoEffortVars pin a Claude stage that has no effort to "auto", which sends
 // none. Left unset, a checkout's own effortLevel would apply, and its
-// env.CLAUDE_CODE_EFFORT_LEVEL would beat any process variable; the pins also
-// go to the managed settings, which outrank both (measured on 2.1.354).
+// env.CLAUDE_CODE_EFFORT_LEVEL would beat any process variable. Only the
+// managed settings outrank that, and the runner writes the pins there only with
+// the gateway on and no stage account serving the stage (measured on 2.1.354).
 func NoEffortVars() map[string]string {
 	return map[string]string{"CLAUDE_CODE_EFFORT_LEVEL": "auto"}
 }
