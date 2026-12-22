@@ -64,15 +64,36 @@ type personCheckRate struct {
 }
 
 func (r *personCheckRate) allow() bool {
+	_, ok := r.reserve(1)
+	return ok
+}
+
+// reserve takes n of the window's calls at once, or none.
+func (r *personCheckRate) reserve(n int) (time.Time, bool) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.at = slices.DeleteFunc(r.at, func(t time.Time) bool { return now.Sub(t) >= personCheckWindow })
-	if len(r.at) >= cmp.Or(r.max, personCheckProbesPerHour) {
-		return false
+	if len(r.at)+n > cmp.Or(r.max, personCheckProbesPerHour) {
+		return now, false
 	}
-	r.at = append(r.at, now)
-	return true
+	for range n {
+		r.at = append(r.at, now)
+	}
+	return now, true
+}
+
+// refund gives back n of the calls reserved at at.
+func (r *personCheckRate) refund(at time.Time, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.at = slices.DeleteFunc(r.at, func(t time.Time) bool {
+		if n == 0 || !t.Equal(at) {
+			return false
+		}
+		n--
+		return true
+	})
 }
 
 func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http.Request) {

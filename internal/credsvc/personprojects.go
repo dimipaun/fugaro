@@ -7,8 +7,11 @@ package credsvc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,18 +101,55 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 		return
 	}
 
-	resolver := noneHeld{serviceProjects{s, shared}}
+	var tokens bbtokens.BundleTokens
+	// A bundle that cannot be read fails each lookup below.
+	if bundle, err := s.cfg.Bundles.Load(ctx); err == nil {
+		tokens = bundleTokensOf(bundle)
+	}
+	records := tokenRecords(bbtokens.Snapshot{Policy: shared})
+	s.personNones.keep(decidedBy(shared, records, tokens))
 	// lookup is repo's project where allow_repos admits it under pins, and the
-	// zero one where it does not; ok is false for a read that failed.
+	// zero one where it does not; ok is false where neither can be said. A
+	// "none" comes only from the held map or a question whose worst case was
+	// reserved first, so what the budget has left never tells a hidden
+	// repository from a missing one (R12).
 	lookup := func(repo string, pins map[string]string) (p projectpolicy.RepoProject, ok bool) {
-		admitted, err := projectpolicy.AdmitRepoIn(ctx, resolver, shared.AllowRepos, pins, repo)
+		var none projectpolicy.RepoProject
+		held := repo
+		if len(pins) == 0 {
+			held = "unpinned " + repo
+		}
+		if s.personNones.has(held, s.now()) {
+			return none, true
+		}
+		n := worstReads(shared, records, repo)
+		at, reserved := s.projectReads.reserve(n)
+		used := 0
+		gated := bbtokens.WithReadGate(ctx, func() bool {
+			if !reserved || used >= n {
+				return false
+			}
+			used++
+			return true
+		})
+		resolver := &askedOnce{ProjectResolver: serviceProjects{s, shared}}
+		admitted, err := projectpolicy.AdmitRepoIn(gated, resolver, shared.AllowRepos, pins, repo)
 		if err == nil && admitted {
-			p, err = resolver.RepoProject(ctx, repo)
+			p, err = resolver.RepoProject(gated, repo)
 		}
-		if err != nil {
+		switch {
+		case err != nil:
 			s.log.Warn("credsvc: a repository's project could not be read", "repository", repo, "error", err)
+		case admitted && p != none:
+			if reserved {
+				s.projectReads.refund(at, n-used)
+			}
+			return p, true
+		case reserved:
+			s.personNones.hold(held, s.now())
+			return none, true
 		}
-		return p, err == nil
+		return none, false
 	}
 	var ans creds.PersonProjectsAnswer
 	for _, repo := range req.Repositories {
@@ -144,50 +184,83 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 	writeReadAnswer(w, body)
 }
 
-// heldNones is when each repository's "no project" answer stops being served.
+// heldNones is when each "none" answer stops being served. Without it a
+// repeated question would be charged, or left out, by what Bitbucket said.
 type heldNones struct {
 	mu    sync.Mutex
+	key   [sha256.Size]byte
 	until map[string]time.Time
 }
 
-// noneHeld is the person route's resolver. The lookup cache holds a hidden
-// repository's project and no 403 or 404, so once the budget is spent a hidden
-// one would answer "none" and a missing one would be left out (R12). Only an
-// answer that cost a read is held, which the budget also bounds the map by.
-type noneHeld struct{ serviceProjects }
-
-func (n noneHeld) RepoProject(ctx context.Context, canonical string) (projectpolicy.RepoProject, error) {
-	var none projectpolicy.RepoProject
-	h := &n.s.personNones
-	h.mu.Lock()
-	until := h.until[canonical]
-	h.mu.Unlock()
-	if n.s.now().Before(until) {
-		return none, nil
-	}
-	read := false
-	ctx = bbtokens.WithReadGate(ctx, func() bool {
-		ok := n.s.projectReads.allow()
-		read = read || ok
-		return ok
-	})
-	p, err := n.serviceProjects.RepoProject(ctx, canonical)
-	if err != nil || p != none || !read {
-		return p, err
-	}
+// keep drops every answer when what decided them changed.
+func (h *heldNones) keep(key [sha256.Size]byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	now := n.s.now()
-	if h.until == nil {
-		h.until = map[string]time.Time{}
+	if h.key != key || h.until == nil {
+		h.key, h.until = key, map[string]time.Time{}
 	}
-	for repo, t := range h.until {
-		if !now.Before(t) {
-			delete(h.until, repo)
+}
+
+func (h *heldNones) has(name string, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return now.Before(h.until[name])
+}
+
+// hold keeps one answer. Only a reserved question is held, so the budget bounds
+// the map.
+func (h *heldNones) hold(name string, now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	maps.DeleteFunc(h.until, func(_ string, t time.Time) bool { return !now.Before(t) })
+	h.until[name] = now.Add(bbtokens.ProjectLookupTTL)
+}
+
+// decidedBy digests the token records, the bundle's values and the policy's
+// admission.
+func decidedBy(shared *projectpolicy.Policy, records []bbtokens.Record, tokens bbtokens.BundleTokens) [sha256.Size]byte {
+	docs := documentsKey(records, tokens)
+	// Marshalling strings and lists of strings cannot fail.
+	admission, _ := json.Marshal([]any{shared.AllowRepos, shared.BitbucketProjectPins, shared.BitbucketToken})
+	return sha256.Sum256(append(docs[:], admission...))
+}
+
+// worstReads bounds the reads one question about repo can make: one per record
+// whose own reach may need a lookup, and one for the answer.
+func worstReads(shared *projectpolicy.Policy, records []bbtokens.Record, repo string) int {
+	if shared.BitbucketToken != nil {
+		records = append(records[:len(records):len(records)], bbtokens.Record{Coverage: shared.BitbucketToken.AllowRepos})
+	}
+	ws := strings.Split(repo, "/")[1]
+	n := 1
+	for _, rec := range records {
+		if slices.ContainsFunc(rec.Coverage, func(pattern string) bool {
+			if w, _, _, ok := projectpolicy.ProjectPattern(pattern); ok {
+				return w == ws
+			}
+			return rec.Type == bbtokens.TypeProject && projectpolicy.MatchRepo(pattern, repo)
+		}) {
+			n++
 		}
 	}
-	h.until[canonical] = now.Add(bbtokens.ProjectLookupTTL)
-	return none, nil
+	return n
+}
+
+// askedOnce keeps one question's answer, so admitting a repository and then
+// answering it read once.
+type askedOnce struct {
+	projectpolicy.ProjectResolver
+	done    bool
+	project projectpolicy.RepoProject
+	err     error
+}
+
+func (a *askedOnce) RepoProject(ctx context.Context, canonical string) (projectpolicy.RepoProject, error) {
+	if !a.done {
+		a.project, a.err = a.ProjectResolver.RepoProject(ctx, canonical)
+		a.done = true
+	}
+	return a.project, a.err
 }
 
 // canonicalBitbucketRepo reports a name spelled bitbucket/<ws>/<slug>.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 )
 
@@ -171,5 +172,80 @@ func TestPersonProjectsRefusedOnWorkspaceService(t *testing.T) {
 	resp, body := ws.callPerson(t, PersonProjectsPath, "{}", ws.personToken(testPersonAccount))
 	if resp.StatusCode != StatusUnverified {
 		t.Errorf("a workspace service answered %d: %s", resp.StatusCode, body)
+	}
+}
+
+// projectTokenSvc is personProjectsSvc with the project token of "other"'s
+// project, and a legacy token that covers only "app": a cold question about
+// "other" takes two reads and one about "gone" takes one.
+func projectTokenSvc(t *testing.T, fake *projectsFake) *svc {
+	t.Helper()
+	s := personProjectsSvc(t, fake)
+	// The fixture's default selector reads no token record.
+	s.server.cfg.Selector = NewBitbucketTokenStore(s.pairs, &http.Client{Transport: fake})
+	key := config.BitbucketTokenKey("core")
+	s.src.docs = [][]byte{append(s.src.docs[0], []byte(key+": "+fakeCred(t, "core")+"\n")...)}
+	s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, "allow_repos": ["bitbucket/acme/core/*"],
+		"bitbucket_token": {"allow_repos": ["bitbucket/acme/app"]},
+		"bitbucket_tokens": {"entries": [{"name": "`+key+`", "type": "project", "project_uuid": "{p3}", "coverage": ["bitbucket/acme/*"]}]}}`)
+	return s
+}
+
+// spendReads leaves left of the hour's reads.
+func (s *svc) spendReads(t *testing.T, left int) {
+	t.Helper()
+	if _, ok := s.server.projectReads.reserve(personProjectReadsPerHour - left); !ok {
+		t.Fatal("the budget was already spent")
+	}
+}
+
+// "other" is hidden (a token reads it, allow_repos does not admit it) and
+// "gone" does not exist: every question about one is answered as for the other.
+func TestPersonProjectsHiddenLikeMissing(t *testing.T) {
+	const hidden, missing = "bitbucket/acme/other", "bitbucket/acme/gone"
+	ask := func(t *testing.T, repo string, setup func(*svc), rest ...string) int {
+		t.Helper()
+		s := projectTokenSvc(t, newProjectsFake())
+		setup(s)
+		return len(s.personProjectsCall(t, personRepos(append([]string{repo}, rest...)...)).Repositories)
+	}
+	var fillers []string
+	for i := range 60 {
+		fillers = append(fillers, fmt.Sprintf("bitbucket/acme/r%d", i))
+	}
+	for name, tc := range map[string]struct {
+		setup func(*svc)
+		rest  []string
+		want  int
+	}{
+		"one read left":   {setup: func(s *svc) { s.spendReads(t, 1) }},
+		"two reads left":  {setup: func(s *svc) { s.spendReads(t, 2) }, want: 1},
+		"past the budget": {setup: func(*svc) {}, rest: fillers, want: 30},
+		"a run looked it up, no budget": {setup: func(s *svc) {
+			s.runProjectsCall(t, s.projectsRunToken(t, "acme/other", "acme/gone"), "{}")
+			s.spendReads(t, 0)
+		}},
+		"a run looked it up": {setup: func(s *svc) {
+			s.runProjectsCall(t, s.projectsRunToken(t, "acme/other", "acme/gone"), "{}")
+			s.spendReads(t, 2)
+		}, rest: fillers[:1], want: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, m := ask(t, hidden, tc.setup, tc.rest...), ask(t, missing, tc.setup, tc.rest...)
+			if h != tc.want || m != tc.want {
+				t.Errorf("hidden answered %d, missing %d, want %d", h, m, tc.want)
+			}
+		})
+	}
+}
+
+func TestPersonProjectsNonesDroppedOnNewTokens(t *testing.T) {
+	fake := newProjectsFake()
+	s := personProjectsSvc(t, fake)
+	s.personProjectsCall(t, personRepos("bitbucket/acme/gone"))
+	s.policy.shared = projectTokenSvc(t, fake).policy.shared
+	s.personProjectsCall(t, personRepos("bitbucket/acme/gone"))
+	if n := len(fake.calls()); n < 2 {
+		t.Errorf("%d reads: a new token record must drop the held answer", n)
 	}
 }

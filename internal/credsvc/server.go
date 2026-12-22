@@ -738,7 +738,7 @@ type Server struct {
 	bitbucketLists *personCheckRate
 	// projectReads is the person project route's budget (D4749).
 	projectReads *personCheckRate
-	// personNones holds that route's "no project" answers (noneHeld).
+	// personNones holds that route's "none" answers.
 	personNones heldNones
 	// settleMints is the settle mint's per-repository limit, in memory as mergeMints is (G10b).
 	settleMints *mergeMintRate
