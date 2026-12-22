@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -51,5 +52,24 @@ func TestRunsShowPublications(t *testing.T) {
 	}
 	if len(doc.Publications) != 3 || doc.Publications[1].Reason != "build failed" || doc.Publications[2].Name != "web" {
 		t.Errorf("publications = %+v, want all three entries in the record's order", doc.Publications)
+	}
+}
+
+func TestRunsShowPublicationsRedacted(t *testing.T) {
+	const secret = "planted-value-for-redaction"
+	t.Setenv(config.ReservedSecrets[config.AnthropicSecret], secret)
+	f := showRig(t)
+	rec := showRecord(t, f, showTip)
+	rec.Publications = []runstore.Publication{{Name: secret, Version: secret, Commit: secret,
+		Status: runstore.PublicationStatus(secret), Reason: secret}}
+	writeRecord(t, f, showTip, rec)
+	for _, args := range [][]string{{"runs", "show", showTip}, {"runs", "show", showTip, "--json"}} {
+		out, errOut, err := execute(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v (%s)", args, err, errOut)
+		}
+		if strings.Contains(out, secret) {
+			t.Errorf("%v prints the secret:\n%s", args, out)
+		}
 	}
 }

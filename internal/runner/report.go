@@ -917,13 +917,17 @@ func PublicationLines(pubs []runstore.Publication, esc func(string) string) []st
 	for _, p := range pubs {
 		seen[safetext.Field(p.Name)]++
 	}
+	// A value with nothing printable is "-": an empty code span would let the
+	// next value out of its own.
+	show := func(s string) string {
+		if safetext.Field(s) == "" {
+			return "-"
+		}
+		return esc(s)
+	}
 	lines := make([]string, len(pubs))
 	for i, p := range pubs {
-		version := "-"
-		if p.Version != "" {
-			version = esc(p.Version)
-		}
-		lines[i] = esc(p.Name) + " " + version + " " + esc(string(p.Status))
+		lines[i] = show(p.Name) + " " + show(p.Version) + " " + show(string(p.Status))
 		if seen[safetext.Field(p.Name)] > 1 {
 			lines[i] += " (name listed more than once)"
 		}

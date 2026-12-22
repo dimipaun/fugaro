@@ -745,6 +745,7 @@ func publicationsOf(rec *runstore.Record, red func(string) string) []runstore.Pu
 	for i := range out {
 		p := &out[i]
 		p.Name, p.Version, p.Commit, p.Reason = red(p.Name), red(p.Version), red(p.Commit), red(p.Reason)
+		p.Status = runstore.PublicationStatus(red(string(p.Status)))
 	}
 	return out
 }
