@@ -6411,8 +6411,14 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 // splitOneFile moves the local keys a one-file config still holds inline into
 // the local half, so an update that changes nothing else leaves none in the
 // project file (D4689). The joined bytes are unchanged, so it asks nothing: no
-// cloud write is made and an agent's session may do it.
+// cloud write is made.
 func (r *initRun) splitOneFile(path string, joined []byte) error {
+	c := r.conditions()
+	// A marked session may write the file only where the gate stands in, as
+	// writeLocalConfig requires; otherwise it could not write a changed one.
+	if c.Agent != "" && !r.gateStandsIn() {
+		return nil
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return userErr("reading %s: %v", path, err)
@@ -6427,7 +6433,10 @@ func (r *initRun) splitOneFile(path string, joined []byte) error {
 	if err := localcfg.WriteConfigFile(path, joined); err != nil {
 		return userErr("writing the local config: %v", err)
 	}
-	fmt.Fprintf(r.stageDetail(), "moved the local keys of %s to %s\n", path, localcfg.LocalHalfPath(path))
+	if c.Agent != "" {
+		fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.AgentProceeded(c.Agent))
+	}
+	fmt.Fprintf(r.stageDetail(), "split local keys into %s\n", localcfg.LocalHalfPath(path))
 	return nil
 }
 

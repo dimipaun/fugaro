@@ -4,10 +4,12 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -91,8 +93,34 @@ func TestUpdateSkippedPublishKeepsLocalKeysLocal(t *testing.T) {
 func TestUpdateInAnAgentSessionKeepsLocalKeysLocal(t *testing.T) {
 	r := convergedRig(t)
 	t.Setenv("CLAUDECODE", "1")
-	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
 	}
 	requireSplit(t, r)
+	if all := out + errOut + updateLogs(t); !strings.Contains(all, initflow.AgentProceeded("CLAUDECODE")) {
+		t.Errorf("the gate's sentence is missing:\n%s", all)
+	}
+}
+
+// TestUpdateConfigOnlyInAnUngatedAgentSessionLeavesTheFilesAlone: where the gate
+// does not stand in, a marked session could not write a changed config, so the
+// split is not made either.
+func TestUpdateConfigOnlyInAnUngatedAgentSessionLeavesTheFilesAlone(t *testing.T) {
+	r := convergedRig(t)
+	r.removeManagedInstallation(t)
+	t.Setenv("CLAUDECODE", "1")
+	lp := localcfg.LocalHalfPath(r.cfg)
+	was, _ := filepath.Glob(r.cfg + ".bak-*")
+	before := rawFile(t, r.cfg)
+	executeStdin(t, "", "update", "--config-only")
+	if rawFile(t, r.cfg) != before {
+		t.Errorf("the project file changed")
+	}
+	if _, err := os.Stat(lp); err == nil {
+		t.Errorf("the local file was written")
+	}
+	if m, _ := filepath.Glob(r.cfg + ".bak-*"); len(m) != len(was) {
+		t.Errorf("a backup was made: %v", m)
+	}
 }
