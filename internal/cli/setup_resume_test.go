@@ -29,7 +29,7 @@ func pendingEngine(t *testing.T, r *initRig) *initEngine {
 	return e
 }
 
-func TestSetupResumeWithNoPause(t *testing.T) {
+func TestSetupResumesWithNoPause(t *testing.T) {
 	e := pendingEngine(t, newInitRig(t))
 	e.writeFirstApplyPending()
 	if e.r.beforeFirstApply == nil {
@@ -49,10 +49,12 @@ func TestSetupResumeWithNoPause(t *testing.T) {
 
 func TestSetupPlanOnlyWritesNoPending(t *testing.T) {
 	for name, tc := range map[string]func(*initEngine){
+		"plan-only":                          func(*initEngine) {},
 		"a project this setup never created": func(e *initEngine) { e.r.res.Created = "" },
 		"a complete config":                  func(e *initEngine) { e.old = []byte("name: x\n") },
 	} {
 		e := pendingEngine(t, newInitRig(t))
+		e.r.o.planOnly = true
 		tc(e)
 		e.writeFirstApplyPending()
 		if e.r.beforeFirstApply != nil {
@@ -158,5 +160,36 @@ func TestSetupPendingOnAMarkedProjectConvergesAsUpdate(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(e.path); strings.Contains(string(b), "setup_pending") {
 		t.Errorf("the stale mark is still in the file:\n%s", b)
+	}
+}
+
+func TestAnArmedWriteIsConsumedByTheFirstRootCall(t *testing.T) {
+	r := newInitRig(t)
+	fakeTerminal(t)
+	r.stateBucket()
+	r.script["plan"] = map[string]any{"exit": 0}
+	r.save(t)
+	e := rigEngine(t, r, &initOptions{door: setupDoor.name})
+	if err := e.setup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fired := 0
+	e.r.beforeFirstApply = func() error { fired++; return nil }
+	if _, _, err := e.r.installRoot(t.Context(), e.c, e.t, e.wd, e.lc, e.spec); err != nil {
+		t.Fatal(err)
+	}
+	if e.r.beforeFirstApply != nil {
+		t.Error("an empty plan left the write armed for a later root")
+	}
+	if fired != 0 {
+		t.Errorf("an empty plan fired the write %d time(s)", fired)
+	}
+}
+
+func TestTheInstallationStageArmsTheWrite(t *testing.T) {
+	e := pendingEngine(t, newInitRig(t))
+	e.writeFirstApplyPending()
+	if e.r.beforeFirstApply == nil {
+		t.Fatal("not armed")
 	}
 }

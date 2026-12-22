@@ -63,7 +63,11 @@ func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
 				return false, err
 			}
 		}
-		fmt.Fprintf(e.r.w, "dropped the stale setup_pending mark from %s: project %s is managed\n", safetext.Field(e.path), safetext.Field(e.spec.Project))
+		verb := "dropped"
+		if e.r.o.planOnly {
+			verb = "would drop"
+		}
+		fmt.Fprintf(e.r.w, "%s the stale setup_pending mark from %s: project %s is managed\n", verb, safetext.Field(e.path), safetext.Field(e.spec.Project))
 		*e.lc = next
 		return true, nil
 	}

@@ -840,7 +840,7 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 // members, so a rerun after a failed apply resumes as a first run
 // (resumesFirstApply). A run that is not a creating first run arms nothing.
 func (e *initEngine) writeFirstApplyPending() {
-	if !e.firstRun() || e.path == "" || (e.r.res.Created == "" && e.r.resumedCreation == "") {
+	if !e.firstRun() || e.r.o.planOnly || e.path == "" || (e.r.res.Created == "" && e.r.resumedCreation == "") {
 		return
 	}
 	e.r.beforeFirstApply = func() error {
