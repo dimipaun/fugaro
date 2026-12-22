@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/dimipaun/fugaro/internal/bbtokens"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -36,6 +37,17 @@ func (s *Server) admits(ctx context.Context, shared *projectpolicy.Policy, patte
 		}
 	}
 	return projectpolicy.AdmitRepoIn(ctx, serviceProjects{s, shared}, patterns, shared.BitbucketProjectPins, canonical)
+}
+
+// offeringOf is the call's scope's offering, with this service's project
+// lookup handed to a workspace's, whose member admission needs it.
+func (s *Server) offeringOf(ctx context.Context, b *Bundle) ([]creds.Credential, error) {
+	o := scopeOfCall(ctx, s).Offering()
+	if w, ok := o.(workspaceOffering); ok {
+		w.projects = func(p *projectpolicy.Policy) projectpolicy.ProjectResolver { return serviceProjects{s, p} }
+		o = w
+	}
+	return o.Offering(ctx, b)
 }
 
 // policyAdmits is p.AdmitsIn for one call: Admits, with project patterns.
