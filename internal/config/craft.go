@@ -113,7 +113,7 @@ func (c Crafts) Of(name string) Craft {
 	return Craft{}
 }
 
-// Inherited is the craft name's model and access with inheritance applied
+// Inherited is the craft name's model, access and effort with inheritance applied
 // inside one block: each half the craft does not set is the half it inherits,
 // model and access separately, so a craft may change only its model and keep
 // the access it follows (spec §3's own example, the security review).
@@ -143,7 +143,10 @@ func (c Crafts) Inherited(name string) Craft {
 		if out.Access == "" {
 			out.Access = p.Access
 		}
-		if out.Model != "" && out.Access != "" {
+		if out.Effort == "" {
+			out.Effort = p.Effort
+		}
+		if out.Model != "" && out.Access != "" && out.Effort != "" {
 			break
 		}
 	}
