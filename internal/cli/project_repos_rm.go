@@ -73,6 +73,9 @@ type reposRemoval struct {
 	allow []string
 	raw   []byte
 	etag  string
+	// unlisted is a repository the allow-list does not hold as an entry: the
+	// removal then takes only what this machine and the project still hold.
+	unlisted bool
 	// local is this machine's project config as the file holds it, path and
 	// old being the file itself: the two local removals land in that one
 	// document.
@@ -191,6 +194,15 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 	if err != nil {
 		return err
 	}
+	if plan.unlisted && !plan.entryKnown && plan.imageNext == nil {
+		jobs, err := reposRemovalJobs(ctx, cmd.ErrOrStderr(), c, lc, plan)
+		if err != nil {
+			return err
+		}
+		if len(jobs) == 0 {
+			return userErr("%s is not on the allow-list of %s: nothing to remove", plan.canonical, projectpolicy.PathShared())
+		}
+	}
 	fmt.Fprintln(cmd.OutOrStdout(), reposRemovalWarning(plan))
 	return reposRemovalApply(ctx, cmd, o, lc, db, configPath, c, plan)
 }
@@ -263,7 +275,7 @@ func reposRemovalRead(ctx context.Context, o *projectReposOptions, lc *localcfg.
 		return plan, err
 	}
 	plan.etag, plan.raw, plan.allow = etag, raw, nonNil(p.AllowRepos)
-	if !slices.Contains(plan.allow, plan.canonical) {
+	if plan.unlisted = !slices.Contains(plan.allow, plan.canonical); plan.unlisted {
 		// A name that is not an entry can still be admitted by a pattern on the
 		// list, and then the removal removes nothing and refuses nothing:
 		// saying only "nothing to remove" would read as if the repository had
@@ -275,7 +287,6 @@ func reposRemovalRead(ctx context.Context, o *projectReposOptions, lc *localcfg.
 					plan.canonical, projectpolicy.PathShared(), pattern)
 			}
 		}
-		return plan, userErr("%s is not on the allow-list of %s: nothing to remove", plan.canonical, projectpolicy.PathShared())
 	}
 	plan.entryWhy = reposRemovalEntryWhy(plan)
 	reposRemovalImage(ctx, &plan, p)
@@ -464,6 +475,9 @@ func reposRemovalRunIDs(runs []reposRemovalRun) []string {
 // IAM members — with the hand-run sequence that does remove them, and it is
 // printed here, before the write, for the same reason the six are.
 func reposRemovalWarning(plan reposRemoval) string {
+	if plan.unlisted {
+		return plan.canonical + " is not on the allow-list; it removes what this machine and the project still hold for it\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
+	}
 	return removalWarning(plan.allow, plan.canonical) + "\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
 }
 
@@ -532,6 +546,12 @@ func reposRemovalApply(ctx context.Context, cmd *cobra.Command, o *projectReposO
 	}
 	if err := reposRemovalCloud(ctx, cmd, out, c, after, plan); err != nil {
 		return err
+	}
+	if plan.unlisted {
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, reposRemovalKept(plan))
+		fmt.Fprintln(out, reposRemovalOffboarding(plan))
+		return nil
 	}
 	allow := slices.DeleteFunc(slices.Clone(plan.allow), func(r string) bool { return r == plan.canonical })
 	if err := putAllowRepos(ctx, out, configPath, lc, db, plan.etag, plan.raw, plan.allow, nonNil(allow)); err != nil {
@@ -637,32 +657,11 @@ func reposRemovalCloud(ctx context.Context, cmd *cobra.Command, out io.Writer, c
 		fmt.Fprintf(out, "left alone: this machine's project config records no terraform state bucket, so nothing here knows where %s's Cloud Run jobs are — `fugaro update` records it; run that and run this again\n", pluginwire.Printable(plan.ownerName))
 		return nil
 	}
-	// The spec is this one repository's and produces nothing: an empty workflow
-	// map and no check job make every labelled job of the repository a
-	// retirement, and an empty secrets map makes every labelled container a
-	// note rather than a retirement (Orphans' own split), so the read answers
-	// exactly "what of this repository is still in the project".
-	spec := infra.RepoSpec{
-		Name: plan.ownerName, Slug: plan.slug, Label: plan.label,
-		GCPProject: lc.GCPProject, Region: lc.Region,
-		Workflows: map[string]infra.WorkflowSpec{},
-	}
-	rets, _, warnings, err := infra.Orphans(ctx, c, spec, nil)
+	spec := reposRemovalSpec(lc, plan)
+	api, err := reposRemovalJobs(ctx, cmd.ErrOrStderr(), c, lc, plan)
 	if err != nil {
-		return remote(err)
+		return err
 	}
-	for _, w := range warnings {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
-	}
-	// The split is the retirement's own (RetireSplit), and the group taken here
-	// is the one it hands the API delete: the jobs no apply can finish. It is
-	// asked with no state addresses, because this command has no plan of the
-	// repository's root and no Terraform state to read addresses out of — and it
-	// needs none: every job Orphans returns is Protected (out of the
-	// configuration, so no apply can lower its deletion_protection any more),
-	// which is the case apiDeleted answers the API delete to whatever the state
-	// holds.
-	api, _, _ := infra.RetireSplit(nil, spec, rets)
 	deleted, held := 0, 0
 	for _, ret := range api {
 		want, ok := infra.JobDeleteLabels(spec, ret)
@@ -698,6 +697,40 @@ func reposRemovalCloud(ctx context.Context, cmd *cobra.Command, out io.Writer, c
 	// unrunnable. It is named, with the sequence that does remove it, before
 	// and again after the write (reposRemovalOffboarding).
 	return nil
+}
+
+// reposRemovalSpec is this one repository's and produces nothing: an empty
+// workflow map and no check job make every labelled job of the repository a
+// retirement, and an empty secrets map makes every labelled container a note
+// rather than a retirement (Orphans' own split).
+func reposRemovalSpec(lc *localcfg.Config, plan reposRemoval) infra.RepoSpec {
+	return infra.RepoSpec{
+		Name: plan.ownerName, Slug: plan.slug, Label: plan.label,
+		GCPProject: lc.GCPProject, Region: lc.Region,
+		Workflows: map[string]infra.WorkflowSpec{},
+	}
+}
+
+// reposRemovalJobs is what of this repository is still in the project, as the
+// retirement's own split hands it to the API delete: the jobs no apply can
+// finish. It is asked with no state addresses, because this command has no
+// plan of the repository's root, and it needs none: every job Orphans returns
+// is Protected, which is the case the API delete answers to whatever the state
+// holds. No clients (no state bucket recorded) means nothing to look at.
+func reposRemovalJobs(ctx context.Context, warn io.Writer, c *infra.Clients, lc *localcfg.Config, plan reposRemoval) ([]infra.Retirement, error) {
+	if c == nil {
+		return nil, nil
+	}
+	spec := reposRemovalSpec(lc, plan)
+	rets, _, warnings, err := infra.Orphans(ctx, c, spec, nil)
+	if err != nil {
+		return nil, remote(err)
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(warn, "warning: %s\n", w)
+	}
+	api, _, _ := infra.RetireSplit(nil, spec, rets)
+	return api, nil
 }
 
 // reposRemovalHeld is whether a job about to be deleted is one an in-flight run

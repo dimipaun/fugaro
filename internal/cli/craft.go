@@ -284,10 +284,17 @@ func craftLsSpread(lc *localcfg.Config) bool {
 // may create either (F12, D1628). The project layer file carries crafts alone,
 // and only their models: config.Scopes refuses a craft access there, since
 // anyone who can write the runs bucket can write that file.
+// craftNoEffort drops the efforts a repository's file or the project layer
+// holds: a run reads effort from the engine and the node alone (D4643).
+func craftNoEffort(c config.Crafts) config.Crafts {
+	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort = "", "", "", "", ""
+	return c
+}
+
 func craftLsLayers(f craftLsFiles) []craft.Layer {
 	var layers []craft.Layer
 	if f.repo {
-		layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: f.agent.Crafts})
+		layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: craftNoEffort(f.agent.Crafts)})
 	}
 	if f.lc != nil {
 		layers = append(layers, craft.Layer{
@@ -301,7 +308,7 @@ func craftLsLayers(f craftLsFiles) []craft.Layer {
 	if f.layer != nil {
 		layers = append(layers, craft.Layer{
 			Name:      craft.SourceProject,
-			Crafts:    f.layer.Defaults.Agent.Crafts,
+			Crafts:    craftNoEffort(f.layer.Defaults.Agent.Crafts),
 			KeyPrefix: craftProjectKeyPrefix,
 		})
 	}

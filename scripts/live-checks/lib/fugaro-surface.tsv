@@ -297,7 +297,7 @@ flag	accounts	bool	-h	--help
 flag	accounts	bool	-v	--verbose
 flag	accounts add	bool		--ask
 flag	accounts add	bool		--claude
-flag	accounts add	bool		--personal
+flag	accounts add	bool		--shared
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
 flag	accounts add	value		--type
@@ -334,7 +334,7 @@ flag	accounts ls	value		--region
 flag	accounts ls	value		--repo
 flag	accounts pool	bool	-h	--help
 flag	accounts pool	bool	-v	--verbose
-flag	accounts pool add	bool		--personal
+flag	accounts pool add	bool		--shared
 flag	accounts pool add	bool	-h	--help
 flag	accounts pool add	value		--allow-user
 flag	accounts pool add	value		--layer
@@ -650,6 +650,7 @@ flag	engines set	bool	-h	--help
 flag	engines set	value		--config
 flag	engines set	value		--craft
 flag	engines set	value		--description
+flag	engines set	value		--effort
 flag	engines set	value		--extends
 flag	engines set	value		--project
 flag	engines set	value		--strength

@@ -490,7 +490,7 @@ func (r *run) stageVars(env []string, stage, scope string) []string {
 // gateway there are none and a run sets no variable the budget-off runs never
 // set. When the stage's model or the background model is served by a provider
 // route, agent.ProviderRouteVars are added: a Claude stage is never touched by
-// them. That is the question stageServedByProvider asks, and reviewEffort
+// them. That is the question stageServedByProvider asks, and stageEffort
 // asks it too: a stage a provider serves carries no reasoning effort either.
 //
 // A stage the run's stage account serves has none either, whatever the
@@ -535,7 +535,7 @@ func (r *run) stageMaxOutput(stage string) int64 {
 //
 // It is the one question the two places that care ask, and they have to ask it
 // alike: stagePins gives such a stage agent.ProviderRouteVars, whose
-// MAX_THINKING_TOKENS=0 turns the stage's thinking off, and reviewEffort gives
+// MAX_THINKING_TOKENS=0 turns the stage's thinking off, and stageEffort gives
 // it no reasoning effort, which beside that switch would look applied and be a
 // no-op (G5, D725).
 func (r *run) stageServedByProvider(model, background string) bool {
