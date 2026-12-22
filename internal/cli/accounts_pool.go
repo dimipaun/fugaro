@@ -935,7 +935,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	if len(cleared) > 0 {
 		what += fmt.Sprintf("; clear %s, which named it and would have nothing to spend without it", craftAccessKeys(cleared))
 	}
-	command := "fugaro accounts pool rm " + quoteWord(name)
+	command := "fugaro accounts pool rm " + quoteWord(name) + " --shared"
 	return accountsPoolWrite(cmd, lc, settingsEdit{
 		Path:    target.path,
 		Old:     old,

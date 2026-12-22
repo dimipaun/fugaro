@@ -173,7 +173,7 @@ func NewRootCmd() *cobra.Command {
 // here: it opens no cloud client of its own — it goes straight to the init
 // engine — so its fence is called where its own run starts.
 var managedFencedCommands = map[string]string{
-	"accounts add":                "nothing was added: an account's secret and the job that serves it live in the project",
+	"accounts add":                "nothing was added: with --shared, an account's secret and the job that serves it live in the project",
 	"accounts clear":              "nothing was cleared: the marks this clears are the project's own record of which account a run used",
 	"accounts rm":                 "nothing was removed: an account's secret and the job that served it live in the project",
 	"apply":                       "nothing was applied: apply runs the follow-up steps a management command saved against the project",
@@ -268,9 +268,9 @@ var managedExemptCommands = map[string]string{
 	"accounts craft set":         "it writes this machine's project config, and nothing in the project",
 	"accounts ls":                "it only reads: a listing of the accounts this installation names",
 	"accounts pool":              "a parent command: it prints its own help, and the work is in ls, add, rm, designate, contribute, withdraw and rm-member beside it",
-	"accounts pool add":          "it writes this machine's project config, and nothing in the project",
+	"accounts pool add":          "with --shared it writes this machine's project config, and nothing in the project",
 	"accounts pool ls":           "it only reads: a listing of the pools and their members",
-	"accounts pool rm":           "it writes this machine's project config, and nothing in the project",
+	"accounts pool rm":           "with --shared it writes this machine's project config, and nothing in the project",
 	"accounts switch":            "it rewrites the account choices in this machine's own config, and nothing in the project",
 	"artifacts get":              "it only reads: it downloads what a run's record says it delivered",
 	"artifacts ls":               "it only reads: a listing of what a run's record says it delivered",

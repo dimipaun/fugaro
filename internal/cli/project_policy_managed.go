@@ -102,6 +102,9 @@ const (
 	// is a cap this rule refuses to see raised for the same reason a per-run
 	// dollar ceiling is.
 	policyCapRule = "no cap is raised (spec §4.1 rule 6)"
+	// policyOrchestratorRule: the switch is the one member a session may change,
+	// and only to off or cleared, which is a tightening (D4806).
+	policyOrchestratorRule = "orchestrator_enabled changes only to false or cleared (D4806)"
 	// policyUnjudgedRule is §4.1 rule 2's fail-closed half, and the one rule
 	// that reads the whole node rather than one member of it: every member the
 	// rules above do not judge is unchanged, whatever it is. It is what makes
@@ -150,6 +153,7 @@ func policyPublishVerdict(old, pol *projectpolicy.Policy, body []byte, seedRepos
 	judge(policyCredentialsRule, policyCredentialsRefusal(old, pol))
 	judge(policyRoutingTableRule, policyRoutingTableRefusal(old, pol))
 	judge(policyCapRule, policyCapRefusal(old, pol))
+	judge(policyOrchestratorRule, policyOrchestratorRefusal(old, pol))
 	judge(policyUnjudgedRule, policyUnjudgedRefusal(old, pol))
 	if seedRepos {
 		refused = append(refused, ruleSaid(policySeedReposRule, "the flag re-seeds allow_repos from this machine's own repositories and the shared config, so the list it writes is the list this machine happens to hold: a publish never re-adds a name an operator removed"))
@@ -287,6 +291,23 @@ func policyCredentialsRefusal(old, pol *projectpolicy.Policy) string {
 	return ruleSaid(policyCredentialsRule, "the block this publish would write is not the block the published node carries")
 }
 
+// policyOrchestratorRefusal refuses an explicit true that differs from the node
+// it replaces: absent already means on (R5), so `on` clears the member and a
+// written true is a shape no writer of this release produces.
+func policyOrchestratorRefusal(old, pol *projectpolicy.Policy) string {
+	var was, now *bool
+	if old != nil {
+		was = old.OrchestratorEnabled
+	}
+	if pol != nil {
+		now = pol.OrchestratorEnabled
+	}
+	if now == nil || !*now || (was != nil && *was) {
+		return ""
+	}
+	return ruleSaid(policyOrchestratorRule, "this publish writes orchestrator_enabled: true; clear it instead (fugaro project orchestrator on)")
+}
+
 // policyCapRefusal is §4.1 rule 6, decided by policyLoosening: the same
 // comparison `settings set` decides its own typed confirmation with, so a
 // widening this door refuses is a widening that door refuses too — and the
@@ -421,6 +442,7 @@ func policyWithoutJudgedMembers(p *projectpolicy.Policy) projectpolicy.Policy {
 	out.CraftPools = nil
 	out.Credentials = nil
 	out.Orchestrator = nil
+	out.OrchestratorEnabled = nil
 	return out
 }
 
