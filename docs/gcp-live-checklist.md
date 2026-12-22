@@ -30278,3 +30278,32 @@ echo "Check 1380 ready"
 **Restore.** Nothing to undo: the update is the change this check makes.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/craft-effort/`](craft-effort/implementation-plan.md) task **D1**. **Owner-run**, after the release carrying the craft-effort tasks and `fugaro update`.
+
+```bash
+# === Check 1460: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1460 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1460 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1460 ready"
+```
+
+```sh
+fugaro engines set v8h --craft coder=claude-opus-5-5 --effort coder=high
+fugaro project policy publish
+printf '# Task: Check 1460 coder effort\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1460-brief.md
+fugaro run --title "Check 1460 coder effort" /tmp/chk1460-brief.md
+fugaro runs show <run> --json
+```
+
+1. **The effort is published.** **FACT:** `fugaro project policy publish` succeeds and the node's `v8h` coder carries `high`. **The failure is a refusal or a missing effort.**
+2. **It reaches the stage.** **FACT:** the run's JSON has `stage_efforts.implement` equal to `high`. **The failure is a missing or different value.**
+
+**Passes when:** both pass.
+
+**Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
