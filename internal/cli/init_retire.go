@@ -1112,7 +1112,7 @@ func (r *initRun) buildInFlight(ctx context.Context, lc *localcfg.Config, spec i
 // repository's whole-root retirement to a later one: what it did not do, why,
 // and what does it.
 func (r *initRun) noteRootRetireHold(spec infra.RepoSpec, why, next string) {
-	r.warn(fmt.Sprintf("note: %s's own root is not retired here: %s; %s", oneLineCLI(spec.Name), why, next))
+	r.warnRepo(spec.Name, fmt.Sprintf("note: %s's own root is not retired here: %s; %s", oneLineCLI(spec.Name), why, next))
 }
 
 // retireConsent is the retirement's permission step, at each of the three
@@ -2234,7 +2234,7 @@ func (r *initRun) retireRootsAfterMove(ctx context.Context, e *initEngine, fresh
 // workflows, and no per-repository job is made for it here either.
 func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider string) {
 	if provider == "" {
-		r.warn(fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
 		return
 	}
 	var profiles map[string]projectpolicy.Profile
@@ -2243,8 +2243,8 @@ func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider 
 	}
 	name := projectpolicy.ProfileToAdd(profiles)
 	if name == "" {
-		r.warn(fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
 		return
 	}
-	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
+	r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }
