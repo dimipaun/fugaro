@@ -159,11 +159,11 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 		return fmt.Errorf("%w: this installation has no repository %q, so no scope on one can be judged", ErrNoLaunchScope, safetext.Field(ask.Slug))
 	}
 
-	allow, published, err := sc.policyAllow(ctx)
+	p, err := sc.policy(ctx)
 	if err != nil {
 		return err
 	}
-	if !published {
+	if p == nil {
 		// R5 (T8): the ask names its own repository and no project policy is
 		// published — so there is no allow_repos list that could admit the
 		// name, and the launch is refused here exactly as the ticket route
@@ -173,9 +173,19 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 		return fmt.Errorf("%w: the ask names the repository %s itself and this project has published no policy, so no allow_repos admits it", ErrNoLaunchScope, safetext.Field(canonical))
 	}
 
+	allow, published := p.AllowRepos, true
 	in, placed, err := sc.accessInput(ctx, allow, published)
 	if err != nil {
 		return err
+	}
+	in.ProjectPins = p.BitbucketProjectPins
+	projects := projectsFrom(ctx, p)
+	admits := func(repo string) (bool, error) {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, projects, allow, p.BitbucketProjectPins, repo)
+		if err != nil {
+			return false, &ScopeFault{What: unreadProject, Err: err}
+		}
+		return ok, nil
 	}
 
 	// A person is judged by the resolver, the way the gate judges them
@@ -208,16 +218,28 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 		// which is the gate's own arm for it (accessRunJudge returns before
 		// requireAccess, and allowListRefusal is asked after).
 		judged = placed
-		if judged && !accesslib.Allowed(in, member, accesslib.ActionLaunch, canonical) {
+		allowed := true
+		if judged {
+			if allowed, err = accesslib.AllowedIn(ctx, projects, in, member, accesslib.ActionLaunch, canonical); err != nil {
+				return &ScopeFault{What: unreadProject, Err: err}
+			}
+		}
+		if !allowed {
 			// Which sentence a refusal carries is the gate's own choice
 			// (internal/cli's accessRunRefusal): a repository the published
 			// policy does not admit is answered with the policy's sentence,
 			// because no grant can change that answer, and every other refusal
 			// with what the caller holds.
-			if published && !projectpolicy.AdmitRepo(allow, canonical) {
+			if ok, err := admits(canonical); err != nil {
+				return err
+			} else if !ok {
 				return notAdmitted(allow, canonical)
 			}
-			return scopeRefusal(caller.Address, "launching", canonical, accesslib.RoleOperator, accesslib.Effective(in, member, canonical))
+			held, err := accesslib.EffectiveIn(ctx, projects, in, member, canonical)
+			if err != nil {
+				return &ScopeFault{What: unreadProject, Err: err}
+			}
+			return scopeRefusal(caller.Address, "launching", canonical, accesslib.RoleOperator, held)
 		}
 	}
 
@@ -228,7 +250,9 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 	// repository. The resolver above has already refused a repository outside
 	// the list for a caller it placed (access.Effective gates on it first), so
 	// the two implementations agree by construction and not by coincidence.
-	if published && !projectpolicy.AdmitRepo(allow, canonical) {
+	if ok, err := admits(canonical); err != nil {
+		return err
+	} else if !ok {
 		return notAdmitted(allow, canonical)
 	}
 
@@ -253,14 +277,23 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 		if err != nil {
 			return fmt.Errorf("%w: the context repository %q cannot be named in the project's allow-list: %v", ErrNoLaunchScope, safetext.Field(repo), err)
 		}
-		if judged && !accesslib.Allowed(in, member, accesslib.ActionViewRepo, context) {
-			if !projectpolicy.AdmitRepo(allow, context) {
-				return notAdmitted(allow, context)
+		allowed := true
+		if judged {
+			if allowed, err = accesslib.AllowedIn(ctx, projects, in, member, accesslib.ActionViewRepo, context); err != nil {
+				return &ScopeFault{What: unreadProject, Err: err}
 			}
-			return scopeRefusal(caller.Address, "reading", context, accesslib.RoleViewer, accesslib.Effective(in, member, context))
 		}
-		if !projectpolicy.AdmitRepo(allow, context) {
+		if ok, err := admits(context); err != nil {
+			return err
+		} else if !ok {
 			return notAdmitted(allow, context)
+		}
+		if !allowed {
+			held, err := accesslib.EffectiveIn(ctx, projects, in, member, context)
+			if err != nil {
+				return &ScopeFault{What: unreadProject, Err: err}
+			}
+			return scopeRefusal(caller.Address, "reading", context, accesslib.RoleViewer, held)
 		}
 	}
 	return nil
@@ -288,8 +321,7 @@ func (sc launchScope) split(canonical string) (string, string, bool) {
 	return canonical, kind, true
 }
 
-// policyAllow is the published policy's allow_repos, and whether a policy is
-// published at all.
+// policy is the published policy, nil when none is.
 //
 // No policy and an unreadable policy are deliberately NOT one answer here, and
 // that is the one place this reader differs from the gate's accessAllowRepos,
@@ -302,9 +334,9 @@ func (sc launchScope) split(canonical string) (string, string, bool) {
 // its own gate first. The "*" answer accessAllowRepos gives belongs to the
 // commands that read the roles for a run that already exists, where a bad
 // minute must not lock a person out of their own history.
-func (sc launchScope) policyAllow(ctx context.Context) (allow []string, published bool, err error) {
+func (sc launchScope) policy(ctx context.Context) (*projectpolicy.Policy, error) {
 	if sc.cfg.Policy == nil {
-		return nil, false, nil
+		return nil, nil
 	}
 	p, found, err := sc.cfg.Policy.Shared(ctx)
 	switch {
@@ -315,11 +347,11 @@ func (sc launchScope) policyAllow(ctx context.Context) (allow []string, publishe
 		// it already, and the one audit line of the refusal is written where the
 		// refusal is answered - an Identity built here would name a run
 		// identity nothing verified (ScopeFault's own comment).
-		return nil, false, &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
+		return nil, &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
 	case !found:
-		return nil, false, nil
+		return nil, nil
 	}
-	return p.AllowRepos, true, nil
+	return p, nil
 }
 
 // accessInput is the resolver's input and whether the installation has a roster
@@ -475,7 +507,7 @@ type profileJob struct {
 // is one (ProfileJobAccountID): what this set decides at RS1 is whether the
 // repository is one a profile job runs AT ALL — an empty set is a repository no
 // profile job of this installation serves, which is the arm's refusal — and it
-// is the set an ask's own `profile_job` is held against (profileJobMapped).
+// is the set an ask's own `profile_job` is held against (profileJobRefusal).
 //
 // The profiles are the ones the policy ADMITS the repository on, which is
 // pairShared's own gate — projectpolicy.Admits, the profile defined and the
@@ -540,26 +572,22 @@ const (
 // share, so a ticket is never issued for a job its run's calls are refused on.
 // Otherwise it is the refusal's reason. The job name is a hash of its parts, so
 // the profile is found by deriving each defined profile's name for the entry.
-func profileJobRefusal(p *projectpolicy.Policy, canonical, workflow, job string) string {
+func profileJobRefusal(ctx context.Context, r projectpolicy.ProjectResolver, p *projectpolicy.Policy, canonical, workflow, job string) (string, error) {
 	entries := repoEntriesFor(p, canonical, workflow)
 	if p == nil || job == "" || len(entries) == 0 {
-		return refusalJobNotMapped
+		return refusalJobNotMapped, nil
 	}
 	for _, name := range p.ProfileNames() {
 		if gcp.ProfileJobName(name, entries[0]) != job {
 			continue
 		}
-		if admitted, err := p.Admits(name, canonical); err != nil || !admitted {
-			return refusalProfile
+		// name is a defined profile, so an error is the resolver's.
+		if admitted, err := p.AdmitsIn(ctx, r, name, canonical); err != nil || !admitted {
+			return refusalProfile, err
 		}
-		return ""
+		return "", nil
 	}
-	return refusalJobNotMapped
-}
-
-// profileJobMapped is profileJobRefusal's yes or no.
-func profileJobMapped(p *projectpolicy.Policy, canonical, workflow, job string) bool {
-	return profileJobRefusal(p, canonical, workflow, job) == ""
+	return refusalJobNotMapped, nil
 }
 
 // repoEntriesFor is the one entry the policy gives a repository's workflow

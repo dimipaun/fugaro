@@ -227,18 +227,18 @@ func bodyRepoOf(kind, repo string) (bodyRepo, bool) {
 // installation's table (R5, phase 1). The two are deliberately not one answer,
 // for the reason the launch scope gives: a policy that cannot be read is the
 // service's failure and never a verdict about the call.
-func bodyRepoPolicy(ctx context.Context, policy PolicyReader) (allow []string, published bool, err error) {
+func bodyRepoPolicy(ctx context.Context, policy PolicyReader) (*projectpolicy.Policy, error) {
 	if policy == nil {
-		return nil, false, nil
+		return nil, nil
 	}
 	p, found, err := policy.Shared(ctx)
 	switch {
 	case err != nil:
-		return nil, false, &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
+		return nil, &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
 	case !found:
-		return nil, false, nil
+		return nil, nil
 	}
-	return p.AllowRepos, true, nil
+	return p, nil
 }
 
 // bodyRepoAdmitted reports whether the project serves one repository a body
@@ -264,11 +264,12 @@ func admittedBodyRepo(ctx context.Context, policy PolicyReader, kind, repo strin
 	if !ok {
 		return bodyRepo{}, false, nil
 	}
-	allow, published, err := bodyRepoPolicy(ctx, policy)
+	p, err := bodyRepoPolicy(ctx, policy)
 	if err != nil {
 		return bodyRepo{}, false, err
 	}
-	return r, bodyRepoAdmitted(allow, published, r), nil
+	// A GitHub repository is in no project, so no resolver is needed.
+	return r, p != nil && bodyRepoAdmitted(p.AllowRepos, true, r), nil
 }
 
 // bodyRepoFault is err as the *ScopeFault a body route answers as the
