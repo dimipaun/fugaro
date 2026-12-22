@@ -427,7 +427,11 @@ func reposRemovalImage(ctx context.Context, plan *reposRemoval, p *projectpolicy
 		if !fromRepoImages {
 			// The map the readers serve is the legacy one: migrating it is what
 			// keeps every other repository's entry, and it is the same write.
-			m, plan.imageDropped = migrateImageMap(ctx, plan.local, p)
+			var err error
+			if m, plan.imageDropped, err = migrateImageMap(ctx, newBBProjects(plan.local), plan.local, p); err != nil {
+				plan.imageWhy = "left alone: " + err.Error()
+				break
+			}
 		}
 		delete(m, plan.canonical)
 		plan.imageNext = m

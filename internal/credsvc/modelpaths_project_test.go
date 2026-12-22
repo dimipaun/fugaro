@@ -78,7 +78,7 @@ func TestModelPathsResolverErrorRefusesAWorkspaceMember(t *testing.T) {
 	f := newWSFixture(t)
 	f.setPolicyReach(wsMemberA, []string{"bitbucket/acme/core/*"}, wsShared)
 	call := f.verifyOK(wsMemberA, wsAccountA)
-	call.repo = inCore
+	call.repo, call.Identity.Repo = inCore, inCore
 	got, err := f.ws.sharedIn(context.Background(), func(*projectpolicy.Policy) projectpolicy.ProjectResolver {
 		return failedProjects{}
 	}, call, f.offered(wsMemberA))

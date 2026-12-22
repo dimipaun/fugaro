@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -126,7 +127,10 @@ func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string) erro
 				pluginwire.Printable(entry), pluginwire.Printable(key), quoteWord(entry))
 		}
 	}
-	next, dropped := imageMapWith(ctx, onDisk, node, key, entry)
+	next, dropped, err := imageMapWith(ctx, onDisk, node, key, entry)
+	if err != nil {
+		return userErr("%v; nothing was written", err)
+	}
 	// A file with no map of its own states the project's map from here on: under
 	// the keep rule (D1906) the publisher takes this file's member over the
 	// published one, so a file that stayed silent would take a map the project
@@ -191,6 +195,10 @@ func imageMapKey(ctx context.Context, o cloudOptions, lc *localcfg.Config, node 
 		return "", err
 	}
 	key, err := repoImageKey(ctx, lc, node, resolved, provider)
+	var lookup *bbLookupError
+	if errors.As(err, &lookup) {
+		return "", userErr("%v; nothing was written", lookup)
+	}
 	if err != nil {
 		// R6's two refusals are one to the reader — a repository the project does
 		// not run and a provider this installation does not serve are both a key
@@ -198,7 +206,11 @@ func imageMapKey(ctx context.Context, o cloudOptions, lc *localcfg.Config, node 
 		// that enrols a repository rather than the source that could not answer.
 		return "", imageMapUnenrolled(resolved)
 	}
-	if !imageKeyEnrolled(lc, node, key) {
+	enrolled, err := imageKeyEnrolled(ctx, lc, node, key)
+	if err != nil {
+		return "", userErr("%v; nothing was written", err)
+	}
+	if !enrolled {
 		return "", imageMapUnenrolled(key)
 	}
 	return key, nil
@@ -229,19 +241,18 @@ func imageMapArgProviderKey(arg string) (provider, repo string, ok bool) {
 // imageKeyEnrolled reports whether a key is one the project runs: R6's set, the
 // local config's entry at that provider or an allow_repos entry that admits the
 // key (wildcards included, R1).
-func imageKeyEnrolled(lc *localcfg.Config, node *projectpolicy.Policy, key string) bool {
+func imageKeyEnrolled(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, key string) (bool, error) {
 	provider, repo, ok := strings.Cut(key, "/")
 	if !ok {
-		return false
+		return false, nil
 	}
 	if r, listed := lc.RepoFor(repo); listed && r.Provider == provider {
-		return true
+		return true, nil
 	}
-	var allow []string
-	if node != nil {
-		allow = node.AllowRepos
+	if node == nil {
+		return false, nil
 	}
-	return projectpolicy.AdmitRepo(allow, key)
+	return projectpolicy.AdmitRepoIn(ctx, newBBProjects(lc), node.AllowRepos, node.BitbucketProjectPins, key)
 }
 
 // imageMapUnenrolled is the refusal of an argument that names no repository this
@@ -264,8 +275,11 @@ func imageMapUnenrolled(name string) error {
 // what makes a refused write leave the file it came from alone, as catalogWith's
 // copy does for the catalog: the two writes land in the same file and a command
 // that aliased either would change the config it validated.
-func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, key, entry string) (*localcfg.Config, []string) {
-	images, dropped := migrateImageMap(ctx, lc, node)
+func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, key, entry string) (*localcfg.Config, []string, error) {
+	images, dropped, err := migrateImageMap(ctx, newBBProjects(lc), lc, node)
+	if err != nil {
+		return nil, nil, err
+	}
 	m := make(map[string]string, len(images)+1)
 	maps.Copy(m, images)
 	m[key] = entry
@@ -275,5 +289,5 @@ func imageMapWith(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 	// the migration read, and leaving it beside the new one would name one
 	// repository twice to a reader that still holds it (R2).
 	next.ImageMap = nil
-	return &next, dropped
+	return &next, dropped, nil
 }

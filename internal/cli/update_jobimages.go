@@ -198,11 +198,11 @@ func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, po
 	// (M6, D2312): it has no per-repository job for this step to move, and the
 	// entry its workflows resolve to reaches its runs through the shared job
 	// the profile deploys.
-	if infra.SharedRepo(policy, provider, repo.Repo) {
-		return 0, nil
+	if shared, err := infra.SharedRepoIn(ctx, e.r.bbProjects(lc), policy, provider, repo.Repo); err != nil || shared {
+		return 0, err
 	}
 	sets := config.SetsGitBaseBranch(repo.YAML)
-	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, FileSetsBaseBranch: &sets, Installation: *e.r.res.Outputs, Policy: policy})
+	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, FileSetsBaseBranch: &sets, Installation: *e.r.res.Outputs, Policy: policy, Projects: e.r.bbProjects(lc)})
 	if err != nil {
 		return 0, err
 	}

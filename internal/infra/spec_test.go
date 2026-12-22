@@ -4587,3 +4587,59 @@ func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
 		})
 	}
 }
+
+// projectAnswer is the resolver's stand-in: one answer, or one failure.
+type projectAnswer struct {
+	key string
+	err error
+}
+
+func (p projectAnswer) RepoProject(context.Context, string) (projectpolicy.RepoProject, error) {
+	return projectpolicy.RepoProject{Key: p.key}, p.err
+}
+
+func TestSpecProxiesProjectPatternRepo(t *testing.T) {
+	proxiedGitList(t, config.BitbucketSecret)
+	node := &projectpolicy.Policy{BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/core/*"}, Proxy: true}}
+	for key, want := range map[string]bool{"CORE": true, "archive": false} {
+		in := proxiedSandboxInputs(t, "", node)
+		in.Projects = projectAnswer{key: key}
+		rs, err := Repo(in)
+		if err != nil || rs.BitbucketProxied != want {
+			t.Errorf("project %s: proxied %v, %v; want %v", key, rs.BitbucketProxied, err, want)
+		}
+		// The node alone mounts the project's copy of the token here.
+		if _, ok := rs.ProjectSecretCandidates[config.BitbucketSecret]; ok != want {
+			t.Errorf("project %s: token candidate %v, want %v", key, ok, want)
+		}
+	}
+	for block, name := range map[string]string{"project_secrets": config.BitbucketSecret, "workflow_secrets": "my-secret"} {
+		lc := block + ":\n  " + name + ":\n    allow_data_to: [\"acme/core/*\"]\n"
+		in := sandboxInputs(t, lc)
+		in.Projects = projectAnswer{key: "core"}
+		c, err := resolve(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := ProjectSecretCandidateIn(c.lc, name, in.Repo, c.provider, nil, c.project); !ok {
+			t.Errorf("%s: a project entry mounts nothing", block)
+		}
+	}
+}
+
+func TestSpecKeepsProxyWhenAskFails(t *testing.T) {
+	node := &projectpolicy.Policy{
+		AllowRepos:     []string{"bitbucket/acme/core/*"},
+		Profiles:       map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
+		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/core/*"}, Proxy: true},
+	}
+	boom := projectAnswer{err: errors.New("boom")}
+	in := proxiedSandboxInputs(t, "", node)
+	in.Projects = boom
+	if _, err := Repo(in); !errors.Is(err, boom.err) {
+		t.Fatalf("Repo = %v, want the lookup's error and no spec", err)
+	}
+	if ok, err := SharedRepoIn(context.Background(), boom, node, "bitbucket", "acme/sandbox"); ok || err == nil {
+		t.Fatalf("SharedRepoIn = %v, %v; want the lookup's error", ok, err)
+	}
+}

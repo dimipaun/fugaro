@@ -71,7 +71,12 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		// before anything is recorded for it: the walk's admission is the
 		// whole rule (SharedRepo), so this pass enrols only a repository the
 		// update really puts on the project's shared jobs.
-		if !infra.SharedRepo(policy, cfg.Git.Provider, repo) {
+		shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), policy, cfg.Git.Provider, repo)
+		if err != nil {
+			r.warn(fmt.Sprintf("note: %s was not enrolled here: %v", oneLineCLI(repo), err))
+			continue
+		}
+		if !shared {
 			continue
 		}
 		// cfg.Git.Provider is the door's own value here (repoEngine resolves
@@ -85,7 +90,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		// provider keys or take them from the service, and the spec reads that
 		// out of the entry (repoEngine's own order, init.go).
 		sets := config.SetsGitBaseBranch(s.view.YAML)
-		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: &sets, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: &sets, Policy: policy, Projects: r.bbProjects(lc), Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
 			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
