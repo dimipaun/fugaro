@@ -2084,7 +2084,7 @@ func (s *Spec) Validate() error {
 		bad("task spec: branch %q must be fugaro/<run-id>", s.Branch)
 	}
 	if s.RunBranch != "" {
-		if id, ok := BranchRunID(s.RunBranch); !ok || id != s.RunID {
+		if id, ok := BranchRunID(s.RunBranch); !ok || id != s.RunID || !strings.Contains(s.RunBranch, "--") {
 			bad("task spec: run_branch %q must be fugaro/<run_id>--<slug>", s.RunBranch)
 		}
 		if s.Branch != "" || s.ReviewPRs != nil || s.Mode == recipe.ModeArtifact || s.Mode == recipe.ModeEvaluate || s.Mode == recipe.ModeReview {

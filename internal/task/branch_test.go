@@ -80,7 +80,7 @@ func TestValidateRefusesARunBranchOfAnotherRun(t *testing.T) {
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"fugaro/20260925-000000-0000--x", "main", "fugaro/" + id1 + "--"} {
+	for _, bad := range []string{"fugaro/20260925-000000-0000--x", "fugaro/" + id1, "main", "fugaro/" + id1 + "--"} {
 		s.RunBranch = bad
 		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "run_branch") {
 			t.Errorf("run_branch %q: %v", bad, err)
