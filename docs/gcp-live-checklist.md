@@ -30009,6 +30009,33 @@ Pick the workspace `<ws>` that `allow_repos` admits as `bitbucket/<ws>/*`, and i
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
+## Check 1530: `--pool` names your own personal pool and the grant admits it (the sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/own-pool-grant/`](own-pool-grant/implementation-plan.md) task **G1**. **Owner-run**, after the release carrying it and `fugaro update`, on an installation where you ran `fugaro accounts add` (so the personal pool `mine` exists) and a Claude chain starts with `launcher-pool`.
+
+```bash
+# === Check 1530: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1530 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1530 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1530 ready"
+```
+
+```sh
+printf '# Task: Check 1530 run on my own pool\nAppend one line to NOTES.md, commit it and stop.\n' > /tmp/chk1530-brief.md
+fugaro run --pool mine --title "Check 1530 run on my own pool" /tmp/chk1530-brief.md
+gcloud storage cat gs://<bucket>/runs/<slug>/<run>/result.json
+```
+
+1. **No refusal at launch.** **FACT:** the launch prints no `this run's slip was not granted` warning. **The failure is that warning.**
+2. **The stages are served from `mine`.** **FACT:** `result.json` has stages whose `source` is of kind `launcher-pool` on pool `mine` (Check 883 reads the same file). **The failure is no such stage.**
+
+**Passes when:** both pass.
+
+**Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1530-brief.md`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
 ## Check 1430: a run uses a published project skill (a sandbox installation and one of its repositories, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **I1**. **Owner-run**, after the release carrying C1 to S5 and `fugaro update`, which applies the skills read grant.
