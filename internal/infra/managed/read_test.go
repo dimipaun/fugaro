@@ -332,36 +332,23 @@ func TestReadBudgetAnswersWhatTheFactRecords(t *testing.T) {
 	}
 }
 
-// Every way of not being managed, each answered with false and a one-line
-// reason a person can act on. The table is the whole failure surface the
-// task names — no bucket, a bucket in another project, an unlabelled
-// bucket, an absent object, an unreadable object, one naming another
-// project, one of a version this build does not know — plus the ones the
-// fail-closed rule adds: a project whose number cannot be read or is zero, an
-// object this build cannot parse (an unknown field, a key spelled
-// differently, a key that appears twice, a second value after it), the
-// figures each version carries judged by the rule the write holds (the
-// version-2 and version-3 budget, and the version-3 image build bound), and
-// the object read itself failing every way it can — a 403, a 404, a 5xx, a
-// body that dies mid-read, a request the context ends — because a fail-open
-// mutation of that one branch is the mutation a table that only ever failed
-// the bucket read would not catch. A row whose read fails outright (a 5xx, or
-// a dead context: not an answer) is marked, and is still not managed.
-func TestIsManagedRefusesEveryMismatch(t *testing.T) {
-	for name, tc := range map[string]struct {
-		// world is the installation as this row has it, the object
-		// included: the mismatch is whatever the row leaves out or changes.
-		world func(t *testing.T) (*storage.Service, *crm.Service)
-		// ctx is the context the row's read is made with; nil is a live
-		// one.
-		ctx context.Context
-		// reason is what the refusal must say, a substring: a refusal a
-		// person cannot act on is the same as no refusal.
-		reason string
-		// fails is whether the answer is a failure rather than an answer
-		// (an API that did not answer, not an API that said no).
-		fails bool
-	}{
+type notManagedCase struct {
+	// world is the installation as this row has it, the object
+	// included: the mismatch is whatever the row leaves out or changes.
+	world func(t *testing.T) (*storage.Service, *crm.Service)
+	// ctx is the context the row's read is made with; nil is a live
+	// one.
+	ctx context.Context
+	// reason is what the refusal must say, a substring: a refusal a
+	// person cannot act on is the same as no refusal.
+	reason string
+	// fails is whether the answer is a failure rather than an answer
+	// (an API that did not answer, not an API that said no).
+	fails bool
+}
+
+func notManagedCases() map[string]notManagedCase {
+	return map[string]notManagedCase{
 		"no runs bucket": {
 			world: func(t *testing.T) (*storage.Service, *crm.Service) {
 				s, _ := newStorage(t)
@@ -908,7 +895,26 @@ func TestIsManagedRefusesEveryMismatch(t *testing.T) {
 			reason: "reading project " + testProject,
 			fails:  true,
 		},
-	} {
+	}
+}
+
+// Every way of not being managed, each answered with false and a one-line
+// reason a person can act on. The table is the whole failure surface the
+// task names — no bucket, a bucket in another project, an unlabelled
+// bucket, an absent object, an unreadable object, one naming another
+// project, one of a version this build does not know — plus the ones the
+// fail-closed rule adds: a project whose number cannot be read or is zero, an
+// object this build cannot parse (an unknown field, a key spelled
+// differently, a key that appears twice, a second value after it), the
+// figures each version carries judged by the rule the write holds (the
+// version-2 and version-3 budget, and the version-3 image build bound), and
+// the object read itself failing every way it can — a 403, a 404, a 5xx, a
+// body that dies mid-read, a request the context ends — because a fail-open
+// mutation of that one branch is the mutation a table that only ever failed
+// the bucket read would not catch. A row whose read fails outright (a 5xx, or
+// a dead context: not an answer) is marked, and is still not managed.
+func TestIsManagedRefusesEveryMismatch(t *testing.T) {
+	for name, tc := range notManagedCases() {
 		t.Run(name, func(t *testing.T) {
 			ctx := tc.ctx
 			if ctx == nil {
@@ -1434,4 +1440,36 @@ func olderMarkerRead(data []byte) (olderMarker, error) {
 		return olderMarker{}, fmt.Errorf("version %d is not one this build knows (%d, %d and %d)", m.Version, MarkerVersion, MarkerVersionBudget, MarkerVersionBuilds)
 	}
 	return m, nil
+}
+
+func TestEveryNotManagedCaseHasAShortReason(t *testing.T) {
+	for name, tc := range notManagedCases() {
+		s, c := tc.world(t)
+		ctx := tc.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		_, reason, _ := IsManaged(ctx, s, c, testFugaroProject, testProject)
+		if ShortReason(reason) == "" {
+			t.Errorf("%s: no short form for %q", name, reason)
+		}
+	}
+	seen := map[string]bool{}
+	for _, r := range shortReasons {
+		if r.short == "" || len(r.short) > 45 || seen[r.short] {
+			t.Errorf("short reason %q is empty, over 45 characters or repeated", r.short)
+		}
+		seen[r.short] = true
+		for _, cmd := range []string{"gcloud", "fugaro ", "--"} {
+			if strings.Contains(r.short, cmd) {
+				t.Errorf("short reason %q names a command", r.short)
+			}
+		}
+	}
+}
+
+func TestShortReasonOfAnUnknownReasonIsEmpty(t *testing.T) {
+	if got := ShortReason("something new went wrong"); got != "" {
+		t.Errorf("ShortReason = %q, want empty", got)
+	}
 }
