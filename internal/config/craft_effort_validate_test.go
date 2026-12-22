@@ -75,3 +75,16 @@ func TestLayerEffortOnlyEngineCraftNotRefused(t *testing.T) {
 		t.Error("the other craft is lost")
 	}
 }
+
+func TestLayerEngineEffortNeverRefused(t *testing.T) {
+	for name, craft := range map[string]string{
+		"bad value with a model": "{model: vendor/model-a, effort: turbo}",
+		"bad value alone":        "{effort: turbo}",
+		"effort only":            "{effort: high}",
+	} {
+		l := mustLayer(t, liftLayerHead+"defaults: {engines: {e: {crafts: {coder: "+craft+", review: {model: vendor/model-b}}}}}\n")
+		if n := len(l.ignored); n != 1 {
+			t.Errorf("%s: %d ignored notes, want 1", name, n)
+		}
+	}
+}

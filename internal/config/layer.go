@@ -823,6 +823,8 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	if err := strict.Decode(&l); err != nil {
 		return nil, safeProblems(err)
 	}
+	// Before validation: a layer's effort is dropped, never judged (D4634).
+	clearEffort(&l.Defaults)
 	if ps := validateLayer(&l, a); len(ps) > 0 {
 		return nil, ps
 	}
@@ -846,7 +848,6 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		}
 	}
 	l.Raw, l.SHA256, l.tree, l.ignored = slices.Clone(data), LayerSum(data), tree, ignored
-	clearEffort(&l.Defaults)
 	return &l, nil
 }
 

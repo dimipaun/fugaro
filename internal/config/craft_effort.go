@@ -19,14 +19,17 @@ func effortValueProblem(path, effort string) []Problem {
 // craft whose own model a provider serves is refused, because that stage runs
 // with thinking off and the effort would look applied and do nothing; one on a
 // model that takes none is a warning. Only the craft's own model is judged: an
-// inherited one is dropped where the stage runs (EffortVars).
+// inherited one is dropped where the stage runs (EffortVars). A bad value on an
+// engine craft is ValidateEngines's, so it is not reported twice.
 func CraftEffortProblems(crafts Crafts, engines Engines, providers map[string]ModelProvider) (errs, warns []Problem) {
-	judge := func(path string, c Craft) {
+	judge := func(path string, c Craft, valued bool) {
 		if c.Effort == "" {
 			return
 		}
 		if bad := effortValueProblem(path+".effort", c.Effort); bad != nil {
-			errs = append(errs, bad...)
+			if valued {
+				errs = append(errs, bad...)
+			}
 			return
 		}
 		if c.Model == "" {
@@ -39,11 +42,11 @@ func CraftEffortProblems(crafts Crafts, engines Engines, providers map[string]Mo
 		}
 	}
 	for _, name := range CraftNames {
-		judge("crafts."+name, crafts.Of(name))
+		judge("crafts."+name, crafts.Of(name), true)
 	}
 	for _, en := range sortedKeys(engines) {
 		for _, cn := range sortedKeys(engines[en].Crafts) {
-			judge("engines."+showKey(en)+".crafts."+showKey(cn), engines[en].Crafts[cn])
+			judge("engines."+showKey(en)+".crafts."+showKey(cn), engines[en].Crafts[cn], false)
 		}
 	}
 	return errs, warns

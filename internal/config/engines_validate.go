@@ -100,7 +100,7 @@ func validateEngine(engines Engines, name, at string) []Problem {
 		ps = append(ps, effortValueProblem(cat+".effort", c.Effort)...)
 		if c.Model == "" {
 			if c.Effort == "" {
-				ps = append(ps, Problem{Path: cat + ".model", Message: "names no model and no effort: an engine sets the model ID or the effort of each craft of it — set one, or drop the craft to inherit it"})
+				ps = append(ps, Problem{Path: cat + ".model", Message: "names neither a model nor an effort: set one, or drop the craft to inherit it"})
 			}
 		} else if msg := ModelIDProblem(c.Model); msg != "" {
 			ps = append(ps, Problem{Path: cat + ".model", Message: msg})
