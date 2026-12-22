@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -62,6 +63,8 @@ type repoView struct {
 	// it could. It is sanitised: it can quote a branch name, a provider's own
 	// sentence or a file's first problem.
 	Unread string
+	// Throttle is set beside Unread when Bitbucket's rate limit is why.
+	Throttle *repofiles.Throttled
 }
 
 // Read reports whether the repository was read: a stage reports an unread one
@@ -147,6 +150,8 @@ type reposState struct {
 	// own lock: readOnce runs under mu (enrolledRepos) and without it (lift).
 	readMu sync.Mutex
 	reads  map[string]repofiles.Repo
+	// throttleSaid holds the rate-limit line to one per run (sayThrottle).
+	throttleSaid bool
 }
 
 // reportedLines is one report: the stage or step it is under, and the lines
@@ -208,6 +213,35 @@ func (s *reposState) readOnce(ctx context.Context, in repofiles.Input, open gitp
 		list[i] = r
 	}
 	return list, patterns, nil
+}
+
+// holds reports whether repo has already been fetched by this run.
+func (s *reposState) holds(repo string) bool {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	_, ok := s.reads[repo]
+	return ok
+}
+
+// sayThrottle prints, once per run, how many repositories Bitbucket's rate
+// limit left unread and the latest wait any of them named.
+func (e *initEngine) sayThrottle(untils []time.Time) {
+	if len(untils) == 0 {
+		return
+	}
+	e.reposState.mu.Lock()
+	said := e.reposState.throttleSaid
+	e.reposState.throttleSaid = true
+	e.reposState.mu.Unlock()
+	if said {
+		return
+	}
+	wait := "later"
+	if until := slices.MaxFunc(untils, time.Time.Compare); !until.IsZero() {
+		wait = "after " + until.Local().Format("15:04")
+	}
+	n := len(untils)
+	fmt.Fprintf(e.r.screen(), "Bitbucket rate limit reached for %d %s; retry %s\n", n, plural(n, "repository", "repositories"), wait)
 }
 
 func holdsExtras(r repofiles.Repo, paths []string) bool {
@@ -311,7 +345,15 @@ func repoProviderOf(lc *localcfg.Config, repo string) string {
 // (updateExtraPaths): the list is read once, so a stage that asked for a path
 // of its own would otherwise be answered out of views read before it asked.
 func (e *initEngine) repos(ctx context.Context) ([]repoView, []string) {
-	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
+	views, patterns := enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
+	var throttled []time.Time
+	for _, v := range views {
+		if v.Throttle != nil {
+			throttled = append(throttled, v.Throttle.Until)
+		}
+	}
+	e.sayThrottle(throttled)
+	return views, patterns
 }
 
 // reportRepos records the lines a stage or a step after the loop reports under
