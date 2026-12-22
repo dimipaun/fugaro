@@ -265,7 +265,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 	// ask travels with it because what the orchestrator's class may be issued is
 	// bound to its own record and to the attempt it names.
 	var fault *ScopeFault
-	switch err := s.cfg.Identity.Scope.Check(ctx, caller, req); {
+	switch err := s.cfg.Identity.Scope.Check(withProjects(ctx, s), caller, req); {
 	case err == nil:
 	case errors.As(err, &fault):
 		// A fault is the SCOPE's failure and not a verdict about the caller
@@ -323,7 +323,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 	// and the ask is refused (R5, T8). R8: the orchestrator's class is judged
 	// here and by nothing else, so this is the one place its repository meets
 	// the allow-list.
-	repo, err := ticketRepoClaim(ctx, sc, req.Slug, canonical)
+	repo, err := s.ticketRepoClaim(ctx, sc, req.Slug, canonical)
 	if err != nil {
 		var repoFault *ScopeFault
 		if errors.As(err, &repoFault) {
@@ -615,7 +615,7 @@ func installationProject(s *Server) (string, bool) {
 // The name is the caller's own, and it was already held to ValidateRepoClaim at
 // the route's shape check; a failure here is the caller's ask and a plain
 // refusal.
-func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string) (string, error) {
+func (s *Server) ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string) (string, error) {
 	if err := ValidateRepoClaim(slug, canonical); err != nil {
 		return "", fmt.Errorf("%w: the repository the ask names is not the canonical name of its own slug", ErrNoLaunchScope)
 	}
@@ -632,7 +632,11 @@ func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string) (str
 	if !found {
 		return "", noPublishedPolicyForName()
 	}
-	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+	admitted, err := s.admits(ctx, p, p.AllowRepos, canonical)
+	if err != nil {
+		return "", &ScopeFault{What: unreadProject, Err: err}
+	}
+	if !admitted {
 		return "", notAdmitted(p.AllowRepos, canonical)
 	}
 	return canonical, nil
@@ -751,7 +755,10 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 	}
 	// The policy maps this repository to no profile job of that name, or to
 	// none at all: no ticket for a job its run's calls would be refused on.
-	why := profileJobRefusal(p, canonical, workflow, job)
+	why, err := profileJobRefusal(ctx, serviceProjects{s, p}, p, canonical, workflow, job)
+	if err != nil {
+		return false, "", err
+	}
 	return why == "", why, nil
 }
 

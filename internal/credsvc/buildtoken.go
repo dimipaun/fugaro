@@ -252,7 +252,7 @@ type buildRepo struct {
 // request; one the policy holds at neither is the entry's map naming something
 // the project does not admit, which the caller cannot fix and is the service
 // being unable to answer.
-func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenRequest) ([]buildRepo, error) {
+func (s *Server) buildEntryRepos(ctx context.Context, shared *projectpolicy.Policy, req BuildTokenRequest) ([]buildRepo, error) {
 	images, fromRepoImages := shared.EffectiveRepoImages()
 	onEntry := make(map[string]bool, len(images))
 	mapped := false
@@ -266,7 +266,14 @@ func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenReq
 			continue
 		}
 		provider, repo, ok := strings.Cut(key, "/")
-		if !ok || provider != req.Provider || !s.servesRepo(shared, provider, repo) {
+		served := false
+		if ok && provider == req.Provider {
+			var err error
+			if served, err = s.servesRepo(ctx, shared, provider, repo); err != nil {
+				return nil, buildRepos{status: StatusUnavailable, typ: ErrorStateUnavailable, message: unreadProject}
+			}
+		}
+		if !served {
 			// A key at another provider is another repository's, and a key this
 			// installation does not serve at that provider is skipped: neither may
 			// refuse the entry the call named (R9).
@@ -315,8 +322,16 @@ func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenReq
 				message: "the project's image map puts " + name + " on " + req.Entry + ", and it is not a repository name this service can read"}
 		}
 		slug, _ := task.Slug(req.Provider, name)
-		if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
-			if s.reposElsewhere(shared, name, req.Provider) {
+		admitted, err := s.admits(ctx, shared, shared.AllowRepos, canonical)
+		if err != nil {
+			return nil, buildRepos{status: StatusUnavailable, typ: ErrorStateUnavailable, message: unreadProject}
+		}
+		if !admitted {
+			elsewhere, err := s.reposElsewhere(ctx, shared, name, req.Provider)
+			if err != nil {
+				return nil, buildRepos{status: StatusUnavailable, typ: ErrorStateUnavailable, message: unreadProject}
+			}
+			if elsewhere {
 				return nil, buildRepos{status: StatusRequestRefused, typ: ErrorRequestRefused,
 					message: requestRefused + "the image map puts " + name + " on " + req.Entry + " at the other provider, and a build's credential is minted at the entry's own provider and not at the caller's choice of host"}
 			}
@@ -358,8 +373,8 @@ func entrySourceRepo(shared *projectpolicy.Policy, entry string) (string, bool) 
 // the provider other than the one the call named, which is what tells "the call
 // named the wrong provider" from "the project does not have this repository at
 // all".
-func (s *Server) reposElsewhere(shared *projectpolicy.Policy, name, provider string) bool {
-	return s.servesRepo(shared, otherProvider(provider), name)
+func (s *Server) reposElsewhere(ctx context.Context, shared *projectpolicy.Policy, name, provider string) (bool, error) {
+	return s.servesRepo(ctx, shared, otherProvider(provider), name)
 }
 
 // servesRepo reports whether the project's published policy admits repo at
@@ -369,12 +384,12 @@ func (s *Server) reposElsewhere(shared *projectpolicy.Policy, name, provider str
 // the run routes beside it stopped reading for the same reason: the ceiling
 // moves to the database with the release that lets a name be launched
 // (F7, D3740).
-func (s *Server) servesRepo(shared *projectpolicy.Policy, provider, repo string) bool {
+func (s *Server) servesRepo(ctx context.Context, shared *projectpolicy.Policy, provider, repo string) (bool, error) {
 	canonical, err := projectpolicy.Canonical(provider, repo)
 	if err != nil {
-		return false
+		return false, nil
 	}
-	return projectpolicy.AdmitRepo(shared.AllowRepos, canonical)
+	return s.admits(ctx, shared, shared.AllowRepos, canonical)
 }
 
 // otherProvider is the provider the call did not name: owner/name is not unique
@@ -480,7 +495,7 @@ func (s *Server) buildToken(ctx context.Context, w http.ResponseWriter, r *http.
 			"the project's policy could not be read, so the entry's repositories could not be read")
 		return
 	}
-	entry, err := s.buildEntryRepos(shared, req)
+	entry, err := s.buildEntryRepos(ctx, shared, req)
 	if err != nil {
 		var refused buildRepos
 		if errors.As(err, &refused) {

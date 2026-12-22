@@ -457,11 +457,14 @@ func TestUpdateRetiresEveryRepoRoot(t *testing.T) {
 		"⚠ This change retires",
 		"deleted the orphaned Cloud Run job " + enrolledJobName(slug),
 		"deleted the orphaned Cloud Run job " + enrolledCheckJobName(slug),
-		"Nothing to retire: " + enrolledRootsSibling + " has no Terraform state of its own",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the run does not say %q:\n%s", want, out)
 		}
+	}
+	quiet := "Nothing to retire: " + enrolledRootsSibling + " has no Terraform state of its own"
+	if strings.Contains(screenOf(out), quiet) || !strings.Contains(out, quiet) {
+		t.Errorf("want %q in the log and not on the screen:\n%s", quiet, out)
 	}
 	if !callsPlanDestroy(r.calls(t)) {
 		t.Errorf("the walk planned with no -destroy, so it planned a root the module still declares:\n%s", strings.Join(r.retireCalls(t), "\n"))
@@ -1042,5 +1045,30 @@ func TestPublishKeepsTheProfileAndHoldsTheAdmissionToTheEnrolment(t *testing.T) 
 	// the fall-back to the project's list is the whole of UO2's admission.
 	if !infra.SharedRepo(p, "github", "acme/hand-added") {
 		t.Errorf("acme/hand-added is not admitted by the published node, so nothing runs its workflows on the project's shared job")
+	}
+}
+
+// TestNothingToRetirePrintsNoLine: a plain update with nothing to retire says
+// nothing about retirement on the screen (D4441).
+func TestNothingToRetirePrintsNoLine(t *testing.T) {
+	newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{enrolledRootsSibling}, proxy: true, forget: true})
+	screen, errOut, err := executeScreen(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, screen, errOut)
+	}
+	if strings.Contains(screen+errOut, "Nothing to retire") {
+		t.Errorf("a retirement with nothing to retire printed a line:\n%s%s", screen, errOut)
+	}
+}
+
+// TestNothingToRetireShowsWithVerbose: -v brings the line back to the terminal.
+func TestNothingToRetireShowsWithVerbose(t *testing.T) {
+	newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{enrolledRootsSibling}, proxy: true, forget: true})
+	screen, errOut, err := executeScreen(t, "aurora\n", "update", "-v")
+	if err != nil {
+		t.Fatalf("update -v: %v\n%s%s", err, screen, errOut)
+	}
+	if want := "Nothing to retire: " + enrolledRootsSibling; !strings.Contains(screen+errOut, want) {
+		t.Errorf("update -v does not say %q:\n%s%s", want, screen, errOut)
 	}
 }

@@ -425,3 +425,11 @@ func TestCreateDatabaseReadBackRetriesPropagation(t *testing.T) {
 		t.Fatalf("a read-back that never works = %v", err)
 	}
 }
+
+func TestFirestoreValidateURLEchoesNoValue(t *testing.T) {
+	for _, in := range []string{"fakevalue", "https://fakevalue.example.com"} {
+		if err := firestore.ValidateURL(in, false); err == nil || strings.Contains(err.Error(), "fakevalue") {
+			t.Errorf("ValidateURL(%q) = %v, want a refusal that does not echo it", in, err)
+		}
+	}
+}

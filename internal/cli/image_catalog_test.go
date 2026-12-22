@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -237,6 +238,45 @@ func TestImageLsNotBuiltHasNoCommit(t *testing.T) {
 	}
 	if !strings.Contains(text, "(not built yet)") {
 		t.Errorf("text row lost its marker:\n%s", text)
+	}
+}
+
+// TestImageLsLabelsTheFugaroBase: the entry fugaro update writes on the pinned
+// base reads as Fugaro's, in the text and in the document the console draws; an
+// operator's own description and any other prebuilt image are left alone.
+func TestImageLsLabelsTheFugaroBase(t *testing.T) {
+	pin := "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-base:0.45.1@sha256:" + strings.Repeat("a", 64)
+	entry := func(name, image, description string) string {
+		return fmt.Sprintf("    - name: %s\n      description: %q\n      source: { kind: image, image: %q }\n", name, description, image)
+	}
+	for _, c := range []struct{ name, entries, want string }{
+		{"the only entry", entry("base", pin, ""), "Fugaro base (no project image yet)"},
+		{"beside another", entry("base", pin, "") + entry("web", "ghcr.io/acme/web:1", "ours"), "Fugaro base"},
+		{"described", entry("base", pin, "my words"), "my words"},
+		{"another image", entry("base", "ghcr.io/acme/base:1", ""), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			f.appendConfig(t, "image_source: ghcr.io/dimipaun\nimage_catalog:\n  entries:\n"+c.entries)
+			out, _, err := execute(t, "image", "ls", "--json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc catalogLsOut
+			if err := json.Unmarshal([]byte(out), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if got := doc.Entries[0].Description; got != c.want {
+				t.Errorf("description = %q, want %q", got, c.want)
+			}
+			text, _, err := execute(t, "image", "ls")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row, _, _ := strings.Cut(text, "\n"); !strings.HasSuffix(row, c.want) || strings.Contains(row, "not built yet") {
+				t.Errorf("row = %q, want it to end with %q and claim no missing build", row, c.want)
+			}
+		})
 	}
 }
 

@@ -763,8 +763,12 @@ func TestSettingsLevelEffortIgnored(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s: no meta", key)
 			}
-			if !strings.Contains(m.Description, "Ignored") {
+			craft := map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}[lvl]
+			if !strings.Contains(m.Description, "Ignored") || !strings.Contains(m.Description, "crafts."+craft+".effort") {
 				t.Errorf("%s: description %q", key, m.Description)
+			}
+			if m.Type != TypeEnum || !slices.Equal(m.Enum, config.Efforts) {
+				t.Errorf("%s: type %s %v, want the effort enum", key, m.Type, m.Enum)
 			}
 		}
 	}

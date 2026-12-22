@@ -94,6 +94,15 @@ func TestScopeResolverErrorRefuses(t *testing.T) {
 			t.Errorf("%v: AllowedIn = %v, %v", allow, got, err)
 		}
 	}
+	// The allow_repos gate comes first, so its error refuses an implicit admin
+	// and an all-repos grant too.
+	admin := knows(grant(alice, RoleOperator, scope(t, "all-repos")))
+	admin.AllowRepos, admin.Implicit = []string{"bitbucket/ws/core/*"}, []string{bob}
+	for _, who := range []string{alice, bob} {
+		if got, err := EffectiveIn(ctx, r, admin, who, projectRepo); got != RoleNone || !errors.Is(err, boom) {
+			t.Errorf("%s: EffectiveIn = %q, %v", who, got, err)
+		}
+	}
 	if got, err := KnownMatchesIn(ctx, r, nil, core, []string{projectRepo}); got != nil || !errors.Is(err, boom) {
 		t.Errorf("KnownMatchesIn = %v, %v", got, err)
 	}

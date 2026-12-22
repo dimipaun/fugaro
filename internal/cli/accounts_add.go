@@ -71,7 +71,7 @@ project admits (allow_repos), through the credentials service.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
-(fugaro accounts pool add). claude-oauth is the type this command's token step
+(fugaro accounts pool add --shared NAME MEMBER...). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
 and served by the credentials service. An openrouter key is served by the credentials

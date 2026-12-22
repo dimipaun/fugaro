@@ -5,7 +5,8 @@
   ],
   "labels": {
     "access": [
-      "internal/cli/access*.go"
+      "internal/cli/access*.go",
+      "internal/cli/bbprojects*.go"
     ],
     "accounts": [
       "internal/cli/accounts*.go"

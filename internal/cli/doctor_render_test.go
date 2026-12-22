@@ -483,7 +483,7 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 		{ID: "project-layer", Severity: "info", OK: true, Problem: "project layer aurora generation 12 applies"},
 	})
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	if len(lines) != 5 {
+	if len(lines) != 4 {
 		t.Fatalf("the screen is %d lines, want the verdict and the fenced summary:\n%s", len(lines), got)
 	}
 	// The verdict may never contradict the pointers: "everything checked is ok"
@@ -495,11 +495,11 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 	if strings.Contains(got, "everything checked is ok") {
 		t.Errorf("the verdict says everything is ok above a pointer to a finding:\n%s", got)
 	}
-	if !isRule(lines[1]) || lines[2] != "Summary" || lines[3] != "  6 checks ok; 2 findings in --all" {
+	if !strings.Contains(lines[1], " SUMMARY ") || lines[2] != "  6 checks ok; 2 findings in --all" {
 		t.Errorf("the summary does not count what the view left out: %q", lines[1:])
 	}
-	if !isRule(lines[4]) {
-		t.Errorf("the summary does not end on a rule: %q", lines[4])
+	if !isRule(lines[3]) {
+		t.Errorf("the summary does not end on a rule: %q", lines[3])
 	}
 
 	// --security prints the sweep's own, and its pointer goes: a flag asks for
@@ -1637,7 +1637,8 @@ func TestDoctorPluginSettingsNoticeIsCounted(t *testing.T) {
 
 // beforeSummary is a default view without the summary block that ends it.
 func beforeSummary(out string) string {
-	body, _, _ := strings.Cut(out, "\nSummary\n")
+	body, _, _ := strings.Cut(out, " SUMMARY ")
+	body = strings.TrimRight(body, "─-")
 	return strings.TrimRight(body, "\n") + "\n"
 }
 

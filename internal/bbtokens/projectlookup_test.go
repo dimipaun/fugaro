@@ -369,12 +369,12 @@ func TestProjectOfEmptyUUIDNeverMatches(t *testing.T) {
 		t.Fatalf("a record that states no project UUID made %d calls, want none", n)
 	}
 
-	// An answer that states no project UUID matches nothing either, and is not
+	// An answer that states no project UUID is a failed lookup, and is not
 	// held: the next call asks again.
 	for i := 0; i < 2; i++ {
 		got, err := l.ProjectOf(context.Background(), "bitbucket/acme/app", tokCI)
-		if err != nil {
-			t.Fatalf("the lookup of an answer with no project UUID: %v", err)
+		if err == nil {
+			t.Fatal("an answer with no project UUID is no answer, want an error")
 		}
 		if got != "" {
 			t.Fatalf("an answer with no project UUID was served as %q, want not covered", got)

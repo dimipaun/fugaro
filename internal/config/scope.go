@@ -78,7 +78,7 @@ const (
 
 	// A level's effort still parses and decides nothing: the review craft's own
 	// effort does (craft-effort T3a), so the row stays for the reflection test.
-	whyLevelEffort = "it is ignored: a review craft's effort decides; " + whyKept
+	whyLevelEffort = "it is ignored: set crafts.<craft>.effort instead"
 
 	// The retired keys' sentences (R3 of
 	// docs/credentials-belong-to-models/reconciliation.md, reworded by MG5 of

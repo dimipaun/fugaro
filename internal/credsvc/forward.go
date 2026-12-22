@@ -1599,14 +1599,18 @@ func providerNamed(r *http.Request) (string, string) {
 // It is the one predicate the provider route and the offering both read, so a
 // key the route refuses is a key the cascade never offers and the two cannot
 // disagree about which repository a project entry serves.
-func providerRepoAllowed(shared *projectpolicy.Policy, name string, provider projectpolicy.Provider, canonical string) (string, string) {
+func (s *Server) providerRepoAllowed(ctx context.Context, shared *projectpolicy.Policy, name string, provider projectpolicy.Provider, canonical string) (string, string, error) {
 	if shared == nil {
-		return "", "the project's policy could not be read, so no provider key of the project can serve this call"
+		return "", "the project's policy could not be read, so no provider key of the project can serve this call", nil
 	}
-	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
-		return "", "the project's allow_repos does not admit this run's repository, so no provider key of the project serves it"
+	ok, err := s.admits(ctx, shared, shared.AllowRepos, canonical)
+	if err != nil {
+		return "", "", err
 	}
-	return projectpolicy.RepoName(canonical), ""
+	if !ok {
+		return "", "the project's allow_repos does not admit this run's repository, so no provider key of the project serves it", nil
+	}
+	return projectpolicy.RepoName(canonical), "", nil
 }
 
 // providerServedEntry is the entry a routed call is served from, derived from
@@ -1826,7 +1830,13 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 			"the run identity is not a run of the calling job's repository")
 		return
 	}
-	if _, why := providerRepoAllowed(shared, name, provider, canonical); why != "" {
+	_, why, err = s.providerRepoAllowed(ctx, shared, name, provider, canonical)
+	if err != nil {
+		s.refuseCallCause(ctx, w, id, purpose, "", "", StatusUnavailable, ErrorStateUnavailable,
+			unreadProject, err)
+		return
+	}
+	if why != "" {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed, requestRefused+why)
 		return
 	}

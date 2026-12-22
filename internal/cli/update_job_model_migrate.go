@@ -138,14 +138,20 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	if keys == nil && p != nil {
 		keys = p.WorkflowImages
 	}
-	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, jobModelInput{
+	in := jobModelInput{
 		Catalog:        e.lc.ImageCatalogEffective(published),
 		RepoImages:     images,
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
 		NodeDefault:    p.DefaultEntry(),
 		Keys:           keys,
-	})
+	}
+	// An enrolment publishes this catalog in the same run, and must write no key
+	// the next one would drop.
+	if o.door == reposAddDoorName {
+		in.NodeDefault = jobModelDefaultEntry(in)
+	}
+	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, in)
 	e.dropRedundantMappings(baseKeys, p)
 	for _, s := range skips {
 		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))

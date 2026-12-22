@@ -1,6 +1,10 @@
 package settings
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
 
 // This file is the metadata (meta.go, D2908) of the project layer's own keys:
 // the file header's default_profile, the defaults: overlay, the profiles, the
@@ -305,9 +309,10 @@ func registerLayerMeta() {
 		})
 		each("layer.defaults.agent.levels."+level+".effort", Meta{
 			Label:       "Level " + n + " effort",
-			Description: "Ignored: the review craft's effort decides.",
+			Description: "Ignored: crafts." + map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}[level] + ".effort decides.",
 			Group:       GroupProfiles,
-			Type:        TypeString,
+			Type:        TypeEnum,
+			Enum:        config.Efforts,
 		})
 		each("layer.defaults.agent.levels."+level+".none", Meta{
 			Label:       "Disable level " + n,

@@ -33,7 +33,9 @@ func progressCopy(t *testing.T, repo string, files int, w io.Writer) error {
 		Trees:    map[string]map[string]string{sha: tree},
 	}})
 	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-proj-1234")
-	_, _, err := writeCatalogDockerfileProgress(context.Background(), b, open, gitprov.KindGitHub, e, imagebake.Plan{}, contextProgress(w, repo))
+	progress, end := contextProgress(w, repo)
+	_, _, err := writeCatalogDockerfileProgress(context.Background(), b, open, gitprov.KindGitHub, e, imagebake.Plan{}, progress)
+	end()
 	return err
 }
 
@@ -68,10 +70,39 @@ func TestImageBuildPrintsContextProgress(t *testing.T) {
 // reaches the screen with a control character, and the line stays short.
 func TestContextProgressLineIsLaconicAndSafe(t *testing.T) {
 	var out bytes.Buffer
-	contextProgress(&out, "evil\x1b[2J/app\nfake")("0123456789abcdef", 1, 1)
+	progress, _ := contextProgress(&out, "evil\x1b[2J/app\nfake")
+	progress("0123456789abcdef", 1, 1)
 	line := strings.TrimSuffix(out.String(), "\n")
-	if strings.ContainsAny(line, "\x1b\n") || len(line) > 140 {
+	if !strings.HasPrefix(line, "reading context ") || strings.ContainsAny(line, "\x1b\n") || len(line) > 140 {
 		t.Fatalf("line = %q", line)
+	}
+}
+
+// TestContextProgressKeepsTheLogOffATerminal: off a terminal the lines go
+// through the invocation log's tee.
+func TestContextProgressKeepsTheLogOffATerminal(t *testing.T) {
+	var out, sink bytes.Buffer
+	progress, end := contextProgress(newTermTee(&out, &sink), "acme/app")
+	progress("0123456789abcdef", 25, 30)
+	end()
+	if !strings.Contains(sink.String(), "reading context") || sink.String() != out.String() {
+		t.Fatalf("out = %q, log = %q", out.String(), sink.String())
+	}
+}
+
+// TestContextProgressEndsTheFrameOnAFailedRead: on a terminal a read that
+// stops short still leaves the cursor on a new line, once.
+func TestContextProgressEndsTheFrameOnAFailedRead(t *testing.T) {
+	old := writerIsTerminal
+	writerIsTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() { writerIsTerminal = old })
+	var out, sink bytes.Buffer
+	progress, end := contextProgress(newTermTee(&out, &sink), "acme/app")
+	progress("0123456789abcdef", 1, 3)
+	end()
+	end()
+	if !strings.HasSuffix(out.String(), "1/3 files\n") || strings.Count(out.String(), "\n") != 1 || sink.Len() != 0 {
+		t.Fatalf("out = %q, log = %q", out.String(), sink.String())
 	}
 }
 

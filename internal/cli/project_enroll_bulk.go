@@ -180,7 +180,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if len(patterns) > 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), bulkCountLine(patterns, excluded+len(candidates), excluded, len(candidates)-len(toRead), len(toRead)))
 	}
-	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead)
+	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead, *o.noApply)
 	if err != nil {
 		return err
 	}
@@ -367,7 +367,7 @@ func bulkJudged(entry string, patterns []string, projects map[string][]creds.Per
 
 // bulkReadPlans reads the repositories one at a time, a line each on warn, and
 // builds each one's enrolment; a repository that cannot be enrolled gets its line instead.
-func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string) ([]reposEnrolment, []initflow.RepoLine, error) {
+func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string, noApply bool) ([]reposEnrolment, []initflow.RepoLine, error) {
 	if len(toRead) == 0 {
 		return nil, nil, nil
 	}
@@ -433,7 +433,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 		}
 		at := *lc
 		at.WorkflowImages = images
-		if err := reposEnrolmentImage(&p, &at, node, p.row); err != nil {
+		if err := reposEnrolmentImage(&p, &at, node, p.row, noApply); err != nil {
 			skip(initflow.RepoSkipped, err.Error())
 			continue
 		}
