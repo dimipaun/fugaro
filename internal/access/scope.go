@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -188,7 +189,7 @@ func SubsetOf(grantee, grantor Scope) bool {
 			return false
 		}
 		for _, want := range grantee.Repos {
-			if !slices.ContainsFunc(grantor.Repos, func(have string) bool { return patternSubset(want, have) }) {
+			if !slices.ContainsFunc(grantor.Repos, func(have string) bool { return PatternInside(want, have) }) {
 				return false
 			}
 		}
@@ -197,12 +198,27 @@ func SubsetOf(grantee, grantor Scope) bool {
 	return false
 }
 
-// patternSubset reports whether every repository one canonical pattern covers
+// PatternInside reports whether every repository one canonical pattern covers
 // is covered by another. The two must compare segment against segment, and
 // only when the segment counts are equal: a longer pattern names a nested
-// repository path, which no shorter pattern can admit.
-func patternSubset(grantee, grantor string) bool {
+// repository path, which no shorter pattern can admit. The exception is a
+// Bitbucket project pattern (R4): it lies inside its workspace's patterns and
+// its own project's, and no workspace pattern lies inside it.
+func PatternInside(grantee, grantor string) bool {
+	if grantor == "*" {
+		return true
+	}
 	gs, hs := strings.Split(grantee, "/"), strings.Split(grantor, "/")
+	ws, key, repo, project := projectpolicy.ProjectPattern(grantee)
+	hws, hkey, hrepo, inProject := projectpolicy.ProjectPattern(grantor)
+	switch {
+	case project && inProject:
+		return ws == hws && key == hkey && segmentSubset(repo, hrepo)
+	case project:
+		gs = []string{gs[0], ws, repo}
+	case inProject:
+		return false
+	}
 	if len(gs) != len(hs) {
 		return false
 	}
@@ -258,33 +274,41 @@ func literalPrefix(segment string) string {
 // (F27). A scope this package did not parse covers nothing and matches
 // nothing.
 func KnownMatches(scope Scope, knownRepos []string) []string {
+	out, _ := KnownMatchesIn(context.Background(), nil, nil, scope, knownRepos) // no resolver, no error
+	return out
+}
+
+// KnownMatchesIn is KnownMatches with project patterns decided by r.
+func KnownMatchesIn(ctx context.Context, r projectpolicy.ProjectResolver, pins map[string]string, scope Scope, knownRepos []string) ([]string, error) {
 	if !scope.Valid() {
-		return nil
+		return nil, nil
 	}
 	var out []string
 	for _, repo := range knownRepos {
-		if scopeCovers(scope, repo) {
+		covers, err := scopeCovers(ctx, r, pins, scope, repo)
+		if err != nil {
+			return nil, err
+		}
+		if covers {
 			out = append(out, repo)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // scopeCovers reports whether a scope covers a canonical repository. It is the
 // pattern half of a decision and knows nothing about allow_repos: Effective
 // applies that gate, because a scope never admits a repository the published
 // policy does not (F27).
-func scopeCovers(scope Scope, repo string) bool {
+func scopeCovers(ctx context.Context, r projectpolicy.ProjectResolver, pins map[string]string, scope Scope, repo string) (bool, error) {
 	if repo == "" {
-		return false
+		return false, nil
 	}
 	switch scope.Kind {
 	case ScopeProject, ScopeAllRepos:
-		return true
+		return true, nil
 	case ScopeRepos:
-		return slices.ContainsFunc(scope.Repos, func(pattern string) bool {
-			return projectpolicy.MatchRepo(pattern, repo)
-		})
+		return projectpolicy.AdmitRepoIn(ctx, r, scope.Repos, pins, repo)
 	}
-	return false
+	return false, nil
 }
