@@ -116,3 +116,13 @@ func providerOfLayer(data []byte, name, gcp string) string {
 	}
 	return ""
 }
+
+// LayerProvider is defaults.git.provider of project name's layer on this
+// machine (the file beside its config, else the cache), "" when there is none.
+func LayerProvider(getenv func(string) string, name, gcp string) string {
+	path, err := ProjectPath(getenv, name)
+	if err != nil {
+		return ""
+	}
+	return layerProviderFor(getenv, path, name, gcp)
+}

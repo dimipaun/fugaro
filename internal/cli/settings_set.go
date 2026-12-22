@@ -2714,6 +2714,9 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 	if settingsAllowDataToKey(key) {
 		return fmt.Sprintf("refusing %s: this widens allow_data_to, which decides the repositories a secret may reach", safetext.Field(key))
 	}
+	if settingsContinueAdded(key, oldValue, newValue, mode) {
+		return fmt.Sprintf("refusing %s: a continue step spends extra usage, and that is the owner's to decide", safetext.Field(key))
+	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
 		return ""
 	}
@@ -2728,6 +2731,26 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		return fmt.Sprintf("refusing %s: this raises a budget, and a run's spend is the owner's to decide", safetext.Field(key))
 	}
 	return ""
+}
+
+// settingsContinueAdded reports a write to pause.on_exhausted that makes a
+// continue step live or renews a live one: only the steps leading the list are
+// served, so removing a halt can wake a step that was dead. Removing steps, or
+// a step that stays behind a halt or pause, widens nothing.
+func settingsContinueAdded(key, oldValue, newValue, mode string) bool {
+	if key != "pause.on_exhausted" || mode == "unset" {
+		return false
+	}
+	split := func(v string) []string {
+		var out []string
+		for _, s := range strings.Split(v, ",") {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return len(continueWidened(split(oldValue), split(newValue))) > 0
 }
 
 // settingsFollowupAgentRefusal is the keep sentence for a `followup.*` write

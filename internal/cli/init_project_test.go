@@ -1669,3 +1669,36 @@ func TestCreateProjectRetriesUserProjectDeniedOnFirebase(t *testing.T) {
 		t.Errorf("addFirebase tried %d times, want 3", n)
 	}
 }
+
+// Adopt and resume turn on the same APIs a creation does, so they are refused
+// the same way when the quota project cannot pay, before anything is written.
+func TestAdoptAndResumeRunTheQuotaPreflight(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(*projectRig)
+		args  []string
+	}{
+		"adopt": {func(r *projectRig) { r.foreign(true) }, []string{"--create-project"}},
+		"resume": {func(r *projectRig) {
+			r.crm.AddProject(newProj, 424242)
+			r.gcs.AddProject(newProj, 424242)
+			r.bill.SetBilling(newProj, true)
+			r.crm.SetLabels(newProj, map[string]string{infra.CreatedLabelKey: infra.CreatedLabelValue})
+		}, []string{"--create-project"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newProjectRig(t)
+			tc.setup(r)
+			r.su.Disable("firebase.googleapis.com")
+			out, errOut, err := r.run(t, true, newProj+"\n", tc.args...)
+			if err == nil || !strings.Contains(err.Error()+errOut+out, "gcloud services enable firebase.googleapis.com --project adc-quota-1") {
+				t.Fatalf("no line naming the quota project: %v\n%s%s", err, out, errOut)
+			}
+			if strings.Contains(out, "enabled ") || r.su.Enabled("firebase.googleapis.com") {
+				t.Errorf("an API was enabled before the refusal:\n%s", out)
+			}
+			if n := len(r.fb.Adds()); n != 0 {
+				t.Errorf("Firebase added %d time(s)", n)
+			}
+		})
+	}
+}
