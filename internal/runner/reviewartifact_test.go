@@ -40,6 +40,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -228,11 +229,12 @@ func reviewJobRun(t *testing.T, edit func(*run)) (*run, *reviewService) {
 		// The review stage's own level, which is what the artifact's reviewer
 		// block records: the model written into the level's own config block
 		// with the run's own setter (stageModel reads it there) and the
-		// effort in the resolved set (artifactReviewEffort reads it there), so the
+		// effort in the senior-review craft's (artifactReviewEffort reads it there), so the
 		// artifact carries the two answers the stage itself runs on rather
 		// than a second pair written beside them.
 		r.setLevelModel(policy.LevelL2, "claude-opus-5-5")
-		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5", Effort: "high"}}
+		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5"}}
+		r.pools.crafts = map[string]craft.Effective{config.CraftSeniorReview: {Effort: "high"}}
 		r.review = true
 		r.reviewHeads = []reviewHead{{Number: reviewJobPR, SHA: reviewJobHead, Base: "main"}}
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app",
@@ -1032,6 +1034,7 @@ func TestArtifactPromptNamesTheArtifactsOwnSeverity(t *testing.T) {
 func TestReviewArtifactEffortIsWrittenOrAbsent(t *testing.T) {
 	r, _ := reviewJobRun(t, func(r *run) {
 		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5"}}
+		r.pools.crafts = map[string]craft.Effective{}
 	})
 	res := reviewResult(t, reviewAnswerOf("ship", "nothing to flag"))
 	if err := r.writeReviewArtifact(context.Background(), res); err != nil {
@@ -1039,7 +1042,7 @@ func TestReviewArtifactEffortIsWrittenOrAbsent(t *testing.T) {
 	}
 	data := reviewObject(t, r, ReviewArtifactName)
 	if bytes.Contains(data, []byte(`"effort"`)) {
-		t.Errorf("a run whose level named no effort wrote one anyway: %s", data)
+		t.Errorf("a run whose craft named no effort wrote one anyway: %s", data)
 	}
 	art, err := DecodeReviewArtifact(data)
 	if err != nil {
@@ -1060,7 +1063,7 @@ func TestReviewArtifactEffortIsWrittenOrAbsent(t *testing.T) {
 	}
 	named := reviewObject(t, withEffort, ReviewArtifactName)
 	if !bytes.Contains(named, []byte(`"effort":"high"`)) {
-		t.Errorf("a run whose level named high effort wrote something else: %s", named)
+		t.Errorf("a run whose craft named high effort wrote something else: %s", named)
 	}
 	sideways := bytes.Replace(named, []byte(`"effort":"high"`), []byte(`"effort":"sideways"`), 1)
 	if _, err := DecodeReviewArtifact(sideways); err == nil {

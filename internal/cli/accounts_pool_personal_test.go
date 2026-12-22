@@ -87,7 +87,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	}
 	seen := fakePersonalPool(t, want)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "mine", "--personal", "--rule", "round-robin", "one", "two")
+	out, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "round-robin", "one", "two")
 	if err != nil {
 		t.Fatalf("accounts pool add --personal: %v\n%s", err, out)
 	}
@@ -118,7 +118,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	// WHOLE list: a member left out is one the pool no longer walks, which is
 	// how a member is removed.
 	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--personal", "--rule", "ordered", "two"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "ordered", "two"); err != nil {
 		t.Fatalf("re-declaring the pool: %v", err)
 	}
 	if len(*seen) != 1 {
@@ -134,7 +134,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	// nothing to keep, and a new one has to state its members.
 	fakePersonalPoolRead(t, "mine", []string{"one", "two"})
 	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--personal", "--rule", "ordered"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "ordered"); err != nil {
 		t.Fatalf("setting the rule alone: %v", err)
 	}
 	if len(*seen) != 1 {
@@ -144,7 +144,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		t.Errorf("setting the rule alone sent %#v, want the members the pool already walks", got)
 	}
 	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--personal", "three"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "three"); err != nil {
 		t.Fatalf("setting the members alone: %v", err)
 	}
 	if len(*seen) != 1 {
@@ -154,7 +154,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		t.Errorf("setting the members alone sent %#v, want the rule the pool already has", got)
 	}
 	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "fresh", "--personal"); err == nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "fresh"); err == nil {
 		t.Error("a pool with no members and no record behind it was declared")
 	} else if !strings.Contains(err.Error(), "at least one container") {
 		t.Errorf("the refusal does not say what a new pool has to state: %v", err)
@@ -167,14 +167,14 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	// and each refusal comes before anything is sent.
 	*seen = (*seen)[:0]
 	for _, args := range [][]string{
-		{"accounts", "pool", "add", "mine", "--personal", "--owner", "person@example.invalid"},
-		{"accounts", "pool", "add", "mine", "--personal", "--allow-user", "person@example.invalid"},
-		{"accounts", "pool", "add", "mine", "--personal", "--service-account", "sa@proj.iam.gserviceaccount.com"},
-		{"accounts", "pool", "add", "mine", "--personal", "--strategy", "failover"},
-		{"accounts", "pool", "add", "mine", "--personal", "--layer", "local"},
-		{"accounts", "pool", "add", "mine", "--personal", "--rule", "sideways"},
-		{"accounts", "pool", "add", "mine", "--personal", "Not_A_Member"},
-		{"accounts", "pool", "add", "Not_A_Pool", "--personal"},
+		{"accounts", "pool", "add", "mine", "--owner", "person@example.invalid"},
+		{"accounts", "pool", "add", "mine", "--allow-user", "person@example.invalid"},
+		{"accounts", "pool", "add", "mine", "--service-account", "sa@proj.iam.gserviceaccount.com"},
+		{"accounts", "pool", "add", "mine", "--strategy", "failover"},
+		{"accounts", "pool", "add", "mine", "--layer", "local"},
+		{"accounts", "pool", "add", "mine", "--rule", "sideways"},
+		{"accounts", "pool", "add", "mine", "Not_A_Member"},
+		{"accounts", "pool", "add", "Not_A_Pool"},
 	} {
 		if _, _, err := execute(t, args...); err == nil {
 			t.Errorf("%v was accepted", args)
@@ -191,7 +191,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 			intakeFixture(t)
 			t.Setenv(env, "1")
 			seen := fakePersonalPool(t, want)
-			if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--personal", "one"); err == nil {
+			if _, _, err := execute(t, "accounts", "pool", "add", "mine", "one"); err == nil {
 				t.Fatalf("a personal pool was recorded with %s set", env)
 			} else if !strings.Contains(err.Error(), env) {
 				t.Errorf("the refusal does not name the marker that refused it: %v", err)
@@ -200,6 +200,91 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 				t.Errorf("%s reached the service: the refusal is the client's own and it comes first", env)
 			}
 		})
+	}
+}
+
+// TestAccountsAddDefaultsToYourOwnPoolMine: with no --pool and no --shared the
+// token goes to the caller's own container and joins their pool mine (D4761).
+func TestAccountsAddDefaultsToYourOwnPoolMine(t *testing.T) {
+	intakeFixture(t)
+	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	fakePersonalPoolRead(t, "mine", []string{"one"})
+	calls := fakeIntakeCalls(t, func(c secretsIntakeCall) {
+		if a, ok := c.Out.(*intake.SecretAnswer); ok {
+			*a = intake.SecretAnswer{ID: "fugaro_u_102938475610293847561_two", Version: "3"}
+		}
+	})
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two"); err != nil {
+		t.Fatalf("accounts add two: %v\n%s", err, out)
+	}
+	if len(*calls) != 1 || len(*seen) != 1 {
+		t.Fatalf("got %d intake calls and %d declares, want one each", len(*calls), len(*seen))
+	}
+	if d := (*seen)[0].Req; d.Pool != "mine" || strings.Join(d.Members, ",") != "one,two" {
+		t.Errorf("the pool was declared as %#v, want mine with one,two", d)
+	}
+}
+
+// TestAccountsAddCreatesMineWhenMissing: a first token makes the pool, with the
+// account as its one member.
+func TestAccountsAddCreatesMineWhenMissing(t *testing.T) {
+	intakeFixture(t)
+	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	fakePersonalPoolRead(t, "other", nil)
+	fakeIntakeCalls(t, func(c secretsIntakeCall) {
+		if a, ok := c.Out.(*intake.SecretAnswer); ok {
+			*a = intake.SecretAnswer{ID: "fugaro_u_102938475610293847561_two", Version: "1"}
+		}
+	})
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two"); err != nil {
+		t.Fatalf("accounts add two: %v\n%s", err, out)
+	}
+	if len(*seen) != 1 {
+		t.Fatalf("the declare made %d calls, want one", len(*seen))
+	}
+	if d := (*seen)[0].Req; d.Pool != "mine" || d.Rule != string(routing.RuleFailover) || strings.Join(d.Members, ",") != "two" {
+		t.Errorf("the new pool was declared as %#v, want mine, failover, two", d)
+	}
+}
+
+// TestSharedOnlyFlagsNeedShared: a flag only a shared declaration reads is
+// refused without --shared, by name (R5), and nothing reaches a service.
+func TestSharedOnlyFlagsNeedShared(t *testing.T) {
+	intakeFixture(t)
+	seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+	calls := fakeIntakeCalls(t, nil)
+	for flag, args := range map[string][]string{
+		"--type":            {"accounts", "add", "two", "--type", "claude-oauth"},
+		"--ask":             {"accounts", "add", "two", "--ask"},
+		"--owner":           {"accounts", "pool", "add", "p", "one", "--owner", "person@example.invalid"},
+		"--allow-user":      {"accounts", "pool", "add", "p", "one", "--allow-user", "person@example.invalid"},
+		"--strategy":        {"accounts", "pool", "add", "p", "one", "--strategy", "failover"},
+		"--layer":           {"accounts", "pool", "add", "p", "one", "--layer", "local"},
+		"--service-account": {"accounts", "pool", "add", "p", "one", "--service-account", "sa@proj.iam.gserviceaccount.com"},
+	} {
+		_, _, err := executeStdin(t, addToken()+"\n", args...)
+		if err == nil || !strings.Contains(err.Error(), "`"+flag+"` is for a shared pool: add `--shared`") {
+			t.Errorf("%v: got %v, want the refusal naming %s and --shared", args, err, flag)
+		}
+	}
+	if len(*calls) != 0 || len(*seen) != 0 {
+		t.Errorf("a refused call reached a service: %#v %#v", *calls, *seen)
+	}
+}
+
+// TestSharedPoolMineIsRefusedOnWrite: the three shared write paths refuse mine,
+// which is a person's own pool (R6).
+func TestSharedPoolMineIsRefusedOnWrite(t *testing.T) {
+	intakeFixture(t)
+	for _, args := range [][]string{
+		{"accounts", "pool", "add", "mine", "one", "--shared"},
+		{"accounts", "add", "mine", "--shared"},
+		{"accounts", "add", "two", "--shared", "--pool", "mine"},
+	} {
+		_, _, err := executeStdin(t, addToken()+"\n", args...)
+		if err == nil || !strings.Contains(err.Error(), "name of your own pool") {
+			t.Errorf("%v: got %v, want the refusal of mine", args, err)
+		}
 	}
 }
 
@@ -219,9 +304,9 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 		}
 	})
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--pool", "mine", "--personal")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--pool", "mine")
 	if err != nil {
-		t.Fatalf("accounts add --pool mine --personal: %v\n%s", err, out)
+		t.Fatalf("accounts add --pool mine: %v\n%s", err, out)
 	}
 	if *read != 1 {
 		t.Fatalf("the pool was read %d times, want once: a member is added to the list the pool already walks", *read)
@@ -263,32 +348,28 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 	if !strings.Contains(out, "two") || !strings.Contains(out, "mine") {
 		t.Errorf("the answer does not name the member and the pool:\n%s", out)
 	}
+}
 
-	// A pool the caller has not declared is one nothing is stored for: the token
-	// is not read and the intake is not called.
-	*seen = (*seen)[:0]
-	*calls = (*calls)[:0]
-	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two", "--pool", "theirs", "--personal"); err == nil {
-		t.Fatal("a token was stored for a pool the caller has not declared")
-	} else if !strings.Contains(err.Error(), "accounts pool add") {
-		t.Errorf("the refusal does not name the command that declares the pool: %v", err)
-	}
-	if len(*calls) != 0 || len(*seen) != 0 {
-		t.Errorf("a call was made for a pool the caller does not have: %#v %#v", *calls, *seen)
-	}
-
-	// The flags of the config half are refused rather than ignored: this path
-	// writes no config at all.
-	for _, args := range [][]string{
-		{"accounts", "add", "two", "--personal"},
-		{"accounts", "add", "two", "--pool", "mine", "--personal", "--type", "claude-oauth"},
-		{"accounts", "add", "two", "--pool", "mine", "--personal", "--yes"},
-	} {
-		if _, _, err := executeStdin(t, addToken()+"\n", args...); err == nil {
-			t.Errorf("%v was accepted", args)
-		}
-	}
-	if len(*calls) != 0 || len(*seen) != 0 {
-		t.Errorf("a refused call reached a service: %#v %#v", *calls, *seen)
+// TestAccountsAddOwnPoolRefusesAnAgentSession: the default path stores a token
+// through the intake with the person's own identity, so an agent's session and a
+// run's process are refused before anything is sent.
+func TestAccountsAddOwnPoolRefusesAnAgentSession(t *testing.T) {
+	for _, env := range []string{"CLAUDECODE", "FUGARO_RUN"} {
+		t.Run(env, func(t *testing.T) {
+			intakeFixture(t)
+			t.Setenv(env, "1")
+			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+			calls := fakeIntakeCalls(t, nil)
+			_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "two")
+			if err == nil {
+				t.Fatalf("a token was stored with %s set", env)
+			}
+			if !strings.Contains(err.Error(), env) {
+				t.Errorf("the refusal does not name the marker that refused it: %v", err)
+			}
+			if len(*calls) != 0 || len(*seen) != 0 {
+				t.Errorf("%s reached a service: %#v %#v", env, *calls, *seen)
+			}
+		})
 	}
 }

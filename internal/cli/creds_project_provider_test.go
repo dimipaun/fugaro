@@ -206,7 +206,7 @@ func TestTheProjectEntryIsRefusedForAServiceBelowItsRelease(t *testing.T) {
 		ownerAtTheTerminal(t)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
+		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "--shared", "team-a", "--type", "openrouter")
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("accounts add against a service that cannot read the project family: err = %v\n%s", err, errOut)
 		}
@@ -522,7 +522,7 @@ func TestAProjectWideWriteIsAcceptedWhateverTheCredentialAndProviderLists(t *tes
 		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
 		ownerAtTheTerminal(t)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-		if _, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter"); err != nil {
+		if _, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a", "--type", "openrouter"); err != nil {
 			t.Fatalf("accounts add: %v\n%s", err, errOut)
 		}
 		if r.sm.Latest(bundleID) == nil {

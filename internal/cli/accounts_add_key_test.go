@@ -213,8 +213,8 @@ func TestAKeyCredentialTakesNoClaudeLogin(t *testing.T) {
 		what, local string
 		args        []string
 	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--claude"}},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--claude"}},
+		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "--shared", "team-a", "--type", "openrouter", "--claude"}},
+		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "--shared", "team-a", "--claude"}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			path := accountsAddFixture(t, c.local)
@@ -283,7 +283,7 @@ func TestKeyValueNeverFromArgvOrEnv(t *testing.T) {
 	// A positional argument is not a source: the command takes one NAME, and
 	// the second argument is refused before anything is read or written.
 	out, errOut, err := executeOwnerStdin(t, addToken()+"\n",
-		"accounts", "add", "team-a", "--type", "openrouter", addToken())
+		"accounts", "add", "--shared", "team-a", "--type", "openrouter", addToken())
 	if err == nil {
 		t.Fatalf("a value passed as an argument was accepted:\n%s\n%s", out, errOut)
 	}
@@ -298,7 +298,7 @@ func TestKeyValueNeverFromArgvOrEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", addToken())
 	t.Setenv("FUGARO_OPENROUTER_KEY", addToken())
 	t.Setenv("FUGARO_ANTHROPIC_API_KEY", addToken())
-	out, errOut, err = executeOwnerStdin(t, "", "accounts", "add", "team-b", "--type", "openrouter")
+	out, errOut, err = executeOwnerStdin(t, "", "accounts", "add", "--shared", "team-b", "--type", "openrouter")
 	if err == nil {
 		t.Fatalf("an empty stdin was accepted as the value:\n%s\n%s", out, errOut)
 	}
@@ -322,7 +322,7 @@ func TestKeyValueAtTheHiddenPromptIsNotEchoed(t *testing.T) {
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 	tty := newTTY(t)
 
-	done := runOnTerminal(t, tty, "accounts", "add", "team-a", "--type", "openrouter")
+	done := runOnTerminal(t, tty, "accounts", "add", "--shared", "team-a", "--type", "openrouter")
 	pasteAtThePrompt(t, tty, config.CredentialSecret("team-a"), addToken())
 	// The publish after the store loosens the shared node with the credential
 	// this command declares — the grant members and nothing else — and a
@@ -542,7 +542,7 @@ func TestNotYetTypesRefuse(t *testing.T) {
 			path := accountsPoolHome(t, "")
 			before := readFileString(t, path)
 
-			out, _, err := execute(t, "accounts", "add", "team-a", "--type", tc.typ)
+			out, _, err := execute(t, "accounts", "add", "--shared", "team-a", "--type", tc.typ)
 			if err == nil {
 				t.Fatalf("--type %q was accepted:\n%s", tc.typ, out)
 			}
@@ -564,7 +564,7 @@ func TestVertexStillRefusedAsBuiltIn(t *testing.T) {
 	path := accountsPoolHome(t, "")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "accounts", "add", "team-a", "--type", "vertex")
+	out, _, err := execute(t, "accounts", "add", "--shared", "team-a", "--type", "vertex")
 	if err == nil {
 		t.Fatalf("--type vertex was accepted:\n%s", out)
 	}
@@ -587,7 +587,7 @@ func TestACredentialTheConfigAlreadyDeclaresIsRefusedNotDuplicated(t *testing.T)
 	path := accountsAddFixture(t, accountsPoolTypedLocalSameType)
 	before := readFileString(t, path)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "key-one", "--type", "openrouter")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "key-one", "--type", "openrouter")
 	if err == nil {
 		t.Fatalf("the credential key-one, defined as claude-oauth, was redeclared as openrouter:\n%s", out)
 	}
@@ -1105,7 +1105,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		// A value piped at the hidden prompt is passed on purpose: "whatever is
 		// passed" is the claim, and the value is the one thing a session might
 		// hope the command reads anyway.
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter")
+		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a", "--type", "openrouter")
 		if err == nil {
 			t.Fatalf("a session declared credentials.team-a:\n%s", out)
 		}
@@ -1125,7 +1125,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		before := readFileString(t, path)
 		t.Setenv(accountsAddAgent, "1")
 
-		out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter")
+		out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a", "--type", "openrouter")
 		if err == nil {
 			t.Fatalf("a session declared credentials.team-a in a project that is not managed:\n%s\n%s", out, errOut)
 		}
@@ -1142,7 +1142,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		writes := r.secretWrites(t)
 		t.Setenv(accountsAddAgent, "1")
 
-		_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+		_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 		if err == nil || err.Error() != accountsAddRefusalAgent {
 			t.Fatalf("a session's re-run of a declared key credential ended %v, want %q", err, accountsAddRefusalAgent)
 		}
@@ -1593,7 +1593,7 @@ func TestOnlyAProjectOwnerWritesAProviderKey(t *testing.T) {
 				ownerAtTheTerminal(t)
 				return r.sm, bundleFixtureFor(t, r.sm, "aurora", nil)
 			},
-			args: []string{"accounts", "add", "team-a", "--type", "openrouter"},
+			args: []string{"accounts", "add", "--shared", "team-a", "--type", "openrouter"},
 		},
 		{
 			what: "secrets set",
