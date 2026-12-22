@@ -254,7 +254,7 @@ func doctorCheckoutStage(ctx context.Context, in doctorStageInputs) doctorStageO
 					add(*c)
 				}
 				add(doctorSecretScopeChecks(facts, sh.repoSecrets, sh.projSecrets, sh.projOK)...)
-				add(doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, facts)...)
+				add(doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider)...)
 			}
 		}
 		add(doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)

@@ -73,6 +73,17 @@ func levelPins(a Agent) []pin {
 	return out
 }
 
+// diagnosePins is the diagnose model when it names one of its own, under
+// agent.models.diagnose: the cap counts what the diagnose stage calls like a
+// pin's, and a model that is already a pin is that pin's warning (levelPins).
+func diagnosePins(a Agent) []pin {
+	m := a.Models.Diagnose
+	if m == "" || slices.Contains(a.PinnedModels(), m) {
+		return nil
+	}
+	return []pin{{path: "agent.models.diagnose", model: m}}
+}
+
 // prefix names the level a warning is about, "" for a role pin. The warning's
 // own sentence is the only place a level is said on the surfaces that show one
 // without its path (diagnose, the runner's log line), and a level model is one
@@ -232,7 +243,7 @@ func unpricedProblem(path, model string, prices *pricing.Table) Problem {
 func PinWarnings(a Agent, prices *pricing.Table) []Problem {
 	var ps []Problem
 	seen := map[string]bool{}
-	for _, r := range append(pins(a), levelPins(a)...) {
+	for _, r := range append(append(pins(a), levelPins(a)...), diagnosePins(a)...) {
 		m, ok := prices.Lookup(r.model)
 		if !ok || seen[m.ID+r.path] {
 			continue
