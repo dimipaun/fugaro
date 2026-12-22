@@ -1493,6 +1493,17 @@ func buildEdits(ctx context.Context, db *rtdb.Client, p *setPlan, slug string) (
 			}
 		}
 		edits = append(edits, e)
+		// The record that an owner wrote a cap, so `update` stops listing the
+		// caps it seeded as its own (capsStillUpdates). It rides with the cap's
+		// own raise flag, so a failure half way never stamps a cap that was
+		// not written.
+		var curCapsSet string
+		stampEtag, stampFound, err := read(budget.PathCapsSet, &curCapsSet)
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, &nodeEdit{path: budget.PathCapsSet, etag: stampEtag, newVal: budget.ChosenByOwner,
+			noop: e.noop || (stampFound && curCapsSet == budget.ChosenByOwner), raise: e.raise})
 	}
 	return edits, nil
 }
