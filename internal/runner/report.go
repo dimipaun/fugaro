@@ -177,6 +177,7 @@ func reportWithMessages(rec *runstore.Record, location string, tail *LogTail, fu
 	b.WriteString(toleratedSection(rec))
 	b.WriteString(deferralsSection(rec))
 	b.WriteString(testsLine(rec))
+	b.WriteString(publicationsSection(rec))
 	if rec.Cost != nil {
 		b.WriteString(CostLine(*rec.Cost) + "\n\n")
 	} else {
@@ -905,6 +906,37 @@ func testsLine(rec *runstore.Record) string {
 	}
 	s += ")"
 	return s + "\n\n"
+}
+
+// PublicationLines is one `name version status` line per publication of a
+// record, in its order, each value through esc. The record is a file the run's
+// job wrote, so a name listed twice keeps both entries, marked: neither is the
+// one to believe.
+func PublicationLines(pubs []runstore.Publication, esc func(string) string) []string {
+	seen := map[string]int{}
+	for _, p := range pubs {
+		seen[safetext.Field(p.Name)]++
+	}
+	lines := make([]string, len(pubs))
+	for i, p := range pubs {
+		version := "-"
+		if p.Version != "" {
+			version = esc(p.Version)
+		}
+		lines[i] = esc(p.Name) + " " + version + " " + esc(string(p.Status))
+		if seen[safetext.Field(p.Name)] > 1 {
+			lines[i] += " (name listed more than once)"
+		}
+	}
+	return lines
+}
+
+func publicationsSection(rec *runstore.Record) string {
+	if len(rec.Publications) == 0 {
+		return ""
+	}
+	lines := PublicationLines(rec.Publications, func(s string) string { return cellText(safetext.Field(s)) })
+	return "**Publications:**\n\n- " + strings.Join(lines, "\n- ") + "\n\n"
 }
 
 // tableText renders a value into a markdown table cell. A pipe ends the cell
