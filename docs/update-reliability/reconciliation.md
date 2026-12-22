@@ -96,7 +96,7 @@ Six modules, one per issue, none depending on another (D4840):
 - F47. M2 open: `credentials_mobile.go` echoes the raw RTDB URL value in two refusals; `internal/firestore/client.go` `ValidateURL` echoes `raw`. `internal/rtdb/client.go` already says "the value is not a URL".
 - F48. O1 open: `writeManagedSettings` (`internal/runner/agentenv.go`) writes nothing when the gateway is off, the stage is not a review and no account serves it, and with an account it writes no pins. The stage effort then lives only in the process env, which a checkout's `.claude/settings.json` `env` block overrides. The owner ruled 2026-12-22: effort comes from the node only. The path is `/etc/claude-code/managed-settings.json` inside the job container (`agent.ManagedSettingsPath`). Security path (`agent-environment-runner`).
 - F49. O2 open, code against ruling: D4762 (`docs/personal-pools-default/reconciliation.md`) refuses a two-pool launch at launch. `runSlipEnv` (`internal/cli/run.go`) warns and launches with no slip, and `TestPersonalPoolsByDefaultEndToEnd` pins the warning.
-- F49a. Gap. The service answers a two-pool grant as 400 `request_refused` with the pools in the message (`internal/credsvc/slip.go`, `errTwoPersonalPools`). That is the same type as the orchestrator's "no grant" refusal, which must stay a warning. Callers must not read the message (`wire.go`), so `fugaro run` cannot tell the two apart without a service change (D4846, amended after review).
+- F49a. Rule. The service answers a grant from a person with two or more personal pools as 400 `request_refused`. The error is `errTwoPersonalPools` (`internal/credsvc/launcherpool.go`), which holds only a count, and its message says "you have N pools of your own: choose one with fugaro accounts pool designate POOL". It is raised in `slip.go` at grant time and in `chain.go` at call time. The orchestrator's "no grant" refusal has the same type, and must stay a warning. `fugaro run` tells the two apart today only by matching the message (`twoPoolsRefusal` in `run.go`), which `wire.go` forbids: callers must not read the message. The owner chose a type of its own that names the pools (D4846, amended after review). FO2b deletes the message match.
 - F50. O3, partly done:
   - The craft-effort T7 paragraph is already in `docs/releases/v0.46.0.md`.
   - The personal-pools S2 pin window (a grant pins its pool for the slip's life, across pause and resume) is in no release notes.
@@ -140,6 +140,11 @@ One defensible answer each; stated, not asked.
 - Dropping `retire` from `screenKeeps` (#6262): it would hide real retirements (F25).
 
 ## Open tensions and items
+
+- O2. Round 3 left these for the tasks, not the plan:
+  - N1: whether the catalog and the mapping settle in one policy write (`project_enroll_converge.go`'s policy stage). If they do, `TestFailedCatalogPublishKeepsTheKey` is dropped as vacuous.
+  - T1: `ReadExhaustedUntil` refuses a 429 with no `reset_at`, which the run route already sends when no hold is known. T1 says so in its pull request.
+  - FO2a: whether `SECURITY.md` or `docs/credentials-service/runbook.md` lists the error types.
 
 - O1. D4844 as amended (no `class` field on the 429, F11a): confirmed by the owner, 2026-12-22.
 

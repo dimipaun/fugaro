@@ -18,7 +18,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A test name below that is not in the code today is a new test. Hermetic tests only: `internal/gcpfake`, `internal/testutil` (its `FakeCommand` for a fake gcloud), `t.TempDir()`. No secret-shaped literal.
 - Messages are one short line, under about 140 characters once filled, with no decision number or internal name.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** a new wire field, a new dependency. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a confirmation prompt, a change to a wire field's meaning.
-- Wire formats only gain use of a field that exists (`WireError.reset_at` on the 429); no class is added and no version bumps.
+- Wire formats only gain: T1 uses `WireError.reset_at` on the 429 and adds no class. FO2a adds the one new error type and field, `multiple_personal_pools` and `pools`, which the owner approved (D4846). Nothing bumps a version.
 - Launch by the plan's edges: every pair of tasks that writes one file has an edge.
 - The decoupling pass is on (`planning.decoupling: true`).
 
@@ -330,7 +330,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (redaction).
 
 #### FM2: no raw RTDB value in an error
-- Acceptance: `credentials_mobile.go`'s two refusals name the environment variable, not its value. `firestore.ValidateURL` says `the value is not a URL`, as `rtdb.ValidateURL` does.
+- Acceptance: `credentials_mobile.go`'s two refusals name the environment variable, not its value. `firestore.ValidateURL`'s two refusals (not a URL, and not the Firestore host) echo no value, as `rtdb.ValidateURL` does.
 - Files: `internal/cli/credentials_mobile.go`, `internal/cli/credentials_mobile_test.go`, `internal/firestore/client.go`, `internal/firestore/client_test.go`.
 - Tests: `TestCredentialsMobileNamesTheVariableNotItsValue`, `TestFirestoreValidateURLEchoesNoValue`.
 - Command: `go test ./internal/cli/ -run 'TestCredentialsMobile' -count=1 && go test ./internal/firestore/ -count=1`
@@ -356,12 +356,15 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### FO2a: the service names a multiple-pool grant
 - Acceptance:
-  - A grant whose credentials resolve to more than one personal pool (`errTwoPersonalPools`, `internal/credsvc/slip.go`) is answered 400 with its own error type `multiple_personal_pools` and a new `WireError` field `pools`, which lists the pool names. A pool name is a name and never a credential.
+  - `errTwoPersonalPools` (`internal/credsvc/launcherpool.go`) carries the pool names, which `solePersonalPool` drops today.
+  - A grant (`slip.go`) from a person with more than one personal pool is answered 400 with its own error type `multiple_personal_pools` and a new `WireError` field `pools` listing those names. They are the caller's own pools, names and never credentials.
+  - `pools` appears only in the grant route's answer. `ReadWireError` decodes strictly, and only the same-release CLI reads that body.
+  - The call-time refusal in `chain.go` keeps `request_refused`, its message naming the pools.
   - The type joins the audit vocabulary (`audit.go`). The refusal writes exactly one audit line.
   - Every other grant refusal keeps `request_refused`, the orchestrator's included.
-- Files: `internal/credsvc/slip.go`, `internal/credsvc/wire.go`, `internal/credsvc/audit.go`, `internal/credsvc/slip_test.go`.
+- Files: `internal/credsvc/launcherpool.go`, `internal/credsvc/slip.go`, `internal/credsvc/wire.go`, `internal/credsvc/audit.go`, `internal/credsvc/launcherpool_test.go`, `internal/credsvc/slip_test.go`.
 - Interfaces: produces the error type and the `pools` field (owner, 2026-12-22, D4846).
-- Tests: `TestGrantWithMultiplePoolsNamesThem`, `TestGrantMultiplePoolsIsOneAuditLine`, `TestOrchestratorGrantRefusalStaysRequestRefused`, and `ReadWireError` reads the new body.
+- Tests: `TestGrantWithMultiplePoolsNamesThem`, `TestGrantMultiplePoolsIsOneAuditLine`, `TestOrchestratorGrantRefusalStaysRequestRefused`, `TestTwoPersonalPoolsRefuseTheCall` (changed: the message names the pools), and `ReadWireError` reads the new body.
 - Command: `go test ./internal/credsvc/ -run 'TestGrant|TestOrchestratorGrant|TestReadWireError|TestAudit' -count=1`
 - Red step: the first test fails on today's `request_refused`.
 - Depends on: none.
@@ -370,13 +373,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### FO2b: a multiple-pool launch is refused
 - Acceptance:
-  - `runSlipEnv` refuses the launch on `multiple_personal_pools`. No run is created, and the line names the pools and the fix: `credentials resolve to pools a, b: name one with --pool`, or the flag the CLI has.
+  - `runSlipEnv` refuses the launch on `multiple_personal_pools`. No run is created, and the line names the pools and both fixes: `you have pools a, b: pass --pool NAME, or fugaro accounts pool designate NAME`.
+  - `twoPoolsRefusal`, the regular expression that reads the service's message, is deleted.
   - Every other grant error keeps today's warning.
   - A service not yet updated still answers `request_refused`, so the run warns and launches as today until `fugaro update`.
 - Files: `internal/cli/run.go`, `internal/cli/personal_pools_default_end_to_end_test.go`.
 - Interfaces: consumes FO2a's error type and `pools` field.
 - Tests: `TestPersonalPoolsByDefaultEndToEnd` (changed: no run is created), `TestMultiplePoolLaunchIsRefusedNamingThePools`, `TestOtherGrantRefusalsStillWarn`.
-- Command: `go test ./internal/cli/ -run 'TestPersonalPoolsByDefault|TestMultiplePoolLaunch|TestOtherGrantRefusals|TestRunSlip' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestPersonalPoolsByDefault|TestMultiplePoolLaunch|TestOtherGrantRefusals|TestRunSlip|TestSlipGrant' -count=1`
 - Red step: the run is created with a warning today.
 - Depends on: FO2a, for the error type and the field. A contract task would be FO2a's wire half, nearly the whole task.
 - Commit: `fix(run): a multiple-pool launch is refused, naming the pools (#6310)`

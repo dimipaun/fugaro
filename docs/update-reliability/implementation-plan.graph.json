@@ -413,9 +413,11 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/credsvc/launcherpool.go",
      "internal/credsvc/slip.go",
      "internal/credsvc/wire.go",
      "internal/credsvc/audit.go",
+     "internal/credsvc/launcherpool_test.go",
      "internal/credsvc/slip_test.go"
     ]
    },
