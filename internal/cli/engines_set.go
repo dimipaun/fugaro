@@ -127,7 +127,7 @@ func newEnginesSetCmd() *cobra.Command {
 replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
 may repeat; crafts left out come from --extends, one level only. --strength N
 orders the engine for the escalation ladder; given alone, it sets only the
-strength of an engine the file already holds.
+strength of an engine the file holds, or copies one only the published policy holds.
 
 The catalog is checked before a byte is written. The write ends with
 ` + "`next: fugaro update`" + `, which publishes it; it asks nothing.`,
@@ -252,7 +252,7 @@ func runEnginesSetStrength(cmd *cobra.Command, name string, o enginesSetOptions)
 		what:       fmt.Sprintf("set the strength of engine %s", safetext.Field(name)),
 		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
 			if _, ok := prev.Defaults.Engines[name]; !ok {
-				return nil, userErr("engine %s is not in this file: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
+				return enginesCopyFromNode(cmd, old, name, o)
 			}
 			next, err := yamledit.SetScalar(old, path, strconv.Itoa(o.strength))
 			if err != nil {
@@ -261,6 +261,42 @@ func runEnginesSetStrength(cmd *cobra.Command, name string, o enginesSetOptions)
 			return next, nil
 		},
 	})
+}
+
+// enginesCopyFromNode writes an engine only the published node holds into the
+// file whole, because a file entry replaces the node's by name: a bare
+// strength would leave an engine with no crafts.
+func enginesCopyFromNode(cmd *cobra.Command, old []byte, name string, o enginesSetOptions) ([]byte, error) {
+	env, err := openCloud(cmd.Context(), cloudOptions{project: o.project, config: o.config})
+	if err != nil {
+		return nil, err
+	}
+	defer env.Close()
+	node, err := publishedNode(cmd.Context(), env)
+	if err != nil {
+		return nil, remote(err)
+	}
+	e, ok := engineNodeCatalog(node, node != nil)[name]
+	if !ok {
+		return nil, userErr("engine %s is in neither this file nor the published policy: give --craft CRAFT=MODEL or --extends ENGINE too; nothing was written", safetext.Field(name))
+	}
+	path := []string{"defaults", "engines", name}
+	next := old
+	set := func(sub []string, v string) {
+		if err == nil && v != "" {
+			next, err = yamledit.SetScalar(next, append(slices.Clone(path), sub...), v)
+		}
+	}
+	set([]string{"description"}, e.Description)
+	set([]string{"extends"}, e.Extends)
+	set([]string{"strength"}, strconv.Itoa(o.strength))
+	for _, craft := range slices.Sorted(maps.Keys(e.Crafts)) {
+		set([]string{"crafts", craft, "model"}, e.Crafts[craft].Model)
+	}
+	if err != nil {
+		return nil, userErr("%s: %v", strings.Join(path, "."), err)
+	}
+	return next, nil
 }
 
 func newEnginesRmCmd() *cobra.Command {
