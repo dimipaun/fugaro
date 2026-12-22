@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,7 +107,11 @@ type WorkItemOp struct {
 	Spec      *string   `json:"spec,omitempty"`
 	Brief     *string   `json:"brief,omitempty"`
 	DependsOn *[]string `json:"depends_on,omitempty"`
-	Note      *string   `json:"note,omitempty"`
+	Context   *[]string `json:"context,omitempty"`
+	Publish   *[]string `json:"publish,omitempty"`
+	// PublicationsFrom entries are `<item>:<name>`.
+	PublicationsFrom *[]string `json:"publications_from,omitempty"`
+	Note             *string   `json:"note,omitempty"`
 	// BodySHA256 and PlanTask are declarations like the fields above them: the
 	// ingest writes the first and a plan import the second. They are digested,
 	// so writing one is an edit and an edit revokes a standing approval.
@@ -155,6 +160,9 @@ type IntentOp struct {
 	SpecDigest *Digest    `json:"spec_digest,omitempty"`
 	ApprovalAt *time.Time `json:"approval_at,omitempty"`
 	Outcome    *Outcome   `json:"outcome,omitempty"`
+	// Context and PublicationInputs travel with the declaration alone.
+	Context           []string           `json:"context,omitempty"`
+	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
 }
 
 // ApproveOp is a person's go for one work item. It carries the digest the
@@ -332,14 +340,16 @@ func foldWrite(class Class, s State, ops []Op) bool {
 // somebody decides a fold writes it.
 func outcomesOnly(s State, w *WorkItemOp) bool {
 	if w == nil || w.Intent == nil || w.Intent.Outcome == nil ||
-		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil {
+		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil ||
+		w.Intent.Context != nil || w.Intent.PublicationInputs != nil {
 		return false
 	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
 		w.Spec != nil || w.Brief != nil || w.DependsOn != nil || w.Note != nil ||
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
-		w.External != nil || w.Adopted != nil || w.ClearApproval != nil {
+		w.External != nil || w.Adopted != nil || w.ClearApproval != nil ||
+		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil {
 		return false
 	}
 	if _, ok := s.Item(w.ID); !ok {
@@ -485,6 +495,15 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	if op.DependsOn != nil {
 		w.DependsOn = copyOf(*op.DependsOn)
 	}
+	if op.Context != nil {
+		w.Context = canonicalContext(*op.Context)
+	}
+	if op.Publish != nil {
+		w.Publish = append([]string(nil), *op.Publish...)
+	}
+	if op.PublicationsFrom != nil {
+		w.PublicationsFrom = append([]string(nil), *op.PublicationsFrom...)
+	}
 	if op.Hold != nil {
 		// Written as the item's hold fact, which is where a reader that does not
 		// model a hold carries it too: the pause is a person's, or a session's
@@ -584,7 +603,7 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		if s.Intents[j].ID != op.ID {
 			continue
 		}
-		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil {
+		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil {
 			return fmt.Errorf("%w: the intent %q is declared once, and re-declaring it would mint a second launch under it", ErrIntentDeclared, safetext.OneLine(op.ID))
 		}
 		if op.Outcome == nil {
@@ -637,6 +656,9 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		SpecDigest: *op.SpecDigest,
 		ApprovalAt: approval.At,
 		At:         stamp(a.Now),
+
+		Context:           slices.Clone(op.Context),
+		PublicationInputs: slices.Clone(op.PublicationInputs),
 	})
 	w.RunID = *op.RunID
 	w.Attempts = attempt

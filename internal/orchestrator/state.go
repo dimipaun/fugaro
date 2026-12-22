@@ -49,7 +49,7 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -438,12 +438,19 @@ type WorkItem struct {
 	// daemon adopted from a duplicate of the one the session's import is about
 	// to write: the two meet on this name instead of both existing (D2702). It
 	// is digested: the plan task is part of what the person approved.
-	PlanTask  string    `json:"plan_task,omitempty"`
-	Brief     string    `json:"brief"`
-	DependsOn []string  `json:"depends_on"`
-	Phase     Phase     `json:"phase"`
-	RunID     string    `json:"run_id,omitempty"`
-	Approved  *Approval `json:"approved,omitempty"`
+	PlanTask  string   `json:"plan_task,omitempty"`
+	Brief     string   `json:"brief"`
+	DependsOn []string `json:"depends_on"`
+	// Context is the repositories the item's run reads: `owner/name`,
+	// `owner/name@<ref>` or `owner/name@item:<id>` (ContextEntry). Publish is
+	// the publications its run publishes, and PublicationsFrom the upstream
+	// ones it takes, each `<item>:<name>`. All three are digested.
+	Context          []string  `json:"context,omitempty"`
+	Publish          []string  `json:"publish,omitempty"`
+	PublicationsFrom []string  `json:"publications_from,omitempty"`
+	Phase            Phase     `json:"phase"`
+	RunID            string    `json:"run_id,omitempty"`
+	Approved         *Approval `json:"approved,omitempty"`
 	// SpentApprovalAt is the At of the approval a retry's intent spent. An
 	// approval is cleared when it is spent, so this is the only thing left
 	// that says the item already had its retry: recovery reads it to tell a
@@ -483,6 +490,17 @@ type Intent struct {
 	ApprovalAt time.Time `json:"approval_at"`
 	At         time.Time `json:"at"`
 	Outcome    Outcome   `json:"outcome,omitempty"`
+	// Context and PublicationInputs are what this attempt's launch pinned, so
+	// that a re-issue and the launch fence use the same values.
+	Context           []string           `json:"context,omitempty"`
+	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
+}
+
+// PublicationInput is one upstream version handed to a run.
+type PublicationInput struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Run     string `json:"run"`
 }
 
 // Archived is a work item the state no longer carries: its id, how it ended
@@ -613,6 +631,11 @@ func (s State) Clone() State {
 	}
 	next.Archived = copyOf(s.Archived)
 	next.Intents = copyOf(s.Intents)
+	for i := range next.Intents {
+		it := &next.Intents[i]
+		it.Context = slices.Clone(it.Context)
+		it.PublicationInputs = slices.Clone(it.PublicationInputs)
+	}
 	return next
 }
 
@@ -641,6 +664,11 @@ func (w WorkItem) clone() WorkItem {
 		w.Escalation = &e
 	}
 	w.DependsOn = copyOf(w.DependsOn)
+	// Nil when empty, unlike DependsOn: the wire omits these, and SpecDigest
+	// must read an empty list and an absent one as one spec.
+	w.Context = append([]string(nil), w.Context...)
+	w.Publish = append([]string(nil), w.Publish...)
+	w.PublicationsFrom = append([]string(nil), w.PublicationsFrom...)
 	return w
 }
 
@@ -795,12 +823,14 @@ func SpecDigest(w WorkItem) Digest {
 // hashed. A field added to WorkItem is in this release's walk and in no older
 // one's, which is why a step names the fields rather than a version.
 var (
-	// digestSkippedV4 is what the release before this one left out: the three
-	// fields X1 adds to the walk. `adopted` is absent from both lists because
-	// it is bookkeeping, and the bookkeeping list is skipped by every walk.
-	digestSkippedV4 = []string{"external", "body_sha256", "plan_task"}
-	// digestSkippedV2 is what release 2 left out: those three, and `spec`.
-	digestSkippedV2 = []string{"spec", "external", "body_sha256", "plan_task"}
+	// digestSkippedV5 is what the release before this one left out. `adopted`
+	// is absent from these lists because it is bookkeeping, and the bookkeeping
+	// list is skipped by every walk.
+	digestSkippedV5 = []string{"context", "publish", "publications_from"}
+	// digestSkippedV4 is those, and the three fields X1 added to the walk.
+	digestSkippedV4 = append([]string{"external", "body_sha256", "plan_task"}, digestSkippedV5...)
+	// digestSkippedV2 is what release 2 left out: those, and `spec`.
+	digestSkippedV2 = append([]string{"spec"}, digestSkippedV4...)
 )
 
 // specDigestSkipping is SpecDigest's walk with fields left out beside the
@@ -895,6 +925,9 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //     for the same reason: an approval left under the old walk is an approval
 //     that never matches its item again. The three fields are empty on every
 //     item of such a node, so what changes is the walk and not the item.
+//   - 5 is the node from before a work item carried context, publish and
+//     publications_from. All three are digested, so this step rewrites stored
+//     digests for the same reason.
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
@@ -916,6 +949,9 @@ func Migrate(s State) (State, bool) {
 		case 4:
 			s.SchemaVersion = 5
 			redigestV4(&s)
+		case 5:
+			s.SchemaVersion = 6
+			redigest(&s, digestSkippedV5)
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather
@@ -1551,7 +1587,7 @@ func heldByOthers(work []WorkItem, intents []Intent, w WorkItem) error {
 		if o.ID == w.ID {
 			continue
 		}
-		if slices.Contains(o.DependsOn, w.ID) {
+		if o.Names(w.ID) {
 			return fmt.Errorf("%w: %q is still named by %q, and a dependency that is not there is not done", ErrInvalid, safetext.OneLine(w.ID), safetext.OneLine(o.ID))
 		}
 	}

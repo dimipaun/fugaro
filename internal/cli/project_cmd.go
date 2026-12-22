@@ -423,7 +423,8 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			if err := recordPublishedGeneration(ctx, out, db, lc, configPath, body, pol); err != nil {
 				return err
 			}
-			return nil
+			_, err := pinBitbucketProjects(ctx, out, db, lc, configPath)
+			return err
 		case errors.Is(err, rtdb.ErrPrecondition):
 			fmt.Fprintln(out, "changed by someone else meanwhile; reading it again")
 			continue
@@ -1535,6 +1536,8 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		oldCloneURLs = old.CloneURLs
 	}
 	pol.CloneURLs = lc.CloneURLsEffective(oldCloneURLs)
+	// Derived from no config key, so kept from the node or lost.
+	pol.BitbucketProjectPins = keptPins(old, pol, lc)
 	// The binaries block is the owner's grant of the paths a run may add a
 	// binary at and of the cap one is held to, and the local config is its
 	// carrier from this release on (AR1): `fugaro.yaml` still has no such key
@@ -4072,17 +4075,22 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 	for _, r := range doc.AllowRepos {
 		doc.Enrolled[r] = sources[r]
 	}
+	projects := newBBProjects(lc)
+	if found {
+		projects.Want(p.AllowRepos, running...)
+	}
 	for _, r := range running {
 		if !found {
 			continue
 		}
-		if !projectpolicy.AdmitRepo(p.AllowRepos, r) {
+		// A failed lookup marks nothing: it is never "not admitted".
+		if ok, err := projectpolicy.AdmitRepoIn(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, r); err == nil && !ok {
 			notAdmitted[r] = true
 			doc.RunningNotEnrolled = append(doc.RunningNotEnrolled, printableName(r))
 		}
 	}
 	for _, r := range doc.AllowRepos {
-		if entryHasARun(r, running) {
+		if entryHasARun(ctx, projects, doc.Policy, r, running) {
 			continue
 		}
 		doc.EnrolledNotRunning = append(doc.EnrolledNotRunning, r)
@@ -4139,9 +4147,14 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 // The question is admission — MatchRepo, which is what the runner's admission
 // check and the launcher's advisory check ask (projectpolicy.AdmitRepo is the
 // same matcher over a whole list, and this is one entry of a list).
-func entryHasARun(entry string, running []string) bool {
+// A failed project lookup counts as a run: it is never reported as none.
+func entryHasARun(ctx context.Context, projects projectpolicy.ProjectResolver, p *showPolicy, entry string, running []string) bool {
+	var pins projectpolicy.ProjectPins
+	if p != nil && p.Policy != nil {
+		pins = p.BitbucketProjectPins
+	}
 	for _, r := range running {
-		if projectpolicy.MatchRepo(entry, r) {
+		if ok, err := projectpolicy.AdmitRepoIn(ctx, projects, []string{entry}, pins, r); ok || err != nil {
 			return true
 		}
 	}

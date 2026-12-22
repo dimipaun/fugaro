@@ -109,7 +109,7 @@ func TestSecretReachAndSettingsAccessHoldPins(t *testing.T) {
 		Scope: accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"bitbucket/workspace-a/core/*"}}}
 	userPairAs(t, accessOperator)
 	for uuid, want := range map[string]bool{"{p1}": true, "{p9}": false} {
-		f := &fakeProjects{keys: map[string]string{projectCanon: "core"}, uuids: map[string]string{projectCanon: uuid}}
+		f := &fakeProjects{keys: map[string]string{projectCanon: "core"}, repoUUIDs: map[string]string{projectCanon: uuid}}
 		useFakeProjects(t, f)
 		lb := newLaunchBudget(t, "enforce")
 		publishPolicy(t, lb, `{"version":9,"allow_repos":["*"],"bitbucket_project_pins":{"workspace-a%2Fcore":"{p1}"}}`)

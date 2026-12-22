@@ -30,6 +30,30 @@ func (p projectDocs) RoundTrip(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 }
 
+// newProjectE2EServer is the shipped service over db, reading bitbucket.org
+// through bb.
+func newProjectE2EServer(t *testing.T, auth *credsvc.Authenticator, db *rtdb.Client, bb projectDocs, now time.Time) *credsvc.Server {
+	t.Helper()
+	client := &http.Client{Transport: bb}
+	srv, err := credsvc.NewServer(credsvc.Config{
+		Auth:     auth,
+		Bundles:  &credsvc.BundleLoader{Source: e2eBundle{[]byte(config.BitbucketSecret + ": " + e2eValue(t, "bitbucket") + "\n")}},
+		Policy:   credsvc.RTDBPolicy{DB: db},
+		Selector: credsvc.NewBitbucketTokenStore(&creds.RTDBStore{DB: db}, client),
+		State:    &creds.RTDBStore{DB: db},
+		Kills:    credsvc.RTDBKills{DB: db},
+		DB:       db, Probes: db, Client: client,
+		Slips:    &creds.RTDBStore{DB: db},
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AuditLog: slog.NewTextHandler(io.Discard, nil),
+		Now:      func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv
+}
+
 // The shipped service over one published node, asked by the CLI's launch check
 // and by a run's client: bitbucket/<ws>/core/* admits a repository of project
 // core and refuses one of project archive, or of a new project under the old
@@ -64,23 +88,7 @@ func TestProjectPatternEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := &http.Client{Transport: tc.bb}
-			srv, err := credsvc.NewServer(credsvc.Config{
-				Auth:     auth,
-				Bundles:  &credsvc.BundleLoader{Source: e2eBundle{[]byte(config.BitbucketSecret + ": " + e2eValue(t, "bitbucket") + "\n")}},
-				Policy:   credsvc.RTDBPolicy{DB: db},
-				Selector: credsvc.NewBitbucketTokenStore(&creds.RTDBStore{DB: db}, client),
-				State:    &creds.RTDBStore{DB: db},
-				Kills:    credsvc.RTDBKills{DB: db},
-				DB:       db, Probes: db, Client: client,
-				Slips:    &creds.RTDBStore{DB: db},
-				Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-				AuditLog: slog.NewTextHandler(io.Discard, nil),
-				Now:      func() time.Time { return now },
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			srv := newProjectE2EServer(t, auth, db, tc.bb, now)
 			service.answers(srv)
 			google2 := func(k *e2eKey, claims map[string]any) string {
 				maps.Copy(claims, map[string]any{"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()})

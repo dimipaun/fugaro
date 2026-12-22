@@ -603,6 +603,7 @@ func TestTicketRefusesTheClassTheShapeAndTheFields(t *testing.T) {
 			a.Purpose = identitywire.PurposeCode
 		}, "purpose"},
 		{"a purpose no run has", func(a *identitywire.TicketRequest) { a.Purpose = identitywire.Purpose("deploy") }, "purpose"},
+		{"a local placement", func(a *identitywire.TicketRequest) { a.Placement = identitywire.PlacementLocal }, "local run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTickets(t)

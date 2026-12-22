@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -435,6 +436,8 @@ func policyWithoutJudgedMembers(p *projectpolicy.Policy) projectpolicy.Policy {
 	out = *p
 	out.Budget = projectpolicy.Budget{}
 	out.AllowRepos = nil
+	// Judged by policyPinWidening, among the caps.
+	out.BitbucketProjectPins = nil
 	out.Accounts = nil
 	out.BitbucketToken = bitbucketTokenWithoutAllowRepos(p.BitbucketToken)
 	out.Routing = nil
@@ -485,7 +488,9 @@ func bitbucketTokenWithoutAllowRepos(t *projectpolicy.BitbucketToken) *projectpo
 // admitted.
 func widenedAllowList(old, now []string) string {
 	for _, entry := range now {
-		if !projectpolicy.AdmitRepo(old, entry) {
+		// PatternInside is how a project entry is compared: it matches no name
+		// by path (R10).
+		if !projectpolicy.AdmitRepo(old, entry) && !slices.ContainsFunc(old, func(o string) bool { return o == entry || accesslib.PatternInside(entry, o) }) {
 			return entry
 		}
 	}
