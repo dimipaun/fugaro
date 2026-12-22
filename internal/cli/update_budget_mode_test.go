@@ -109,7 +109,7 @@ func TestAnUnmanagedProjectKeepsItsSeededObserve(t *testing.T) {
 	if err == nil {
 		t.Fatalf("fugaro update ran on an installation that is not managed:\n%s", said)
 	}
-	if !strings.Contains(ErrorText(err), "`"+managedFlagCommand()+"`, run by its owner at their own terminal") {
+	if !strings.Contains(ErrorText(err), managedFlagCommand()+" at your own terminal") {
 		t.Errorf("the refusal does not name the command that flags a project managed:\n%s", ErrorText(err))
 	}
 	if got := db.Value(budget.PathMode); got != budget.ModeObserve {
