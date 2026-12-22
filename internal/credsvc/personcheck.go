@@ -53,12 +53,14 @@ const (
 	personCheckWindow        = time.Hour
 )
 
-// personCheckRate holds the token check to personCheckProbesPerHour in a
-// sliding hour, for the whole instance and in its memory only.
+// personCheckRate holds one kind of upstream call to max in a sliding hour
+// (zero is personCheckProbesPerHour), for the whole instance and in its memory
+// only.
 type personCheckRate struct {
 	mu  sync.Mutex
 	now func() time.Time
 	at  []time.Time
+	max int
 }
 
 func (r *personCheckRate) allow() bool {
@@ -66,7 +68,7 @@ func (r *personCheckRate) allow() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.at = slices.DeleteFunc(r.at, func(t time.Time) bool { return now.Sub(t) >= personCheckWindow })
-	if len(r.at) >= personCheckProbesPerHour {
+	if len(r.at) >= cmp.Or(r.max, personCheckProbesPerHour) {
 		return false
 	}
 	r.at = append(r.at, now)

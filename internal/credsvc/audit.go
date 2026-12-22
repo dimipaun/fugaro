@@ -310,6 +310,9 @@ const (
 	// PurposeRunProjects is a run asking for its repositories' Bitbucket
 	// projects (D4744). A refused caller of another class has no run and no job.
 	PurposeRunProjects = "run_projects"
+	// PurposePersonProjects is a person asking for the projects of repositories
+	// they name (D4745). Its line names no repository, run or job.
+	PurposePersonProjects = "person_projects"
 	// PurposeSettleMint is one settle token the coordinator asked for (G10b,
 	// D3910): bound to a change set's repositories and heads. Its line names the
 	// coordinator, one repository of the set per line, and no run or job.
@@ -486,7 +489,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken,
 		PurposeStorageToken,
@@ -526,7 +529,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
-		purpose == PurposeContextToken || purpose == PurposeRunProjects ||
+		purpose == PurposeContextToken || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
 		purpose == PurposeStorageToken
 }
 
@@ -564,7 +567,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
-		purpose == PurposeBuildProxy || purpose == PurposeRunProjects ||
+		purpose == PurposeBuildProxy || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
 		purpose == PurposeMobilePair || purpose == PurposeMobileRefresh ||
 		purpose == PurposeMobileRestore || purpose == PurposeMobileRevoke
 }
@@ -623,7 +626,7 @@ func repositoryOnlyPurpose(purpose string) bool {
 		purpose == PurposeMergeMint || purpose == PurposeLabel ||
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
-		purpose == PurposeBuildProxy
+		purpose == PurposeBuildProxy || purpose == PurposePersonProjects
 }
 
 // StatusOK is the one status that is not a refusal: a credential answered —
@@ -1127,7 +1130,7 @@ func (a *Auditor) checked(ev AuditEvent) (AuditEvent, auditRefusal) {
 			return AuditEvent{}, auditRefusal{"run", refusalMissing}
 		case ev.Job == "" && !person:
 			return AuditEvent{}, auditRefusal{"job", refusalMissing}
-		case repositoryOnlyPurpose(ev.Purpose) && ev.Repository == "" && ev.Purpose != PurposePersonCheck:
+		case repositoryOnlyPurpose(ev.Purpose) && ev.Repository == "" && ev.Purpose != PurposePersonCheck && ev.Purpose != PurposePersonProjects:
 			// (A check names a repository only when it asked about one.)
 			// A read mint is for one repository (G11), so a line that names
 			// none records a token issued for nothing.
