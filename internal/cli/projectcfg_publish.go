@@ -753,7 +753,7 @@ func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string, err
 	for _, k := range names {
 		var err error
 		if out, err = yamledit.RemoveKey(out, []string{k}); err != nil {
-			// A shape the splice refuses (a tab in a block scalar) is still
+			// A shape the splice refuses (a tagged key) is still
 			// cut: the fence never lets a local key through.
 			out, err := renderedWithout(&doc, func(path []string) bool { return len(path) == 1 && drop(path[0]) })
 			return out, names, err
