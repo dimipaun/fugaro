@@ -157,16 +157,12 @@ func unreadRouting(cs []doctorCheck) []doctorCheck {
 	return cs
 }
 
-// doctorProviderSecretNamesCheck is doctor's "provider-secret-name" finding:
-// every provider of the local config whose key is not stored under the name
-// the convention gives it (<provider>-api-key, providerSecretConvention in
-// internal/config). Informational: the state is the owner's and it is valid — the key works, and
-// nothing is renamed or migrated (the owner's ruling of 2026-10-18) — so this
-// only makes the difference visible, and it never fails doctor, --strict
-// included. It reads the local config alone: no cloud call, no value.
 // doctorProjectDefaultCheck names the saved default project; nil when none is
-// saved or it cannot be read.
-func doctorProjectDefaultCheck(getenv func(string) string) *doctorCheck {
+// saved, it cannot be read, or the session is an agent's (which never reads it).
+func doctorProjectDefaultCheck(getenv func(string) string, terminal bool) *doctorCheck {
+	if agentMarker(getenv, terminal) != "" {
+		return nil
+	}
 	name, err := localcfg.ReadDefaultProject(getenv)
 	if err != nil || name == "" {
 		return nil
@@ -180,6 +176,13 @@ func doctorProjectDefaultCheck(getenv func(string) string) *doctorCheck {
 		Problem: fmt.Sprintf("the default project is %s", name)}
 }
 
+// doctorProviderSecretNamesCheck is doctor's "provider-secret-name" finding:
+// every provider of the local config whose key is not stored under the name
+// the convention gives it (<provider>-api-key, providerSecretConvention in
+// internal/config). Informational: the state is the owner's and it is valid — the key works, and
+// nothing is renamed or migrated (the owner's ruling of 2026-10-18) — so this
+// only makes the difference visible, and it never fails doctor, --strict
+// included. It reads the local config alone: no cloud call, no value.
 func doctorProviderSecretNamesCheck(lc *localcfg.Config) *doctorCheck {
 	var lines []string
 	for _, name := range slices.Sorted(maps.Keys(lc.Providers)) {
@@ -442,7 +445,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 		return emitDoctor(cmd, o, asJSON, view)
 	}
 	o.Checks = append(o.Checks, cliVersionCheck(ctx, Version, time.Now()))
-	if c := doctorProjectDefaultCheck(os.Getenv); c != nil {
+	if c := doctorProjectDefaultCheck(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); c != nil {
 		o.Checks = append(o.Checks, *c)
 	}
 
