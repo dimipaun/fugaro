@@ -242,9 +242,9 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 		// one (roles/run.viewer, say — counted as a grant and never as a job a
 		// launcher can start). Saying "no launcher is granted on any job" here
 		// would be false about the very lines this one is read beside.
-		problem += fmt.Sprintf(" (the %d grant(s) are on roles that cannot start a job, so fugaro run cannot start one of them)", grants)
+		problem += fmt.Sprintf(" (the %d grant(s) are on roles that cannot start a job)", grants)
 	default:
-		problem += " (no launcher or operator is named in the policy of any job whose policy could be read, so fugaro run cannot start one of them)"
+		problem += " (no launcher or operator is named in the policy of any job whose policy could be read)"
 	}
 	// What the counts above leave out, and — for the jobs the caller was
 	// refused a policy for but could still ask about — its own reach over
@@ -278,7 +278,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	// the job whose policy was refused, and a measurement nobody hears about is
 	// how a grant that was never read passes for a count that is fine.
 	out := []doctorCheck{{ID: "launch-route-jobs", Severity: "info", unread: withheld > 0 || len(unread) > 0, Problem: problem,
-		Fix: "a job a launcher has no grant on cannot be started; run " + selfCommand() + " update"}}
+		Fix: "a launch goes through the credentials service, so these grants matter only to an older CLI"}}
 	if ungranted > 0 {
 		out = append(out, doctorCheck{ID: "launch-route-grant", Severity: "warning",
 			Problem: fmt.Sprintf("the credentials service cannot start %d profile %s; run %s update", ungranted, map[bool]string{true: "job", false: "jobs"}[ungranted == 1], selfCommand()),
