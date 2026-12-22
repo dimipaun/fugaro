@@ -31,7 +31,15 @@ func sharedWrites(r *initRig) int {
 // (the converge rig's fake database URL does not).
 func sharedUpdateRig(t *testing.T) *initRig {
 	t.Helper()
-	r := updateRigOnTheReleaseBehind(t, true, true, launcherGrantChange(updateBatchOperator))
+	return sharedUpdateRigWithKey(t, true)
+}
+
+// sharedUpdateRigWithKey without the retired seal key has a config that
+// publishes even before the update has rewritten it, which a run that stops
+// early needs for its "no write" to mean anything.
+func sharedUpdateRigWithKey(t *testing.T, key bool) *initRig {
+	t.Helper()
+	r := updateRigOnTheReleaseBehind(t, true, key, launcherGrantChange(updateBatchOperator))
 	sharedOnFake(t, r)
 	fakeTerminal(t)
 	return r
@@ -112,6 +120,42 @@ func TestFailedUpdateStillPublishesTheSharedConfig(t *testing.T) {
 	}
 	if n := sharedWrites(r); n != 1 {
 		t.Errorf("a failed update wrote the shared config %d times, want once:\n%s", n, out)
+	}
+}
+
+// TestCancelledUpdateStillPublishesTheSharedConfig: the end publish is
+// detached from the run's context.
+func TestCancelledUpdateStillPublishesTheSharedConfig(t *testing.T) {
+	ir := newInitRig(t)
+	sharedOnFake(t, ir)
+	run := &initRun{w: io.Discard, o: &initOptions{door: updateDoor.name}, sharedOwed: true, sharedPath: os.Getenv("FUGARO_CONFIG")}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	run.flushShared(ctx)
+	if n := sharedWrites(ir); n != 1 {
+		t.Errorf("a cancelled update wrote the shared config %d times (%s), want once", n, run.sharedOutcome)
+	}
+}
+
+func TestRefusedUpdateDoesNotPublishTheSharedConfig(t *testing.T) {
+	r := sharedUpdateRigWithKey(t, false)
+	out, errOut, err := executeStdin(t, "", "update", "--ask", "--json")
+	if err == nil {
+		t.Fatalf("--ask --json was not refused:\n%s%s", out, errOut)
+	}
+	if n := sharedWrites(r); n != 0 {
+		t.Errorf("a refused update wrote the shared config %d times:\n%s%s", n, out, errOut)
+	}
+}
+
+func TestDeclinedUpdateDoesNotPublishTheSharedConfig(t *testing.T) {
+	r := sharedUpdateRigWithKey(t, false)
+	out, errOut, err := executeStdin(t, strings.Repeat("n\n", 10), "update", "--ask")
+	if !strings.Contains(out+errOut, "[y/N]") {
+		t.Fatalf("nothing was asked: %v\n%s%s", err, out, errOut)
+	}
+	if n := sharedWrites(r); n != 0 {
+		t.Errorf("a declined update wrote the shared config %d times:\n%s%s", n, out, errOut)
 	}
 }
 

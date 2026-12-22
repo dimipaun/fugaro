@@ -697,9 +697,6 @@ func (e *initEngine) converge(ctx context.Context) error {
 	stages := initStages(e)
 	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen}
 	e.gateEarly(ctx)
-	// Past the refusals: from here the update publishes the shared config at
-	// its end, however it ends.
-	e.r.sharedOwed = e.r.deferShared
 	// The repository this run is about to onboard joins the local config
 	// before the first stage plans, so the installation stage's own apply
 	// names its jobs in the credentials service's table (the same run grants
@@ -823,6 +820,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// it counts include those.
 	opts := e.options()
 	opts.DeferClosingLine = true
+	// Past the refusals: from here the update publishes the shared config at
+	// its end, however it ends.
+	e.r.sharedOwed = e.r.deferShared
 	res, err := e.r.runStages(ctx, stages, opts)
 	e.flushWarnRepeats()
 	// The steps this run answered are steps nothing owes any more: `update`

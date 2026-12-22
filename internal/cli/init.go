@@ -895,6 +895,8 @@ type initRun struct {
 	// publish when the run wrote none, sharedOutcome how it ended.
 	deferShared, sharedOwed   bool
 	sharedPath, sharedOutcome string
+	// sharedAsked is that a step asked for that publish.
+	sharedAsked bool
 
 	// update --firebase-project: the Firebase root's outputs once known (the history
 	// job's environment), a change to the local config the run makes, the
@@ -6168,7 +6170,7 @@ func intakeBlock(s *infra.IntakeService) *localcfg.IntakeService {
 // `fugaro update` it only notes that one is owed: flushShared publishes once.
 func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) {
 	if r.deferShared {
-		r.sharedOwed = true
+		r.sharedOwed, r.sharedAsked = true, true
 		return
 	}
 	r.publishSharedNow(ctx, lc)
@@ -6182,8 +6184,16 @@ func (r *initRun) flushShared(ctx context.Context) {
 		return
 	}
 	r.sharedOwed, r.deferShared = false, false
+	// A run answered "no" publishes only what a step it did take asked for.
+	if !r.sharedAsked && r.cmd != nil && r.cmd.Annotations[answeredNo] != "" {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	if lost := r.leaseHeld(ctx); lost != nil {
+		r.sharedOutcome = "not published: another update took over"
+		return
+	}
 	path := cmp.Or(r.res.Config, r.sharedPath)
 	if path == "" {
 		return
