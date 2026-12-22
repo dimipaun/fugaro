@@ -2714,6 +2714,9 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 	if settingsAllowDataToKey(key) {
 		return fmt.Sprintf("refusing %s: this widens allow_data_to, which decides the repositories a secret may reach", safetext.Field(key))
 	}
+	if settingsContinueAdded(key, oldValue, newValue, mode) {
+		return fmt.Sprintf("refusing %s: a continue step spends extra usage, and that is the owner's to decide", safetext.Field(key))
+	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
 		return ""
 	}
@@ -2728,6 +2731,28 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		return fmt.Sprintf("refusing %s: this raises a budget, and a run's spend is the owner's to decide", safetext.Field(key))
 	}
 	return ""
+}
+
+// settingsContinueAdded reports a write to pause.on_exhausted that leaves a
+// `continue:` step the list did not hold: a new token or a renewed expiry reads
+// as a different string. Removing steps adds none, so it stays the session's.
+func settingsContinueAdded(key, oldValue, newValue, mode string) bool {
+	if key != "pause.on_exhausted" {
+		return false
+	}
+	if mode != "set" && mode != "add" && mode != "add-entry" {
+		return false
+	}
+	had := map[string]bool{}
+	for _, s := range strings.Split(oldValue, ",") {
+		had[strings.TrimSpace(s)] = true
+	}
+	for _, s := range strings.Split(newValue, ",") {
+		if s = strings.TrimSpace(s); strings.HasPrefix(s, "continue:") && !had[s] {
+			return true
+		}
+	}
+	return false
 }
 
 // settingsFollowupAgentRefusal is the keep sentence for a `followup.*` write
