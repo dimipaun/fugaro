@@ -131,3 +131,12 @@ func TestGcloudExecStoresNoOutput(t *testing.T) {
 		})
 	}
 }
+
+// A revoked login never says "reauth".
+func TestGcloudRevokedLoginIsErrReauth(t *testing.T) {
+	testutil.FakeCommand(t, "gcloud", "echo \"ERROR: (gcloud.auth.print-identity-token) ('invalid_grant: Token has been expired or revoked.', {})\" >&2\necho 'Please run:' >&2\necho '  $ gcloud auth login' >&2\nexit 1\n")
+	_, line, err := Run(context.Background(), "auth", "print-identity-token")
+	if !errors.Is(err, ErrReauth) || line != "" {
+		t.Errorf("line %q, err %v: want ErrReauth alone", line, err)
+	}
+}

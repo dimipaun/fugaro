@@ -19,7 +19,7 @@ const Bin = "gcloud"
 // deadline bounds a child whose caller set no deadline of its own.
 const deadline = 60 * time.Second
 
-// ErrReauth is gcloud asking for a re-authentication it cannot prompt for.
+// ErrReauth is a gcloud login that only `gcloud auth login` can renew.
 var ErrReauth = errors.New("gcloud login expired")
 
 // Run runs gcloud with args. stderrLine is the first non-blank line of its
@@ -35,8 +35,10 @@ func Run(ctx context.Context, args ...string) (stdout []byte, stderrLine string,
 		return stdout, "", nil
 	}
 	// "Reauthentication failed", "Reauthentication required", "reauth related
-	// error (invalid_rapt)".
-	if strings.Contains(strings.ToLower(stderr.String()), "reauth") {
+	// error (invalid_rapt)"; a revoked login says "invalid_grant" and names the
+	// login command instead.
+	said := strings.ToLower(stderr.String())
+	if strings.Contains(said, "reauth") || strings.Contains(said, "invalid_grant") && strings.Contains(said, "gcloud auth login") {
 		return nil, "", ErrReauth
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
