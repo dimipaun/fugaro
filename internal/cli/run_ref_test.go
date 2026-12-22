@@ -66,7 +66,7 @@ func TestRunRefDefaultsToCheckoutBranch(t *testing.T) {
 	if want := "using --ref integration-x: this checkout is on integration-x; pass --ref main to run from the default branch"; !strings.Contains(errOut, want) {
 		t.Fatalf("stderr:\n%s\nwant %q", errOut, want)
 	}
-	if want := "\n  branch fugaro/20260927-100000-abcd cut from integration-x\n"; !strings.Contains(out, want) {
+	if want := "\n  branch fugaro/20260927-100000-abcd--a-task cut from integration-x\n"; !strings.Contains(out, want) {
 		t.Fatalf("output:\n%s\nwant %q", out, want)
 	}
 }
