@@ -278,6 +278,24 @@ func (r *run) recordStageAccount(stage, name string) {
 	r.rec.StageAccounts[stage] = name
 }
 
+// recordStageEffort writes the effort that reached the stage into the record
+// (D4637); a stage with none is absent.
+func (r *run) recordStageEffort(stage string) {
+	effort, _, _ := r.stageEffort(stage)
+	if effort == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rec == nil {
+		return
+	}
+	if r.rec.StageEfforts == nil {
+		r.rec.StageEfforts = map[string]string{}
+	}
+	r.rec.StageEfforts[stage] = effort
+}
+
 // stageAccountCandidates is the ordered list this stage's walk stands on: the
 // accounts the repository is admitted to, in the order `fugaro accounts ls`
 // prints them, narrowed — for a stage that runs in a job of its own — to the
