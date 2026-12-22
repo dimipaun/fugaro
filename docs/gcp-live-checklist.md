@@ -1267,6 +1267,7 @@ probe account carries predefined grants only).
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
+| 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run shows the source `launcher-pool` and pool `mine` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
@@ -29991,6 +29992,28 @@ echo "Check 1540 ready"
 **Passes when** steps 1 to 5 hold. **Fails when** any step is refused, a wizard question is asked on the rerun, or `image_source` stays missing.
 
 **Restore.** Delete both sandbox projects.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1520: a member's own pool serves their run by default (a sandbox project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md) task **D2**. **Owner-run**, on the release carrying it, after `fugaro update`, as a member account that holds no pool yet.
+
+```bash
+# === Check 1520: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1520 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1520 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1520 stopped: never belong" >&2; exit 1; }
+echo "Check 1520 ready"
+```
+
+1. `fugaro accounts add claude-a1`. **FACT:** it stores the token in the pool `mine` and writes no config.
+2. `fugaro run --repo <repo> --task-file brief.md`, then `fugaro runs show <id>`. **FACT:** the source is `launcher-pool` and the pool is `mine`.
+
+**Passes when** both hold. **Fails when** the run is refused for want of a designation or is served from another pool.
+
+**Restore.** Cancel the run; `fugaro accounts pool rm mine`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

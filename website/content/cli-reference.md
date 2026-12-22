@@ -600,7 +600,7 @@ this command writes nothing and refuses, naming the command that does.
 
 `fugaro routing ls` shows the table and `fugaro routing set` writes the entry a craft's
 model is served by; a subscription account has to sit in a pool first
-(`fugaro accounts pool add`), because a pool is what a run spends a token through.
+(`fugaro accounts pool add --shared`), because a pool is what a run spends a token through.
 
 The two flags are kept for one release so that a line already written down
 reaches this sentence rather than "unknown flag", and neither is read.
@@ -1086,7 +1086,7 @@ The keys are the whole of what may name an account as a choice:
 A craft's access is not one of them: which credential a craft's calls go out on
 is the project's routing table now, so a switch leaves that key where it is and
 names the command that moves it — `fugaro routing set`, with a subscription
-account in a pool first (`fugaro accounts pool add`).
+account in a pool first (`fugaro accounts pool add --shared`).
 
 Nothing else in the file is touched: the claude_accounts block keeps both names
 and the credentials block keeps both credentials, so both accounts stay declared
@@ -7577,7 +7577,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for off |
-| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
@@ -7597,7 +7597,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for on |
-| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
@@ -8768,10 +8768,9 @@ pull request's head, writes its verdict as an artifact (fugaro review show
 RUN prints it) and posts no comment and no review on the pull request: what
 reaches the pull request is the owner's and the coordinator's to decide.
 
-The account is the repository's own: agent.oauth_token in fugaro.yaml at
-the run's ref, else the project's default_claude_account. It picks the
-review-only job the review runs on; which credential serves its model calls
-is the project's routing table's answer (fugaro routing ls).
+The account only picks the review-only job the review runs on; which
+credential serves its model calls is the project's routing table's answer
+(fugaro accounts shows the pools, fugaro routing ls the table).
 
 A review judges the pull request against the task the run that opened it was
 given, found through the runs bucket alone, and says what it judged against

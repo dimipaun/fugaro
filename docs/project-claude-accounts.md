@@ -84,8 +84,12 @@ onto. A repository that must run as another account belongs on a profile that se
 **Per installation**, in your own terminal — in a checkout or not:
 
 ```bash
-fugaro accounts add <name>
+fugaro accounts add <name> --shared
 ```
+
+Without `--shared`, `fugaro accounts add <name>` stores a token of your own in your own pool (`mine`
+by default), served to the runs you launch and to nobody else; it writes no config and converges
+nothing. The rest of this page is the project's account, which is `--shared`.
 
 That one command is the whole of it, and it is the path this page is about. It writes both
 declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one
@@ -387,7 +391,7 @@ fugaro run --pool acme-team
 
 The name chooses no credential: a run's credential is the routing table's (§17), and the task records
 the name, or `default` with none. `fugaro run --token` is refused naming `--pool`, which picks the pool a
-chain's `launcher-pool` source resolves to (`fugaro accounts add` writes a pool of one named after the
+chain's `launcher-pool` source resolves to (`fugaro accounts add --shared` writes a pool of one named after the
 account). A follow-up (`--pr N`) of a run that recorded an account launches on the table with one note.
 `agent.oauth_token` in `fugaro.yaml` is retired and picks no account (§16).
 
