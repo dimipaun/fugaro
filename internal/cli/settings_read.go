@@ -17,7 +17,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/settings"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The STATE vocabulary is closed (D851): a consumer branches on the column,
@@ -155,6 +157,7 @@ type settingsRead struct {
 	policy cloudLayer
 	caps   cloudLayer
 	drift  map[string]bool
+	node   *projectpolicy.Policy // nil when the node was not read
 }
 
 // repoRead is one repository scope: its fugaro.yaml resolved, or the reason it
@@ -630,7 +633,10 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 		if !settingsCapsKey(row.Key) {
 			s.State = repo.state
 		}
-		return s
+		return r.localRunsRepoRow(s, row, repo)
+	}
+	if row.Key == "local_runs.mode" {
+		return r.localRunsRepoRow(s, row, repo)
 	}
 	if !isYAMLKey(row) || repo.config == nil {
 		return s
@@ -688,6 +694,28 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 		return r.followupRow(s, row, s.Wins, s.Value)
 	}
 	return r.nodeCeiling(s, row)
+}
+
+// localRunsRepoRow is local_runs.mode as the published node holds this
+// repository to it: the project's mode, tightened by the repository's entry.
+func (r *settingsRead) localRunsRepoRow(s setting, row settings.Row, repo repoRead) setting {
+	if row.Key != "local_runs.mode" || r.node == nil {
+		return s
+	}
+	var provider string
+	if repo.config != nil {
+		provider = repo.config.Git.Provider
+	}
+	if provider == "" && r.local != nil {
+		provider = r.local.Repos[repo.name].Provider
+	}
+	if provider == "" {
+		provider = "github"
+	}
+	mode := string(r.node.LocalRunsFor(provider + "/" + task.ASCIILower(repo.name)))
+	s.Value, s.Wins = mode, settings.LayerPolicy
+	s.Levels = []level{{Layer: settings.LayerPolicy, Value: mode, Outcome: "wins"}}
+	return s
 }
 
 // settingsCommandRow is the leaf of a command key a registry row names — one of

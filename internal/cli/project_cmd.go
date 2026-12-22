@@ -1400,6 +1400,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedPersonalTokens = old.PersonalWorkspaceTokens
 	}
 	personalTokens := lc.PersonalWorkspaceTokensEffective(publishedPersonalTokens)
+	var publishedLocalRuns *projectpolicy.LocalRuns
+	if old != nil {
+		publishedLocalRuns = old.LocalRuns
+	}
 	// The pools' subscription switch is kept by the triage switch's rule (F22,
 	// D1636), and the cost of the other reading is that switch's: the member is
 	// what makes a pool of two or more subscriptions serve anything at all
@@ -1507,6 +1511,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		BakeRepos:               bakeRepos,
 		Triage:                  triage,
 		ReviewAgainstTask:       reviewAgainstTask,
+		LocalRuns:               localRunsForPublish(lc, publishedLocalRuns),
 		PersonalWorkspaceTokens: personalTokens,
 		Orchestrator:            orchestrator,
 		SubscriptionSpread:      spread,

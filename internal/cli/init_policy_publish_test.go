@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -4071,5 +4072,94 @@ func TestPolicyDriftStillSeesEnforce(t *testing.T) {
 func TestPolicyDriftNoBudgetBlock(t *testing.T) {
 	if d := driftOfMode("", ""); len(d) != 1 {
 		t.Fatalf("a node with no mode must still drift: %v", d)
+	}
+}
+
+// localRunsNodeOf is a policy that carries only a local_runs block.
+func localRunsNodeOf(mode projectpolicy.LocalRunsMode, repos projectpolicy.LocalRunsRepos) *projectpolicy.Policy {
+	p := &projectpolicy.Policy{}
+	if mode != "" || repos != nil {
+		p.LocalRuns = &projectpolicy.LocalRuns{Mode: mode, Repos: repos}
+	}
+	return p
+}
+
+// TestRaisingLocalRunsModeIsLoosening: absent is off, so every step up takes
+// the loosening fence and every step down, removal included, does not.
+func TestRaisingLocalRunsModeIsLoosening(t *testing.T) {
+	steps := []projectpolicy.LocalRunsMode{"", projectpolicy.LocalRunsNoSecrets, projectpolicy.LocalRunsAll}
+	for i, was := range steps {
+		for j, now := range steps {
+			got := policyLoosening(localRunsNodeOf(was, nil), localRunsNodeOf(now, nil))
+			var members []string
+			for _, c := range got {
+				if strings.HasPrefix(c.Member, "local_runs") {
+					members = append(members, c.Member)
+				}
+			}
+			if (j > i) != (len(members) == 1) {
+				t.Errorf("%q -> %q: %v", was, now, members)
+			}
+		}
+	}
+}
+
+// TestLocalRunsModeRepoTightensOnly: lifting a repository's tightening is a
+// loosening, and a file silent about a repository keeps the node's entry.
+func TestLocalRunsModeRepoTightensOnly(t *testing.T) {
+	const repo = "github/acme/my.app"
+	old := localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsOff})
+	for _, now := range []*projectpolicy.Policy{
+		localRunsNodeOf(projectpolicy.LocalRunsAll, nil),
+		localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsAll}),
+	} {
+		if got := policyLoosening(old, now); len(got) != 1 || got[0].Member != "local_runs.repos."+repo {
+			t.Errorf("lifting the entry: %v", got)
+		}
+	}
+	lc := &localcfg.Config{LocalRuns: localcfg.LocalRuns{Repos: map[string]projectpolicy.LocalRunsMode{"github/acme/other": projectpolicy.LocalRunsOff}}}
+	got := localRunsForPublish(lc, old.LocalRuns)
+	if got.Mode != projectpolicy.LocalRunsAll || got.Repos[repo] != projectpolicy.LocalRunsOff || got.Repos["github/acme/other"] != projectpolicy.LocalRunsOff {
+		t.Errorf("a file silent about a repository dropped its entry: %+v", got)
+	}
+}
+
+// TestLocalRunsModeOperatorOnly: a coding agent's session may tighten the mode
+// and never raise it (from off included), and may set this machine's cap.
+func TestLocalRunsModeOperatorOnly(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	before := readFileString(t, path)
+	out, _, err := execute(t, "settings", "set", "local_runs.mode", "no-secrets")
+	settingsKeptWriteIsRefused(t, err, out, "local_runs.mode", "what a laptop may hold")
+	if readFileString(t, path) != before {
+		t.Error("the refused write changed the config")
+	}
+	for _, args := range [][]string{
+		{"local_runs.max_jobs", "8"},
+		{"local_runs.repos.github/acme/my.app", "off"},
+	} {
+		if out, _, err := execute(t, "settings", "set", args[0], args[1]); err != nil {
+			t.Fatalf("settings set %v: %v\n%s", args, err, out)
+		}
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lc.LocalRuns.MaxJobs != 8 || lc.LocalRuns.Repos["github/acme/my.app"] != projectpolicy.LocalRunsOff {
+		t.Errorf("local_runs = %+v", lc.LocalRuns)
+	}
+}
+
+// TestLocalRunsModeShownPerRepository: the repository's row is what the node
+// holds that repository to.
+func TestLocalRunsModeShownPerRepository(t *testing.T) {
+	r := &settingsRead{node: localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{"github/acme/app": projectpolicy.LocalRunsOff})}
+	row, _ := settings.Lookup("local_runs.mode")
+	for name, want := range map[string]string{"Acme/App": "off", "acme/other": "all"} {
+		if got := r.localRunsRepoRow(setting{}, row, repoRead{name: name}); got.Value != want {
+			t.Errorf("%s: %q, want %q", name, got.Value, want)
+		}
 	}
 }

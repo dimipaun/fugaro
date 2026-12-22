@@ -190,6 +190,9 @@ var settingSteps = []struct {
 	exact bool
 	steps []string
 }{
+	// This machine's own cap is never published (D4524), so any session's
+	// write owes nothing.
+	{"local_runs.max_jobs", true, nil},
 	// The catalog's keys are the local config's (internal/settings, the
 	// `image_catalog.entries.*` rows), and they owe what the image resource
 	// type owes: the build, the redeploy and the publish.

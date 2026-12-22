@@ -584,8 +584,9 @@ func scopeLayers(in config.Scope) []string {
 // The documents a row's Doc names. A key whose document is not one of these
 // names it in full.
 const (
-	docSetup = "docs/gcp-setup.md"
-	docLayer = "docs/repo-settings.md"
+	docSetup     = "docs/gcp-setup.md"
+	docLayer     = "docs/repo-settings.md"
+	docLocalRuns = "docs/local-runs/reconciliation.md"
 	// docLocations is the record's own document (LP0 of
 	// docs/location-preference/, D3087): what the block is, that it is one
 	// machine's own, and that nothing reads it as an input (R5).
@@ -1835,6 +1836,11 @@ var localRows = []Row{
 	// is not a person's setting at all — a
 	// run records what it read and applied (this file's row comments) — so the
 	// generic path's refusal is the right answer for them.
+	// local_runs (D4535, D4539): the mode and its per-repository tightenings are
+	// what a publish writes into the policy node; max_jobs is this machine's own.
+	{Key: "local_runs.max_jobs", Layers: []string{LayerLocal}, Merge: Replace, Default: unset("0: every launch goes to the cloud"), Owner: "settings set", Doc: docLocalRuns},
+	{Key: "local_runs.mode", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("off: nothing runs on a person's own machine"), Owner: "settings set", Doc: docLocalRuns},
+	{Key: "local_runs.repos.*", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("the project's local_runs.mode; an entry only tightens it"), Owner: "settings set", Doc: docLocalRuns},
 	loc("repos.*.provider", "none", "settings set", docSetup),
 	loc("repos.*.base_branch", "the project's base_branch", "settings set", docSetup),
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),

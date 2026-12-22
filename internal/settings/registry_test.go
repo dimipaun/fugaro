@@ -773,3 +773,21 @@ func TestSettingsLevelEffortIgnored(t *testing.T) {
 		}
 	}
 }
+
+// The local_runs rows (D4535, D4539): the mode and a repository's tightening
+// are published with the policy, the cap is this machine's alone.
+func TestLocalRunsModeRow(t *testing.T) {
+	for _, key := range []string{"local_runs.mode", "local_runs.repos.*"} {
+		r, ok := Lookup(key)
+		if !ok || r.Merge != Tighten || !slices.Equal(r.Layers, []string{LayerLocal, LayerPolicy}) {
+			t.Errorf("%s: %+v, %v", key, r, ok)
+		}
+	}
+}
+
+func TestLocalRunsMaxJobsRow(t *testing.T) {
+	r, ok := Lookup("local_runs.max_jobs")
+	if !ok || !slices.Equal(r.Layers, []string{LayerLocal}) || r.Owner != "settings set" {
+		t.Errorf("local_runs.max_jobs: %+v, %v", r, ok)
+	}
+}

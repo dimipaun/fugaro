@@ -498,8 +498,8 @@ const (
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 585
-	cfmAllowlistNamed = 129
+	cfmRegistryRows   = 588
+	cfmAllowlistNamed = 132
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
