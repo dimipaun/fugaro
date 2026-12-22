@@ -483,7 +483,7 @@ func isLoopback(host string) bool {
 func ValidateURL(raw string, loopbackOK bool) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("%q is not a URL", raw)
+		return errors.New("the value is not a URL")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != "" {
 		return fmt.Errorf("%q must be just the database's address, with no credentials, path, query or fragment", u.Host)
