@@ -120,6 +120,12 @@ type Resolved struct {
 // repository that carried an escape sequence would carry it into whatever
 // reads the message.
 func Resolve(ctx context.Context, open gitprov.Opener, kind string, e config.Entry) (Resolved, error) {
+	return ResolveWithProgress(ctx, open, kind, e, nil)
+}
+
+// ResolveWithProgress is Resolve that calls progress, when set, after each
+// context file is read, with the commit the context is read at.
+func ResolveWithProgress(ctx context.Context, open gitprov.Opener, kind string, e config.Entry, progress func(commit string, done, total int)) (Resolved, error) {
 	switch e.Source.Kind {
 	case config.SourceInline:
 		data, err := definition(e, []byte(e.Source.Inline))
@@ -129,7 +135,7 @@ func Resolve(ctx context.Context, open gitprov.Opener, kind string, e config.Ent
 		if err != nil {
 			return Resolved{}, err
 		}
-		hash, err := contextHash(ctx, p, kind, e, commit)
+		hash, err := contextHash(ctx, p, kind, e, commit, progress)
 		if err != nil {
 			return Resolved{}, err
 		}
@@ -152,7 +158,7 @@ func Resolve(ctx context.Context, open gitprov.Opener, kind string, e config.Ent
 // a context that holds no files at all is refused too: a tree read cannot tell
 // an empty directory from one that is not there, and an entry whose context is
 // either is an entry whose context is a mistake.
-func contextHash(ctx context.Context, p gitprov.Provider, kind string, e config.Entry, commit string) (string, error) {
+func contextHash(ctx context.Context, p gitprov.Provider, kind string, e config.Entry, commit string, progress func(commit string, done, total int)) (string, error) {
 	if e.Source.Context == "" {
 		return "", nil
 	}
@@ -161,7 +167,11 @@ func contextHash(ctx context.Context, p gitprov.Provider, kind string, e config.
 		return "", fmt.Errorf("the catalog entry %s: the %s provider cannot read a directory out of %s, so its context cannot be resolved; name a context on a repository whose provider can, or none",
 			nameOf(e), pluginwire.Printable(kind), pluginwire.Printable(e.Source.Repo))
 	}
-	files, err := tr.Tree(ctx, e.Source.Context, commit, gitprov.TreeLimit{MaxFiles: MaxContextFiles, MaxBytes: MaxContextBytes})
+	limit := gitprov.TreeLimit{MaxFiles: MaxContextFiles, MaxBytes: MaxContextBytes}
+	if progress != nil {
+		limit.Progress = func(done, total int) { progress(commit, done, total) }
+	}
+	files, err := tr.Tree(ctx, e.Source.Context, commit, limit)
 	if err != nil {
 		return "", fmt.Errorf("the catalog entry %s: reading the context %s from %s: %w", nameOf(e), pluginwire.Printable(e.Source.Context), pluginwire.Printable(e.Source.Repo), err)
 	}
