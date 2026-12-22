@@ -161,7 +161,7 @@ jobs:
             TRACE=false
           fi
           traced=(go test)
-          if [ "$TRACE" = true ]; then
+          if [ "$TRACE" = true ] && [ "${ONLY:-}" != live ]; then
             traced=(strace -f -y --seccomp-bpf -e trace=openat,open,execve -o strace.log -qq go test)
           fi
           run_tests() {
