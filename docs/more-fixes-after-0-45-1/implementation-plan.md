@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; all 19 tasks approved by the owner on 2026-12-22, none launched.** Answers that shaped the plan:
+**Status: nothing is implemented; all 19 tasks approved by the owner on 2026-12-22, none launched; in the 0.46.0 list, not its gate.** Answers that shaped the plan:
 - D4820: `pro`'s note in the rigor question becomes `(standard)` (L1).
 - D4821: setup removes the default accounts' primitive roles on a project it is creating, and only then (S1).
 - D4822: `repos add`'s count and progress lines go to stderr; stdout and `--json` stay unchanged (R1).

@@ -1,6 +1,6 @@
 # More fixes after 0.45.1
 
-Status: plan only; nothing is implemented; all 19 tasks approved by the owner on 2026-12-22, none launched.
+Status: plan only; nothing is implemented; all 19 tasks approved by the owner on 2026-12-22, none launched; in the 0.46.0 list, not its gate.
 
 Owner: Dimi Paun. `spec.md` holds issues #6109, #6111, #6113, #6122, #6126, #6140, #6148 and #6162, unchanged. They were reconciled and planned on 2026-12-21. A separate plan for other issues, [docs/fixes-after-0-45-1/](../fixes-after-0-45-1/README.md), landed the same day; the two share files, and the plan names each cross-plan dependency.
 
