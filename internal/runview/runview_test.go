@@ -1075,3 +1075,27 @@ func TestRowElapsedReadsARunInFlight(t *testing.T) {
 		t.Fatalf("Elapsed of a row with no start = %v, %v; want no elapsed time", d, ok)
 	}
 }
+
+const localExec = "projects/proj-1234/locations/us-east5/machines/my-mac/containers/fugaro-abcd"
+
+// A run on another machine has no execution to read: it is running, not an error.
+func TestRunviewDockerLocalElsewhere(t *testing.T) {
+	r := rec(runstore.StatusRunning, nil)
+	deadline := now.Add(time.Hour)
+	r.Deadline, r.Execution = &deadline, localExec
+	row := Join(Input{Task: spec, Launch: launch, Record: r}, prices, now)
+	if row.Status != string(runstore.StatusRunning) || row.Reason != "running on machine my-mac" {
+		t.Fatalf("row = %q, %q", row.Status, row.Reason)
+	}
+}
+
+func TestRunviewDockerLocalCostZero(t *testing.T) {
+	r := rec(runstore.StatusSucceeded, nil)
+	r.Execution = localExec
+	for _, e := range []*backend.Execution{nil, exec(backend.StateSucceeded)} {
+		row := Join(Input{Task: spec, Launch: launch, Record: r, Exec: e}, prices, now)
+		if !row.Cost.ComputeEstimated || row.Cost.ComputeUSD != 0 || row.Cost.TotalUSD != 2 {
+			t.Fatalf("cost = %+v", row.Cost)
+		}
+	}
+}
