@@ -304,7 +304,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	}
 	// The rig has something to apply, so the installation's step is a tick
 	// carrying what it did, not a skip or a plan.
-	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "changed") {
+	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "1 resource") {
 		t.Errorf("the stage that applied does not say so: %q\n%s", l, out)
 	}
 	path, log := onlyLog(t, "update")
@@ -720,7 +720,7 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	// second over the same installation, so it changes nothing, leaves no step
 	// line for the installation (D4441) and ends on the summary block (D4447).
 	log := newestLog(t, "update")
-	if !strings.Contains(errOut, "fugaro update 0.2.0 · ") || !strings.Contains(errOut, "nothing to change") || !strings.Contains(errOut, "Log: ") {
+	if !strings.Contains(errOut, "fugaro update 0.2.0 · ") || !strings.Contains(errOut, "steps unchanged") || !strings.Contains(errOut, "Log: ") {
 		t.Errorf("the summary block is not on stderr under --json:\n%s", errOut)
 	}
 	if !strings.Contains(log, convergeNoise) {
