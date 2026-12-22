@@ -6292,6 +6292,9 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	}
 	r.res.Config = path
 	if old != nil && bytes.Equal(old, data) {
+		if err := r.splitOneFile(path, old); err != nil {
+			return err
+		}
 		fmt.Fprintf(r.stageDetail(), "The local config %s is up to date.\n", path)
 		// The keys the migration cannot convert are named here too: the file is
 		// current and still holds them, so they are a state of the file and not
@@ -6387,6 +6390,29 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if old == nil {
 		r.noteSecondProject()
 	}
+	return nil
+}
+
+// splitOneFile moves the local keys a one-file config still holds inline into
+// the local half, so an update that changes nothing else leaves none in the
+// project file (D4689). The joined bytes are unchanged, so it asks nothing: no
+// cloud write is made and an agent's session may do it.
+func (r *initRun) splitOneFile(path string, joined []byte) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return userErr("reading %s: %v", path, err)
+	}
+	project, _, err := localcfg.SplitLocal(raw, localcfg.IsLocalKey)
+	if err != nil || bytes.Equal(raw, project) {
+		return nil
+	}
+	if _, err := backupConfigFile(path, time.Now()); err != nil {
+		return userErr("backing up the local config: %v", err)
+	}
+	if err := localcfg.WriteConfigFile(path, joined); err != nil {
+		return userErr("writing the local config: %v", err)
+	}
+	fmt.Fprintf(r.stageDetail(), "moved the local keys of %s to %s\n", path, localcfg.LocalHalfPath(path))
 	return nil
 }
 

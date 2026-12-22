@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -35,4 +36,63 @@ func TestUpdateConvergesToOneFile(t *testing.T) {
 	if !strings.Contains(string(obj), "secret_rotation_days: 30") {
 		t.Errorf("the newly shared key was not published:\n%s", obj)
 	}
+}
+
+// inlineLocalKeys folds the local half back into the project file, the shape
+// an older release left, so the joined document is the one it was.
+func inlineLocalKeys(t *testing.T, r *initRig) {
+	t.Helper()
+	lp := localcfg.LocalHalfPath(r.cfg)
+	local := rawFile(t, lp)
+	if err := os.Remove(lp); err != nil {
+		t.Fatal(err)
+	}
+	r.appendConfig(t, local)
+}
+
+// convergedRig is a rig whose first update has run, so the next one has
+// nothing of its own to write, and whose project file holds local keys inline.
+func convergedRig(t *testing.T) *initRig {
+	t.Helper()
+	r := updateRig(t)
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	inlineLocalKeys(t, r)
+	return r
+}
+
+func requireSplit(t *testing.T, r *initRig) {
+	t.Helper()
+	project := rawFile(t, r.cfg)
+	local := rawFile(t, localcfg.LocalHalfPath(r.cfg))
+	for _, k := range []string{"user:", "endpoints:"} {
+		if strings.Contains(project, k) || !strings.Contains(local, k) {
+			t.Errorf("%s was not moved to the local file:\nproject:\n%s\nlocal:\n%s", k, project, local)
+		}
+	}
+	if objs := r.gcs.Bucket(t, "fugaro-runs-"+initProject); objs != nil {
+		if _, _, err := objs.Read(t.Context(), infra.ProjectConfigObject); err == nil {
+			t.Errorf("the update wrote the project document")
+		}
+	}
+}
+
+// TestUpdateSkippedPublishKeepsLocalKeysLocal: an update whose publish is
+// skipped and that changes nothing else still splits a one-file config.
+func TestUpdateSkippedPublishKeepsLocalKeysLocal(t *testing.T) {
+	r := convergedRig(t)
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	requireSplit(t, r)
+}
+
+func TestUpdateInAnAgentSessionKeepsLocalKeysLocal(t *testing.T) {
+	r := convergedRig(t)
+	t.Setenv("CLAUDECODE", "1")
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	requireSplit(t, r)
 }
