@@ -1214,6 +1214,7 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 		}
 	}
 	out = append(out, policyEgressWidening(old, new)...)
+	out = append(out, policyPinWidening(old, new)...)
 	return append(out, policyContinueWidening(old, new)...)
 }
 

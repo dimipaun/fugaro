@@ -490,7 +490,7 @@ func initStages(e *initEngine) []initflow.Stage {
 	stages = append(stages, newCredentialsCopyStage(e))
 	// The re-checks of what was read before the service moved, in a slot of
 	// their own (initflow.Reread).
-	stages = append(stages, newRereadStage(e))
+	stages = append(stages, projectPinsStage{newRereadStage(e)})
 	// The catalog rebuild after the service it calls (initflow.CatalogImages).
 	stages = append(stages, newCatalogImagesStage(e))
 	// The craft efforts reach the node after the images and the service that

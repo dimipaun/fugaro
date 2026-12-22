@@ -15,14 +15,16 @@ var (
 	bitbucketUUID = regexp.MustCompile(`^\{[0-9a-fA-F-]{36}\}$`)
 )
 
-// ProjectForm splits `bitbucket/<ws>/@<KEY>/*` into its workspace and key. A
+// ProjectForm splits a project exclusion into its workspace and key:
+// `bitbucket/<ws>/<KEY>/<repo>`, or the older `bitbucket/<ws>/@<KEY>/*`. A
 // leading "@" is not a repository character, so it never reads as a name.
 func ProjectForm(entry string) (ws, key string, ok bool) {
 	segs := strings.Split(entry, "/")
-	if len(segs) != 4 || segs[0] != "bitbucket" || segs[3] != "*" || !strings.HasPrefix(segs[2], "@") {
-		return "", "", false
+	if len(segs) == 4 && segs[0] == "bitbucket" && strings.HasPrefix(segs[2], "@") {
+		return segs[1], segs[2][1:], segs[3] == "*"
 	}
-	return segs[1], segs[2][1:], true
+	ws, key, _, ok = projectpolicy.ProjectPattern(entry)
+	return ws, key, ok
 }
 
 func (c *Config) validateExcludeRepos(bad func(string, ...any)) {
@@ -79,14 +81,12 @@ func (c *Config) Excluded(canonical, projectKey, projectUUID string) (string, bo
 			}
 			continue
 		}
-		if !strings.HasPrefix(canonical, "bitbucket/"+ws+"/") {
-			continue
-		}
+		var pins projectpolicy.ProjectPins
 		if u := c.ExcludeProjectUUIDs[e]; u != "" {
-			if strings.EqualFold(u, projectUUID) {
-				return e, true
-			}
-		} else if strings.EqualFold(key, projectKey) {
+			pins = projectpolicy.ProjectPins{ws + "/" + key: u}
+		}
+		repo := e[strings.LastIndex(e, "/")+1:]
+		if projectpolicy.MatchProjectPattern("bitbucket/"+ws+"/"+key+"/"+repo, pins, canonical, projectpolicy.RepoProject{Key: projectKey, UUID: projectUUID}) {
 			return e, true
 		}
 	}

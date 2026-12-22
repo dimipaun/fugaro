@@ -21,6 +21,7 @@ type fakeProjects struct {
 	asked [][]string
 	keys  map[string]string // canonical to project key; "" is "none"
 	err   error
+	uuids map[string]string // pin answers by "<ws>/<key>"
 }
 
 func (f *fakeProjects) PersonProjects(_ context.Context, req creds.PersonProjectsRequest) (creds.PersonProjectsAnswer, error) {
@@ -31,6 +32,7 @@ func (f *fakeProjects) PersonProjects(_ context.Context, req creds.PersonProject
 			a.Repositories = append(a.Repositories, creds.RepositoryProject{Repository: r, Key: key})
 		}
 	}
+	a.Pins = f.uuids
 	return a, f.err
 }
 
