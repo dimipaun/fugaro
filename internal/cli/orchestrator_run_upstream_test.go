@@ -10,6 +10,7 @@ import (
 
 	"gocloud.dev/blob/memblob"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -18,7 +19,10 @@ func TestUpstreamRecordNewestOnPR(t *testing.T) {
 	ctx := context.Background()
 	b := memblob.OpenBucket(nil)
 	t.Cleanup(func() { b.Close() })
-	const slug = "owner-repo"
+	slug, err := task.Slug("github", "owner/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
 	put := func(id string, pr int, status runstore.Status, outcome runstore.Outcome) {
 		t.Helper()
 		s := runstore.Open(b, slug, id)
@@ -38,7 +42,10 @@ func TestUpstreamRecordNewestOnPR(t *testing.T) {
 	put(draft, 7, runstore.StatusSucceeded, runstore.OutcomeDraft)
 	put(running, 7, runstore.StatusRunning, runstore.OutcomeReady)
 	put(other, 8, runstore.StatusSucceeded, runstore.OutcomeReady)
-	v := &orchestratorRunView{bucket: b, warn: io.Discard}
+	env := func(provider string) *cloudEnv {
+		return &cloudEnv{lc: &localcfg.Config{Repos: map[string]localcfg.Repo{"owner/repo": {Provider: provider}, "owner/else": {Provider: provider}}}}
+	}
+	v := &orchestratorRunView{bucket: b, env: env("github"), warn: io.Discard}
 
 	rec, err := v.upstreamRecord(ctx, "Owner/Repo", []string{own, "20261107-140000-ffff"})
 	if err != nil || rec == nil || rec.RunID != follow {
@@ -52,5 +59,10 @@ func TestUpstreamRecordNewestOnPR(t *testing.T) {
 		if rec, err := v.upstreamRecord(ctx, repo, ids); rec != nil || err != nil {
 			t.Errorf("%s: %+v, %v, want nothing", name, rec, err)
 		}
+	}
+	// The same owner/name on another provider is another repository.
+	v.env = env("bitbucket")
+	if rec, err := v.upstreamRecord(ctx, "owner/repo", []string{own}); rec != nil || err != nil {
+		t.Errorf("another provider: %+v, %v, want nothing", rec, err)
 	}
 }

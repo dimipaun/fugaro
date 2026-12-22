@@ -12,7 +12,7 @@ import (
 
 // UpstreamRead is upstreamRecord: the newest ready, succeeded run record of
 // repo on the pull request the runs of one item opened or followed, and nil
-// where there is none (F21).
+// where there is none (F21). It warns of its own errors.
 type UpstreamRead func(ctx context.Context, repo string, runIDs []string) (*runstore.Record, error)
 
 // upstreamWait prefixes the crossPhases key of an item whose upstream is at
@@ -20,6 +20,12 @@ type UpstreamRead func(ctx context.Context, repo string, runIDs []string) (*runs
 const upstreamWait = "upstream:"
 
 const upstreamTransition = "-upstream"
+
+// upstreamAnswer is one upstream's read, a failed one kept so it is not repeated.
+type upstreamAnswer struct {
+	rec *runstore.Record
+	err error
+}
 
 // runIDsOf is every run id the state records for one item.
 func runIDsOf(s State, w WorkItem) []string {
@@ -51,7 +57,7 @@ func attemptLeft(s State, w WorkItem) bool {
 
 // upstreamState reads what w's `@item:` and publications_from upstreams allow:
 // dead is why one never will be built on, and wait that one is not yet.
-func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]*runstore.Record) (dead string, wait bool, err error) {
+func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]upstreamAnswer) (dead string, wait bool) {
 	for _, id := range w.Upstreams() {
 		up, ok := c.state.Item(id)
 		if !ok {
@@ -59,10 +65,10 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]*
 		}
 		switch up.Phase {
 		case PhaseCancelled:
-			return id + " was cancelled", false, nil
+			return id + " was cancelled", false
 		case PhaseFailed:
 			if !attemptLeft(c.state, up) {
-				return id + " failed with no attempt left", false, nil
+				return id + " failed with no attempt left", false
 			}
 			continue
 		case PhaseReview, PhaseDone:
@@ -83,13 +89,17 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]*
 			wait = true
 			continue
 		}
-		rec, ok := read[id]
+		got, ok := read[id]
 		if !ok {
-			if rec, err = c.tick.Upstream(ctx, up.Repo, runIDsOf(c.state, up)); err != nil {
-				return "", false, err
-			}
-			read[id] = rec
+			got.rec, got.err = c.tick.Upstream(ctx, up.Repo, runIDsOf(c.state, up))
+			read[id] = got
 		}
+		// Unreadable is not absent: the item waits, and the cycle goes on.
+		if got.err != nil {
+			wait = true
+			continue
+		}
+		rec := got.rec
 		if rec == nil && len(names) == 0 {
 			wait = true
 		}
@@ -98,19 +108,20 @@ func (c *cycle) upstreamState(ctx context.Context, w WorkItem, read map[string]*
 			found := false
 			if rec != nil {
 				// A name recorded twice is a publication nobody can take.
+				var err error
 				if p, found, err = rec.FindPublication(name); err != nil {
 					found = false
 				}
 			}
 			switch {
 			case !found || p.Status == runstore.PublicationFailed:
-				return id + " has no publication " + name, false, nil
+				return id + " has no publication " + name, false
 			case p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused:
 				wait = true
 			}
 		}
 	}
-	return "", wait, nil
+	return "", wait
 }
 
 // upstream holds the bound node's items until their upstreams can be built on,
@@ -121,24 +132,23 @@ func (c *cycle) upstream(ctx context.Context) error {
 			delete(c.cross, k)
 		}
 	}
-	read := map[string]*runstore.Record{}
+	read := map[string]upstreamAnswer{}
 	var ops []Op
 	var told []Notification
 	for _, w := range c.state.WorkItems {
 		if w.Phase.Done() || len(w.Upstreams()) == 0 {
 			continue
 		}
-		dead, wait, err := c.upstreamState(ctx, w, read)
-		if err != nil {
-			return err
-		}
+		dead, wait := c.upstreamState(ctx, w, read)
 		if wait || dead != "" {
 			if c.cross == nil {
 				c.cross = crossPhases{}
 			}
 			c.cross[upstreamWait+w.ID] = ""
 		}
-		if dead == "" {
+		// A full patch leaves the rest to the next cycle; their wait keys above
+		// still hold them.
+		if dead == "" || len(ops) >= MaxOps-1 {
 			continue
 		}
 		id := upstreamDecisionID(w.ID)
@@ -157,9 +167,6 @@ func (c *cycle) upstream(ctx context.Context) error {
 		}
 		if op.Phase != nil || op.Note != nil {
 			ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
-		}
-		if len(ops) >= MaxOps-1 {
-			break
 		}
 	}
 	if len(ops) == 0 {

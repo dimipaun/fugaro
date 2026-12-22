@@ -296,6 +296,32 @@ func TestCrossCycleBlocksWithEscalation(t *testing.T) {
 	}
 }
 
+// A loop across orchestrators that runs through `@item:` or publications_from is
+// found as one through depends_on is.
+func TestCrossCycleThroughUpstreamBlocks(t *testing.T) {
+	now := o6Now()
+	for name, edit := range map[string]func(*orchestrator.WorkItem){
+		"context":           func(w *orchestrator.WorkItem) { w.Context = []string{"owner/repo@item:wi-8"} },
+		"publications_from": func(w *orchestrator.WorkItem) { w.PublicationsFrom = []string{"wi-8:lib"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := workItemOf("wi-1")
+			own.DependsOn = []string{otherID + "/wi-9"}
+			mid := shardItem("wi-9", "the other orchestrator's work")
+			edit(&mid)
+			last := shardItem("wi-8", "what that work builds on")
+			last.DependsOn = []string{daemonID + "/wi-1"}
+			far := stateWithAQueuedItem(t, now)
+			far.AgentID = otherID
+			far.WorkItems = []orchestrator.WorkItem{mid, last}
+			h, _ := twoOrchestrators(t, o6Node(t, now, o6ApprovedBy(own, now.Add(-time.Hour))), far, now)
+			if rep := h.step(); rep.Blocked != 1 {
+				t.Fatalf("the cycle blocked %d items where wi-1 is on a loop", rep.Blocked)
+			}
+		})
+	}
+}
+
 // TestCrossCycleWritesOnlyOwnState is the amendment D3220 carries: each
 // orchestrator in the cycle sets its own items blocked and never writes
 // another's. What this test holds is the far orchestrator's node itself — its

@@ -2,6 +2,8 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -180,5 +182,52 @@ func TestRetentionKeepsAnUpstream(t *testing.T) {
 				t.Errorf("the compaction aged %d items and kept the named one: %v", len(rep.Aged), ok)
 			}
 		})
+	}
+}
+
+// Forty dead dependents are more than one patch takes: the ones left for the
+// next cycle must not launch meanwhile.
+func TestDeadUpstreamPastOnePatchLaunchesNone(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.RunID = orchestrator.PhaseReview, upRun
+	items := []orchestrator.WorkItem{a}
+	for i := range 40 {
+		w := workItemOf(fmt.Sprintf("b%02d", i))
+		byPublication(&w)
+		items = append(items, o6ApprovedBy(w, now))
+	}
+	h := newHarness(t, tickState(t, now, items, nil), now, "20261107-120000-bbbb")
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+		return upRecord(runstore.Publication{Name: "lib", Status: runstore.PublicationFailed}), nil
+	}
+	h.step()
+	h.step()
+	got := h.state()
+	if len(got.Intents) != 0 {
+		t.Fatalf("%d dependents of a failed publication launched", len(got.Intents))
+	}
+	for _, w := range got.WorkItems[1:] {
+		if w.Phase != orchestrator.PhaseBlocked {
+			t.Fatalf("%s is %s, not blocked", w.ID, w.Phase)
+		}
+	}
+}
+
+func TestUpstreamReadErrorHoldsOnlyItsDependents(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.RunID = orchestrator.PhaseReview, upRun
+	b := workItemOf("b")
+	byPublication(&b)
+	items := []orchestrator.WorkItem{a, o6ApprovedBy(b, now), o6ApprovedBy(workItemOf("c"), now)}
+	h := newHarness(t, tickState(t, now, items, nil), now, "20261107-120000-bbbb")
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+		return nil, errors.New("bucket unavailable")
+	}
+	h.step()
+	got := h.state()
+	if len(got.Intents) != 1 || orchestrator.IntentItem(got.Intents[0].ID) != "c" || len(got.Decisions) != 0 {
+		t.Fatalf("intents %+v, decisions %+v, want c alone launched", got.Intents, got.Decisions)
 	}
 }

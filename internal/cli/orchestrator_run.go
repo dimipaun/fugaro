@@ -891,7 +891,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// was and rebuilds after it.
 		Nodes:    d.nodes,
 		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn},
-		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, warn: d.warn}).upstreamRecord,
+		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
 		Launcher: d.launcher,
 		// The project's claims (D3209): the daemon takes the claim of a plan
 		// task or a backlog item before it starts the run for it and settles it
@@ -1974,10 +1974,20 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 //
 // shortcut: a run whose index entry is gone is not seen (D2964); scan the
 // recent runs beside the index if that ever picks a stale record.
-func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, runIDs []string) (*runstore.Record, error) {
+func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, runIDs []string) (_ *runstore.Record, err error) {
+	defer func() {
+		if err != nil {
+			fmt.Fprintf(v.warn, "cannot read the upstream runs of %s, so its dependents wait: %s\n", safetext.Field(repo), safetext.OneLine(err.Error()))
+		}
+	}()
 	want, err := task.CanonicalRepo(repo)
 	if err != nil {
-		return nil, nil
+		return nil, err
+	}
+	// The slug carries the provider, which owner/name alone does not.
+	wantSlug, err := v.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	if err != nil {
+		return nil, err
 	}
 	// A run id starts with its mint time, so the newest sorts first.
 	ids := slices.Clone(runIDs)
@@ -2000,7 +2010,7 @@ func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, r
 	slug, pr := "", 0
 	for _, id := range ids {
 		s, run, err := runstore.Locate(ctx, v.bucket, id)
-		if errors.Is(err, runstore.ErrNotFound) {
+		if errors.Is(err, runstore.ErrNotFound) || err == nil && s != wantSlug {
 			continue
 		}
 		if err != nil {
