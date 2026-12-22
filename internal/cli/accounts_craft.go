@@ -127,7 +127,7 @@ func runAccountsCraftSet(cmd *cobra.Command, name string, o accountsAccessOption
 // and a person at their terminal read the same answer, and neither is asked
 // anything (D1540).
 func accountsRetiredAccess(key string) error {
-	return userErr("%s is retired: which credential reaches a model is the project's routing table now, so `fugaro routing set` writes the entry (`fugaro routing ls` shows it), and a subscription account has to sit in a pool first (`fugaro accounts pool add`); nothing was written", key)
+	return userErr("%s is retired: which credential reaches a model is the project's routing table now, so `fugaro routing set` writes the entry (`fugaro routing ls` shows it), and a subscription account has to sit in a pool first (`fugaro accounts pool add --shared`); nothing was written", key)
 }
 
 func newAccountsCraftRmCmd() *cobra.Command {

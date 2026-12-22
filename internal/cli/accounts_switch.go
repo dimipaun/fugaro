@@ -212,7 +212,7 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 			pluginwire.Printable(from), accountsAliasSetCommand(from, to), pluginwire.Printable(to))
 	}
 	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return p.Name == from }) {
-		return userErr("pools.%s is a pool, and a pool is a list of credentials whose members are chosen inside a run, at the stage boundary: pointing the craft that names it at one account would change which credential this project spends without changing the pool's own answer, and a run already going resolves its member from the node — point the craft at the account itself, or change the pool with `fugaro accounts pool add --shared` and `fugaro accounts pool rm --shared`; nothing was written",
+		return userErr("pools.%s is a pool, and a pool is a list of credentials whose members are chosen inside a run, at the stage boundary: pointing the craft that names it at one account would change which credential this project spends without changing the pool's own answer, and a run already going resolves its member from the node — point the craft at the account itself, or change the pool with `fugaro accounts pool add --shared` and `fugaro accounts pool rm`; nothing was written",
 			pluginwire.Printable(from))
 	}
 	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return slices.Contains(p.Members, from) }) {
@@ -289,7 +289,7 @@ func accountsSwitchLines(cmd *cobra.Command, keys []accountsSwitchKey, from, to 
 // governs now and names the write that changes it.
 func accountsSwitchRetiredLines(cmd *cobra.Command, lc *localcfg.Config, from string) {
 	for _, craft := range accountsSwitchRetiredCrafts(lc, from) {
-		fmt.Fprintf(cmd.OutOrStdout(), "crafts.%s.access names %s and stays where it is: which credential a craft's calls go out on is the project's routing table now, so `fugaro routing set` writes it, and a subscription account goes in a pool first (`fugaro accounts pool add`)\n",
+		fmt.Fprintf(cmd.OutOrStdout(), "crafts.%s.access names %s and stays where it is: which credential a craft's calls go out on is the project's routing table now, so `fugaro routing set` writes it, and a subscription account goes in a pool first (`fugaro accounts pool add --shared`)\n",
 			craft, pluginwire.Printable(from))
 	}
 }
