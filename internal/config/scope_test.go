@@ -198,11 +198,6 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"agent.crafts.security-review.access": InRepo,
 		"agent.crafts.merge-judge.model":      InProject,
 		"agent.crafts.merge-judge.access":     InRepo,
-		"agent.crafts.coder.effort":           InProject,
-		"agent.crafts.review.effort":          InProject,
-		"agent.crafts.senior-review.effort":   InProject,
-		"agent.crafts.security-review.effort": InProject,
-		"agent.crafts.merge-judge.effort":     InProject,
 		// The retired grades' models stay lifted keys (D4577).
 		"model_grades.strong.model":        InNoLayer,
 		"model_grades.strongest.model":     InNoLayer,

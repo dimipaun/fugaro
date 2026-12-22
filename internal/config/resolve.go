@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -250,7 +251,7 @@ func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Con
 	if ps := anchorProblems(repo, l); len(ps) > 0 {
 		return nil, nil, ps
 	}
-	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: ignored}
+	res := &Resolution{Sources: map[string]string{}, LayerSHA256: l.SHA256, Lifted: lifted, Retired: retired, IgnoredKeys: append(slices.Clone(ignored), l.ignored...)}
 	m := &mergeState{sources: res.Sources}
 	merged, profileOf, ps := layerMerge(tree, repo, l, m)
 	if len(ps) > 0 {
@@ -982,7 +983,7 @@ func setsMergeJudgeCraft(tree map[string]any) bool {
 // is written as something other than a mapping (which the block's own decode
 // refuses anyway). A null leaf and an empty block count, which is why this is
 // not a value read: `crafts: { merge-judge: }` and `merge-judge: {}` are the
-// same line to a runner older than mergeJudgeSince as a block naming a model
+// same line to a runner older than the key as a block naming a model
 // and an access. The other four crafts are not asked about: their keys are
 // 0.24.0's and an older runner's decoder knows them.
 func mergeJudgeCraftKey(agent any) bool {

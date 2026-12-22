@@ -1661,10 +1661,10 @@ func (r *run) checkBudget(ctx context.Context) error {
 	if err := r.checkImages(ctx); err != nil {
 		return err
 	}
-	for _, w := range config.PinWarnings(r.cfg.Agent, s.Prices) {
+	for _, w := range r.pinWarnings(s.Prices) {
 		r.d.Log.Warn("model pin: "+w.String(), "code", w.Code)
 	}
-	if catalogStale(s.Prices, r.cfg.Agent.PinnedModels()) {
+	if catalogStale(s.Prices, r.namedModels()) {
 		// One line per run, whatever the mode: the models this run is pinned
 		// to are charged the dearest end of their tier's range, and
 		// result.json says what was charged once the run is over (design §7,
@@ -1801,6 +1801,40 @@ func (r *run) judgeAgents() []modelAgent {
 	ma := modelAgent{agent: a, path: judgeModelPath, slot: coderPinPath}
 	ma.agent.Models.Coder = r.judgeModel
 	return []modelAgent{ma}
+}
+
+// model is the model the copy carries in the slot the check reads it from.
+func (ma modelAgent) model() string {
+	if ma.slot == reviewerPinPath {
+		return ma.agent.Models.Reviewer
+	}
+	return ma.agent.Models.Coder
+}
+
+// namedModels are the models the run is about to charge: its pins and every
+// model modelAgents gathers.
+func (r *run) namedModels() []string {
+	out := r.cfg.Agent.PinnedModels()
+	for _, ma := range r.modelAgents() {
+		out = append(out, ma.model())
+	}
+	return out
+}
+
+// pinWarnings are the run's own pin warnings plus the merge judge's, which
+// config.PinWarnings cannot see: the judge's model is the craft's, resolved
+// into no slot of the agent. The diagnose and level models are the agent's own.
+func (r *run) pinWarnings(prices *pricing.Table) []config.Problem {
+	ps := config.PinWarnings(r.cfg.Agent, prices)
+	for _, ma := range r.judgeAgents() {
+		for _, p := range config.PinWarnings(ma.agent, prices) {
+			if p.Path == ma.slot {
+				p.Path = ma.path
+				ps = append(ps, p)
+			}
+		}
+	}
+	return ps
 }
 
 // modelAgents are every model the model checks judge beyond the run's own

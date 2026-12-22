@@ -931,3 +931,17 @@ func ValidateCrafts(c Crafts) []Problem {
 	}
 	return ps
 }
+
+// ValidateCraftEfforts holds each craft's effort to Efforts. It is apart from
+// ValidateCrafts because a repository's file is validated by that one before
+// its lifted keys are dropped, and a repository's effort is ignored, not
+// refused (D4632); only the published node refuses one.
+func ValidateCraftEfforts(c Crafts) []Problem {
+	var ps []Problem
+	for _, name := range CraftNames {
+		if e := c.Of(name).Effort; e != "" && !ValidEffort(e) {
+			ps = append(ps, Problem{Path: "agent.crafts." + name + ".effort", Message: fmt.Sprintf("%q must be one of %s", e, strings.Join(Efforts, ", "))})
+		}
+	}
+	return ps
+}

@@ -4046,12 +4046,6 @@ func (r *initRun) askCovered(what string) (confirmed, reachable bool, err error)
 	return r.askClass(what, true)
 }
 
-// resourceManagerRetries are the waits between reads of the project's
-// number after Cloud Resource Manager was enabled, while the enable
-// propagates: a few minutes in all. Tests replace them.
-var resourceManagerRetries = []time.Duration{5 * time.Second, 10 * time.Second, 15 * time.Second, 30 * time.Second,
-	30 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second}
-
 // resourceManager makes sure the project's number can be read, which
 // discovery and the state bucket check need before any apply. When the
 // Cloud Resource Manager API is disabled (a fresh project: Terraform would
@@ -4086,11 +4080,11 @@ func (r *initRun) resourceManager(ctx context.Context, c *infra.Clients) error {
 		if !errors.As(err, &sd) {
 			return initErr(err)
 		}
-		if i == len(resourceManagerRetries) {
+		if i == len(infra.PropagationRetries) {
 			break
 		}
-		wait := resourceManagerRetries[i]
-		fmt.Fprintf(stderr, "waiting for the Cloud Resource Manager API to answer while the enable propagates (%d of %d, next try in %s)\n", i+1, len(resourceManagerRetries), wait)
+		wait := infra.PropagationRetries[i]
+		fmt.Fprintf(stderr, "waiting for the Cloud Resource Manager API to answer while the enable propagates (%d of %d, next try in %s)\n", i+1, len(infra.PropagationRetries), wait)
 		select {
 		case <-ctx.Done():
 			return remote(ctx.Err())
@@ -4945,13 +4939,16 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 // install stands up or re-converges the installation: discovery, the state
 // bucket, the runs bucket's viewers, then plan, guard, confirm and apply,
 // and the local config.
-func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) error {
+func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) (written bool, err error) {
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
 	if err != nil || stop {
-		return err
+		return false, err
 	}
 	// 8. The local config.
-	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
+	if err := r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // refinedJobs completes the spec's jobs and budget block from the cloud, in

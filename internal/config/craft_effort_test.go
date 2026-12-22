@@ -7,12 +7,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestCraftEffortRoundTripsAndPassesTheLayer(t *testing.T) {
-	l := mustLayer(t, liftLayerHead+"defaults: {agent: {crafts: {coder: {effort: high}}}}\n")
-	got := l.Defaults.Agent.Crafts.Of(CraftCoder)
-	if got.Effort != "high" {
-		t.Fatalf("layer effort = %q, want high", got.Effort)
-	}
+func TestCraftEffortRoundTrips(t *testing.T) {
+	got := Craft{Model: "m", Effort: "high"}
 	for name, enc := range map[string]func(any) ([]byte, error){"yaml": yaml.Marshal, "json": json.Marshal} {
 		b, err := enc(got)
 		if err != nil {

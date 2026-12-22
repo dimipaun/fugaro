@@ -1039,10 +1039,11 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		ask.Slug = testSlug(t, testOtherRepoPath)
 		ask.Repo = testOtherRepo
 		ask.Account = profileAccount()
+		ask.ProfileJob = gcp.ProfileJobName("standard", testProfileDefault)
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		if !strings.Contains(e.Message, "account") {
-			t.Errorf("the refusal does not name the account: %s", e.Message)
+		if !strings.HasSuffix(e.Message, refusalProfile) {
+			t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalProfile)
 		}
 		f.nothingWritten(t)
 	})
@@ -1340,5 +1341,106 @@ func TestProfileJobsForAreDeployedJobs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func workflowPinPolicy(t *testing.T, pins string) func(*svc, *Config) {
+	t.Helper()
+	return rs1PolicyFrom(t, rs1Mapping+`, "workflow_images": {`+pins+`}`, true)
+}
+
+func (f *tickets) askJob(t *testing.T, workflow, entry string) (*httptest.ResponseRecorder, []byte) {
+	t.Helper()
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	ask.Workflow = workflow
+	ask.ProfileJob = gcp.ProfileJobName("standard", entry)
+	return f.ask(t, f.person(testLauncherAccount), ask)
+}
+
+func TestTicketAdmitsTheWorkflowImagesJob(t *testing.T) {
+	f := newTickets(t, workflowPinPolicy(t, `"`+testRepo+`/web": "`+testProfileOther+`"`))
+	rec, body := f.askJob(t, "web", testProfileOther)
+	f.issued(t, rec, body)
+}
+
+func TestTicketRefusesAnotherWorkflowsJob(t *testing.T) {
+	for _, tc := range []struct{ name, workflow, entry string }{
+		{"the repository's job for a pinned workflow", "web", testProfileEntry},
+		{"the pinned job for an unpinned workflow", "api", testProfileOther},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t, workflowPinPolicy(t, `"`+testRepo+`/web": "`+testProfileOther+`"`))
+			rec, body := f.askJob(t, tc.workflow, tc.entry)
+			e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+			if !strings.HasSuffix(e.Message, refusalJobNotMapped) {
+				t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalJobNotMapped)
+			}
+			f.nothingWritten(t)
+		})
+	}
+}
+
+func TestTicketFallsThroughADroppedWorkflowKey(t *testing.T) {
+	// A key update dropped is an absent key, and the node refuses an empty one.
+	f := newTickets(t, workflowPinPolicy(t, `"`+testRepo+`/api": "`+testProfileOther+`"`))
+	rec, body := f.askJob(t, "web", testProfileEntry)
+	f.issued(t, rec, body)
+}
+
+func TestTicketRefusesAnUnadmittingProfileWithItsOwnReason(t *testing.T) {
+	doc := strings.ReplaceAll(rs1PolicyNode(rs1Mapping, true), `["`+testRepo+`", "`+testOtherRepo+`"]`, `["`+testRepo+`"]`)
+	f := newTickets(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
+	ask := f.goodAsk()
+	ask.Slug, ask.Repo = testSlug(t, testOtherRepoPath), testOtherRepo
+	ask.Account = profileAccount()
+	ask.ProfileJob = gcp.ProfileJobName("standard", testProfileDefault)
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	if !strings.HasSuffix(e.Message, refusalProfile) {
+		t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalProfile)
+	}
+}
+
+// A profile's own allow_repos does not narrow Admits: `elsewhere` serves what
+// the project enrols, so its job for the repository is a mapped job.
+func TestTicketRefusesAProfileThatDoesNotAdmitTheRepo(t *testing.T) {
+	f := newTickets(t, rs1Policy(t))
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	ask.ProfileJob = gcp.ProfileJobName("nosuch", testProfileEntry)
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	if !strings.HasSuffix(e.Message, refusalJobNotMapped) {
+		t.Errorf("the refusal is %q, want it to end %q", e.Message, refusalJobNotMapped)
+	}
+}
+
+func TestTicketRefusalIsShortAndNamesUpdate(t *testing.T) {
+	if got := requestRefused + refusalJobNotMapped; len(got) >= 140 || !strings.Contains(got, "fugaro update") {
+		t.Errorf("the ticket's refusal is %d bytes and reads %q", len(got), got)
+	}
+}
+
+func TestRunScopeAdmitsTheWorkflowImagesJob(t *testing.T) {
+	s := newSvcWith(t, workflowPinPolicy(t, `"`+testRepo+`/web": "`+testProfileOther+`"`))
+	id := Identity{JobClass: ClassProfileJob, Repo: testRepo, Slug: s.slug}
+	for _, tc := range []struct {
+		workflow, entry string
+		ok              bool
+	}{
+		{"web", testProfileOther, true},
+		{"web", testProfileEntry, false},
+		{"api", testProfileEntry, true},
+		{"api", testProfileOther, false},
+	} {
+		scope := identitywire.RunScope{Repo: s.slug, Workflow: tc.workflow, Job: gcp.ProfileJobName("standard", tc.entry)}
+		err := s.server.profileJobScope(context.Background(), id, scope, true)
+		if (err == nil) != tc.ok {
+			t.Errorf("workflow %q on %q: err = %v, want ok %v", tc.workflow, tc.entry, err, tc.ok)
+		}
+		if err != nil && !strings.HasSuffix(err.Error(), refusalRunJob) {
+			t.Errorf("the refusal is %q, want it to end %q", err, refusalRunJob)
+		}
 	}
 }

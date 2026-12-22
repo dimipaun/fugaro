@@ -2,6 +2,12 @@ package runstore
 
 import "math"
 
+// RouteClassContinue names the calls the credentials service served after a
+// subscription token's included usage ran out, on a `continue:` step: the
+// account bills them as extra usage, so they carry no USD figure Fugaro can
+// vouch for and the budget block does not count them (credsrv-on-exhausted O1).
+const RouteClassContinue = "continue"
+
 // Cost bases (design §10.1).
 const (
 	BasisAPIList      = "api-list"     // vertex or api-key: list-price billing

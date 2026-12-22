@@ -639,3 +639,20 @@ func TestUnverifiedPriceWarns(t *testing.T) {
 		t.Fatalf("an owner's full price still warns: %v", ws)
 	}
 }
+
+// TestPinWarningsCoverTheDiagnoseModel: the diagnose model is a model the cap
+// counts, so an unverified one warns under its own key, and one that is a pin
+// warns once as that pin.
+func TestPinWarningsCoverTheDiagnoseModel(t *testing.T) {
+	a := pinnedAgent()
+	a.Models.Diagnose = "deepseek/deepseek-v4-flash"
+	ws := PinWarnings(a, placeholderPrices())
+	if got := paths(ws); got != "agent.models.diagnose" || ws[0].Code != CodeUnverifiedPrice {
+		t.Fatalf("an unverified diagnose model warned under %q: %v", got, ws)
+	}
+	b := pinnedAgent()
+	b.Models.Diagnose = b.Models.Coder
+	if ws := PinWarnings(b, pricing.Embedded()); len(ws) != 0 {
+		t.Errorf("a diagnose model that is a pin warned again: %v", ws)
+	}
+}

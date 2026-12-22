@@ -931,66 +931,6 @@ func validateReviewAgainstTask(t *testing.T, lines string) validateOutput {
 // step, and a release that landed them elsewhere would otherwise keep refusing
 // images that can run them.
 
-// TestRecipesSkewRefusesMergeJudgeOnAnImageWithoutTheStep: the judge's recipe
-// needs a job image whose runner holds the merge_judge step, which is a
-// release later than the mode the recipe runs in (mergeJudgeSince, E6). 0.24.0
-// reads mode: evaluate — the mode the judge's task carries, so the evaluate
-// gate admits the launch — and refuses the step outright ("is not a step
-// type"), so the run dies at bootstrap with the launch already paid for and
-// nothing judged. What judges it is therefore the recipe's own constructs,
-// from the text a catalog launch carries, and the catalog's name for a task
-// that carries none.
-
-// TestMergeJudgeSinceHasAReleaseBullet: mergeJudgeSince names 0.25.0, which is
-// not tagged, so docs/release.md's Before-you-tag list is what holds the
-// constant to the release actually cut — the job every other *Since constant's
-// bullet does (TestEvaluateSinceHasAReleaseBullet). Nothing else ties the
-// number the gate accepts to the release whose runner holds the merge_judge
-// step, and a release that landed the step elsewhere would otherwise keep
-// refusing images that have it.
-
-// mergeJudgeCraftSkewHead is configSkewHead with the judge's craft written, the
-// repository half of the key this gate judges. The block is written empty —
-// which sets neither half of the craft and so inherits both — because it is the
-// key an older runner's KnownFields decoder refuses and not the values it
-// holds: the same reason visionSkewHead's slot is judged whatever it names.
-const mergeJudgeCraftSkewHead = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent: { crafts: { merge-judge: {} } }\n"
-
-// mergeJudgeCraftSkewLayer is the project layer
-// TestRunRefusesTheLayersMergeJudgeCraftOnAnOlderBaseImage publishes:
-// testProjectLayer's own text with the key written under defaults.agent.crafts,
-// its other home (config.Scopes: InProject | InRepo). The block is written
-// empty — which sets neither half of the craft — for visionSkewLayer's reason:
-// the layer's text writes the key, an older runner refuses it whatever it
-// holds, and a gate that read the resolved craft would see the coder's and
-// launch. A null leaf is not an option here, as it is for the vision slot: a
-// craft is a block of keys, so the layer's own validator refuses `merge-judge:`
-// before any runner meets it.
-const mergeJudgeCraftSkewLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n  git: { provider: github }\n  agent: { crafts: { merge-judge: {} } }\nprofiles:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\ndefault_profile: svc\n"
-
-// TestMergeJudgeCraftSinceRefusesAnOlderImage is mergeJudgeSince's gate on the
-// judge's craft, the half the finding that added it named: a repository whose
-// fugaro.yaml writes agent.crafts.merge-judge launched against a job image
-// older than the release was deployed and then died at bootstrap, on a key
-// nobody could do anything about any more — "field merge-judge not found in
-// type config.Crafts", refused by the runner's own strict decoder. The judge is
-// the workflow's build record, as it is for every other per-workflow image gate
-// (checkImageSince), and the key is what is judged and not the craft it names.
-
-// TestMergeJudgeCraftSinceAllowsTheReleaseItself: the boundary is the
-// constant's own — one release below is refused, the constant's release and one
-// above launch — and a configuration that writes no judge craft is never held
-// to it, which is the shape every other key's gate has. The control is also the
-// gate's scope: the four other crafts are 0.24.0's keys, so a file that writes
-// them is admitted on the image below.
-
-// TestRunRefusesTheLayersMergeJudgeCraftOnAnOlderBaseImage: the key's other home
-// is the project layer, and the subject says so — that key is the operator's to
-// remove and it breaks every repository of the project whose job image is
-// older, while the repository's own file says nothing about it. The layer
-// writes the key with nothing under it, so a gate that read the resolved craft
-// would launch a run that dies at bootstrap on a line the operator did write.
-
 // TestPairImageWhy: a pair is dropped when either judge of the job image — the
 // installation's base image or the base its build record was built FROM —
 // predates abSince, and sampled on when neither can show a release at all.

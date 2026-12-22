@@ -913,10 +913,26 @@ func (r *Repo) CommitAllExcept(ctx context.Context, msg string, except []string)
 // relative to the root, as ChangedPaths returns them. A submodule path is
 // refused, so the push it guards fails rather than carry the change.
 func (r *Repo) RestorePaths(ctx context.Context, rev, msg string, paths []string) error {
-	if !IsFullSHA(rev) {
-		return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+	from := make([]PathRev, len(paths))
+	for i, p := range paths {
+		from[i] = PathRev{Path: p, Rev: rev}
 	}
-	for _, p := range paths {
+	return r.RestorePathsFrom(ctx, msg, from)
+}
+
+// PathRev names a path and the commit RestorePathsFrom puts it back to.
+type PathRev struct{ Path, Rev string }
+
+// RestorePathsFrom is RestorePaths with a commit of its own for each path, all
+// in one commit.
+func (r *Repo) RestorePathsFrom(ctx context.Context, msg string, from []PathRev) error {
+	paths := make([]string, len(from))
+	for i, f := range from {
+		paths[i] = f.Path
+		rev, p := f.Rev, f.Path
+		if !IsFullSHA(rev) {
+			return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+		}
 		if entry, err := r.TreeEntry(ctx, rev, p); err != nil {
 			return err
 		} else if strings.HasPrefix(entry, "160000 ") {
