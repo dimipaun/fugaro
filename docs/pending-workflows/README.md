@@ -4072,4 +4072,4 @@ dispatch after the copy-in shows.
 
 **Status: staged and pending (2026-12-22).** The console's unit suite as a `ci.yml` job, selected by raw path: `ciselect`'s `console` output is true when a changed path is under `console/` or `internal/cli/`, and on a full run.
 
-**Copy in.** Apply the three edits in `docs/pending-workflows/ci-console-unit.yml.snippet` to `.github/workflows/ci.yml` (a `console` output of `select`, its `echo` line, and the `console-unit` job), commit, run `gh workflow run ci --ref main`, then delete the snippet and this section. The job is not named in `scripts/release-gate.sh`.
+**Copy in.** Apply the three edits in `docs/pending-workflows/ci-console-unit.yml.snippet` to `.github/workflows/ci.yml` (a `console` output of `select`, its `echo` line, and the `console-unit` job), commit, run `gh workflow run ci --ref main`, then delete the snippet and this section. The job carries `continue-on-error: true` and is not named in `scripts/release-gate.sh`: a console failure leaves the run green, so it never blocks a CLI tag (a failed job shows its own step red).

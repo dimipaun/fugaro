@@ -10,13 +10,14 @@
 #
 #       echo "console=$(jq -r '.console' select.json)"
 #
-# 3. A new job, beside `rules`. Not in scripts/release-gate.sh's names: it runs
-#    only when `console/` or `internal/cli/` changed, and a conditional job
-#    would block a tag.
+# 3. A new job, beside `rules`. `continue-on-error: true` keeps a console
+#    failure out of the run's conclusion, which scripts/release-gate.sh reads
+#    (run_red), so it cannot block a CLI tag; the job is not in the gate's names.
 
   console-unit:
     needs: select
     if: needs.select.outputs.console == 'true'
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
