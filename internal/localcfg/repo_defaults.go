@@ -34,6 +34,15 @@ func (c *Config) FillRepoDefaults(layerProvider string) {
 	c.Repos = repos
 }
 
+// FillLike fills c the way src was filled, so a config re-read from the same
+// file strips on write what src's fill would put back. An unfilled src fills
+// nothing.
+func (c *Config) FillLike(src *Config) {
+	if src.filled {
+		c.FillRepoDefaults(src.layerProvider)
+	}
+}
+
 // SetBaseBranch moves the project's base branch. An entry that held the old one
 // only by the fill follows it, or Marshal would write the old branch into it.
 func (c *Config) SetBaseBranch(b string) {
