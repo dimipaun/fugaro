@@ -658,6 +658,9 @@ func (c *call) fail(err error) {
 	case errors.Is(err, errNotAdmin):
 		c.refuse(credsvc.StatusUnverified, ErrorNotAdmin,
 			"the project-shared prefix is written by a project admin, and the derived admin list does not name this caller")
+	case errors.Is(err, errAdminListMissing):
+		c.refuse(credsvc.StatusUnavailable, ErrorStateUnavailable,
+			"the intake's admin list (admin/intake-admins.json) is missing or unreadable: run fugaro update")
 	case errors.Is(err, errNoSuchSecret):
 		c.refuse(http.StatusNotFound, ErrorNoSuchSecret,
 			"the intake has no such container under this caller's prefix")

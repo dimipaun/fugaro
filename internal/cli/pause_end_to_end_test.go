@@ -148,6 +148,9 @@ type pauseWorld struct {
 	state   string
 	managed string
 	logs    *lockedSlogBuf
+	// svcLog is the credentials service's own log: the decision line and the
+	// continue line the three outcomes are read back from.
+	svcLog lockedSlogBuf
 
 	// rewrites is the fixture's git host, held here rather than installed once:
 	// a `insteadOf` rewrite of the repository's own origin URL hides the
@@ -291,6 +294,7 @@ func (w *pauseWorld) pauseAnswers() {
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          w.side.outside.client(),
 		GCPProject:      "proj-1234",
+		Log:             slog.New(slog.NewTextHandler(&w.svcLog, nil)),
 		// The identity half (LM18, C1): the issuer a launcher of this release
 		// reaches for its run's ticket, and the run for the claim that turns it
 		// into a token. Signer is the account the fixture's IAM endpoint signs
@@ -1328,6 +1332,61 @@ func TestPauseEndToEnd(t *testing.T) {
 	t.Run("pause and resume", testPauseAndResume)
 	t.Run("a run that cannot be paused halts at once", testPauseHaltsAtOnce)
 	t.Run("a cancelled pause is not resumed", testPauseCancelled)
+	t.Run("on_exhausted: pause, halt and continue", testOnExhaustedOutcomes)
+}
+
+// testOnExhaustedOutcomes drives one exhausted chain to each of the three
+// outcomes the published on_exhausted list chooses (credsrv-on-exhausted I1) and
+// reads each from the service's own decision line, the run's record and, for a
+// continued call, its route class.
+func testOnExhaustedOutcomes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		steps  func(token string, now time.Time) []string
+		status runstore.Status
+		// decided is the action the decision line names; "" when no pause is
+		// decided because the call is served.
+		decided string
+		cont    bool
+	}{
+		{"pause", func(string, time.Time) []string { return []string{"pause"} }, runstore.StatusPaused, "pause", false},
+		{"halt", func(string, time.Time) []string { return []string{"halt"} }, runstore.StatusHalted, "halt", false},
+		{"continue", func(token string, now time.Time) []string {
+			return []string{"continue:" + token + "@" + now.Add(time.Hour).UTC().Format(time.RFC3339), "pause"}
+		}, runstore.StatusSucceeded, "", true},
+		{"a continue behind a halt", func(token string, now time.Time) []string {
+			return []string{"halt", "continue:" + token + "@" + now.Add(time.Hour).UTC().Format(time.RFC3339), "pause"}
+		}, runstore.StatusHalted, "halt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := pauseWorldUp(t)
+			names := w.chainNames(t, chainModel)
+			steps := tc.steps(names[0], w.now)
+			w.publish(t, func(node map[string]any) { node["pause"] = map[string]any{"on_exhausted": steps} })
+			w.markAll(t, time.Hour)
+			stages := []sharedJobE2EStep{exhaustingStage(pauseSession)}
+			if tc.cont {
+				stages = []sharedJobE2EStep{servedStage("continued", "pr.md"), review("ship", 0), review("ship", 0)}
+			}
+			rec, err := w.leg(t, w.pauseSpec(t, pauseRunID), stages...)
+			if err != nil {
+				t.Fatalf("the run ended with %v: %s", err, w.svcLog.String())
+			}
+			if rec == nil || rec.Status != tc.status {
+				t.Fatalf("the run's record says %s, want %s: %s", statusOf(rec), tc.status, w.svcLog.String())
+			}
+			log := w.svcLog.String()
+			if got := strings.Contains(log, "a pause was decided"); got != (tc.decided != "") {
+				t.Errorf("decision line present: %v, want %v: a served call decides nothing\n%s", got, tc.decided != "", log)
+			}
+			if tc.decided != "" && !strings.Contains(log, "action "+tc.decided) {
+				t.Errorf("the decision line does not say action %s:\n%s", tc.decided, log)
+			}
+			if got := strings.Contains(log, "route_class="+runstore.RouteClassContinue); got != tc.cont {
+				t.Errorf("route class %q logged: %v, want %v:\n%s", runstore.RouteClassContinue, got, tc.cont, log)
+			}
+		})
+	}
 }
 
 // testPauseAndResume is the acceptance's own sentence, in order.

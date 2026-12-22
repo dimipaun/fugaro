@@ -286,7 +286,7 @@ func TestAccountsAddManagedRefusesAWideningInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("a widening was applied in a coding agent's session:\n%s", out)
 	}
@@ -330,7 +330,7 @@ func TestAccountsAddManagedRefusesClaudeInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--claude")
+	out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a", "--claude")
 	if err == nil {
 		t.Fatalf("a run carrying a token entry was admitted:\n%s", out)
 	}
@@ -365,7 +365,7 @@ func TestAccountsAddManagedRefusesACredentialInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--type", "claude-oauth")
+	out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a", "--type", "claude-oauth")
 	if err == nil {
 		t.Fatalf("a coding agent's session declared a credential:\n%s", out)
 	}
@@ -393,7 +393,7 @@ func TestAccountsAddManagedDoesNotReadAPastedToken(t *testing.T) {
 	writes := r.secretWrites(t)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("a token entry was read and applied in a coding agent's session:\n%s", out)
 	}
@@ -436,7 +436,7 @@ func TestAccountsManagedRefusesUnmanaged(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksNone)
 	before := readFileString(t, r.cfg)
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("the declaration of a project that is not managed was written:\n%s", out)
 	}
@@ -460,7 +460,7 @@ func TestAccountsManagedRefusesUnmanagedWithoutABudgetURL(t *testing.T) {
 	withoutABudgetURL(t, r.cfg)
 	before := readFileString(t, r.cfg)
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, "", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("the declaration of a project that is not managed was written:\n%s", out)
 	}
@@ -482,7 +482,7 @@ func TestAccountsAddUnmanagedKeepsTheRefusalInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 	if err == nil {
 		t.Fatalf("the command wrote in a coding agent's session:\n%s", out)
 	}
@@ -529,7 +529,7 @@ func TestAccountsAddManagedUnreadMarksKeepTheRefusal(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(accountsAddAgent, "1")
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 			if err == nil {
 				t.Fatalf("a project this program cannot prove is managed was admitted:\n%s", out)
 			}
@@ -581,7 +581,7 @@ func TestAccountsAddManagedRefusesARunThatAnswersNothing(t *testing.T) {
 			noAgentSession(t)
 			noTerminal(t)
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a")
 			if err == nil {
 				t.Fatalf("a run with nobody at the terminal was admitted:\n%s", out)
 			}
@@ -666,7 +666,7 @@ func TestAccountsAddManagedAdmitsOnlyTheOwnerAtTheirOwnTerminal(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			tc.setup(t)
 
-			args := []string{"accounts", "add", "team-a"}
+			args := []string{"accounts", "add", "--shared", "team-a"}
 			// The owner's answer is on stdin for every case: the run that is
 			// admitted is admitted because of the terminal and not because a
 			// line happened to be there, and the run that is refused is refused
@@ -716,7 +716,7 @@ func TestAccountsAddManagedOwnerTerminalIsShownWhatTheTokenMayBeUsedBy(t *testin
 	writes := r.secretWrites(t)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "team-a")
+	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "--shared", "team-a")
 	if err != nil {
 		t.Fatalf("the owner's own terminal was refused: %v\nstdout:\n%s", err, out)
 	}
@@ -769,7 +769,7 @@ func TestAccountsAddManagedOwnerTerminalKeepsTheAskPromise(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeOwnerStdin(t, "", "accounts", "add", "team-a", "--ask")
+	out, _, err := executeOwnerStdin(t, "", "accounts", "add", "--shared", "team-a", "--ask")
 	if err == nil {
 		t.Fatalf("--ask asked for nothing and the run went through:\n%s", out)
 	}

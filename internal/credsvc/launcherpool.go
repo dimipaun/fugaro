@@ -30,6 +30,7 @@ package credsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -89,6 +90,16 @@ func (l launcherPools) LauncherPool(ctx context.Context, principal routing.Princ
 			poolName = d.Pool
 		}
 	}
+	if poolName == "" && principal.Kind == routing.PrincipalPerson {
+		sole, err := l.solePersonalPool(ctx, principal, project)
+		if err != nil || sole == "" {
+			return none, false, err
+		}
+		if poolHeldByNode(sole, shared) {
+			return none, false, nil
+		}
+		return personalPoolRef(ctx, l.s, sole, principal, project)
+	}
 	pool, ok := poolForLauncher(poolName, shared, principal)
 	if ok {
 		if !poolServesPrincipal(pool, principal) {
@@ -117,6 +128,35 @@ func (l launcherPools) LauncherPool(ctx context.Context, principal routing.Princ
 		return none, false, nil
 	}
 	return personalPoolRef(ctx, l.s, poolName, principal, project)
+}
+
+// errTwoPersonalPools is the call's refusal when a person with no designation
+// holds two or more pools of their own: choosing one is theirs (D4762, R3a).
+type errTwoPersonalPools struct{ n int }
+
+func (e *errTwoPersonalPools) Error() string {
+	return fmt.Sprintf("you have %d pools of your own: choose one with fugaro accounts pool designate POOL", e.n)
+}
+
+// solePersonalPool is the name of the one non-empty personal pool the principal
+// holds (D4760), "" for none or for one that does not decode, and an
+// *errTwoPersonalPools for two or more.
+func (l launcherPools) solePersonalPool(ctx context.Context, principal routing.Principal, project string) (string, error) {
+	db, ok := l.s.cfg.DB.(creds.DB)
+	if !ok {
+		return "", errNoDesignationStore
+	}
+	pools, err := personalPoolsOf(ctx, db, principal, project)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case len(pools) > 1:
+		return "", &errTwoPersonalPools{n: len(pools)}
+	case len(pools) == 1 && pools[0].readable:
+		return pools[0].rec.Pool, nil
+	}
+	return "", nil
 }
 
 // poolHeldByNode reports whether the published node holds a pool of this name in
