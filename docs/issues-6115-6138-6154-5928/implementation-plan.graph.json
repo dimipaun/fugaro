@@ -13,7 +13,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/accounts_add_login.go",
+     "internal/cli/accounts_add.go",
      "internal/cli/accounts_add_claude_test.go",
      "docs/project-claude-accounts.md"
     ]
@@ -46,6 +46,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/update_effort_publish_stage.go",
+     "internal/cli/init_policy_publish.go",
      "internal/cli/craft_effort_publish_test.go"
     ]
    }
@@ -179,8 +180,7 @@
     "paths": [
      "internal/infra/teardown_stores.go",
      "internal/infra/teardown_stores_test.go",
-     "internal/gcpfake/gcs.go",
-     "internal/gcpfake/secrets.go"
+     "internal/gcpfake/gcs.go"
     ]
    }
   },
@@ -272,7 +272,7 @@
   {
    "task": "P2",
    "needs": "P1",
-   "reason": "behaviour: needs the fail-closed classifier"
+   "reason": "one file: internal/cli/init_policy_publish.go"
   },
   {
    "task": "D1",
