@@ -3,9 +3,11 @@ package runner
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/pricing/catalog"
 	"github.com/dimipaun/fugaro/internal/recipe"
 )
 
@@ -185,4 +187,36 @@ func TestJudgeSlotIsAPin(t *testing.T) {
 		}
 	}
 	t.Errorf("no pin slot reads the judge's model %q", judgeOwnModel)
+}
+
+// TestBootstrapStaleCatalogCoversTheJudgeModel: the pre-flight stale-catalog
+// check and the pin warning both see a judge model no pin names.
+func TestBootstrapStaleCatalogCoversTheJudgeModel(t *testing.T) {
+	const m = "deepseek/deepseek-v4-flash"
+	r := judgeRouteRun(t, m, "deepseek/*")
+	f, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.CheckedAt = "2026-01-01"
+	tbl, err := config.PriceTable(r.d.Providers, nil, f, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, ok := tbl.Lookup(m); !ok || row.Catalog == nil || !row.Catalog.Stale {
+		t.Fatalf("the fixture row is not stale: %+v", row)
+	}
+	if !catalogStale(tbl, r.namedModels()) {
+		t.Error("a stale judge model no pin names did not mark the run stale")
+	}
+	if catalogStale(tbl, r.cfg.Agent.PinnedModels()) {
+		t.Fatal("the pins alone are stale: the test says nothing")
+	}
+	var found bool
+	for _, w := range r.pinWarnings(tbl) {
+		found = found || (w.Path == judgeModelPath && w.Code == config.CodeCatalogPrice)
+	}
+	if !found {
+		t.Errorf("no catalog warning under %s: %v", judgeModelPath, r.pinWarnings(tbl))
+	}
 }

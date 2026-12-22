@@ -372,9 +372,9 @@ func jobModelInlineEntry(name string, tags []string, def bool) config.Entry {
 // the job it runs.
 //
 // The key stays here because the catalog's marked default is not the base
-// entry: until projectpolicy.ProfileJobEntries carries the marked default
-// itself (T5, D4195), the key is the only thing that declares that entry's job,
-// and dropping it would leave every launch of the workflow refused (F20). The
+// entry and the published node does not mark it yet: nothing but the key
+// declares that entry's job, and dropping it would leave every launch of the
+// workflow refused (F20). The
 // key a workflow the resolver places on the base entry carries is dropped
 // (D3931 as D4193 amends it), which TestUpdateRecordsNoPlainWorkflowKey pins.
 func TestUpdateMapsEveryWorkflow(t *testing.T) {
@@ -467,9 +467,7 @@ func TestUnpinnedWorkflowMapsToTheResolversEntry(t *testing.T) {
 // TestCloneWorkflowMapsToTheDefaultEntry: a checkout: clone workflow runs the
 // project's default image on a shared job (R7), so it maps to the default
 // entry's name and not to the base image's own. The default entry here is not
-// the base entry, so the key is what declares its job until
-// projectpolicy.ProfileJobEntries carries the marked default itself (T5,
-// D4195).
+// the base entry, so the key stays until the published node marks it default.
 func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
