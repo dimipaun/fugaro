@@ -106,6 +106,9 @@ func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config 
 		cs.RepoClaimDeployedAt = c.CredentialsService.RepoClaimDeployedAt
 		out.CredentialsService = &cs
 	}
+	if c.filled {
+		out.FillRepoDefaults(c.layerProvider)
+	}
 	return &out
 }
 
