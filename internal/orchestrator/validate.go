@@ -476,6 +476,9 @@ func validateItem(s State, w WorkItem) error {
 			return fmt.Errorf("%w: %q depends on %q, which is not a work item", ErrInvalid, w.ID, safetext.OneLine(dep))
 		}
 	}
+	if err := validateItemRefs(s, w); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -637,6 +640,9 @@ func validateIntent(it Intent) error {
 	}
 	if it.Outcome != "" && !it.Outcome.Known() {
 		return fmt.Errorf("%w: the intent %q ended %q", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(string(it.Outcome)))
+	}
+	if err := validatePins(it.Context, it.PublicationInputs); err != nil {
+		return fmt.Errorf("the intent %q: %w", it.ID, err)
 	}
 	return nil
 }
@@ -848,6 +854,26 @@ func validateUpsert(op WorkItemOp) error {
 			if !cross && dep == op.ID {
 				return fmt.Errorf("%w: %q depends on itself", ErrInvalid, safetext.OneLine(op.ID))
 			}
+		}
+	}
+	if op.Context != nil {
+		if err := validateContext(*op.Context); err != nil {
+			return err
+		}
+	}
+	if op.Publish != nil {
+		if err := validatePublish(*op.Publish); err != nil {
+			return err
+		}
+	}
+	if op.PublicationsFrom != nil {
+		if err := validatePublicationsFrom(*op.PublicationsFrom); err != nil {
+			return err
+		}
+	}
+	if op.Intent != nil {
+		if err := validatePins(op.Intent.Context, op.Intent.PublicationInputs); err != nil {
+			return err
 		}
 	}
 	if op.RunID != nil && *op.RunID != "" && !task.ValidRunID(*op.RunID) {

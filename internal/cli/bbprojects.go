@@ -61,7 +61,8 @@ func newBBProjects(lc *localcfg.Config) *bbProjects {
 }
 
 // Want adds to the next ask those of repos (canonical) whose workspace a
-// project pattern in patterns names. A name that is not canonical is skipped.
+// project pattern in patterns names. A name that is not canonical, or that a
+// plain pattern already admits, is skipped: the reads are budgeted.
 func (b *bbProjects) Want(patterns []string, repos ...string) {
 	named := map[string]bool{}
 	for _, p := range patterns {
@@ -72,7 +73,7 @@ func (b *bbProjects) Want(patterns []string, repos ...string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range repos {
-		if s := strings.Split(r, "/"); len(s) == 3 && s[0] == "bitbucket" && named[s[1]] && isCanonical(r) {
+		if s := strings.Split(r, "/"); len(s) == 3 && s[0] == "bitbucket" && named[s[1]] && isCanonical(r) && !projectpolicy.AdmitRepo(patterns, r) {
 			b.want[r] = true
 		}
 	}

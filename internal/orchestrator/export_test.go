@@ -70,3 +70,6 @@ func ResetWorkspace(t *testing.T) {
 // on a copy of the derivation that would go on passing after it moved.
 func StalledQuestionID(itemID string) string { return stalledQuestionID(itemID) }
 func LadderQuestionID(itemID string) string  { return ladderQuestionID(itemID) }
+
+// SpecDigestV5 is the digest the release at schema version 5 stored.
+func SpecDigestV5(w WorkItem) Digest { return specDigestSkipping(w, digestSkippedV5...) }

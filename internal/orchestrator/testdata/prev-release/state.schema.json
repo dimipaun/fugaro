@@ -21,7 +21,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 5,
+      "const": 6,
       "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0, 1, 2, 3 or 4) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec \u2014 one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again \u2014 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason."
     },
     "rev": {

@@ -123,7 +123,21 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 		if s.personNones.has(held, s.now()) {
 			return none, true
 		}
-		n := worstReads(shared, records, repo)
+		// One token answering "none" hides a dead one beside it, which leaves a
+		// missing repository out: each must answer. One alone already does.
+		var probe []bbtokens.Name
+		for _, name := range coveringTokens(shared, records, repo) {
+			if tokens == nil {
+				break
+			}
+			if _, ok := tokens.Value(name); ok {
+				probe = append(probe, name)
+			}
+		}
+		if len(probe) < 2 {
+			probe = nil
+		}
+		n := worstReads(shared, records, repo) + len(probe)
 		at, reserved := s.projectReads.reserve(n)
 		used := 0
 		gated := bbtokens.WithReadGate(ctx, func() bool {
@@ -146,7 +160,7 @@ func (s *Server) personProjects(ctx context.Context, w http.ResponseWriter, r *h
 				s.projectReads.refund(at, n-used)
 			}
 			return p, true
-		case reserved && !s.coveringTokenHeld(ctx, shared, records, repo):
+		case reserved && !s.coveringTokenHeld(ctx, shared, records, repo) && s.allAnswer(gated, records, tokens, repo, probe):
 			s.personNones.hold(held, decided, s.now())
 			return none, true
 		}
@@ -250,34 +264,56 @@ func worstReads(shared *projectpolicy.Policy, records []bbtokens.Record, repo st
 	return n
 }
 
+// coveringTokens names the tokens whose coverage could reach repo, the legacy
+// one included.
+func coveringTokens(shared *projectpolicy.Policy, records []bbtokens.Record, repo string) []bbtokens.Name {
+	legacy := bbtokens.Record{Name: bbtokens.LegacyName}
+	if shared.BitbucketToken != nil {
+		legacy.Coverage = shared.BitbucketToken.AllowRepos
+	}
+	ws := strings.Split(repo, "/")[1]
+	var names []bbtokens.Name
+	for _, rec := range append(records[:len(records):len(records)], legacy) {
+		if slices.ContainsFunc(rec.Coverage, func(pattern string) bool {
+			if w, _, _, ok := projectpolicy.ProjectPattern(pattern); ok {
+				return w == ws
+			}
+			return projectpolicy.MatchRepo(pattern, repo)
+		}) {
+			names = append(names, rec.Name)
+		}
+	}
+	return names
+}
+
 // coveringTokenHeld reports a token that could reach repo and is broken or
 // throttled, or whose status cannot be read: a "none" got without it could be a
 // hidden repository's while a missing one is left out (R12).
 func (s *Server) coveringTokenHeld(ctx context.Context, shared *projectpolicy.Policy, records []bbtokens.Record, repo string) bool {
 	store, ok := scopeOfCall(ctx, s).Forge().Bitbucket().(bbtokens.StatusStore)
 	if !ok {
-		return false
+		return true
 	}
-	legacy := bbtokens.Record{Name: bbtokens.LegacyName}
-	if shared.BitbucketToken != nil {
-		legacy.Coverage = shared.BitbucketToken.AllowRepos
-	}
-	ws := strings.Split(repo, "/")[1]
-	for _, rec := range append(records[:len(records):len(records)], legacy) {
-		if !slices.ContainsFunc(rec.Coverage, func(pattern string) bool {
-			if w, _, _, ok := projectpolicy.ProjectPattern(pattern); ok {
-				return w == ws
-			}
-			return projectpolicy.MatchRepo(pattern, repo)
-		}) {
-			continue
-		}
-		st, err := store.Read(ctx, rec.Name)
+	for _, name := range coveringTokens(shared, records, repo) {
+		st, err := store.Read(ctx, name)
 		if err != nil || !st.Available() && (st.Until.IsZero() || s.now().Before(st.Until)) {
 			return true
 		}
 	}
 	return false
+}
+
+// allAnswer reports whether every token in probe can be asked about repo: one
+// that is dead but not marked yet fails here.
+func (s *Server) allAnswer(ctx context.Context, records []bbtokens.Record, tokens bbtokens.BundleTokens, repo string, probe []bbtokens.Name) bool {
+	lookup := s.projectCache(scopeOfCall(ctx, s).Forge().Bitbucket()).lookupFor(records, tokens)
+	for _, name := range probe {
+		if _, err := lookup.RepoProjectOf(ctx, repo, name); err != nil {
+			s.log.Warn("credsvc: a token could not read a repository's project", "repository", repo, "token", name, "error", err)
+			return false
+		}
+	}
+	return true
 }
 
 // askedOnce keeps one question's answer, so admitting a repository and then

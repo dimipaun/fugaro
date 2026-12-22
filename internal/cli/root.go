@@ -368,6 +368,7 @@ var managedExemptCommands = map[string]string{
 	"project clone-url ls":       "it only reads: a listing of the clone URL each repository is given",
 	"project clone-url rm":       "it writes this machine's project config, and nothing in the project",
 	"project clone-url set":      "it writes this machine's project config, and nothing in the project",
+	"project destroy":            "the owner's own delete, refused to agents: a retry runs after it has removed the marks, and it reads the evidence itself",
 	"project policy show":        "it only reads: the published policy, which is the answer itself",
 	"project profile add":        "it writes this machine's project config, and nothing in the project",
 	"project profile ls":         "it only reads: a listing of the project's job profiles",

@@ -48,12 +48,12 @@ func TestTheTicketNamesAJobAndTheClaimCarriesAnAttestation(t *testing.T) {
 		{"TicketRequest", identitywire.TicketRequest{}, []string{
 			"slug", "run", "repo", "account", "launcher", "branch", "pull_requests",
 			"context_repos", "max_runtime_seconds", "attempt", "resumes", "job",
-			"workflow", "purpose", "profile_job",
+			"workflow", "purpose", "profile_job", "placement",
 		}},
 		{"ClaimRequest", identitywire.ClaimRequest{}, []string{"ticket", "nonce", "attestation"}},
 		{"Record", identitywire.Record{}, []string{
 			"caller", "class", "at", "claims", "expected_account", "ticket_hash",
-			"claimed", "attempt", "job", "job_id",
+			"claimed", "attempt", "job", "job_id", "placement",
 		}},
 	} {
 		if got := fieldsOf(tc.zero); !reflect.DeepEqual(got, tc.want) {
