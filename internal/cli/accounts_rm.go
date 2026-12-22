@@ -535,7 +535,7 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) ([]string, error) {
 		gone = append(gone, p.Name)
 	}
 	if len(keeps) > 0 {
-		return nil, userErr("credentials.%s is still a member of %s, so removing the account would leave the pool with a member no block defines: run `fugaro accounts pool add --shared` for the member that pool should keep, or `fugaro accounts pool rm` for the pool, and run this again; nothing was written",
+		return nil, userErr("credentials.%s is still a member of %s, so removing the account would leave the pool with a member no block defines: run `fugaro accounts pool add --shared` for the member that pool should keep, or `fugaro accounts pool rm --shared` for the pool, and run this again; nothing was written",
 			pluginwire.Printable(name), strings.Join(keeps, " and "))
 	}
 	return gone, nil

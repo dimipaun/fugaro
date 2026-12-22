@@ -59,19 +59,19 @@ var accountsPoolWriters = []struct {
 	// declaring it, so the line is one the pool rule admits.
 	{"pools.*.name", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", config.CredentialVertex},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", config.CredentialVertex},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.strategy", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--strategy", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--strategy", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.members", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
@@ -81,31 +81,31 @@ var accountsPoolWriters = []struct {
 	// address together, which is what makes the two rows one command line).
 	{"pools.*.rule", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--rule", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--rule", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.principal.kind", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--service-account", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--service-account", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.principal.id", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--service-account", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--service-account", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.owner", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--owner", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--owner", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
 	{"pools.*.allowed_users", settings.Writer{
 		Command: "fugaro accounts pool add",
-		Argv:    []string{"accounts", "pool", "add", "<1>", "--allow-user", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "add", "--shared", "<1>", "--allow-user", settings.ValuePlaceholder},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
@@ -116,7 +116,7 @@ var accountsPoolWriters = []struct {
 	// leaves the name of a member to add.
 	{"node_removals.pools", settings.Writer{
 		Command: "fugaro accounts pool rm",
-		Argv:    []string{"accounts", "pool", "rm", settings.ValuePlaceholder},
+		Argv:    []string{"accounts", "pool", "rm", settings.ValuePlaceholder, "--shared"},
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},

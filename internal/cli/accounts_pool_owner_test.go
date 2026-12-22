@@ -498,11 +498,12 @@ func TestPoolArgvFillsTheSegmentPlaceholder(t *testing.T) {
 	for _, tc := range []struct {
 		key, want string
 	}{
-		{"pools.team.name", "accounts pool add team vertex"},
-		{"pools.team.strategy", "accounts pool add team --strategy <value>"},
-		{"pools.team.members", "accounts pool add team <value>"},
-		{"pools.team.owner", "accounts pool add team --owner <value>"},
-		{"pools.team.allowed_users", "accounts pool add team --allow-user <value>"},
+		{"pools.team.name", "accounts pool add --shared team vertex"},
+		{"pools.team.strategy", "accounts pool add --shared team --strategy <value>"},
+		{"pools.team.members", "accounts pool add --shared team <value>"},
+		{"pools.team.owner", "accounts pool add --shared team --owner <value>"},
+		{"pools.team.allowed_users", "accounts pool add --shared team --allow-user <value>"},
+		{"node_removals.pools", "accounts pool rm <value> --shared"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			w, ok := settings.WriterOf(tc.key)
