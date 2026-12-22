@@ -788,7 +788,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	}
 	if len(names) == 0 {
 		if act {
-			fmt.Fprintf(r.w, "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
+			fmt.Fprintf(r.stageDetail(), "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
 		}
 		r.retireLooked = true
 		r.retireNone = true

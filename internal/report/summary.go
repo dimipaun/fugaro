@@ -41,15 +41,20 @@ const ruleWidth = 60
 
 // Render writes the block in the style's colour and the block's alphabet.
 func (b SummaryBlock) Render(w io.Writer, s Style) {
-	rule := strings.Repeat("─", ruleWidth)
+	bar := "─"
 	if b.ASCII {
-		rule = strings.Repeat("-", ruleWidth)
+		bar = "-"
 	}
-	fmt.Fprintln(w, s.Dim(rule))
+	rule := strings.Repeat(bar, ruleWidth)
+	const label = " SUMMARY "
+	left := (ruleWidth - len(label)) / 2
+	fmt.Fprintln(w, s.Dim(strings.Repeat(bar, left)+label+strings.Repeat(bar, ruleWidth-len(label)-left)))
 	if b.Rerun != "" {
 		fmt.Fprintln(w, b.Rerun)
 	}
-	fmt.Fprintln(w, s.Bold(b.Header))
+	if b.Header != "" {
+		fmt.Fprintln(w, s.Bold(b.Header))
+	}
 	// A table with no mark on a done group, so it never reads as one more step line.
 	width := 0
 	for _, g := range b.Groups {
