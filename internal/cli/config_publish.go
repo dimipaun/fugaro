@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -825,6 +826,17 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		}
 		out["commands.rerun_failed.command"] = strconv.Quote(cmd)
 		out["commands.rerun_failed.each"] = strconv.Quote(each)
+	case "workflows.*.publications":
+		// The whole list: build and version run as shell, and names and
+		// secrets decide which of them gets which value.
+		var text []byte
+		if len(p.Publications) > 0 {
+			var err error
+			if text, err = json.Marshal(p.Publications); err != nil {
+				return err
+			}
+		}
+		out["publications"] = string(text)
 	case "workflows.*.image.apt":
 		// %q of the whole list, not of each entry, so a reorder or a step
 		// split into two (or joined into one) is a change.
