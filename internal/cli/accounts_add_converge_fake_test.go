@@ -226,7 +226,7 @@ func (r *addRig) add(t *testing.T, name string, args ...string) (string, string)
 	// read and no list to print: it keeps the scripted shape it has always had,
 	// --yes for the installation stages below.
 	typed := addToken() + "\n"
-	argv := append([]string{"accounts", "add", name}, args...)
+	argv := append([]string{"accounts", "add", "--shared", name}, args...)
 	if r.managed {
 		ownerAtTheTerminal(t)
 	} else {
