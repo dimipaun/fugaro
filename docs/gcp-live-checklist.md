@@ -54,7 +54,7 @@ recorded pass, and the command to run each.
 - **Cleanup comes first.** Each test registers its `t.Cleanup` before its
   first side effect. The cleanup does the following:
   - cancels an execution or build that is still going
-  - declines the run's PR and deletes its `fugaro/<run-id>` branch (for a
+  - declines the run's PR and deletes its `fugaro/<run-id>` or `fugaro/<run-id>--<slug>` branch (for a
     follow-up, the PR's branch, named after its first run, when that run is
     a live-test run too)
   - deletes the run's `runs/<slug>/<run-id>/` objects
@@ -1269,6 +1269,7 @@ probe account carries predefined grants only).
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
 | 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
+| 1552 | **A run's branch may carry a subject slug, and its pull request and follow-up work** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **B5** and **B7**): the first run's branch is `fugaro/<run-id>--<slug>`, its pull request opens and takes its status labels, and a follow-up pushes to the same branch | See "Check 1552" below; **you** run it, at your own terminal; **no agent runs any step of it** | Three short runs. **OWNER-RUN, NOT RUN.** |
 | 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1431 | **A run pushes a changed LFS object through the Bitbucket proxy** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1431**, tasks **G3** and **G5**): a run on a proxied Bitbucket repository changes an LFS-tracked file and its pull request holds the new object | See "Check 1431" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
@@ -22036,8 +22037,8 @@ above is the only one that stops the run:
 - `audit` — the service's own lines for this repository carry a **refused** act: `state_unavailable` is
   GitHub refusing the App's token (U1: raise `pull_requests: write` on the App's settings page), a bundle
   holding no App key, a provider that could not be built, or the route's own rate limit; `request_refused`
-  is the call itself — a write whose pull request is not corroborated (its head branch is not exactly
-  `fugaro/<run id>`, or its author is not Fugaro's own App identity).
+  is the call itself — a write whose pull request is not corroborated (its head branch does not carry
+  the run's ID (`fugaro/<run id>`, with or without `--<slug>`), or its author is not Fugaro's own App identity).
 
 **The knobs.** Every one of them is read from the environment and none of them is asked for:
 `CHECK640_INSTALLATION`, `CHECK640_GCP_PROJECT`, `CHECK640_REGION`, `CHECK640_SERVICE_NAME`,
@@ -30036,6 +30037,29 @@ echo "Check 1541 ready"
 **Passes when** both hold. **Fails when** either is refused with "a private Bitbucket repository takes no @ref", or names a hash that is not the commit.
 
 **Restore.** Cancel both runs.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1552: a run's branch may carry a subject slug (sandbox repositories, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md) tasks **B5** and **B7**. **Owner-run**, after `fugaro update` on the release carrying B5. `<bb>` is a sandbox Bitbucket repository, `<gh>` a sandbox GitHub one.
+
+```bash
+# === Check 1552: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1552 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1552 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1552 stopped: never belong" >&2; exit 1; }
+echo "Check 1552 ready"
+```
+
+1. `fugaro run --repo <bb> --title "Slug check" --task-file brief.md`. **FACT:** the branch is `fugaro/<run-id>--slug-check`, its pull request opens and takes its status labels.
+2. `fugaro run --pr <N> --task-file brief.md` on that pull request. **FACT:** the follow-up pushes to the same branch.
+3. The same two steps on `<gh>`. **FACT:** the same.
+
+**Passes when** steps 1 to 3 hold. **Fails when** a branch is the bare `fugaro/<run-id>` although the title gives a slug, a pull request does not open, or a follow-up pushes to another branch.
+
+**Restore.** Close the pull requests and delete the branches.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
