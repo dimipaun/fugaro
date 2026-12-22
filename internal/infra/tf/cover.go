@@ -5122,7 +5122,7 @@ func (c Cover) attributes(rc ResourceChange, creates, createdSAIDs, heldSAIDs ma
 			img := str(m["image"])
 			if !c.credentialsImageOK(img, proj) {
 				return fmt.Sprintf("runs the image %q, which is not this installation's released pin read back through the pull-through repository (%s/%s/%s/%s/fugaro-<kind>:<version>@sha256:<digest>): this account reads every model credential in the bundle, and an image under this run's own repositories is one every operator may push to (iam.tf), so only the recorded owner's pin is covered",
-					img, c.Registry, proj, c.Ghcr, c.Owner)
+					img, c.Registry, proj, c.Ghcr, c.ownerShown())
 			}
 			// The module sets neither, and they are held the same way a job's
 			// are (credentials.tf: the image's own entrypoint is the service,
@@ -5584,7 +5584,7 @@ func (c Cover) intakeServiceChange(rc ResourceChange, a map[string]any, unk any,
 		img := str(m["image"])
 		if !c.credentialsImageOK(img, proj) {
 			return fmt.Sprintf("runs the image %q, which is not this installation's released pin read back through the pull-through repository (%s/%s/%s/%s/fugaro-<kind>:<version>@sha256:<digest>): the intake is a subcommand of the released binary, so it runs the credentials service's own pin and never an image of its own",
-				img, c.Registry, proj, c.Ghcr, c.Owner)
+				img, c.Registry, proj, c.Ghcr, c.ownerShown())
 		}
 		cmd, args := strList(m["command"]), strList(m["args"])
 		if len(cmd) != 0 || !slices.Equal(args, intakeServiceArgs) {
@@ -5677,7 +5677,7 @@ func (c Cover) voiceServiceChange(rc ResourceChange, a map[string]any, unk any, 
 		img := str(m["image"])
 		if !c.credentialsImageOK(img, proj) {
 			return fmt.Sprintf("runs the image %q, which is not this installation's released pin read back through the pull-through repository (%s/%s/%s/%s/fugaro-<kind>:<version>@sha256:<digest>): the hop is a subcommand of the released binary, so it runs the credentials service's own pin and never an image of its own",
-				img, c.Registry, proj, c.Ghcr, c.Owner)
+				img, c.Registry, proj, c.Ghcr, c.ownerShown())
 		}
 		cmd, args := strList(m["command"]), strList(m["args"])
 		if len(cmd) != 0 || !slices.Equal(args, voiceServiceArgs) {
@@ -5769,7 +5769,7 @@ func (c Cover) mobileServiceChange(rc ResourceChange, a map[string]any, unk any,
 		img := str(m["image"])
 		if !c.credentialsImageOK(img, proj) {
 			return fmt.Sprintf("runs the image %q, which is not this installation's released pin read back through the pull-through repository (%s/%s/%s/%s/fugaro-<kind>:<version>@sha256:<digest>): the mobile service is the credentials service's own binary in another mode, so it runs that pin and never an image of its own",
-				img, c.Registry, proj, c.Ghcr, c.Owner)
+				img, c.Registry, proj, c.Ghcr, c.ownerShown())
 		}
 		cmd, args := strList(m["command"]), strList(m["args"])
 		if len(cmd) != 0 || !slices.Equal(args, mobileServiceArgs) {
@@ -5860,7 +5860,7 @@ func (c Cover) orchestratorServiceChange(rc ResourceChange, a map[string]any, un
 		img := str(m["image"])
 		if !c.credentialsImageOK(img, proj) {
 			return fmt.Sprintf("runs the image %q, which is not this installation's released pin read back through the pull-through repository (%s/%s/%s/%s/fugaro-<kind>:<version>@sha256:<digest>): the resident orchestrator is a subcommand of the released binary, so it runs that pin and never an image of its own",
-				img, c.Registry, proj, c.Ghcr, c.Owner)
+				img, c.Registry, proj, c.Ghcr, c.ownerShown())
 		}
 		cmd, args := strList(m["command"]), strList(m["args"])
 		if len(cmd) != 0 || !slices.Equal(args, orchestratorServiceArgs) {
@@ -6505,4 +6505,13 @@ func namesAMember(member string) bool {
 		return member != ""
 	}
 	return strings.TrimSpace(named) != ""
+}
+
+// ownerShown is the owner a refusal names: the recorded one, or the reason
+// there is none, so the path never has an empty segment.
+func (c Cover) ownerShown() string {
+	if c.Owner == "" {
+		return "<no image_source is recorded in the local project config>"
+	}
+	return c.Owner
 }

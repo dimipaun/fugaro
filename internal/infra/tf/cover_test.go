@@ -3907,3 +3907,19 @@ func TestJobRunnerRowIsTheCredentialsService(t *testing.T) {
 		}
 	}
 }
+
+// Mutation (run, restore): make Cover.pinOK accept an empty Owner, or drop
+// ownerShown's branch.
+func TestCoverStillRefusesWithNoOwner(t *testing.T) {
+	img := "us-east5-docker.pkg.dev/proj-1/fugaro-ghcr/dimipaun/fugaro-credentials:1.2.3@sha256:" + strings.Repeat("a", 64)
+	noOwner := testCover
+	noOwner.Owner = ""
+	got := noOwner.NotCovered(intakeServicePlan(intakeService(img)), nil)
+	if len(got) == 0 {
+		t.Fatal("a cover with no owner admitted a pin")
+	}
+	all := strings.Join(got, "\n")
+	if !strings.Contains(all, "no image_source is recorded in the local project config") || strings.Contains(all, "fugaro-ghcr//") {
+		t.Fatalf("refusal = %q", all)
+	}
+}
