@@ -94,7 +94,7 @@ this command writes nothing and refuses, naming the command that does.
 
 ` + "`fugaro routing ls`" + ` shows the table and ` + "`fugaro routing set`" + ` writes the entry a craft's
 model is served by; a subscription account has to sit in a pool first
-(` + "`fugaro accounts pool add`" + `), because a pool is what a run spends a token through.
+(` + "`fugaro accounts pool add --shared`" + `), because a pool is what a run spends a token through.
 
 The two flags are kept for one release so that a line already written down
 reaches this sentence rather than "unknown flag", and neither is read.`,
