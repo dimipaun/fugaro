@@ -1360,7 +1360,7 @@ var localRows = []Row{
 	locLocal("engines.*.strength", "none: never escalated to", "project", docEngines),
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
-	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "project", docEngines),
+	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "models", docEngines),
 	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),
 	locLocal("engine.repos", "none: every repository starts from the project's own default", "project", docEngines),
 	locLocal("engine.areas.*.name", "none", "project", docEngines),

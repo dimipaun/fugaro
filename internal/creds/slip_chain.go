@@ -98,6 +98,11 @@ type SlipChain struct {
 	// pool the granted credentials belong to, which a launch that named no pool
 	// still has.
 	NamedPool string `json:"named_pool"`
+	// ResolvedPool is the sole personal pool the grant resolved for a launch that
+	// named none and holds no designation (D4770): the walk serves it for the
+	// slip's life, so a pool added mid-run changes nothing. "" is a slip that
+	// resolves per call.
+	ResolvedPool string `json:"resolved_pool,omitempty"`
 }
 
 // PoolPicker picks the member of one pool to serve a call from, by the pool's

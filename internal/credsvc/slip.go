@@ -488,6 +488,16 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
+	resolved, err := s.grantResolvedPool(ctx, req, caller)
+	var two *errTwoPersonalPools
+	switch {
+	case errors.As(err, &two):
+		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, two.Error())
+		return
+	case err != nil:
+		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
+		return
+	}
 	id, err := newSlipID()
 	if err != nil {
 		s.log.Error("credsvc: a slip id could not be drawn", "error", err)
@@ -505,8 +515,9 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 		Allowed:         append([]string(nil), req.Credentials...),
 		Pool:            pool,
 		SlipChain: creds.SlipChain{
-			Sources:   append([]creds.GrantSource(nil), req.Sources...),
-			NamedPool: req.NamedPool,
+			Sources:      append([]creds.GrantSource(nil), req.Sources...),
+			NamedPool:    req.NamedPool,
+			ResolvedPool: resolved,
 		},
 		MaxRuntime: runtime,
 	}
@@ -1092,6 +1103,57 @@ func (s *Server) grantPersonalPool(ctx context.Context, shared *projectpolicy.Po
 		return errGrantNoPool
 	}
 	return nil
+}
+
+// grantResolvedPool is the sole personal pool a launch with no `--pool` and no
+// designation for this project resolves to, "" when there is none to pin: the
+// walk then serves it for the slip's life (D4770). Two or more is the call's own
+// refusal, given here so the launcher hears it before the run starts (D4762).
+// A designation is read per call and never pinned.
+func (s *Server) grantResolvedPool(ctx context.Context, req SlipGrantRequest, caller grantCaller) (string, error) {
+	if req.NamedPool != "" || caller.Principal.Kind != routing.PrincipalPerson || !slices.ContainsFunc(req.Sources, func(g creds.GrantSource) bool {
+		return routing.Kind(g.Kind) == routing.KindLauncherPool
+	}) {
+		return "", nil
+	}
+	if _, ok := s.cfg.DB.(creds.DB); !ok {
+		return "", nil
+	}
+	project, ok := installationProject(s)
+	if !ok {
+		return "", nil
+	}
+	d, found, err := readDesignation(ctx, s, caller.Principal)
+	if err != nil {
+		s.log.Error("credsvc: a designation could not be read", "error", err)
+		return "", errPersonalPoolUnread
+	}
+	if found && d.Project == project {
+		return "", nil
+	}
+	// The sole pool is read directly, not through LauncherPool: that would read the
+	// designation a second time, and one written in between must not be pinned.
+	shared, ok, err := sharedPolicy(ctx, s)
+	if err != nil {
+		s.log.Error("credsvc: the policy could not be read", "error", err)
+		return "", errPersonalPoolUnread
+	}
+	if !ok || !migrated(shared) {
+		return "", nil
+	}
+	sole, err := launcherPools{s: s}.solePersonalPool(ctx, caller.Principal, project)
+	var two *errTwoPersonalPools
+	if errors.As(err, &two) {
+		return "", err
+	}
+	if err != nil {
+		s.log.Error("credsvc: a personal pool could not be read", "error", err)
+		return "", errPersonalPoolUnread
+	}
+	if poolHeldByNode(sole, shared) {
+		return "", nil
+	}
+	return sole, nil
 }
 
 // grantNamedPools is the pools a grant names OUTRIGHT, in the order this route

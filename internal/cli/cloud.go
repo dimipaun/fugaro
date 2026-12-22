@@ -56,7 +56,7 @@ type cloudOptions struct {
 func addCloudFlags(cmd *cobra.Command, o *cloudOptions) {
 	f := cmd.Flags()
 	f.StringVar(&o.config, "config", "", "the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml)")
-	f.StringVar(&o.project, "project", "", "the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config)")
+	f.StringVar(&o.project, "project", "", "the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use)")
 	f.StringVar(&o.gcpProject, "gcp-project", "", "the GCP project ID; it must be the selected project config's gcp_project")
 	f.StringVar(&o.region, "region", "", "GCP region (overrides the project config's)")
 	o.stderr = cmd.ErrOrStderr

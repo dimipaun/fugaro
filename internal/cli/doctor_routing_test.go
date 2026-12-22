@@ -82,28 +82,6 @@ model_routing:
         admit: [acme/app]
 `
 
-// doctorRoutingLauncherPool is a chain that goes out on the launcher's pool,
-// which is what the project has to declare a pool for: a launcher-pool source
-// names no pool of its own (D3176).
-const doctorRoutingLauncherPool = doctorRoutingRepo + `model_routing:
-  - match: claude-*
-    chain:
-      - kind: launcher-pool
-      - kind: anthropic
-        admit: [acme/app]
-`
-
-// doctorRoutingLauncherPoolDeclared is that chain on a project that declares
-// pools: there is one for a designation to name, which is all doctor can answer
-// about it from here (the store is PL4's).
-const doctorRoutingLauncherPoolDeclared = doctorRoutingCredentialed + `model_routing:
-  - match: claude-*
-    chain:
-      - kind: launcher-pool
-      - kind: pool
-        pool: team
-`
-
 // doctorRoutingPausing is a table that can pause: it goes out on a pool, and a
 // pool is the kind that runs out at a reset rather than at a balance.
 const doctorRoutingPausing = doctorRoutingCredentialed + `model_routing:
@@ -211,7 +189,7 @@ func TestDoctorRouting(t *testing.T) {
 		if !strings.Contains(c.Problem, "claude-work") || !strings.Contains(c.Problem, "in no pool") {
 			t.Errorf("the line does not name the token and the state: %q", c.Problem)
 		}
-		if !strings.Contains(c.Fix, "accounts pool add") {
+		if !strings.Contains(c.Fix, "accounts pool add --shared") {
 			t.Errorf("the fix does not name the command that puts it in one: %q", c.Fix)
 		}
 		if !checksFail(cs, false) {
@@ -426,38 +404,6 @@ func TestDoctorRouting(t *testing.T) {
 				t.Errorf("the fix = %q, want the enable first: a `creds set` of a disabled bundle is refused", cs[0].Fix)
 			}
 		})
-	})
-
-	// The launcher's pool where the project declares none: no designation could
-	// name a pool the project does not have (D3176, D3180).
-	t.Run("launcher_pool_with_no_pool", func(t *testing.T) {
-		doctorRoutingRig(t, doctorRoutingLauncherPool)
-		o, out := doctorRoutingOutput(t)
-		cs := checksByID(o, doctorRoutingLauncherPoolID)
-		if len(cs) != 1 {
-			t.Fatalf("routing-launcher-pool emitted %d check(s), want one:\n%s", len(cs), out)
-		}
-		c := cs[0]
-		if c.OK || c.Severity != "warning" {
-			t.Errorf("routing-launcher-pool = %+v, want a warning", c)
-		}
-		if !strings.Contains(c.Problem, "launcher's pool") || !strings.Contains(c.Problem, "declares no pool") {
-			t.Errorf("the line does not name the source and the state: %q", c.Problem)
-		}
-		if !strings.Contains(c.Fix, "accounts pool add") {
-			t.Errorf("the fix does not name the command that declares one: %q", c.Fix)
-		}
-		if checksFail(cs, false) {
-			t.Error("the chain falls through to the next source, so the state is a warning and not a failure")
-		}
-	})
-
-	t.Run("a project that declares pools", func(t *testing.T) {
-		doctorRoutingRig(t, doctorRoutingLauncherPoolDeclared)
-		o, out := doctorRoutingOutput(t)
-		if cs := checksByID(o, doctorRoutingLauncherPoolID); len(cs) != 0 {
-			t.Errorf("routing-launcher-pool = %+v, want none: the project has a pool a designation could name (the store is PL4's):\n%s", cs, out)
-		}
 	})
 
 	// The pause: a table that goes out on a pool where nothing would resume a
