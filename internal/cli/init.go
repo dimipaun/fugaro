@@ -5914,6 +5914,9 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 				if r.agentPub != nil {
 					fresh = r.agentViewOf(fresh)
 				}
+				if fresh.ImageSource == "" {
+					fresh.ImageSource = lc.ImageSource // the run's fill (setup) is not in the file yet
+				}
 				*lc, old = *fresh, cur
 			}
 		}

@@ -1125,20 +1125,20 @@ func TestRenderStepTakesTheProjectLayer(t *testing.T) {
 	if err := yaml.Unmarshal(images.CloudBuild, &cb); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := cb.Substitutions["_PROJECT_REPOS_SHA256"]; !ok || v != "" {
-		t.Fatalf("_PROJECT_REPOS_SHA256 = %q, %v", v, ok)
+	if _, ok := cb.Substitutions["_PROJECT_REPOS_SHA256"]; ok {
+		t.Fatal("the sha256 pin is gone: _PROJECT_REPOS_SHA256 must not be declared")
 	}
 	for _, s := range cb.Steps {
 		if s.ID != "render" {
 			continue
 		}
 		env, script := strings.Join(s.Env, " "), strings.Join(s.Args, " ")
-		for _, want := range []string{"REPOS_SHA=${_PROJECT_REPOS_SHA256}", "BUCKET=${_BUCKET}", "SLUG=${_SLUG}"} {
+		for _, want := range []string{"BUCKET=${_BUCKET}", "SLUG=${_SLUG}"} {
 			if !strings.Contains(env, want) {
 				t.Errorf("render env lacks %s", want)
 			}
 		}
-		for _, want := range []string{`if [ -n "$$REPOS_SHA" ]`, `--repos-sha256 "$$REPOS_SHA"`, `fugaro image render --workflow "$$WORKFLOW" --cloud-outputs /workspace/out "$$@"`} {
+		for _, want := range []string{`--repos-bucket "$$BUCKET" --repos-slug "$$SLUG"`} {
 			if !strings.Contains(script, want) {
 				t.Errorf("render script lacks %s", want)
 			}
@@ -1277,5 +1277,27 @@ esac; done
 		if got, err := os.ReadFile(filepath.Join(capture, f)); err != nil || string(got) != line {
 			t.Errorf("%s read the credential file as %q, %v", f, got, err)
 		}
+	}
+}
+
+// TestStagedConsoleUnitJobCannotBlockATag: release-gate.sh reads the ci run's
+// own conclusion, and a CLI tag must not wait on console tests.
+func TestStagedConsoleUnitJobCannotBlockATag(t *testing.T) {
+	snippet, err := os.ReadFile("../docs/pending-workflows/ci-console-unit.yml.snippet")
+	if os.IsNotExist(err) {
+		t.Skip("the snippet is copied in")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(snippet), "\n    continue-on-error: true\n") {
+		t.Error("the console-unit job lacks continue-on-error: true")
+	}
+	gate, err := os.ReadFile("../scripts/release-gate.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(gate), "console-unit") {
+		t.Error("release-gate.sh names console-unit")
 	}
 }

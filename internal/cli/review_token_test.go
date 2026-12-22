@@ -95,3 +95,16 @@ func TestReviewTokenFlagIsRejectedWithTheFix(t *testing.T) {
 		t.Errorf("review show --%s was not answered with pflag's own error: %q", retiredReviewToken, got)
 	}
 }
+
+func TestReviewHelpNamesTheRoutingTable(t *testing.T) {
+	cmd, _, err := NewRootCmd().Find([]string{"review"})
+	if err != nil || cmd == nil {
+		t.Fatalf("the tree has no review command: %v", err)
+	}
+	if !strings.Contains(cmd.Long, "fugaro routing ls") || !strings.Contains(cmd.Long, "fugaro accounts") {
+		t.Errorf("review's help does not point at the routing table")
+	}
+	if strings.Contains(cmd.Long, "agent.oauth_token") {
+		t.Errorf("review's help still names agent.oauth_token as the account")
+	}
+}

@@ -116,6 +116,10 @@ type ProjectRepos struct {
 	// in the union, which keeps the project's first.
 	Security *LayerSecurity `yaml:"security"`
 
+	// HadModelGrades: the text wrote defaults.model_grades, which the parse
+	// dropped; callers name it so the file gets updated.
+	HadModelGrades bool `yaml:"-"`
+
 	// Raw is the exact text, SHA256 its hex sha256.
 	Raw    []byte `yaml:"-"`
 	SHA256 string `yaml:"-"`
@@ -759,10 +763,11 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	}
 	// The retired grades fold away before the scope check and the strict
 	// decode (D4577); fugaro update has already turned them into engines.
-	decoded := data
+	decoded, hadGrades := data, false
 	if d, ok := tree["defaults"].(map[string]any); ok {
 		if _, had := d["model_grades"]; had {
 			delete(d, "model_grades")
+			hadGrades = true
 			var err error
 			if decoded, _, err = dropRetiredGradesBytes(data, "defaults", "model_grades"); err != nil {
 				return nil, retiredGradesProblem("defaults.model_grades")
@@ -824,6 +829,7 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		return nil, safeProblems(err)
 	}
 	// Before validation: a layer's effort is dropped, never judged (D4634).
+	l.HadModelGrades = hadGrades
 	clearEffort(&l.Defaults)
 	if ps := validateLayer(&l, a); len(ps) > 0 {
 		return nil, ps
