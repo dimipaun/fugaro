@@ -270,11 +270,16 @@ EOF
 
 # write_prrows MODE — the rows of pull request $PR, as `runs ls --pr 7 --json`
 # answers them.
-write_prrows() { # dir opened|follow-up|review-run|two|none
+write_prrows() { # dir opened|slugged|follow-up|review-run|two|none
   case "$2" in
   opened)
     cat >"$1/state/prrows.json" <<EOF
 {"runs":[{"run_id":"$OPENING_RUN","run":"$SLUG/$OPENING_RUN","repo":"$REPO","status":"succeeded","stage":"finalize","terminal":true,"branch":"fugaro/$OPENING_RUN","follow_up":false,"pr":$PR}]}
+EOF
+    ;;
+  slugged)
+    cat >"$1/state/prrows.json" <<EOF
+{"runs":[{"run_id":"$OPENING_RUN","run":"$SLUG/$OPENING_RUN","repo":"$REPO","status":"succeeded","stage":"finalize","terminal":true,"branch":"fugaro/$OPENING_RUN--fix-the-thing","follow_up":false,"pr":$PR}]}
 EOF
     ;;
   follow-up)
@@ -619,6 +624,13 @@ case_pr_not_opened() {
   expect_launched 0 "pr-none: nothing is launched for a pull request that is not the subject"
 }
 
+case_pr_slugged_branch() {
+  setup_case pr-slugged
+  write_prrows "$dir" slugged
+  run750 --installation "$INSTALLATION" --pr "$PR"
+  expect_contains "$out" "its opening run is $OPENING_RUN" "pr-slugged: a slugged run branch still names its run"
+}
+
 case_pr_follow_up_only() {
   setup_case pr-followup
   write_prrows "$dir" follow-up
@@ -956,6 +968,7 @@ t case_unmet_verdict_ship
 t case_unmet_issue_missing
 t case_unmet_pr_is_the_same_pr
 t case_pr_not_opened
+t case_pr_slugged_branch
 t case_pr_follow_up_only
 t case_pr_review_run_row
 t case_pr_two_candidates
