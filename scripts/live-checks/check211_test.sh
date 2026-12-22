@@ -244,6 +244,7 @@ rows_doc() {
   # evaluate-mode run's row carries the branch lock's key 'fugaro/<its own run
   # id>' and nothing else. This fake sees only its own environment, so the name
   # is spelled here and the case that reads it spells the same one.
+  rows-slugged) branch="fugaro/$FAKE_RUN_ID--a-title" ;;
   rows-branch) branch="fugaro/chk211-run-0002" ;;
   rows-pr) pr=41 ;;
   rows-branch-and-pr)
@@ -1117,6 +1118,14 @@ test_the_branch_lock_key_is_not_a_published_branch() {
   expect_contains "$out" "the branch lock's key alone and never pushes it" "the branch lock's key: why it is not a push"
 }
 
+test_a_slugged_lock_key_is_not_a_published_branch() {
+  local dir=$work/slugged
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=rows-slugged
+  expect_status "$status" 0 "a slugged lock key"
+  expect_contains "$out" "FACT publishes-nothing: PASS" "a slugged lock key: the row"
+}
+
 test_a_row_with_no_branch_at_all_is_not_a_finding() {
   local dir=$work/nobranch
   prepare "$dir"
@@ -1597,6 +1606,7 @@ t test_a_run_the_cancel_does_not_end_is_a_finding
 t test_a_run_the_runs_list_does_not_carry_is_a_finding
 t test_a_row_without_a_ref_is_not_measured
 t test_the_branch_lock_key_is_not_a_published_branch
+t test_a_slugged_lock_key_is_not_a_published_branch
 t test_a_row_with_no_branch_at_all_is_not_a_finding
 t test_a_run_that_published_a_branch_is_a_finding
 t test_a_run_that_opened_a_pull_request_is_a_finding

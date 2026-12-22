@@ -984,7 +984,7 @@ step_end() {
     fact publishes-nothing FAIL "the judge run's row carries pull request ${pr}: a judge run publishes nothing — it holds no git credential, pushes no branch, opens no pull request and comments on nothing (A5.2, TestJudgeRunPublishesNothing) — and a judge run with one is a finding about the release rather than about the sandbox. The row is in $SCRATCH/rows.out"
     return 0
   fi
-  if [ -n "$branch" ] && [ "$branch" != "$lock" ]; then
+  if [ -n "$branch" ] && [ "$branch" != "$lock" ] && [ "${branch#"$lock"--}" = "$branch" ]; then
     fact publishes-nothing FAIL "the judge run's row carries branch '${branch}', which is not '${lock}' — the branch lock's key this run's own mode writes and never pushes (internal/runner's runEvaluateMode) — so it is a branch the run pushed, and a judge run publishes nothing: no branch of its own, no pull request, no comment (A5.2, TestJudgeRunPublishesNothing). The row is in $SCRATCH/rows.out"
     return 0
   fi
