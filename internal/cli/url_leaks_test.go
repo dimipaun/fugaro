@@ -39,6 +39,8 @@ func TestURLUserinfoNeverReachesTheTerminalOrTheLog(t *testing.T) {
 		"unknown flag url value":    {"models", "provider", "set", "openrouter", "--repo=https://fktoken@example.com/o/r"},
 		"base-url query":            {"models", "provider", "set", "openrouter", "--base-url", "https://example.com/v1?key=fktoken"},
 		"base-url= fragment":        {"models", "provider", "set", "openrouter", "--base-url=https://example.com/v1#fktoken"},
+		"spaced base-url":           {"models", "provider", "set", "openrouter", "--base-url", "https://fkuser:fakepass ss@example.com/v1"},
+		"scheme-less positional":    {"models", "provider", "set", "openrouter", "fkuser:fakepass@example.com/v1"},
 		"one-dash query typo":       {"models", "provider", "set", "openrouter", "-base-url=https://example.com/v1?key=fktoken"},
 	}
 	for _, marker := range []string{"", "1"} {
@@ -99,10 +101,12 @@ func TestProjectAddExchangeURLUserinfoNeverPrinted(t *testing.T) {
 func TestRedactArgvURLs(t *testing.T) {
 	got := redactArgv([]string{"exec", "--remote", "fkuser:fakepass@git.example.com/o/r", "--repo", "https://fktoken@example.com/o/r",
 		"--remote=fktoken@example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
-		"--base-url", "https://h/v1?key=fktoken", "--base-url=https://h/v1#fktoken", "-base-url=https://h?key=fktoken", "https://h/x?t=fktoken", "--base-url=u:p@h.example?key=fktoken"})
+		"--base-url", "https://h/v1?key=fktoken", "--base-url=https://h/v1#fktoken", "-base-url=https://h?key=fktoken", "https://h/x?t=fktoken", "--base-url=u:p@h.example?key=fktoken",
+		"fkuser:fakepass@h.example/x", "-base-url=fkuser:fakepass@h.example?key=fktoken", "fkuser:fakepass@h/x?next=https://y", "me@example.com"})
 	want := []string{"exec", "--remote", "git.example.com/o/r", "--repo", "https://example.com/o/r",
 		"--remote=example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
-		"--base-url", "https://h/v1", "--base-url=https://h/v1", "-base-url=https://h", "https://h/x", "--base-url=h.example"}
+		"--base-url", "https://h/v1", "--base-url=https://h/v1", "-base-url=https://h", "https://h/x", "--base-url=h.example",
+		"h.example/x", "-base-url=h.example", "h/x", "me@example.com"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("redactArgv = %q, want %q", got, want)
 	}
