@@ -164,7 +164,7 @@ func printReposLs(out io.Writer, v *reposView, sources map[string]string) {
 			break
 		}
 		r := seenRepo{Name: e.Name, Provider: e.Provider, Sources: e.Sources}
-		fmt.Fprintf(out, "  %s%s\n", printableName(r.Name), seenNote(r, reposViewPublishedOf(v.Allow, r.Name).Admitted))
+		fmt.Fprintf(out, "  %s%s\n", printableName(r.Name), seenNote(r, reposViewPublishedOf(v.Allow, r.Name)))
 	}
 }
 

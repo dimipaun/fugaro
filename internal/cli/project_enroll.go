@@ -470,10 +470,13 @@ func providerOf(canonical string) string {
 // passed to the remedy as it stands. The refusal and the slug's meaning are
 // project_cmd.go's own sentences (notAdmittedSentence, slugIsAHash), so the
 // seen list and `project show` cannot word the same state differently.
-func seenNote(r seenRepo, admitted bool) string {
+func seenNote(r seenRepo, p reposViewRepoPublished) string {
 	parts := []string{"seen in " + strings.Join(r.Sources, " and ")}
 	switch {
-	case !admitted:
+	case p.State != "":
+		// A failed lookup decides nothing, so no remedy is offered.
+		parts = append(parts, reposLsPublishedCell(p))
+	case !p.Admitted:
 		// The sentence carries its own slug half when the name is one.
 		parts = append(parts, notAdmittedSentence(r.Name))
 	case r.Provider == "":

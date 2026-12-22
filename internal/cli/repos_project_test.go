@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,10 @@ func TestReposViewProjectEntry(t *testing.T) {
 	if got := reposLsPublishedCell(p); !strings.Contains(got, "unknown") {
 		t.Errorf("a failed lookup prints %q", got)
 	}
+	got := seenNote(seenRepo{Name: local, Provider: "bitbucket"}, reposViewPublishedOf(v.Allow, local))
+	if !strings.Contains(got, "unknown") || strings.Contains(got, "not admitted") || strings.Contains(got, "repos add") {
+		t.Errorf("a failed lookup's seen note reads %q", got)
+	}
 }
 
 func TestReposRmProjectEntry(t *testing.T) {
@@ -66,6 +71,17 @@ func TestReposRmProjectEntry(t *testing.T) {
 	}
 }
 
+func TestReposBulkThroughProjectEntry(t *testing.T) {
+	const entry = "bitbucket/ws/one/*"
+	w := newBulkWorld(t, entry)
+	w.serve(t, nil, wsProjects, 0)
+	useFakeProjects(t, &fakeProjects{keys: map[string]string{"bitbucket/ws/app-one": "ONE"}})
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil || !strings.Contains(out, "bitbucket/ws/app-one: done: enrolled") || w.openedOf("bitbucket/ws/app-one") != 1 {
+		t.Errorf("bulk enrolment through a project entry: %v\n%s%s", err, out, errOut)
+	}
+}
+
 func TestReposBulkSharedLookupFails(t *testing.T) {
 	const entry = "bitbucket/ws/one/*" // the listing is the whole workspace
 	w := newBulkWorld(t, entry)
@@ -78,12 +94,15 @@ func TestReposBulkSharedLookupFails(t *testing.T) {
 }
 
 func TestProjectSyncProjectLookupFails(t *testing.T) {
-	bitbucketPolicyFixture(t, "bitbucket/acme/core/*")
+	f := bitbucketPolicyFixture(t, "bitbucket/acme/core/*")
 	newBitbucketSyncRig(t, "acme/new")
 	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
 	out, errOut, err := executeStdin(t, "token-not-a-real-credential-abcdef\n", "project", "sync", "--bitbucket", "acme")
 	if err != nil || strings.Contains(out, "already admits every one") || !strings.Contains(errOut, "boom") {
 		t.Errorf("sync over a failed lookup: %v\n%s%s", err, out, errOut)
+	}
+	if got := publishedPolicy(t, f).AllowRepos; !slices.Equal(got, []string{"bitbucket/acme/core/*"}) {
+		t.Errorf("allow_repos = %v after a failed lookup, want it unchanged", got)
 	}
 }
 
