@@ -20,8 +20,9 @@ import (
 )
 
 // shortReasons maps the leading words of each not-managed reason readFact and
-// readFactObject give to a form short enough for a one-line refusal. The first
-// match wins, so a longer phrase sits before a shorter one it contains.
+// readFactObject give to a form short enough for a one-line refusal. The phrase
+// nearest the start of the reason wins: some reasons embed marker-controlled
+// text after their own phrase, which must not pick the form.
 var shortReasons = []struct{ phrase, short string }{
 	{"no project name", "no project name"},
 	{"no GCP project", "no GCP project"},
@@ -41,6 +42,7 @@ var shortReasons = []struct{ phrase, short string }{
 	{"this build knows versions", "the marker version is unknown"},
 	{"records no image build bound", "the marker records no image build bound"},
 	{"records no budget amount", "the marker records no valid budget"},
+	// checkMarkerShape normally refuses these markers first, so no case reaches it.
 	{"which only version", "the marker has a field its version lacks"},
 	{"reading ", "the managed read failed"},
 }
@@ -48,12 +50,13 @@ var shortReasons = []struct{ phrase, short string }{
 // ShortReason is the short form of a not-managed reason IsManaged gave, for a
 // refusal that must fit one line, and "" for a reason it does not know.
 func ShortReason(reason string) string {
+	short, at := "", len(reason)+1
 	for _, r := range shortReasons {
-		if strings.Contains(reason, r.phrase) {
-			return r.short
+		if i := strings.Index(reason, r.phrase); i >= 0 && i < at {
+			short, at = r.short, i
 		}
 	}
-	return ""
+	return short
 }
 
 // markerMaxBytes bounds the marker read: the object is a few dozen bytes, and
