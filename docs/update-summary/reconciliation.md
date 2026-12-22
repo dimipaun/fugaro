@@ -35,14 +35,14 @@ One spec, two modules. Neither depends on the other.
 - **F3. Gap.** Three more tail steps print without changing anything:
   - `rewriteLayerRouting` (`update_layer_routing.go`): a diff the repository's owner must commit, summarised as "moved retired routing keys";
   - `reportOrchestratorSize` (`update_orchestrator_size.go`): a problem and its fix, summarised as "checked the orchestrator state";
-  - `reindexRunIndex` (`update_runindex.go`): "holds the index, so nothing was walked", summarised as "rebuilt the run index".
+  - `reindexRunIndex` (`update_runindex.go`): "rebuilding from the runs bucket", then "holds the index, so nothing was walked", summarised as "rebuilt the run index".
 - **F4. Rule.** D4447 already says the To do list is built from the steps' needs-you states. The notices bypass it: they go to `reportRepos` and `r.w`, never to `owe`.
 - **F5. Wrong, the cause of "Onboarding the repositories".** `repositoryStage` hands `engineStage` a `did` hook that returns `enrolmentNote`. A non-empty note makes the stage "changed", and `enrolSharedRepo` (`init.go`) sets one on every update run in a checkout, before `writeRepoConfig` finds the file up to date. `repositoryStage.Apply` then clears the summary, so the title prints.
 - **F6. Gap.** The whole-project walk (`retireEnrolledRoots`, `init_retire.go`) sets the note too when it did nothing: "none of the project's N enrolled repositories keeps a root", and "retired the own roots of 0 of …".
 - **F7. Gap.** `resourcesCount` (`update_screen_summary.go`) reads the count back from the text " resources" to add two stages together. New wording must keep that sum working.
 - **F8. Gap.** The credentials service is an ordinary `engineStage`, so it says "3 resources" like the installation root.
 - **F9. Gap.** `applySummary` (`init_images.go`) gets only a count. The old version is known: `imagesStage.record` reads the current pin, and `curVersion` turns it into a version.
-- **F10. Wrong, a third false change.** "3 on new base" also appears when nothing moved. On `sandbox` the images stage logged "No changes" and the refresh "rebuilds none of them" for both repositories, then the checkout stage said `2 on new base`. A repository on the project's shared jobs has no image of its own to rebuild (`refreshBuilds`, `image_refresh_steps.go`), but `refreshPlan.current()` (`image_refresh.go`) still counts its planned builds, so the cloud step (`upgrade_cloud.go`) answers "done" and not "current".
+- **F10. Wrong, a third false change.** "3 on new base" also appears when nothing moved. On `sandbox` the images stage logged "No changes" and the refresh "rebuilds none of them" for both repositories, then the checkout stage said `2 on new base`. The refresh's build step rebuilds nothing for any repository (`refreshBuilds`, `image_refresh_steps.go`), but `refreshPlan.current()` (`image_refresh.go`) still counts the planned builds, so the cloud step (`upgrade_cloud.go`) answers "done" and not "current".
 - **F11. Exists.** #6267 (the `SUMMARY` rule) and #6262 are built or planned in [update-reliability](../update-reliability/README.md), whose P1 and Q2 write `init.go` and `update_screen_summary.go`.
 
 ### stamp-raise
@@ -67,12 +67,12 @@ One spec, two modules. Neither depends on the other.
 
 - **R1 (F1).** `writeRecordedLocations` compares through `CanonicalConfig`. A real change reads "data locations recorded".
 - **R2 (F2–F4).** A step that only leaves work for a person is not a change. Its lines go to the log, its item to `owe`, and nothing to `r.w`, so `tailStep` settles it as unchanged with no new rule. Repositories with the same edit share one item: up to three names, then "and N more". A run that draws no summary (`--plan-only`) prints the lines as today.
-- **R3 (F3).** The routing diff goes to the log, and its Next item says so. The orchestrator size becomes a warning. "Nothing was walked" goes to the log.
-- **R4 (F5, F6).** The repository stage is changed only when the local config's bytes moved, a repository's own root was retired, or a repository was added or removed. Its summary names which: `added acme/web`, `removed acme/web`, `updated acme/web's settings` (confirmed by the owner, O1), `2 repositories moved to shared jobs` (O2).
+- **R3 (F3).** The routing diff goes to the log, and its Next item says so. The orchestrator size becomes a warning. The run index's "rebuilding" and "nothing was walked" lines go to the log.
+- **R4 (F5, F6).** The repository stage is changed only when the local config's bytes moved, a repository's own root was retired, or a repository was added or removed. Its summary names which: `added acme/web`, `removed acme/web`, `updated acme/web's settings` or `updated 3 repositories' settings` (O1), `2 repositories moved to shared jobs` (O2). The owner confirmed both.
 - **R5 (F7).** "updated" when every change is an in-place update, else "changed". Two stages of one group still read as one total.
-- **R6 (F10).** A repository with nothing pinned and nothing rebuilt is "current", so the checkout stage is unchanged. "On new base" goes. Only a skip is named: `1 repository skipped`.
+- **R6 (F10).** `current()` ignores planned builds for every repository, so one with nothing pinned is "current" and the checkout stage is unchanged. "On new base" goes. A skip reads `1 repository skipped`. A refresh that pinned a base itself reads `base <version> pinned`, which names the image and not the repositories.
 - **R7 (F13–F15).** The fallback runs only on a 403 or 429. It accepts only a redirect whose `Location` is exactly this version's tag page on `github.com`. Anything else keeps the API's error, so an unknown is never "not published" and never "published".
-- **R8 (F16, D4891).** `Apply` returns a warned outcome with the summary `required CLI still 0.45.1`, or `required CLI not set` for a project that never had one, and `endStep` draws a warned "done" step with the warning mark. The Next item says why and what to run: `GitHub refused the release check: run fugaro update after 22:04 to raise the required CLI to 0.46.0`. It carries `--project <name>` when the run was given one. The time is local and comes from `X-RateLimit-Reset`, only when `X-RateLimit-Remaining` is 0 and the time is ahead; otherwise it says `again later`. Every failed lookup is shown this way. A build that is not a published release stays a quiet log line: that is the right outcome.
+- **R8 (F16, D4891).** `Apply` returns a warned outcome with the summary `required CLI still 0.45.1`, or `required CLI not set` for a project that never had one, and `endStep` draws a warned "done" step with the warning mark. Such a step with no summary shows its detail, not a bare title. The Next item says why and what to run: `GitHub refused the release check: run fugaro update after 22:04 to raise the required CLI to 0.46.0`. It carries `--project <name>` when the run was given one. The time is local and comes from `X-RateLimit-Reset`, only when `X-RateLimit-Remaining` is 0 and the time is ahead; otherwise it says `again later`. Every failed lookup is shown this way. A build that is not a published release stays a quiet log line: that is the right outcome.
 - **R9.** A raise that happened reads `required CLI 0.45.1 → 0.46.0`. So a version change's whole line is `policy migrated to version 15, credentials service updated, required CLI 0.45.1 → 0.46.0`; the spec's example lacks the last part because that run did not raise it.
 
 ## Considered and declined
@@ -85,7 +85,7 @@ One spec, two modules. Neither depends on the other.
 ## Open items
 
 - O1. Closed 2026-12-22: the owner keeps `updated acme/web's settings`, beyond D4892's "added, removed or skipped".
-- O2. `2 repositories moved to shared jobs`, for a repository's own jobs being retired: for the owner to confirm. It is a real change, named for the same reason as O1.
+- O2. Closed 2026-12-22: the owner shows `2 repositories moved to shared jobs` in the summary too.
 
 ## UNVERIFIED
 
