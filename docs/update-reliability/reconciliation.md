@@ -1,6 +1,6 @@
 # Reconciliation: update reliability
 
-Checked against `main` at `8dcd9f0b00` on 2026-12-22. Where this document disagrees with [spec.md](spec.md), this document wins.
+Checked against `main` at `8dcd9f0b00` on 2026-12-22, re-checked at `524b2befac` (v0.46.0) after round 1. Where this document disagrees with [spec.md](spec.md), this document wins.
 
 ## Modules
 
@@ -30,6 +30,7 @@ Six modules, one per issue, none depending on another (D4840):
 - F2. Exists. Update reaches gcloud only through the person identity token: `personIdentity` (`internal/cli/personid.go`) mints from the ADC file first, and runs `personGcloudIdentity` (`gcloud auth print-identity-token`) when there is no ADC user document, when ADC is a service, impersonated or external account, or as `personMint.Gcloud` after the credentials service refuses the ADC token's identity. Callers on the update path: `catalogGuard.openRepo` (`update_catalog_guard.go`), `liftOpener` (`update_lift.go`), `runImageBuildCatalog` (`image_build_catalog.go`), the enrolled read (`update_repos_read.go`), `config_mirror.go`. Each is reached once per repository, and each gcloud call waits up to `reviewIdentityTimeout` (30 s).
 - F3. Exists, partly. Three places exec gcloud, with no shared runner: `billing.ExecRunner` (`internal/billing/gcloud.go`, setup's billing question only; sets `CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false` through `gcloudEnv`), `reviewGcloudRun` (`internal/cli/reviewverify.go`, used by `personGcloudAccount` and `personGcloudIdentity`), and `execRunner` in `ee/licence/mint/kms.go` (the owner's signing tool). None sets `CLOUDSDK_CORE_DISABLE_PROMPTS`. None sets `cmd.Stdin`, so every child already gets `/dev/null` (wrong in issue: no child inherits the terminal's stdin).
 - F4. Gap. No child is started in a session of its own (`internal/procgroup` uses `Setpgid` only). gcloud's re-authentication reads the password from the controlling terminal, not stdin (U1), so a closed stdin alone may not stop the wait.
+- F5a. Exists, and it narrows the cause. `personIdentity`'s doc comment records (verified 2026-11-30) that `print-identity-token` with fresh ADC and an expired login fails at once with "Reauthentication failed", and an update whose ADC is a person's never reaches gcloud. So the reported wait may be another child: git or docker reaching gcloud through a credential helper (`init_repo_target.go`, `context_ref.go`), which G1 does not cover (U5). `reviewGcloudRun` drops gcloud's stderr on purpose, so no refusal quotes a child's words. G1 classifies stderr into a sentinel and does not carry the text.
 - F5. Wrong in the code. `personGcloudIdentity`'s refusal names `gcloud auth application-default login`. With ADC valid and the gcloud user login expired, the fix is `gcloud auth login`.
 - F6. Gap. No up-front gcloud check exists (`internal/preflight` checks the environment, Terraform, Docker and billing). A blanket one would refuse updates that never reach gcloud (F2); declined (D4841).
 - F7. Rule. `docs/no-prompt-policy/spec.md` says calls to underlying tools are non-interactive, "gcloud with the quiet flag"; D1547 covers Fugaro's own stdin only. No decision says what a child gets. This plan's G1 states it in the reconciliation of that policy's sense, without a new policy decision.
@@ -39,6 +40,7 @@ Six modules, one per issue, none depending on another (D4840):
 
 - F9. Exists. A throttle is classified in `internal/bbtokens/select.go` (`ClassThrottled = "token_throttled"`); `reactToBitbucket` (`internal/credsvc/bitbucketproxy.go`) stores each token's hold (`bbtokens.Status{State, Until}`) from Bitbucket's reset header, and `throttledHold` gives the earliest end.
 - F10. Wrong in the code: the cause of the issue's 400. The run and build route (`bitbucketProxy`) answers a throttle with `refuseThrottled`: 429, `Retry-After`, body `exhausted_until`. The person route (`personProxy`, `internal/credsvc/bitbucketproxy_person.go`) sends every `*bbtokens.Refusal`, throttle included, through `refuseProxyReason`: 400 `request_refused`, message "the request is refused before any credential is read: token_throttled", which is untrue for a throttle. No test covers a throttle on the person route.
+- F11a. Rule. `WireError.class` is a closed set: `ValidRefusalClass` (`wire.go`) admits only the mint classes, and `ReadWireError` refuses a body carrying any other. `wire.go` also says a refusal whose type already names what happened carries no class. `exhausted_until` is such a type. So D4844's `class: token_throttled` would break every `ReadWireError` reader, and is dropped (D4844, amended after review). `refuseThrottled` sends no `Retry-After` when no hold is known, and `throttledHold` takes the earliest hold across the bundle, so a wait can be early, never late.
 - F11. Gap. The CLI drops the cause. `httpjson.Client.do` (`internal/gitprov/httpjson/httpjson.go`) keeps the status and 512 bytes of body in `StatusError` and discards the headers; `statusMessage` (`internal/repofiles/reader.go`) keeps only the body's `error` field. `WireError` (`internal/credsvc/wire.go`) already has `Class` and `ResetAt`; the 429 answer fills neither.
 - F12. Wrong in issue. The `layer` stage (`init_layer_stage.go`) reads no repository. The repeated reads are lift's own pass and the shared memo's.
 - F13. Exists, partly. `reposState` (`internal/cli/update_repos.go`) memoises the enrolled reads for one run, but `serviceMoves` forgets it and `rereadStage` reads every repository again. Lift (`update_lift.go`, `readLiftRepositories` through `liftOpener`) has its own pass, and re-plans when `Held` changes or the service moves. One update reads each repository two to three times, at about 4–6 calls each (`repofiles.readOne`), with no pacing.
@@ -108,7 +110,7 @@ Six modules, one per issue, none depending on another (D4840):
 | D4841 | #6252: the fix | One gcloud runner (no prompts, no stdin, its own session, a short timeout). The first re-authentication failure is remembered for the run and refuses once, naming `gcloud auth login`. No up-front check. | As recommended. 2026-12-22, owner: an update that never reaches gcloud is never refused for it. |
 | D4842 | #6264: when `fugaro/config.yaml` is written | Once, at the end of the update (also when it fails), skipped when the bytes match, a 429 retried with backoff. The summary says published, unchanged or not published. | As recommended. 2026-12-22, owner. |
 | D4843 | #6263: how far to cut the reads | One read per repository per run: lift reads through the shared memo, and the reread fetches only repositories whose first read was refused. No cross-update cache. | As recommended. 2026-12-22, owner. |
-| D4844 | #6263: the person route's throttle answer | The same 429 as the run route, with `Retry-After`, class `token_throttled` and `reset_at`. The CLI keeps the header and prints one line: `Bitbucket rate limit reached; retry after HH:MM`. | As recommended. 2026-12-22, owner. Security path: independent review. |
+| D4844 | #6263: the person route's throttle answer | The same 429 as the run route, with `Retry-After`, class `token_throttled` and `reset_at`. The CLI keeps the header and prints one line: `Bitbucket rate limit reached; retry after HH:MM`. | As recommended, 2026-12-22, owner. **Amended after review** (round 1, 2026-12-22): no `class` field, because `WireError.class` is a closed set that `ReadWireError` enforces (F11a). The 429 carries `exhausted_until`, `reset_at` and `Retry-After`, which say the same thing. The owner's intent holds: one answer for both routes, and the wait reaches the CLI. Security path: independent review. |
 | D4845 | #6263: the rebuild and the advisory reads | The rebuild stays last. Advisory reads stop at the first throttle with one line. A rebuild that meets a throttle ends with `the Bitbucket token is rate-limited until HH:MM; then fugaro update`. | As recommended. 2026-12-22, owner. |
 | D4846 | #6310 O2: a two-pool launch | Refuse it, as D4762 says; the e2e test changes | As recommended. 2026-12-22, owner. |
 | D4847 | #6267: the label | `SUMMARY` inside the opening rule, the same in `update` and `doctor`; doctor's separate `Summary` line goes; the rules stay outside the line budget | As recommended. 2026-12-22, owner. |
@@ -120,11 +122,11 @@ One defensible answer each; stated, not asked.
 - R1 (#6262). "Nothing to retire" goes to `stageDetail()`. A retirement that did something keeps its ledger line and count. A run that retires nothing prints no retirement line.
 - R2 (#6262, "any other per-repository step"). A per-repository note whose cause is the same for every repository prints once, with the count and up to three names, and the full list goes to the log. This covers `noteRootRetireHold` when the policy cannot be read, `noteUnservedRepo` and the "was not enrolled here" notes. It is done in `warn`'s D4449 grouping, keyed on the text with the repository name taken out, not in each caller.
 - R3 (#6197). `reposEnrolmentImage` compares against the default the node will have after this run publishes. When the run publishes the local catalog (every path but `--no-apply`), that is `planDefault`; otherwise it is `node.DefaultEntry()`. The four tests change to expect no key, and a new test checks that a first enrolment followed by a second `repos add` writes nothing.
-- R4 (#6263). T4 prints the throttle line itself, once for the whole update, with the count of repositories it left unread; it does not rely on R2's grouping.
+- R4 (#6263). Lift is the advisory read, and it stops at the first throttle. The enrolled reads are not advisory (F17), so they go on and their throttled repositories share one line. T4 prints the throttle line itself, once for the whole update, with the count of repositories it left unread; it does not rely on R2's grouping.
 - R5 (#6310 E2). `settings set` on a level effort refuses with `levelEffortCraft`'s own line (`fugaro models use crafts.<craft>.effort`), one hop.
 - R6 (#6310 R3). The kept-draft clause goes into the working skill's stalled definition, paid for by moving a `--draft` sentence the skill already shares with `reference/launch.md`.
 - R7 (#6310 O1). The owner's 2026-12-22 ruling is implemented as written: the stage's effort pin is written into the container's managed settings in every case, the two named cases included, so no checkout `env` block wins.
-- R8 (#6310 O3). The S2 pin-window line goes into the release notes of the first unreleased CLI version when the task lands; `docs/job-launch-grant/README.md` gets the status line of a shipped plan.
+- R8 (#6310 O3). The S2 pin-window line goes into `docs/releases/v0.47.0.md`, since v0.46.0 shipped on 2026-12-22; `docs/job-launch-grant/README.md` gets the status line of a shipped plan.
 - R9 (#6310 M1). `redactArgv` treats each argv element as one token: userinfo from a `user:` up to the last `@` before a host is redacted even when it holds a space.
 
 ## Considered and declined
@@ -137,7 +139,7 @@ One defensible answer each; stated, not asked.
 
 ## Open tensions and items
 
-None.
+- O1. Confirm D4844 as amended: the 429 carries no `class` field (F11a).
 
 ## UNVERIFIED
 
@@ -145,4 +147,4 @@ None.
 - U2. That the issue's 429 came from the `fugaro/config.yaml` write and not the project-config write. Either way, D4842 covers both. Check 1561 settles it.
 - U3. Whether the gocloud GCS driver already retries an unconditional `Put` on 429 (its default policy retries idempotent calls only). S1's test fakes the 429 at the bucket seam, so the answer changes nothing in the plan.
 - U4. Which call produced the issue's `/refs/branches` line: `branchHash` in `bitbucket/commits.go`, or the guard's path. T2's refusal reading covers both.
-- U5. That #6252's hang on the reporter's machine went through `personGcloudIdentity` rather than another child. G1 covers every gcloud child; Check 1560 settles it on a machine with an expired login.
+- U5. Which child waited in #6252. F5a makes `personGcloudIdentity` unlikely, and git or docker reaching gcloud through a credential helper is not covered by G1. Check 1560 names the waiting child if one remains, and that child gets its own task.

@@ -7,8 +7,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4841: one non-interactive gcloud runner; the first re-authentication failure refuses once, naming `gcloud auth login`; no up-front check (G1, G2).
 - D4842: `fugaro/config.yaml` is written once at the end of an update, skipped when unchanged, with a 429 retried (P1).
 - D4843: one read per repository per run (T3).
-- D4844: the person route answers a throttle with 429, `Retry-After`, the class and the reset (T1, T2).
-- D4845: the rebuild stays last; advisory reads stop at the first throttle, and a throttled rebuild names the wait (T4).
+- D4844 (amended after review): the person route answers a throttle with 429, `Retry-After` and the reset, under the type `exhausted_until`, with no new class (T1, T2).
+- D4845: the rebuild stays last; lift stops at the first throttle, the enrolled reads print one line for all throttled repositories, and a throttled rebuild names the wait (T4).
 - D4846: a two-pool launch is refused (FO2).
 - D4847: `SUMMARY` inside the opening rule, in `update` and `doctor` (Q3).
 
@@ -18,13 +18,13 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A test name below that is not in the code today is a new test. Hermetic tests only: `internal/gcpfake`, `internal/testutil` (its `FakeCommand` for a fake gcloud), `t.TempDir()`. No secret-shaped literal.
 - Messages are one short line, under about 140 characters once filled, with no decision number or internal name.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** a new wire field, a new dependency. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a confirmation prompt, a change to a wire field's meaning.
-- Wire formats only gain use of fields that exist (`WireError.class`, `reset_at`); no version bump.
+- Wire formats only gain use of a field that exists (`WireError.reset_at` on the 429); no class is added and no version bumps.
 - Launch by the plan's edges: every pair of tasks that writes one file has an edge.
 - The decoupling pass is on (`planning.decoupling: true`).
 
 ## Global constraints and review focus
 
-- No gcloud child ever waits on a terminal (G1's `TestGcloudChildThatOpensTheTerminalFailsAtOnce`).
+- No gcloud child has a terminal or prompts (G1's `TestGcloudChildHasNoTerminal`, `TestGcloudCommandIsDetached`), and no refusal carries gcloud's words (`TestGcloudReauthIsErrReauth`).
 - The person route writes exactly one audit line per refusal and names no token (T1's `TestPersonProxyThrottleIsOneAuditLine`).
 - An update that reads Bitbucket never reads one repository twice while the service has not moved (T3's `TestUpdateReadsEachRepositoryOnce`).
 - A failed update still publishes a shared config it changed (P1's `TestFailedUpdateStillPublishesTheSharedConfig`), and keeps D4453's generation record (`TestSharedConfigPublishRecordsTheGeneration`).
@@ -34,36 +34,52 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### Slice 1: gcloud-noninteractive (#6252)
 
-#### G1: one gcloud runner that never waits on a terminal
-- Acceptance: every gcloud child Fugaro starts runs through one helper that sets `CLOUDSDK_CORE_DISABLE_PROMPTS=1` (and keeps `CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false`), gives no stdin, starts the child in a session of its own (no controlling terminal; a build-tagged no-op where the platform has none), sets `WaitDelay`, and returns the first line of stderr in its error. `billing.ExecRunner`, `reviewGcloudRun` and `ee/licence/mint`'s `execRunner` use it.
-- Files: `internal/gcloudexec/gcloudexec.go` (new), `internal/gcloudexec/gcloudexec_test.go` (new), `internal/billing/gcloud.go`, `internal/cli/reviewverify.go`, `ee/licence/mint/kms.go`.
-- Interfaces: produces `gcloudexec.Output(ctx, args...) ([]byte, error)`, whose error's text carries gcloud's first stderr line.
-- Tests: `TestGcloudChildThatOpensTheTerminalFailsAtOnce` (a fake gcloud on `PATH` that reads `/dev/tty` exits within a second), `TestGcloudChildGetsDisablePrompts`, `TestGcloudErrorCarriesTheFirstStderrLine`.
-- Command: `go test ./internal/gcloudexec/ ./internal/billing/ ./ee/licence/... -count=1 && go test ./internal/cli/ -run 'TestPerson|TestReview' -count=1`
-- Red step: the `/dev/tty` test against today's `reviewGcloudRun` blocks until its timeout.
+#### G1: one gcloud helper that never waits on a terminal
+- Acceptance:
+  - A new `internal/gcloudexec` package runs every gcloud child: `CLOUDSDK_CORE_DISABLE_PROMPTS=1` (with `CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false` kept), no stdin, a session of its own so the child has no controlling terminal (`Setsid`, which darwin and linux both have), and a `WaitDelay`.
+  - It reads gcloud's stderr only to classify it. A re-authentication failure returns the sentinel `gcloudexec.ErrReauth`, matched with `errors.Is`. No stderr text goes into the error (`reviewverify.go`'s rule that no refusal carries a child's words).
+  - `billing.ExecRunner` and `ee/licence/mint`'s `execRunner` use it. They keep folding the text in as today: their callers already do.
+  - `TestGcloudOutputNeverStored`'s scan extends to `gcloudexec.go`.
+- Files: `internal/gcloudexec/gcloudexec.go` (new), `internal/gcloudexec/gcloudexec_test.go` (new), `internal/billing/gcloud.go`, `internal/billing/gcloud_test.go`, `ee/licence/mint/kms.go`.
+- Interfaces: produces `gcloudexec.Output(ctx, args...) ([]byte, error)` and `gcloudexec.ErrReauth`.
+- Tests:
+  - `TestGcloudCommandIsDetached`: asserts the built command's `Setsid`, nil stdin and env.
+  - `TestGcloudChildHasNoTerminal`: a fake gcloud on `PATH` prints `ps -o tty= -p $$`, and the test expects no terminal.
+  - `TestGcloudReauthIsErrReauth`: a fake gcloud printing gcloud's re-authentication text gives `ErrReauth`, and the error holds none of that text.
+  - `TestGcloudOutputNeverStored` (extended).
+- Command: `go test ./internal/gcloudexec/ ./internal/billing/ ./ee/licence/... ./internal/eeboundary/ -count=1`
+- Red step: `TestGcloudCommandIsDetached` fails against today's billing runner (no `Setsid`, no `DISABLE_PROMPTS`).
 - Depends on: none.
 - Commit: `fix(gcloud): every gcloud child runs with no prompts and no terminal (#6252)`
 - Reviewer tier: standard.
 
-#### G2: an expired gcloud login refuses once, naming gcloud auth login
-- Acceptance: when `personGcloudIdentity`'s child fails on re-authentication, the refusal is `gcloud login expired: run gcloud auth login, then <the command> again`. The failure is remembered for the process, so later identity mints in the same update refuse at once rather than start gcloud again. Other gcloud failures keep today's line.
-- Files: `internal/cli/personid.go`, `internal/cli/personid_test.go`.
-- Interfaces: consumes G1's error text.
-- Tests: `TestPersonIdentityReauthNamesGcloudAuthLogin`, `TestPersonIdentityReauthFailsOncePerRun`.
-- Command: `go test ./internal/cli/ -run 'TestPersonIdentity' -count=1`
+#### G2: an expired gcloud login refuses once per update, naming gcloud auth login
+- Acceptance:
+  - `reviewGcloudRun` runs through `gcloudexec`.
+  - When `personGcloudIdentity` gets `gcloudexec.ErrReauth`, the refusal is `gcloud login expired: run gcloud auth login, then <the command> again`.
+  - The failure is remembered by the caller's run, as a field the update engine (or one command invocation) holds, never a package global, so a long-lived process (orchestrator, coordinator) tries again on its next mint. Later mints in the same update refuse at once without starting gcloud.
+  - Other gcloud failures keep today's line.
+- Files: `internal/cli/reviewverify.go`, `internal/cli/personid.go`, `internal/cli/personid_test.go`.
+- Interfaces: consumes `gcloudexec.Output` and `ErrReauth` (G1).
+- Tests: `TestPersonIdentityReauthNamesGcloudAuthLogin`, `TestPersonIdentityReauthFailsOncePerRun`, `TestPersonIdentityReauthIsNotRememberedAcrossRuns`.
+- Command: `go test ./internal/cli/ -run 'TestPersonIdentity|TestReview|TestOrchestratorIdentity' -count=1`
 - Red step: the first test expects `gcloud auth login`; today's line names `application-default login`.
-- Depends on: G1, for the stderr line in the error (behaviour: today the stderr is dropped).
+- Depends on: G1, which builds the helper and the sentinel (behaviour: today nothing tells a re-authentication failure apart).
 - Commit: `fix(update): an expired gcloud login refuses once, naming gcloud auth login (#6252)`
 - Reviewer tier: standard.
 
 ### Slice 2: bitbucket-throttle (#6263)
 
 #### T1: the person route answers a throttle with 429 and its reset
-- Acceptance: `personProxy` answers a `bbtokens.ClassThrottled` refusal like `bitbucketProxy` does: 429, `Retry-After`, and a body of `exhausted_until` with `class: token_throttled` and `reset_at`. `refuseThrottled` fills `class` and `reset_at` on both routes. The answer still writes exactly one audit line and names no token. Other refusal classes are unchanged.
+- Acceptance:
+  - `personProxy` answers a `bbtokens.ClassThrottled` refusal as `bitbucketProxy` does: 429, `Retry-After` when a hold is known, and a body of `exhausted_until` with `reset_at`.
+  - `refuseThrottled` fills `reset_at` on both routes. No `class` is added: `WireError.class` is a closed set (`ValidRefusalClass`), and `exhausted_until` already names what happened (D4844, amended after review).
+  - The answer writes exactly one audit line, keeps `logProxyRefusal`'s operator line with `class=token_throttled`, and names no token.
+  - Other refusal classes are unchanged. The hold is the earliest across the bundle, as `throttledHold` gives today, so the wait can be early, never late.
 - Files: `internal/credsvc/bitbucketproxy_person.go`, `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_person_test.go`, `internal/credsvc/bitbucketproxy_person_contract_test.go`.
-- Interfaces: produces the 429 answer on both routes, in the existing `WireError` shape (`internal/credsvc/wire.go`, unchanged).
-- Tests: `TestPersonProxyThrottleAnswers429WithReset`, `TestPersonProxyThrottleIsOneAuditLine`, `TestPersonProxyOtherRefusalsStay400` (cross-class).
-- Command: `go test ./internal/credsvc/ -run 'TestPersonProxy|TestBitbucketProxy' -count=1`
+- Interfaces: produces the 429 answer on both routes in the existing `WireError` shape (`internal/credsvc/wire.go`, unchanged).
+- Tests: `TestPersonProxyThrottleAnswers429WithReset`, `TestPersonProxyThrottleWithNoHoldHasNoRetryAfter`, `TestPersonProxyThrottleIsOneAuditLine`, `TestPersonProxyOtherRefusalsStay400` (cross-class), and `ReadWireError` reads the new body.
+- Command: `go test ./internal/credsvc/ -run 'TestPersonProxy|TestBitbucketProxy|TestReadWireError' -count=1`
 - Red step: the first test fails on today's 400 `request_refused`.
 - Depends on: none.
 - Commit: `fix(credsvc): the person route answers a Bitbucket throttle with 429 and its reset (#6263)`
@@ -72,11 +88,12 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### T2: the CLI names a throttle and its wait
 - Acceptance:
   - `httpjson.StatusError` keeps `Retry-After`.
-  - `repofiles`' reason for a 429 `exhausted_until` (or the 400 `request_refused` whose message holds `token_throttled`, from a service not yet updated) is `Bitbucket rate limit reached; retry after HH:MM`, from `reset_at` or `Retry-After`.
-  - A typed `repofiles.Throttled{Until}` error is matchable with `errors.As`.
+  - `repofiles` exports `Throttled{Until}` (matchable with `errors.As`) and `ThrottleOf(err) (Throttled, bool)`, which reads any `*httpjson.StatusError` carrying 429 `exhausted_until`, so a caller outside `repofiles` (the catalog's source resolve) classifies the same way.
+  - The reason is `Bitbucket rate limit reached; retry after HH:MM`, from `reset_at` or `Retry-After`, and `Bitbucket rate limit reached; retry later` with neither.
+  - A service not yet updated keeps today's line. No fallback reads the 400's `message`, which callers must not read (`wire.go`), and `fugaro update` redeploys the service.
 - Files: `internal/gitprov/httpjson/httpjson.go`, `internal/gitprov/httpjson/httpjson_test.go`, `internal/repofiles/reader.go`, `internal/repofiles/reader_test.go`.
-- Interfaces: consumes T1's answer by its shape in `wire.go`, which exists today, so T2 needs no contract task and no edge. Produces `repofiles.Throttled`.
-- Tests: `TestStatusErrorKeepsRetryAfter`, `TestReasonNamesTheThrottleAndItsWait`, `TestReasonReadsAnOldServicesThrottle`.
+- Interfaces: consumes T1's answer by its shape in `wire.go`, which exists today, so T2 needs no contract task and no edge. Produces `repofiles.Throttled` and `repofiles.ThrottleOf`.
+- Tests: `TestStatusErrorKeepsRetryAfter`, `TestReasonNamesTheThrottleAndItsWait`, `TestReasonWithNoWaitSaysRetryLater`, `TestThrottleOfReadsARawStatusError`.
 - Command: `go test ./internal/gitprov/httpjson/ ./internal/repofiles/ -count=1`
 - Red step: the reason test fails on `HTTP 429: exhausted_until`.
 - Depends on: none.
@@ -85,14 +102,16 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### T3: one read per repository per update
 - Acceptance:
-  - Lift reads through the run's `reposState` memo, not its own `repofiles.Read` pass.
+  - Lift reads through the run's `reposState` memo, not a `repofiles.Read` pass of its own.
+  - The memo's set widens to lift's: the local config's repositories plus the carried-forward admits.
+  - Its extra paths widen to lift's (`fugaro.yaml`, `.fugaro/recipes`) through `enrolledExtraPathsFor`. Its opener keeps lift's terminal handling.
   - After the service moves, `rereadStage` re-reads only the repositories whose first read was refused or unread.
   - Lift's plan is re-read only when `Held` changes.
   - `initflow.Lift`'s doc comment says what the stage does today (F18).
-- Files: `internal/cli/update_lift.go`, `internal/cli/update_repos.go`, `internal/initflow/stage.go`, `internal/cli/update_repos_test.go`, `internal/cli/update_lift_refuse_test.go`.
-- Interfaces: the memo gains the reads lift needs (`fugaro.yaml`, `.fugaro/recipes`) as extra paths.
-- Tests: `TestUpdateReadsEachRepositoryOnce` (a counting fake provider: one `Repository` call per repository over a whole update), `TestRereadFetchesOnlyRefusedRepositories`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateReadsEach|TestReread|TestLift|TestUpdateLift' -count=1 && go test ./internal/initflow/ -count=1`
+- Files: `internal/cli/update_lift.go`, `internal/cli/update_repos.go`, `internal/cli/update_repos_read.go`, `internal/initflow/stage.go`, `internal/cli/update_repos_test.go`, `internal/cli/update_lift_refuse_test.go`.
+- Interfaces: none outside the package.
+- Tests: `TestUpdateReadsEachRepositoryOnce` (a counting fake provider: one `Repository` call per repository over a whole update), `TestRereadFetchesOnlyRefusedRepositories`, `TestLiftReadsTheCarriedForwardAdmits`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateReadsEach|TestReread|TestLift|TestUpdateLift|TestEnrolled' -count=1 && go test ./internal/initflow/ -count=1`
 - Red step: the counting test sees 2–3 reads per repository today.
 - Depends on: none.
 - Commit: `fix(update): read each repository once per update (#6263)`
@@ -100,16 +119,16 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### T4: advisory reads stop at a throttle; a throttled rebuild names the wait
 - Acceptance:
-  - When lift or the enrolled reads meet `repofiles.Throttled`, the advisory steps stop reading and print one line: `Bitbucket rate limit reached for N repositories; retry after HH:MM`.
-  - Steps that plan from the reads skip as unread, as they do today for a refusal.
-  - When the catalog rebuild meets a throttle (its source resolve, or an earlier throttle in this run that has not ended), it submits no build, and the to-do says `the Bitbucket token is rate-limited until HH:MM; then fugaro update`.
+  - When lift meets a throttle, it stops reading and prints one line: `Bitbucket rate limit reached for N repositories; retry after HH:MM`. Lift is the advisory read (F17).
+  - The enrolled reads are not advisory (images, secrets and checkout plan from them). They go on, since another token may cover the next repository. Each throttled one is unread as a refusal is today, and all of them print as one line with the count.
+  - When the catalog rebuild's own source resolve meets a throttle, it submits no build, and the to-do says `the Bitbucket token is rate-limited until HH:MM; then fugaro update`.
   - A throttle met only inside Cloud Build's clone step keeps today's line (limit recorded in the PR).
-- Files: `internal/cli/update_lift.go`, `internal/cli/update_repos_read.go`, `internal/cli/init_images_catalog.go`, `internal/cli/update_throttle_test.go` (new).
-- Interfaces: consumes T2's `repofiles.Throttled`.
-- Tests: `TestThrottleStopsAdvisoryReadsWithOneLine`, `TestThrottledRebuildNamesTheWait`, `TestThrottledRebuildSubmitsNoBuild`.
-- Command: `go test ./internal/cli/ -run 'TestThrottle' -count=1`
-- Red step: the one-line test sees one `lift: … could not be read` line per repository.
-- Depends on: T2, for `repofiles.Throttled` (the type; a contract task for one struct would cost more than the wait); T3, for one file (`internal/cli/update_lift.go`).
+- Files: `internal/cli/update_lift.go`, `internal/cli/update_repos_read.go`, `internal/cli/init_images_catalog.go`, `internal/cli/image_build_catalog.go`, `internal/cli/update_throttle_test.go` (new).
+- Interfaces: consumes T2's `repofiles.Throttled` and `ThrottleOf`.
+- Tests: `TestThrottleStopsLiftWithOneLine`, `TestThrottledEnrolledReadsPrintOneLine`, `TestThrottledRebuildNamesTheWait`, `TestThrottledRebuildSubmitsNoBuild`.
+- Command: `go test ./internal/cli/ -run 'TestThrottle|TestImageBuildCatalog' -count=1`
+- Red step: the lift test sees one `lift: … could not be read` line per repository.
+- Depends on: T2, for `Throttled` and `ThrottleOf` (an interface, but a contract task for one struct and one function is nearly T2 itself); T3, for two files (`internal/cli/update_lift.go`, `internal/cli/update_repos_read.go`); FK1, for one file (`internal/cli/image_build_catalog.go`).
 - Commit: `fix(update): a Bitbucket throttle stops the advisory reads and names the wait (#6263)`
 - Reviewer tier: standard.
 
@@ -117,7 +136,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### P1: publish the shared config once, at the end
 - Acceptance:
-  - During `fugaro update`, `publishSharedConfig` records that the shared config changed; one publish runs after the last stage, and also when the update fails.
+  - During `fugaro update`, the stages no longer publish the shared config. One publish runs after the last stage, and also when the update fails or is cancelled, every time and unconditionally: the byte comparison makes an unchanged one free. So a resumed update that skips finished stages still publishes their changes.
+  - The publish is of the engine's final local config (`r.lc`), and it keeps `publishSharedConfig`'s refusals (the agent-marker check) as they are.
   - `publishSharedValue` skips the `fugaro/config.yaml` write when the merged bytes equal what it read, and retries a 429 up to four times with backoff (2, 4, 8, 16 s, jittered; the sleep is a seam).
   - The summary carries one line: `Shared config: published`, `unchanged`, or `not published: <reason>`.
   - D4453's generation record and `refreshLocalOptIn` (R15) still follow the publish.
@@ -161,7 +181,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - The closing rule stays bare.
   - Doctor drops its separate `Summary` header line.
   - Both rules stay outside the D4444 line budget.
-- Files: `internal/report/summary.go`, `internal/report/summary_test.go`, `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/cli/update_screen_budget_test.go` (`isRule` accepts the labelled rule).
+- Files: `internal/report/summary.go`, `internal/report/summary_test.go`, `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/cli/update_screen_budget_test.go`, whose `isRule` accepts the labelled rule.
 - Interfaces: none.
 - Tests: `TestSummaryBlockFencedByRules` (changed: the opening rule carries the label), `TestSummaryBlockLabelInASCII`, doctor's render test (changed).
 - Command: `go test ./internal/report/ -count=1 && go test ./internal/cli/ -run 'TestDoctorRender|TestDoctorSummary|TestUpdateScreen|TestUpdateManaged|TestInitReport' -count=1`
@@ -175,13 +195,13 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### N1: repos add compares against the default it is about to publish
 - Acceptance:
   - `reposEnrolmentImage` passes `workflowKeyRedundant` the default the node will have after this run: `planDefault` when the run publishes the local catalog, `node.DefaultEntry()` under `--no-apply`.
-  - A first enrolment writes no key for a workflow on the default entry.
-  - A second `repos add` writes nothing.
-  - A pinned workflow, or one on a non-default entry, keeps its key.
-- Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_converge_test.go`.
+  - The catalog and the key-less mapping land in one policy write. If they do not, the key is left out only once the catalog write has succeeded, so a failed catalog publish never leaves the workflow on `base`.
+  - A first enrolment writes no key for a workflow on the default entry, and a second `repos add` writes nothing.
+  - A pinned workflow, or one on a non-default entry, keeps its key. The bulk path (`project_enroll_bulk.go`) gets the same answer.
+- Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/project_enroll_converge_test.go`.
 - Interfaces: none.
-- Tests: `TestFirstEnrolmentSettlesInOneRun` (new). Changed to expect no key: `TestReposAddConvergesAHalfDoneEnrolment`, `TestReposAddPublishesOverTheGenerationItsAllowListWriteLanded`, `TestReposAddWritesWorkflowImagesNotRepoImages`, `TestReposAddKeepsAnEmptyRepoImagesEmpty`. `TestReposAddIsIdempotentOverACompletedEnrolment` keeps its pin, as the pinned case.
-- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestFirstEnrolment|TestBulkEnrol' -count=1`
+- Tests: `TestFirstEnrolmentSettlesInOneRun` (new), `TestFailedCatalogPublishKeepsTheKey` (new). Changed to expect no key: `TestReposAddConvergesAHalfDoneEnrolment`, `TestReposAddPublishesOverTheGenerationItsAllowListWriteLanded`, `TestReposAddWritesWorkflowImagesNotRepoImages`, `TestReposAddKeepsAnEmptyRepoImagesEmpty`. `TestReposAddIsIdempotentOverACompletedEnrolment` keeps its pin, as the pinned case.
+- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestFirstEnrolment|TestFailedCatalogPublish|TestBulkEnrol' -count=1`
 - Red step: `TestFirstEnrolmentSettlesInOneRun` sees the second run drop a key.
 - Depends on: none.
 - Commit: `fix(repos): a first enrolment writes no key the next run would drop (#6197)`
@@ -242,14 +262,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `docs(accounts): a project pool is added with --shared (#6310)`
 - Reviewer tier: opus (plugin skill).
 
-#### FR1: run-branch helpers exclude review mode
-- Acceptance: `budgetBranch` and `launchBranch` return no run branch for `recipe.ModeReview`, as `task.Validate` does.
+#### FR1: only an implementing run gets a run branch
+- Acceptance: `budgetBranch` and `launchBranch` give a run branch only to a mode that implements (an allow-list: the default mode and `implement`). Every other mode, review included, gets none, so a future mode fails closed. `task.Validate`'s rule is the reference.
 - Files: `internal/cli/launch_budget.go`, `internal/credsvc/launch_start.go`, `internal/cli/launch_budget_test.go`, `internal/credsvc/launch_start_test.go`.
-- Tests: `TestBudgetBranchSkipsReviewMode`, `TestLaunchBranchSkipsReviewMode`.
+- Tests: `TestBudgetBranchOnlyForImplementingModes`, `TestLaunchBranchOnlyForImplementingModes` (each table covers every `recipe.Mode`).
 - Command: `go test ./internal/cli/ -run 'TestBudgetBranch|TestLaunchBudget' -count=1 && go test ./internal/credsvc/ -run 'TestLaunchBranch|TestLaunchStart' -count=1`
 - Red step: both return a branch for a review task.
 - Depends on: none.
-- Commit: `fix(launch): review tasks carry no run branch in the budget and launch helpers (#6310)`
+- Commit: `fix(launch): only an implementing run carries a run branch (#6310)`
 - Reviewer tier: opus, with an independent review (credentials service).
 
 #### FR2: a fan-out context ref on Bitbucket goes through the proxy
@@ -275,7 +295,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `docs/config-management/reconciliation.md`'s X1b sentence says 583 again, and a new sentence records fixes-after-0-45-1 S2: 585 rows, 254 carried, 331 without.
   - The personal-pools S2 pin window has a line in the release notes of the first unreleased CLI version.
   - `docs/job-launch-grant/README.md` says the plan shipped in 0.45.0.
-- Files: `docs/config-management/reconciliation.md`, `docs/releases/v0.46.0.md` (or the next unreleased notes file), `docs/job-launch-grant/README.md`.
+- Files: `docs/config-management/reconciliation.md`, `docs/releases/v0.47.0.md` (new; v0.46.0 is released), `docs/job-launch-grant/README.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (docs).
 - Depends on: none.
@@ -317,10 +337,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (credentials).
 
 #### FO1: a stage's effort pin is always in managed settings
-- Acceptance: `writeManagedSettings` writes the stage's effort pin into the container's managed settings when the gateway is off and when an account serves the stage, so a checkout's `.claude/settings.json` cannot set the effort (owner, 2026-12-22: node only). A stage with no node effort writes no pin.
+- Acceptance:
+  - In the job container, `writeManagedSettings` writes the stage's effort pin when the gateway is off and when an account serves the stage. Only the effort pin is added: an account stage gets no gateway pins, and the deny list is today's for each case (no web-tool deny is switched on by this change).
+  - A checkout's `.claude/settings.json` cannot set the effort (owner, 2026-12-22: node only).
+  - A stage with no node effort writes no pin.
+  - A local run (`r.d.Local`) is unchanged: it never writes managed settings on a person's machine. That case belongs to the local-runs plan.
 - Files: `internal/runner/agentenv.go`, `internal/runner/stageeffort_test.go`.
-- Tests: `TestBudgetOffStagePinsEffortInManagedSettings`, `TestAccountStagePinsEffortInManagedSettings`, `TestCheckoutEnvCannotSetTheEffort`.
-- Command: `go test ./internal/runner/ -run 'TestBudgetOffStagePins|TestAccountStagePins|TestCheckoutEnv|TestStageEffort' -count=1`
+- Tests: `TestBudgetOffStagePinsEffortOnly`, `TestAccountStagePinsEffortOnly`, `TestCheckoutEnvCannotSetTheEffort`, `TestLocalRunWritesNoManagedSettings`.
+- Command: `go test ./internal/runner/ -run 'TestBudgetOffStagePins|TestAccountStagePins|TestCheckoutEnv|TestLocalRunWrites|TestStageEffort|TestManagedSettings' -count=1`
 - Red step: with the gateway off, no managed settings file is written.
 - Depends on: none.
 - Commit: `fix(runner): a stage's effort pin always goes in managed settings (#6310)`
@@ -347,9 +371,10 @@ Critical path: two tasks (G1 → G2, T2 or T3 → T4, P1 or Q1 → Q2).
 
 ### Edges kept
 
-- G2 needs G1: behaviour. G2 classifies the stderr line that G1's runner starts returning.
-- T4 needs T2: it consumes `repofiles.Throttled`. This is an interface, but a contract task for one struct is nearly the task itself, so the break gains nothing.
-- T4 needs T3: they share one file, `internal/cli/update_lift.go`.
+- G2 needs G1: behaviour. G2 runs `reviewGcloudRun` through G1's helper and matches the `ErrReauth` sentinel it adds.
+- T4 needs T2: it consumes `repofiles.Throttled` and `ThrottleOf`. This is an interface, but a contract task for one struct and one function is nearly T2 itself, so the break gains nothing.
+- T4 needs T3: they share two files, `internal/cli/update_lift.go` and `internal/cli/update_repos_read.go`.
+- T4 needs FK1: they share one file, `internal/cli/image_build_catalog.go`.
 - Q2 needs P1: they share two files, `internal/cli/init.go` and `internal/cli/update_screen_summary.go`.
 - Q2 needs Q1: they share one file, `internal/cli/init_retire.go`.
 
@@ -364,6 +389,8 @@ None by a contract task. T2 does not wait for T1: the answer it reads is the `Wi
 | File | Tasks (level), with the edge between them |
 | --- | --- |
 | `internal/cli/update_lift.go` | T3 (0) → T4 (1) |
+| `internal/cli/update_repos_read.go` | T3 (0) → T4 (1) |
+| `internal/cli/image_build_catalog.go` | FK1 (0) → T4 (1) |
 | `internal/cli/init.go` | P1 (0) → Q2 (1) |
 | `internal/cli/update_screen_summary.go` | P1 (0) → Q2 (1) |
 | `internal/cli/init_retire.go` | Q1 (0) → Q2 (1) |
@@ -380,6 +407,7 @@ Checks 1560–1569 are reserved; 1560 and 1561 are used. The owner runs each. No
 
 - **Check 1560 (G1, G2, U1, U5):** on a machine where `gcloud auth print-access-token` fails and `gcloud auth application-default print-access-token` works, run `fugaro update --project <name>`.
   - PASS: it never waits. If it reaches gcloud, it ends at once with `gcloud login expired: run gcloud auth login, then fugaro update again`, printed once.
+  - If it still waits: paste the last lines of the update's log and `ps -o pid,ppid,tty,command -g $(pgrep -n fugaro)`. That names the child that waits (U5), which then gets its own task.
 - **Check 1561 (T1–T4, P1, Q1, Q2, Q3, U2):** after `fugaro update` has deployed the credentials service, run `fugaro update --project <name>` on the Bitbucket project with the most enrolled repositories. PASS:
   - no `could not publish the shared config` warning, and the summary says `Shared config: published` or `unchanged`;
   - no "Nothing to retire" line;
@@ -388,4 +416,4 @@ Checks 1560–1569 are reserved; 1560 and 1561 are used. The owner runs each. No
 
 ## After-deploy steps
 
-T1's and FR1's pull requests change the credentials service; FO1's changes the runner image. Each carries the `### For operators` line `run fugaro update`. Until then the CLI reads an old service's 400 throttle answer through T2's fallback. No other step.
+T1's and FR1's pull requests change the credentials service; FO1's changes the runner image. Each carries the `### For operators` line `run fugaro update`. Until then an old service's throttle still prints today's `request_refused` line. No other step.

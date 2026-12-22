@@ -5,7 +5,7 @@
  "nodes": [
   {
    "id": "G1",
-   "title": "one gcloud runner that never waits on a terminal",
+   "title": "one gcloud helper that never waits on a terminal",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -16,14 +16,14 @@
      "internal/gcloudexec/gcloudexec.go",
      "internal/gcloudexec/gcloudexec_test.go",
      "internal/billing/gcloud.go",
-     "internal/cli/reviewverify.go",
+     "internal/billing/gcloud_test.go",
      "ee/licence/mint/kms.go"
     ]
    }
   },
   {
    "id": "G2",
-   "title": "an expired gcloud login refuses once, naming gcloud auth login",
+   "title": "an expired gcloud login refuses once per update, naming gcloud auth login",
    "run": null,
    "version": null,
    "tier": "small",
@@ -31,6 +31,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/reviewverify.go",
      "internal/cli/personid.go",
      "internal/cli/personid_test.go"
     ]
@@ -82,6 +83,7 @@
     "paths": [
      "internal/cli/update_lift.go",
      "internal/cli/update_repos.go",
+     "internal/cli/update_repos_read.go",
      "internal/initflow/stage.go",
      "internal/cli/update_repos_test.go",
      "internal/cli/update_lift_refuse_test.go"
@@ -101,6 +103,7 @@
      "internal/cli/update_lift.go",
      "internal/cli/update_repos_read.go",
      "internal/cli/init_images_catalog.go",
+     "internal/cli/image_build_catalog.go",
      "internal/cli/update_throttle_test.go"
     ]
    }
@@ -170,8 +173,7 @@
      "internal/report/summary_test.go",
      "internal/cli/doctor_render.go",
      "internal/cli/doctor_render_test.go",
-     "internal/cli/update_screen_budget_test.go",
-     "isRule"
+     "internal/cli/update_screen_budget_test.go"
     ]
    }
   },
@@ -186,6 +188,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_bulk.go",
      "internal/cli/project_enroll_converge_test.go"
     ]
    }
@@ -272,7 +275,7 @@
   },
   {
    "id": "FR1",
-   "title": "run-branch helpers exclude review mode",
+   "title": "only an implementing run gets a run branch",
    "run": null,
    "version": null,
    "tier": "trivial",
@@ -328,7 +331,7 @@
     "prediction": true,
     "paths": [
      "docs/config-management/reconciliation.md",
-     "docs/releases/v0.46.0.md",
+     "docs/releases/v0.47.0.md",
      "docs/job-launch-grant/README.md"
     ]
    }
@@ -419,17 +422,17 @@
   {
    "task": "G2",
    "needs": "G1",
-   "reason": "classifies the stderr line G1's runner starts returning"
+   "reason": "runs reviewGcloudRun through G1's helper and matches its ErrReauth sentinel"
   },
   {
    "task": "T4",
    "needs": "T2",
-   "reason": "consumes repofiles.Throttled; a contract for one struct gains nothing"
+   "reason": "consumes repofiles.Throttled and ThrottleOf; a contract for one struct and one function is nearly T2"
   },
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "one file: internal/cli/update_lift.go"
+   "reason": "two files: internal/cli/update_lift.go, internal/cli/update_repos_read.go"
   },
   {
    "task": "Q2",
@@ -440,6 +443,11 @@
    "task": "Q2",
    "needs": "Q1",
    "reason": "one file: internal/cli/init_retire.go"
+  },
+  {
+   "task": "T4",
+   "needs": "FK1",
+   "reason": "one file: internal/cli/image_build_catalog.go"
   }
  ],
  "decoupling": [],
