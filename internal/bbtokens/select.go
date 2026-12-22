@@ -81,13 +81,21 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 		wider     []candidate
 		throttled bool
 		broken    bool
+		// failed is why a record's reach could not be settled. It changes no
+		// class; it tells the admission resolver "unknown" from "not covered".
+		failed error
+		pins   projectpolicy.ProjectPins
 	)
+	if snap.Policy != nil {
+		pins = snap.Policy.BitbucketProjectPins
+	}
 	now := time.Now()
 	for _, rec := range s.candidates(snap) {
 		if err := rec.Validate(); err != nil {
 			continue
 		}
-		if !covers(rec, canonical) {
+		plain := covers(rec, canonical)
+		if !plain && !namesWorkspaceProject(rec.Coverage, canonical) {
 			continue
 		}
 		if _, held := snap.Bundle.Value(rec.Name); !held {
@@ -100,6 +108,7 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 		// class it earns would be lost to the lookup's own failure.
 		st, err := s.status.Read(ctx, rec.Name)
 		if err != nil {
+			failed = err
 			continue
 		}
 		switch {
@@ -110,6 +119,17 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 		default:
 			throttled = true
 			continue
+		}
+		// Coverage by project is read with the candidate record's own token
+		// (R3, F13), and only once its status says it can be spent.
+		if !plain {
+			ok, err := projectpolicy.AdmitRepoIn(ctx, tokenProjects{s.resolver, rec.Name}, rec.Coverage, pins, canonical)
+			if err != nil {
+				failed = err
+			}
+			if !ok {
+				continue
+			}
 		}
 		switch rec.Type {
 		case TypeRepo:
@@ -132,7 +152,11 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 	// narrower of the two and its lookup is what says whether it reaches.
 	if len(repos) == 0 {
 		for _, rec := range projects {
-			if s.projectCovers(ctx, canonical, rec) {
+			ok, err := s.projectCovers(ctx, canonical, rec)
+			if err != nil {
+				failed = err
+			}
+			if ok {
 				usable = append(usable, candidate{rec: rec, rank: rankOf(rec)})
 			}
 		}
@@ -147,6 +171,8 @@ func (s selector) Select(ctx context.Context, snap Snapshot, canonical string, w
 			return Choice{}, &Refusal{Class: ClassThrottled, Repo: canonical}
 		case broken:
 			return Choice{}, &Refusal{Class: ClassBroken, Repo: canonical}
+		case failed != nil:
+			return Choice{}, &unconfirmed{&Refusal{Class: ClassNotCovered, Repo: canonical}, failed}
 		default:
 			return Choice{}, &Refusal{Class: ClassNotCovered, Repo: canonical}
 		}
@@ -201,12 +227,30 @@ func (s selector) candidates(snap Snapshot) []Record {
 // A lookup that fails is not an answer, so the token is not a candidate: the
 // contract forbids a bare error here, and a token whose reach could not be
 // confirmed must not serve.
-func (s selector) projectCovers(ctx context.Context, canonical string, rec Record) bool {
+func (s selector) projectCovers(ctx context.Context, canonical string, rec Record) (bool, error) {
 	uuid, err := s.resolver.ProjectOf(ctx, canonical, rec.Name)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return rec.MatchesProject(uuid)
+	return rec.MatchesProject(uuid), nil
+}
+
+// unconfirmed is a not-covered refusal reached only because a read failed.
+// errors.As still finds the *Refusal, so a proxied call answers as before.
+type unconfirmed struct {
+	refusal *Refusal
+	cause   error
+}
+
+func (u *unconfirmed) Error() string   { return u.refusal.Error() }
+func (u *unconfirmed) Unwrap() []error { return []error{u.refusal, u.cause} }
+
+// namesWorkspaceProject reports a project pattern in canonical's workspace.
+func namesWorkspaceProject(patterns []string, canonical string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		ws, _, _, ok := projectpolicy.ProjectPattern(p)
+		return ok && strings.HasPrefix(canonical, "bitbucket/"+ws+"/")
+	})
 }
 
 // covers reports whether any of the record's coverage patterns admits the

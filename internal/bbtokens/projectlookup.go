@@ -58,6 +58,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const (
@@ -102,16 +103,17 @@ type ProjectLookup struct {
 // served.
 type lookupEntry struct {
 	uuid    string
+	key     string // the project's key, held by RepoProjectOf alone
 	expires time.Time
 }
 
 // lookupAnswer is the part of Bitbucket's repository document this lookup
-// reads: the project the repository belongs to. The project's KEY is not read
-// here — a record matches by UUID (R2), and the key a record also carries is
-// the operator's label for it, resolved once when the token is added (T11).
+// reads: the project the repository belongs to. A record matches by UUID
+// (R2); the key is for admission by project pattern (RepoProjectOf).
 type lookupAnswer struct {
 	Project struct {
 		UUID string `json:"uuid"`
+		Key  string `json:"key"`
 	} `json:"project"`
 }
 
@@ -175,7 +177,8 @@ func (l *ProjectLookup) ProjectOf(ctx context.Context, canonical string, tok Nam
 	if uuid, ok := l.held(canonical); ok {
 		return uuid, nil
 	}
-	uuid, status, err := l.ask(ctx, workspace, repo, value)
+	ans, status, err := l.ask(ctx, workspace, repo, value)
+	uuid := ans.UUID
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +187,7 @@ func (l *ProjectLookup) ProjectOf(ctx context.Context, canonical string, tok Nam
 		if uuid == "" {
 			return "", nil
 		}
-		l.hold(canonical, uuid)
+		l.hold(canonical, uuid, "")
 		return uuid, nil
 	case http.StatusForbidden, http.StatusNotFound:
 		l.Evict(canonical)
@@ -193,42 +196,53 @@ func (l *ProjectLookup) ProjectOf(ctx context.Context, canonical string, tok Nam
 	return "", fmt.Errorf("bbtokens: bitbucket.org answered %d for %s's project lookup of %s", status, tok, canonical)
 }
 
-// Evict drops one repository's held answer, so the next ProjectOf asks
-// bitbucket.org again.
+// Evict drops every held answer about one repository, whichever token read it,
+// so the next call asks bitbucket.org again.
 func (l *ProjectLookup) Evict(canonical string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.entries, canonical)
+	for k := range l.entries {
+		if _, repo, ok := strings.Cut(k, " "); ok && repo == canonical {
+			delete(l.entries, k)
+		}
+	}
 }
 
 // held answers one repository's project UUID from memory, if it is still
 // within its TTL. An entry that has run out is dropped as it is found, so a
 // repository that is not asked about again does not keep its answer alive.
 func (l *ProjectLookup) held(canonical string) (string, bool) {
+	entry, ok := l.heldEntry(canonical)
+	return entry.uuid, ok
+}
+
+// heldEntry is held for any cache key: a canonical, or "<token> <canonical>".
+func (l *ProjectLookup) heldEntry(canonical string) (lookupEntry, bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry, ok := l.entries[canonical]
 	if !ok {
-		return "", false
+		return lookupEntry{}, false
 	}
 	if !now.Before(entry.expires) {
 		delete(l.entries, canonical)
-		return "", false
+		return lookupEntry{}, false
 	}
-	return entry.uuid, true
+	return entry, true
 }
 
 // hold keeps one repository's answer for the TTL. A full cache drops the entry
 // with the least time left: the repository that was asked for once and never
 // again is the one whose answer is worth losing.
-func (l *ProjectLookup) hold(canonical, uuid string) {
+func (l *ProjectLookup) hold(canonical, uuid, key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, ok := l.entries[canonical]; !ok && len(l.entries) >= maxProjectCacheEntries {
 		delete(l.entries, soonest(l.entries))
 	}
-	l.entries[canonical] = lookupEntry{uuid: uuid, expires: l.now().Add(ProjectLookupTTL)}
+	l.entries[canonical] = lookupEntry{uuid: uuid, key: key, expires: l.now().Add(ProjectLookupTTL)}
 }
 
 // soonest is the repository whose held answer runs out first. It is called only
@@ -261,33 +275,33 @@ func (l *ProjectLookup) statesAProject(tok Name) bool {
 // The status is returned rather than judged, because "refused" and "answered
 // nothing" are the caller's business (a 403 and a 404 are coverage answers; a
 // 500 is not).
-func (l *ProjectLookup) ask(ctx context.Context, workspace, repo, value string) (uuid string, status int, err error) {
+func (l *ProjectLookup) ask(ctx context.Context, workspace, repo, value string) (proj projectpolicy.RepoProject, status int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, projectLookupTimeout)
 	defer cancel()
 	target := bitbucket.DefaultBaseURL + "/repositories/" + url.PathEscape(workspace) + "/" + url.PathEscape(repo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return "", 0, errors.New("bbtokens: the project lookup could not be built")
+		return proj, 0, errors.New("bbtokens: the project lookup could not be built")
 	}
 	req.Header.Set("Authorization", "Bearer "+value)
 	req.Header.Set("Accept", "application/json")
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return "", 0, errors.New("bbtokens: bitbucket.org could not be reached for a project lookup")
+		return proj, 0, errors.New("bbtokens: bitbucket.org could not be reached for a project lookup")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", resp.StatusCode, nil
+		return proj, resp.StatusCode, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProjectAnswerBytes))
 	if err != nil {
-		return "", 0, errors.New("bbtokens: bitbucket.org's repository answer could not be read")
+		return proj, 0, errors.New("bbtokens: bitbucket.org's repository answer could not be read")
 	}
 	var ans lookupAnswer
 	if err := json.Unmarshal(raw, &ans); err != nil {
-		return "", 0, errors.New("bbtokens: bitbucket.org's repository answer is not JSON")
+		return proj, 0, errors.New("bbtokens: bitbucket.org's repository answer is not JSON")
 	}
-	return ans.Project.UUID, http.StatusOK, nil
+	return projectpolicy.RepoProject{Key: ans.Project.Key, UUID: ans.Project.UUID}, http.StatusOK, nil
 }
 
 // splitCanonicalRepo reads a pairing's canonical repository
