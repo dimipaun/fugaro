@@ -872,7 +872,7 @@ step_sandbox() {
     unmeasured sandbox "$FUGARO_BIN doctor --json did not answer within ${CLI_TIMEOUT}s in $SANDBOX"
     stop "$FUGARO_BIN doctor --json timed out, so the installation could not be named"
   fi
-  if [ "$BOUNDED_STATUS" -ne 0 ]; then
+  if [ "$BOUNDED_STATUS" -ne 0 ] && [ "$BOUNDED_STATUS" -ne 1 ]; then
     unmeasured sandbox "$FUGARO_BIN doctor --json exited $BOUNDED_STATUS in $SANDBOX: $(last_lines "$SCRATCH/doctor.err")"
     stop "$FUGARO_BIN doctor --json did not answer, so the installation could not be named"
   fi

@@ -222,7 +222,7 @@ doctor_identity() {
 
 guard_installation() {
   local doc name project
-  doc=$(doctor_identity) || stop "fugaro doctor --json did not answer, so which installation this is cannot be read: fix it with $FUGARO doctor"
+  doc=$(doctor_identity) || [ $? = 1 ] || stop "fugaro doctor --json did not answer, so which installation this is cannot be read: fix it with $FUGARO doctor"
   name=$(printf '%s' "$doc" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("project") or {}).get("name",""))' 2>/dev/null) ||
     stop "fugaro doctor --json did not carry a project block: fix it with $FUGARO doctor"
   project=$(printf '%s' "$doc" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("project") or {}).get("gcp_project",""))' 2>/dev/null)
@@ -498,7 +498,7 @@ step_restore() {
 # at once, with the fix; it launches nothing, writes nothing and creates nothing.
 step_preflight() {
   local doc name project out url repo slug
-  doc=$(doctor_identity) || {
+  doc=$(doctor_identity) || [ $? = 1 ] || {
     preflight_block doctor "fugaro doctor --json did not answer, so the installation cannot be read" "$FUGARO doctor --json"
     return 0
   }

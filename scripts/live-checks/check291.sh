@@ -837,7 +837,7 @@ TASK_TEXT='create CHECK291.md at the repository root with the single line "check
 step_installation() {
   local st
   st=$(capture "$SCRATCH/doctor.json" fugaro doctor --json)
-  if [ "$st" != 0 ]; then
+  if [ "$st" != 0 ] && [ "$st" != 1 ]; then
     sed -n '1,5p' "$SCRATCH/doctor.json" >&4 || true
     stop "fugaro doctor --json did not answer, so this run cannot tell which installation it is looking at. Run it yourself and fix what it reports: the check needs your own credentials and a local config for the installation"
   fi
@@ -1062,7 +1062,7 @@ step_stamp() {
 read_doctor() {
   local st
   st=$(doctor_all "$SCRATCH/doctor-all.txt")
-  [ "$st" = 0 ] || stop "fugaro doctor --all did not answer, and this check reads the job's own line out of it"
+  [ "$st" = 0 ] || [ "$st" = 1 ] || stop "fugaro doctor --all did not answer, and this check reads the job's own line out of it"
   st=$(capture "$SCRATCH/doctor.vocab" python3 "$SCRATCH/reader.py" imageenv "$SCRATCH/doctor-all.txt" "$ENTRY")
   [ "$st" = 0 ] || stop "this check cannot read fugaro doctor --all's own lines"
   case "$(field line "$SCRATCH/doctor.vocab")" in

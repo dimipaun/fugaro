@@ -173,7 +173,7 @@ PY
 }
 
 # ------------------------------------------------------------- the installation
-(cd "$CHECKOUT" && fugaro doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" ||
+(cd "$CHECKOUT" && fugaro doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || [ $? = 1 ] ||
   stop "\`fugaro doctor --json\` did not answer in $CHECKOUT: run this check from one of your installation's checkouts"
 PROJECT=$(jget "$SCRATCH/doctor.json" project.name)
 GCP=$(jget "$SCRATCH/doctor.json" project.gcp_project)

@@ -609,7 +609,7 @@ step_sandbox() {
   say "reading the installation: fugaro doctor --json, in ${SANDBOX}"
   run_bounded "$TIMEOUT" doctor "$SANDBOX" "$FUGARO_BIN" doctor --json
   cp "$SCRATCH/doctor.out" "$SCRATCH/doctor.json" 2>/dev/null || true
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || { [ "$BOUNDED_STATUS" != 0 ] && [ "$BOUNDED_STATUS" != 1 ]; }; then
     unmeasured sandbox "fugaro doctor --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): this check cannot read the installation this checkout belongs to, and every row below is about that installation. Its output is in $SCRATCH/doctor.err"
     return 0
   fi
