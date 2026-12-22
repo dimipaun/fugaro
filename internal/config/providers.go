@@ -1166,7 +1166,7 @@ func RedactURLIn(s string) string {
 // userinfo is literally "user:<secret>@<dotted host>" is kept too; upgrade if one shows up.
 func isPrincipalLabel(before, after string) bool {
 	n := len(before) - len("user")
-	if n < 0 || before[n:] != "user" || n > 0 && isASCIIAlnum(before[n-1]) {
+	if n < 0 || before[n:] != "user" || n > 0 && (isASCIIAlnum(before[n-1]) || before[n-1] >= 0x80 || strings.IndexByte("-_.+/", before[n-1]) >= 0) {
 		return false
 	}
 	h := strings.TrimRight(after, ").,;:\"'")
