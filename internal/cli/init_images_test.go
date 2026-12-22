@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1307,5 +1308,117 @@ func TestNewARClientRefusesAnHTTPSDowngradeOnTheSameHost(t *testing.T) {
 	}
 	if rec.sent[0].auth != "Bearer user-token" {
 		t.Fatalf("the https hop carried %q, want the credential (the test is vacuous otherwise)", rec.sent[0].auth)
+	}
+}
+
+// liveConfigPath is the project config a converge rig's update reads and
+// writes (registerInstallation moves it off the rig's own file).
+func liveConfigPath() string {
+	return filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
+}
+
+func recordedImageSource(t *testing.T) string {
+	t.Helper()
+	lc, err := localcfg.ParseJoined(readJoined(t, liveConfigPath()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lc.ImageSource
+}
+
+// stripImageSource drops the recorded image_source, the state an
+// installation broken by #6119 is in.
+func stripImageSource(t *testing.T) {
+	t.Helper()
+	b, err := os.ReadFile(liveConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keep []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(l, "image_source:") {
+			keep = append(keep, l)
+		}
+	}
+	if err := os.WriteFile(liveConfigPath(), []byte(strings.Join(keep, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedImageSource(t); got != "" {
+		t.Fatalf("image_source was not dropped: %q", got)
+	}
+}
+
+// Mutation (run, restore): drop the fill in initEngine.setup — the managed
+// gate refuses the services' pin and the file never gains image_source.
+func TestUpdateConvergesWithNoImageSource(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["plan@installation"] = map[string]any{"exit": 2}
+	r.save(t)
+	stripImageSource(t)
+	out := convergeOn(t, r, nil)
+	if strings.Contains(out, "image_source is recorded") || strings.Contains(out, "not covered") {
+		t.Errorf("the gate refused the services:\n%s", out)
+	}
+	if got := recordedImageSource(t); got != mirror.DefaultSources[0] {
+		t.Errorf("image_source after the update = %q, want %q", got, mirror.DefaultSources[0])
+	}
+}
+
+// engineWithNoImageSource is the converge rig's engine over a local config
+// that records no image_source, on the live path the update reads.
+func engineWithNoImageSource(t *testing.T, o *initOptions) *initEngine {
+	t.Helper()
+	r := newConvergeRig(t, v7Node())
+	stripImageSource(t)
+	e := pinEngine(t, r, o)
+	e.path = liveConfigPath()
+	e.old = readJoined(t, e.path)
+	lc, err := localcfg.ParseJoined(e.old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.lc = lc
+	return e
+}
+
+// Mutation (run, restore): restore record's early return on an empty want.
+func TestImagesStageRecordsImageSourceWithNoBaseChange(t *testing.T) {
+	e := engineWithNoImageSource(t, &initOptions{yes: true})
+	e.lc.ImageSource = mirror.DefaultSources[0] // what setup fills
+	if err := e.images.record(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordedImageSource(t); got != mirror.DefaultSources[0] {
+		t.Errorf("image_source = %q, want %q", got, mirror.DefaultSources[0])
+	}
+}
+
+// Mutation (run, restore): drop the carry in writeConfig's reload.
+func TestImageSourceFillSurvivesTheConfigReload(t *testing.T) {
+	e := engineWithNoImageSource(t, &initOptions{yes: true})
+	e.lc.ImageSource = mirror.DefaultSources[0]
+	// Another step of the run moved the file since it was read.
+	moved := append(slices.Clone(e.old), "max_parallel: 7\n"...)
+	if err := os.WriteFile(e.path, moved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.r.writeConfig(t.Context(), e.lc, e.spec, infra.InstallationOutputs{}, e.path, e.old, true)
+	if e.lc.ImageSource != mirror.DefaultSources[0] {
+		t.Errorf("the reload dropped the fill: %q", e.lc.ImageSource)
+	}
+}
+
+// Mutation (run, restore): drop the fill in initEngine.setup.
+func TestForgetPathNeedsNoImagesStage(t *testing.T) {
+	e := engineWithNoImageSource(t, &initOptions{yes: true})
+	e.images = nil
+	_ = e.setup(t.Context()) // may fail further on in the rig; the fill is ahead of it
+	if e.lc.ImageSource != mirror.DefaultSources[0] {
+		t.Errorf("setup filled %q with no images stage", e.lc.ImageSource)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"errors"
@@ -357,14 +358,15 @@ func followUpsRepo(ctx context.Context, env *cloudEnv, slug, runID string, paren
 // about: task.Validate holds the field to BranchRE, and a task.json a hand has
 // edited is not a reason to send an arbitrary string to a code host.
 func followUpsBranch(slug, runID string, parent *task.Spec) (string, error) {
-	if parent.Branch == "" {
+	branch := cmp.Or(parent.Branch, parent.RunBranch)
+	if branch == "" {
 		return gitops.RunBranchPrefix + runID, nil
 	}
-	if !task.BranchRE.MatchString(parent.Branch) {
+	if !task.BranchRE.MatchString(branch) {
 		return "", userErr("run %s/%s's task names branch %q, which is not the fugaro/<run id> shape the launcher writes; the pull request this run's findings belong to cannot be looked up",
-			slug, task.ShortRun(runID), pluginwire.Printable(parent.Branch))
+			slug, task.ShortRun(runID), pluginwire.Printable(branch))
 	}
-	return parent.Branch, nil
+	return branch, nil
 }
 
 // followUpsRepoSpec is the repository spec the provider credential is resolved

@@ -744,10 +744,12 @@ func TestLogFileIsCreatedExclusively(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		name := logName("update", logNow, os.Getpid())
-		pre := filepath.Join(dir, name)
-		if err := os.WriteFile(pre, []byte("an earlier run's log\n"), 0o600); err != nil {
-			t.Fatal(err)
+		pre := filepath.Join(dir, logName("update", logNow, os.Getpid()))
+		for i := 0; i < logOpenAttempts; i++ {
+			p := filepath.Join(dir, logName("update", logNow.Add(time.Duration(i)*time.Second), os.Getpid()))
+			if err := os.WriteFile(p, []byte("an earlier run's log\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		sink, err := OpenLog("update", env, "linux", logFixedNow, nil)
 		if err == nil {
@@ -776,9 +778,11 @@ func TestLogFileIsCreatedExclusively(t *testing.T) {
 		if err := os.WriteFile(victim, []byte("not this run's output\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		name := logName("update", logNow, os.Getpid())
-		if err := os.Symlink(filepath.Join("..", "..", "victim.txt"), filepath.Join(dir, name)); err != nil {
-			t.Skipf("this filesystem has no symlinks: %v", err)
+		for i := 0; i < logOpenAttempts; i++ {
+			name := logName("update", logNow.Add(time.Duration(i)*time.Second), os.Getpid())
+			if err := os.Symlink(filepath.Join("..", "..", "victim.txt"), filepath.Join(dir, name)); err != nil {
+				t.Skipf("this filesystem has no symlinks: %v", err)
+			}
 		}
 		sink, err := OpenLog("update", env, "linux", logFixedNow, func() []string { return []string{"s3cret-token-value"} })
 		if err == nil {
@@ -791,6 +795,28 @@ func TestLogFileIsCreatedExclusively(t *testing.T) {
 			t.Errorf("the log was written through the symlink: %q %v", b, err)
 		}
 	})
+}
+
+func TestOpenLogTwiceInOneSecondKeepsBoth(t *testing.T) {
+	state, env := logStateDir(t)
+	a, err := OpenLog("update", env, "linux", logFixedNow, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := OpenLog("update", env, "linux", logFixedNow, nil)
+	if err != nil || b.Path() == "" {
+		t.Fatalf("the second log in the same second was not kept: %v", err)
+	}
+	if a.Path() == b.Path() {
+		t.Errorf("both logs share %s", a.Path())
+	}
+	if want := logName("update", logNow.Add(time.Second), os.Getpid()); filepath.Base(b.Path()) != want {
+		t.Errorf("second log = %s, want %s", filepath.Base(b.Path()), want)
+	}
+	if n := len(logNames(t, logDirOf(state))); n != 2 {
+		t.Errorf("%d logs kept, want 2", n)
+	}
+	_, _ = a.Close(), b.Close()
 }
 
 func TestUnwritableStateDirNeverFailsTheCaller(t *testing.T) {

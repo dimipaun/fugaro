@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -234,6 +235,58 @@ func forgeCommitGraph(t *testing.T, path, from, to string) {
 	default:
 		t.Fatalf("unexpected object id length %d", n)
 	}
+	writeGraph(t, path, data)
+}
+
+// forgeCommitGraphParent rewrites the commit-graph at path so commit reads
+// with parent as its first parent. Git trusts the graph's parent list, so
+// this is a graft the agent can write without .git/info/grafts.
+func forgeCommitGraphParent(t *testing.T, path, commit, parent string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := sha1.Size
+	if len(commit) == 2*sha256.Size {
+		n = sha256.Size
+	}
+	chunks := map[string]int{}
+	count := int(data[6])
+	for i := 0; i < count; i++ {
+		e := data[8+12*i:]
+		chunks[string(e[:4])] = int(binary.BigEndian.Uint64(e[4:12]))
+	}
+	oidl, cdat := chunks["OIDL"], chunks["CDAT"]
+	index := func(oid string) int {
+		b, err := hex.DecodeString(oid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := bytes.Index(data[oidl:cdat], b)
+		if at < 0 {
+			t.Fatalf("commit %s is not in the commit-graph", oid)
+		}
+		return at / n
+	}
+	binary.BigEndian.PutUint32(data[cdat+index(commit)*(n+16)+n:], uint32(index(parent)))
+	writeGraph(t, path, data)
+}
+
+// writeGraph fixes the trailing checksum so git accepts the forged graph.
+func writeGraph(t *testing.T, path string, data []byte) {
+	t.Helper()
+	n := sha1.Size
+	if len(data)%2 == 0 && bytes.Equal(data[:4], []byte("CGPH")) && data[5] == 2 {
+		n = sha256.Size
+	}
+	if n == sha1.Size {
+		sum := sha1.Sum(data[:len(data)-n])
+		copy(data[len(data)-n:], sum[:])
+	} else {
+		sum := sha256.Sum256(data[:len(data)-n])
+		copy(data[len(data)-n:], sum[:])
+	}
 	// git writes the graph read-only on some versions; replace the file, not its bytes.
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -315,5 +368,61 @@ func TestShowFileIgnoresReplaceRefs(t *testing.T) {
 	testutil.Git(t, repo.Dir, "replace", real, forged)
 	if got, err := repo.ShowFile(t.Context(), "HEAD", "cfg.yaml"); err != nil || string(got) != "real\n" {
 		t.Fatalf("ShowFile = %q, %v", got, err)
+	}
+}
+
+// forgedParentGraph returns a repo whose commit-graph says head's parent is
+// base, though both are children of fork.
+func forgedParentGraph(t *testing.T) (repo *Repo, fork, base, head string) {
+	t.Helper()
+	repo, _ = setup(t)
+	fork = testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"base.txt": "base\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "base moves on")
+	base = testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", fork)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"pr.txt": "pr\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the pull request")
+	head = testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "branch", "pr", head)
+	testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
+	forgeCommitGraphParent(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), head, base)
+	return repo, fork, base, head
+}
+
+// A commit-graph the agent forges cannot move the merge base: it would make
+// the base the fork point and so excuse a revert as the base's. Mutation (drop
+// -c core.commitGraph=false from MergeBase): the forged parent is read.
+func TestMergeBaseIgnoresCommitGraph(t *testing.T) {
+	repo, fork, base, head := forgedParentGraph(t)
+	if got, err := repo.git(ctx, "merge-base", head, base); err != nil || got != base {
+		t.Fatalf("with the forged graph, git's own merge-base = %q, %v; want %s", got, err, base)
+	}
+	if got, err := repo.MergeBase(ctx, head, base); err != nil || got != fork {
+		t.Fatalf("MergeBase = %s, %v; want the fork %s", got, err, fork)
+	}
+}
+
+// ls-tree parses the commit object, not the graph, so a forged graph does not
+// move TreeEntry; this pins that (K3 U1), and TreeEntry takes no flag.
+func TestTreeEntryIgnoresCommitGraph(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the base")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"b.txt": "b\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the change")
+	head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
+	baseTree := testutil.Git(t, repo.Dir, "rev-parse", base+"^{tree}")
+	headTree := testutil.Git(t, repo.Dir, "rev-parse", head+"^{tree}")
+	forgeCommitGraph(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), headTree, baseTree)
+	got, err := repo.TreeEntry(ctx, head, "b.txt")
+	if err != nil || got == "" {
+		t.Fatalf("TreeEntry = %q, %v; want the entry in the commit's own tree", got, err)
 	}
 }

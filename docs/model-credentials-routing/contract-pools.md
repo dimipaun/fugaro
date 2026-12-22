@@ -169,6 +169,7 @@ answers which pool a run is served from for one project:
   (D3176). The flag does not reorder a chain: it says which pool "the launcher's pool" resolves to for
   this run, and the implementation checks the launcher's entitlement to that name, so naming a pool
   never widens what a run may be served from. A resumed run keeps the pool its launch named (D3191).
+  With `named` empty the order is: the designation, then the person's only personal pool (D4760), then none; a designation that resolves to nothing stays none and never falls through to the sole pool. A person with two pools and no designation is refused at the grant, not answered none (D4762); the pool the grant resolved rides in the slip's `resolved_pool` (D4770).
 - `found` false means **"no pool designated"**, and it is not an error: no designation, an empty
   pool, and a named pool the launcher is not entitled to all answer it, and the walk moves on to the
   chain's next source with the step flagged a fallback (D3180). A chain of only the launcher's pool,
