@@ -68,7 +68,7 @@ Eight independent bug reports, one module each; no module needs another's interf
 
 - F21 (Exists). `baseOwner` (`internal/cli/init_images.go`) is the owner half of `lc.ImageSource`, empty when none is recorded, by design (design §3.6). `Cover.pinOK` (`internal/infra/tf/cover.go`) refuses an empty owner, and the refusal prints the expected path with it (`fugaro-ghcr//fugaro-<kind>`).
 - F22 (Gap). `ImageSource` is written in one place, `imagesStage.record`, after an early return when the run pins no base kind; `pinBaseFirst` pins the base before the loop and "writes nothing". The copy source falls back to `mirror.DefaultSources` (`imagesStage.allow`), so a setup can copy from the default owner and record none. Which path the reporter's run took is U1; the fix covers both (D4783).
-- F34 (Gap, review round 1). The stage order is installation, firebase, images (`initStages`), and the cover refusal fires in the installation stage, so a write in `imagesStage.record` alone never runs on an installation already broken this way: `fugaro update` would stop before it. The owner is set in memory before the gate instead (`pinBaseFirst`, `internal/cli/init_images.go`, which the installation stage calls before its apply) and persisted by `record`; on `update`, which refuses `--image-source`, `allow()[0]` is `mirror.DefaultSources[0]`, the source such an installation was copied from. No new owner source is added (D4783, amended).
+- F34 (Gap, review round 1). The stage order is installation, firebase, images (`initStages`), and the cover refusal fires in the installation stage, so a write in `imagesStage.record` alone never runs on an installation already broken this way: `fugaro update` would stop before it. The owner is set in memory before the gate instead (`pinBaseFirst`, `internal/cli/init_images.go`, which the installation stage calls before its apply) and persisted by `record`; on `update`, which refuses `--image-source`, `allow()[0]` is `mirror.DefaultSources[0]`, the source such an installation was copied from. No new owner source is added (D4783, amended). Review round 2: `pinBaseFirst` returns before any fill in exactly the broken state (an agent session, or a recorded base pin `pinsBase` cannot read with an empty owner) and works on a copy of the config, so the fill sits in the engine's per-stage `setup` (`init_stages.go`) on `e.lc`, ahead of every guard, where `e.cover()` reads it.
 - F23 (Exists). `sharedcfg.go` already falls back to `mirror.DefaultSources[0]` for its own owner; the gate deliberately does not (D4783 keeps it so).
 
 ### orchestrator-switch (#6143)
@@ -116,10 +116,11 @@ None.
 ## Open items
 
 - O1. Confirm D4783 as amended after review: the empty `image_source` is filled before the gate on `update` too, from `mirror.DefaultSources[0]`.
-- O2. Review round 1 notes that D4786 lets a coding agent's session turn a project's orchestrator off (a tightening, but it stops the owner's daemon). The answer stands as given; the gate rule of plan task O2 is where it would change.
+- O2. Review round 1 notes that D4786 lets a coding agent's session turn a project's orchestrator off (a tightening, but it stops the owner's daemon). Review round 2 adds that the field's own doc (`projectpolicy.Policy.OrchestratorEnabled`, `credsvc/pause.go`) calls it "the half a person writes", which argues against a session writing it. The answer stands as given; the gate rule of plan task O2 is where it would change.
 
 ## UNVERIFIED
 
 - U1. Which path left the reporter's config with no `image_source`: `record`'s early return, or the images stage skipped. The D4783 fix covers both; Check 1530 settles it on a real project (owner).
 - U2. Whether Bitbucket's `/refs?q=name="X"` answers an annotated tag with the commit or the tag object's hash. C1's test fixture states the shape it assumes; Check 1531 settles it (owner).
+- U4. Whether an interrupted first apply leaves the GCS state lock held, so the resume first meets a lock. Check 1530 step 2 settles it (owner).
 - U3. That seeding the roster after the Firebase stage, in the same run, is admitted by the database rules the Firebase stage just deployed. A1's test pins the order hermetically; Check 1530 confirms it live.
