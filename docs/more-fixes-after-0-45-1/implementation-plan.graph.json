@@ -200,6 +200,7 @@
     "paths": [
      "internal/credsvc/launch_start.go",
      "internal/credsvc/labelroute.go",
+     "internal/credsvc/identity_ticket.go",
      "internal/credsvc/run_branch_test.go",
      "internal/gitproxy/rules_run_branch_test.go"
     ]
@@ -289,6 +290,42 @@
      "docs/gcp-live-checklist.md"
     ]
    }
+  },
+  {
+   "id": "D3",
+   "title": "the daemon leaves a draft kept on request alone",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/stalled/decide.go",
+     "internal/stalled/decide_test.go",
+     "internal/orchestrator/stalled_tick.go",
+     "internal/orchestrator/stalled_tick_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B8",
+   "title": "the live-check scripts name the run branch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check-750-review-against-task.sh",
+     "scripts/live-checks/check211.sh",
+     "scripts/live-checks/check136.sh",
+     "scripts/live-checks/check-750-review-against-task_test.sh",
+     "scripts/live-checks/check211_test.sh",
+     "scripts/live-checks/check136_test.sh"
+    ]
+   }
   }
  ],
  "edges": [
@@ -376,6 +413,16 @@
    "task": "B7",
    "needs": "K2",
    "reason": "one file: docs/gcp-live-checklist.md"
+  },
+  {
+   "task": "D3",
+   "needs": "F1",
+   "reason": "reads draft_on_request"
+  },
+  {
+   "task": "B8",
+   "needs": "B5",
+   "reason": "checks the slugged branch B5 switches on"
   }
  ],
  "decoupling": [],

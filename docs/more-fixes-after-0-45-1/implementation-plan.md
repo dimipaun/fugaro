@@ -10,6 +10,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4824, D4828: `--draft` ends with outcome `draft`, the reason "kept a draft on request" and `draft_on_request`; an older runner fails loudly, with no gate (F1, D1, D2, I-draft).
 - D4825 (amended after review, not the recommendation), D4827 (not the recommendation): the launcher computes the slugged branch into the task's `run_branch` and always writes it. The credentials service mints the identity's branch from it, and the fences keep exact comparison (F1, B2, B3, B4, B5, B6, B7).
 - D4826: `apply` and `apply --status` name unpublished config documents (A1).
+- D4829: the label route checks the head branch's run ID (B2).
+- D4830 (not the recommendation): the follow-ups join the plan (B2, B3, B8).
+- D4831: the daemon leaves a draft kept on request alone (D3).
 
 ## Conventions
 
@@ -166,6 +169,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `feat(runner): a --draft run leaves its pull request a draft (#6140)`
 - Reviewer tier: standard.
 
+#### D3: the daemon leaves a draft kept on request alone
+- Acceptance: `stalled.Decide` (`internal/stalled/decide.go`) reads a run's `draft_on_request` and answers a stop with no follow-up and no landing, with the one line "kept a draft on request (`--draft`); a person decides". The stalled tick (`internal/orchestrator/stalled_tick.go`) carries the field from the record into `stalled.Run`. Every other stalled pull request is decided as today.
+- Files: `internal/stalled/decide.go`, `internal/stalled/decide_test.go`, `internal/orchestrator/stalled_tick.go`, `internal/orchestrator/stalled_tick_test.go`.
+- Interfaces: consumes `Record.DraftOnRequest` (F1).
+- Tests: `TestDecideStopsOnADraftKeptOnRequest`, `TestStalledTickNeitherFollowsNorLandsAKeptDraft`, `TestDecideUnchangedWithoutDraftOnRequest`.
+- Command: `go test ./internal/stalled/ ./internal/orchestrator/ -run 'KeptDraft|DraftKeptOnRequest|WithoutDraftOnRequest' -count=1`
+- Red step: the tick launches a follow-up on the kept draft.
+- Depends on: F1, for the field.
+- Commit: `fix(orchestrator): leave a draft kept on request alone (#6140)`
+- Reviewer tier: standard.
+
 #### I-draft: the words name a draft kept on request
 - Acceptance: the `working` skill documents `--draft`. `landing` and the pull-request words in `CLAUDE.md` say a stalled pull request whose run was kept a draft on request needs no follow-up, only a person's word. An end-to-end runner test reads a task the CLI's own spec builder wrote with `Draft` and checks the record.
 - Files: `plugin/skills/working/SKILL.md`, `plugin/skills/landing/SKILL.md`, `CLAUDE.md`, `internal/runner/draft_request_test.go`.
@@ -183,10 +197,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `credsvc/launch_start.go` mints a first run's identity branch from the task's `run_branch` only when `branch` is empty, the mode is a coding run (not review, artifact or evaluate), `BranchRE` matches and `BranchRunID(run_branch)` equals the task's `run_id`, which `launch.go` already holds to the request's run. Any other `run_branch` is refused at launch. With none, it mints the bare branch. This is the rule that holds against a rewritten queued `task.json` (F27).
   - `labelCorroborate` accepts a head branch that matches the widened `BranchRE` with `BranchRunID(head) == runID`, in place of the exact bare comparison. It reads no `task.json`, because a run can rewrite its own. The fixed-length ID before the separator keeps every other run's branch out (F21).
+  - The claims-size refusal in `credsvc/identity_ticket.go` accounts for an `fb` up to 42 bytes longer, so a launch that fits today still fits with a slug (D4830).
   - The git proxy keeps its exact comparisons with the identity's branch, unchanged. A test pins that a slugged identity passes them and another run's branch does not.
-- Files: `internal/credsvc/launch_start.go`, `internal/credsvc/labelroute.go`, `internal/credsvc/run_branch_test.go` (new), `internal/gitproxy/rules_run_branch_test.go` (new).
+- Files: `internal/credsvc/launch_start.go`, `internal/credsvc/labelroute.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/run_branch_test.go` (new), `internal/gitproxy/rules_run_branch_test.go` (new).
 - Interfaces: consumes `task.Spec.RunBranch` (F1).
-- Tests: `TestLaunchStartMintsTheTasksRunBranch`, `TestLaunchStartMintsTheBareBranchWithoutOne`, `TestLabelRouteAcceptsTheRunsOwnSluggedBranch`, `TestLabelRouteRefusesAnotherRunsSluggedBranch`, `TestLaunchStartRefusesARunBranchOfAnotherRun`, `TestLaunchStartRefusesARunBranchOnAFollowUp`, `TestLabelRouteAcceptsTheBareBranch`, `TestGitproxyRunBranchPinsASluggedIdentityExactly`. Mutation check: build the label route's branch from the run ID again, and `TestLabelRouteAcceptsTheRunsOwnSluggedBranch` must fail.
+- Tests: `TestLaunchStartMintsTheTasksRunBranch`, `TestLaunchStartMintsTheBareBranchWithoutOne`, `TestLabelRouteAcceptsTheRunsOwnSluggedBranch`, `TestLabelRouteRefusesAnotherRunsSluggedBranch`, `TestLaunchStartRefusesARunBranchOfAnotherRun`, `TestLaunchStartRefusesARunBranchOnAFollowUp`, `TestLabelRouteAcceptsTheBareBranch`, `TestRunBranchLongestSlugFitsTheClaims`, `TestGitproxyRunBranchPinsASluggedIdentityExactly`. Mutation check: build the label route's branch from the run ID again, and `TestLabelRouteAcceptsTheRunsOwnSluggedBranch` must fail.
 - Command: `go test ./internal/credsvc/ -run 'RunBranch|BareBranch|LabelRoute' -count=1 && go test ./internal/gitproxy/ -run 'RunBranch' -count=1`
 - Red step: the identity's branch is the bare one.
 - Depends on: F1, for the field.
@@ -194,10 +209,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus, independent review (security path; lands only on the owner's word).
 
 #### B3: readers take the launcher-written branch
-- Acceptance: `diagnose`, `followups` and the coordinator's declare take a first run's branch from its task's `run_branch`, and the bare form when it has none. They never take it from the job-written record (F23a, F30). `resumeTask` clears `run_branch` on the follow-up it builds, and falls back to `cmp.Or(rec.Branch, ts.Branch, ts.RunBranch, "fugaro/"+pausedID)` (F23).
+- Acceptance: `diagnose`, `followups` and the coordinator's declare take a first run's branch from its task's `run_branch`, and the bare form when it has none. They never take it from the job-written record (F23a, F30). `resumeTask` clears `run_branch` on the follow-up it builds, and takes the branch from the launcher-written task alone, `cmp.Or(ts.Branch, ts.RunBranch, "fugaro/"+pausedID)`, never from the job-written `rec.Branch` (F23, F23a, D4830).
 - Files: `internal/cli/diagnose.go`, `internal/cli/followups.go`, `internal/cli/resume_task.go`, `ee/coordinator/cli/declare.go`, `internal/cli/branch_readers_test.go` (new).
 - Interfaces: consumes `task.Spec.RunBranch` (F1).
-- Tests: `TestDiagnoseUsesTheTasksRunBranch`, `TestFollowupsFindsASluggedBranchsPR`, `TestFollowupsIgnoresARecordedBranchTheTaskDoesNotName`, `TestDeclareUsesTheTasksRunBranch`, `TestResumeOfASluggedRunContinuesItsBranch`.
+- Tests: `TestDiagnoseUsesTheTasksRunBranch`, `TestFollowupsFindsASluggedBranchsPR`, `TestFollowupsIgnoresARecordedBranchTheTaskDoesNotName`, `TestDeclareUsesTheTasksRunBranch`, `TestResumeOfASluggedRunContinuesItsBranch`, `TestResumeIgnoresARecordedBranchTheTaskDoesNotName`.
 - Command: `go test ./internal/cli/ -run 'TasksRunBranch|SluggedBranch|RecordedBranch|SluggedRun' -count=1 && go test ./ee/coordinator/... -run TasksRunBranch -count=1 && go test ./internal/eeboundary/ -count=1`
 - Red step: the PR lookup asks for the bare branch.
 - Depends on: F1, for the field.
@@ -249,26 +264,37 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `docs(skills): name the slugged run branch (#6148)`
 - Reviewer tier: opus, independent review (plugin skills).
 
+#### B8: the live-check scripts name the run branch
+- Acceptance: `check-750-review-against-task.sh`, `check211.sh` and `check136.sh` find a run's branch from its task's `run_branch` (or the bare form when it has none) wherever they spell `fugaro/<run-id>` today. Their hermetic tests pass with a slugged branch. No agent runs a live check.
+- Files: `scripts/live-checks/check-750-review-against-task.sh`, `scripts/live-checks/check211.sh`, `scripts/live-checks/check136.sh`, `scripts/live-checks/check-750-review-against-task_test.sh`, `scripts/live-checks/check211_test.sh`.
+- Interfaces: describes B5.
+- Tests: the scripts' own `_test.sh`, run by `go test ./scripts`.
+- Command: `go test ./scripts/ -count=1`
+- Red step: a test given a slugged branch fails on the bare spelling.
+- Depends on: B5, which makes the slugged branch real.
+- Commit: `chore(live-checks): read a run's branch from its task (#6148)`
+- Reviewer tier: standard. `check136_test.sh` is changed too if it pins the branch; that would make six files.
+
 ## Parallel execution
 
 | Level | Tasks |
 | --- | --- |
 | 0 | L1, P1, R1, A1, S1, K1, F1 |
-| 1 | K2, D1, B2, B3, B4 |
+| 1 | K2, D1, D3, B2, B3, B4 |
 | 2 | D2, B5 |
-| 3 | I-draft, B6, B7 |
+| 3 | I-draft, B6, B7, B8 |
 
 Critical path: F1 → B4 → D2 → I-draft, and F1 → B2 → B5 → B6, four tasks each.
 
 ### Edges kept
 
 - K2 needs K1: K2 consumes the `Progress` field K1 adds and the calls the providers make.
-- D1, B2, B3 and B4 need F1: they read or write its fields.
+- D1, D3, B2, B3 and B4 need F1: they read or write its fields.
 - D2 needs F1 (its fields) and B4 (one file, `internal/runner/runner.go`).
 - I-draft needs D1 (the flag it documents) and D2 (the ending it tests, and one file).
 - B5 needs B2, B3 and B4: behaviour. The launcher may write `run_branch` only once the service, the readers and the runner accept it (F28). B5 also needs D1, for one file (`internal/cli/run.go`).
 - K2 needs S1, and B7 needs K2: one file, `docs/gcp-live-checklist.md`.
-- B6 and B7 need B5: they document what it switches on.
+- B6, B7 and B8 need B5: they document or check what it switches on.
 
 ### Edges broken
 
