@@ -36,6 +36,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -998,10 +999,10 @@ func TestTwoPersonalPoolsRefuseTheCall(t *testing.T) {
 	s.declares(t, lpLauncher(), "two", testPoolCredential)
 	_, found, err := s.lookup(t, lpLauncher())
 	var two *errTwoPersonalPools
-	if found || !errors.As(err, &two) || two.n != 2 {
+	if found || !errors.As(err, &two) || two.n != 2 || !slices.Equal(two.names, []string{"one", "two"}) {
 		t.Fatalf("the lookup answered (%v, %v), want the two-pools error naming 2", found, err)
 	}
-	if want := "you have 2 pools of your own: choose one with fugaro accounts pool designate POOL"; err.Error() != want {
+	if want := "you have 2 pools of your own: choose one with fugaro accounts pool designate POOL (one, two)"; err.Error() != want {
 		t.Errorf("the refusal reads %q, want %q", err, want)
 	}
 	// The walk turns it into a refusal and never a fall to the key.
