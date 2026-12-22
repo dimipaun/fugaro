@@ -544,9 +544,10 @@ func TestBothArmsSameCommit(t *testing.T) {
 		t.Errorf("the arms were launched at different refs: %q and %q", champion.Ref, arm.Ref)
 	}
 	// The arm is the champion's task as the *job* reads it, so the two are
-	// compared with the fields D555 gives the arm alone cleared: everything
+	// compared with the fields D555 gives the arm alone cleared (and the run id and the branch it names): everything
 	// else has to match, or the pair compares two runs of different shapes.
 	champion.RunID, arm.RunID = "", ""
+	champion.RunBranch, arm.RunBranch = "", ""
 	champion.AB, arm.AB = nil, nil
 	want, err := json.Marshal(champion)
 	if err != nil {
