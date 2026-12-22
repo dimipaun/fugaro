@@ -912,11 +912,11 @@ func withoutUnknownKeys(data []byte) []byte {
 }
 
 // recordProjectConfig writes merged, the document the bucket holds, as the
-// file's project half byte for byte (not when a key it must not hold is cut by
-// re-rendering, or keepNeverWritten reinserts one), keeps this machine's local
-// half, and records the generation (R1, R2). A local key the file still held moves to the
-// local half on the way (R4). A file that cannot be found is not an error: a
-// run with no local file has nothing to record in.
+// file's project half byte for byte, unless a key it must not hold is cut (by
+// lines, or by re-rendering) or keepNeverWritten reinserts one. It keeps this
+// machine's local half and records the generation (R1, R2). A local key the
+// file still held moves to the local half on the way (R4). A file that cannot
+// be found is not an error: a run with no local file has nothing to record in.
 func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w io.Writer) error {
 	path := policyConfigPath(lc)
 	if path == "" {
@@ -968,11 +968,11 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 }
 
 // keepNeverWritten puts back into project the derived keys the file already
-// held (bucket_url for a fixture bucket, registry for the legacy images), and
-// the retired grades: no document carries them, and dropping one would change
-// what the next read computes (R10). Each goes after the key it followed, or at
-// the end, re-rendered without the comments around it, so project is then no
-// longer the document's bytes.
+// held (bucket_url for a fixture bucket, registry for the legacy images): no
+// document carries them, and dropping one would change what the next read
+// computes (R10). The retired grades go back too, for update to migrate. Each
+// goes where it was (else at the end), re-rendered without the comments around
+// it, so project is then no longer the document's bytes.
 func keepNeverWritten(prev, project []byte) []byte {
 	var doc yaml.Node
 	if yaml.Unmarshal(prev, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {

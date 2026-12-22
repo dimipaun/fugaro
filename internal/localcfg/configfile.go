@@ -265,7 +265,7 @@ func ReadConfigHalves(path string) (project, local []byte, err error) {
 
 // WriteConfigHalves writes a project half and a local half as they are, the
 // local one first (R18): a publish's write, whose project half is the bucket's
-// document (R2), byte for byte unless the caller had to re-render or reinsert
+// document (R2), byte for byte unless the caller had to cut or reinsert a key
 // (recordProjectConfig). The halves must join, or nothing is written.
 func WriteConfigHalves(path string, project, local []byte) error {
 	joined, err := JoinLocal(project, local, IsLocalKey)
