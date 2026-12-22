@@ -960,7 +960,8 @@ func (e *initEngine) removeDefaultAccountRoles(ctx context.Context) {
 	r := e.r
 	removed, err := infra.RemoveDefaultAccountRoles(ctx, e.c, r.gcpProject)
 	if err != nil {
-		r.warn(fmt.Sprintf("could not remove the default accounts' primitive roles (%v); run gcloud projects remove-iam-policy-binding %s --member=serviceAccount:<account> --role=roles/editor", err, r.gcpProject))
+		fmt.Fprintf(r.progress(), "removing the default accounts' primitive roles on %s: %v\n", r.gcpProject, err)
+		r.warn("could not remove the default accounts' primitive roles; fugaro doctor names the gcloud line")
 		return
 	}
 	if len(removed) > 0 {

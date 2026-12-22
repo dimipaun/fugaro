@@ -176,3 +176,22 @@ func TestUpdateNeverRemovesDefaultAccountRoles(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupWarnsInOneShortLineWhenTheRemovalFails(t *testing.T) {
+	r := newProjectRig(t)
+	r.withDefaultAccountGrants()
+	r.crm.ConflictPolicyWrites(newProj, 99)
+	r.bill.AddAccount(billingAcc, true)
+	r.installable(t, gcpfake.FirstCreatedProjectNumber)
+	out, _, err := r.run(t, true, newProj+"\n"+billingAcc+"\n", "--create-project", "--link-billing", billingAcc)
+	if err != nil {
+		t.Fatalf("a failed removal failed the setup: %v\n%s", err, out)
+	}
+	const want = "could not remove the default accounts' primitive roles; fugaro doctor names the gcloud line"
+	if !strings.Contains(out, want) {
+		t.Errorf("the warning is not the short line:\n%s", out)
+	}
+	if !r.holdsPrimitive(defCompute) {
+		t.Error("the grant was removed despite the conflicts")
+	}
+}
