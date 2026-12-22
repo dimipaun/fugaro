@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-21 (US Eastern), read from `main` at `27c2d643dd`.
+As of 2026-12-22 (US Eastern), read from `main` at `b32bac3c8a`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -88,6 +88,7 @@ As of 2026-12-21 (US Eastern), read from `main` at `27c2d643dd`.
 | no-repo-credential-tie | 18/18 | owner Checks 1020 and 1021; D3800 to D3809 answered by the owner 2026-12-08; every task was a security path |
 | one-project-file | 13/13 | owner-run Checks 1380 and 1381, after the release; the failed record of `project_config_generation` into a local file the editor refuses is a follow-up (#6064); released in 0.45.0; docs/one-project-file |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
+| own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `integration/post-0.45.0`, not yet on `main`; docs/own-pool-grant |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
@@ -133,8 +134,8 @@ As of 2026-12-21 (US Eastern), read from `main` at `27c2d643dd`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
-| job-launch-grant | 13/16 | CL3 (the direct path goes) and DOC1 and DOC2 are built on local branches (`feat/launch-cl3`, `feat/launch-docs`), not on `main`, scheduled for 0.46.0 after owner Check 1451; owner-run Check 1451 on the real 0.45.0 as a non-owner launcher, then Check 1452; the rest is released in 0.45.0; docs/job-launch-grant |
+| credsrv-on-exhausted | 11/12 | I1 not launched (the three outcomes, end to end); T6 is on `integration/post-0.45.0` (Check 1040 passed 2026-12-21); D3850 to D3853 answered 2026-12-09; docs/credsrv-on-exhausted |
+| job-launch-grant | 13/16 | CL3 (the direct path goes), DOC1 and DOC2 are reviewed and landing on `integration/post-0.45.0` (0.46.0); owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; the rest is released in 0.45.0; docs/job-launch-grant |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -142,16 +143,20 @@ As of 2026-12-21 (US Eastern), read from `main` at `27c2d643dd`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| fixes-after-0-45-0-batch | 1/26 | 25 tasks approved by the owner 2026-12-21, not launched, owner-confirmed for 0.46.0 with the #6064 carry-overs; G1 landed (#6096) and is released in 0.45.0; done on the integration branch `integration/post-0.45.0`, not yet on `main`, and not counted: K2 (the pause footer field `readonly_restored`), K3's fork-point read test, K4's refusal of a gitlink, symlink or undecodable `fugaro.yaml` at the start commit and of `start==''` at push time, K5's LFS delete on `ErrMismatch` (the generation-conditioned `DeleteIf` is still K5), K6 (the `plugin.json` object, the reserved name `fugaro`, the review and artifact skip) and part of K7; docs/fixes-after-0-45-0-batch |
+| craft-effort | 4/16 | 12 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; C1, R1, P1 and T1 are on `integration/post-0.45.0`; effort is the node's alone (D4643–D4645); D4630–D4645; docs/craft-effort |
+| fixes-after-0-45-0-batch | 5/26 | 21 tasks approved by the owner 2026-12-21, owner-confirmed for 0.46.0 with the #6064 carry-overs; G1 is released in 0.45.0, K1, K8, P1 and P2 are on `integration/post-0.45.0`; started on that branch and not counted: K2 (the pause footer field `readonly_restored`), K3's fork-point read test, K4's refusal of a gitlink, symlink or undecodable `fugaro.yaml` at the start commit and of `start==''` at push time, K5's LFS delete on `ErrMismatch` (the generation-conditioned `DeleteIf` is still K5), K6 (the `plugin.json` object, the reserved name `fugaro`, the review and artifact skip) and part of K7; docs/fixes-after-0-45-0-batch |
+| followups-after-0-44-0 | 11/19 | 8 tasks approved by the owner, none launched, owner-confirmed for 0.46.0; K1, C1, C2, P1, W1, W2, J1, J2, J3, J4 and E1 are on `integration/post-0.45.0`; D4660–D4669; docs/followups-after-0-44-0 |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| craft-effort | plan only, C1 merged on the integration branch (#6080); D4630–D4645; effort is the node's alone (2026-12-21): R1 and P1 added and T2, T4, T5, T5b, T7 changed, all approved by the owner 2026-12-21, none launched; owner-confirmed for 0.46.0; docs/craft-effort |
-| followups-after-0-44-0 | plan only, 0/19 merged (#6083); D4660–D4669; all approved by the owner, none launched, owner-confirmed for 0.46.0; docs/followups-after-0-44-0 |
+| bitbucket-project-patterns | plan only, 0/21 merged; D4740–D4749; all approved by the owner 2026-12-21, none launched; docs/bitbucket-project-patterns |
+| fixes-after-0-45-1 | plan only, 0/15 merged (#6182); D4800–D4809; all approved by the owner 2026-12-21, none launched, in the 0.46.0 list, not its gate; docs/fixes-after-0-45-1 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | local-runs | plan only, 0/18 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched, scheduled for 0.47.0; docs/local-runs |
+| more-fixes-after-0-45-1 | plan only, 0/19 merged (#6192); D4820–D4831; all approved by the owner 2026-12-22, none launched; docs/more-fixes-after-0-45-1 |
+| personal-pools-default | plan only, 0/15 merged (#6165); D4760–D4770; all approved by the owner 2026-12-21, none launched, scheduled for 0.46.0; docs/personal-pools-default |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
