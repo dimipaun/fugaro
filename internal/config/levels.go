@@ -30,7 +30,7 @@ import (
 // bucket meets the same refusals as a task fugaro run wrote.
 
 // ResolvedLevel is one review level after resolution: whether it runs, the
-// model, effort and focus it runs with, and whether the recipe has no step
+// model and focus it runs with, and whether the recipe has no step
 // for it. Every field but On is zero on a level that does not run.
 type ResolvedLevel struct {
 	// On is whether the level runs.
@@ -40,10 +40,6 @@ type ResolvedLevel struct {
 	// coder's model at level 1 and the reviewer's at levels 2 and 3, after
 	// the recipe's roles mapping.
 	Model string
-	// Effort is the level's reasoning effort, "" for the model's own
-	// default. The set is closed (Efforts), and a provider route may carry
-	// none at all (D725).
-	Effort string
 	// Focus is what this level's reviewer is asked to look at, "" for
 	// nothing. It is data the reviewer's prompt quotes, never a command.
 	Focus string

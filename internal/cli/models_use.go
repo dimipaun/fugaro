@@ -37,7 +37,7 @@ func newModelsUseCmd() *cobra.Command {
 			"byte and the key order are kept.\n\n" +
 			"A role name is the shorthand for agent.models.<role> — coder, reviewer,\n" +
 			"background, vision and diagnose — and a key may be named in full\n" +
-			"(agent.model, agent.recipe, agent.levels.l2.model, agent.levels.l2.effort).\n" +
+			"(agent.model, agent.recipe, agent.levels.l2.model).\n" +
 			"--layer project, the default for a model key, writes this machine's project\n" +
 			"layer file, where the key is the layer.defaults.agent.<same> one and\n" +
 			"applies to every repository of the project — a model is the project's\n" +
@@ -45,9 +45,8 @@ func newModelsUseCmd() *cobra.Command {
 			"are stated there and nowhere else, and a write of one into a repository\n" +
 			"(its name, or --layer repo) is refused. --layer repo writes the\n" +
 			"repository's own fugaro.yaml in the checkout's working tree for the owner\n" +
-			"to review and commit, which is where agent.recipe and a level's effort\n" +
-			"still live. layer.claude_models, the Claude models a project's routes may\n" +
-			"serve, is written as provider=anthropic/<id> at --layer project alone.\n\n" +
+			"to review and commit, which is where agent.recipe still lives.\n" +
+			"layer.claude_models, the Claude models a project's routes may serve, is written as provider=anthropic/<id> at --layer project alone.\n\n" +
 			"A switch is judged the way a launch judges it: where the project's routing table\n" +
 			"governs the repository it must route the model to a source the repository may\n" +
 			"use, a route of the project config must claim the model, the model must be\n" +
@@ -63,7 +62,7 @@ func newModelsUseCmd() *cobra.Command {
 			return runModelsUse(cmd, args, &o)
 		},
 	}
-	cmd.Flags().StringVar(&o.layer, "layer", "", "where the write lands: project (this machine's project layer file, the default for a model key) or repo (a repository's own fugaro.yaml, for agent.recipe and a level's effort); local is no layer these keys have")
+	cmd.Flags().StringVar(&o.layer, "layer", "", "where the write lands: project (this machine's project layer file, the default for a model key) or repo (a repository's own fugaro.yaml, for agent.recipe); local is no layer these keys have")
 	return cmd
 }
 
@@ -80,6 +79,9 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	repo, name, id := "", args[0], args[1]
 	if len(args) == 3 {
 		repo, name, id = args[0], args[1], args[2]
+	}
+	if craft, ok := levelEffortCraft(name); ok {
+		return userErr("%s is retired; the craft's is agent.crafts.%s.effort: fugaro models use crafts.%s.effort %s", name, craft, craft, id)
 	}
 	if craftEffortLayerKey(name) {
 		return userErr("a craft's effort is set in this machine's config: fugaro models use %s %s", craftEffortLocalKey(name), id)
@@ -282,8 +284,6 @@ const (
 	modelsUseModel modelsUseKind = iota
 	// modelsUseRecipe is a recipe name, the shape agent.recipe holds.
 	modelsUseRecipe
-	// modelsUseEffort is a reasoning effort, one of config.Efforts.
-	modelsUseEffort
 	// modelsUseClaim is one entry of the layer's claude_models block, spelled
 	// provider=anthropic/<id>.
 	modelsUseClaim
@@ -324,8 +324,6 @@ func modelsUseBase(name string) (string, modelsUseKind, bool) {
 		return key, modelsUseModel, true
 	case settingsPatternMatch("agent.levels.*.model", key):
 		return key, modelsUseModel, true
-	case settingsPatternMatch("agent.levels.*.effort", key):
-		return key, modelsUseEffort, true
 	}
 	return "", 0, false
 }
@@ -335,7 +333,7 @@ func modelsUseBase(name string) (string, modelsUseKind, bool) {
 // have asked for. The level keys are spelled by their pattern's own shape, so
 // the list does not grow with a level the registry gains.
 func modelsUseKeyNames() []string {
-	return []string{"agent.model", "agent.recipe", "agent.levels.<l1|l2|l3>.model", "agent.levels.<l1|l2|l3>.effort"}
+	return []string{"agent.model", "agent.recipe", "agent.levels.<l1|l2|l3>.model"}
 }
 
 // modelsUseScope is whose run a write is for: the one repository a --layer repo
@@ -492,10 +490,6 @@ func modelsUseClaimProvider(value string) string {
 // reader can act in — the fix that has to happen first is the one named.
 func modelsUseCheck(lc *localcfg.Config, launch modelsUseLaunch, target settingsTarget, scope modelsUseScope, kind modelsUseKind, base, id string, table *pricing.Table) error {
 	switch kind {
-	case modelsUseEffort:
-		if !config.ValidEffort(id) {
-			return userErr("%s: %s is not a reasoning effort; one of %s", base, config.CodeSpan(id), strings.Join(config.Efforts, ", "))
-		}
 	case modelsUseRecipe:
 		if !recipe.NameRE.MatchString(id) {
 			return userErr("%s: %s is not a recipe name, which is 1 to 40 of a-z, 0-9 and '-': name a recipe of .fugaro/recipes/, of the project's, or one of the catalog's", base, config.CodeSpan(id))
@@ -737,10 +731,6 @@ func modelsUseAgent(agent config.Agent, base, id string) config.Agent {
 
 // modelsUseLevelField writes one level's own field.
 func modelsUseLevelField(l *config.LevelSetting, field, id string) {
-	if field == "effort" {
-		l.Effort = id
-		return
-	}
 	l.Model = id
 }
 
@@ -890,4 +880,16 @@ func craftEffortWrite(cmd *cobra.Command, o settingsWriteOptions, key, value str
 		fmt.Fprintf(cmd.OutOrStdout(), "saved: run `%s update` to publish it\n", selfCommand())
 	}
 	return nil
+}
+
+// levelEffortCraft is the craft a retired level-effort key now belongs to
+// (T3d), in either spelling of the key.
+func levelEffortCraft(key string) (string, bool) {
+	key = strings.TrimPrefix(strings.TrimPrefix(key, "layer.defaults."), "layer.")
+	for lvl, craft := range map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"} {
+		if key == "agent.levels."+lvl+".effort" {
+			return craft, true
+		}
+	}
+	return "", false
 }

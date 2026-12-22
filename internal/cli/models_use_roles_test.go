@@ -324,12 +324,10 @@ var modelsUseWriterKeys = []struct {
 	{"agent.recipe", "agent.recipe", settings.StoreRepo},
 	{"agent.models.*", "agent.models.coder", settings.StoreProject},
 	{"agent.levels.*.model", "agent.levels.l2.model", settings.StoreProject},
-	{"agent.levels.*.effort", "agent.levels.l2.effort", settings.StoreRepo},
 	{"layer.defaults.agent.model", "layer.defaults.agent.model", settings.StoreProject},
 	{"layer.defaults.agent.recipe", "layer.defaults.agent.recipe", settings.StoreProject},
 	{"layer.defaults.agent.models.*", "layer.defaults.agent.models.coder", settings.StoreProject},
 	{"layer.defaults.agent.levels.*.model", "layer.defaults.agent.levels.l2.model", settings.StoreProject},
-	{"layer.defaults.agent.levels.*.effort", "layer.defaults.agent.levels.l2.effort", settings.StoreProject},
 	{"layer.claude_models", "layer.claude_models", settings.StoreProject},
 }
 
@@ -379,12 +377,10 @@ func TestModelsUseRegisteredArgvWritesTheKey(t *testing.T) {
 		{"agent.recipe", "solo", settings.StoreRepo, []string{"agent", "recipe"}, "solo"},
 		{"agent.models.coder", "deepseek/deepseek-v4-pro", settings.StoreProject, []string{"defaults", "agent", "models", "coder"}, "deepseek/deepseek-v4-pro"},
 		{"agent.levels.l2.model", "deepseek/deepseek-v4-pro", settings.StoreProject, []string{"defaults", "agent", "levels", "l2", "model"}, "deepseek/deepseek-v4-pro"},
-		{"agent.levels.l2.effort", "high", settings.StoreRepo, []string{"agent", "levels", "l2", "effort"}, "high"},
 		{"layer.defaults.agent.model", "deepseek/deepseek-v4-pro", settings.StoreProject, []string{"defaults", "agent", "model"}, "deepseek/deepseek-v4-pro"},
 		{"layer.defaults.agent.recipe", "solo", settings.StoreProject, []string{"defaults", "agent", "recipe"}, "solo"},
 		{"layer.defaults.agent.models.coder", "deepseek/deepseek-v4-pro", settings.StoreProject, []string{"defaults", "agent", "models", "coder"}, "deepseek/deepseek-v4-pro"},
 		{"layer.defaults.agent.levels.l2.model", "deepseek/deepseek-v4-pro", settings.StoreProject, []string{"defaults", "agent", "levels", "l2", "model"}, "deepseek/deepseek-v4-pro"},
-		{"layer.defaults.agent.levels.l2.effort", "high", settings.StoreProject, []string{"defaults", "agent", "levels", "l2", "effort"}, "high"},
 		// claude_models is a block and not a scalar, so the assertion is the
 		// entry the argv's value names rather than a path's value.
 		{"layer.claude_models", "openrouter=anthropic/claude-sonnet-5-5", settings.StoreProject, nil, "anthropic/claude-sonnet-5-5"},

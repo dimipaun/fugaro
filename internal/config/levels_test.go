@@ -71,7 +71,7 @@ func TestResolveLevelsPrecedence(t *testing.T) {
 	if len(warns) != 0 {
 		t.Errorf("warnings with nothing set = %v; want none", warns)
 	}
-	if !got.L2.On || got.L2.Model != "claude-opus-5-5" || got.L2.Effort != "" || got.L2.Focus != "" {
+	if !got.L2.On || got.L2.Model != "claude-opus-5-5" || got.L2.Focus != "" {
 		t.Errorf("l2 with nothing set = %+v; want it on, on the reviewer's model, with no effort and no focus", got.L2)
 	}
 	if got.L1.On || got.L3.On {
@@ -88,7 +88,7 @@ func TestResolveLevelsPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveLevels with a level block: %v", err)
 	}
-	if got.L2.Model != "claude-opus-5-5" || got.L2.Effort != "" || got.L2.Focus != "watch the migration" {
+	if got.L2.Model != "claude-opus-5-5" || got.L2.Focus != "watch the migration" {
 		t.Errorf("l2 = %+v; want the configuration's model and focus", got.L2)
 	}
 
