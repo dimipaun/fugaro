@@ -960,6 +960,11 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 	for {
 		c, _, err := next(ctx)
 		if err != nil {
+			if cc, ok := s.continueCredential(ctx, sel, id, cl, cands, sent, err); ok {
+				c, err = cc, nil
+			}
+		}
+		if err != nil {
 			// A probe being owed on the earliest candidate is the one answer
 			// this loop acts on rather than relays (C1.12): the credential is
 			// backed off with its wait passed, so it is asked whether it works

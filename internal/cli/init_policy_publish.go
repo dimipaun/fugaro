@@ -887,6 +887,9 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 			return nil, nil, nil, nil, userErr("the pause block this config and the published node make together is not one a run can use: %v; write the member in the file too", err)
 		}
 	}
+	if err := continueExpiryRefusal(old, pol.Pause, time.Now()); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	if err := policyContextRefusal(pol, imageContextShipped); err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -1209,7 +1212,68 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 		}
 	}
-	return append(out, policyEgressWidening(old, new)...)
+	out = append(out, policyEgressWidening(old, new)...)
+	return append(out, policyContinueWidening(old, new)...)
+}
+
+// continueSteps maps a block's continue steps to their expiry.
+func continueSteps(p *projectpolicy.Pause) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, st := range p.OnExhaustedSteps() {
+		// The latest expiry per token: a list may name a token twice, and the
+		// widest step is what a check must judge.
+		if tok, exp, ok := projectpolicy.ContinueStep(st); ok && exp.After(out[tok]) {
+			out[tok] = exp
+		}
+	}
+	return out
+}
+
+// policyContinueWidening is the continue steps this publish adds or renews
+// with a later expiry: each lets a token spend the account's extra usage
+// outside the budget, so the gate and the agent fence see it as a raise. A
+// removed step or an earlier expiry only narrows it.
+func policyContinueWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if new == nil {
+		return nil
+	}
+	var was map[string]time.Time
+	if old != nil {
+		was = continueSteps(old.Pause)
+	}
+	now := continueSteps(new.Pause)
+	var out []policyCeiling
+	for _, tok := range slices.Sorted(maps.Keys(now)) {
+		before, had := was[tok]
+		if had && !now[tok].After(before) {
+			continue
+		}
+		wasText := "(none)"
+		if had {
+			wasText = before.UTC().Format(time.RFC3339)
+		}
+		out = append(out, policyCeiling{Member: "pause.on_exhausted continue:" + tok, Was: wasText, Now: now[tok].UTC().Format(time.RFC3339)})
+	}
+	return out
+}
+
+// maxContinueDays caps how far ahead a publish may set a continue expiry.
+const maxContinueDays = 90
+
+// continueExpiryRefusal refuses a new or later-renewed continue expiry past the
+// cap. A step already published that far out is left as written: the reader
+// never refuses it, and only a new step or a later expiry meets the cap.
+func continueExpiryRefusal(old *projectpolicy.Policy, p *projectpolicy.Pause, now time.Time) error {
+	var was map[string]time.Time
+	if old != nil {
+		was = continueSteps(old.Pause)
+	}
+	for tok, exp := range continueSteps(p) {
+		if exp.After(now.AddDate(0, 0, maxContinueDays)) && exp.After(was[tok]) {
+			return userErr("pause.on_exhausted: continue:%s expires more than %d days ahead; pick an earlier date", tok, maxContinueDays)
+		}
+	}
+	return nil
 }
 
 // policyEgressWidening is the image_egress hosts this publish adds: an entry
