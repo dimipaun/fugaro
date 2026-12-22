@@ -514,6 +514,9 @@ const (
 	// unavailable one, and the code is what makes a run at a newer release stop
 	// with a sentence about the flip rather than about a missing secret.
 	ErrorWorkflowSecretsOff = "workflow_secrets_off"
+	// ErrorMultiplePersonalPools is a slip grant to a person with two or more
+	// pools of their own and none designated (D4846); Pools names them.
+	ErrorMultiplePersonalPools = "multiple_personal_pools"
 )
 
 // The classes of a refusal: which of the causes the service can answer a
@@ -808,6 +811,9 @@ type WireError struct {
 	// the action and under the same rule — written only for a caller that sent
 	// the stage header — so a gateway of a release behind never meets it either.
 	Why string `json:"why,omitempty"`
+	// Pools are the caller's own pool names, never credentials, written by the
+	// grant route alone (ErrorMultiplePersonalPools).
+	Pools []string `json:"pools,omitempty"`
 }
 
 // WriteWireError writes the refusal: its type in the body, its status on the

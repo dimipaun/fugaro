@@ -641,14 +641,15 @@ const StatusOK = "ok"
 // unverified_job_identity, state_unavailable, request_refused,
 // no_candidate_credentials, issue_gone,
 // provider_not_served, provider_not_allowed, workflow_secret_not_allowed,
-// workflow_secret_unmarked, workflow_secrets_off).
+// workflow_secret_unmarked, workflow_secrets_off,
+// multiple_personal_pools).
 func ValidStatus(status string) bool {
 	return status == StatusOK || ValidReason(status) || validErrorType(status)
 }
 
 // validErrorType reports whether s is one of the refusal body's error types
 // (wire.go, provider_wire.go). It is the reader's half of a closed set the
-// writer already owns — all fourteen of them, the request-shape refusal
+// writer already owns — all of them, the request-shape refusal
 // included: the answer path records that refusal like the rest (server.go), so
 // this set is the wire's own vocabulary and not a subset of what this service
 // happens to answer today.
@@ -674,6 +675,8 @@ func validErrorType(s string) bool {
 		// line or by none.
 		return true
 	case ErrorWorkflowSecretNotAllowed, ErrorWorkflowSecretUnmarked, ErrorWorkflowSecretsOff:
+		return true
+	case ErrorMultiplePersonalPools:
 		return true
 	}
 	return false
