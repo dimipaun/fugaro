@@ -2343,8 +2343,8 @@ tests it with the tools stubbed on PATH, and `go test ./scripts/` runs that test
 The deploy workflow is still W2.1's and **not a Fugaro run's to write**: W2.1 stages a
 workflow under `docs/pending-workflows/` for the owner to copy in, and the owner runs it to
 deploy to the Firebase project created for the website only (D91, D109) — a run may not
-change `.github/workflows/`. `docs/pending-workflows/` now holds three pending workflows,
-`docs/pending-workflows/console-unit-nightly.yml` (the console's unit suite once a day), `docs/pending-workflows/portal-tests.yml` and `docs/pending-workflows/website-preview.yml`: of the other two, the first is
+change `.github/workflows/`. `docs/pending-workflows/` now holds two pending workflows,
+`docs/pending-workflows/portal-tests.yml` and `docs/pending-workflows/website-preview.yml`: the first is
 the portal's own tests in CI (the SPA's vitest suite, the key service's Go suite with the deploy
 script's own test, and the document store's Firestore suite against the emulator) and the second is
 this site's preview workflow with the F40 gate added, so that a `firebase.json` naming a Hosting

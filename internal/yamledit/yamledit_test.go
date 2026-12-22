@@ -1252,6 +1252,72 @@ func TestRefusals(t *testing.T) {
 			yamledit.ReasonTabIndentation,
 		},
 		{
+			"a tab at a block scalar's own indentation",
+			"a: |\n\tb\nc: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab indenting a key after a block scalar",
+			"a: |\n  b\nc:\n\td: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c", "d"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab-only line before a block scalar's first content line, which yaml.v3 rejects",
+			"a: |\n\t\n  x\nc: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"c"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab after a block scalar item, in a sibling plain scalar",
+			"l:\n- key: |\n  other: foo\n   \tbar\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling quoted scalar after a block scalar item",
+			"l:\n- key: |\n  other: \"foo\n  \tbar\"\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling after an explicit-indent block scalar item",
+			"l:\n- key: |2\n      x\n  other: foo\n   \tbar\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling flow sequence after an explicit-indent item",
+			"l:\n- key: |2\n      x\n  other: [1,\n  \t2]\n  z: one\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab in a sibling of a nested block scalar item",
+			"l:\n  - k: |\n    o: foo\n     \tbar\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab before a comment after a tagged block scalar with a digit",
+			"a:\n  k: !!str |4\n   # c\n   \t# d\n  z: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab before a comment after an anchored block scalar with a digit",
+			" k: &a |4\n  # c\n   \t# c\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
+			"a tab after a block scalar whose indicator is on the next line",
+			"a:\n  k: !!str\n    |4\n   # c\n   \t# d\n  z: 1\n",
+			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"z"}, "2") },
+			yamledit.ReasonTabIndentation,
+		},
+		{
 			"a merge key where a key would be created",
 			"base: &base\n  x: 1\nprod:\n  <<: *base\n",
 			func(d []byte) ([]byte, error) { return yamledit.SetScalar(d, []string{"prod", "replicas"}, "2") },
@@ -2258,5 +2324,32 @@ func TestRemoveKeyLeavesAQuotedScalarsCommentLikeLine(t *testing.T) {
 	out, err = yamledit.RemoveKey([]byte("a: 1\n# about b\nb: 2\n"), []string{"b"})
 	if err != nil || string(out) != "a: 1\n" {
 		t.Errorf("got %q (%v)", out, err)
+	}
+}
+
+func TestTabInsideABlockScalarIsAccepted(t *testing.T) {
+	for name, doc := range map[string]string{
+		"literal":         "a: |\n  x\n  \ty\nc: 1\n",
+		"explicit indent": "a: |2\n   \tx\n  y\nc: 1\n",
+		"keep":            "a: |+\n  x\n  \ty\n\nc: 1\n",
+		"dash key":        "l:\n- key: |\n    x\n    \ty\nc: 1\n",
+		"dash key digit":  "l:\n- key: |2\n    \tx\nc: 1\n",
+		"dash scalar":     "l:\n- |2\n   \tx\nc: 1\n",
+		"nested folded":   "l:\n  - k:\n      m: >\n        a\n        \tb\nc: 1\n",
+		"folded strip":    "a: >-\n  x\n  \ty\nc: 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var want map[string]any
+			if err := yaml.Unmarshal([]byte(doc), &want); err != nil {
+				t.Fatalf("yaml.v3 rejects the fixture: %v", err)
+			}
+			got, err := yamledit.SetScalar([]byte(doc), []string{"c"}, "2")
+			if err != nil {
+				t.Fatalf("SetScalar: %v", err)
+			}
+			if w := strings.Replace(doc, "c: 1", "c: 2", 1); string(got) != w {
+				t.Fatalf("got %q, want %q", got, w)
+			}
+		})
 	}
 }
