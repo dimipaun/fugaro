@@ -262,7 +262,7 @@ finish() {
   # no block and no verdict, only its own exit status.
   [ -n "$HELP" ] && exit 0
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly, whatever stopped it:
@@ -272,7 +272,7 @@ finish() {
   # that would have filled them never ran. Any such ending is an abort, and 2
   # says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the site"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -428,7 +428,7 @@ step_site_facts() {
     [ -n "$line" ] || continue
     sha=${line%%  *}
     name=${line#*  }
-    if [ "$sha" = "$line" ] || [ -z "$name" ] || ! printf '%s' "$sha" | grep -qE '^[0-9a-f]{64}$'; then
+    if [ "$sha" = "$line" ] || [ -z "$name" ] || ! grep -qE '^[0-9a-f]{64}$' <<<"$sha"; then
       stop "Check 69 stopped: $SUMS_FILE carries the line '$line', and the file the release publishes is one '<64 lower-case hex>  <name>' line per asset — the shape sha256sum writes. A line this script cannot read is an asset nothing below would cover, so it is a stop rather than a line to skip"
     fi
     served=$(printf '%s' "$name" | tr ' ' '.')
@@ -510,7 +510,7 @@ step_origin() {
     halt "no certificate could be read for $HOST, so the subject this fact is about is unknown"
     return 0
   fi
-  if printf '%s' "$flat" | grep -qiE "(^|[^a-z0-9.-])${HOST//./\\.}([^a-z0-9.-]|\$)"; then
+  if grep -qiE "(^|[^a-z0-9.-])${HOST//./\\.}([^a-z0-9.-]|\$)" <<<"$flat"; then
     fact certificate PASS "the certificate names $HOST — ${flat}"
   else
     fact certificate FAIL "the certificate does not name $HOST: ${flat}. Check 69a's step 1 asserts a certificate whose subject is that host, and a chain that verifies for another name is the domain-attachment step rather than a site bug"
@@ -853,7 +853,7 @@ BLOCK_KEYS=(site canonical belong site-facts https certificate pages build
 # reached printed as FAIL by print_block is written into the facts by finish()
 # as an abort, so a stopped run does not read as a pass.
 verdict_of() { # verdict_of FACTS
-  if printf '%s\n' "$1" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$1"; then
     printf 'FAIL\n'
   else
     printf 'PASS\n'
@@ -866,7 +866,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   printf '\nCHECK 69 RESULT\n' >&3
   for key in "${BLOCK_KEYS[@]}"; do
     local line
-    line=$(printf '%s\n' "$facts" | grep -m1 "^$key|" || true)
+    line=$(grep -m1 "^$key|" <<<"$facts" || true)
     if [ -n "$line" ]; then
       printf 'FACT %s: %s — %s\n' "$key" \
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
@@ -980,7 +980,7 @@ main() {
   step_manual
 
   REACHED_END=yes
-  if printf '%s\n' "$(cat "$FACTS_FILE")" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$(cat "$FACTS_FILE")"; then
     exit 1
   fi
   return 0

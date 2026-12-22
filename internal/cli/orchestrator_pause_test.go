@@ -3,6 +3,7 @@ package cli
 //fugaro:labels orchestrator
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -73,8 +74,12 @@ func (f *daemonFixture) seedPausedRun(t *testing.T, runID string, number int, re
 	if _, err := f.launcher(t).Launch(ctx, spec, runID); err != nil {
 		t.Fatalf("launching the run that suspends itself: %v", err)
 	}
-	branch := "fugaro/" + runID
 	s := f.runStore(t, runID)
+	ts, err := s.ReadTask(ctx)
+	if err != nil {
+		t.Fatalf("reading the launched task: %v", err)
+	}
+	branch := cmp.Or(ts.Branch, ts.RunBranch, "fugaro/"+runID)
 	// The run ended paused, so its execution has ended too: a fixture of dozens
 	// of suspended runs is dozens of runs the launch cap would count as active,
 	// and a launch that stopped there would be a fixture that could hold two of

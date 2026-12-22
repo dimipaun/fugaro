@@ -319,11 +319,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -347,10 +347,10 @@ finish() {
   local facts
   facts=$(cat "$FACTS" 2>/dev/null || true)
   cleanup
-  if [ -n "$ABORT" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT"
   fi
-  if [ "$REACHED_END" = no ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ "$REACHED_END" = no ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|the run ended before its last step (exit ${status}): the rows that were not reached were NOT measured, which is this script ending on an error rather than an answer about the update"
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
@@ -581,8 +581,8 @@ step_policy() {
     return 0
   fi
   local named=""
-  if printf '%s\n' "$keys" | grep -qx 'model_routing'; then named="model_routing"; fi
-  if printf '%s\n' "$keys" | grep -qx 'pause'; then named="${named}${named:+, }pause"; fi
+  if grep -qx 'model_routing' <<<"$keys"; then named="model_routing"; fi
+  if grep -qx 'pause' <<<"$keys"; then named="${named}${named:+, }pause"; fi
   if [ -z "$named" ]; then
     fact policy PASS "the published policy decoded on this Fugaro (its top-level keys: $(printf '%s' "$keys" | tr '\n' ' ' | sed 's/ $//')) and it carries neither model_routing nor pause, so the routing table and the pause settings are not published for this project — a project that routes nothing by table has none to publish, and this row is about the policy and this binary agreeing, not about a table that exists"
     return 0

@@ -251,7 +251,7 @@ finish() {
   # Every FAILed row makes the verdict non-zero: a FAIL here means a criterion
   # the check MEASURED did not hold — the installation is wrong — and every row
   # it could not measure reads INFO and leaves the verdict alone (unmeasured).
-  if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+  if grep -q '|FAIL|' <<<"$facts"; then
     if [ "$status" = 0 ]; then status=1; fi
   fi
   if [ -z "$PRINTED" ]; then
@@ -1142,7 +1142,7 @@ step_run() { # step_run REPO LABEL
       return 0
     fi
   fi
-  if ! printf '%s\n' "$named" | grep -q '|forward$'; then
+  if ! grep -q '|forward$' <<<"$named"; then
     fact "served-$label" FAIL "the ${label} run (${rid}) of ${repo} was answered by the credentials service (${served} line(s) of its own) and NO line of it is a proxied MODEL call (purpose 'forward'): the purposes its lines name are $(printf '%s' "$named" | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/'). S5's subject is the model path: a shared job's run makes its model calls through this service, and a run whose model calls were answered somewhere else is this check's finding. Read 'fugaro runs show ${rid} --repo ${repo}' and the service's lines for it"
     return 0
   fi
@@ -1328,7 +1328,7 @@ step_token_mounts() {
     return 0
   fi
   got=$(shared_of "fugaro-p-")
-  n=$(printf '%s\n' "$got" | grep -c ' git=bitbucket$' || true)
+  n=$(grep -c ' git=bitbucket$' <<<"$got" || true)
   if [ "${n:-0}" -lt 1 ]; then
     fact no-token-mounts INFO "the installation deploys no shared job whose name reads as a Bitbucket one, so there is no job this row could find a token on and nothing was measured: such a job exists only for a profile whose every repository the published block proxies, and it mounts no token"
     return 0
@@ -1437,7 +1437,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   printf '\nCHECK 197 RESULT\n' >&3
   for key in "${keys[@]}"; do
     local line
-    line=$(printf '%s\n' "$facts" | grep -m1 "^$key|" || true)
+    line=$(grep -m1 "^$key|" <<<"$facts" || true)
     if [ -n "$line" ]; then
       printf 'FACT %s: %s — %s\n' "$key" \
         "$(printf '%s' "$line" | cut -d'|' -f2)" \
