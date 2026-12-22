@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/dimipaun/fugaro/ee/coordinator"
@@ -68,12 +69,9 @@ func Declare(ctx context.Context, c *fcli.Cloud, slug string, spec *task.Spec) e
 	if err := ownCoordinatorDB(ctx, lc, "nothing was declared"); err != nil {
 		return err
 	}
-	branch := spec.Branch
-	if branch == "" {
-		// The launcher's own rule for the branch it reports and creates: the
-		// run's own name, so the declaration and the run name the same thing.
-		branch = "fugaro/" + spec.RunID
-	}
+	// The launcher's own rule for the branch it reports and creates, so the
+	// declaration and the run name the same thing.
+	branch := cmp.Or(spec.Branch, spec.RunBranch, "fugaro/"+spec.RunID)
 	_, _, err = (&coordinator.Reporter{Store: store}).Report(ctx, slug, coordinator.Intent{
 		DeclaredBy: spec.RequestedBy,
 		Branch:     branch,

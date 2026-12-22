@@ -19,6 +19,7 @@ import (
 	"gocloud.dev/blob/memblob"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -446,5 +447,74 @@ func TestLFSCacheForgedPointerSizeDeletesNothing(t *testing.T) {
 	r.restoreLFS(ctx, repo, "main")
 	if ok, _ := r.d.Bucket.Exists(ctx, lfsKey(oid1)); !ok {
 		t.Fatal("a forged pointer size deleted a good cache entry")
+	}
+}
+
+func lfsGCSRun(t *testing.T, r *run) {
+	t.Helper()
+	b := gcpfake.NewGCS(t).Bucket(t, "runs")
+	r.d.Bucket = b
+	r.d.Store = runstore.Open(b.Bucket, "acme/app", "run1")
+}
+
+// On a driver with generations the entry is deleted at the generation the
+// read found wrong.
+//
+// Mutation (run, restore): skip dropPoisoned and the entry stays.
+func TestLFSCacheDeletesAMismatchedEntryAtItsGeneration(t *testing.T) {
+	r, repo, _ := lfsFixture(t)
+	lfsGCSRun(t, r)
+	ctx := context.Background()
+	oid0 := lfsOid(lfsGraphs[0])
+	if _, err := r.d.Bucket.Create(ctx, lfsKey(oid0), []byte("graph ONE\n"), "application/octet-stream"); err != nil {
+		t.Fatal(err)
+	}
+	r.restoreLFS(ctx, repo, "main")
+	if ok, _ := r.d.Bucket.Exists(ctx, lfsKey(oid0)); ok {
+		t.Fatal("the mismatched entry was left in the cache")
+	}
+}
+
+// A generation that moved since the read is a good copy written meanwhile.
+//
+// Mutation (run, restore): delete without the generation and the good copy goes.
+func TestLFSCacheLeavesAMovedGeneration(t *testing.T) {
+	r, _, _ := lfsFixture(t)
+	lfsGCSRun(t, r)
+	ctx := context.Background()
+	oid0 := lfsOid(lfsGraphs[0])
+	old, err := r.d.Bucket.Create(ctx, lfsKey(oid0), []byte("graph ONE\n"), "application/octet-stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Bucket.ReplaceIf(ctx, lfsKey(oid0), []byte(lfsGraphs[0]), old, []byte("graph ONE\n")); err != nil {
+		t.Fatal(err)
+	}
+	r.dropPoisoned(ctx, oid0, old)
+	if ok, _ := r.d.Bucket.Exists(ctx, lfsKey(oid0)); !ok {
+		t.Fatal("a moved generation was deleted")
+	}
+}
+
+// A hung git ends with the cache's own bound, and the checkout goes on.
+func TestLFSCacheTimesOut(t *testing.T) {
+	r, repo, log := lfsFixture(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 20\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	oldB, oldW := lfsCacheBound, lfsWaitDelay
+	lfsCacheBound, lfsWaitDelay = 200*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { lfsCacheBound, lfsWaitDelay = oldB, oldW })
+	start := time.Now()
+	if pending := r.restoreLFS(context.Background(), repo, "main"); pending != nil {
+		t.Fatalf("pending = %v", pending)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("restoreLFS ran %v past its bound", d)
+	}
+	if !strings.Contains(log.String(), "lfs cache skipped") {
+		t.Errorf("no skip line:\n%s", log)
 	}
 }
