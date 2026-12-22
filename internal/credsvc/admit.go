@@ -50,6 +50,23 @@ func (s *Server) offeringOf(ctx context.Context, b *Bundle) ([]creds.Credential,
 	return o.Offering(ctx, b)
 }
 
+type projectsKey struct{}
+
+// withProjects hands this service's project lookup to a launch-scope check,
+// which holds no Server.
+func withProjects(ctx context.Context, s *Server) context.Context {
+	return context.WithValue(ctx, projectsKey{}, s)
+}
+
+// projectsFrom is withProjects's resolver over shared, or nil, which admits by
+// no project pattern.
+func projectsFrom(ctx context.Context, shared *projectpolicy.Policy) projectpolicy.ProjectResolver {
+	if s, ok := ctx.Value(projectsKey{}).(*Server); ok {
+		return serviceProjects{s, shared}
+	}
+	return nil
+}
+
 // policyAdmits is p.AdmitsIn for one call: Admits, with project patterns.
 func (s *Server) policyAdmits(ctx context.Context, p *projectpolicy.Policy, profile, canonical string) (bool, error) {
 	return p.AdmitsIn(ctx, serviceProjects{s, p}, profile, canonical)

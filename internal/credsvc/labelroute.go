@@ -576,7 +576,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	host, err := labelHostOf(ctx, s.cfg.Policy, call.req.Repository)
+	host, err := s.labelHostOf(ctx, s.cfg.Policy, call.req.Repository)
 	if err != nil {
 		if bodyRepoFault(err) != nil {
 			s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, err.Error())

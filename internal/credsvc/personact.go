@@ -36,7 +36,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // PersonActPath is the path the act is asked for on; creds.PersonActPath is the
@@ -184,7 +183,12 @@ func (s *Server) personAct(ctx context.Context, w http.ResponseWriter, r *http.R
 	}
 	branch, file := personActStarterBranch, personActStarterFile
 	if req.Act == creds.PersonActStarter {
-		if !projectpolicy.AdmitRepo(shared.AllowRepos, br.canonical) {
+		admitted, err := s.admits(ctx, shared, shared.AllowRepos, br.canonical)
+		if err != nil {
+			refuse(br.slug, StatusUnavailable, ErrorStateUnavailable, unreadProject)
+			return
+		}
+		if !admitted {
 			refuse(br.slug, StatusRequestRefused, ErrorRequestRefused, requestRefused+"the repository is not in the project's inventory")
 			return
 		}

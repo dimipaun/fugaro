@@ -150,7 +150,7 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	if err != nil || canonical == "" {
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
 	}
-	if fault, admitted := runRepoAdmission(ctx, sc, canonical, id.Slug); fault != nil {
+	if fault, admitted := s.runRepoAdmission(ctx, sc, canonical); fault != nil {
 		s.refuseCallCause(ctx, w, id, PurposeForward, name, tier, StatusUnavailable, ErrorStateUnavailable,
 			fault.Error(), nil)
 		return true, Tried{}
