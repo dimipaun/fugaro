@@ -735,7 +735,7 @@ func githubFixtureWith(t *testing.T, yaml []byte, files []ghEntry, extras []ghEx
 	at := 0
 	readTo := func(end int) {
 		for ; at < end; at++ {
-			x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/git/blobs/%s", "status": 200, "response": {"encoding": "base64", "content": %q}}`,
+			x = append(x, fmt.Sprintf(`{"method": "GET", "path": "/repos/acme/app/git/blobs/%s", "unordered": true, "status": 200, "response": {"encoding": "base64", "content": %q}}`,
 				blobSHA(at), base64.StdEncoding.EncodeToString([]byte(blobs[at]))))
 		}
 	}
