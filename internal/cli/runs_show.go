@@ -477,6 +477,9 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 	doc := runsShowDoc{Version: runsShowDocVersion, Repo: repo, Run: s.Slug() + "/" + s.RunID(),
 		Status: row.Status, Outcome: shownOutcome(row), PR: row.PR, ChainLimits: *lim,
 		Messages: messagesOf(rec, red), Verify: verifyOf(rec, red)}
+	if rec != nil {
+		doc.StageEfforts = rec.StageEfforts
+	}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
 	// for the run that ended paused and no other. The cause is the service's
@@ -561,6 +564,8 @@ type runsShowDoc struct {
 	// it did. Every string is redacted like a diagnosis's: the record is a file
 	// the run's own agent can rewrite.
 	Verify []verify.Record `json:"verify,omitempty"`
+	// StageEfforts is the record's own, absent when no stage had one.
+	StageEfforts map[string]string `json:"stage_efforts,omitempty"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service

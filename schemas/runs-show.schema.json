@@ -74,6 +74,11 @@
     "pause": {
       "$ref": "#/$defs/pause"
     },
+    "stage_efforts": {
+      "type": "object",
+      "additionalProperties": {"type": "string"},
+      "description": "The effort each stage ran at, keyed by stage, from the run record. Absent when no stage had one."
+    },
     "messages": {
       "$ref": "#/$defs/messages",
       "$comment": "Absent, never null, for a run whose record carries no messages block: a run that reads no messages has the block with accepting false, and a run from before the channel existed has none at all (internal/cli.messagesOf)."

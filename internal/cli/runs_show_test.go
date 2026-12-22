@@ -1153,3 +1153,24 @@ func TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck(t *testing.T) {
 		t.Errorf("the refused read followed the run's execution anyway: stderr %q", errOut)
 	}
 }
+
+func TestRunsShowStageEfforts(t *testing.T) {
+	f := showRig(t)
+	rec := showRecord(t, f, showTip)
+	rec.StageEfforts = map[string]string{"implement": "high", "review": "low"}
+	writeRecord(t, f, showTip, rec)
+	out, errOut, err := execute(t, "runs", "show", "--json", showTip)
+	if err != nil {
+		t.Fatalf("runs show --json: %v (%s)", err, errOut)
+	}
+	validateRunsShowDoc(t, out)
+	var doc struct {
+		StageEfforts map[string]string `json:"stage_efforts"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.StageEfforts["implement"] != "high" || doc.StageEfforts["review"] != "low" {
+		t.Errorf("stage_efforts = %v", doc.StageEfforts)
+	}
+}
