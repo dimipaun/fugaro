@@ -416,6 +416,11 @@ type Policy struct {
 	// BitbucketProjectPins pins a project pattern's "<workspace>/<key>" to the
 	// project's UUID, so a reused key never widens admission (D4746).
 	BitbucketProjectPins ProjectPins `json:"bitbucket_project_pins,omitempty"`
+	// SecretRuleRepos is what the rules of creds/projectsecrets name, noted by a
+	// publisher so a pin a live rule needs is kept; SecretRulesUnread keeps every
+	// pin. Neither is part of the node.
+	SecretRuleRepos   []string `json:"-"`
+	SecretRulesUnread bool     `json:"-"`
 
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer

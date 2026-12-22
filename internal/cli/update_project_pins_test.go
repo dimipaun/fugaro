@@ -5,12 +5,14 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -173,6 +175,49 @@ func TestUpdateNamesReinterpretedEntry(t *testing.T) {
 	out.Reset()
 	if wrote, err := pinBitbucketProjects(context.Background(), &out, db, lc, ""); err != nil || wrote || strings.Contains(out.String(), "now names") {
 		t.Errorf("a pinned entry again: %v, %v\n%s", wrote, err, out.String())
+	}
+}
+
+// A pin only the secret record's rule names survives a publish from a machine
+// whose config has no such entry, a coding agent's included.
+func TestSecretRuleKeepsPin(t *testing.T) {
+	f, _ := pinsFixture(t, "{u1}")
+	publishOK(t)
+	node := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	node["allow_repos"] = []any{"github/acme/app"}
+	f.db.Set(projectpolicy.PathShared(), node)
+	f.db.Set(creds.PathProjectSecrets(), map[string]any{"version": creds.ProjectSecretsVersion,
+		"secrets": map[string]any{"tok": map[string]any{"repos": []any{"Acme/CORE/*"}, "all_repos": false}}})
+	t.Setenv("CLAUDECODE", "1")
+	out, _, err := execute(t, "project", "policy", "publish")
+	if got := f.policyOf(t).BitbucketProjectPins["acme/core"]; got != "{u1}" {
+		t.Fatalf("pin = %q\n%s\n%v", got, out, err)
+	}
+}
+
+// An unreadable record keeps every pin, and dropping one is a widening.
+func TestUnreadSecretRulesKeepPins(t *testing.T) {
+	old := &projectpolicy.Policy{BitbucketProjectPins: projectpolicy.ProjectPins{"acme/core": "{u1}"}, SecretRulesUnread: true}
+	next := &projectpolicy.Policy{}
+	if got := keptPins(old, next, &localcfg.Config{}); got["acme/core"] != "{u1}" {
+		t.Fatalf("kept = %v", got)
+	}
+	if got := policyPinWidening(old, next); len(got) != 1 {
+		t.Errorf("widening = %v", got)
+	}
+}
+
+// The service takes 256 names a request, repositories and pins together.
+func TestAskPinsBatchesBothListsTogether(t *testing.T) {
+	useFakeProjects(t, &fakeProjects{max: 256})
+	var req creds.PersonProjectsRequest
+	for i := range 300 {
+		r := fmt.Sprintf("bitbucket/acme/r%d", i)
+		req.Repositories = append(req.Repositories, r)
+		req.Pins = append(req.Pins, creds.PinQuestion{Project: "acme/core", Repository: r})
+	}
+	if _, err := askPins(context.Background(), &localcfg.Config{}, req); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -22,10 +22,14 @@ type fakeProjects struct {
 	keys  map[string]string // canonical to project key; "" is "none"
 	err   error
 	uuids map[string]string // pin answers by "<ws>/<key>"
+	max   int               // when set, refuse a larger request
 }
 
 func (f *fakeProjects) PersonProjects(_ context.Context, req creds.PersonProjectsRequest) (creds.PersonProjectsAnswer, error) {
 	f.asked = append(f.asked, req.Repositories)
+	if f.max > 0 && len(req.Repositories)+len(req.Pins) > f.max {
+		return creds.PersonProjectsAnswer{}, fmt.Errorf("%d names", len(req.Repositories)+len(req.Pins))
+	}
 	var a creds.PersonProjectsAnswer
 	for _, r := range req.Repositories {
 		if key, ok := f.keys[r]; ok {

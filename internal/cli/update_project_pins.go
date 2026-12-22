@@ -30,8 +30,20 @@ import (
 // A key named only in a person's grant gets no pin: a grant narrows
 // allow_repos, so a reused key widens that person only inside what is admitted.
 
-// projectEntries is every project pattern of the node's lists and of the
-// config's two secret lists, by lower-cased "<ws>/<key>".
+// noteSecretRules records on pol what the project's secret record names: a rule
+// there outlives the local block that wrote it.
+func noteSecretRules(ctx context.Context, db creds.DB, pol *projectpolicy.Policy) {
+	rec, _, err := creds.ReadProjectSecrets(ctx, db)
+	pol.SecretRulesUnread = err != nil
+	pol.SecretRuleRepos = nil
+	for _, rule := range rec.Secrets {
+		pol.SecretRuleRepos = append(pol.SecretRuleRepos, rule.Repos...)
+	}
+}
+
+// projectEntries is every project pattern of the node's lists, of the config's
+// two secret lists and of the secret record's rules, by lower-cased
+// "<ws>/<key>".
 func projectEntries(pol *projectpolicy.Policy, lc *localcfg.Config) map[string][]string {
 	var patterns []string
 	patterns = append(patterns, pol.AllowRepos...)
@@ -44,20 +56,22 @@ func projectEntries(pol *projectpolicy.Policy, lc *localcfg.Config) map[string][
 			patterns = append(patterns, t.Coverage...)
 		}
 	}
+	secretRepos := slices.Clone(pol.SecretRuleRepos)
 	for _, block := range []map[string]config.ProjectSecret{lc.ProjectSecrets, lc.WorkflowSecrets} {
 		for _, s := range block {
-			for _, e := range s.AllowDataTo {
-				// Three segments is <ws>/<key>/<repo>, which carries no provider.
-				if strings.Count(e, "/") == 2 {
-					patterns = append(patterns, "bitbucket/"+e)
-				}
-			}
+			secretRepos = append(secretRepos, s.AllowDataTo...)
+		}
+	}
+	for _, e := range secretRepos {
+		// Three segments is <ws>/<key>/<repo>, which carries no provider.
+		if strings.Count(e, "/") == 2 {
+			patterns = append(patterns, "bitbucket/"+e)
 		}
 	}
 	out := map[string][]string{}
 	for _, p := range patterns {
 		if ws, key, _, ok := projectpolicy.ProjectPattern(p); ok {
-			name := ws + "/" + strings.ToLower(key)
+			name := strings.ToLower(ws + "/" + key)
 			if !slices.Contains(out[name], p) {
 				out[name] = append(out[name], p)
 			}
@@ -82,10 +96,11 @@ func keptPins(old, next *projectpolicy.Policy, lc *localcfg.Config) projectpolic
 	if old == nil {
 		return nil
 	}
+	next.SecretRuleRepos, next.SecretRulesUnread = old.SecretRuleRepos, old.SecretRulesUnread
 	named := projectEntries(next, lc)
 	out := projectpolicy.ProjectPins{}
 	for k, v := range old.BitbucketProjectPins {
-		if name := strings.ToLower(k); named[name] != nil {
+		if name := strings.ToLower(k); next.SecretRulesUnread || named[name] != nil {
 			out[name] = v
 		}
 	}
@@ -106,7 +121,7 @@ func policyPinWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	for _, k := range slices.Sorted(maps.Keys(old.BitbucketProjectPins)) {
 		was := old.BitbucketProjectPins[k]
 		now, _ := pinOf(new.BitbucketProjectPins, k)
-		if named[strings.ToLower(k)] != nil && !strings.EqualFold(was, now) {
+		if (new.SecretRulesUnread || named[strings.ToLower(k)] != nil) && !strings.EqualFold(was, now) {
 			out = append(out, policyCeiling{Member: "bitbucket_project_pins." + safetext.Field(k), Was: safetext.Field(was), Now: safetext.Field(now)})
 		}
 	}
@@ -126,6 +141,7 @@ func pinBitbucketProjects(ctx context.Context, w io.Writer, db *rtdb.Client, lc 
 		if err != nil {
 			return false, err
 		}
+		noteSecretRules(ctx, db, pol)
 		named := projectEntries(pol, lc)
 		if len(named) == 0 {
 			return false, nil
@@ -211,7 +227,8 @@ func askPins(ctx context.Context, lc *localcfg.Config, req creds.PersonProjectsR
 		var batch creds.PersonProjectsRequest
 		n := min(len(req.Repositories), personProjectsBatch)
 		batch.Repositories, req.Repositories = req.Repositories[:n], req.Repositories[n:]
-		n = min(len(req.Pins), personProjectsBatch)
+		// The service counts both lists against one limit.
+		n = min(len(req.Pins), personProjectsBatch-len(batch.Repositories))
 		batch.Pins, req.Pins = req.Pins[:n], req.Pins[n:]
 		ans, err := client.PersonProjects(ctx, batch)
 		if err != nil {
@@ -342,6 +359,7 @@ func (s projectPinsStage) owed(ctx context.Context) (db *rtdb.Client, atKey bool
 		// An older node is the policy stage's to migrate first.
 		return nil, atKey, 0, nil
 	}
+	noteSecretRules(ctx, db, pol)
 	for name := range projectEntries(pol, lc) {
 		if _, ok := pinOf(pol.BitbucketProjectPins, name); !ok {
 			unpinned++
