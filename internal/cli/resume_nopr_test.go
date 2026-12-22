@@ -98,8 +98,8 @@ func TestResumeWithPRUnchanged(t *testing.T) {
 	ts := &task.Spec{Version: 1, Repo: "acme/app", Branch: "fugaro/x"}
 	rec := &runstore.Record{Branch: "fugaro/y", PR: &runstore.PRRef{Number: 7}}
 	next := resumeTask(ts, rec, "20261206-000100-abcd", "20261206-000200-abcd")
-	if next.PR != 7 || next.Branch != "fugaro/y" || next.Resumes != "20261206-000100-abcd" || next.PreviousRun != next.Resumes || next.RunID != "20261206-000200-abcd" {
-		t.Errorf("task = %+v; want the record's pr and branch and the pause named twice", next)
+	if next.PR != 7 || next.Branch != "fugaro/x" || next.Resumes != "20261206-000100-abcd" || next.PreviousRun != next.Resumes || next.RunID != "20261206-000200-abcd" {
+		t.Errorf("task = %+v; want the record's pr, the task's branch and the pause named twice", next)
 	}
 	rec.PR = nil
 	ts.PR = 7

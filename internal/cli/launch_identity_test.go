@@ -635,10 +635,13 @@ func TestTicketRefusalPrintsTheServiceReason(t *testing.T) {
 		return e.Error()
 	}
 
-	account := "the account the ask names is not a job account the runs of this repository are launched as"
+	account := "this repository's runs are not launched on that profile job: run fugaro update"
 	got := refuse(credsvc.RequestRefusedPrefix + account)
 	if !strings.Contains(got, account) || strings.Contains(got, credsvc.RequestRefusedPrefix) {
 		t.Errorf("the refusal %q does not print the service's reason alone", got)
+	}
+	if len(credsvc.RequestRefusedPrefix+account) >= 140 {
+		t.Errorf("the service's ticket refusal is %d characters, want under 140", len(credsvc.RequestRefusedPrefix+account))
 	}
 	if strings.Contains(got, "new run") {
 		t.Errorf("an account refusal sends the person to a new run id: %q", got)

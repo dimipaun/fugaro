@@ -81,9 +81,8 @@ const retiredReviewToken = "token"
 // The account is not a flag here (CS15): the review job reaches its model by
 // the project's routing table, so there is no account for `fugaro review` to
 // name, and `--token` is refused with the fix rather than aliased. The account
-// the launch still resolves — agent.oauth_token at the ref, else the project's
-// default_claude_account — is what picks the review-only job it runs on, and it
-// is read the way every other launch reads it (claudeAccountChoice).
+// the launch still resolves, read the way every other launch reads it
+// (claudeAccountChoice), only picks the review-only job it runs on.
 type reviewOptions struct {
 	cloud  cloudOptions
 	pr     int
@@ -115,10 +114,9 @@ func newReviewCmd() *cobra.Command {
 			"pull request's head, writes its verdict as an artifact (fugaro review show\n" +
 			"RUN prints it) and posts no comment and no review on the pull request: what\n" +
 			"reaches the pull request is the owner's and the coordinator's to decide.\n\n" +
-			"The account is the repository's own: agent.oauth_token in fugaro.yaml at\n" +
-			"the run's ref, else the project's default_claude_account. It picks the\n" +
-			"review-only job the review runs on; which credential serves its model calls\n" +
-			"is the project's routing table's answer (fugaro routing ls).\n\n" +
+			"The account only picks the review-only job the review runs on; which\n" +
+			"credential serves its model calls is the project's routing table's answer\n" +
+			"(fugaro accounts shows the pools, fugaro routing ls the table).\n\n" +
 			"A review judges the pull request against the task the run that opened it was\n" +
 			"given, found through the runs bucket alone, and says what it judged against\n" +
 			"in its artifact and in the against line of fugaro review show RUN. Two flags\n" +
@@ -360,7 +358,7 @@ func checkReviewAccountState(ctx context.Context, env *cloudEnv, spec *task.Spec
 	if state.State == string(creds.StateAvailable) {
 		return nil
 	}
-	return userErr("the Claude account %s is %s, so no review is started on it: a review is never retried for the account's own state, and a job launched now would be refused by the credentials service the moment its reviewer called. Name another as this repository's agent.oauth_token (or the project's default_claude_account), or wait for this one", pluginwire.Printable(name), stateText(state))
+	return userErr("the Claude account %s is %s, so no review is started on it. Route to another pool (fugaro accounts, fugaro routing ls) or wait", pluginwire.Printable(name), stateText(state))
 }
 
 // checkReviewHeadIsStill refuses a review of a pull request whose own coding run
