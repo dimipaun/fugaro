@@ -757,6 +757,12 @@ func (p *routePublication) idle() (string, bool) {
 	switch {
 	case writes == 0 && removes == 0 && p.removes:
 		return p.why + ": this project publishes no route and has published none", true
+	case writes == 0 && removes == 0 && len(p.unknown) > 0:
+		var why []string
+		for _, u := range p.unknown {
+			why = append(why, safetext.Field(u.repo)+": "+u.why)
+		}
+		return fmt.Sprintf("%d route(s) published; undecided, left as they are: %s", len(p.rows), strings.Join(why, "; ")), true
 	case writes == 0 && removes == 0:
 		return fmt.Sprintf("every route of this project is published and carries what this installation's bundle and policy say (%d record(s) at %s)", len(p.rows), creds.RoutePathParent()), true
 	}

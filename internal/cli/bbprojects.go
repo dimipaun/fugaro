@@ -126,21 +126,17 @@ func (b *bbProjects) failure() error {
 
 // bbProjectsOf is this command's one resolver.
 func (e *cloudEnv) bbProjectsOf() *bbProjects {
-	if e.projects == nil {
-		e.projects = newBBProjects(e.lc)
-	}
+	e.projectsOnce.Do(func() { e.projects = newBBProjects(e.lc) })
 	return e.projects
 }
 
 // noteProjects says once that a launch check was left to the service.
 func (e *cloudEnv) noteProjects(err error) {
-	if e.projectsNoted {
-		return
-	}
-	e.projectsNoted = true
-	w := e.launchWarn
-	if w == nil {
-		w = io.Writer(os.Stderr)
-	}
-	fmt.Fprintf(w, "note: %v; the service decides\n", err)
+	e.projectsNoted.Do(func() {
+		w := e.launchWarn
+		if w == nil {
+			w = io.Writer(os.Stderr)
+		}
+		fmt.Fprintf(w, "note: %v; the service decides\n", err)
+	})
 }

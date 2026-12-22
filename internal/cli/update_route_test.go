@@ -5,7 +5,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -472,6 +474,32 @@ func TestARepositoryWithNoProviderKeepsItsRecord(t *testing.T) {
 		t.Errorf("the record at %s was removed, and the diff this run confirmed said it was left as it is", old)
 	}
 	routeOn(t, r.f, "github", "acme/app")
+}
+
+// A failed project lookup decides nothing: the published route stays, and the
+// stage names the repository instead of reporting every route published.
+func TestAFailedProjectLookupKeepsThePublishedRoute(t *testing.T) {
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	r := newRouteRig(t, "")
+	old := creds.RoutePath(routeSlug(t, "bitbucket", "acme/other"))
+	r.f.db.Set(old, map[string]any{
+		"version": creds.RouteVersion,
+		"address": routeAddress,
+		"model":   string(creds.HolderWorkspace),
+	})
+	was := r.f.db.Value(old)
+	routeSeedBundle(t, r.sm, config.BitbucketSecret+": "+credsValue(t, "bb"))
+	routeSeedPolicy(t, r.f, nil, []string{"github/acme/app"},
+		map[string]any{"bitbucket_token": map[string]any{"allow_repos": []string{"bitbucket/acme/core/*"}}})
+
+	r.apply(t)
+	if got := r.f.db.Value(old); !reflect.DeepEqual(got, was) {
+		t.Errorf("the record changed: %v, was %v", got, was)
+	}
+	st := newRouteRigOn(t, r.f, r.sm).check(t)
+	if st.State != initflow.Done || !strings.Contains(st.Detail, "acme/other: the Bitbucket project") {
+		t.Errorf("check = %+v, want Done naming acme/other and why", st)
+	}
 }
 
 // TestLeavingRemovesTheRoute: the record a member published while it was in a
