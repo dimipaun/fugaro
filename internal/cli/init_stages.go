@@ -1033,6 +1033,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// whole upgrade — so it is a statement and not a branch, and it is before
 	// printResult for the reason the two above are: what it printed and
 	// recorded belongs to this run's result.
+	e.removeDefaultAccountRoles(ctx)
 	e.tailStep("Raising the budget mode", func() { e.raiseBudgetMode(ctx) })
 	if e.r.o.doorName() == updateDoor.name && !e.r.o.planOnly {
 		e.capsStillUpdates(ctx)
