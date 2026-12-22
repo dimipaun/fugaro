@@ -762,7 +762,7 @@ func mutationOrderingRun(t *testing.T, spec *task.Spec, stage agent.Agent) (*run
 		r.haltDone = make(chan struct{})
 		r.budget = Budget{Start: now, Total: time.Hour, Reserve: time.Minute, Stage: time.Minute, Now: func() time.Time { return now }}
 		r.setLevelModel(policy.LevelL2, "claude-opus-5-5")
-		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5", Effort: "high"}}
+		r.levels = config.Levels{L2: config.ResolvedLevel{On: true, Model: "claude-opus-5-5"}}
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Stage: "review"}
 		r.d.OpenProvider = gitprov.Static(provider)
 		r.provider, r.repo, r.spec, r.review = provider, repo, spec, true

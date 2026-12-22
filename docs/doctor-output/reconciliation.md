@@ -171,6 +171,7 @@ None.
 - U1. Why `token-signers-2` (the token-minter row on the operator) and `orchestrator-identity` (no runner role on any
   job) survived the owner's 0.43.0 `fugaro update`: the update did not run that step, ran it and failed quietly, or
   the advice was never true. Settled by task UB's red tests with `internal/gcpfake`; a live read is Check 1400.
+  The orchestrator grant is settled by #6005; the rest is job-launch-grant's UP1 and DR2 (R17).
 - U2. Whether the Google API clients doctor shares are safe across goroutines. Settled by SP1 under `-race`.
 - U3. How long the owner's doctor takes and which check dominates. Settled by Check 1401 (a timed run).
 - U4. Whether `console/docs/json-contract.md` §6.4 enumerates check IDs, so that BUG1's `release` and `secrets` findings need a

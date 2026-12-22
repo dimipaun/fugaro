@@ -780,3 +780,20 @@ func TestModelsUseRefusesAnUnroutedModel(t *testing.T) {
 		t.Errorf("the pin was not written:\n%s", readFileString(t, path))
 	}
 }
+
+func TestModelsUseLevelEffortRefused(t *testing.T) {
+	modelsUseHome(t)
+	crafts := map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}
+	for lvl, craft := range crafts {
+		for _, key := range []string{"agent.levels." + lvl + ".effort", "layer.defaults.agent.levels." + lvl + ".effort"} {
+			_, _, err := execute(t, "models", "use", key, "xhigh")
+			if err == nil || !strings.Contains(err.Error(), "agent.crafts."+craft+".effort") {
+				t.Errorf("%s: want a refusal naming the craft key, got %v", key, err)
+				continue
+			}
+			if n := len(err.Error()); n > 140 {
+				t.Errorf("%s: refusal is %d chars, want <= 140", key, n)
+			}
+		}
+	}
+}
