@@ -1584,7 +1584,10 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 // resourcesChanged counts a replace once, though the plan counts it as a
 // create and a delete.
 func resourcesChanged(c *infra.PlanCounts) string {
-	n := c.Imports + c.Creates + c.Updates + c.Deletes - c.Replaces
+	return resourcesText(c.Imports + c.Creates + c.Updates + c.Deletes - c.Replaces)
+}
+
+func resourcesText(n int) string {
 	if n == 1 {
 		return "1 resource changed"
 	}
