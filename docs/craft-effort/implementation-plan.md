@@ -204,6 +204,16 @@ Answers that shaped it: effort leaves the levels and the task (D4630, D4631 as a
 - Reviewer tier: standard.
 - Owner-run: Check 1460 (reconciliation), after the release.
 
+### E1: a checkout's effort is ignored (new 2026-12-22, approved by the owner 2026-12-22)
+
+- Change: owner ruling "ignore it, node only": a checkout's `.claude/settings.json` `effortLevel` and `env.CLAUDE_CODE_EFFORT_LEVEL` never steer a stage. `applyStageEffort` pins a Claude stage with no craft effort to `CLAUDE_CODE_EFFORT_LEVEL=auto` (`agent.NoEffortVars`: no effort is sent), a provider stage still gets none. Measured on Claude Code 2.1.354: the variable beats the checkout's `effortLevel`, but the checkout's `env` block beats the process variable, and only the managed settings outrank it. The runner writes the pins there only with the gateway on and no stage account serving the stage (`agentenv.go`), so only then does the pin keep both out; a local run without them can still be steered by a checkout's `env` block.
+- Files: `internal/runner/runner.go`, `internal/agent/env.go`, `internal/runner/stageeffort_test.go`.
+- Acceptance: `TestNoEffortPinsAuto`, `TestCheckoutEffortNeverReachesAStage`.
+- Command: `go test ./internal/agent ./internal/runner -run 'StageEffort|EffortVars|TestNoEffortPinsAuto|TestCheckoutEffortNeverReachesAStage' -count=1`.
+- Depends on: T4 (the stage's effort), D1 (the docs already say a checkout's effort does not apply).
+- Commit: `fix(runner): a checkout's effort cannot steer a stage (E1)`.
+- Reviewer tier: opus (the agent's environment).
+
 ## Parallel execution
 
 Levels:
@@ -215,10 +225,11 @@ Levels:
 - 4: T3b, T3d
 - 5: T3c
 - 6: D1
+- 7: E1
 
 Critical path: C1 → T1 → T4 → T3a → T3d → T3c → D1 (7 tasks; C1 → R1 → T4 is as long, so the tool prints that one).
 
-Edges kept, with their reasons: C1 → T1, T2, T7, T4, T5 (the fields); T1 → T4, T5 (`craft.EffortFor` and the resolved effort are T1's behaviour; a contract would be nearly T1); T4 → T3a (keeps review effort working on `main` between the two); T3a → T3b, T3c, T3d (the retirement they follow); T3d → T3c (the writers of the rows go first); T4 → T3d (the runner's readers go first); T5 → T3d and T5 → T6 (one file each); C1 → T3b, T3c (the same files); C1 → T5b (the fields); T4, T5, T7 → I1; T3b, T3c, T3d, T5b, T6, I1 → D1. Added 2026-12-21: C1 → R1, P1 (what they remove or read); R1 → T4, T5, T3b, T3c, D1 (the files and the ignored rule they build on); P1 → T7, D1 (the node reads effort before update publishes one); T5b → T7 (the publisher T7 holds, `project_cmd.go`).
+Edges kept, with their reasons: C1 → T1, T2, T7, T4, T5 (the fields); T1 → T4, T5 (`craft.EffortFor` and the resolved effort are T1's behaviour; a contract would be nearly T1); T4 → T3a (keeps review effort working on `main` between the two); T3a → T3b, T3c, T3d (the retirement they follow); T3d → T3c (the writers of the rows go first); T4 → T3d (the runner's readers go first); T5 → T3d and T5 → T6 (one file each); C1 → T3b, T3c (the same files); C1 → T5b (the fields); T4, T5, T7 → I1; T3b, T3c, T3d, T5b, T6, I1 → D1; T4, D1 → E1 (added 2026-12-22: the stage's effort, and the docs that already state the rule). Added 2026-12-21: C1 → R1, P1 (what they remove or read); R1 → T4, T5, T3b, T3c, D1 (the files and the ignored rule they build on); P1 → T7, D1 (the node reads effort before update publishes one); T5b → T7 (the publisher T7 holds, `project_cmd.go`).
 
 Contract-first pass: on (`planning.decoupling` true); it broke no edge. C1 is an ordinary first task, not a contract: every task needs its fields as real code, and it is small. Considered and declined: a contract for `craft.EffortFor` so T4 could run beside T1 (the stub would be the function).
 

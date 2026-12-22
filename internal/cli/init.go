@@ -986,6 +986,9 @@ type initRun struct {
 	// project as it marks a creation. "" is every other run: one that made the
 	// project Fugaro's itself (Created, Adopted) and one that made nothing.
 	resumedCreation string
+	// resumesOwnSetup is whether the project stage read this machine's config
+	// recording an unfinished setup over that project (setup_pending).
+	resumesOwnSetup bool
 
 	// pending is the paused config a resumed first run selected, where the
 	// answers the pause carried are read from (askRigor, askBudget).

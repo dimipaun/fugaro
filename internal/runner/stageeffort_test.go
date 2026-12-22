@@ -44,16 +44,31 @@ func TestCoderStageGetsCraftEffort(t *testing.T) {
 	}
 }
 
-func TestNoEffortSetsNoVariable(t *testing.T) {
+func TestNoEffortPinsAuto(t *testing.T) {
 	r := effortRun(t, config.Crafts{}, false)
 	for _, stage := range []string{"implement", "review_first", "review", "triage", "merge_judge"} {
-		if _, ok := pinsFor(t, r, stage)[effortVar]; ok {
-			t.Errorf("%s: %s is set with no effort anywhere", stage, effortVar)
+		if got := pinsFor(t, r, stage)[effortVar]; got != "auto" {
+			t.Errorf("%s: %s = %q, want auto so a checkout's effort cannot reach it", stage, effortVar, got)
 		}
 		r.recordStageEffort(stage)
 	}
 	if r.rec.StageEfforts != nil {
 		t.Errorf("recorded %v, want nothing", r.rec.StageEfforts)
+	}
+}
+
+func TestCheckoutEffortNeverReachesAStage(t *testing.T) {
+	checkout := config.Crafts{Coder: config.Craft{Effort: "max"}}
+	for name, crafts := range map[string]config.Crafts{"none": {}, "node": {Coder: config.Craft{Effort: "low"}}} {
+		r := effortRun(t, crafts, false)
+		r.cfg.Agent.Crafts = checkout
+		want := "auto"
+		if name == "node" {
+			want = "low"
+		}
+		if got := pinsFor(t, r, "implement")[effortVar]; got != want {
+			t.Errorf("%s: %s = %q, want %q", name, effortVar, got, want)
+		}
 	}
 }
 
@@ -101,7 +116,7 @@ func TestRepoLayerEffortNeverReachesAStage(t *testing.T) {
 	if got := r.stageCrafts(context.Background())[config.CraftCoder].Effort; got != "" {
 		t.Errorf("the repository's effort reached the resolved coder craft: %q", got)
 	}
-	if _, ok := pinsFor(t, r, "implement")[effortVar]; ok {
-		t.Error("the repository's effort reached a stage")
+	if got := pinsFor(t, r, "implement")[effortVar]; got != "auto" {
+		t.Errorf("the repository's effort reached a stage: %q", got)
 	}
 }
