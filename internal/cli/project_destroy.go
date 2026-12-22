@@ -117,6 +117,9 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 		}
 	}
 	printTeardownPlan(out, lc, plan)
+	if !plan.Pending {
+		printOpenPullRequests(ctx, out, lc)
+	}
 	if n := runsCount(running); n > 0 {
 		for _, slug := range slices.Sorted(maps.Keys(running)) {
 			for _, id := range slices.Sorted(maps.Keys(running[slug])) {
