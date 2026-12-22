@@ -504,7 +504,7 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	if profileJobMapped(p, canonical, scope.Workflow, scope.Job) {
 		return nil
 	}
-	return fmt.Errorf("%w: the profile job the run's claim set names is not one the published policy maps its repository to", ErrUnverified)
+	return fmt.Errorf("%w: "+refusalRunJob, ErrUnverified)
 }
 
 // scopeError holds a claim set to the shape it has to have to serve the call at

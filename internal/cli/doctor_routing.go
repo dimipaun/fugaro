@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/spf13/cobra"
@@ -111,6 +112,7 @@ func doctorRoutingTableChecks(ctx context.Context, cmd *cobra.Command, lc *local
 	out = append(out, doctorRoutingBundleChecks(ctx, lc, repos, checkBitbucketToken)...)
 	out = append(out, doctorRoutingLauncherPoolChecks(lc)...)
 	out = append(out, doctorRoutingPauseChecks(lc)...)
+	out = append(out, doctorContinueChecks(lc)...)
 	return out
 }
 
@@ -397,4 +399,34 @@ func doctorRoutingPauseChecks(lc *localcfg.Config) []doctorCheck {
 func orchestratorCarryable(lc *localcfg.Config) bool {
 	return lc.CredentialsService != nil && lc.Budget != nil &&
 		lc.Budget.FirebaseProject != "" && lc.Budget.RTDBURL != ""
+}
+
+const doctorContinueID = "pause-continue"
+
+// continueSpendLine is the one line doctor and update say for the continue
+// steps of the LOCAL config (not the published node): extra usage the account
+// bills, outside the budget. One step is named, several are counted.
+func continueSpendLine(p *projectpolicy.Pause) string {
+	steps := continueSteps(p)
+	switch len(steps) {
+	case 0:
+		return ""
+	case 1:
+		for tok, exp := range steps {
+			return fmt.Sprintf("continue:%s until %s: extra usage, outside the budget", tok, exp.UTC().Format("2006-01-02"))
+		}
+	}
+	return fmt.Sprintf("%d continue steps: extra usage, outside the budget", len(steps))
+}
+
+func doctorContinueChecks(lc *localcfg.Config) []doctorCheck {
+	if lc == nil {
+		return nil
+	}
+	line := continueSpendLine(lc.Pause)
+	if line == "" {
+		return nil
+	}
+	return []doctorCheck{{ID: doctorContinueID, Severity: "info", Problem: line,
+		Fix: "no action: the account's extra-usage limit is the cap; drop the continue step to stop it"}}
 }

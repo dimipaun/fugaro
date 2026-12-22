@@ -115,8 +115,8 @@ func TestLaunchWorkflowPinnedEntry(t *testing.T) {
 	}
 }
 
-// The service reads the workflow's pin the way the CLI does, and a pin it
-// cannot read admits nothing: the job set is empty, never the repository's.
+// The service reads the workflow's pin the way JobEntryFor does: an empty pin
+// falls through to the repository's entry, and a name no key can spell admits nothing.
 func TestRepoEntriesForWorkflow(t *testing.T) {
 	p := decodeTestPolicy(t, rs1PolicyNode(rs1Mapping, true))
 	for _, tc := range []struct {
@@ -128,7 +128,7 @@ func TestRepoEntriesForWorkflow(t *testing.T) {
 		{"pinned", "web", map[string]string{testRepo + "/web": testProfileOther}, []string{testProfileOther}},
 		{"another workflow pinned", "api", map[string]string{testRepo + "/web": testProfileOther}, []string{testProfileEntry}},
 		{"another repository pinned", "web", map[string]string{testOtherRepo + "/web": testProfileOther}, []string{testProfileEntry}},
-		{"an empty pin", "web", map[string]string{testRepo + "/web": ""}, nil},
+		{"an empty pin", "web", map[string]string{testRepo + "/web": ""}, []string{testProfileEntry}},
 		{"a workflow with a slash", "web/x", map[string]string{testRepo + "/web": testProfileOther}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

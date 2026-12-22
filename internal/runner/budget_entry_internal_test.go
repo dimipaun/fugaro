@@ -122,3 +122,22 @@ func TestRegistryEntryTitleIsClippedAndRedacted(t *testing.T) {
 		t.Fatalf("title = %q, want the secret redacted", got)
 	}
 }
+
+// TestRegistryEntryNamesTheJudgeModel: a judge run's row names the model the
+// judge runs on, and any other run's the coder's.
+func TestRegistryEntryNamesTheJudgeModel(t *testing.T) {
+	r := &run{spec: &task.Spec{Repo: "acme/app", Task: "x"}, rec: &runstore.Record{},
+		cfg: &config.Config{Agent: config.Agent{Models: config.ModelRoles{Coder: "claude-opus-5-5"}}}}
+	r.judgeModel = "vendor/model-b"
+	if e := r.registryEntry(); e.Coder != "claude-opus-5-5" {
+		t.Errorf("a run with no judge step names %q, want the coder", e.Coder)
+	}
+	r.rcp = judgeRecipe()
+	if e := r.registryEntry(); e.Coder != "vendor/model-b" {
+		t.Errorf("a judge run names %q, want the judge model", e.Coder)
+	}
+	r.judgeModel = ""
+	if e := r.registryEntry(); e.Coder != "claude-opus-5-5" {
+		t.Errorf("a judge run with no judge model names %q, want the coder", e.Coder)
+	}
+}
