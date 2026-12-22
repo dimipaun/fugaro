@@ -112,7 +112,7 @@ var prVocabularyCopies = []struct {
 		`**live** (a run is going on it, which is what rule 3's "in a run" means)`,
 		"**paused** (a run suspended itself on it and the orchestrator will resume it at a named time",
 		"**ready** (no run is going, it is not a draft, and the last run that opened or followed it ended with the outcome `ready`, a review job's own outcome `reviewed` changing nothing)",
-		"**stalled** (it had a run, no run is going, no pause stands and it is not ready — the outcome `draft`, a `[DRAFT]`-titled ordinary pull request on a host with no drafts included, or a ready one a person turned back into a draft)",
+		"**stalled** (it had a run, no run is going, no pause stands and it is not ready — the outcome `draft`, a `[DRAFT]`-titled ordinary pull request on a host with no drafts included, or a ready one a person turned back into a draft, or one whose run was kept a draft on request (`--draft`), which needs no follow-up, only a person's word)",
 		"**orphan** (no run ever produced or follows it)",
 		"Landing is an action, not a sixth state",
 		"to **land** a pull request is to merge it as-is, with the findings it still carries recorded as follow-up tasks, rather than running another fix round (the `landing` skill)",
