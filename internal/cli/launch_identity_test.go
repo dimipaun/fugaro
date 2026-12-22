@@ -256,6 +256,15 @@ func (r *ticketLaunchRig) launch(t *testing.T) (map[string]string, error) {
 	return atLaunch, err
 }
 
+// ask is the ticket ask a launch makes for the profile job it lands on: the
+// launch itself goes through the launch route now, so the ask is driven where
+// the ticket path still stands (launchTicketFor).
+func (r *ticketLaunchRig) ask(t *testing.T) (*launchTicket, error) {
+	t.Helper()
+	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
+	return r.env.launchTicketFor(context.Background(), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now())
+}
+
 // bucketObjects is every object in the fixture's runs bucket but the ones its
 // setup seeds (the build record, the project layer, the run's task): what a launch
 // writes there is the run's own records, and nothing else — the sealed token
@@ -289,7 +298,7 @@ func ticketLaunchRecord(t *testing.T, env *cloudEnv, run string) (*runstore.Laun
 func TestNotServedRefusesWithTheFix(t *testing.T) {
 	r := servedTicketWorld(t, releaseIdentity, map[string]ticketAnswer{identitywire.TicketPath: ticketNotServed})
 	r.f.iam.Refuse(403, "PERMISSION_DENIED", "IAM_PERMISSION_DENIED", "Permission 'iam.serviceAccounts.signJwt' denied")
-	executed, err := r.launch(t)
+	_, err := r.ask(t)
 	if err == nil {
 		t.Fatal("a launch whose service issues no ticket went through")
 	}
@@ -306,9 +315,6 @@ func TestNotServedRefusesWithTheFix(t *testing.T) {
 	}
 	if n := len(r.f.run.Executions()); n != 0 {
 		t.Fatalf("a refused launch started %d execution(s)", n)
-	}
-	if executed != nil {
-		t.Fatalf("a refused launch handed an execution an environment: %v", executed)
 	}
 }
 
@@ -507,7 +513,7 @@ func TestTicketRedactRemovesTheTicket(t *testing.T) {
 // first assertion below is what fails.
 func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
-	if _, err := r.launch(t); err != nil {
+	if _, err := r.ask(t); err != nil {
 		t.Fatalf("the launch the service serves a ticket for: %v", err)
 	}
 	asked := r.svc.asked()
