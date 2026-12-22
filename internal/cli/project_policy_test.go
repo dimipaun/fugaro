@@ -3746,11 +3746,10 @@ func TestPublishKeepsReviewFloorTheConfigIsSilentAbout(t *testing.T) {
 	}
 }
 
-// TestProjectPolicyPublishDropsTheModelGrades: grades are retired
-// (docs/grade-engines, D4577), so a publish over a node that still carries a
-// model_grades block is not refused and writes the node without it; `fugaro
-// update` is what turns the grades into engines first.
-func TestProjectPolicyPublishDropsTheModelGrades(t *testing.T) {
+// TestProjectPolicyPublishRefusesWhileGradesRemain: a plain publish over a node
+// still carrying model_grades would drop them unmigrated (D4685, amending
+// D4577), so it refuses and writes nothing; `fugaro update` migrates them.
+func TestProjectPolicyPublishRefusesWhileGradesRemain(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     projectpolicy.Version,
@@ -3759,11 +3758,12 @@ func TestProjectPolicyPublishDropsTheModelGrades(t *testing.T) {
 			"strong": map[string]any{"model": "anthropic/claude-sonnet-5.5"},
 		},
 	})
-	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
-		t.Fatalf("the publish refused a node carrying a model_grades block: %v", err)
+	_, _, err := execute(t, "project", "policy", "publish")
+	if err == nil || !strings.Contains(err.Error(), "fugaro update") {
+		t.Fatalf("err = %v, want a refusal naming fugaro update", err)
 	}
-	if raw := nodeJSON(t, f, projectpolicy.PathShared()); strings.Contains(raw, `"model_grades"`) {
-		t.Errorf("the node still carries the retired block:\n%s", raw)
+	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"model_grades"`) {
+		t.Errorf("the refused publish changed the node:\n%s", raw)
 	}
 }
 

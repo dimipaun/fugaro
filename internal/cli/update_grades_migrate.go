@@ -329,3 +329,18 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 	}
 	return patched, g, lines, nil
 }
+
+// gradesRemain is whether the node or a file still holds a model_grades block:
+// a plain publish would drop it unmigrated, which only `fugaro update` does safely.
+func gradesRemain(configPath, layerPath string, node json.RawMessage) bool {
+	g := &gradeMigration{}
+	fileGrades(configPath, layerPath, g)
+	if g.fromLocal || g.fromLayer {
+		return true
+	}
+	var doc struct {
+		Grades map[string]json.RawMessage `json:"model_grades"`
+	}
+	_ = json.Unmarshal(node, &doc)
+	return len(doc.Grades) > 0
+}
