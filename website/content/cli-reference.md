@@ -3827,7 +3827,7 @@ Write one engine into this machine's project layer file: `defaults.engines.NAME`
 replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
 may repeat; crafts left out come from --extends, one level only. --strength N
 orders the engine for the escalation ladder; given alone, it sets only the
-strength of an engine the file already holds.
+strength of an engine the file holds, or copies one only the published policy holds.
 
 The catalog is checked before a byte is written. The write ends with
 `next: fugaro update`, which publishes it; it asks nothing.
