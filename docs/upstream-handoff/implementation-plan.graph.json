@@ -1,0 +1,468 @@
+{
+ "schema_version": 3,
+ "plan": "docs/upstream-handoff/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "C-pub",
+   "title": "publication wire shapes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "internal/task/task.go",
+     "schemas/task.schema.json",
+     "schemas/result.schema.json",
+     "docs/upstream-handoff/publication-contract.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": []
+  },
+  {
+   "id": "IC1",
+   "title": "item fields, schema 6",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/state.go",
+     "internal/orchestrator/patch.go",
+     "internal/orchestrator/validate.go",
+     "schemas/orchestrator-state.schema.json",
+     "schemas/orchestrator-patch.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "IC2",
+   "title": "the ready unlock and the dead upstream",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/intent.go",
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/runview.go",
+     "internal/orchestrator/intent_test.go",
+     "internal/orchestrator/tick_upstream_test.go"
+    ]
+   }
+  },
+  {
+   "id": "IC3",
+   "title": "the launch resolves @item",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/launch.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_state.go",
+     "internal/cli/orchestrator_launcher_context_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the configuration",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/publications_test.go",
+     "schemas/fugaro.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "--publish and its carry",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/exec.go",
+     "internal/cli/followup.go",
+     "internal/cli/run_publish_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "the runner publishes",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/publish.go",
+     "internal/runner/publish_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/workflowsecrets.go"
+    ]
+   }
+  },
+  {
+   "id": "P4",
+   "title": "showing a publication",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_show.go",
+     "schemas/runs-show.schema.json",
+     "internal/runner/prflow.go",
+     "internal/cli/runs_show_publications_test.go"
+    ]
+   }
+  },
+  {
+   "id": "H1",
+   "title": "--publication-from",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/publication_from.go",
+     "internal/cli/publication_from_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "H2",
+   "title": "the version in the environment",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/runner.go",
+     "internal/runner/publication_env_test.go"
+    ]
+   }
+  },
+  {
+   "id": "H3",
+   "title": "an item takes a publication",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_launcher_publication_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-pub",
+   "title": "end to end",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/publication_e2e_test.go",
+     "internal/cli/orchestrator_item_context_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "D1",
+   "title": "documents",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/upstream-handoff/usage.md",
+     "docs/upstream-handoff/README.md",
+     "plugin/skills/orchestrator/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "R-pub",
+   "title": "amend the publication shapes",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "docs/upstream-handoff/publication-contract.md"
+    ]
+   },
+   "kind": "contract_change"
+  }
+ ],
+ "edges": [
+  {
+   "task": "IC2",
+   "needs": "IC1",
+   "reason": "the fields"
+  },
+  {
+   "task": "IC2",
+   "needs": "C-pub",
+   "reason": "the Publication type"
+  },
+  {
+   "task": "IC3",
+   "needs": "IC1",
+   "reason": "the fields"
+  },
+  {
+   "task": "P2",
+   "needs": "C-pub",
+   "reason": "the task field"
+  },
+  {
+   "task": "P2",
+   "needs": "P1",
+   "reason": "the name check reads the config type"
+  },
+  {
+   "task": "P3",
+   "needs": "P1",
+   "reason": "the config type"
+  },
+  {
+   "task": "P4",
+   "needs": "C-pub",
+   "reason": "the record shape"
+  },
+  {
+   "task": "H1",
+   "needs": "C-pub",
+   "reason": "the shapes"
+  },
+  {
+   "task": "H1",
+   "needs": "P2",
+   "reason": "both write run.go and the working skill"
+  },
+  {
+   "task": "H2",
+   "needs": "C-pub",
+   "reason": "the shapes"
+  },
+  {
+   "task": "H2",
+   "needs": "P3",
+   "reason": "both write runner.go"
+  },
+  {
+   "task": "H3",
+   "needs": "C-pub",
+   "reason": "the shapes"
+  },
+  {
+   "task": "H3",
+   "needs": "IC3",
+   "reason": "both write orchestrator_launcher.go"
+  },
+  {
+   "task": "H3",
+   "needs": "IC1",
+   "reason": "the field"
+  },
+  {
+   "task": "R-pub",
+   "needs": "C-pub",
+   "reason": "amends a file C-pub creates"
+  },
+  {
+   "task": "I-pub",
+   "needs": "C-pub",
+   "reason": "the contract it rejoins"
+  },
+  {
+   "task": "I-pub",
+   "needs": "P3",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "P2",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "P4",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "H1",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "H2",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "H3",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "IC2",
+   "reason": "it is a side of an edge the contract broke, re-joined here"
+  },
+  {
+   "task": "I-pub",
+   "needs": "IC3",
+   "reason": "the end-to-end test needs it"
+  },
+  {
+   "task": "D1",
+   "needs": "P3",
+   "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H1",
+   "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H2",
+   "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "H3",
+   "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "IC2",
+   "reason": "it documents this task's behaviour"
+  },
+  {
+   "task": "D1",
+   "needs": "IC3",
+   "reason": "it documents this task's behaviour"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "P2",
+    "needs": "P3"
+   },
+   "integration": "I-pub",
+   "reason": "P2 writes the task field P3 reads; it needs the field's shape, not the publish"
+  },
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "P4",
+    "needs": "P3"
+   },
+   "integration": "I-pub",
+   "reason": "P4 shows the record; it needs the shape only"
+  },
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "H1",
+    "needs": "P3"
+   },
+   "integration": "I-pub",
+   "reason": "H1 reads the record; it needs the shape, not the publish"
+  },
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "H2",
+    "needs": "H1"
+   },
+   "integration": "I-pub",
+   "reason": "H2 reads the inputs H1 writes; it needs their shape, not the flag"
+  },
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "H3",
+    "needs": "P3"
+   },
+   "integration": "I-pub",
+   "reason": "H3 writes the inputs from a record; it needs the shape only"
+  },
+  {
+   "contract": "C-pub",
+   "was": {
+    "task": "IC2",
+    "needs": "P3"
+   },
+   "integration": "I-pub",
+   "reason": "IC2 reads a publication's status, a shape"
+  }
+ ],
+ "contract_changes": [
+  {
+   "change": "R-pub",
+   "contract": "C-pub",
+   "raised_by": "P3",
+   "reason": "if the record needs a field the contract did not name, such as the registry's answer",
+   "affects": [
+    "P4",
+    "H1",
+    "H3",
+    "IC2"
+   ]
+  }
+ ]
+}
