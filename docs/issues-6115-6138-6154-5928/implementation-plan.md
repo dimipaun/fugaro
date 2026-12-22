@@ -47,10 +47,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 2: the policy fails closed (#5928)
 
 #### P1: an unclassified member that differs is a loosening
-- Acceptance: the policy publish judges every top-level member (over `projectpolicy.KnownTopLevelKeys`, exported for it) between the published node migrated with no local-config input (the `Migrate(raw)` path `withoutEdit` takes) and the node this update would write, derived members (`verifier_accounts`, `bitbucket_api_roots`, the Bitbucket tokens, `accounts`) included, on the migration-only path (`m.pub == nil`) too (F24a). A member that differs and no classifier of its own covers is a loosening, one per member; the four image members are exempt (D4850). `grantOnly` is false when such a member is present (F24b). With no terminal such a change is cut (`cutTo`) and the update names `fugaro update`. The judgement is a function over two policies (`policyLooseningBetween`), which `loosening` calls and P2 reuses. `policyCeilingMembers`' comment no longer says the other members raise nothing. `docs/policy-migration.md` says so, says a scripted `settings set` of such a member with no terminal is cut, that the project layer's publish is cut with no terminal (P3), and that `--ask` with no terminal on an unmanaged project writes (F30).
+- Acceptance: the policy publish judges every top-level member (over `projectpolicy.KnownTopLevelKeys`, exported for it) between the published node put through the release's migrations, `Migrate` and the CLI's own (such as `nodeGradeMigration`), with no other local-config input, and the node this update would write, derived members (`verifier_accounts`, `bitbucket_api_roots`, the Bitbucket tokens, `accounts`) included, on the migration-only path (`m.pub == nil`) too (F24a). A member that differs (decoded and normalised) and no classifier covers, or the part of a classified member its classifier does not read, is a loosening, one per member; where `withoutEdit` returns nil (`policyNodeNeedsDerived`) or `Migrate(raw)` fails, the publish with no terminal is cut and names `fugaro update` (F24c, O3); the four image members are exempt (D4850). `grantOnly` is false when such a member is present (F24b). With no terminal such a change is cut (`cutTo`) and the update names `fugaro update`. The judgement is a function over two policies (`policyLooseningBetween`), which `loosening` calls and P2 reuses. `policyCeilingMembers`' comment no longer says the other members raise nothing. `docs/policy-migration.md` says so, says a scripted `settings set` of such a member with no terminal is cut, that the project layer's publish is cut with no terminal (P3), and that `--ask` with no terminal on an unmanaged project writes (F30).
 - Files: `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate.go` (only if the migration-only path needs it), `internal/projectpolicy/policy.go`, `internal/cli/init_policy_publish_test.go`, `docs/policy-migration.md`.
 - Interfaces: produces `policyLooseningBetween(old, new *projectpolicy.Policy, lc *localcfg.Config) []policyCeiling`, which P2 calls.
-- Tests: `TestPolicyLooseningFailsClosedOnAnUnknownMember` (new, table over `knownTopLevelKeys`), `TestPolicyLooseningModelPricesWithNoTerminalIsCut`, `TestGrantOnlyIsFalseForAnUnknownMember`, `TestPolicyLooseningCountsADerivedVerifierAccount` (a node without the member, migration-only), `TestPolicyLooseningExemptsTheImageMembers`, `TestUnattendedMigrationOnlyUpdateStillPublishes` (new), `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (unchanged).
+- Tests: `TestPolicyLooseningFailsClosedOnAnUnknownMember` (new, table over `knownTopLevelKeys`), `TestPolicyLooseningModelPricesWithNoTerminalIsCut`, `TestGrantOnlyIsFalseForAnUnknownMember`, `TestPolicyLooseningCountsADerivedVerifierAccount` (a node without the member, migration-only), `TestPolicyLooseningExemptsTheImageMembers`, `TestUnattendedMigrationOnlyUpdateStillPublishes`, `TestUnattendedGradeMigrationStillPublishes`, `TestNeedsDerivedMigrationWithNoTerminalIsCut`, `TestManagedAgentUpdateRefusedForADerivedMember` (pins F24d) (new), `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (unchanged).
 - Command: `go test ./internal/cli/ ./internal/projectpolicy/ -run 'TestPolicyLoosening|TestGrantOnly|TestUnattended|TestUpdatePolicy|Docs' -count=1`
 - Red step: the unknown-member table fails for `model_prices`, `verifier_accounts`, `review_floor`, `routing`, `bitbucket_api_roots`, and the derived-member test publishes.
 - Depends on: P3 (one file: `internal/cli/init_policy_migrate.go`, should P1 need it).
@@ -73,7 +73,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/init_layer_stage.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/stage_nobody_layer_test.go` (new).
 - Interfaces: none.
 - Tests: `TestLayerStageSeedsWithNobodyAtTheSession`, `TestLayerPublishWithNobodyAtTheSessionIsCut`, `TestCloneURLImportWithNobodyAtTheSession`, `TestPolicyReseedWithNobodyAtTheSessionNamesTheBackup`, `TestStageWritesStillRefuseAnAgentSession` (all new).
-- Command: `go test ./internal/cli/ -run 'NobodyAtTheSession|StageWritesStillRefuse' -count=1`
+- Command: `go test ./internal/cli/ -run 'NobodyAtTheSession|StageWritesStillRefuse' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: each new test refuses today ("needs a real terminal").
 - Depends on: none.
 - Commit: `update: layer and migration stages write with nobody present; the layer publish is cut (#5928)`
@@ -83,8 +83,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: the image-map retirement, the model-keys copy, the credential route and the version stamp write with one info line with no terminal and no agent marker; an agent's session refuses as today. The credential route is a workspace record, not the policy node's `routing` member that D4845 judges (A3).
 - Files: `internal/cli/repo_images_retire.go`, `internal/cli/update_keys.go`, `internal/cli/update_route.go`, `internal/cli/update_version_stamp.go`, `internal/cli/stage_nobody_update_test.go` (new).
 - Interfaces: none.
-- Tests: `TestImageMapRetireWithNobodyAtTheSession`, `TestKeysCopyWithNobodyAtTheSession`, `TestRoutePublishWithNobodyAtTheSession`, `TestVersionStampWithNobodyAtTheSession` (all new).
-- Command: `go test ./internal/cli/ -run 'NobodyAtTheSession' -count=1`
+- Tests: `TestImageMapRetireWithNobodyAtTheSession`, `TestKeysCopyWithNobodyAtTheSession`, `TestRoutePublishWithNobodyAtTheSession`, `TestVersionStampWithNobodyAtTheSession`, `TestUpdateStageWritesStillRefuseAnAgentSession` (all new).
+- Command: `go test ./internal/cli/ -run 'NobodyAtTheSession|UpdateStageWritesStillRefuse' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: each new test refuses today.
 - Depends on: none.
 - Commit: `update: four more stages write with nobody present (#5928)`
@@ -95,7 +95,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/update_workspace.go`, `internal/cli/confirm_own_write_test.go` (new).
 - Interfaces: none.
 - Tests: `TestLooseningWithYesAndNoTerminalIsCut`, `TestConfirmOwnWriteJSONWithNoTerminalRefuses`, `TestConfirmWideningPrintsNoBannerWhereNothingIsAsked` (all new).
-- Command: `go test ./internal/cli/ -run 'TestLooseningWithYes|TestConfirmOwnWrite|TestConfirmWidening' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestLooseningWithYes|TestConfirmOwnWrite|TestConfirmWidening' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: the banner test sees `⚠ CONFIRM` at a terminal.
 - Depends on: none.
 - Commit: `update: pin the no-terminal confirmations; no banner where nothing is asked (#5928)`
@@ -104,7 +104,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice 3: project destroy (#6138)
 
 #### NP: the no-prompt policy names destroy's one read
-- Acceptance: `docs/no-prompt-policy/reconciliation.md` gains a dated amendment recording D4843 (the owner's ruling of 2026-12-22): `project destroy` reads the Firebase project's ID at the owner's terminal; it refuses at once with no terminal, in a marked agent session and under `--json`. The text says the read is the owner's consent, not a fence against agents: GCP IAM is (A1). The `CLAUDE.md` "Fugaro asks for nothing" paragraph names this as the one exception besides `--ask`. The owner confirms the wording in the pull request (O1).
+- Acceptance: `docs/no-prompt-policy/reconciliation.md` gains a dated amendment recording D4843 (the owner's ruling of 2026-12-22): `project destroy` reads the Firebase project's ID at the owner's terminal; it refuses at once with no terminal, in a marked agent session and under `--json`. The text says the read is the owner's consent; the fence against agents is the marker refusal and the terminal check (`AgentSessionRefusal`), as for the other owner-only commands, since an agent's session holds the owner's own cloud credentials. The `CLAUDE.md` "Fugaro asks for nothing" paragraph names this as the one exception besides `--ask`. The owner confirms the wording in the pull request (O1).
 - Files: `docs/no-prompt-policy/reconciliation.md`, `CLAUDE.md`.
 - Interfaces: none.
 - Tests: the Docs tests.
@@ -126,7 +126,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus (IAM and irreplaceable deletes rest on it).
 
 #### T1: a project Fugaro created
-- Acceptance: `planCreatedTeardown` marks the plan `Created` only when the project carries `fugaro_created=true` **and** the runs bucket holds the managed mark `markCreated` writes (D4842; the label is what tells created from adopted, O2); `adopted`, a missing label or a missing mark takes the installed path. Applied, it deletes the GCP project through Resource Manager and states the 30-day restore window; a project already pending deletion counts as done. A separate Firebase project is never deleted: it is named as a step left to the owner (R4).
+- Acceptance: `planCreatedTeardown` marks the plan `Created` only when the project carries `fugaro_created=true` **and** the runs bucket holds the managed mark `markCreated` writes (D4842; the label is what tells created from adopted, O2); `adopted`, a missing label or a missing mark takes the installed path. Applied, it deletes the GCP project (I-teardown runs T2 on a separate Firebase project's root first, R4) through Resource Manager and states the 30-day restore window; a project already pending deletion counts as done. A separate Firebase project is never deleted: it is named as a step left to the owner (R4).
 - Files: `internal/infra/teardown_created.go` (new), `internal/infra/teardown_created_test.go` (new), `internal/gcpfake/crm.go`.
 - Interfaces: produces `planCreatedTeardown` and `deleteCreatedProject` on its own arguments; I-teardown calls them from the contract's shapes.
 - Tests: `TestTeardownCreatedNeedsTheLabelAndTheMark`, `TestTeardownAdoptedTakesTheInstalledPath`, `TestTeardownSeparateFirebaseIsLeftToTheOwner`, `TestTeardownPendingDeletionCountsAsDone` (all new).
@@ -163,7 +163,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/project_destroy.go` (new), `internal/cli/project_destroy_test.go` (new), `internal/cli/project_cmd.go`, `internal/cli/noprompt_lint_test.go`.
 - Interfaces: consumes C-teardown (the stub until I-teardown).
 - Tests: `TestProjectDestroyRefusesAndDeletesNothing` (table), `TestProjectDestroyNoTerminalRefusesAtOnce`, `TestProjectDestroyMistypedFirebaseRefuses`, `TestProjectDestroyRemovesTheMachinesFiles`, `TestProjectDestroyNamesTheGitCredentials`, `TestProjectDestroyRechecksRunsBeforeTheCloud` (all new), `TestNoDecisionReadOutsideTheTwoHelpers` (changed: one more sanctioned read, with its reason).
-- Command: `go test ./internal/cli/ -run 'TestProjectDestroy|TestNoDecisionRead' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestProjectDestroy|TestNoDecisionRead' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: `unknown command "destroy"`.
 - Depends on: C-teardown.
 - Commit: `project destroy: the command, its fences and the machine's files (#6138)`
@@ -174,18 +174,18 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/project_destroy_prs.go` (new), `internal/cli/project_destroy_prs_test.go` (new), `internal/cli/project_destroy.go`.
 - Interfaces: consumes `gitprov`'s fake provider.
 - Tests: `TestProjectDestroyListsOpenPullRequests`, `TestProjectDestroyHostFailureSaysUnknown` (new).
-- Command: `go test ./internal/cli/ -run 'TestProjectDestroy' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestProjectDestroy' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: the inventory lists none.
 - Depends on: D1 (one file: `internal/cli/project_destroy.go`).
 - Commit: `project destroy: list the open pull requests from the host (#6138)`
 - Reviewer tier: standard.
 
 #### I-teardown: wire the teardown end to end
-- Acceptance: `teardown_stub.go` is deleted; `Quiesce` calls T2's `pauseOrchestratorTick`; `PlanTeardown` and `ApplyTeardown` call T1, or T3's `emptyBuckets`, T2 and T3's `deleteStateBuckets` in that order; an end-to-end test on `gcpfake` destroys a created project and an installed-into one through the command, a cloud failure leaves the local config in place, and a retry after it finishes the job.
+- Acceptance: `teardown_stub.go` is deleted; `Quiesce` calls T2's `pauseOrchestratorTick`; `PlanTeardown` and `ApplyTeardown` call, on the created path, T2 on a separate Firebase project's root then T1, and otherwise T3's `emptyBuckets`, T2 and T3's `deleteStateBuckets` in that order; an end-to-end test on `gcpfake` destroys a created project and an installed-into one through the command, a cloud failure leaves the local config in place, and a retry after it finishes the job.
 - Files: `internal/infra/teardown_stub.go` (deleted), `internal/infra/teardown_apply.go` (new), `internal/cli/project_destroy.go`, `internal/cli/project_destroy_e2e_test.go` (new).
 - Interfaces: consumes C-teardown, T1, T2, T3, D1, D2.
 - Tests: `TestProjectDestroyCreatedEndToEnd`, `TestProjectDestroyInstalledEndToEnd` (asserts the order), `TestProjectDestroyCloudFailureKeepsTheConfig`, `TestProjectDestroyRetryAfterAPartialFailure` (new).
-- Command: `go test ./internal/cli/ ./internal/infra/ -run 'TestProjectDestroy|TestTeardown' -count=1`
+- Command: `go test ./internal/cli/ ./internal/infra/ -run 'TestProjectDestroy|TestTeardown' -count=1 && go test ./internal/testlabels/ -run 'OptedIn|Unlabelled' -count=1`
 - Red step: the end-to-end tests see the stub's empty plan.
 - Depends on: T1, T2, T3, D1, D2 (it runs each; one file with D1 and D2). It writes the contract's stub file only to delete it.
 - Commit: `project destroy: wire the teardown end to end (#6138)`
@@ -209,7 +209,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - **Broken:** D1 needs T1, T2 and T3 only for `PlanTeardown`'s and `ApplyTeardown`'s shapes, not for what they delete. C-teardown settles the shapes; I-teardown re-joins them.
 - **Kept:** P1 on P3 (one file, should P1 need it); P2 on P1 (one file, and it calls `policyLooseningBetween`); D2 on D1 (one file); I-teardown on all its sides (integration); DOC on I-teardown (documents the finished command).
 
-The gain, as `fugaro plan graph` reads it: three edges broken, two kept, three tasks added; the critical path goes from 4 tasks of weight 7 (T2 → D1 → D2 → DOC) to 5 tasks of weight 6.5, and T1–T3 start at once beside the command.
+The gain, as `fugaro plan graph` reads it: three edges broken and three kept, three tasks added; the critical path goes from 4 tasks of weight 7 (T2 → D1 → D2 → DOC) to 5 tasks of weight 6.5, and T1–T3 start at once beside the command.
 
 ### Levels
 
@@ -241,7 +241,7 @@ A T task, or D1, that finds the plan type short (a field for a legacy `repos/<sl
 ## Checks the plan takes
 
 - **Check 1560** (owner-run): `fugaro setup --create-project` a throwaway project, launch one run, let it end, then `fugaro project destroy --project <name>` at your own terminal: the project is pending deletion, `~/.config/fugaro/projects/<name>.*` is gone, the daemon no longer lists it, and the closing lines name the git credentials. Settles U3.
-- **Check 1561** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, the project, its default Realtime Database and Firestore left and named in the closing lines. Settles U2 for the record.
+- **Check 1561** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, the project, its default Realtime Database and Firestore, and Fugaro's data in them, left and named in the closing lines (O4). Settles U2 for the record.
 
 No agent runs any step of either.
 
