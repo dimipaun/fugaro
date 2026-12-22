@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runview"
 )
 
 // fakeProjects stands in for the person route.
@@ -268,5 +270,41 @@ func TestBBProjectsAsksInBatches(t *testing.T) {
 		if _, err := b.RepoProject(context.Background(), repos[256]); (err != nil) != (fail != "") || len(f.asked) != 2 {
 			t.Errorf("%s: the last name = %v after %d asks", name, err, len(f.asked))
 		}
+	}
+}
+
+// The launch asks once, though the two policy lists admit differently.
+func TestBBProjectsLaunchAsksOnce(t *testing.T) {
+	f := &fakeProjects{keys: map[string]string{projectCanon: "core"}}
+	var names []string
+	for i := range 5 {
+		name := fmt.Sprintf("workspace-a/lib%d", i)
+		names, f.keys["bitbucket/"+name] = append(names, name), "core"
+	}
+	useFakeProjects(t, f)
+	lb := newLaunchBudget(t, "enforce")
+	publishPolicy(t, lb, `{"version":9,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/core/*"],"proxy":true}}`)
+	err := launchPolicyGates(context.Background(), fileEnv(t, lb.cloudFixture), mustSlug("bitbucket", proxiedRepo), bbContextSpec(names...), "app", false, false, io.Discard)
+	if err != nil || len(f.asked) != 1 || len(f.asked[0]) != 6 {
+		t.Fatalf("%v; asked %v, want one call for all six", err, f.asked)
+	}
+}
+
+// A listing asks once, for the policy's list and the caller's grant alike.
+func TestBBProjectsListingAsksOnce(t *testing.T) {
+	f := &fakeProjects{keys: map[string]string{}}
+	var rows []runview.Row
+	for i := range 40 {
+		repo := fmt.Sprintf("ws/r%02d", i)
+		f.keys["bitbucket/"+repo] = "core"
+		rows = append(rows, runview.Row{Run: mustSlug("bitbucket", repo) + "/" + budgetRun, Repo: repo})
+	}
+	useFakeProjects(t, f)
+	g := accessRowGate{ctx: context.Background(), projects: newBBProjects(&localcfg.Config{}), caller: accessOperator,
+		in: accesslib.Input{AllowRepos: []string{"bitbucket/ws/*"}, Grants: []accesslib.Grant{{User: accessOperator, Role: accesslib.RoleViewer,
+			Scope: accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"bitbucket/ws/core/*"}}}}}}
+	kept, dropped := g.listed(rows)
+	if len(kept) != 40 || dropped != 0 || len(f.asked) != 1 || len(f.asked[0]) != 40 {
+		t.Fatalf("kept %d, dropped %d, asked %d times; want all 40 after one call", len(kept), dropped, len(f.asked))
 	}
 }
