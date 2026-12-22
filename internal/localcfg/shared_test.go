@@ -221,6 +221,19 @@ func TestSharedConfigDropsRotationDays(t *testing.T) {
 	}
 }
 
+func TestSharedDropsBudgetPending(t *testing.T) {
+	lc := sharedBase(t, "budget_pending:\n  amount: 50\n  currency: USD\n")
+	if lc.BudgetPending == nil || lc.BudgetPending.Amount != 50 {
+		t.Fatalf("budget_pending not parsed: %+v", lc.BudgetPending)
+	}
+	if lc.Shared().BudgetPending != nil {
+		t.Error("Shared published budget_pending")
+	}
+	if lc.BudgetPending == nil {
+		t.Error("Shared cleared the receiver's budget_pending")
+	}
+}
+
 func sharedBase(t *testing.T, extra string) *Config {
 	t.Helper()
 	c, err := Parse([]byte(`version: 1

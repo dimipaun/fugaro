@@ -563,6 +563,12 @@
         "budget.unreachable_grace": {
           "default": "unset = Fugaro's own grace period"
         },
+        "budget_pending.amount": {
+          "default": "unset = none: the wizard's budget answer has been written into the installation"
+        },
+        "budget_pending.currency": {
+          "default": "unset = none: the wizard's budget answer has been written into the installation"
+        },
         "build.machine_type": {
           "$comment": "localcfg.DefaultBuildMachineType",
           "default": "E2_HIGHCPU_8"
