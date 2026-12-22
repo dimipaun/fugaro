@@ -1051,8 +1051,13 @@ type Workflow struct {
 	Cache     []CacheEntry `yaml:"cache"`
 	Secrets   []Secret     `yaml:"secrets"`
 	Resources Resources    `yaml:"resources"`
-	Timeouts  Timeouts     `yaml:"timeouts"`
-	Rebuild   Rebuild      `yaml:"rebuild"`
+
+	// Publications is what a run launched with --publish may build and
+	// publish. omitempty: Config.SHA256 hashes the json.
+	Publications []Publication `yaml:"publications,omitempty" json:"publications,omitempty"`
+
+	Timeouts Timeouts `yaml:"timeouts"`
+	Rebuild  Rebuild  `yaml:"rebuild"`
 	// Checkout is the retired clone/baked mode (D3440). It still loads: the
 	// strict decoder reads it, and Validate still judges it, so a value that is
 	// not one of the kinds is refused (validateCheckout). Resolve then drops it
@@ -1391,6 +1396,15 @@ type Secret struct {
 	Name string `yaml:"name"`
 	Env  string `yaml:"env"`
 	File bool   `yaml:"file"`
+}
+
+// Publication is one build and the names it publishes. Its secrets are for
+// the build commands alone, never the agent's environment.
+type Publication struct {
+	Names   []string `yaml:"names" json:"names"`
+	Build   []string `yaml:"build" json:"build"`
+	Version []string `yaml:"version" json:"version"`
+	Secrets []Secret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 }
 
 // AnthropicSecret is the logical secret that holds the Anthropic API key. It

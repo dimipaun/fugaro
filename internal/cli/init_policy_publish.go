@@ -825,6 +825,14 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	// Only a node that holds a pin has one to lose.
+	if old != nil && len(old.BitbucketProjectPins) > 0 {
+		if _, db, err := budgetDBFor(ctx, lc); err != nil {
+			old.SecretRulesUnread = true
+		} else {
+			noteSecretRules(ctx, db, old)
+		}
+	}
 	pol, warns, keepRouting, err := buildProjectPolicy(lc, allow, old, removeRouting, identities)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -1214,6 +1222,7 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 		}
 	}
 	out = append(out, policyEgressWidening(old, new)...)
+	out = append(out, policyPinWidening(old, new)...)
 	return append(out, policyContinueWidening(old, new)...)
 }
 
