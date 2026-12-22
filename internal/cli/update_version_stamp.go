@@ -30,7 +30,7 @@ import (
 // published" answers: the stamp is left where it is, and the run says so in one
 // line rather than writing a fence it cannot vouch for.
 var publishedRelease = func(ctx context.Context, version string) (bool, error) {
-	return updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, version)
+	return updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, stampLatestPage, version)
 }
 
 // stampReleaseEndpoint is the endpoint the bound asks, and a package variable
@@ -40,6 +40,9 @@ var publishedRelease = func(ctx context.Context, version string) (bool, error) {
 // different question — Published appends a tag's own path to what it is given,
 // so the two are not interchangeable.
 var stampReleaseEndpoint = updatecheck.ReleasesEndpoint
+
+// stampLatestPage is asked when the API refuses (D4890).
+var stampLatestPage = updatecheck.LatestPage
 
 // The lines this stage prints. stampCurrent is the whole line for a project
 // whose stamp already names a release at or below this binary's — the run did
