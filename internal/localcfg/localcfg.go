@@ -150,6 +150,9 @@ type Config struct {
 	// write the old answer over a later `fugaro rigor set` on the next
 	// converge.
 	RigorPending string `yaml:"rigor_pending,omitempty"`
+	// BudgetPending is the wizard's budget answer while a paused creation owes
+	// it to the next run, which would otherwise ask the question again.
+	BudgetPending *BudgetPending `yaml:"budget_pending,omitempty"`
 	// BaseImages are the base images the image builds and the daily image
 	// check start from, by base kind (config.Bases). A workflow builds from
 	// the image of its base kind, so a project needs an entry for each kind
@@ -1095,7 +1098,18 @@ type Config struct {
 	// Marshal leaves out again. A config never filled is written in full.
 	filled        bool
 	layerProvider string
+	// effortHold is why a publish of the node leaves this file's craft efforts
+	// off it (SetEffortHold); effortHeld says the question was asked at all.
+	effortHold string
+	effortHeld bool
 }
+
+// SetEffortHold records, for the publishes made from this value, why the node
+// does not yet take a craft effort ("" when it may).
+func (c *Config) SetEffortHold(why string) { c.effortHold, c.effortHeld = why, true }
+
+// EffortHold is the reason set by SetEffortHold, and whether one was set.
+func (c *Config) EffortHold() (why string, decided bool) { return c.effortHold, c.effortHeld }
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
 // file's `node_removals` key: the names this machine has taken out of the
@@ -1712,6 +1726,12 @@ const (
 	BudgetObserve = policy.ModeObserve
 	BudgetEnforce = policy.ModeEnforce
 )
+
+// BudgetPending is the amount and currency of the wizard's budget answer.
+type BudgetPending struct {
+	Amount   float64 `yaml:"amount"`
+	Currency string  `yaml:"currency"`
+}
 
 // Budget is the project's per-run model spend guard.
 type Budget struct {

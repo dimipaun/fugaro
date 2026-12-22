@@ -242,6 +242,7 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 // publishes for every other repository and leaves a held one's entry exactly as
 // the node carries it (O4).
 func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string) (m *policyMigration, published bool, err error) {
+	decideEffortHold(ctx, lc)
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
 		return nil, false, err
@@ -2144,6 +2145,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// migrates (ChainPlanFor reads it). The copy is built once per run and
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
+		lc.SetEffortHold(effortHeldInUpdate)
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
 		s.m, s.published, s.err = m, published, err
 		if m != nil {

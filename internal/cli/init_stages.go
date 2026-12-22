@@ -493,6 +493,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	stages = append(stages, newRereadStage(e))
 	// The catalog rebuild after the service it calls (initflow.CatalogImages).
 	stages = append(stages, newCatalogImagesStage(e))
+	// The craft efforts reach the node after the images and the service that
+	// refuse them are this release's (update_effort_publish_stage.go).
+	stages = append(stages, newEffortPublishStage(e))
 	// The legacy repo-to-image member off the published node, after the service
 	// that reads it has been replaced (U1c of docs/image-map-by-provider, D3376
 	// as amended): the release behind's credentials service reads image_map and
@@ -3310,11 +3313,16 @@ func newInstallationStage(e *initEngine) *engineStage {
 				case err != nil:
 					return err
 				case ok:
-					return e.r.newMachineConfig(ctx, e)
+					if resume, err := e.resumesFirstApply(ctx); err != nil {
+						return err
+					} else if !resume {
+						return e.r.newMachineConfig(ctx, e)
+					}
 				}
 				if err := e.defaultMembers(ctx); err != nil {
 					return err
 				}
+				e.writeFirstApplyPending()
 			}
 			e.copyHistoryFirst(ctx)
 			if err := e.ensureCredentialsService(ctx); err != nil {
@@ -3610,12 +3618,21 @@ func newFirebaseStage(e *initEngine) *engineStage {
 				return err
 			}
 			if e.firstRun() { // a first run with --firebase-project: the same default, unless the installation exists
-				if ok, err := e.r.installationExists(ctx, e.c, e.spec); err != nil {
+				ok, err := e.r.installationExists(ctx, e.c, e.spec)
+				if err != nil {
 					return err
-				} else if !ok {
+				}
+				if ok {
+					if ok, err = e.resumesFirstApply(ctx); err != nil {
+						return err
+					}
+					ok = !ok
+				}
+				if !ok {
 					if err := e.defaultMembers(ctx); err != nil {
 						return err
 					}
+					e.writeFirstApplyPending()
 				}
 			}
 			if err := e.ensureCredentialsService(ctx); err != nil {

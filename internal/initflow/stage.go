@@ -102,6 +102,11 @@ const (
 	// stage: the build calls that service, and one a release behind cannot
 	// read the node this release published.
 	CatalogImages = "catalog-images"
+	// EffortPublish puts the local config's craft efforts on the published node
+	// (internal/cli/update_effort_publish_stage.go, D4644): an older credentials
+	// service or job image refuses a node that carries one, so it runs after the
+	// stages that bring both to this release.
+	EffortPublish = "effort-publish"
 	Installation2 = "installation-2"
 	Secrets       = "secrets"
 	Plugin        = "plugin"
@@ -520,6 +525,7 @@ var order = []slot{
 	// serial run stops at a failed stage, so being last leaves every other step
 	// done when a rebuild fails.
 	{name: CatalogImages, needs: []string{Images, CredentialsService, Reread}},
+	{name: EffortPublish, needs: []string{Policy, CredentialsService, CredentialsCopy, CatalogImages, Layer}},
 }
 
 // runCovered are the stages whose ordinary steps the run's one confirmation
@@ -560,6 +566,7 @@ var displayNames = map[string]string{
 	Firebase:           "Setting up the Firebase project",
 	Images:             "Pinning the release images",
 	CatalogImages:      "Rebuilding the catalog images",
+	EffortPublish:      "Publishing the craft efforts",
 	Installation2:      "Deploying the scheduled jobs",
 	Secrets:            "Collecting the secrets",
 	Plugin:             "Installing the plugin",
