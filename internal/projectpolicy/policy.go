@@ -415,7 +415,7 @@ type Policy struct {
 	BitbucketAPIRoots []string `json:"bitbucket_api_roots,omitempty"`
 	// BitbucketProjectPins pins a project pattern's "<workspace>/<key>" to the
 	// project's UUID, so a reused key never widens admission (D4746).
-	BitbucketProjectPins map[string]string `json:"bitbucket_project_pins,omitempty"`
+	BitbucketProjectPins ProjectPins `json:"bitbucket_project_pins,omitempty"`
 
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer

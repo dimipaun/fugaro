@@ -13,6 +13,10 @@ const (
 	PersonProjectsPath = "/v1/bitbucket/projects"
 )
 
+// A failed or unbudgeted lookup is never "none": that repository is left out of
+// the answer, and a client's resolver returns an error for an asked repository
+// that is missing.
+
 // RepositoryProject is one repository's project: a canonical
 // "bitbucket/<ws>/<slug>", with no key and UUID where the answer is "none".
 type RepositoryProject struct {

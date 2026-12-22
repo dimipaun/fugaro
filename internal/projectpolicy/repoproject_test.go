@@ -2,7 +2,9 @@ package projectpolicy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"testing"
 )
 
@@ -63,5 +65,36 @@ func TestAdmitRepoInStubAsksResolver(t *testing.T) {
 	}
 	if ok, err := AdmitRepoIn(context.Background(), nil, []string{"bitbucket/acme/core/*"}, nil, repo); ok || err != nil {
 		t.Errorf("nil resolver: got %v, %v", ok, err)
+	}
+}
+
+func TestProjectPinsRoundTripThroughRTDB(t *testing.T) {
+	_, db := readDB(t)
+	ctx := context.Background()
+	p, _, err := Decode([]byte(readPolicy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.BitbucketProjectPins = ProjectPins{"acme/core": "{u1}", "acme/old": ""}
+	var raw json.RawMessage
+	etag, _, err := db.GetETag(ctx, PathShared(), &raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutIfMatch(ctx, PathShared(), etag, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Get(ctx, PathShared(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Decode(raw)
+	if err != nil || !maps.Equal(got.BitbucketProjectPins, p.BitbucketProjectPins) {
+		t.Fatalf("read back %v, %v from %s", got, err, raw)
+	}
+	for _, twice := range []string{`{"acme/core":"a","acme%2Fcore":"b"}`, `{"acme%2Fcore":"a","acme%2FCORE":"b"}`, `{"acme%2Fcore":"a","acme%2Fcore":"b"}`} {
+		var pins ProjectPins
+		if err := json.Unmarshal([]byte(twice), &pins); err == nil {
+			t.Errorf("%s accepted", twice)
+		}
 	}
 }

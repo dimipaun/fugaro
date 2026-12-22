@@ -2,6 +2,10 @@ package projectpolicy
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -47,4 +51,49 @@ func (p *Policy) AdmissionRefusalIn(ctx context.Context, r ProjectResolver, prof
 		return "", err
 	}
 	return NotAdmitted(p.AllowRepos, canonical), nil
+}
+
+// ProjectPins is bitbucket_project_pins: "<ws>/<key>" to a project UUID. RTDB
+// refuses a "/" in a key, so the node holds them under escKey, as CloneURLs does.
+type ProjectPins map[string]string
+
+// MarshalJSON writes each pin under escKey.
+func (ps ProjectPins) MarshalJSON() ([]byte, error) {
+	out := make(map[string]string, len(ps))
+	for k, uuid := range ps {
+		out[escKey(k)] = uuid
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON unescapes the keys and refuses a project named twice, in either
+// spelling or case: which UUID won would depend on map order.
+func (ps *ProjectPins) UnmarshalJSON(raw []byte) error {
+	var entries map[string]string
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return err
+	}
+	names, err := objectMemberNames(raw)
+	if err != nil {
+		return err
+	}
+	if err := checkNoDuplicateNames("bitbucket_project_pins", names); err != nil {
+		return fmt.Errorf("projectpolicy: %w", err)
+	}
+	out := make(ProjectPins, len(entries))
+	seen := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(entries)) {
+		name, err := unescKey(key)
+		if err != nil {
+			return fmt.Errorf("%q: %w", key, err)
+		}
+		if low := strings.ToLower(name); seen[low] {
+			return fmt.Errorf("the project %q is pinned twice", low)
+		} else {
+			seen[low] = true
+		}
+		out[name] = entries[key]
+	}
+	*ps = out
+	return nil
 }
