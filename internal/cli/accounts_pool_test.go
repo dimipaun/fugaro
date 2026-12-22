@@ -131,7 +131,7 @@ func accountsPoolBlock(t *testing.T, path string) string {
 func TestPoolAddReplacesTheWholeMemberListInPlace(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	out, _, err := execute(t, "accounts", "pool", "add", "claude", "key-one", "oauth-two", "oauth-one")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "key-one", "oauth-two", "oauth-one")
 	if err != nil {
 		t.Fatalf("accounts pool add: %v\n%s", err, out)
 	}
@@ -164,7 +164,7 @@ func TestPoolAddReplacesTheWholeMemberListInPlace(t *testing.T) {
 func TestPoolAddWritesANewPoolWithFailoverByDefault(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	_, _, err := execute(t, "accounts", "pool", "add", "fresh", "oauth-one", "key-one")
+	_, _, err := execute(t, "accounts", "pool", "add", "--shared", "fresh", "oauth-one", "key-one")
 	if err != nil {
 		t.Fatalf("accounts pool add: %v", err)
 	}
@@ -188,13 +188,30 @@ func TestPoolAddWritesANewPoolWithFailoverByDefault(t *testing.T) {
 	t.Errorf("the new pool did not read back as a failover pool: %+v", lc.Pools)
 }
 
+// TestASharedPoolNamedMineStillLoads: mine is refused on write (R6), never on
+// load, so a config an earlier release wrote keeps working.
+func TestASharedPoolNamedMineStillLoads(t *testing.T) {
+	path := accountsPoolHome(t, "")
+	file := strings.Replace(readFileString(t, path), "\npools:\n", "\npools:\n  - name: mine\n    members:\n      - oauth-one\n", 1)
+	lc, err := localcfg.Parse([]byte(file))
+	if err != nil {
+		t.Fatalf("a config holding a shared pool mine does not load: %v", err)
+	}
+	for _, p := range lc.Pools {
+		if p.Name == "mine" {
+			return
+		}
+	}
+	t.Errorf("the pool mine is gone after loading: %+v", lc.Pools)
+}
+
 // TestPoolAddStrategyFlag: --strategy is written when it is given, and a
 // strategy outside the vocabulary is refused with the config's own sentence
 // before anything is written.
 func TestPoolAddStrategyFlag(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	_, _, err := execute(t, "accounts", "pool", "add", "fresh", "oauth-one", "oauth-two", "--strategy", "round-robin")
+	_, _, err := execute(t, "accounts", "pool", "add", "--shared", "fresh", "oauth-one", "oauth-two", "--strategy", "round-robin")
 	if err != nil {
 		t.Fatalf("accounts pool add --strategy: %v", err)
 	}
@@ -203,7 +220,7 @@ func TestPoolAddStrategyFlag(t *testing.T) {
 	}
 
 	before := readFileString(t, path)
-	out, _, err := execute(t, "accounts", "pool", "add", "fresh", "oauth-one", "--strategy", "spread")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "fresh", "oauth-one", "--strategy", "spread")
 	if err == nil {
 		t.Fatalf("a strategy outside the vocabulary was written:\n%s", out)
 	}
@@ -233,7 +250,7 @@ func TestPoolAddRefusesWhatTheBlockRefuses(t *testing.T) {
 			path := accountsPoolHome(t, "")
 			before := readFileString(t, path)
 
-			args := append([]string{"accounts", "pool", "add"}, tc.args...)
+			args := append([]string{"accounts", "pool", "add", "--shared"}, tc.args...)
 			out, _, err := execute(t, args...)
 			if err == nil {
 				t.Fatalf("the write was not refused:\n%s", out)
@@ -259,7 +276,7 @@ func TestAccountsPoolAddRefusesACrossPathMembership(t *testing.T) {
 	path := accountsPoolHome(t, "")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "mixed", "router-one", "oauth-one")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "mixed", "router-one", "oauth-one")
 	if err == nil {
 		t.Fatalf("a pool naming a member of each half was written:\n%s", out)
 	}
@@ -271,7 +288,7 @@ func TestAccountsPoolAddRefusesACrossPathMembership(t *testing.T) {
 	}
 	// The other way round is the same refusal: the sentence names the halves,
 	// so it does not depend on which member the pool listed first.
-	if _, _, err := execute(t, "accounts", "pool", "add", "mixed", "oauth-one", "router-one"); err == nil || !strings.Contains(err.Error(), want) {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "mixed", "oauth-one", "router-one"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("a pool listing the subscription first is not refused with the same sentence: %v", err)
 	}
 	if got := readFileString(t, path); got != before {
@@ -290,7 +307,7 @@ func TestAccountsPoolAddRefusesACrossPathMembership(t *testing.T) {
 func TestPoolAddOwnerOnlyLeavesALegacyCrossingPoolAlone(t *testing.T) {
 	path := accountsPoolHomeWith(t, accountsPoolCredentials+accountsPoolLsCrossingPools)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "mixed", "--owner", "owner@example.com")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "mixed", "--owner", "owner@example.com")
 	if err != nil {
 		t.Fatalf("an owner-only edit of a pool an earlier release wrote was refused: %v\n%s", err, out)
 	}
@@ -319,7 +336,7 @@ func TestPoolAddOwnerOnlyLeavesALegacyCrossingPoolAlone(t *testing.T) {
 func TestPoolAddAcceptsTheBuiltInVertex(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	out, _, err := execute(t, "accounts", "pool", "add", "routes", "router-one", "vertex")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "routes", "router-one", "vertex")
 	if err != nil {
 		t.Fatalf("accounts pool add with vertex: %v\n%s", err, out)
 	}
@@ -346,7 +363,7 @@ func TestPoolAddRefusesAFlowMemberList(t *testing.T) {
 	path := accountsPoolHomeWith(t, flow)
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "accounts", "pool", "add", "flow", "oauth-one", "key-one")
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "flow", "oauth-one", "key-one")
 	if err == nil {
 		t.Fatalf("a flow member list was written:\n%s", out)
 	}
@@ -466,7 +483,7 @@ func TestPoolWritesLandInAgentSession(t *testing.T) {
 			want string
 			gone string
 		}{
-			{"add", []string{"accounts", "pool", "add", "fresh", "oauth-one"}, "name: fresh", ""},
+			{"add", []string{"accounts", "pool", "add", "--shared", "fresh", "oauth-one"}, "name: fresh", ""},
 			{"rm", []string{"accounts", "pool", "rm", "routes"}, "", "name: routes"},
 		} {
 			t.Run(marker+"/"+tc.name, func(t *testing.T) {
@@ -580,7 +597,7 @@ func TestPoolLsReadsAPoolAnEarlierReleaseWrote(t *testing.T) {
 	// door refuses the list it is given, not the document it is given it in, so
 	// an installation holding a crossing pool can still declare the two pools
 	// the refusal's sentence tells it to.
-	if _, _, err := execute(t, "accounts", "pool", "add", "subs", "oauth-one", "oauth-two"); err != nil {
+	if _, _, err := execute(t, "accounts", "pool", "add", "--shared", "subs", "oauth-one", "oauth-two"); err != nil {
 		t.Errorf("a write beside a pool an earlier release wrote was refused: %v", err)
 	}
 }
@@ -788,7 +805,7 @@ func TestAccountsAddTypeRefusesToRetypeACredential(t *testing.T) {
 	path := accountsAddFixture(t, accountsPoolTypedLocal)
 	before := readFileString(t, path)
 
-	_, _, addErr := executeStdin(t, "", "accounts", "add", "key-one", "--type", "claude-oauth")
+	_, _, addErr := executeStdin(t, "", "accounts", "add", "--shared", "key-one", "--type", "claude-oauth")
 
 	if addErr == nil {
 		t.Fatalf("the credential key-one, defined as anthropic, was retyped as claude-oauth")
@@ -809,7 +826,7 @@ func TestAccountsAddTypeKeepsASameTypedCredential(t *testing.T) {
 	path := accountsAddFixture(t, accountsPoolTypedLocalSameType)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "key-one", "--type", "claude-oauth")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "key-one", "--type", "claude-oauth")
 	if err != nil {
 		t.Fatalf("accounts add --type claude-oauth beside a claude-oauth credential: %v\n%s", err, out)
 	}
@@ -835,7 +852,7 @@ func TestAccountsAddTypeWritesTheCredentialEntry(t *testing.T) {
 	accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "claude-oauth")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-a", "--type", "claude-oauth")
 	if err != nil {
 		t.Fatalf("accounts add --type: %v\n%s", err, out)
 	}

@@ -38,14 +38,13 @@ type accountsAddOptions struct {
 	// subscription token in one from the start, and it joins the pool it names
 	// when the config already defines one.
 	pool string
-	// personal is --personal (PL9): with --pool, the token is stored in the
-	// caller's OWN container of this project through the intake and the pool is
-	// one the caller keeps for themselves at the installation's credentials
-	// service — no config is written and no credential is declared. It is
-	// refused without --pool and beside every flag of the config half.
-	personal bool
-	claude   bool
-	yes      bool
+	// shared is --shared: the account is declared in the project's config, today's
+	// behaviour. Without it the token is stored in the caller's OWN container
+	// through the intake and joins a pool of theirs at the installation's
+	// credentials service (D4761); no config is written.
+	shared bool
+	claude bool
+	yes    bool
 	// ask is --ask (the owner's rule of 2026-11-04, and --yes's symmetric
 	// half): in a project whose marks say it is managed the declaration and
 	// the converge below are written on the gate's verdict with no prompt, and
@@ -60,8 +59,12 @@ func newAccountsAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add NAME",
 		Short: "Declare a named Claude account",
-		Long: `Declare a named Claude OAuth account in this project, and converge the
-installation on it.
+		Long: `Store a Claude token of your own and put it in your pool (--pool, default mine,
+created if missing). It is served to the runs you launch and to nobody else, and
+writes no config. Run it at your own terminal: an agent's session is refused.
+
+With --shared, declare a named Claude OAuth account in this project instead, and
+converge the installation on it.
 
 It declares claude_accounts.<name>. The account serves every repository the
 project admits (allow_repos), through the credentials service.
@@ -127,8 +130,8 @@ byte is written. A coding agent's session is refused on a managed project.`,
 	f := cmd.Flags()
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth)")
-	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
-	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes")
+	f.StringVar(&o.pool, "pool", "", "put the token in the named pool (your own, default mine; with --shared, the project's): declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
+	f.BoolVar(&o.shared, "shared", false, "declare the account in the project's config, served to every admitted run, instead of keeping the token in a pool of your own. --type, --ask and --yes need it")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	return cmd
 }
@@ -158,15 +161,26 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		}
 	}
 
+	if o.shared {
+		poolOf := o.pool
+		if poolOf == "" {
+			poolOf = name
+		}
+		if err := poolMineRefusal(poolOf); err != nil {
+			return err
+		}
+	} else if err := accountsAddSharedOnly(o); err != nil {
+		return err
+	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
 	}
-	// --personal is the other document entirely (PL9): nothing below is written
-	// for it — no config, no credential, no admission — so it is answered here,
-	// before the gate that guards a project-wide declaration, because a pool of
-	// one's own is exactly the act a NON-admin member makes.
-	if o.personal {
+	// A pool of one's own is the other document entirely (PL9): nothing below is
+	// written for it — no config, no credential, no admission — so it is answered
+	// here, before the gate that guards a project-wide declaration, because it is
+	// exactly the act a NON-admin member makes.
+	if !o.shared {
 		return runAccountsAddPersonal(cmd, name, o, lc)
 	}
 	// An account is the project's — what it may be mounted for is a
@@ -580,7 +594,7 @@ func accountsAddWhat(lc *localcfg.Config, name string, rotation bool, typ, pool 
 // would have done, and a command without the flag would send the person to a
 // different one.
 func accountsAddCommand(name string, claude bool, typ, pool string) string {
-	parts := []string{"fugaro", "accounts", "add", quoteWord(name)}
+	parts := []string{"fugaro", "accounts", "add", quoteWord(name), "--shared"}
 	if typ != "" {
 		parts = append(parts, "--type", quoteWord(typ))
 	}
