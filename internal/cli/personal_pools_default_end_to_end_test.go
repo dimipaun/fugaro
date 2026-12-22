@@ -16,6 +16,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -220,4 +222,28 @@ func ppHeadLauncherPool(t *testing.T, lc *localcfg.Config) *localcfg.Config {
 	}
 	t.Fatalf("the migrated table names no entry for %s", chainModel)
 	return lc
+}
+
+// TestSlipGrantCarriesTheTwoPoolsRefusal: the service's one actionable refusal
+// reaches the launch warning, and any other refusal body stays unquoted.
+func TestSlipGrantCarriesTheTwoPoolsRefusal(t *testing.T) {
+	body := `{"error":"request_refused","message":"` + ppTwoPoolsLine + `"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	prev := slipIdentity
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
+	t.Cleanup(func() { slipIdentity = prev })
+
+	_, err := slipGrantOverService(context.Background(), srv.URL, credsvc.SlipGrantRequest{})
+	if err == nil || err.Error() != ppTwoPoolsLine {
+		t.Fatalf("the grant's error is %v, want the service's line %q", err, ppTwoPoolsLine)
+	}
+	body = `{"error":"request_refused","message":"something else, with detail"}`
+	if _, err = slipGrantOverService(context.Background(), srv.URL, credsvc.SlipGrantRequest{}); err == nil ||
+		!strings.Contains(err.Error(), "refused the grant call (400)") || strings.Contains(err.Error(), "detail") {
+		t.Errorf("another refusal reads %v, want the status line alone", err)
+	}
 }
