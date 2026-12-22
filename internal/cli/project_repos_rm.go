@@ -195,7 +195,7 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 		return err
 	}
 	if plan.unlisted && !plan.entryKnown && plan.imageNext == nil {
-		jobs, err := reposRemovalJobs(ctx, io.Discard, c, lc, plan)
+		jobs, err := reposRemovalJobs(ctx, cmd.ErrOrStderr(), c, lc, plan)
 		if err != nil {
 			return err
 		}
