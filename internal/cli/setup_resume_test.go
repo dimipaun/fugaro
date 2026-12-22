@@ -4,12 +4,14 @@ package cli
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -248,5 +250,46 @@ func TestWriteConfigClearsBudgetPending(t *testing.T) {
 	}
 	if got.BudgetPending != nil {
 		t.Errorf("budget_pending survives writeConfig: %+v", got.BudgetPending)
+	}
+}
+
+func TestSetupResumeIgnoresABadCarriedBudget(t *testing.T) {
+	for name, b := range map[string]localcfg.BudgetPending{
+		"huge": {Amount: 1e12, Currency: "USD"}, "nan": {Amount: math.NaN(), Currency: "USD"},
+		"negative": {Amount: -5, Currency: "USD"}, "fractional": {Amount: 5.5, Currency: "USD"},
+		"bad currency": {Amount: 50, Currency: "x"},
+	} {
+		var out strings.Builder
+		r := &initRun{o: &initOptions{createProject: true}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{BudgetPending: &b}}
+		if err := (&wizardStage{r: r}).askBudget(); err != nil {
+			t.Fatal(err)
+		}
+		if r.o.budget != managed.DefaultBudgetAmount || !strings.Contains(out.String(), "budget_pending") {
+			t.Errorf("%s: budget %d, out %q: want the default and one warning", name, r.o.budget, out.String())
+		}
+	}
+}
+
+func TestResumeWithNoTerminalNeedsRigorOnlyWhenNotCarried(t *testing.T) {
+	for _, carried := range []string{"critical", ""} {
+		r := &initRun{o: &initOptions{createProject: true, asJSON: true}, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{RigorPending: carried}}
+		s := &wizardStage{r: r}
+		if err := s.askRigor(); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.o.rigor; got != carried {
+			t.Errorf("carried %q: rigor %q", carried, got)
+		}
+	}
+}
+
+func TestPauseCarriesTheAnswersAtBilling(t *testing.T) {
+	e := pendingEngine(t, newInitRig(t))
+	e.r.o.rigor, e.r.o.budget, e.r.o.budgetCurrency = "critical", 50, "EUR"
+	s := &projectStage{e: e}
+	_ = s.pause(nil)
+	lc, err := localcfg.Load(e.path)
+	if err != nil || lc.SetupPending != "billing" || lc.RigorPending != "critical" || lc.BudgetPending == nil || lc.BudgetPending.Amount != 50 {
+		t.Fatalf("the billing pause's config (%v): %+v", err, lc)
 	}
 }
