@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // A new machine (design §3.1, "A new team member", and the owner's own second
@@ -57,10 +58,12 @@ func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
 	if marked {
 		next := *e.lc
 		next.SetupPending = ""
-		if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
-			return false, err
+		if !e.r.o.planOnly {
+			if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
+				return false, err
+			}
 		}
-		fmt.Fprintf(e.r.w, "dropped the stale setup_pending mark from %s: project %s is managed\n", e.path, e.spec.Project)
+		fmt.Fprintf(e.r.w, "dropped the stale setup_pending mark from %s: project %s is managed\n", safetext.Field(e.path), safetext.Field(e.spec.Project))
 		*e.lc = next
 		return true, nil
 	}

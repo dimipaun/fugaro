@@ -840,7 +840,7 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 // members, so a rerun after a failed apply resumes as a first run
 // (resumesFirstApply). A run that is not a creating first run arms nothing.
 func (e *initEngine) writeFirstApplyPending() {
-	if e.old != nil || e.path == "" || e.r.res.Created == "" {
+	if !e.firstRun() || e.path == "" || (e.r.res.Created == "" && e.r.resumedCreation == "") {
 		return
 	}
 	e.r.beforeFirstApply = func() error {
@@ -849,7 +849,7 @@ func (e *initEngine) writeFirstApplyPending() {
 		next.Terraform.Operators = slices.Clone(e.spec.Launchers)
 		next.Terraform.Admins = slices.Clone(e.spec.Operators)
 		carried := e.r.carryBakeAnswer(&next)
-		if err := e.r.writeLocalConfig(&next, e.path, nil, true); err != nil {
+		if err := e.r.writeLocalConfig(&next, e.path, e.old, true); err != nil {
 			return err
 		}
 		if carried {

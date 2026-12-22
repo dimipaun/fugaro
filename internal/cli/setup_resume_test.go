@@ -49,8 +49,8 @@ func TestSetupResumeWithNoPause(t *testing.T) {
 
 func TestSetupPlanOnlyWritesNoPending(t *testing.T) {
 	for name, tc := range map[string]func(*initEngine){
-		"a config already there": func(e *initEngine) { e.old = []byte("name: x\n") },
-		"a project not created":  func(e *initEngine) { e.r.res.Created = "" },
+		"a project this setup never created": func(e *initEngine) { e.r.res.Created = "" },
+		"a complete config":                  func(e *initEngine) { e.old = []byte("name: x\n") },
 	} {
 		e := pendingEngine(t, newInitRig(t))
 		tc(e)
@@ -61,49 +61,102 @@ func TestSetupPlanOnlyWritesNoPending(t *testing.T) {
 	}
 }
 
-func TestSetupResumeDecidesByTheMarks(t *testing.T) {
-	ctx := t.Context()
-	pending := func(t *testing.T, r *initRig, door string) *initEngine {
-		e := rigEngine(t, r, &initOptions{door: door})
-		e.lc.SetupPending = "installation"
-		e.old = []byte("setup_pending: installation\n")
-		if err := e.setupCloud(ctx); err != nil {
-			t.Fatal(err)
-		}
-		return e
+// resumeEngine is the engine of a rerun over a config carrying the mark.
+func resumeEngine(t *testing.T, r *initRig, door, mark string) *initEngine {
+	t.Helper()
+	e := rigEngine(t, r, &initOptions{door: door})
+	e.lc.SetupPending = mark
+	e.old = []byte("setup_pending: " + mark + "\n")
+	if err := e.setupCloud(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	t.Run("an unmarked project with the created label resumes", func(t *testing.T) {
-		e := pending(t, forgetRig(t), setupDoor.name)
-		e.r.resumedCreation = "true"
-		if ok, err := e.resumesFirstApply(ctx); err != nil || !ok {
-			t.Errorf("resumes = %v, %v", ok, err)
-		}
-	})
-	t.Run("no label is the new-machine path", func(t *testing.T) {
-		e := pending(t, forgetRig(t), setupDoor.name)
-		if ok, err := e.resumesFirstApply(ctx); err != nil || ok {
-			t.Errorf("resumes = %v, %v", ok, err)
-		}
-	})
-	t.Run("update names setup", func(t *testing.T) {
-		e := pending(t, forgetRig(t), updateDoor.name)
-		e.r.resumedCreation = "true"
-		if _, err := e.resumesFirstApply(ctx); err == nil || !strings.Contains(err.Error(), "fugaro setup") {
-			t.Errorf("update over a pending config: %v", err)
-		}
-	})
-	t.Run("a managed project drops the stale mark", func(t *testing.T) {
-		e := pending(t, newInitRig(t), setupDoor.name)
-		e.path = filepath.Join(t.TempDir(), "p.yaml")
-		if err := os.WriteFile(e.path, e.old, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		e.r.resumedCreation = "true"
-		if ok, err := e.resumesFirstApply(ctx); err != nil || !ok || e.lc.SetupPending != "" {
-			t.Fatalf("resumes = %v, %v, pending %q", ok, err, e.lc.SetupPending)
-		}
-		if b, _ := os.ReadFile(e.path); strings.Contains(string(b), "setup_pending") {
-			t.Errorf("the stale mark is still in the file:\n%s", b)
-		}
-	})
+	return e
+}
+
+func TestSetupResumesAFailedFirstApply(t *testing.T) {
+	e := resumeEngine(t, forgetRig(t), setupDoor.name, "billing")
+	e.r.resumedCreation = "true"
+	e.r.o.operators, e.r.o.operatorsChanged = []string{resumeMember}, true
+	spec, err := installOptions(e.r.o, e.lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.spec = spec
+	e.path = filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(e.path, e.old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.resumesFirstApply(t.Context()); err != nil || !ok {
+		t.Fatalf("resumes = %v, %v", ok, err)
+	}
+	e.writeFirstApplyPending()
+	if e.r.beforeFirstApply == nil {
+		t.Fatal("a rerun of a billing pause armed no write before its apply")
+	}
+	if err := e.r.beforeFirstApply(); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(e.path)
+	if err != nil || lc.SetupPending != "installation" || len(lc.Terraform.Operators) != 1 {
+		t.Errorf("the rerun's pre-apply config (%v): pending %q operators %v", err, lc.SetupPending, lc.Terraform.Operators)
+	}
+}
+
+func TestSetupResumeKeepsTheFirstRunsMembers(t *testing.T) {
+	e := pendingEngine(t, newInitRig(t))
+	e.writeFirstApplyPending()
+	if err := e.r.beforeFirstApply(); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(e.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := installOptions(&initOptions{door: setupDoor.name}, lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.Launchers) != 1 || spec.Launchers[0] != resumeMember || len(spec.Operators) != 1 || spec.Operators[0] != resumeMember {
+		t.Errorf("a rerun with no flags applies launchers %v admins %v, want the first run's %s", spec.Launchers, spec.Operators, resumeMember)
+	}
+}
+
+func TestSetupResumeWithFirebaseProject(t *testing.T) {
+	e := resumeEngine(t, forgetRig(t), setupDoor.name, "installation")
+	e.r.o.firebase = "fb-proj"
+	e.r.resumedCreation = "true"
+	if ok, err := e.resumesFirstApply(t.Context()); err != nil || !ok {
+		t.Errorf("the Firebase twin does not resume: %v, %v", ok, err)
+	}
+}
+
+func TestSetupNewMachineStillWritesConfigOnly(t *testing.T) {
+	e := resumeEngine(t, forgetRig(t), setupDoor.name, "")
+	e.r.resumedCreation = "true"
+	if ok, err := e.resumesFirstApply(t.Context()); err != nil || ok {
+		t.Errorf("a config with no mark resumes: %v, %v", ok, err)
+	}
+}
+
+func TestUpdateOnAPendingConfigNamesSetup(t *testing.T) {
+	e := resumeEngine(t, forgetRig(t), updateDoor.name, "installation")
+	e.r.resumedCreation = "true"
+	if _, err := e.resumesFirstApply(t.Context()); err == nil || !strings.Contains(err.Error(), "fugaro setup") {
+		t.Errorf("update over a pending config: %v", err)
+	}
+}
+
+func TestSetupPendingOnAMarkedProjectConvergesAsUpdate(t *testing.T) {
+	e := resumeEngine(t, newInitRig(t), setupDoor.name, "installation")
+	e.path = filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(e.path, e.old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.r.resumedCreation = "true"
+	if ok, err := e.resumesFirstApply(t.Context()); err != nil || !ok || e.lc.SetupPending != "" {
+		t.Fatalf("resumes = %v, %v, pending %q", ok, err, e.lc.SetupPending)
+	}
+	if b, _ := os.ReadFile(e.path); strings.Contains(string(b), "setup_pending") {
+		t.Errorf("the stale mark is still in the file:\n%s", b)
+	}
 }
