@@ -84,6 +84,20 @@ func (r *destroyRig) seedRun() {
 	})
 }
 
+// dropBudget leaves the config with no budget.rtdb_url.
+func (r *destroyRig) dropBudget(t *testing.T) {
+	t.Helper()
+	data, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, rest, _ := strings.Cut(string(data), "budget: ")
+	_, after, _ := strings.Cut(rest, "\n")
+	if err := os.WriteFile(r.path, []byte(before+after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (r *destroyRig) untouched(t *testing.T) {
 	t.Helper()
 	if r.quiesced != 0 || r.apply != 0 {
@@ -110,6 +124,10 @@ func TestProjectDestroyRefusesAndDeletesNothing(t *testing.T) {
 		}},
 		{name: "runs in flight", want: "1 run(s) in flight", setup: func(_ *testing.T, r *destroyRig) { r.seedRun() }},
 		{name: "another project's database", want: "belongs to project", setup: func(_ *testing.T, r *destroyRig) { r.f.db.Set("fugaro/project", "borealis") }},
+		{name: "another GCP project's mark", want: "is marked for project", setup: func(_ *testing.T, r *destroyRig) {
+			r.f.db.Set(budget.PathMark, installMark("aurora", "proj-9999"))
+		}},
+		{name: "no database configured", want: "budget.rtdb_url is not set", setup: func(t *testing.T, r *destroyRig) { r.dropBudget(t) }},
 		{name: "a mark it does not believe", want: "not believed", setup: func(_ *testing.T, r *destroyRig) {
 			r.plan = func(*infra.TeardownPlan) error { return errors.New("the mark is not believed") }
 		}},
@@ -273,6 +291,15 @@ func TestProjectDestroyRechecksRunsBeforeTheCloud(t *testing.T) {
 	lc, _, err := localcfg.LoadProject(os.Getenv, "aurora")
 	if err != nil || lc.OrchestratorDaemon {
 		t.Errorf("the daemon was not turned off first: %v", err)
+	}
+}
+
+func TestProjectDestroyPendingNeedsNoDatabase(t *testing.T) {
+	r := newDestroyRig(t)
+	r.dropBudget(t)
+	r.plan = func(p *infra.TeardownPlan) error { p.Pending, p.Created = true, true; return nil }
+	if out, err := r.run(t, "proj-1234\n"); err != nil || r.apply != 1 {
+		t.Fatalf("applied %d: %v\n%s", r.apply, err, out)
 	}
 }
 

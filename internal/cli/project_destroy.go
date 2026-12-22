@@ -105,6 +105,10 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 		return userErr("%s: this fugaro cannot delete a project's cloud resources yet", kept)
 	}
 
+	if db == nil && !plan.Pending {
+		return userErr("%s: budget.rtdb_url is not set, so runs in flight cannot be read", kept)
+	}
+
 	// A project already pending deletion has nothing left to ask.
 	var running map[string]map[string]budget.AgentEntry
 	if !plan.Pending {
@@ -113,9 +117,6 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 		}
 	}
 	printTeardownPlan(out, lc, plan)
-	if db == nil {
-		fmt.Fprintln(out, "no budget database is configured, so runs in flight cannot be listed")
-	}
 	if n := runsCount(running); n > 0 {
 		for _, slug := range slices.Sorted(maps.Keys(running)) {
 			for _, id := range slices.Sorted(maps.Keys(running[slug])) {
@@ -173,12 +174,9 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 }
 
 // destroyRunsInFlight is the run registry, after checking the database is not
-// another project's. One with no project name is let through: a teardown that
-// failed late has already deleted it.
+// another installation's. One with neither a project name nor a mark is let
+// through: a teardown that failed late has already deleted them.
 func destroyRunsInFlight(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) (map[string]map[string]budget.AgentEntry, error) {
-	if db == nil {
-		return nil, nil
-	}
 	var owner string
 	found, err := db.Get(ctx, budget.PathProject, &owner)
 	if err != nil {
@@ -186,6 +184,18 @@ func destroyRunsInFlight(ctx context.Context, db *rtdb.Client, lc *localcfg.Conf
 	}
 	if found && owner != lc.Name {
 		return nil, userErr("nothing was deleted: the database at budget.rtdb_url belongs to project %q, not %q", oneLine(owner), lc.Name)
+	}
+	// The delete checks the mark, GCP project included, so check it up front.
+	var mark struct {
+		Project    string `json:"project"`
+		GCPProject string `json:"gcp_project"`
+	}
+	found, err = db.Get(ctx, budget.PathMark, &mark)
+	if err != nil {
+		return nil, dbErr(lc, err, false)
+	}
+	if found && (mark.Project != lc.Name || mark.GCPProject != lc.GCPProject) {
+		return nil, userErr("nothing was deleted: the database at budget.rtdb_url is marked for project %q in %q", oneLine(mark.Project), oneLine(mark.GCPProject))
 	}
 	return inFlightRegistry(ctx, db, lc)
 }
