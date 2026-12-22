@@ -317,7 +317,7 @@ func (e *initEngine) removeUnnamedForgeDefaults(ctx context.Context) map[string]
 	if len(defaults) == 0 {
 		return nil
 	}
-	views, unexpanded := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
+	views, unexpanded := enrolledRepos(ctx, enrolledIn{LC: e.lc, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
 	users := forgeDefaultUsers(views, defaults)
 	// A pattern nobody expanded is repositories nobody read, which may name it.
 	for _, pat := range unexpanded {
