@@ -116,7 +116,7 @@ var projectRE = regexp.MustCompile(`^[a-z][a-z0-9-]{3,28}[a-z0-9]$`)
 func ValidateURL(raw string, loopbackOK bool) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("%q is not a URL", raw)
+		return errors.New("the value is not a URL")
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != "" {
 		return fmt.Errorf("%q must be just the endpoint's address, with no credentials, path, query or fragment", u.Host)
@@ -125,7 +125,7 @@ func ValidateURL(raw string, loopbackOK bool) error {
 		return nil
 	}
 	if u.Scheme != "https" || strings.ToLower(u.Host) != "firestore.googleapis.com" {
-		return fmt.Errorf("%q must be https://firestore.googleapis.com", raw)
+		return errors.New("the value must be https://firestore.googleapis.com")
 	}
 	return nil
 }

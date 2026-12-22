@@ -44,6 +44,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/secretname"
@@ -1368,6 +1369,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, identitywire.DevicePath},
 		{http.MethodPost, identitywire.ProbePath},
 		{http.MethodPost, identitywire.JobPath},
+		{http.MethodPost, RunProjectsPath},
 		{http.MethodPost, identitywire.LaunchPath},
 		{http.MethodPost, runstore.PausePath},
 		{http.MethodPost, PauseCancelPath},
@@ -1426,4 +1428,44 @@ func censusPaths(census []servedRouteRow) []string {
 		}
 	}
 	return out
+}
+
+func twoPoolGrant(t *testing.T) (*slips, *http.Response, []byte) {
+	t.Helper()
+	s := personalGrantSvc(t, nil)
+	me := routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}
+	declarePersonal(t, s, me, "two", testPoolCredential)
+	declarePersonal(t, s, me, "one", testPoolCredential)
+	resp, answer := personalGrant(t, s, s.launcherBearer(), "", launcherPoolSource())
+	return s, resp, answer
+}
+
+func TestGrantWithMultiplePoolsNamesThem(t *testing.T) {
+	_, resp, answer := twoPoolGrant(t)
+	e, err := ReadWireError(resp.StatusCode, answer)
+	if err != nil {
+		t.Fatalf("ReadWireError: %v: %s", err, answer)
+	}
+	if resp.StatusCode != StatusRequestRefused || e.Error != ErrorMultiplePersonalPools || !slices.Equal(e.Pools, []string{"one", "two"}) {
+		t.Errorf("the grant is answered %d %q %v", resp.StatusCode, e.Error, e.Pools)
+	}
+}
+
+func TestGrantMultiplePoolsIsOneAuditLine(t *testing.T) {
+	s, _, _ := twoPoolGrant(t)
+	lines := auditLines(t, s.audit)
+	if len(lines) != 1 {
+		t.Fatalf("wrote %d audit lines, want one: %v", len(lines), lines)
+	}
+	wantSlipLine(t, lines[0], PurposeSlipGrant, ErrorMultiplePersonalPools, map[string]any{
+		"caller": testLauncherAccount, "run": "", "repository": "", "job": "", "credential": "", "tier": "",
+	})
+	wantNoSlipWritten(t, s)
+}
+
+func TestOrchestratorGrantRefusalStaysRequestRefused(t *testing.T) {
+	s := slipChainSvc(t)
+	body := chainBody(t, s.slug, s.run, testJobSA, 3600, "", []creds.GrantSource{launcherPoolSource()})
+	resp, answer := s.grantWith(t, s.serviceAccountBearer(testOrchestratorAccount, testOrchestratorSub), body)
+	wantOneGrantRefusal(t, s, resp, answer, testOrchestratorAccount)
 }

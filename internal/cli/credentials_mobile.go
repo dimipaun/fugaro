@@ -99,7 +99,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 		}
 	}
 	if err := rtdb.ValidateURL(env[envRTDBURL], false); err != nil {
-		return credsvc.Config{}, userErr("%s is not a realtime database URL: it must be https://<database>.firebaseio.com or https://<database>.<region>.firebasedatabase.app, with no credentials, path, query or fragment. Nothing was started and no credential was issued", env[envRTDBURL])
+		return credsvc.Config{}, userErr("%s is not a realtime database URL: it must be https://<database>.firebaseio.com or https://<database>.<region>.firebasedatabase.app, with no credentials, path, query or fragment. Nothing was started and no credential was issued", envRTDBURL)
 	}
 	if err := credentialsServiceDatabase(env[envRTDBURL], env[envFirebaseFP]); err != nil {
 		return credsvc.Config{}, userErr("%v", err)
@@ -115,7 +115,7 @@ func mobileServiceConfig(ctx context.Context, getenv func(string) string, errw i
 	}
 	db, err := credentialsDatabase(ctx, env[envRTDBURL], ts)
 	if err != nil {
-		return credsvc.Config{}, userErr("%s: the database client could not be built (it must be https, and reachable as the service's own service account)", env[envRTDBURL])
+		return credsvc.Config{}, userErr("%s: the database client could not be built (it must be https, and reachable as the service's own service account)", envRTDBURL)
 	}
 
 	deployment, err := mobileDeploymentRead(ctx, db)

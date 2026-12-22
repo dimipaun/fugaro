@@ -47,6 +47,9 @@ import (
 type accessJudged struct {
 	in     accesslib.Input
 	caller string
+	// projects is nil (the interface, never a typed nil) for a project-level
+	// question.
+	projects projectpolicy.ProjectResolver
 }
 
 // accessJudge reads the roster for one command, and answers nil when this
@@ -95,18 +98,23 @@ func accessJudge(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, repo
 		}
 	}
 	in := accesslib.Input{Grants: node.Grants, Implicit: userImplicitAdmins(lc)}
+	var projects projectpolicy.ProjectResolver
 	if repoLevel {
-		allow, err := userLsAllowRepos(ctx, lc)
+		p, found, err := projectPolicyRead(ctx, lc)
 		if err != nil {
-			return nil, err
+			return nil, policyReadErr(err)
 		}
-		in.AllowRepos = allow
+		in.AllowRepos = []string{"*"}
+		if found {
+			in.AllowRepos, in.ProjectPins = p.AllowRepos, p.BitbucketProjectPins
+		}
+		projects = newBBProjects(lc)
 	}
 	caller, err := userCallerLookup(ctx)
 	if err != nil {
 		return nil, accessNoCaller(declined, err)
 	}
-	return &accessJudged{in: in, caller: caller}, nil
+	return &accessJudged{in: in, caller: caller, projects: projects}, nil
 }
 
 // accessGateProject refuses a project-level change unless the caller holds
@@ -143,7 +151,7 @@ func accessGateRepo(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, r
 	if err != nil {
 		return userErr("%s: %v; nothing was written", safetext.Field(repo), err)
 	}
-	return accessDecide(judged, accesslib.ActionManageRepo, canonical, declined, what)
+	return accessDecide(ctx, judged, accesslib.ActionManageRepo, canonical, declined, what)
 }
 
 // accessGate is the one check the project-level two above make: declined opens
@@ -153,17 +161,21 @@ func accessGate(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, actio
 	if err != nil || judged == nil {
 		return err
 	}
-	return accessDecide(judged, action, repo, declined, what)
+	return accessDecide(ctx, judged, action, repo, declined, what)
 }
 
 // accessDecide is the judgement itself: repo is the canonical repository a
 // repository-level action names, and "" for a project-level one.
-func accessDecide(judged *accessJudged, action accesslib.Action, repo, declined, what string) error {
+func accessDecide(ctx context.Context, judged *accessJudged, action accesslib.Action, repo, declined, what string) error {
 	role, known := accessActionRole(action)
 	if !known {
 		return remote(fmt.Errorf("cli: %s is not an action this gate judges", action))
 	}
-	if accesslib.Allowed(judged.in, judged.caller, action, repo) {
+	ok, err := accesslib.AllowedIn(ctx, judged.projects, judged.in, judged.caller, action, repo)
+	if err != nil {
+		return userErr("%s: %w", declined, err)
+	}
+	if ok {
 		return nil
 	}
 	return &accessDenied{err: accessRefusal(judged, role, repo, declined, what)}
@@ -213,7 +225,8 @@ func accessRefusal(j *accessJudged, role accesslib.Role, repo, declined, what st
 		// about repository roles would describe the wrong person.
 		return userErr("%s: %s needs %s at project scope; you (%s) hold %s. Ask an admin for it", declined, what, role, who, held)
 	}
-	if !projectpolicy.AdmitRepo(j.in.AllowRepos, repo) {
+	// accessDecide asked already, so this reads the resolver's cache.
+	if ok, _ := projectpolicy.AdmitRepoIn(context.Background(), j.projects, j.in.AllowRepos, j.in.ProjectPins, repo); !ok {
 		// A repository the published allow-list does not admit is one nobody
 		// holds a role in, whatever the node says: the same rule the launch
 		// gate makes, and a refusal that named a role would send its reader to

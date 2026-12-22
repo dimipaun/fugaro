@@ -1131,6 +1131,22 @@ func (a *Authenticator) callerClaims(ctx context.Context, tok string) (map[strin
 	return callerClaimsFrom(ctx, a.cfg.JobKeys, tok)
 }
 
+// NameCaller is the verified address of a caller of any class, for a refusal's
+// audit line alone: it admits nobody.
+func (a *Authenticator) NameCaller(ctx context.Context, tok string) (string, error) {
+	claims, folded, err := a.callerClaims(ctx, tok)
+	if err != nil {
+		return "", err
+	}
+	if err := checkCallerAudience(claims, a.cfg.Audience, GcloudAudience, ADCAudience); err != nil {
+		return "", err
+	}
+	if err := checkCallerToken(claims, a.now()); err != nil {
+		return "", err
+	}
+	return folded, nil
+}
+
 // VerifyVerifier admits the caller of the verify route, or refuses it with
 // ErrUnverifiedJob (the caller is not one of the installation's verifiers) or
 // ErrUnavailable (the key set could not be read). It answers the configured

@@ -19,7 +19,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/routing"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // launchBackendFake is the platform as the route starts a job on it.
@@ -729,5 +731,20 @@ func TestLaunchResumeCarriesNoContextRepos(t *testing.T) {
 	r2.launched(t, r2.launcherToken(), r2.ask())
 	if got := r2.recordOf(t).Claims.ContextRepos; len(got) != 0 {
 		t.Errorf("a resume's context repos are %v, want none", got)
+	}
+}
+
+func TestLaunchBranchOnlyForImplementingModes(t *testing.T) {
+	const id = "20260101-000000-ab12"
+	for mode, want := range map[string]string{"": "fugaro/" + id, recipe.ModeImplement: "fugaro/" + id,
+		recipe.ModeReview: "", recipe.ModeArtifact: "", recipe.ModeEvaluate: ""} {
+		if got, ok := launchBranch(task.Spec{RunID: id, Mode: mode}); !ok || got != want {
+			t.Errorf("mode %q: launchBranch = %q, %v, want %q", mode, got, ok, want)
+		}
+		// A run_branch is only an implementing run's.
+		rb := "fugaro/" + id + "--x"
+		if got, ok := launchBranch(task.Spec{RunID: id, Mode: mode, RunBranch: rb}); ok != (want != "") {
+			t.Errorf("mode %q: launchBranch with run_branch = %q, %v", mode, got, ok)
+		}
 	}
 }

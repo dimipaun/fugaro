@@ -156,7 +156,12 @@ func TestSettingsMetaLayerBoundariesAreAccepted(t *testing.T) {
 		if key == "layer.defaults.agent.auth" {
 			continue // retired: the layer refuses the key whatever the value
 		}
+		// A level's effort is ignored, so the reader takes any value of it.
+		ignored := strings.HasPrefix(key, "layer.defaults.agent.levels.") && strings.HasSuffix(key, ".effort")
 		for _, c := range settingsMetaLayerBoundaries(t, m) {
+			if ignored && c.refused {
+				continue
+			}
 			t.Run(key+" "+c.what, func(t *testing.T) {
 				err := settingsMetaLayerReparse(t, key, c.value)
 				if c.refused {

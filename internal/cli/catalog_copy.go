@@ -276,14 +276,23 @@ var catalogCopyRace = func(ctx context.Context, b *blobx.Bucket, e config.Entry)
 
 // contextProgress is the context read's one line on w: rewritten in place on
 // a terminal, one line every 25 files otherwise so a log stays short. The
-// repository is the entry's own text, so it is made printable.
-func contextProgress(w io.Writer, repo string) func(commit string, done, total int) {
+// repository is the entry's own text, so it is made printable. end closes a
+// frame a failed read left open.
+func contextProgress(w io.Writer, repo string) (progress func(commit string, done, total int), end func()) {
 	tty := writerIsTerminal(w)
-	// Past the invocation log's tee: a rewritten frame is for the screen.
-	for t, ok := w.(*termTee); ok; t, ok = w.(*termTee) {
+	// Past the invocation log's tee on a terminal only: a rewritten frame is
+	// for the screen, a plain line is for the log too.
+	for t, ok := w.(*termTee); tty && ok; t, ok = w.(*termTee) {
 		w = t.w
 	}
 	repo = pluginwire.Printable(repo)
+	open := false
+	end = func() {
+		if open {
+			fmt.Fprintln(w)
+			open = false
+		}
+	}
 	return func(commit string, done, total int) {
 		if !tty && done%25 != 0 && done != total {
 			return
@@ -294,8 +303,9 @@ func contextProgress(w io.Writer, repo string) func(commit string, done, total i
 			return
 		}
 		fmt.Fprint(w, "\r\x1b[K"+line)
+		open = true
 		if done == total {
-			fmt.Fprintln(w)
+			end()
 		}
-	}
+	}, end
 }

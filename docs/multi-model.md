@@ -331,7 +331,7 @@ and the prices that entry already has. Nothing about §2 to §6 changes: a
 credential adds a second way for a call to name that route, not a second route.
 
 Credentials group into **pools**: a name, a strategy (`failover`, the default, or `round-robin`) and
-an ordered list of members, declared with `fugaro accounts pool add <name> <member>...` and read
+an ordered list of members, declared with `fugaro accounts pool add --shared <name> <member>...` and read
 with `fugaro accounts pool ls` ([project-claude-accounts.md](project-claude-accounts.md) §13). **A
 pool's members are all served by one half**: a run that is served by its own gateway cannot hand one
 call to the credentials service, and the other way round, so a pool that names a member of each is
