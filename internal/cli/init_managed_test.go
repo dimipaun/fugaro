@@ -1203,37 +1203,29 @@ func TestForgetRefusesAFenceTheMarksNoLongerAdmitTo(t *testing.T) {
 // (TestConfigOnlyKeepsTheManagedDeployerScope) and --print-vars prints it
 // (TestPrintVarsKeepsTheManagedDeployerScope).
 
-// TestConfigOnlyKeepsTheManagedDeployerScope: --config-only rewrites the
-// installation root's tfvars from a spec that never carries the deployer's
-// scope, and it reads no creation fact of its own, so the key can only come
-// from the document the workdir held — the carry in prepare. What it protects
-// is the reading: the document is the installation, and one that has lost the
-// key says the installation has no fence, which is what a later --print-vars
-// prints and what the Check 68 procedure reads.
+// TestConfigOnlyKeepsTheManagedDeployerScope: --config-only writes no tfvars
+// (D4690), so it cannot write the installation's document without the deployer's
+// scope. The first run is the control: a setup of a managed project writes the
+// key, so the check that the second run leaves no document is not vacuous.
 //
-// The first run is the control: a setup of a managed project writes the key,
-// so the second run's snapshot has something to carry.
-//
-// Mutation (run, restore): drop the CarriedManagedDeployerScoped loop from
-// prepare: the second run writes the key away and this fails.
+// Mutation (run, restore): make --config-only call readOutputs: the second run
+// rewrites the document and the file appears.
 func TestConfigOnlyKeepsTheManagedDeployerScope(t *testing.T) {
 	r := newInitRig(t)
 	r.managedRuns(t, initProjectName, initProject)
-	// The person at the terminal is what confirms the fixture's apply the flag
-	// used to (T11, docs/no-prompt-policy).
 	fakeTerminal(t)
 	if out, _, err := executeStdin(t, "", "setup"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if got := r.tfvars(t)["managed_deployer_scoped"]; got != true {
-		t.Fatalf("the fixture's own run wrote tfvars[managed_deployer_scoped] = %v, want true: without it the second run has nothing to carry and this test would pass for the wrong reason", got)
+		t.Fatalf("the fixture's own run wrote tfvars[managed_deployer_scoped] = %v, want true", got)
 	}
 	out, _, err := executeStdin(t, "", "update", "--config-only")
 	if err != nil {
 		t.Fatalf("update --config-only: %v\n%s", err, out)
 	}
-	if got := r.tfvars(t)["managed_deployer_scoped"]; got != true {
-		t.Errorf("tfvars[managed_deployer_scoped] = %v after --config-only, want true: the document now reads as an installation without the deployer's fence, and the next --print-vars prints that", got)
+	if _, err := os.Stat(filepath.Join(r.root(), infra.VarsFile)); err == nil {
+		t.Error("--config-only wrote the root's tfvars")
 	}
 }
 
