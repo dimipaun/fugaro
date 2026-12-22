@@ -534,3 +534,39 @@ func checkPersonalPool(rec PersonalPoolRecord, principal routing.Principal, pool
 	}
 	return nil
 }
+
+// personalPoolEntry is one record under a person's node: readable false is a
+// record that does not decode or names another node's principal or pool, which
+// counts as a pool and is never served, so a bad record cannot shrink the count
+// to one (R3a).
+type personalPoolEntry struct {
+	rec      PersonalPoolRecord
+	readable bool
+}
+
+// personalPoolsOf lists the subject's non-empty pools in this project (D4760,
+// R1). The subject is the verified principal, so it reaches the caller's own
+// node alone.
+func personalPoolsOf(ctx context.Context, db creds.DB, principal routing.Principal, project string) ([]personalPoolEntry, error) {
+	path := pathPersonalPools + "/" + personalSeg("principal id", principal.ID)
+	var raw map[string]json.RawMessage
+	if _, _, err := db.GetETag(ctx, path, &raw); err != nil {
+		return nil, fmt.Errorf("credsvc: reading %s: %w", path, err)
+	}
+	var out []personalPoolEntry
+	for key, v := range raw {
+		if len(v) == 0 || projectpolicy.IsNull(v) {
+			continue
+		}
+		var rec PersonalPoolRecord
+		if decodeStrict(v, &rec) != nil || checkPersonalPool(rec, principal, rec.Pool) != nil || budget.Key(rec.Pool) != key {
+			out = append(out, personalPoolEntry{})
+			continue
+		}
+		if rec.Project != project || len(rec.Members) == 0 {
+			continue
+		}
+		out = append(out, personalPoolEntry{rec: rec, readable: true})
+	}
+	return out, nil
+}

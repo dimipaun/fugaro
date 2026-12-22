@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
@@ -17,6 +18,46 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
+
+// shortReasons maps the leading words of each not-managed reason readFact and
+// readFactObject give to a form short enough for a one-line refusal. The phrase
+// nearest the start of the reason wins: some reasons embed marker-controlled
+// text after their own phrase, which must not pick the form.
+var shortReasons = []struct{ phrase, short string }{
+	{"no project name", "no project name"},
+	{"no GCP project", "no GCP project"},
+	{"no storage client", "no storage client"},
+	{"no Resource Manager client", "no Resource Manager client"},
+	{"cannot be read, so", "the GCP project cannot be read"},
+	{"came back with no number", "the GCP project has no number"},
+	{"carries no " + ProjectLabelKey + " label, so", "no " + ProjectLabelKey + " label"},
+	{"carries " + ProjectLabelKey + "=", ProjectLabelKey + " is not true"},
+	{"carries no " + gcp.LabelManaged + "=", "the runs bucket is not marked managed"},
+	{"belongs to project number", "the runs bucket is another project's"},
+	{"is not there, so", "no runs bucket"},
+	{"is not there (or", "no managed marker in the runs bucket"},
+	{"bigger than any marker", "the marker is too big"},
+	{"is not a marker", "the marker cannot be read"},
+	{"names project", "the marker names another project"},
+	{"this build knows versions", "the marker version is unknown"},
+	{"records no image build bound", "the marker records no image build bound"},
+	{"records no budget amount", "the marker records no valid budget"},
+	// checkMarkerShape normally refuses these markers first, so no case reaches it.
+	{"which only version", "the marker has a field its version lacks"},
+	{"reading ", "the managed read failed"},
+}
+
+// ShortReason is the short form of a not-managed reason IsManaged gave, for a
+// refusal that must fit one line, and "" for a reason it does not know.
+func ShortReason(reason string) string {
+	short, at := "", len(reason)+1
+	for _, r := range shortReasons {
+		if i := strings.Index(reason, r.phrase); i >= 0 && i < at {
+			short, at = r.short, i
+		}
+	}
+	return short
+}
 
 // markerMaxBytes bounds the marker read: the object is a few dozen bytes, and
 // anyone holding objectAdmin on the bucket could replace it.
