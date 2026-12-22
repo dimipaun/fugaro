@@ -238,7 +238,7 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 			})
 		}
 	}
-	return out, append(notes, dropCraftEffort(out, "")...)
+	return out, append(append(notes, dropCraftEffort(out, "")...), dropLevelEffort(out)...)
 }
 
 // dropCraftEffort removes every craft's effort from tree's agent.crafts and
@@ -260,6 +260,30 @@ func dropCraftEffort(tree map[string]any, prefix string) []IgnoredKeyNote {
 			Path: prefix + "agent.crafts." + name + ".effort",
 			Why:  prefix + "agent.crafts." + name + ".effort is ignored: set crafts." + name + ".effort in the local config",
 		})
+	}
+	return notes
+}
+
+// dropLevelEffort removes each review level's effort from tree's agent.levels
+// and notes it, naming the craft key that decides one now. A block that held
+// nothing else is left to the rigor mode, which the note says (D4642); the
+// level is never refused for it, which would end the default branch's runs.
+func dropLevelEffort(tree map[string]any) []IgnoredKeyNote {
+	agent, _ := tree["agent"].(map[string]any)
+	levels, _ := agent["levels"].(map[string]any)
+	var notes []IgnoredKeyNote
+	for _, name := range sortedKeys(levels) {
+		l, ok := levels[name].(map[string]any)
+		if _, has := l["effort"]; !ok || !has {
+			continue
+		}
+		delete(l, "effort")
+		path := "agent.levels." + name + ".effort"
+		why := path + " is ignored: set the craft's effort in the local config"
+		if !writesAKey(l) {
+			why = path + " is ignored: the level follows the rigor mode; set the craft's effort in the local config"
+		}
+		notes = append(notes, IgnoredKeyNote{Path: path, Why: why})
 	}
 	return notes
 }
