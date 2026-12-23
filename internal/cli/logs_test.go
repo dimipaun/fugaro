@@ -192,6 +192,15 @@ func TestLogsDockerLocalElsewhere(t *testing.T) {
 	if err != nil || strings.Count(out, "\n") != 1 || !strings.Contains(out, "my-mac") {
 		t.Fatalf("logs = %q, %v", out, err)
 	}
+	if out, _, err := execute(t, "logs", id, "--url"); err == nil || out != "" || !strings.Contains(err.Error(), "my-mac") {
+		t.Fatalf("logs --url = %q, %v", out, err)
+	}
+	if out, stderr, err := execute(t, "logs", id, "--json"); err != nil || out != "" || !strings.Contains(stderr, "my-mac") {
+		t.Fatalf("logs --json = %q, %q, %v", out, stderr, err)
+	}
+	if out, stderr, err := execute(t, "cancel", id); err == nil || !strings.Contains(err.Error(), "not following") {
+		t.Fatalf("cancel = %q, %q, %v", out, stderr, err)
+	}
 	if out, stderr, err := execute(t, "diagnose", id); err != nil || !strings.Contains(stderr, "my-mac") {
 		t.Fatalf("diagnose = %q, %q, %v", out, stderr, err)
 	}

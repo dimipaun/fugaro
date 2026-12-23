@@ -86,7 +86,16 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 	}
 	// Docker's logs are on the machine that launched the run (D4530).
 	if m, ok := localMachine(env, l.Execution); ok {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "run %s is on machine %s; its logs are only there\n", task.ShortRun(s.RunID()), m)
+		msg := fmt.Sprintf("run %s is on machine %s; its logs are only there", task.ShortRun(s.RunID()), m)
+		if o.url {
+			return userErr("%s", msg)
+		}
+		w := cmd.OutOrStdout()
+		if o.asJSON {
+			// stdout carries log entries only.
+			w = cmd.ErrOrStderr()
+		}
+		_, err := fmt.Fprintln(w, msg)
 		return err
 	}
 	if o.url {
