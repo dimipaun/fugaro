@@ -194,8 +194,8 @@ func TestUpdateMigratesAV3PolicyNodeAfterConfirmation(t *testing.T) {
 	if !strings.Contains(out, fmt.Sprintf("published (version 3) and rewritten in place as version %d", projectpolicy.Version)) {
 		t.Errorf("the confirmation diff does not say what it rewrote and as what:\n%s", out)
 	}
-	if !strings.Contains(out, "note: this rewrites the published policy node") {
-		t.Errorf("the write was not noted:\n%s", out)
+	if !strings.Contains(out, "this publish loosens") {
+		t.Errorf("the loosening was not named:\n%s", out)
 	}
 	if p := publishedPolicy(t, f); !slices.Contains(p.AllowRepos, "github/acme/hand-added") {
 		t.Errorf("the migration dropped the owner's own allow-list entry: %v", p.AllowRepos)
@@ -803,6 +803,7 @@ func TestPolicyStageMigratesImageMap(t *testing.T) {
 // own row was read as a difference like any other, the re-seed was offered for a
 // member the node has no value of, and every later update refused the same file.
 func TestUpdateConvergesAStaleGenerationWithAnImageMap(t *testing.T) {
+	fakeTerminal(t) // the publish also adds the file's providers, a loosening
 	f := newProjectFixture(t, imageMapConfigYAML)
 	node := currentPolicyNode()
 	withDerivedBitbucketBlock(t, f, node)

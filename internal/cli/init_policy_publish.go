@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -1078,10 +1079,8 @@ type policyCeiling struct {
 // orchestrator's guardrails (D1239, O4), which are caps of the same rule — what
 // bounds how much work a project's orchestrator sets going at once, which §4.1
 // rule 6 refuses in the words of its own body: "a command that would raise a cap
-// is refused, whichever command it is". A node's other members — base_branch,
-// routing, model_prices, the profiles, review_floor — decide where a run goes
-// and what it may do, and none of them is a ceiling a publish raises, so none of
-// them is what waits for a terminal here.
+// is refused, whichever command it is". Every other member a publish changes is
+// judged too, by its own classifier or by unknownWidening, which fails closed.
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
@@ -1704,22 +1703,163 @@ func policyAccountValues(p *projectpolicy.Policy) map[string]string {
 // rather than admitted to the boundary every later run of the project is
 // admitted by.
 func (m *policyMigration) loosening() []policyCeiling {
-	if m.pub == nil {
-		return nil
-	}
-	if m.firstPublish {
+	if m.firstPublish && m.pub != nil {
 		return []policyCeiling{{Member: projectpolicy.PathShared()}}
 	}
-	// The account keys and the grants are not ceilings, so settingsLoosens has
-	// nothing to say about them and their own comparisons are asked beside it:
-	// setting one is the same class of decision — who is admitted, and on whose
-	// credential — that the gate refuses here, and a credential, a pool, a
-	// craft's access, a cascade member or a grade's access this publish adds is
-	// the grant itself (policyCraftWidening, D2617).
-	out := policyLoosening(m.node, m.pub.pol)
-	out = append(out, policyAccountWidening(m.node, m.pub.pol)...)
-	out = append(out, policyFollowupWidening(m.node, m.pub.pol)...)
-	return append(out, policyCraftWidening(m.node, m.pub.pol, m.lc)...)
+	if !m.writesNode() {
+		return nil
+	}
+	old, new, err := m.judged()
+	if err != nil {
+		// What cannot be judged is a loosening of the whole node.
+		return []policyCeiling{{Member: projectpolicy.PathShared()}}
+	}
+	return policyLooseningBetween(old, new, m.lc)
+}
+
+// judged is the two policies a write is judged between: the published node put
+// through the release's own migrations with nothing from the local config, and
+// what this run would write, derived members included (#5928).
+func (m *policyMigration) judged() (old, new *projectpolicy.Policy, err error) {
+	old = m.node
+	if m.raw != nil {
+		node, err := releaseConstants(m.raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		if node, _, err = projectpolicy.Migrate(node); err != nil {
+			return nil, nil, err
+		}
+		patched, _, _, err := nodeGradeMigration(node, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+		if patched != nil {
+			node = patched
+		}
+		if retired, changed, err := projectpolicy.RetireRelease2(node); err != nil {
+			return nil, nil, err
+		} else if changed {
+			node = retired
+		}
+		if old, err = decodedNode(node); err != nil {
+			return nil, nil, err
+		}
+	}
+	switch {
+	case m.pub != nil && m.pub.body != nil:
+		new, err = decodedNode(m.pub.body)
+	case m.pub != nil:
+		new = m.pub.pol
+	default:
+		new, err = decodedNode(m.moved)
+	}
+	return old, new, err
+}
+
+func decodedNode(raw []byte) (*projectpolicy.Policy, error) {
+	p, found, err := projectpolicy.Decode(raw)
+	if err == nil && (!found || p == nil) {
+		err = errors.New("the policy node is empty")
+	}
+	return p, err
+}
+
+// policyLooseningBetween is what a write of new over old loosens. The account
+// keys, follow-up trust and grants are not ceilings, so their own comparisons
+// are asked beside settingsLoosens (D2617).
+func policyLooseningBetween(old, new *projectpolicy.Policy, lc *localcfg.Config) []policyCeiling {
+	out := policyLoosening(old, new)
+	out = append(out, policyAccountWidening(old, new)...)
+	out = append(out, policyFollowupWidening(old, new)...)
+	out = append(out, policyCraftWidening(old, new, lc)...)
+	return append(out, unknownWidening(old, new)...)
+}
+
+// unknownWidening is one entry per top-level member that differs in a part no
+// classifier reads: it counts as a loosening, so a new member fails closed.
+func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || new == nil {
+		return nil
+	}
+	a, b := unreadByClassifiers(old, new), unreadByClassifiers(new, old)
+	var out []policyCeiling
+	for _, key := range slices.Sorted(maps.Keys(projectpolicy.KnownTopLevelKeys)) {
+		if a[key] != b[key] {
+			out = append(out, policyCeiling{Member: key})
+		}
+	}
+	return out
+}
+
+// unreadByClassifiers is p's members, normalised, with what a classifier reads
+// cleared. other is the side it is compared with: a pool only one side has is
+// the craft classifier's (added) or a narrowing (removed).
+func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
+	c := *p
+	c.Budget = projectpolicy.Budget{}
+	c.ImageEgress = nil
+	// Which repository an image is for moves on most updates (D4850).
+	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
+	c.DefaultClaudeAccount, c.ClaudeAccountStages = "", nil
+	c.Followup, c.CraftCredentials, c.BitbucketProjectPins = nil, nil, nil
+	if p.Orchestrator != nil {
+		o := *p.Orchestrator
+		o.MaxRunning, o.BatchSize, o.SpawnPerMinute, o.SpawnPerHour, o.SpawnPerDay = 0, 0, 0, 0, 0
+		o.DecisionModelPerClass = maps.Clone(o.DecisionModelPerClass)
+		for _, class := range policy.DecisionClasses {
+			delete(o.DecisionModelPerClass, class)
+		}
+		c.Orchestrator = &o
+	}
+	if p.Pause != nil {
+		pause := *p.Pause
+		pause.OnExhausted = slices.DeleteFunc(slices.Clone(pause.OnExhausted), func(step string) bool {
+			_, _, ok := projectpolicy.ContinueStep(step)
+			return ok
+		})
+		c.Pause = &pause
+	}
+	if p.Crafts != nil {
+		crafts := *p.Crafts
+		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {
+			craft.Access = ""
+		}
+		c.Crafts = nil
+		if crafts != (config.Crafts{}) {
+			c.Crafts = &crafts
+		}
+	}
+	if p.Credentials != nil {
+		cred := *p.Credentials
+		cred.Backoff, cred.StopAfterExhaustionPerWindow, cred.ConcurrencyPerToken = nil, nil, nil
+		c.Credentials = nil
+		if jsonText(cred) != "" {
+			c.Credentials = &cred
+		}
+	}
+	c.CraftPools = nil
+	for _, pool := range p.CraftPools {
+		if slices.ContainsFunc(other.CraftPools, func(q config.Pool) bool { return q.Name == pool.Name }) {
+			pool.Members, pool.Strategy, pool.Owner, pool.AllowedUsers, pool.LegacyOpen = nil, "", "", nil, false
+			c.CraftPools = append(c.CraftPools, pool)
+		}
+	}
+	slices.SortFunc(c.CraftPools, func(a, b config.Pool) int { return strings.Compare(a.Name, b.Name) })
+	var doc map[string]json.RawMessage
+	b, err := json.Marshal(&c)
+	if err == nil {
+		err = json.Unmarshal(b, &doc)
+	}
+	out := map[string]string{}
+	if err != nil {
+		// Unequal on both sides of a comparison: fail closed.
+		out["version"] = fmt.Sprintf("unreadable %p", p)
+	}
+	for key, v := range doc {
+		out[key] = jsonText(v)
+	}
+	return out
 }
 
 // grantOnly is whether the whole of this publish's loosening is grants — the
@@ -1752,7 +1892,8 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
+	old, new, err := m.judged()
+	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyAccountWidening(old, new)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
@@ -1799,7 +1940,8 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
+	old, new, err := m.judged()
+	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyCraftWidening(old, new, m.lc)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
 }
 
 // looseningWhy is the line a publish that loosens the node prints at a
@@ -1817,6 +1959,10 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 	for i, c := range loosening {
 		if i > 0 {
 			b.WriteString("; ")
+		}
+		if c.Was == "" && c.Now == "" {
+			b.WriteString(c.Member + " changed")
+			continue
 		}
 		fmt.Fprintf(&b, "%s %s -> %s", c.Member, c.Was, c.Now)
 	}

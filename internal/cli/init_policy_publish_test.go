@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -4071,5 +4072,196 @@ func TestPolicyDriftStillSeesEnforce(t *testing.T) {
 func TestPolicyDriftNoBudgetBlock(t *testing.T) {
 	if d := driftOfMode("", ""); len(d) != 1 {
 		t.Fatalf("a node with no mode must still drift: %v", d)
+	}
+}
+
+// fillValue sets v to some non-zero value.
+func fillValue(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillValue(v.Elem())
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Field(i).CanSet() {
+				fillValue(v.Field(i))
+			}
+		}
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillValue(v.Index(0))
+	case reflect.Map:
+		k, e := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fillValue(k)
+		fillValue(e)
+		v.Set(reflect.MakeMap(v.Type()))
+		v.SetMapIndex(k, e)
+	case reflect.String:
+		v.SetString("x")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int64:
+		v.SetInt(1)
+	case reflect.Float64:
+		v.SetFloat(1)
+	}
+}
+
+// TestPolicyLooseningFailsClosedOnAnUnknownMember: every member of the node is
+// either read by a classifier, exempt (the image members, D4850), or a
+// loosening when it differs, so a new member fails closed.
+func TestPolicyLooseningFailsClosedOnAnUnknownMember(t *testing.T) {
+	classified := []string{"budget", "orchestrator", "image_egress", "pause", "followup", "default_claude_account",
+		"claude_account_stages", "crafts", "craft_credentials", "craft_pools", "credentials", "bitbucket_project_pins",
+		"image_catalog", "image_map", "repo_images", "workflow_images"}
+	fields := map[string]int{}
+	typ := reflect.TypeFor[projectpolicy.Policy]()
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		fields[name] = i
+	}
+	for key := range projectpolicy.KnownTopLevelKeys {
+		i, ok := fields[key]
+		if !ok || slices.Contains(classified, key) {
+			continue // model_grades is retired and has no field
+		}
+		set := &projectpolicy.Policy{}
+		fillValue(reflect.ValueOf(set).Elem().Field(i))
+		for _, pair := range [][2]*projectpolicy.Policy{{{}, set}, {set, {}}} {
+			got := policyLooseningBetween(pair[0], pair[1], nil)
+			if !slices.ContainsFunc(got, func(c policyCeiling) bool { return c.Member == key }) {
+				t.Errorf("%s differs and is no loosening: %+v", key, got)
+			}
+		}
+	}
+	// The part of a classified member its classifier does not read.
+	old := &projectpolicy.Policy{Crafts: &config.Crafts{Coder: config.Craft{Model: "a"}}, CraftPools: []config.Pool{{Name: "p"}}}
+	now := &projectpolicy.Policy{Crafts: &config.Crafts{Coder: config.Craft{Model: "b"}}, CraftPools: []config.Pool{{Name: "p", Rule: "ordered"}}}
+	if got := policyCeilingNames(policyLooseningBetween(old, now, nil)); got != "craft_pools, crafts" {
+		t.Errorf("unread parts = %q, want craft_pools, crafts", got)
+	}
+}
+
+func TestPolicyLooseningExemptsTheImageMembers(t *testing.T) {
+	now := &projectpolicy.Policy{
+		ImageCatalog: &projectpolicy.ImageCatalog{},
+		ImageMap:     projectpolicy.ImageMap{"a": "b"}, RepoImages: projectpolicy.RepoImages{"a": "b"},
+		WorkflowImages: projectpolicy.WorkflowImages{"a": "b"},
+	}
+	if got := policyLooseningBetween(&projectpolicy.Policy{}, now, nil); len(got) != 0 {
+		t.Errorf("an image member counted: %+v", got)
+	}
+}
+
+func TestGrantOnlyIsFalseForAnUnknownMember(t *testing.T) {
+	m := &policyMigration{node: &projectpolicy.Policy{}, pub: &policyPublish{pol: &projectpolicy.Policy{
+		CraftCredentials: []config.Credential{{Name: "c", Type: "t"}}, VerifierAccounts: []string{"v"},
+	}}}
+	loosening := m.loosening()
+	if m.grantOnly(loosening) || m.accountChoiceOnly(loosening) {
+		t.Errorf("an unknown member was waived: %+v", loosening)
+	}
+}
+
+func noTerminalCron(t *testing.T) {
+	t.Helper()
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "")
+}
+
+func TestPolicyLooseningModelPricesWithNoTerminalIsCut(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "")
+	rewriteProjectConfig(t, f, "model_prices: {some/model: {input_per_m: 1, output_per_m: 2}}\n")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(5))
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "a widening needs a terminal") || len(publishedPolicy(t, f).Prices) != 0 {
+		t.Errorf("the price was published with nobody present:\n%s", out)
+	}
+}
+
+// TestPolicyLooseningCountsADerivedVerifierAccount: a migration-only update
+// publishes no member derived from this machine's config with nobody present.
+func TestPolicyLooseningCountsADerivedVerifierAccount(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "")
+	rewriteProjectConfig(t, f, "verifier_accounts: [verifier@acme.iam.gserviceaccount.com]\n")
+	node := v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
+		"allow_repos": []string{"github/acme/app"}})
+	f.db.Set(projectpolicy.PathShared(), node)
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if p := publishedPolicy(t, f); len(p.VerifierAccounts) != 0 {
+		t.Errorf("the derived verifier was published:\n%s", out)
+	}
+	if !strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("no line says why:\n%s", out)
+	}
+}
+
+func TestUnattendedMigrationOnlyUpdateStillPublishes(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
+		"allow_repos": []string{"github/acme/app"}}))
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if v := nodeVersionOn(t, f.db); v != projectpolicy.Version || strings.Contains(out, "warning: ") {
+		t.Errorf("version %d, want a clean migration:\n%s", v, out)
+	}
+}
+
+func TestUnattendedGradeMigrationStillPublishes(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "")
+	node := staleBudgetNodeAt(5)
+	node["model_grades"] = map[string]any{"standard": map[string]any{"model": "claude-sonnet-4-6"}}
+	f.db.Set(projectpolicy.PathShared(), node)
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if p := publishedPolicy(t, f); len(p.Engines) != 1 || strings.Contains(out, "warning: ") {
+		t.Errorf("engines %v, want the grade migrated:\n%s", p.Engines, out)
+	}
+}
+
+// TestNeedsDerivedMigrationWithNoTerminalIsCut: F24c, a node that needs its
+// Bitbucket block from the local config is left for the owner's own update.
+func TestNeedsDerivedMigrationWithNoTerminalIsCut(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
+		"allow_repos": []string{"*"}}))
+	rewriteProjectConfig(t, f, "bitbucket_api_roots: [https://api.bitbucket.org/2.0]\n")
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if v := nodeVersionOn(t, f.db); v != 3 || !strings.Contains(out, "run fugaro update at a terminal") {
+		t.Errorf("version %d, want the node left and the command named:\n%s", v, out)
+	}
+}
+
+// TestManagedAgentUpdateRefusedForADerivedMember pins F24d.
+func TestManagedAgentUpdateRefusedForADerivedMember(t *testing.T) {
+	m := &policyMigration{raw: []byte(`{"version":3,"budget":{"mode":"enforce"},"allow_repos":[]}`)}
+	var err error
+	if m.moved, _, err = projectpolicy.Migrate([]byte(`{"version":3,"budget":{"mode":"enforce"},"allow_repos":[],"verifier_accounts":["v@a.iam.gserviceaccount.com"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	var agent *initflow.AgentError
+	if err := m.refuseGrantsInAnAgentSession(initflow.Conditions{Agent: "CLAUDECODE"}); !errors.As(err, &agent) {
+		t.Errorf("err = %v, want the agent refusal", err)
 	}
 }

@@ -1527,7 +1527,25 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	if m.moved == nil || m.raw == nil {
 		return nil
 	}
-	node := m.raw
+	node, err := releaseConstants(m.raw)
+	if err != nil {
+		return nil
+	}
+	moved, changes, err := projectpolicy.Migrate(node)
+	if err != nil || len(changes) == 0 || policyNodeNeedsDerived(moved, m.from) {
+		return nil
+	}
+	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
+		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs}
+	if m.generations != nil {
+		out.path, out.importCloneURLs = "", nil
+	}
+	return out
+}
+
+// releaseConstants is the published node with the members a release adds from no
+// config: the two mobile constants, where the node lacks them.
+func releaseConstants(node []byte) ([]byte, error) {
 	for _, member := range []struct {
 		key string
 		v   any
@@ -1540,19 +1558,10 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 		}
 		var err error
 		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
-			return nil
+			return nil, err
 		}
 	}
-	moved, changes, err := projectpolicy.Migrate(node)
-	if err != nil || len(changes) == 0 || policyNodeNeedsDerived(moved, m.from) {
-		return nil
-	}
-	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
-		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs}
-	if m.generations != nil {
-		out.path, out.importCloneURLs = "", nil
-	}
-	return out
+	return node, nil
 }
 
 // policyNodeNeedsDerived is whether a node, judged from the node alone, needs a
