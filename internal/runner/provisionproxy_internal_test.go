@@ -130,6 +130,7 @@ func TestProvisionFenceAndMise(t *testing.T) {
 	if !slices.Equal(proxied, []bool{true, true}) || stepToken(r) != "" {
 		t.Errorf("proxied = %v, token after = %q; want both mise calls proxied, then closed", proxied, stepToken(r))
 	}
+	r.closeEgress()
 	r.provNet = nil
 	if argv := r.miseFence(); slices.Contains(argv, "--keep-network") {
 		t.Errorf("miseFence with no proxy = %v, want no network", argv)
@@ -146,6 +147,7 @@ func TestProvisionProxyFailsClosedAndCloudUnchanged(t *testing.T) {
 		t.Errorf("cloud miseFence = %v, want the job's network", argv)
 	}
 	egressHostResolve = fixedResolver()
+	r.closeEgress()
 	r.provNet = nil
 	if err := r.startProvisionProxy(context.Background()); err == nil || r.provNet != nil {
 		t.Errorf("startProvisionProxy with no host address = %v, want a refusal", err)
