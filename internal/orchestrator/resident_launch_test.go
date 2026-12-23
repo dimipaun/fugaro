@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -56,7 +57,7 @@ func TestResidentRequestsCarryOutANodesOwnReissue(t *testing.T) {
 	if !slices.Equal(l.asked, []string{residentRun}) {
 		t.Fatalf("the launcher was asked for %v, and the node records the attempt under %q: a re-issue is the same launch and never a second one", l.asked, residentRun)
 	}
-	if len(l.specs) != 1 || l.specs[0] != orchestrator.SpecOf(w) {
+	if len(l.specs) != 1 || !reflect.DeepEqual(l.specs[0], orchestrator.SpecOf(w)) {
 		t.Errorf("the launcher was handed %+v, and the node holds %+v: what a launcher starts is the spec the state carries", l.specs, orchestrator.SpecOf(w))
 	}
 

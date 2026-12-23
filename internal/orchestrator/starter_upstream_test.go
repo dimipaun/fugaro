@@ -5,7 +5,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -60,5 +62,34 @@ func TestStarterUpstreamFromTheCycle(t *testing.T) {
 	h.step()
 	if got := h.state(); len(got.Intents) != 1 {
 		t.Fatalf("the cycle's starter started %+v", got.Intents)
+	}
+}
+
+// The stalled step builds its own starter: without the upstream it would refuse
+// every item that carries a context.
+func TestStarterUpstreamFromTheStalledStep(t *testing.T) {
+	now := o6Now()
+	w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	w.Context = []string{"owner/lib@main"}
+	w.Approved.SpecDigest = orchestrator.SpecDigest(w)
+	it.SpecDigest = w.Approved.SpecDigest
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now, "20261107-120500-ff01")
+	seams := &stalledSeams{read: stalledOnce(42, failure.VerifyTimeout)}
+	h.tick.Stalled, h.tick.Upstream = seams.seams(), noUpstream
+	if rep := h.step(); rep.Stalled != 1 || len(seams.launch) != 1 {
+		t.Fatalf("the stalled step started %d follow-ups", len(seams.launch))
+	}
+	// A follow-up reads no context, so nothing is pinned or resolved for it.
+	if got := intentByID(t, h.state(), "wi-1:2").Context; got != nil {
+		t.Fatalf("the follow-up's intent pinned %v", got)
+	}
+}
+
+// One item whose context cannot be pinned is reported and left alone.
+func TestStarterUpstreamPinFailureLeavesTheCycleGoing(t *testing.T) {
+	h := upHarness(t, orchestrator.PhaseDone, nil, func(w *orchestrator.WorkItem) { w.Context = []string{"owner/lib@main"} })
+	rep := h.step()
+	if !errors.Is(rep.PinErr, orchestrator.ErrContextPin) || len(h.state().Intents) != 0 {
+		t.Fatalf("PinErr %v, intents %+v", rep.PinErr, h.state().Intents)
 	}
 }

@@ -1967,11 +1967,16 @@ func (s *Server) verifySlipOfCall(ctx context.Context, r *http.Request, id Ident
 // learns it.
 func (s *Server) refuseIdentity(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	var ended *RunEnded
+	var local *localRefusal
 	switch {
+	case errors.As(err, &local):
+		// Both identities are verified, so the refusal is audited.
+		purpose, credential := routeAct(r.URL.Path)
+		s.refuseCall(ctx, w, local.id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
 	case errors.As(err, &ended):
 		s.forgetRun(ctx, ended.Slug, ended.Run)
 		s.endEndedRunsSlip(ctx, r, ended)
-		s.refuse(w, StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+		s.refuse(w, StatusUnverified, ErrorRunEnded, err.Error())
 	case errors.Is(err, ErrUnverifiedJob):
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
 	case errors.Is(err, ErrUnverified):
