@@ -60,6 +60,12 @@ type bumpResult struct {
 // checkout holds yaml. verdict is the reviewer's.
 func bumpRun(t *testing.T, yaml, verdict string, names ...string) bumpResult {
 	t.Helper()
+	return bumpRunContext(t, "acme/lib", yaml, verdict, names...)
+}
+
+// bumpRunContext is bumpRun with the task's context entry given.
+func bumpRunContext(t *testing.T, entry, yaml, verdict string, names ...string) bumpResult {
+	t.Helper()
 	fu := followUpHarness(t, "", nil)
 	runner.SetContextCheckouts(t, func(work string) error {
 		dir := runner.ContextRepoDir(work, "acme/lib")
@@ -73,7 +79,7 @@ func bumpRun(t *testing.T, yaml, verdict string, names ...string) bumpResult {
 		return nil
 	})
 	fu.followUpRecipe(t, bumpID, runID, "Add a feature", nil, func(s *task.Spec) {
-		s.PublicationInputs, s.ContextRepos = bumpInputs, []string{"acme/lib"}
+		s.PublicationInputs, s.ContextRepos = bumpInputs, []string{entry}
 		for _, n := range names {
 			s.ReleaseBump = append(s.ReleaseBump, task.ReleaseBump{Name: n})
 		}
@@ -228,6 +234,22 @@ func TestReleaseBumpCap(t *testing.T) {
 	runner.SetReleaseCap(t, 200*time.Millisecond)
 	res := bumpRun(t, upstreamYAML(t, [2]string{"lib-api", "sleep 60"}), "ship", "lib-api")
 	if res.rec.Status != runstore.StatusFailed || !strings.Contains(res.rec.Reason, "ran over") {
+		t.Errorf("status %s, reason %q", res.rec.Status, res.rec.Reason)
+	}
+}
+
+// A pinned entry is not the default branch, so its released list is not run.
+func TestReleaseBumpPinnedContext(t *testing.T) {
+	res := bumpRunContext(t, "acme/lib@"+strings.Repeat("a", 40), upstreamYAML(t, [2]string{"lib-api", "echo 1.0"}), "ship", "lib-api")
+	if res.rec.Status != runstore.StatusFailed || !strings.Contains(res.rec.Reason, "unpinned context repository") || len(res.prompts) != 0 {
+		t.Errorf("status %s, reason %q", res.rec.Status, res.rec.Reason)
+	}
+}
+
+// Every line kept is a good version, so only the cap refuses the output.
+func TestReleaseBumpOutputCap(t *testing.T) {
+	res := bumpRun(t, upstreamYAML(t, [2]string{"lib-api", "yes 1.0 | head -n 100000"}), "ship", "lib-api")
+	if res.rec.Status != runstore.StatusFailed || !strings.Contains(res.rec.Reason, "no valid version") {
 		t.Errorf("status %s, reason %q", res.rec.Status, res.rec.Reason)
 	}
 }

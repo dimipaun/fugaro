@@ -26,7 +26,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | A bump's halt, failure or refused launch blocks the item, and no bump intent is read as the item's newest attempt, so `nextAttempt` never retries it as a fresh one | B7, B8 |
 | A bump intent is re-issued only through `FollowUpLauncher`; the item launcher refuses a spec with `PR` | B7, B5 |
 | A downstream whose approval is spent is still bumped, as a ladder run is | B7 |
-| `released` runs with no secret, no git or model credential, a fresh `HOME`, under `childFence`, in the upstream's default-branch checkout, for at most 2 minutes | B2 |
+| `released` runs with no secret, no git or model credential, a fresh `HOME`, under `childFence` without the image's services, in the upstream's default-branch checkout, for at most 2 minutes | B2 |
 | A bump spends none of the approval's attempts and starts only with room in the cycle | B7, B4 |
 | A downstream launched after its upstream merged is still bumped; a bumped one is not bumped again | B4 |
 | The eighth `release_pending` try blocks the item with a note naming the release | B8 |

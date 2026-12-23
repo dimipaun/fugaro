@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/failure"
+	jobfence "github.com/dimipaun/fugaro/internal/fence"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -84,13 +85,18 @@ func (r *run) releasedVersion(ctx context.Context, in task.PublicationInput) (ve
 	}
 	defer os.RemoveAll(home)
 	env := r.releasedEnv(home, in)
-	cctx, cancel := context.WithTimeout(ctx, releaseCap)
+	deadline, byReserve := r.budget.StepDeadline(releaseCap)
+	cctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	var out *cappedBuffer
 	for _, command := range commands {
 		out = &cappedBuffer{max: versionOutputCap}
 		code, err := procgroup.Run(cctx, r.releasedCmd(dir, command, env, out))
 		switch {
+		case byReserve && errors.Is(cctx.Err(), context.DeadlineExceeded):
+			return "", true, fmt.Errorf("the run's time budget ended during the released command of %s", in.Repo)
+		case ctx.Err() != nil:
+			return "", true, fmt.Errorf("the run was interrupted during the released command of %s", in.Repo)
 		case cctx.Err() != nil:
 			return "", true, fmt.Errorf("the released command of %s ran over %s", in.Repo, releaseCap)
 		case err != nil:
@@ -159,8 +165,17 @@ func (r *run) releasedEnv(home string, in task.PublicationInput) []string {
 	return env
 }
 
+// releaseFence is childFence without the image's services: released needs
+// none, and their start fails in its fresh HOME and eats the cap.
+func (r *run) releaseFence() []string {
+	if !r.isolated() {
+		return nil
+	}
+	return jobfence.Argv(jobfence.Options{Egress: r.egressList, EgressSocket: r.egressSock})
+}
+
 func (r *run) releasedCmd(dir, command string, env []string, stdout *cappedBuffer) procgroup.Cmd {
-	return procgroup.Cmd{Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: dir, Env: env, Stdout: stdout}
+	return procgroup.Cmd{Name: "sh", Args: []string{"-c", command}, Fence: r.releaseFence(), Dir: dir, Env: env, Stdout: stdout}
 }
 
 // recordBumped records the pins a ready bump run replaced.
