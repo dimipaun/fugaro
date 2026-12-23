@@ -1583,7 +1583,8 @@ func policyCraftWidening(old, new *projectpolicy.Policy, lc *localcfg.Config) []
 		}
 		out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 	}
-	return append(out, effortWidening(old, new)...)
+	out = append(out, effortWidening(old, new)...)
+	return append(out, craftMaxOutputWidening(old, new)...)
 }
 
 // effortWidening is the crafts and engine crafts whose effective effort new
@@ -1624,6 +1625,37 @@ func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
 				continue // the crafts' own line above says it
 			}
 			add("engines "+name+" "+craft+".effort", cmp.Or(x, was.Inherited(craft).Effort), cmp.Or(y, now.Inherited(craft).Effort))
+		}
+	}
+	return out
+}
+
+// craftMaxOutputWidening is the crafts whose effective output limit new sets,
+// raises or removes: only a cut of a set value is no loosening, because even a
+// first value can lift a repository's tightening the node does not show (R8).
+func craftMaxOutputWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || new == nil {
+		return nil
+	}
+	limit := func(p *projectpolicy.Policy, craft string) (n int64) {
+		if p.Crafts != nil {
+			for ; craft != "" && n == 0; craft = config.CraftParent(craft) {
+				n = p.Crafts.Of(craft).MaxOutputTokens
+			}
+		}
+		return n
+	}
+	text := func(n int64) string {
+		if n == 0 {
+			return "(not set)"
+		}
+		return strconv.FormatInt(n, 10)
+	}
+	var out []policyCeiling
+	for _, craft := range config.CraftNames {
+		was, now := limit(old, craft), limit(new, craft)
+		if now != was && (was == 0 || now == 0 || now > was) {
+			out = append(out, policyCeiling{Member: "crafts " + craft + ".max_output_tokens", Was: text(was), Now: text(now)})
 		}
 	}
 	return out
@@ -1859,7 +1891,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0 && len(effortWidening(m.node, m.pub.pol)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0 && len(effortWidening(m.node, m.pub.pol)) == 0 && len(craftMaxOutputWidening(m.node, m.pub.pol)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
