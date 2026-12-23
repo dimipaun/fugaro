@@ -163,6 +163,9 @@ type IntentOp struct {
 	// Context and PublicationInputs travel with the declaration alone.
 	Context           []string           `json:"context,omitempty"`
 	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
+	// PR and ReleaseBump are a bump's, and travel with its declaration too.
+	PR          int           `json:"pr,omitempty"`
+	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 }
 
 // ApproveOp is a person's go for one work item. It carries the digest the
@@ -341,7 +344,7 @@ func foldWrite(class Class, s State, ops []Op) bool {
 func outcomesOnly(s State, w *WorkItemOp) bool {
 	if w == nil || w.Intent == nil || w.Intent.Outcome == nil ||
 		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil ||
-		w.Intent.Context != nil || w.Intent.PublicationInputs != nil {
+		w.Intent.Context != nil || w.Intent.PublicationInputs != nil || w.Intent.PR != 0 || w.Intent.ReleaseBump != nil {
 		return false
 	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
@@ -589,6 +592,8 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 // write, while the first attempt clears nothing, so a second failure needs a
 // person's new approval.
 //
+// A bump (one carrying a pr or a release_bump) is commitBump's instead.
+//
 // A declaration is refused unless the item is queued and no attempt of it is
 // still in flight: an intent is the record of a run, so one without an outcome
 // is a run that has not reported, and a second attempt under it would spend an
@@ -603,7 +608,7 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		if s.Intents[j].ID != op.ID {
 			continue
 		}
-		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil {
+		if op.RunID != nil || op.SpecDigest != nil || op.ApprovalAt != nil || op.Context != nil || op.PublicationInputs != nil || op.PR != 0 || op.ReleaseBump != nil {
 			return fmt.Errorf("%w: the intent %q is declared once, and re-declaring it would mint a second launch under it", ErrIntentDeclared, safetext.OneLine(op.ID))
 		}
 		if op.Outcome == nil {
@@ -620,6 +625,9 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	}
 	if op.Outcome != nil {
 		return fmt.Errorf("%w: an intent is declared before the run reports anything", ErrInvalid)
+	}
+	if op.PR != 0 || op.ReleaseBump != nil {
+		return commitBump(s, w, op, a)
 	}
 	if w.Approved == nil {
 		return fmt.Errorf("%w: %q has no standing approval, and a cycle launches nothing else", ErrActorNotAllowed, w.ID)
@@ -650,16 +658,7 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 	if open := openIntent(s.Intents, w.ID); open != "" {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
-	s.Intents = append(s.Intents, Intent{
-		ID:         op.ID,
-		RunID:      *op.RunID,
-		SpecDigest: *op.SpecDigest,
-		ApprovalAt: approval.At,
-		At:         stamp(a.Now),
-
-		Context:           slices.Clone(op.Context),
-		PublicationInputs: slices.Clone(op.PublicationInputs),
-	})
+	appendIntent(s, op, approval.At, a)
 	w.RunID = *op.RunID
 	w.Attempts = attempt
 	w.Phase = PhaseRunning
@@ -668,6 +667,54 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		w.SpentApprovalAt = &spent
 		w.Approved = nil
 	}
+	return nil
+}
+
+func appendIntent(s *State, op IntentOp, approvalAt time.Time, a Actor) {
+	s.Intents = append(s.Intents, Intent{
+		ID:         op.ID,
+		RunID:      *op.RunID,
+		SpecDigest: *op.SpecDigest,
+		ApprovalAt: approvalAt,
+		At:         stamp(a.Now),
+
+		Context:           slices.Clone(op.Context),
+		PublicationInputs: slices.Clone(op.PublicationInputs),
+		PR:                op.PR,
+		ReleaseBump:       slices.Clone(op.ReleaseBump),
+	})
+}
+
+// commitBump records a bump, the item's own follow-up on its pull request. It
+// runs under the approval standing or spent, as a ladder run does, spends none
+// of its attempts and leaves the item in review. The item's run_id stays the
+// run that opened the pull request: the merge read finds the number there, and
+// a bump that never starts would otherwise lose it.
+func commitBump(s *State, w *WorkItem, op IntentOp, a Actor) error {
+	if op.PR <= 0 || len(op.ReleaseBump) == 0 {
+		return fmt.Errorf("%w: a bump's intent carries both its pull request and its release_bump", ErrInvalid)
+	}
+	at, ok := ladderCoveredAt(*w)
+	if !ok {
+		return fmt.Errorf("%w: %q was never approved, or its approval was cleared", ErrActorNotAllowed, w.ID)
+	}
+	if !at.Equal(*op.ApprovalAt) {
+		return fmt.Errorf("%w: the bump names the approval from %s and the item's is from %s", ErrDigestMismatch, stamp(*op.ApprovalAt).Format(time.RFC3339), at.Format(time.RFC3339))
+	}
+	if covered, ok := ladderCoveredDigest(*s, *w, at); !ok || covered != *op.SpecDigest || SpecDigest(*w) != covered {
+		return fmt.Errorf("%w: the launch spec is not the one the approval covers, so nothing may start under it", ErrDigestMismatch)
+	}
+	if next := attemptsCommitted(*s, w.ID) + 1; IntentAttempt(op.ID) != next {
+		return fmt.Errorf("%w: attempt %d is being declared and the item's next attempt is %d", ErrInvalid, IntentAttempt(op.ID), next)
+	}
+	if w.Phase != PhaseReview {
+		return fmt.Errorf("%w: the item is %s, and a bump starts from %s", ErrInvalid, w.Phase, PhaseReview)
+	}
+	if open := openIntent(s.Intents, w.ID); open != "" {
+		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
+	}
+	appendIntent(s, op, at, a)
+	w.Attempts = IntentAttempt(op.ID)
 	return nil
 }
 

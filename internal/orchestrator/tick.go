@@ -2895,7 +2895,7 @@ func ambiguousResult(s State, w WorkItem) (Intent, bool) {
 func newestAttempt(s State, itemID string) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID {
+		if IntentItem(it.ID) != itemID || it.isBump() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {

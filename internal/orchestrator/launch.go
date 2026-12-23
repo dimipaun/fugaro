@@ -257,6 +257,10 @@ const (
 	// ActionReissue starts an attempt whose run id is already recorded and
 	// whose run never started. It is the same launch, not a second one.
 	ActionReissue ActionKind = "reissue"
+	// ActionBump follows up an item in review on its pull request, to replace
+	// an upstream's prerelease pin. Its Spec carries the PR, ReleaseBump,
+	// Context and PublicationInputs the intent records.
+	ActionBump ActionKind = "bump"
 	// ActionAbandon closes an attempt nothing may start.
 	ActionAbandon ActionKind = "abandon"
 )
@@ -602,6 +606,9 @@ var ErrItemClaimed = errors.New("orchestrator: another orchestrator holds the it
 // whole of what makes a daemon that dies mid-cycle spend once (D1231).
 type Starter struct {
 	Launcher Launcher
+	// FollowUp starts a run on an item's pull request (Spec.PR). A starter
+	// without it starts none: Launcher is never asked to.
+	FollowUp FollowUpLauncher
 	Commit   CommitFunc
 	Mint     MintFunc
 	// Claims is the project's claims (claim.go, D3209), taken before an item's
@@ -647,7 +654,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
 	}
 	switch a.Kind {
-	case ActionLaunch, ActionRetry:
+	case ActionLaunch, ActionRetry, ActionBump:
 		if err := d.claim(ctx, s, a.ItemID); err != nil {
 			return s, err
 		}
@@ -659,17 +666,27 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		}
 		spec := attemptSpec(s, w, a.RunID)
 		// An intent with no pins would start the run without its inputs.
-		if len(spec.Context) != len(w.Context) || len(spec.PublicationInputs) != len(w.PublicationsFrom) {
+		if pinsNothing(spec, w) {
 			return s, fmt.Errorf("%w: item %q: the recorded attempt pins nothing for its context or publications_from; cancel it and file it again", ErrContextPin, safetext.OneLine(w.ID))
 		}
 		if err := d.claim(ctx, s, w.ID); err != nil {
 			return s, err
 		}
-		return s, d.start(ctx, spec, a.RunID)
+		return d.launch(ctx, s, spec, a.RunID, a.IntentID, now)
 	case ActionAbandon:
 		return d.abandon(ctx, s, a, now)
 	}
 	return s, fmt.Errorf("%w: %q is not an action this release carries out", ErrInvalid, safetext.OneLine(string(a.Kind)))
+}
+
+// pinsNothing reports whether spec lacks the pins the item's entries need. A
+// bump's context also carries its upstream, so it may hold more.
+func pinsNothing(spec Spec, w WorkItem) bool {
+	context := len(spec.Context) == len(w.Context)
+	if spec.PR != 0 {
+		context = len(spec.Context) >= len(w.Context)
+	}
+	return !context || len(spec.PublicationInputs) != len(w.PublicationsFrom)
 }
 
 // claim takes this starter's claim on one item of the state, and answers
@@ -704,9 +721,18 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if d.Mint == nil || d.Commit == nil || d.Launcher == nil {
 		return s, errors.New("orchestrator: the starter carries no launcher, no commit or no mint, and a start it cannot record is one it must not make")
 	}
+	bump := a.Kind == ActionBump
 	var pins []string
 	var inputs []PublicationInput
-	if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
+	var pr int
+	var releases []ReleaseBump
+	if bump {
+		// The action carries a bump's pins; a refusal here commits nothing.
+		if w, ok := s.Item(a.ItemID); !ok || a.Spec.PR <= 0 || len(a.Spec.ReleaseBump) == 0 || pinsNothing(a.Spec, w) || d.FollowUp == nil {
+			return s, fmt.Errorf("%w: item %q: a bump needs a pull request, a release_bump, its pins and a follow-up launcher", ErrInvalid, safetext.OneLine(a.ItemID))
+		}
+		pins, inputs, pr, releases = a.Spec.Context, a.Spec.PublicationInputs, a.Spec.PR, a.Spec.ReleaseBump
+	} else if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
 		var err error
 		if pins, inputs, err = d.pins(ctx, s, w); err != nil {
 			return s, fmt.Errorf("%w: item %q: %w", ErrContextPin, safetext.OneLine(w.ID), err)
@@ -718,10 +744,12 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	}
 	op := WorkItemOp{
 		ID:     a.ItemID,
-		RunID:  &runID,
-		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins, PublicationInputs: inputs},
+		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins, PublicationInputs: inputs, PR: pr, ReleaseBump: releases},
 	}
-	if w, ok := s.Item(a.ItemID); ok && w.Phase != PhaseQueued {
+	if !bump {
+		op.RunID = &runID
+	}
+	if w, ok := s.Item(a.ItemID); ok && !bump && w.Phase != PhaseQueued {
 		// failed and blocked reach queued on their way to an attempt, and the
 		// phase table has no direct edge from either: the same write that
 		// declares the attempt moves the item first.
@@ -739,7 +767,25 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if !ok {
 		return next, fmt.Errorf("%w: the attempt of %q was committed for no item the state carries, and a start whose spec cannot be read is one it must not make", ErrInvalid, safetext.OneLine(a.ItemID))
 	}
-	return next, d.start(ctx, attemptSpec(next, w, runID), runID)
+	return d.launch(ctx, next, attemptSpec(next, w, runID), runID, a.IntentID, now)
+}
+
+// launch starts a committed attempt: a follow-up through FollowUp and never
+// Launcher. A follow-up refused is abandoned, which blocks the item with the
+// reason, so a permanent refusal is not re-issued for ever.
+func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID string, now time.Time) (State, error) {
+	if spec.PR == 0 {
+		return s, d.start(ctx, spec, runID)
+	}
+	if d.FollowUp == nil {
+		return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(spec.ItemID))
+	}
+	w, _ := s.Item(spec.ItemID)
+	err := d.FollowUp.LaunchFollowUp(ctx, FollowUpRequest{Item: w, RunID: runID, Spec: spec})
+	if errors.Is(err, ErrFollowUpRefused) {
+		return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
+	}
+	return s, err
 }
 
 // pins is w's context as a run reads it: a bare entry as it is, `@<ref>` as

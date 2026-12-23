@@ -121,7 +121,7 @@ func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
 func approvalAttempts(s State, itemID string, at time.Time) ([]Intent, Digest, bool) {
 	var attempts []Intent
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && !it.isBump() {
 			attempts = append(attempts, it)
 		}
 	}
@@ -154,7 +154,7 @@ func approvalAts(s State, itemID string) []time.Time {
 func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest {
+		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && !it.isBump() {
 			n++
 		}
 	}
@@ -169,7 +169,7 @@ func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 func newestUnder(s State, itemID string, at time.Time, digest Digest) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest {
+		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || it.isBump() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {

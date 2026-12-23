@@ -788,7 +788,7 @@ func ladderAttempts(s State, w WorkItem) int {
 	digest := SpecDigest(w)
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.SpecDigest == digest {
+		if IntentItem(it.ID) == w.ID && it.SpecDigest == digest && !it.isBump() {
 			n++
 		}
 	}
