@@ -29,32 +29,44 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Two stages on one model, under two crafts with different limits, each get their own limit (K4's `TestTwoCraftsOnOneModelKeepTheirOwnLimits`).
 - Raising a craft's limit, or removing one, is a loosening at the publish and never a grant; lowering it is not (K7's tests).
 - A repository cannot set a craft's limit (K8's and K4's `Ignored` tests).
-- An older runner or credentials service never reads a node that carries the member (K2's `TestHeldPublishCarriesNoCraftMaxOutput`).
+- An older runner or credentials service never reads a node that carries the member (K1's `TestPublishCarriesNoCraftMaxOutputYet`, then K2's `TestHeldPublishCarriesNoCraftMaxOutput`).
+- A craft limit set for the first time is a loosening (K7's `TestCraftMaxOutputFirstSetIsALoosening`).
 - With hardening on, no git the runner runs executes a command named by the checkout's config, hooks or `HOME` when the call starts (G2's regression tests, one per finding, plus #6457's `TestHardenedGitRunsNothingThePlantedConfigNames`). What a live stage can still change is G7's to close or to state in SECURITY.md.
-- The push token never travels on a transport or TLS setting the checkout chose (G4's `TestHardenedPushIgnoresCheckoutTransportKeys`).
+- The runner's network git takes no transport or TLS setting from the checkout (G4's `TestHardenedPushIgnoresCheckoutTransportKeys`).
 - A cloud run hardens with or without the job image's mark (G3's `TestExecRunHardensWithoutTheImageMark`).
 
 ## Slice 1: the per-craft output limit (`craft-output`, #5984)
 
-### K1: the shape
-- Acceptance: `config.Craft` gains `MaxOutputTokens int64` (`max_output_tokens,omitempty`), 0 to `MaxOutputTokensLimit`. The settings registry and meta gain the rows of the local config's `crafts.<craft>.max_output_tokens`, as effort has them (`internal/settings/registry.go`). `runstore.Record` gains `StageMaxOutput map[string]int64` (`stage_max_output,omitempty`) beside `StageEfforts`. The schemas follow. No behaviour, no scope row and no `LiftedKeys` entry: effort has neither.
-- Files: `internal/config/craft.go`, `internal/runstore/runstore.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/result.schema.json`, `schemas/runs-show.schema.json`, `schemas/settings.schema.json`, `internal/config/craft_max_output_test.go` (new).
-- Interfaces: produces the field and the record field.
-- Tests: `TestRegistryCoversEveryConfigField` (unchanged, must pass); `TestCraftMaxOutputRange` (new).
-- Command: `go test ./internal/config/ ./internal/settings/ ./internal/runstore/ ./schemas/ -run 'TestRegistry|TestCraftMaxOutput|Schema' -count=1`
+### K1: the shape, published by nobody yet
+- Acceptance: `config.Craft` gains `MaxOutputTokens int64` (`max_output_tokens,omitempty`), 0 to `MaxOutputTokensLimit`. The settings registry and meta gain the rows of the local config's `crafts.<craft>.max_output_tokens`, as effort has them (`internal/settings/registry.go`), because the registry's reflection test needs a row for every field. `publishedCrafts` leaves the member out of every publish until K2 replaces that with the hold, so nothing set after K1 reaches the node unheld and unjudged. No scope row and no `LiftedKeys` entry: effort has neither.
+- Files: `internal/config/craft.go`, `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `internal/cli/project_cmd.go`, `internal/config/craft_max_output_test.go` (new).
+- Interfaces: produces the field.
+- Tests: `TestRegistryCoversEveryConfigField` (unchanged, must pass); `TestCraftMaxOutputRange`, `TestPublishCarriesNoCraftMaxOutputYet` (new; K2 replaces the second).
+- Command: `go test ./internal/config/ ./internal/settings/ ./internal/cli/ ./schemas/ -run 'TestRegistry|CraftMaxOutput|Schema' -count=1`
 - Red step: `TestCraftMaxOutputRange` fails to compile: there is no such field.
 - Depends on: none.
 - Commit: `config: a craft's own output limit, shape only (#5984)`
+- Reviewer tier: opus (it fences a node member).
+
+### K9: the run record's field
+- Acceptance: `runstore.Record` gains `StageMaxOutput map[string]int64` (`stage_max_output,omitempty`) beside `StageEfforts`, with its schemas. No writer yet.
+- Files: `internal/runstore/runstore.go`, `schemas/result.schema.json`, `schemas/runs-show.schema.json`.
+- Interfaces: produces the record field, which K4 writes.
+- Tests: the schema tests (`go test ./schemas/`), which check every record field.
+- Command: `go test ./internal/runstore/ ./schemas/ -count=1`
+- Red step: the schema test fails on a field the schema lacks, until both are added.
+- Depends on: none.
+- Commit: `runstore: each stage's output limit, field only (#5984)`
 - Reviewer tier: standard.
 
 ### K2: the node carries it, held like effort
-- Acceptance: the node's crafts read and validate `max_output_tokens` (0 to the limit; a bad value refuses the node, as a bad effort does). The publish holds it exactly as it holds effort (R9): `publishedCrafts` and the effort publish stage leave it out while `effortHeld` holds, and `statesEffort` counts it, so the effort stage publishes it once no job image predates the release. An engine craft's value is dropped on read with one note (D4928).
+- Acceptance: the node's crafts read and validate `max_output_tokens` (0 to the limit; a bad value refuses the node, as a bad effort does). The publish holds it exactly as it holds effort (R9): `publishedCrafts` (replacing K1's blanket drop) and the effort publish stage leave it out while `effortHeld` holds, and `statesEffort` counts it, so the effort stage publishes it once no job image predates the release. The publish never copies a local engine craft's limit (as `withoutEngineEffort` strips effort), and an engine craft's value is dropped on read with one note (D4928).
 - Files: `internal/projectpolicy/policy.go`, `internal/cli/project_cmd.go`, `internal/cli/update_effort_publish_stage.go`, `internal/projectpolicy/craft_max_output_test.go` (new), `internal/cli/craft_max_output_hold_test.go` (new, labelled).
 - Interfaces: consumes K1's field.
-- Tests: `TestNodeCraftMaxOutputReadsAndValidates`, `TestEngineCraftMaxOutputIsDropped`, `TestHeldPublishCarriesNoCraftMaxOutput`, `TestEffortStagePublishesCraftMaxOutput`.
+- Tests: `TestNodeCraftMaxOutputReadsAndValidates`, `TestEngineCraftMaxOutputIsDropped`, `TestPublishCarriesNoEngineCraftMaxOutput`, `TestHeldPublishCarriesNoCraftMaxOutput`, `TestEffortStagePublishesCraftMaxOutput`.
 - Command: `go test ./internal/projectpolicy/ ./internal/cli/ ./internal/testlabels/ -run 'CraftMaxOutput|OptedIn|Unlabelled' -count=1`
 - Red step: `TestHeldPublishCarriesNoCraftMaxOutput` finds the member in a held publish.
-- Depends on: K1 (the field).
+- Depends on: K1 (the field; one file, `internal/cli/project_cmd.go`).
 - Commit: `policy node: carry a craft's output limit, held like effort (#5984)`
 - Reviewer tier: opus (a node member older readers refuse).
 
@@ -70,10 +82,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 ### K7: the publish judges a raise
-- Acceptance: a classifier beside `effortWidening`, inside `policyCraftWidening`, reports a raise of any stage's limit against R8's baseline (the old craft value, inherited, else the node's role key, else none). A removal that raises the limit counts. A cut does not. `grantOnly` is false when it reports anything.
+- Acceptance: a classifier beside `effortWidening`, inside `policyCraftWidening`, judges each craft's limit against the old node's value for it, inherited (R8). A first value, a raise and a removal are each a loosening; only a cut of a value already set is not. `grantOnly` is false when it reports anything.
 - Files: `internal/cli/init_policy_publish.go`, `internal/cli/craft_max_output_publish_test.go` (new, labelled).
 - Interfaces: consumes K1's field.
-- Tests: `TestCraftMaxOutputRaiseIsALoosening`, `TestCraftMaxOutputRemovalIsALoosening`, `TestCraftMaxOutputCutIsNoLoosening`, `TestGrantOnlyIsFalseForACraftMaxOutputRaise`.
+- Tests: `TestCraftMaxOutputFirstSetIsALoosening`, `TestCraftMaxOutputRaiseIsALoosening`, `TestCraftMaxOutputRemovalIsALoosening`, `TestCraftMaxOutputCutIsNoLoosening`, `TestGrantOnlyIsFalseForACraftMaxOutputRaise`.
 - Command: `go test ./internal/cli/ ./internal/testlabels/ -run 'CraftMaxOutput|GrantOnly|OptedIn|Unlabelled' -count=1`
 - Red step: the raise is published unattended as a grant.
 - Depends on: K1 (the field).
@@ -82,10 +94,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Note: if #5928's P1 is redone first, K7 merges `main` before it starts; the two touch the same file.
 
 ### K8: a repository's and the layer's copy is dropped
-- Acceptance: a repository's `agent.crafts.<craft>.max_output_tokens` and the project layer's `defaults.agent.crafts.<craft>.max_output_tokens` are dropped with one ignored-key note each, as effort's are (`internal/config/retired.go`, `clearEffort`), and neither is refused (R10).
+- Acceptance: a repository's `agent.crafts.<craft>.max_output_tokens`, the project layer's `defaults.agent.crafts.<craft>.max_output_tokens` and its `defaults.engines.<engine>.crafts.<craft>.max_output_tokens` are dropped with one ignored-key note each, as effort's are (`internal/config/retired.go`, `clearEffort`, `dropEngineEffort`), and none is refused (R10).
 - Files: `internal/config/retired.go`, `internal/config/layer.go`, `schemas/fugaro.schema.json`, `schemas/project-repos.schema.json`, `internal/config/craft_max_output_ignored_test.go` (new).
 - Interfaces: consumes K1's field.
-- Tests: `TestRepoCraftMaxOutputIsIgnored`, `TestLayerCraftMaxOutputIsIgnored`.
+- Tests: `TestRepoCraftMaxOutputIsIgnored`, `TestLayerCraftMaxOutputIsIgnored`, `TestLayerEngineCraftMaxOutputIsIgnored`.
 - Command: `go test ./internal/config/ ./schemas/ -run 'CraftMaxOutput|Schema' -count=1`
 - Red step: the repository's value survives the read.
 - Depends on: K1 (the field).
@@ -95,19 +107,19 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### K4: the runner gives each stage its craft's limit
 - Acceptance: `stageMaxOutput` returns the craft's resolved limit when it is set, and the role's otherwise. `craftLayers` clears the repository's and the layer's copy before `craft.Resolve`, as it clears effort (R10). A repository's role tightening does not lower a craft value the project set (D4924). The recipe caps and the checkpoint's own limit still win where they are lower, and the evaluate step keeps the role's limit (R6). The run record writes `stage_max_output` for each stage (R7).
 - Files: `internal/runner/agentenv.go`, `internal/runner/poolchoice.go`, `internal/runner/runner.go`, `internal/runner/stage_max_output_test.go` (new).
-- Interfaces: consumes K3's `MaxOutputFor` and the node's crafts (K2).
+- Interfaces: consumes K3's `MaxOutputFor`, the node's crafts (K2) and K9's record field.
 - Tests: `TestCraftMaxOutputReachesTheGateway`, `TestTwoCraftsOnOneModelKeepTheirOwnLimits`, `TestCraftMaxOutputBeatsARepositoryRoleTightening`, `TestRecipeCapStillWinsOverACraftLimit`, `TestRunnerIgnoresARepositoryCraftMaxOutput`; `TestCheckpointStageKeepsItsOwnOutputLimit` and `TestMaxOutputLimitReachesTheGateway` (unchanged, must pass).
-- Command: `go test ./internal/runner/ -run 'MaxOutput|OutputLimit|RecipeCap' -count=1`
+- Command: `go test ./internal/runner/ -run 'MaxOutput|OutputLimit|RecipeCap|TwoCrafts' -count=1`
 - Red step: `TestTwoCraftsOnOneModelKeepTheirOwnLimits` gets the role's limit for both.
-- Depends on: K3 (the resolver's behaviour, which its tests exercise); K2 (the runner reads the node's value).
+- Depends on: K3 (the resolver's behaviour, which its tests exercise); K2 (the runner reads the node's value); K9 (the field it writes); K7 and K8 (a craft limit takes effect only once the publish judges it and a repository cannot set it).
 - Commit: `runner: a stage runs at its craft's output limit (#5984)`
 - Reviewer tier: opus (it sets the gateway's stage limit and the lease's reservation).
 
 ### K5: the writer and `craft ls`
-- Acceptance: `fugaro settings set crafts.<craft>.max_output_tokens N` writes the local config. `fugaro craft ls` (with `--json`) shows each craft's limit and where it came from.
+- Acceptance: `fugaro settings set crafts.<craft>.max_output_tokens N` writes the local config. `fugaro craft ls` (with `--json`) shows each craft's limit and where it came from, and `craftNoEffort` clears a repository's and the layer's limit as it clears their effort (R10).
 - Files: `internal/cli/craft.go`, `schemas/craft-ls.schema.json`, `internal/cli/craft_max_output_test.go` (new, labelled), `website/content/cli-reference.md`.
 - Interfaces: consumes K1's rows and K3's `MaxOutputFrom`.
-- Tests: `TestSettingsSetCraftMaxOutput`, `TestCraftLsShowsMaxOutput`.
+- Tests: `TestSettingsSetCraftMaxOutput`, `TestCraftLsShowsMaxOutput`, `TestCraftLsIgnoresARepositoryMaxOutput`.
 - Command: `go test ./internal/cli/ ./internal/testlabels/ -run 'CraftMaxOutput|CraftLs|OptedIn|Unlabelled|Docs' -count=1`
 - Red step: `craft ls` has no such column.
 - Depends on: K3 (`MaxOutputFrom`).
@@ -115,7 +127,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 ### K6: the documents and the validate note
-- Acceptance: CLAUDE.md's "A model swap is not config-only" names the craft's key. `docs/multi-model.md` says the limit is per craft and falls back to the parent craft, then the role, and that only the local config sets it. `reviewJobNotes` warns with the review craft's own limit. `fugaro validate` prints one line when a repository's role limit is overridden by a craft's, naming the craft (R11). The release notes say so in one line.
+- Acceptance: CLAUDE.md's "A model swap is not config-only" names the craft's key. `docs/multi-model.md` says the limit is per craft and falls back to the parent craft, then the role, and that only the local config sets it. `reviewJobNotes` warns with the review craft's own limit. `fugaro validate` prints one line when a repository's role limit is overridden by a craft's, naming the craft, reading the craft values from the local config and printing nothing when there are none (R11). The release notes say so in one line.
 - Files: `CLAUDE.md`, `docs/multi-model.md`, `internal/cli/validate.go`, `internal/cli/validate_test.go`, `docs/releases/vX.Y.Z.md`.
 - Interfaces: K1's key name, K4's behaviour.
 - Tests: `TestReviewJobNotesUsesTheCraftLimit`, `TestValidateNotesAnOverriddenRoleLimit` (new, in `internal/cli/validate_test.go`); `go test ./internal/cli/ -run Docs`.
@@ -131,7 +143,7 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 
 ### G1: #6457 on `main`
 - Acceptance: #6457's base is `main`, it merges with no conflict, its own tests pass, and its release-note lines have moved from `docs/releases/v0.47.0.md` to the next release's notes (R5).
-- Files: #6457's own files (among them `internal/gitops/harden.go`, `internal/runner/runner.go`, `internal/runner/session.go`, `internal/cli/exec.go`, `SECURITY.md`, `website/content/security.md`); `docs/releases/vX.Y.Z.md`.
+- Files: #6457's own files: `internal/gitops/harden.go`, `harden_test.go`, `gitops.go`, `rebase.go`, `rejected.go`; `internal/runner/abreplay.go`, `lfscache.go`, `session.go`, `shadow.go`, `runner.go`, `harden_test.go`; `internal/cli/exec.go`, `exec_harden_test.go`; `SECURITY.md`, `website/content/security.md`; and `docs/releases/vX.Y.Z.md`. A rebase, not new work: the many files are the pull request's own.
 - Tests: `go test ./internal/gitops/ ./internal/runner/ ./internal/cli/ ./internal/testlabels/ -run 'Harden|ExecRun|OptedIn|Unlabelled' -count=1`.
 - Command: as above.
 - Red step: none (a rebase).
@@ -140,7 +152,7 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 - Reviewer tier: opus.
 
 ### G2: the reviews' open findings
-- Acceptance: each finding in the brief has a named regression test that fails on #6457's head and passes after. This task's acceptance rests on a brief that is not committed (D4926), so G7's independent review is its public gate.
+- Acceptance: each finding in the brief has a named regression test that fails on #6457's head and passes after. Every such test's name contains `Harden`, so the command selects it. This task's acceptance rests on a brief that is not committed (D4926), so G7's independent review is its public gate.
 - Files: `internal/gitops/harden.go`, `internal/gitops/harden_test.go`, `internal/runner/abreplay.go`, `internal/runner/session.go`, `internal/runner/shadow.go`.
 - Tests: one per finding, named in the brief; `TestHardenedGitRunsNothingThePlantedConfigNames` (must still pass).
 - Command: `go test ./internal/gitops/ ./internal/runner/ -run 'Harden' -count=1`
@@ -167,10 +179,10 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 - Red step: a checkout proxy key reaches the push.
 - Depends on: G3 (one branch).
 - Commit: `gitops: the runner's network git ignores the checkout's transport keys (#6464)`
-- Reviewer tier: opus (the push token).
+- Reviewer tier: opus.
 
 ### G5: a filter or merge driver the runner would drop refuses the run
-- Acceptance: after the checkout and before the agent, a config naming a filter (other than git-lfs's), a merge driver or a textconv command ends the run as `failure.ConfigInvalid`, with one line naming the key. Such a key written later refuses the git call that meets it, naming the key. Nothing is dropped silently (R1).
+- Acceptance: immediately before the first agent stage (after the tool install, the warm step and the cache restore), a config naming a filter (other than git-lfs's), a merge driver or a textconv command ends the run as `failure.ConfigInvalid`, with one line naming the key. Such a key written later refuses the git call that meets it, naming the key. Nothing is dropped silently (R1).
 - Files: `internal/runner/runner.go`, `internal/gitops/harden.go`, `internal/gitops/harden_test.go`, `internal/runner/harden_test.go`.
 - Tests: `TestRunRefusesAForeignMergeDriverAtBootstrap`, `TestRunRefusesAForeignFilterAtBootstrap`, `TestHardenedGitRefusesALateMergeDriver` (new).
 - Command: `go test ./internal/gitops/ ./internal/runner/ -run 'Harden|Refuses' -count=1`
@@ -180,14 +192,24 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 - Reviewer tier: opus.
 
 ### G6: the runner's tools come from paths the agent cannot write (its own pull request)
-- Acceptance: the first step reads, from a built job image, where `claude` sits (U1). At start the runner resolves `unshare`, `mise` and `claude` only from PATH directories owned by root and writable by no group or other user. A missing tool refuses the run, naming it (R3).
-- Files: `internal/fence/fence.go`, `internal/runner/provision.go`, `internal/agent/agent.go`, `internal/runner/toolpath.go` (new), `internal/runner/toolpath_test.go` (new).
+- Acceptance: the first step reads, from a built job image, where `claude` sits (U1). A new package `internal/toolpath` resolves a tool only from PATH directories owned by root and writable by no group or other user, and gives the filtered PATH. At start the runner resolves `unshare`, `mise` and `claude` through it. A missing tool refuses the run, naming it (R3).
+- Files: `internal/toolpath/toolpath.go` (new), `internal/toolpath/toolpath_test.go` (new), `internal/fence/fence.go`, `internal/runner/provision.go`, `internal/agent/agent.go`.
 - Tests: `TestRunnerToolsSkipAgentWritableDirs`, `TestRunnerToolsSkipAGroupWritableDir`, `TestMissingToolRefusesTheRun`; `go test ./internal/fence/` (must pass).
-- Command: `go test ./internal/runner/ ./internal/fence/ ./internal/agent/ -run 'Tool|Fence|Probe' -count=1`
-- Red step: a planted `unshare` under `HOME` is the one used.
+- Command: `go test ./internal/toolpath/ ./internal/runner/ ./internal/fence/ ./internal/agent/ -run 'Tool|Fence|Probe' -count=1`
+- Red step: the resolver returns a directory the run's user can write.
 - Depends on: none.
 - Commit: `runner: resolve its own tools outside the agent's reach (#6464)`
 - Reviewer tier: opus, with an independent review.
+
+### G9: the runner's git, and what git starts, come from the same paths
+- Acceptance: the runner's git is resolved through `internal/toolpath`, and the PATH it runs with is the filtered one, so the programs git starts come from the same directories (R3).
+- Files: `internal/gitops/harden.go`, `internal/gitops/harden_test.go`.
+- Tests: `TestHardenedGitResolvesFromRootOwnedPath`, `TestHardenedGitChildPathIsFiltered` (new).
+- Command: `go test ./internal/gitops/ -run 'Harden' -count=1`
+- Red step: git's child PATH keeps a directory the run's user can write.
+- Depends on: G5 (one branch); G6 (`internal/toolpath`, merged to `main` and merged into the branch first).
+- Commit: `gitops: the runner's git and its children resolve outside the agent's reach (#6464)`
+- Reviewer tier: opus.
 
 ### G7: SECURITY.md, the full package run and the last review
 - Acceptance: SECURITY.md's sentence on the runner's git says what the fence now holds, and still names anything the review leaves open, such as what a live stage can write back. The website mirror is regenerated, and the full `internal/gitops` and `internal/runner` suites pass. An independent review (`fugaro review --pr 6457`) finds no open security finding before merge.
@@ -195,7 +217,7 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 - Tests: `go test ./internal/cli/ -run Docs`; `npm run check` in `website/`.
 - Command: `go test -race -timeout 40m ./internal/gitops/... ./internal/runner/...`
 - Red step: the docs test fails until the mirror is regenerated.
-- Depends on: G5 (one branch); G6 (the sentence covers the tools).
+- Depends on: G9 (one branch).
 - Commit: `security: the runner's git no longer obeys the agent's config (#6464)`
 - Reviewer tier: opus, with an independent review (`.claude/rules/credentials-service.md`).
 
@@ -218,39 +240,40 @@ Each G task's brief is a file the owner hands to `fugaro run --pr 6457` (G6: a n
 - **Kept:**
   - K2, K3, K7 and K8 on K1 (the field);
   - K5 on K3 (`MaxOutputFrom`);
-  - K4 on K3 and K2 (the resolved values its tests read);
+  - K4 on K3 and K2 (the resolved values its tests read), on K9 (the field it writes), and on K7 and K8 (a limit takes effect only once it is judged and fenced);
   - K6 on K4 (documents the behaviour);
-  - G1 → G2 → G3 → G4 → G5 → G7 (one branch: follow-up runs on one pull request cannot run side by side, D4925);
-  - G7 on G6 (SECURITY.md describes both).
-- Nothing was broken. The plan's width comes from its two independent modules, from K2, K3, K7 and K8 side by side, from G6 as its own pull request, and from G8.
+  - G1 → G2 → G3 → G4 → G5 → G9 → G7 (one branch: follow-up runs on one pull request cannot run side by side, D4925);
+  - G9 on G6 (`internal/toolpath`).
+- Nothing was broken. The plan's width comes from its two independent modules, from K2, K3, K7, K8 and K9 side by side, from G6 as its own pull request, and from G8.
 
-`fugaro plan graph` reads no edge broken. Its critical path is G1 → G2 → G3 → G4 → G5 → G7.
+`fugaro plan graph` reads no edge broken. Its critical path is G1 → G2 → G3 → G4 → G5 → G9 → G7.
 
 ### Levels
 
 | Level | Tasks |
 | --- | --- |
-| 0 | K1, G1, G6, G8 |
+| 0 | K1, K9, G1, G6, G8 |
 | 1 | K2, K3, K7, K8, G2 |
 | 2 | K4, K5, G3 |
 | 3 | K6, G4 |
 | 4 | G5 |
-| 5 | G7 |
+| 5 | G9 |
+| 6 | G7 |
 
 ### Shared files
 
 | File | Tasks (in order) |
 | --- | --- |
 | `internal/config/craft.go` | K1 |
-| `internal/gitops/harden.go`, `internal/gitops/harden_test.go` | G1 → G2 → G4 → G5 (one branch) |
+| `internal/cli/project_cmd.go` | K1 → K2 |
+| `internal/gitops/harden.go`, `internal/gitops/harden_test.go` | G1 → G2 → G4 → G5 → G9 (one branch) |
 | `internal/runner/runner.go` | G1 (level 0), K4 (level 2), G5 (level 4): separate pull requests in separate levels; each merges `main` first |
-| `internal/runner/session.go` | G1 → G2 (one branch) |
+| `internal/runner/session.go`, `abreplay.go`, `shadow.go` | G1 → G2 (one branch) |
 | `internal/cli/exec.go` | G1 → G3 (one branch) |
 | `SECURITY.md`, `website/content/security.md` | G1 → G7 (one branch) |
-| `schemas/project-repos.schema.json` | K8 |
 | `docs/releases/vX.Y.Z.md` | K6, G1, G7: each adds its own lines |
 
-No level holds two writers of one file. K7 and K2 both live in `internal/cli` but write different files.
+No level holds two writers of one file.
 
 ### Contract changes anticipated
 
@@ -258,7 +281,7 @@ None: the plan has no contract.
 
 ## Checks the plan takes
 
-- **Check 1600** (owner-run, G8): the fence holds on a real job image. Arm 1: a planted fsmonitor command and proxy key do nothing, and the push lands. Arm 2: a planted merge driver ends the run naming the key.
+- **Check 1600** (owner-run, G8, after a release carrying G7): the fence holds on a real job image. Arm 1: a planted fsmonitor command and proxy key do nothing, and the push lands. Arm 2: a planted merge driver ends the run naming the key.
 
 Numbers 1601–1609 stay reserved.
 

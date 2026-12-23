@@ -5,7 +5,7 @@
  "nodes": [
   {
    "id": "K1",
-   "title": "the shape",
+   "title": "the shape, published by nobody yet",
    "run": null,
    "version": null,
    "tier": "small",
@@ -14,13 +14,27 @@
     "prediction": true,
     "paths": [
      "internal/config/craft.go",
-     "internal/runstore/runstore.go",
      "internal/settings/registry.go",
      "internal/settings/meta_layer.go",
-     "schemas/result.schema.json",
-     "schemas/runs-show.schema.json",
      "schemas/settings.schema.json",
+     "internal/cli/project_cmd.go",
      "internal/config/craft_max_output_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K9",
+   "title": "the run record's field",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "schemas/result.schema.json",
+     "schemas/runs-show.schema.json"
     ]
    }
   },
@@ -155,9 +169,17 @@
     "paths": [
      "internal/gitops/harden.go",
      "internal/gitops/harden_test.go",
-     "internal/runner/runner.go",
+     "internal/gitops/gitops.go",
+     "internal/gitops/rebase.go",
+     "internal/gitops/rejected.go",
+     "internal/runner/abreplay.go",
+     "internal/runner/lfscache.go",
      "internal/runner/session.go",
+     "internal/runner/shadow.go",
+     "internal/runner/runner.go",
+     "internal/runner/harden_test.go",
      "internal/cli/exec.go",
+     "internal/cli/exec_harden_test.go",
      "SECURITY.md",
      "website/content/security.md",
      "docs/releases/vX.Y.Z.md"
@@ -239,11 +261,26 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/toolpath/toolpath.go",
+     "internal/toolpath/toolpath_test.go",
      "internal/fence/fence.go",
      "internal/runner/provision.go",
-     "internal/agent/agent.go",
-     "internal/runner/toolpath.go",
-     "internal/runner/toolpath_test.go"
+     "internal/agent/agent.go"
+    ]
+   }
+  },
+  {
+   "id": "G9",
+   "title": "the runner's git, and what git starts, come from the same paths",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitops/harden.go",
+     "internal/gitops/harden_test.go"
     ]
    }
   },
@@ -284,7 +321,7 @@
   {
    "task": "K2",
    "needs": "K1",
-   "reason": "the field"
+   "reason": "the field; one file, internal/cli/project_cmd.go"
   },
   {
    "task": "K3",
@@ -342,14 +379,34 @@
    "reason": "one branch"
   },
   {
-   "task": "G7",
+   "task": "K4",
+   "needs": "K9",
+   "reason": "the field it writes"
+  },
+  {
+   "task": "K4",
+   "needs": "K7",
+   "reason": "a limit takes effect only once the publish judges it"
+  },
+  {
+   "task": "K4",
+   "needs": "K8",
+   "reason": "a limit takes effect only once a repository cannot set it"
+  },
+  {
+   "task": "G9",
    "needs": "G5",
    "reason": "one branch"
   },
   {
-   "task": "G7",
+   "task": "G9",
    "needs": "G6",
-   "reason": "SECURITY.md describes both"
+   "reason": "internal/toolpath"
+  },
+  {
+   "task": "G7",
+   "needs": "G9",
+   "reason": "one branch"
   }
  ],
  "decoupling": [],
