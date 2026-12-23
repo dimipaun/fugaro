@@ -93,6 +93,24 @@ The four issues share no code and no consumer: each is its own module, and the p
 | D4854 | `project-destroy` | O1: NP's amendment of `CLAUDE.md` and the no-prompt policy | One `CLAUDE.md` sentence plus a dated amendment in `docs/no-prompt-policy/` | **As recommended** (2026-12-22); the owner sees the exact text in NP's pull request |
 | D4960 | `policy-fail-closed` | With no terminal, outside an agent session, what may a command publish? (amends D4845, 2026-12-23) | The member(s) it names or edits | **As recommended.** Entry by entry, a list as one value; what was already waiting is cut; no classifier is waived; `update`, `apply` and agent sessions stay fail-closed |
 
+### D4960: what each command publishes
+
+With no terminal and outside an agent session, beside the release's migration, the image members and grants:
+
+| Command | Its own edit |
+|---|---|
+| `models provider add`, `set`, `rm`; `models price set`; `models add`, `rm` | its provider, price and routing entries |
+| `accounts add`, `rm` | its account and pool entries, and what derives from them |
+| `accounts craft`, `access`, `cascade`, `pool` writes | its edit; a classified raise is cut |
+| `accounts alias set`, `rm`; `accounts switch` | the account choice; cut whole where an unrelated unclassified change waits |
+| `project binaries allow`, `deny`, `max-bytes` | `binaries` |
+| `secrets set` (API root, expiry, rotation) | `bitbucket_api_roots` and what derives from it |
+| `settings set`, `unset` (local layer); `project repos set` | the key it set |
+| `project repos add` | its entries |
+| `image add`, `set`, `rm`; `workspace project add`, `rm`; `workspace cap set` | its edit |
+| `models use`, any `--layer project` write | nothing |
+| `update`, `setup`, `upgrade`, `apply` | nothing |
+
 ## Resolutions
 
 - R1. Destroy refuses while a run is in flight (the issue; F15), naming the count. Before the cloud side it pauses the cloud orchestrator's scheduler job (`google_cloud_scheduler_job.orchestrator_tick`, `modules/installation/orchestrator.tf`) and reads the registry again, since that job or another machine can launch in between.

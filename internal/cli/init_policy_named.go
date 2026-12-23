@@ -28,6 +28,10 @@ func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration
 	if err != nil {
 		return
 	}
+	// An address this run wrote into the config itself is not the command's.
+	if s.e.r.verifierDerived {
+		lc.VerifierAccounts = s.e.lc.VerifierAccounts
+	}
 	lc = s.e.r.routingForPublish(lc)
 	lc.SetEffortHold(effortHeldInUpdate)
 	// Built whether or not that config stated anything new, so that what it
@@ -39,6 +43,11 @@ func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration
 	old, _, err := projectpolicy.DecodeStrict(node)
 	if err != nil {
 		return
+	}
+	// Grades that were already waiting go in as engines on both sides.
+	if m.gradeEngines != nil {
+		layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
+		lc, _, _ = migrateGradesForPublish(lc, s.e.path, layerPath, m.raw)
 	}
 	lc = carryHeldRepoImages(lc, old, s.heldRepos)
 	lc, _ = givePoolsOfOneTheProject(lc, old)

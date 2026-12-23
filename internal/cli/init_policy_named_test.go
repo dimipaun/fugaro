@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -51,6 +52,48 @@ func TestNoTerminalNamedEditDoesNotWaiveACeiling(t *testing.T) {
 	budget, _ := node["budget"].(map[string]any)
 	if err == nil || jsonText(budget["per_run_usd"]) != "5" {
 		t.Errorf("err %v, budget %s:\n%s", err, jsonText(node["budget"]), screen)
+	}
+}
+
+// A model_grades block that was already waiting becomes `engines` on the node:
+// that is not the command's edit.
+func TestNoTerminalNamedEditLeavesWaitingGradesOut(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	r.appendConfig(t, "binaries:\n  max_bytes: 2097152\nmodel_grades:\n  strong: {model: claude-sonnet-4-6}\n")
+	noAgentSession(t)
+	screen, err := writeCallerRun(t, lowerBinariesCap...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if node["binaries"] == nil || node["engines"] != nil {
+		t.Errorf("binaries %s, engines %s:\n%s", jsonText(node["binaries"]), jsonText(node["engines"]), screen)
+	}
+}
+
+// The exemption's own check refuses an agent's session, whatever the gate and
+// the confirmation behind it would say.
+func TestNameOwnEditRefusesAnAgentSession(t *testing.T) {
+	for _, agent := range []bool{false, true} {
+		f := newProjectFixture(t, chainInstallationYAML)
+		f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+		noAgentSession(t)
+		if agent {
+			t.Setenv("CLAUDECODE", "1")
+		}
+		old, err := localcfg.ReadConfigFile(f.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newMigrationRig(t, f, &initOptions{wroteOver: old})
+		m, _, err := h.s.plan(t.Context())
+		if err != nil || m == nil {
+			t.Fatalf("plan: %v %v", m, err)
+		}
+		h.s.nameOwnEdit(t.Context(), m)
+		if (m.before == nil) != agent {
+			t.Errorf("agent session %v: the command's own edit named = %v", agent, m.before != nil)
+		}
 	}
 }
 

@@ -793,6 +793,9 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 // initRun is one run of the converge, whichever front door it is (task
 // W2.1: the verb it used to name was `init`, which is a tombstone now).
 type initRun struct {
+	// verifierDerived is set where this run wrote verifier_accounts into the
+	// config itself (#5928).
+	verifierDerived bool
 	// projects is this run's one Bitbucket project lookup (bbProjects).
 	projects *bbProjects
 
@@ -6138,6 +6141,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	}
 	if verifiers == nil {
 		next.VerifierAccounts = &[]string{infra.VerifierAccountID + "@" + lc.GCPProject + ".iam.gserviceaccount.com"}
+		r.verifierDerived = true
 	}
 	if r.mutate != nil {
 		r.mutate(&next)

@@ -1017,9 +1017,13 @@ func TestReposAddNeedsNoTerminal(t *testing.T) {
 	reach := map[string]any{"allow_repos": []string{"github/owner/repo-a"}}
 	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
 	n["profiles"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
-	n["verifier_accounts"] = []string{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
 	r.db.Set(projectpolicy.PathShared(), n)
 	enrolAsksNothing(t, r)
+	// The run writes verifier_accounts into the config itself: not the
+	// command's edit.
+	if got := r.nodeText(t); strings.Contains(got, "verifier_accounts") {
+		t.Errorf("the enrolment published a member it does not name:\n%s", got)
+	}
 }
 
 // TestReposAddEnrolsInAnAgentSession is D3425: enrolment is a coding agent's
