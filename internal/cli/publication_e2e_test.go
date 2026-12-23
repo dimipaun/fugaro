@@ -115,7 +115,7 @@ func TestPublicationEndToEnd(t *testing.T) {
 	writeRecord(t, f, a, rec)
 
 	seen := filepath.Join(t.TempDir(), "env")
-	replace("      test: sh test.sh\n", "      test: ['env > "+seen+"; sh test.sh']\n")
+	replace("      test: sh test.sh\n", "      test: 'env > "+seen+"; sh test.sh'\n")
 	runStoredTask(t, launch(b, "--publication-from", a+":api"), cfg)
 	got, err := os.ReadFile(seen)
 	if err != nil || !strings.Contains(string(got), "FUGARO_PUBLICATION_API_VERSION=1.2.3\n") {
