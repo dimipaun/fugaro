@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -43,6 +44,9 @@ type Repo struct {
 	// Unreadable is why update could not read this repository, in one line;
 	// "" when it read it.
 	Unreadable string
+	// Throttled is set beside Unreadable when the host's rate limit is why:
+	// when to retry, the zero time when no wait was named.
+	Throttled *time.Time
 }
 
 // RecipeFile is one file of a repository's .fugaro/recipes/ directory. Path

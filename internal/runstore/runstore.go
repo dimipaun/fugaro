@@ -1678,6 +1678,22 @@ type Publication struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// FindPublication is r's publication of that name. A name recorded twice is
+// refused, since the two could disagree.
+func (r *Record) FindPublication(name string) (Publication, bool, error) {
+	var found Publication
+	n := 0
+	for _, p := range r.Publications {
+		if p.Name == name {
+			found, n = p, n+1
+		}
+	}
+	if n > 1 {
+		return Publication{}, false, fmt.Errorf("the record of run %s names the publication %q twice", r.RunID, name)
+	}
+	return found, n == 1, nil
+}
+
 // PublicationEnvName is the variable that carries an upstream publication's
 // version into a downstream run.
 func PublicationEnvName(name string) string {

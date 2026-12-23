@@ -62,6 +62,9 @@ type Tick struct {
 	// Runs reads what the runs behind the intents reported. It is asked about
 	// the run ids the state recorded, and about no others.
 	Runs RunViewReader
+	// Upstream reads what an `@item:` or publications_from edge builds on; with
+	// none, such an item waits.
+	Upstream UpstreamRead
 	// Launcher starts one run for one attempt, under the run id the state has
 	// already recorded.
 	Launcher Launcher
@@ -1050,7 +1053,7 @@ func (c *cycle) crossGraph(read crossReads) *crossGraph {
 		}
 	}
 	for i, k := range g.items {
-		for _, dep := range k.item.DependsOn {
+		for _, dep := range slices.Concat(k.item.DependsOn, k.item.Upstreams()) {
 			if e, ok := g.edge(k, dep); ok {
 				g.edges[i] = append(g.edges[i], e)
 			}
@@ -1455,6 +1458,9 @@ func (c *cycle) run(ctx context.Context) error {
 	// D2022 (a)) — and a workspace's refusal folded above is one this same cycle
 	// has to stop on, which is why the reading is here and not at the load.
 	c.paused = c.anyNode(func(s State) bool { return BreakerOpen(s, c.now) })
+	if err := c.upstream(ctx); err != nil {
+		return c.settled(err)
+	}
 	// The stalled pull requests come before the plan, and that order is the whole
 	// of why the step can act: the follow-up the rule asks for is the attempt the
 	// plan would start itself (nextAttempt), so a step that ran after the plan
@@ -1495,6 +1501,9 @@ func (c *cycle) run(ctx context.Context) error {
 	// work a person queued there before the imported plans and the backlog.
 	for i := 1; i < len(c.nodes); i++ {
 		c.bind(i)
+		if err := c.upstream(ctx); err != nil {
+			return c.settled(err)
+		}
 		if err := c.stalled(ctx); err != nil {
 			return c.settled(err)
 		}
@@ -1885,7 +1894,7 @@ func (c *cycle) overflow() {
 // allowance on skips and never plan the work that is its own. Each pass either
 // carries everything it planned or leaves at least one more item out, so it ends.
 func (c *cycle) carry(ctx context.Context, view RunView) error {
-	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims}
+	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream}
 	if c.held == nil {
 		c.held = map[string]bool{}
 	}
