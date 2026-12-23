@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -156,6 +157,21 @@ func TestFoldSaysWhyARepositoryWasNotFolded(t *testing.T) {
 	}
 	if !slices.Equal(e.r.res.Warnings, want) {
 		t.Errorf("the run warned %q, want %q: a repository the fold left unfolded is said, and not only recorded", e.r.res.Warnings, want)
+	}
+}
+
+// A throttle prints once, with the repositories' lines, so the fold adds no
+// warning of its own.
+func TestFoldLeavesAThrottleToTheReposLine(t *testing.T) {
+	const unread = "Bitbucket rate limit reached; retry later"
+	e, _ := foldUpdateRig(t, false, repoView{Repo: "acme/web", Unread: unread, Throttle: &repofiles.Throttled{}})
+	e.foldBacklog(t.Context())
+
+	if len(e.r.res.Warnings) != 0 {
+		t.Errorf("the run warned %q, want nothing", e.r.res.Warnings)
+	}
+	if lines := reportedOf(e, "backlog"); len(lines) != 1 {
+		t.Errorf("want the repository's line kept, got %+v", lines)
 	}
 }
 

@@ -650,6 +650,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro coordinator":       "refuses: the edition is not in this build",
 	"fugaro craft ls":          "prints the five crafts with no project selected, on the default credential",
 	"fugaro credentials serve": "refuses without FUGARO_PROJECT in its own environment",
+	"fugaro local relay":       "refuses: no project is configured",
 	"fugaro creds":             "is a name for set and ls: a bare run prints its own usage and returns",
 	"fugaro creds ls":          "prints the no-project-config refusal",
 	"fugaro engines list":      "reads the published policy node, which this world has none of, and prints that no engines are defined",

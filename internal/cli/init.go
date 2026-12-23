@@ -810,6 +810,9 @@ type initRun struct {
 	// warnRepeats counts each warning text the run has said, so warn prints a
 	// text once and a step's end can show how often it came.
 	warnRepeats map[string]int
+	// repoNotes are the per-repository notes the update screen has yet to print,
+	// grouped by their text with the name taken out (warnRepo).
+	repoNotes []repoNote
 	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
 	// warns from one goroutine per entry.
 	warnMu sync.Mutex
@@ -3638,6 +3641,38 @@ func (r *initRun) warn(msg string) {
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
 }
 
+// repoNote is one group of warnRepo's notes: the first one whole, the shared
+// text, and every repository's name and line.
+type repoNote struct {
+	key, first   string
+	repos, lines []string
+}
+
+// warnRepo is warn for a note about one repository. The update screen holds it
+// until the step ends (flushWarnRepeats), so a cause every repository shares is
+// one line there; the result keeps each repository's own.
+func (r *initRun) warnRepo(repo, msg string) {
+	if r.repLog == nil || r.repoDoor || r.o.planOnly || r.o.doorName() != updateDoor.name {
+		r.warn(msg) // nothing would flush a held line, or no log would keep the names
+		return
+	}
+	name := oneLineCLI(repo)
+	key := strings.ReplaceAll(msg, "repos."+name+".", "repos.<name>.")
+	key = strings.ReplaceAll(key, name, "each repository")
+	r.warnMu.Lock()
+	defer r.warnMu.Unlock()
+	r.res.Warnings = append(r.res.Warnings, msg)
+	for i := range r.repoNotes {
+		if n := &r.repoNotes[i]; n.key == key {
+			if !slices.Contains(n.repos, name) {
+				n.repos, n.lines = append(n.repos, name), append(n.lines, msg)
+			}
+			return
+		}
+	}
+	r.repoNotes = append(r.repoNotes, repoNote{key: key, first: msg, repos: []string{name}, lines: []string{msg}})
+}
+
 // detailOnly is warn's other half: a fact the run found and can do nothing about.
 // It is in the result's warnings, which is what --json carries, and in the
 // run's log, and it is deliberately not printed at the terminal: the operator
@@ -3964,8 +3999,9 @@ func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Condi
 	return nil
 }
 
-// confirmOwnWrite is confirmStageWrite for a write from the owner's own local
-// config that widens nothing, as the caller's own classifier reads it. With
+// confirmOwnWrite is confirmStageWrite for a write that widens nothing: one
+// from the owner's own local config, as the caller's classifier reads it, or one
+// of update's own stages that admits nobody (D4846). With
 // nobody at the session (cron, a pipe: no terminal, no coding agent's marker)
 // it is written with one line instead of refused (the owner's ruling of
 // 2026-12-18); a coding agent's session and a terminal keep confirmStageWrite.

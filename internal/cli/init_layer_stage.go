@@ -56,8 +56,8 @@ const (
 // confirmation of any other write that loses no data and takes no secret value
 // everywhere else (confirmStageWrite: a person at their own terminal answers it
 // by being there, --yes answers it where the flag reaches the stage, --ask puts
-// the question back), so a session that can do none of the three is refused
-// rather than asked. Nothing is typed (T7, docs/no-prompt-policy): the project's
+// the question back). With nobody at the session the two local writes go with
+// one line (confirmOwnWrite; publish cuts itself before this). Nothing is typed (T7, docs/no-prompt-policy): the project's
 // name this used to ask for is gone.
 //
 // What the owner reads instead is what stands above the sentence: the plan this
@@ -83,7 +83,7 @@ func (s *layerStage) confirmWrite(lc *localcfg.Config, env initflow.Env, what st
 		r.cmd.SetOut(r.repLog)
 		defer r.cmd.SetOut(out)
 	}
-	return confirmStageWrite(r.cmd, lc, restoreAsk(r.conditions(), r.asksBack()), r.gateStandsIn(), env.Yes, what)
+	return confirmOwnWrite(r.cmd, lc, restoreAsk(r.conditions(), r.asksBack()), r.gateStandsIn(), env.Yes, what)
 }
 
 // layerStage is the stage itself.
@@ -920,6 +920,14 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// The run's writer keeps its own copy in the log: a second one would
 	// log every line of the publish twice.
 	w := s.e.r.w
+	// The layer is every repository's base, so a session nobody is at does not
+	// publish it (D4846). A nonInteractive or JSON run (`apply`, the publish
+	// after `settings set`) still does.
+	if initflow.NobodyIsAtTheSession(restoreAsk(s.e.r.conditions(), s.e.r.asksBack())) {
+		p.publish = false
+		fmt.Fprintf(w, "warning: the project layer is left unpublished: that needs a terminal; run %s update at a terminal\n", selfCommand())
+		return initflow.Outcome{Changed: p.rigor != nil || p.effort != nil, Detail: "left the project layer unpublished: it needs a terminal"}, nil
+	}
 	// The role config publish asks (#5784). A refusal skips only the publish,
 	// with no error, so the rest of update still runs; Verify then checks the
 	// local file alone.

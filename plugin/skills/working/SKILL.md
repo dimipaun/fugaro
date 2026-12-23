@@ -62,7 +62,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 `--max-usd`, `--max-tokens`, `--max-time` and `--max-review-rounds` cap the whole **chain** and only tighten; name one only when asked. `fugaro runs show RUN` prints the chain's limits and what is left. A continuation inherits what is left; nothing left is refused at launch. `--continues RUN-ID` continues a chain with no PR. `fugaro budget chain raise RUN --max-usd N --reason TEXT` raises a spent chain, refused in a session: name it for the user.
 
-`--context owner/name@ref` pins a branch or tag to its commit. `--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md).
+`--context owner/name@ref` pins a branch or tag. `--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md). `--publish <name>` publishes that name once ready. `--publication-from <run>:<name>` uses its version.
 
 ## Monitor
 

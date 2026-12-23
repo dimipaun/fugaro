@@ -322,6 +322,11 @@ func Validate(c *Config) []Problem {
 		}
 		ps = append(ps, validateInputs(p+".inputs", w.Inputs)...)
 	}
+	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
+	for name, w := range c.Workflows {
+		secrets[name], pubs[name] = w.Secrets, w.Publications
+	}
+	ps = append(ps, publicationSecretOverlaps("workflows", secrets, pubs)...)
 	return ps
 }
 
@@ -1129,6 +1134,31 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 // at its head, for the same reason ReservedClaudeAccountName is: several docs
 // cite this file by line.
 var EnvNameRE = envNameRE
+
+// publicationSecretOverlaps refuses a publication secret that a secrets list
+// also gives the agent: the same name in any workflow or profile (the value
+// leaks whatever variable or file carries it), or the same variable in its own.
+func publicationSecretOverlaps(prefix string, workflows map[string][]Secret, pubs map[string][]Publication) []Problem {
+	var ps []Problem
+	for _, w := range sortedKeys(pubs) {
+		for i, pub := range pubs[w] {
+			for j, s := range pub.Secrets {
+				for _, other := range sortedKeys(workflows) {
+					if slices.ContainsFunc(workflows[other], func(t Secret) bool {
+						return t.Name == s.Name || other == w && t.Env == s.Env
+					}) {
+						ps = append(ps, Problem{
+							Path:    fmt.Sprintf("%s.%s.publications[%d].secrets[%d]", prefix, showKey(w), i, j),
+							Message: fmt.Sprintf("%s is also in %s.%s.secrets, which the agent reads: keep it in one", showKey(s.Name), prefix, showKey(other)),
+						})
+						break
+					}
+				}
+			}
+		}
+	}
+	return ps
+}
 
 var publicationNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
 

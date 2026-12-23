@@ -394,7 +394,7 @@ func TestAgentImagesRecordKeepsThePulledBaseImages(t *testing.T) {
 	r.agentPub = &pub
 	lc.BaseImages = pub.BaseImages
 	s := &imagesStage{e: &initEngine{r: r, lc: lc, path: p.cfg}}
-	err := s.record(context.Background(), []planned{{item: imageItem{label: config.BaseKind, kind: config.BaseKind, version: "1"}, pin: "example.com/new/base-go:1", digest: "sha256:aa"}})
+	_, _, err := s.record(context.Background(), []planned{{item: imageItem{label: config.BaseKind, kind: config.BaseKind, version: "1"}, pin: "example.com/new/base-go:1", digest: "sha256:aa"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1978,6 +1978,11 @@ func followExecution(ctx context.Context, env *cloudEnv, r *runObjects, execs ma
 	// own. A read that fails is this run's own row, not the
 	// listing's: one run's execution failing to read must not hide the other
 	// runs' rows, as a corrupt object of one run does not.
+	// A docker-local run is inspectable only on its own machine (D4530): the
+	// row is the run's record, with no execution.
+	if _, ok := localMachine(env, name); ok {
+		return nil
+	}
 	eid, _ := backend.ParseExecution(name)
 	var hint *backend.Execution
 	if e, ok := execs[eid.Key()]; ok {

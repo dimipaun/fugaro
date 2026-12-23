@@ -181,6 +181,8 @@ func (e *initEngine) summaryHeader(o report.Outcome) string {
 func (e *initEngine) flushWarnRepeats() {
 	r := e.r
 	r.warnMu.Lock()
+	notes := r.repoNotes
+	r.repoNotes = nil
 	var lines []string
 	for msg, n := range r.warnRepeats {
 		if d := n - e.repeatsShown[msg]; d > 1 {
@@ -192,6 +194,20 @@ func (e *initEngine) flushWarnRepeats() {
 		e.repeatsShown[msg] = n
 	}
 	r.warnMu.Unlock()
+	for _, n := range notes {
+		if len(n.repos) == 1 {
+			fmt.Fprintln(r.screen(), r.qs.Warning(n.first))
+			continue
+		}
+		for _, l := range n.lines {
+			fmt.Fprintln(r.progress(), l)
+		}
+		names := strings.Join(n.repos[:min(len(n.repos), 3)], ", ")
+		if len(n.repos) > 3 {
+			names += ", …"
+		}
+		fmt.Fprintln(r.screen(), r.qs.Warning(fmt.Sprintf("%s (%d repositories: %s)", n.key, len(n.repos), names)))
+	}
 	slices.Sort(lines)
 	for _, l := range lines {
 		fmt.Fprintln(r.screen(), r.qs.Warning(l))

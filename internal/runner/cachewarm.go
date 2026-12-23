@@ -28,7 +28,7 @@ func (r *run) codingRun() bool { return r.coderStages() && !r.diagnose }
 // end of bootstrap, and saves the entry at once when it exits 0, so the run
 // leaves a cache whether it then succeeds or fails (R5, D3971). It runs
 // repository shell with the workflow's secrets, under the job's network
-// (miseFence) and with no git token and no FUGARO_ variable (provisionEnv):
+// (miseFence: a local run's goes through the provisioning proxy) and with no git token and no FUGARO_ variable (provisionEnv):
 // a hostile build file can send those secrets out, which docs/fence-egress
 // F19/D4061 accepts. Nothing here fails the run.
 func (r *run) warmCaches(ctx context.Context) {
@@ -79,10 +79,12 @@ func (r *run) warmEntry(ctx, bound, save context.Context, s cacheSlot) {
 	cctx, cancel := context.WithTimeout(bound, r.wf.Timeouts.Verify.Duration)
 	tail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
 	out := agent.NewRedactor(tail, r.secretList())
+	closeNet := r.openProvisionNet()
 	code, runErr := warmRun(cctx, procgroup.Cmd{
 		Name: "sh", Args: []string{"-c", string(s.entry.Warm)}, Fence: r.miseFence(), Dir: r.d.WorkDir,
 		Env: provisionEnv(r.env, ""), Stdout: out, Stderr: out,
 	})
+	closeNet()
 	out.Flush()
 	timedOut := errors.Is(cctx.Err(), context.DeadlineExceeded)
 	cancel()

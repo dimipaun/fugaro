@@ -404,6 +404,12 @@ func runDiagnose(cmd *cobra.Command, o *diagnoseOptions, ref string) error {
 	if err != nil {
 		return err
 	}
+	if l != nil && l.Execution != "" {
+		if m, ok := localMachine(env, l.Execution); ok {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: this run is on machine %s; its logs are only there\n", m)
+			l = nil
+		}
+	}
 	if l != nil && l.Execution == "" {
 		l = nil
 	}

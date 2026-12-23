@@ -132,7 +132,10 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 	for _, v := range views {
 		if !v.Read() {
 			unfolded[v.Repo] = newRepoLine(v.Repo, initflow.RepoUnread, v.Unread)
-			unfoldedWarn(v.Repo, v.Unread)
+			// A throttle is said once for all repositories (update_repos.go).
+			if v.Throttle == nil {
+				unfoldedWarn(v.Repo, v.Unread)
+			}
 			continue
 		}
 		// The folder is read whole or not at all (backlog.LoadFiles): an item

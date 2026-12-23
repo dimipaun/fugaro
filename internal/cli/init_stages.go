@@ -104,6 +104,9 @@ type initEngine struct {
 	// basePinRecorded is whether the written config holds the base pin the
 	// first apply deployed.
 	basePinRecorded bool
+	// baseReplaced holds the version that pin replaced ("" for a first pin),
+	// until the images stage reports it as its change.
+	baseReplaced []string
 	// catalogBuiltAt is the commit each context-free Dockerfile entry's last
 	// build recorded, read by the update's catalog guard, so the rebuilt line
 	// can name what the rebuild builds.
@@ -3342,6 +3345,10 @@ func newInstallationStage(e *initEngine) *engineStage {
 			// after it (D4443).
 			lc := e.lc
 			pin := ""
+			was := ""
+			if lc != nil {
+				was = lc.BaseImages[config.BaseKind]
+			}
 			next, pinFirst := e.pinBaseFirst(ctx)
 			if pinFirst {
 				if pinned, err := installOptions(e.r.o, next); err == nil {
@@ -3360,6 +3367,10 @@ func newInstallationStage(e *initEngine) *engineStage {
 			}
 			if pinFirst && written {
 				e.adoptFirstApplyPin(next, pin)
+				if e.basePinRecorded && was != pin {
+					host, _ := infra.RegistryHost(e.lc) // pinBaseFirst read it
+					e.baseReplaced = []string{curVersion(was, host, config.BaseKind, baseOwner(e.lc))}
+				}
 			}
 			_, err = e.fillCredentialsAudience(ctx)
 			return err

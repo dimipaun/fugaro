@@ -1090,24 +1090,43 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		changed = changed || res.Changed
 		done = append(done, p)
 	}
-	if err := s.record(ctx, done); err != nil {
+	moved, to, err := s.record(ctx, done)
+	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if !changed && len(base) == 0 {
+	// The pin the first apply recorded is this stage's change too.
+	replaced := s.e.baseReplaced
+	s.e.baseReplaced = nil
+	if len(replaced) > 0 {
+		moved, to = append(replaced, moved...), releaseVersion()
+	}
+	pinned := len(base) + len(replaced)
+	if !changed && pinned == 0 {
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
-	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, len(base)), Summary: applySummary(changed, len(base))}, nil
+	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, pinned), Summary: applySummary(changed, moved, to)}, nil
 }
 
-// applySummary is the screen's words for what the stage did, at most 60 characters.
-func applySummary(copied bool, base int) string {
+// applySummary is the screen's words for what the stage did, at most 60
+// characters. from holds the replaced version of each pin that moved, "" for a
+// first pin.
+func applySummary(copied bool, from []string, to string) string {
+	var base string
 	switch {
-	case copied && base > 0:
-		return "copied images, base image"
-	case copied:
-		return "copied images"
+	case len(from) > 1:
+		base = fmt.Sprintf("%d base images → %s", len(from), to)
+	case len(from) == 1 && from[0] != "" && from[0] != to:
+		base = fmt.Sprintf("base %s → %s", from[0], to)
+	case len(from) == 1:
+		base = "base " + to
 	}
-	return "base image"
+	switch {
+	case !copied:
+		return base
+	case base == "":
+		return "release images copied"
+	}
+	return base + ", release images copied"
 }
 
 // confirmText is the stage's own confirmation: what it copies (and how big,
@@ -1197,7 +1216,7 @@ func (s *imagesStage) undone() string {
 // re-reading the file the earlier stages wrote, and prints the digest each
 // tag resolved to. The history image is named by the installation, not
 // recorded. A recorded mirrored image newer than this CLI's is kept.
-func (s *imagesStage) record(ctx context.Context, pl []planned) error {
+func (s *imagesStage) record(ctx context.Context, pl []planned) (from []string, to string, err error) {
 	r := s.e.r
 	want := map[string]planned{}
 	for _, p := range pl {
@@ -1207,17 +1226,17 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	}
 	old, err := localcfg.ReadConfigFile(s.e.path)
 	if err != nil {
-		return userErr("reading the local config to record the base images: %v", err)
+		return nil, "", userErr("reading the local config to record the base images: %v", err)
 	}
 	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
-		return userErr("%s: %v", s.e.path, err)
+		return nil, "", userErr("%s: %v", s.e.path, err)
 	}
 	if r.agentPub != nil {
 		cur = r.agentViewOf(cur)
 	}
 	if len(want) == 0 && cur.ImageSource != "" {
-		return nil
+		return nil, "", nil
 	}
 	next := *cur
 	next.BaseImages = maps.Clone(cur.BaseImages)
@@ -1226,7 +1245,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	}
 	host, err := infra.RegistryHost(s.e.lc)
 	if err != nil {
-		return userErr("%v", err)
+		return nil, "", userErr("%v", err)
 	}
 	owner := baseOwner(s.e.lc)
 	for _, k := range slices.Sorted(maps.Keys(want)) {
@@ -1236,6 +1255,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 		} else if c != "" && newer(curVersion(c, host, k, owner), p.item.version) {
 			continue
 		}
+		from, to = append(from, curVersion(next.BaseImages[k], host, k, owner)), p.item.version
 		next.BaseImages[k] = p.pin
 		r.sayShort(fmt.Sprintf("  base_images.%s = %s\n", k, shortImageRef(p.pin)), fmt.Sprintf("  base_images.%s = %s (digest %s)\n", k, p.pin, p.digest))
 	}
@@ -1260,7 +1280,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	// The stage's own confirmation covered the copy; the config line it
 	// records is shown as a diff like every config write.
 	if err := r.writeLocalConfig(&next, s.e.path, old, true); err != nil {
-		return err
+		return nil, "", err
 	}
 	// The engine's own view of the local config follows the file it just
 	// wrote, so a rerun of this stage in the same process sees the pin and
@@ -1281,7 +1301,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	if !r.o.planOnly {
 		r.publishSharedConfig(ctx, &next)
 	}
-	return nil
+	return from, to, nil
 }
 
 // reviewLine is the images stage's line of the run's review screen: what it

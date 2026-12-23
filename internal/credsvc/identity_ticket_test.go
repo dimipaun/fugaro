@@ -41,6 +41,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1443,5 +1444,87 @@ func TestRunScopeAdmitsTheWorkflowImagesJob(t *testing.T) {
 		if err != nil && !strings.HasSuffix(err.Error(), refusalRunJob) {
 			t.Errorf("the refusal is %q, want it to end %q", err, refusalRunJob)
 		}
+	}
+}
+
+// localAsk is goodAsk for a run on the person's own machine, on a project that
+// allows it: it names the profile job and no account.
+func (f *tickets) localAsk(mode projectpolicy.LocalRunsMode) identitywire.TicketRequest {
+	f.policy.shared.LocalRuns = &projectpolicy.LocalRuns{Mode: mode}
+	ask := f.goodAsk()
+	ask.Account, ask.Placement = "", identitywire.PlacementLocal
+	return ask
+}
+
+func TestLocalTicketPersonOnly(t *testing.T) {
+	for _, class := range []identitywire.CallerClass{identitywire.ClassServiceAccount, identitywire.ClassOrchestrator, identitywire.ClassJobAccount} {
+		f := newTickets(t)
+		caller := IdentityCaller{Address: testLauncherAccount, Class: class}
+		rec, body := f.ask(t, caller, f.localAsk(projectpolicy.LocalRunsAll))
+		f.refused(t, rec, body, caller.Address, StatusUnverified, identitywire.RefusalCallerNotAdmitted, ReasonNotAdmitted)
+		f.nothingWritten(t)
+	}
+	f := newTickets(t)
+	ask := f.localAsk(projectpolicy.LocalRunsAll)
+	ask.Account = testJobSA
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	f.nothingWritten(t)
+
+	rec, body = f.ask(t, f.person(testLauncherAccount), f.localAsk(projectpolicy.LocalRunsNoSecrets))
+	f.issued(t, rec, body)
+	got := f.record(t, f.slug, f.run)
+	if got.Placement != identitywire.PlacementLocal || got.Caller != testLauncherAccount || got.ExpectedAccount != "" || got.Claims.ProfileJob == "" {
+		t.Errorf("the local record is %+v", got)
+	}
+}
+
+func TestLocalTicketRefusedWhenOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode   projectpolicy.LocalRunsMode
+		repos  projectpolicy.LocalRunsRepos
+		route  any
+		status int
+		code   string
+		audit  string
+	}{
+		"absent":        {},
+		"off":           {mode: projectpolicy.LocalRunsOff},
+		"repo off":      {mode: projectpolicy.LocalRunsAll, repos: projectpolicy.LocalRunsRepos{testRepo: projectpolicy.LocalRunsOff}},
+		"workspace":     {mode: projectpolicy.LocalRunsAll, route: map[string]any{"version": 1, "address": "https://ws.example.invalid", "github": "workspace"}},
+		"bad route":     {mode: projectpolicy.LocalRunsAll, route: map[string]any{"version": 99}, status: StatusUnavailable, code: ErrorStateUnavailable, audit: ErrorStateUnavailable},
+		"project route": {mode: projectpolicy.LocalRunsAll, route: map[string]any{"version": 1, "address": "https://ws.example.invalid"}, status: http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTickets(t)
+			ask := f.localAsk(tc.mode)
+			if tc.mode == "" {
+				f.policy.shared.LocalRuns = nil
+			} else {
+				f.policy.shared.LocalRuns.Repos = tc.repos
+			}
+			if tc.route != nil {
+				f.db.Set(creds.RoutePath(f.slug), tc.route)
+			}
+			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+			if tc.status == http.StatusOK {
+				f.issued(t, rec, body)
+				return
+			}
+			if tc.status == 0 {
+				tc.status, tc.code, tc.audit = StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused
+			}
+			f.refused(t, rec, body, testLauncherAccount, tc.status, tc.code, tc.audit)
+			f.nothingWritten(t)
+		})
+	}
+}
+
+func TestLocalTicketExpiresAtTimeout(t *testing.T) {
+	f := newTickets(t)
+	rec, body := f.ask(t, f.person(testLauncherAccount), f.localAsk(projectpolicy.LocalRunsAll))
+	f.issued(t, rec, body)
+	if got, want := f.record(t, f.slug, f.run).Claims.FX, token.ExpiryFX(f.now, testAskRuntime); !got.Equal(want) {
+		t.Errorf("fx = %s, want %s", got, want)
 	}
 }
