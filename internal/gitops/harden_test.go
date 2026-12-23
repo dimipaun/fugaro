@@ -299,6 +299,98 @@ func TestHardenedRebaseContinueRefusesExec(t *testing.T) {
 	}
 }
 
+// The strategy file of a stopped rebase names a program git runs for the next
+// pick.
+func TestHardenedRebaseContinueRefusesAStrategy(t *testing.T) {
+	repo, _ := setup(t)
+	mark := plantStrategy(t)
+	commit := func(file, content string) {
+		testutil.WriteFiles(t, repo.Dir, map[string]string{file: content})
+		testutil.Git(t, repo.Dir, "add", "-A")
+		testutil.Git(t, repo.Dir, "commit", "-qm", file+content)
+	}
+	commit("c.txt", "0")
+	testutil.Git(t, repo.Dir, "checkout", "-qb", "other")
+	commit("c.txt", "2")
+	commit("d.txt", "d")
+	testutil.Git(t, repo.Dir, "checkout", "-qb", "onto", "HEAD~2")
+	commit("c.txt", "1")
+	testutil.Git(t, repo.Dir, "checkout", "-q", "other")
+	rebase := exec.Command("git", "rebase", "onto")
+	rebase.Dir = repo.Dir
+	if out, err := rebase.CombinedOutput(); err == nil {
+		t.Fatalf("the rebase did not stop: %s", out)
+	}
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".git/rebase-merge/strategy": "evil\n", "c.txt": "3"})
+	t.Cleanup(Harden())
+	if err := repo.RebaseContinue(ctx); err == nil || !strings.Contains(err.Error(), "strategy") {
+		t.Errorf("err = %v, want the strategy refused", err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the strategy program ran")
+	}
+}
+
+// Configured keys can turn a clean rebase into a command: a todo line, or a
+// merge strategy's program.
+func TestHardenedRebaseRunsNothingTheConfigNames(t *testing.T) {
+	for name, key := range map[string]string{"instructionFormat": "rebase.instructionFormat", "twohead": "pull.twohead"} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := setup(t)
+			mark := plantStrategy(t)
+			value := "evil"
+			if name == "instructionFormat" {
+				value = "%s%nexec touch '" + mark + "'"
+			}
+			testutil.Git(t, repo.Dir, "branch", "-f", "base")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+			testutil.Git(t, repo.Dir, "add", "-A")
+			testutil.Git(t, repo.Dir, "commit", "-qm", "a")
+			testutil.Git(t, repo.Dir, "checkout", "-qb", "up", "base")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{"b.txt": "b\n"})
+			testutil.Git(t, repo.Dir, "add", "-A")
+			testutil.Git(t, repo.Dir, "commit", "-qm", "b")
+			testutil.Git(t, repo.Dir, "update-ref", "refs/remotes/origin/up", "HEAD")
+			testutil.Git(t, repo.Dir, "checkout", "-q", "-")
+			testutil.Git(t, repo.Dir, "config", key, value)
+			t.Cleanup(Harden())
+			if err := repo.Rebase(ctx, "up"); err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Stat(mark); err == nil {
+				t.Error("the configured command ran")
+			}
+		})
+	}
+}
+
+// plantStrategy puts git-merge-evil on PATH and returns the file it leaves.
+func plantStrategy(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "ran")
+	testutil.WriteFiles(t, dir, map[string]string{"git-merge-evil": "#!/bin/sh\ntouch '" + mark + "'\nexit 1\n"})
+	if err := os.Chmod(filepath.Join(dir, "git-merge-evil"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return mark
+}
+
+func TestHardenedPushSendsNoFollowedTags(t *testing.T) {
+	repo, remote := setup(t)
+	testutil.Git(t, repo.Dir, "commit", "-q", "--allow-empty", "-m", "a")
+	testutil.Git(t, repo.Dir, "tag", "-a", "v9", "-m", "v9")
+	testutil.Git(t, repo.Dir, "config", "push.followTags", "true")
+	t.Cleanup(Harden())
+	if _, err := repo.git(ctx, "push", "--quiet", "origin", "HEAD:refs/heads/x"); err != nil {
+		t.Fatal(err)
+	}
+	if tags := testutil.Git(t, remote, "tag"); strings.TrimSpace(tags) != "" {
+		t.Errorf("pushed tags %q", tags)
+	}
+}
+
 // gitlink commits a nested repository as a gitlink of repo.
 func gitlink(t *testing.T, repo *Repo) string {
 	t.Helper()

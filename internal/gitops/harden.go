@@ -111,6 +111,8 @@ func overrides(env []string) []string {
 		"core.fsmonitor=false", "core.sshCommand=ssh -F /dev/null", "core.askPass=", "core.pager=cat",
 		"core.editor=true", "sequence.editor=true", "core.alternateRefsCommand=true",
 		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
+		// Agent-set, they push its tags and write exec lines into a rebase's todo.
+		"push.followTags=false", "rebase.instructionFormat=%s",
 		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
 		"http.sslVerify=true",
 		"gc.auto=0", "maintenance.auto=false",
@@ -193,6 +195,9 @@ func runsACommand(key, value string) bool {
 		return true
 	case "core":
 		return slices.Contains([]string{"fsmonitor", "sshcommand", "askpass", "gitproxy", "pager", "editor", "alternaterefscommand"}, name)
+	case "pull":
+		// A strategy is a git-merge-<name> program, and the first value wins.
+		return name == "twohead" || name == "octopus"
 	case "sequence":
 		return name == "editor"
 	case "hook":

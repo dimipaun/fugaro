@@ -115,8 +115,9 @@ func (r *Repo) RebaseContinue(ctx context.Context) error {
 }
 
 // checkRebaseTodo refuses a hardened continue over a todo list holding
-// anything but picks: the file is the agent's to write, and an exec line in it
-// is a command.
+// anything but picks, or with a strategy other than git's own: the files are
+// the agent's to write, an exec line is a command, and any other strategy runs
+// git-merge-<name>. strategy_opts is left alone: it runs nothing under those.
 func (r *Repo) checkRebaseTodo(ctx context.Context) error {
 	if !hardened.Load() {
 		return nil
@@ -124,6 +125,14 @@ func (r *Repo) checkRebaseTodo(ctx context.Context) error {
 	dir, err := r.GitDir(ctx)
 	if err != nil {
 		return err
+	}
+	strategy, err := os.ReadFile(filepath.Join(dir, "rebase-merge", "strategy"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// Trimmed as git's read_oneliner trims it.
+	if v := strings.TrimRight(string(strategy), "\r\n"); v != "" && v != "ort" && v != "recursive" {
+		return fmt.Errorf("refusing to continue the rebase: its strategy is %q", v)
 	}
 	todo, err := os.ReadFile(filepath.Join(dir, "rebase-merge", "git-rebase-todo"))
 	if errors.Is(err, fs.ErrNotExist) {
