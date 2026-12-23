@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -348,9 +348,10 @@ func (w *cappedWriter) Write(p []byte) (int, error) {
 // as sessionGit runs one into a buffer of its own: the same error shape,
 // the same environment, the same wait for a child holding the pipe.
 func gitStream(ctx context.Context, repo *gitops.Repo, w io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repo.Dir
-	cmd.Env = repo.Environ()
+	cmd, err := repo.Command(ctx, repo.Environ(), append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	if err != nil {
+		return err
+	}
 	cmd.WaitDelay = 5 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = w, &stderr

@@ -411,14 +411,15 @@ func (r *Repo) gitCommit(ctx context.Context, args ...string) (string, error) {
 // gitRun is gitIO with the environment and the leading -c arguments named by
 // the caller: gitIO's own are the process environment and noHooks.
 func (r *Repo) gitRun(ctx context.Context, env, prefix []string, in io.Reader, out io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append(slices.Clone(prefix), args...)...)
-	cmd.Dir = r.Dir
-	cmd.Env = env
+	cmd, err := r.Command(ctx, env, append(slices.Clone(prefix), args...)...)
+	if err != nil {
+		return err
+	}
 	cmd.WaitDelay = gitWaitDelay
 	cmd.Stdin = in
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if err != nil && errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// git itself exited 0; WaitDelay fired only because a leaked
 		// descendant still held the output pipe open. git had already

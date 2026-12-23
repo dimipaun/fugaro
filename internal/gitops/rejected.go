@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -379,8 +378,11 @@ func (r *Repo) scanWork(ctx context.Context, since, until string, scan func(text
 	}
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(sctx, "git", append(slices.Clone(noHooks), append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = r.Dir, r.processEnv(), gitWaitDelay
+	cmd, err := r.Command(sctx, r.processEnv(), append(slices.Clone(noHooks), append([]string{"log", "-m", "-p", "--format=%an <%ae> %cn <%ce>%n%B", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--no-renames"}, rng...)...)...)
+	if err != nil {
+		return res, err
+	}
+	cmd.WaitDelay = gitWaitDelay
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return res, err
