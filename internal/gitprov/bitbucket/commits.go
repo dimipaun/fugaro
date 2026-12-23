@@ -153,10 +153,10 @@ func (p *Provider) branchHash(ctx context.Context, name string) (string, error) 
 		}
 		return b.Target.Hash, nil
 	}
-	return "", &httpjson.StatusError{
+	return "", fmt.Errorf("%w: %w", ErrRefNotFound, &httpjson.StatusError{
 		Method: http.MethodGet, URL: path, Status: http.StatusNotFound,
 		Body: "no branch named " + pluginwire.Printable(name),
-	}
+	})
 }
 
 // Tree implements gitprov.TreeReader: the files under path, at the commit ref,

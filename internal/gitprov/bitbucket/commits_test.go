@@ -6,6 +6,7 @@ package bitbucket
 // like, a credential.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -561,5 +562,17 @@ func TestEntriesReadsNoFile(t *testing.T) {
 	}
 	if len(f.seen) != 1 || f.asked(srcBase+"ci/a") {
 		t.Fatalf("requests = %v, want the one listing", f.seen)
+	}
+}
+
+// A listing with no such branch is a missing ref; a 404 from the API is not.
+func TestCommitTypesOnlyAMissingBranch(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[branchRoute("gone")] = commitsReply{status: 200, ctype: "application/json", body: `{"values": []}`}
+	p := f.provider(t)
+	for ref, want := range map[string]bool{"gone": true, "hidden": false} {
+		if _, err := p.Commit(ctx, ref); err == nil || errors.Is(err, ErrRefNotFound) != want {
+			t.Errorf("Commit(%q) = %v, want ErrRefNotFound %v", ref, err, want)
+		}
 	}
 }
