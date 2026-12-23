@@ -92,3 +92,20 @@ func TestDoctorNamesAMissingReviewSigningKey(t *testing.T) {
 		t.Fatalf("checks = %+v, want the missing key and the update", cs)
 	}
 }
+
+func TestUpdateReviewKeySkipsNonOwner(t *testing.T) {
+	h := reviewKeyRig(t)
+	h.sm.SetHeldPermissions(h.bundle)
+	adds := h.adds()
+
+	_, err := reviewKeyRead(context.Background(), h.eng)
+	if skip, ok := copySkipOf(err); !ok || !skip.undone || !strings.Contains(skip.reason, "project owner") {
+		t.Fatalf("got %v, want an undone skip naming the owner", err)
+	}
+	if _, err := (reviewKeyStage{newCredentialsCopyStage(h.eng)}).Apply(context.Background(), initflow.Env{Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	if h.adds() != adds {
+		t.Errorf("a non-owner wrote %d bundle version(s)", h.adds()-adds)
+	}
+}
