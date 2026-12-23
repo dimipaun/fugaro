@@ -248,20 +248,21 @@ RUN mkdir -p /etc/fugaro \
       "$DEBIAN_DIGEST" "$MISE_VERSION" "$CLAUDE_CODE_VERSION" "$GH_VERSION" "$YQ_VERSION" "$GCLOUD_VERSION" "$DOCKER_CLI_VERSION" \
       "$UV_VERSION" "$GRAPHIFY_VERSION" > /etc/fugaro/base.json \
  && chmod 0644 /etc/fugaro/base.json
-USER fugaro
-WORKDIR /work/repo
-# Claude Code (native build, pinned), as in the old bases: the verified
-# binary itself at ~/.local/bin/claude (never `claude install`, which fetches
-# the current release), with every state or identity file a run of it leaves
-# removed, and its reported version must be the pin. mise is activated for
-# interactive bash; non-interactive shells use the shims on PATH.
+# Claude Code (native build, pinned): the verified binary itself (never
+# `claude install`, which fetches the current release). Fetched as root into
+# /usr/local/bin, so the run's user can neither replace it nor its directory.
 RUN --mount=type=bind,source=images/base/fetch.sh,target=/tmp/fetch.sh \
     set -eu; arch=$(dpkg --print-architecture); \
     pick() { if [ "$arch" = amd64 ]; then echo "$1"; else echo "$2"; fi; }; \
     sh /tmp/fetch.sh "https://downloads.claude.ai/claude-code-releases/${CLAUDE_CODE_VERSION}/linux-$(pick x64 arm64)/claude" \
-      "$(pick "$CLAUDE_CODE_SHA256_AMD64" "$CLAUDE_CODE_SHA256_ARM64")" "$HOME/.local/bin/claude"; \
-    chmod 0755 "$HOME/.local/bin/claude"; \
-    v=$(claude --version); echo "$v"; \
+      "$(pick "$CLAUDE_CODE_SHA256_AMD64" "$CLAUDE_CODE_SHA256_ARM64")" /usr/local/bin/claude; \
+    chmod 0755 /usr/local/bin/claude
+USER fugaro
+WORKDIR /work/repo
+# Its reported version must be the pin, and every state or identity file a run
+# of it leaves is removed. mise is activated for interactive bash;
+# non-interactive shells use the shims on PATH.
+RUN set -eu; v=$(claude --version); echo "$v"; \
     rm -rf "$HOME/.claude" "$HOME/.claude.json" "$HOME/.npm" "$HOME/.cache/claude"; \
     case "$v" in "${CLAUDE_CODE_VERSION} "*) ;; *) echo "base: claude --version reports '$v', not the pinned ${CLAUDE_CODE_VERSION}" >&2; exit 1 ;; esac; \
     printf '\n# mise (design base-image.md section 4)\neval "$(mise activate bash)"\n' >> "$HOME/.bashrc"
