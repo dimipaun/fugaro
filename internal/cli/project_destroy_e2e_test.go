@@ -5,7 +5,9 @@ package cli
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -86,6 +88,13 @@ func newDestroyE2E(t *testing.T) *destroyE2E {
 	}
 	r.save(t)
 	wrapper := "#!/bin/sh\nFAKE_TERRAFORM_LOG='" + r.log + "' FAKE_TERRAFORM_SCRIPT=\"$(cat '" + r.dir + "/script.json')\" exec '" + fakeTerraform(t) + "' \"$@\"\n"
+	// After an apply, call the URL a test left in the file "hook".
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper = strings.Replace(wrapper, "exec '", "'", 1) + "rc=$?\nif [ \"$1\" = apply ] && [ -f '" + r.dir + "/hook' ]; then '" + curl +
+		"' -s \"$(cat '" + r.dir + "/hook')\" >/dev/null; fi\nexit $rc\n"
 	if err := os.WriteFile(filepath.Join(r.dir, "terraform"), []byte(wrapper), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -234,10 +243,76 @@ func TestProjectDestroyRefusesUnderAnUpdatesLease(t *testing.T) {
 	db, fs := r.data(t)
 	var runs struct{ Items []any }
 	r.get(t, "/storage/v1/b/"+e2eRunsBucket+"/o", &runs)
-	if !db || !fs || len(runs.Items) != 1 || r.applies(t) != 0 || len(r.sched.Paused()) != 0 {
+	if !db || !fs || len(runs.Items) != 1 || len(r.sched.Paused()) != 0 {
 		t.Errorf("something changed: data %v %v, objects %d, applies %d", db, fs, len(runs.Items), r.applies(t))
 	}
 	if _, err := os.Stat(r.path); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestProjectDestroyStopsWhenTheLeaseIsLost(t *testing.T) {
+	r := newDestroyE2E(t)
+	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		r.gcs.Put(e2eStateTFB, infra.UpdateLeaseObject, []byte(`{"holder":{"command":"fugaro update"}}`))
+	}))
+	t.Cleanup(hook.Close)
+	if err := os.WriteFile(filepath.Join(r.dir, "hook"), []byte(hook.URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := r.run(t, "proj-1234\n")
+	if err == nil || !strings.Contains(err.Error(), "update lease") || r.applies(t) != 1 {
+		t.Fatalf("applies %d, err = %v\n%s", r.applies(t), err, out)
+	}
+	db, fs := r.data(t)
+	if got := r.buckets(t); len(got) != 2 || !db || !fs {
+		t.Errorf("buckets %v, data %v %v", got, db, fs)
+	}
+	if _, err := os.Stat(r.path); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestProjectDestroyRefusesAnotherInstallationsFirestore(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.fs.Set(infra.FirestoreMetaCollection, infra.FirestoreMarkDoc, map[string]any{"managed_by": "fugaro", "version": infra.FirestoreMarkVersion,
+		"project": "borealis", "gcp_project": e2eGCP, "firebase_project": e2eGCP})
+	out, err := r.run(t, "proj-1234\n")
+	if err == nil || !strings.Contains(err.Error(), "Firestore is marked") || strings.Contains(out, "Type the") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	db, fs := r.data(t)
+	if got := r.buckets(t); len(got) != 2 || !db || !fs || len(r.sched.Paused()) != 0 {
+		t.Errorf("something changed: buckets %v, data %v %v", got, db, fs)
+	}
+}
+
+func TestProjectDestroyCreatedWithSeparateFirebaseEndToEnd(t *testing.T) {
+	const fb = "fb-5678"
+	r := newDestroyE2E(t)
+	cfg, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, []byte(strings.Replace(string(cfg), "firebase_project: proj-1234", "firebase_project: "+fb, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.crm.SetLabels(e2eGCP, map[string]string{"fugaro_created": "true", "fugaro_managed": "true"})
+	r.gcs.Put(e2eRunsBucket, "fugaro/managed.json", []byte(`{"version":1,"gcp_project":"`+e2eGCP+`"}`))
+	r.gcs.Put(e2eStateTFB, "fugaro/firebase/default.tfstate", []byte("{}"))
+	r.fs.Set(infra.FirestoreMetaCollection, infra.FirestoreMarkDoc, map[string]any{"managed_by": "fugaro", "version": infra.FirestoreMarkVersion,
+		"project": "aurora", "gcp_project": e2eGCP, "firebase_project": fb})
+	out, err := r.run(t, fb+"\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"Terraform roots: firebase\n", "Firestore of " + fb + " is deleted", "pending deletion", "delete the Firebase project " + fb} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	db, fs := r.data(t)
+	if db || fs || r.applies(t) != 1 || len(r.buckets(t)) != 2 {
+		t.Errorf("data %v %v, applies %d, buckets %v", db, fs, r.applies(t), r.buckets(t))
 	}
 }

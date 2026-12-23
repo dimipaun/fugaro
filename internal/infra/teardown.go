@@ -30,6 +30,8 @@ type TeardownInput struct {
 	Terraform func(*Workdir) (*tf.TF, error)
 	// Workdir is where the destroy-only roots are written.
 	Workdir string
+	// Held is the caller's lease check, an error once it is lost; nil is none.
+	Held func(context.Context) error
 }
 
 // TeardownJob is a Cloud Run or Scheduler job by its full coordinates.

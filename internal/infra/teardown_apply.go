@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
@@ -24,6 +25,24 @@ func (in TeardownInput) roots(created bool) rootDestroy {
 		}
 	}
 	return r
+}
+
+// rootNames are the roots of the plan that a teardown destroys.
+func (in TeardownInput) rootNames(created bool, plan rootDestroyPlan) []string {
+	var out []string
+	for _, r := range plan.roots {
+		if !created || r.name == "firebase" && in.separateFirebase() {
+			out = append(out, r.name)
+		}
+	}
+	return out
+}
+
+func (in TeardownInput) held(ctx context.Context) error {
+	if in.Held == nil {
+		return nil
+	}
+	return in.Held(ctx)
 }
 
 func (in TeardownInput) data() fugaroData {
@@ -58,10 +77,8 @@ func PlanTeardown(ctx context.Context, in TeardownInput) (TeardownPlan, error) {
 	if err != nil {
 		return TeardownPlan{}, err
 	}
+	p.Roots = in.rootNames(p.Created, roots)
 	for _, r := range roots.roots {
-		if !p.Created || r.name == "firebase" && in.separateFirebase() {
-			p.Roots = append(p.Roots, r.name)
-		}
 		for _, j := range r.jobs {
 			p.ProtectedJobs = append(p.ProtectedJobs, TeardownJob{j.project, j.region, j.name})
 		}
@@ -132,6 +149,9 @@ func ApplyTeardown(ctx context.Context, p TeardownPlan, w io.Writer) error {
 		return nil
 	}
 	if p.Created && !in.separateFirebase() {
+		if err := in.held(ctx); err != nil {
+			return err
+		}
 		return deleteCreatedProject(ctx, in.Clients, in.Project, in.GCPProject, w)
 	}
 	// The roots are read, and every refusal made, before the first delete.
@@ -139,6 +159,9 @@ func ApplyTeardown(ctx context.Context, p TeardownPlan, w io.Writer) error {
 	roots, err := planRootDestroy(ctx, rd)
 	if err != nil {
 		return err
+	}
+	if now := in.rootNames(p.Created, roots); !slices.Equal(now, p.Roots) {
+		return userErr("the Terraform states changed since they were read (%v, now %v), so nothing is deleted; run this again", p.Roots, now)
 	}
 	if !p.Created {
 		if err := emptyBuckets(ctx, in.Clients, in.GCPProject, p.Buckets); err != nil {
@@ -148,7 +171,14 @@ func ApplyTeardown(ctx context.Context, p TeardownPlan, w io.Writer) error {
 	if err := applyRootDestroy(ctx, rd, roots); err != nil {
 		return err
 	}
+	// Terraform checks the lease itself; the deletes outside it are checked here.
+	if err := in.held(ctx); err != nil {
+		return err
+	}
 	if err := deleteFugaroData(ctx, in.data(), w); err != nil {
+		return err
+	}
+	if err := in.held(ctx); err != nil {
 		return err
 	}
 	if p.Created {

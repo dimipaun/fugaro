@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -144,7 +145,7 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 		Project: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, FirebaseProject: firebase,
 		StateBucket: infra.StateBucketName("", lc), ManagedStateBucket: managedmode.ManagedStateBucketName(lc.GCPProject),
 		Clients: clients, RTDB: db, Firestore: store,
-		Terraform: teardownTerraform(lc, cmd.ErrOrStderr(), held),
+		Terraform: teardownTerraform(lc, cmd.ErrOrStderr(), held), Held: held,
 		// Under the project's state directory, which forgetMachine removes.
 		Workdir: filepath.Join(filepath.Dir(wd), "teardown"),
 	})
@@ -195,7 +196,11 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 			return remote(fmt.Errorf("%s: could not take the update lease: %w", kept, err))
 		}
 		// A full destroy takes the lease's bucket with it, so this may fail.
-		defer func() { _ = lease.Release(context.WithoutCancel(ctx)) }()
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_ = lease.Release(rctx)
+		}()
 	}
 
 	// The order from here is R2's: daemon off, cloud tick paused, runs read
