@@ -287,6 +287,9 @@ func TestARefusedResumeDoesNotHoldTheOthersBack(t *testing.T) {
 	if rep.ResumeErr == nil {
 		t.Errorf("the launcher's refusal is not in the report: %+v", rep)
 	}
+	if rep.Outcome == orchestrator.CycleIdle {
+		t.Errorf("a cycle whose resume was refused ended idle, which the breaker never counts")
+	}
 	if len(launcher.asked) != 2 {
 		t.Errorf("the launcher was asked about %d pause(s), want both: one refusal must not hold the others back", len(launcher.asked))
 	}

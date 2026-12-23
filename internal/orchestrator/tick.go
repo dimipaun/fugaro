@@ -2068,23 +2068,25 @@ func (c *cycle) outcome() CycleOutcome {
 		return c.rep.DecideOutcome
 	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
-	case !c.anyNode(hasActionableWork):
+	case c.rep.ResumeErr == nil && !c.anyNode(hasActionableWork):
 		return CycleIdle
 	}
 	return CycleEmpty
 }
 
 // hasActionableWork reports whether the node holds an item the daemon could
-// start or is waiting on: an approved item in a startable phase, one a run is
-// moving through, a blocked one, or one the ladder still carries.
+// start or is waiting on: one a run is moving through, one the ladder still
+// carries, or one the plan would start (nextAttempt). A held item, a drifted
+// spec or a spent allowance waits on a person, not on the daemon.
 func hasActionableWork(s State) bool {
 	for _, w := range s.WorkItems {
 		switch {
-		case w.Phase == PhaseRunning, w.Phase == PhaseReview, w.Phase == PhaseBlocked:
+		case w.Phase == PhaseRunning, w.Phase == PhaseReview:
 			return true
-		case w.Approved != nil && startable(w.Phase):
+		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled && !s.Holds(w.ID):
 			return true
-		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled:
+		}
+		if _, ok := nextAttempt(s, nil, w); ok {
 			return true
 		}
 	}

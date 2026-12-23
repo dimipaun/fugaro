@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -27,6 +28,9 @@ type orchestratorPatchOptions struct {
 	name string
 	file string
 	json bool
+	// answer is set for `orchestrator answer`, whose patch is built on the read
+	// revision: a moved node is fixed by running it again, not by a new document.
+	answer bool
 }
 
 func newOrchestratorPatchCmd() *cobra.Command {
@@ -183,13 +187,12 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	if err != nil {
 		return userErr("the patch document is not one this release reads: %v", err)
 	}
-	return applyOrchestratorPatch(cmd, o, p, false)
+	return applyOrchestratorPatch(cmd, o, p)
 }
 
-// applyOrchestratorPatch lands p as a session. atLoaded builds it on the
-// revision this run reads, for a caller that has no revision of its own to
-// name; the save is still conditional on that read.
-func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p orchestrator.Patch, atLoaded bool) error {
+// applyOrchestratorPatch lands p as a session. For answer it builds p on the
+// revision this run reads; the save is still conditional on that read.
+func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p orchestrator.Patch) error {
 	ctx := cmd.Context()
 	lc, db, err := openBudget(ctx, o.cloudOptions)
 	if err != nil {
@@ -228,7 +231,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if !ok {
 		return userErr("the database answered without its own clock, and every stamp this patch writes comes from it (D1230)")
 	}
-	if atLoaded {
+	if o.answer {
 		p.BaseRev = s.Rev
 	}
 	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
@@ -265,6 +268,9 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 	}
 	if err := node.Save(ctx, next, etag); err != nil {
+		if errors.Is(err, orchestrator.ErrStateMoved) && o.answer {
+			return userErr("the state node moved while this ran, so nothing was written: run the answer again")
+		}
 		if errors.Is(err, orchestrator.ErrStateMoved) {
 			return userErr("the state node moved since this run read it (rev %d), so the patch was not written: read the state again with %s and build the patch from the revision it prints", s.Rev, orchestratorStateCommand(o.name))
 		}
@@ -288,17 +294,22 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 		Use:   "answer <decision-id> [answer]",
 		Short: "Answer one open decision, such as the breaker's question",
 		Long: "Close one decision on the orchestrator's state, as a decision_resolve patch\n" +
-			"built on the revision this run reads. The answer defaults to \"resume\".\n" +
+			"built on the revision this run reads. A breaker question's answer defaults\n" +
+			"to \"resume\"; any other question needs its answer.\n" +
 			"Answering a breaker-tripped-* question lets the daemon launch and resume again.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			answer := "resume"
-			if len(args) == 2 {
+			switch {
+			case len(args) == 2:
 				answer = args[1]
+			case !strings.HasPrefix(args[0], orchestrator.BreakerDecisionID+"-"):
+				return userErr("%s is not a breaker question, so it takes an answer: fugaro orchestrator answer %s \"<answer>\"", safetext.Field(args[0]), safetext.Field(args[0]))
 			}
+			o.answer = true
 			return applyOrchestratorPatch(cmd, &o, orchestrator.Patch{Ops: []orchestrator.Op{{
 				Op: orchestrator.OpDecisionResolve, Resolve: &orchestrator.ResolveOp{ID: args[0], Answer: answer},
-			}}}, true)
+			}}})
 		},
 	}
 	addOrchestratorNameFlag(cmd, &o.name)

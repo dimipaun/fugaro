@@ -1130,15 +1130,13 @@ func TestDaemonRearmsTheBreakerWhenTheAnswerLands(t *testing.T) {
 	d, _ := f.running(t, "")
 	ctx := context.Background()
 
-	// Three cycles over a blocked item, as the loop runs them: the third
-	// reaches the threshold and leaves its question on the node. A node with no
-	// work at all is idle and never trips.
+	// Three cycles over an approved item the kill switch keeps from starting,
+	// as the loop runs them: the third reaches the threshold and leaves its
+	// question on the node. A node with no work at all is idle and never trips.
 	seeded := f.state(t)
-	seeded.WorkItems = append(seeded.WorkItems, orchestrator.WorkItem{
-		ID: "wi-stuck", Title: "work nothing moves", Repo: "owner/repo", Recipe: "standard",
-		RigorTier: "medium", Brief: "The brief of wi-stuck.", Phase: orchestrator.PhaseBlocked,
-	})
+	seeded.WorkItems = append(seeded.WorkItems, approvedItem("wi-stuck", time.Now()))
 	f.putState(t, seeded)
+	d.tick.Caps.KillSwitch = true
 	for i := range orchestrator.BreakerThreshold {
 		if _, err := d.tick.Step(ctx); err != nil {
 			t.Fatalf("cycle %d: %v", i+1, err)

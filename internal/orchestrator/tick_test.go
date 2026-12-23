@@ -383,7 +383,7 @@ func TestTickIsIdempotentOnRepeat(t *testing.T) {
 // and every cycle after it finds the question there and says nothing.
 func TestTickNotifiesOnceForADecision(t *testing.T) {
 	now := o6Now()
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stuckItem()}, nil), now)
+	h := stuckHarness(t, now)
 	h.tick.Breaker = &orchestrator.Breaker{}
 
 	var outcomes []orchestrator.CycleOutcome
@@ -428,7 +428,7 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 	// A sink that refuses: the question is on the node, which is the record,
 	// and the cycle that could not tell anybody about it still did its work.
 	t.Run("a sink that will not take it does not fail the cycle", func(t *testing.T) {
-		h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stuckItem()}, nil), now)
+		h := stuckHarness(t, now)
 		h.tick.Breaker = &orchestrator.Breaker{}
 		h.sink.err = errors.New("no notification channel here")
 		var asked orchestrator.Report
@@ -447,12 +447,15 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 	})
 }
 
-// stuckItem is work the daemon holds and cannot move: a blocked item, which no
-// plan starts and no cycle folds, so every cycle over it is empty.
-func stuckItem() orchestrator.WorkItem {
-	w := workItemOf("wi-stuck")
-	w.Phase = orchestrator.PhaseBlocked
-	return w
+// stuckHarness is a node with work the daemon should start and cannot: an
+// approved item under the kill switch, so every cycle over it is empty.
+func stuckHarness(t *testing.T, now time.Time) *harness {
+	t.Helper()
+	w := approvedItem(t, "wi-stuck", now, now.Add(-time.Hour))
+	w.Phase = orchestrator.PhaseQueued
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
+	h.tick.Caps.KillSwitch = true
+	return h
 }
 
 // TestTickIdleNodeNeverTrips is the drained queue: a node with nothing the
@@ -460,13 +463,30 @@ func stuckItem() orchestrator.WorkItem {
 // breaker's question, because a daemon with nothing to do is not one that spins.
 func TestTickIdleNodeNeverTrips(t *testing.T) {
 	now := o6Now()
-	unapproved := workItemOf("wi-unapproved")
-	for name, items := range map[string][]orchestrator.WorkItem{
-		"no items":           nil,
-		"an unapproved item": {unapproved},
+	approved := func(edit func(*orchestrator.WorkItem)) orchestrator.WorkItem {
+		w := approvedItem(t, "wi-1", now, now.Add(-time.Hour))
+		w.Phase = orchestrator.PhaseQueued
+		edit(&w)
+		return w
+	}
+	blocked := workItemOf("wi-1")
+	blocked.Phase = orchestrator.PhaseBlocked
+	for name, tc := range map[string]struct {
+		items []orchestrator.WorkItem
+		held  bool
+	}{
+		"no items":           {},
+		"an unapproved item": {items: []orchestrator.WorkItem{workItemOf("wi-1")}},
+		"a held item":        {items: []orchestrator.WorkItem{approved(func(*orchestrator.WorkItem) {})}, held: true},
+		"a drifted spec":     {items: []orchestrator.WorkItem{approved(func(w *orchestrator.WorkItem) { w.Brief += " Edited." })}},
+		"a blocked item":     {items: []orchestrator.WorkItem{blocked}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, tickState(t, now, items, nil), now)
+			s := tickState(t, now, tc.items, nil)
+			if tc.held {
+				s.Facts[orchestrator.HoldFactKey("wi-1")] = orchestrator.Fact{Value: "held", By: orchestrator.Session}
+			}
+			h := newHarness(t, s, now)
 			h.tick.Breaker = &orchestrator.Breaker{}
 			for i := range 3 * orchestrator.BreakerThreshold {
 				if o := h.step().Outcome; o != orchestrator.CycleIdle {

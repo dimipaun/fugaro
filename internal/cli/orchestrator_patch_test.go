@@ -265,13 +265,16 @@ func TestASessionClosesAnyDecision(t *testing.T) {
 }
 
 // TestAnswerClosesADecisionWithNoRevision: answer is the line the breaker
-// notice prints, so it runs as printed — it takes no revision and no document,
-// and the default answer lands when none is given.
+// notice prints, so it runs as printed — it takes no revision and no document.
+// Only a breaker question has a default answer.
 func TestAnswerClosesADecisionWithNoRevision(t *testing.T) {
 	f := newOrchestratorFixture(t)
 	seedOrchestratorState(t, f, personDecision("pick-a-repo"), personDecision("pick-a-branch"))
 
-	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo"); err != nil {
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo"); err == nil || !strings.Contains(err.Error(), "takes an answer") {
+		t.Fatalf("a person's question was answered with the breaker's default: %v", err)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo", "resume"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-branch", "main"); err != nil {

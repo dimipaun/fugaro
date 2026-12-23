@@ -488,7 +488,7 @@ var jsonCases = map[string]jsonCase{
 		run: func(t *testing.T) []string {
 			f := newOrchestratorFixture(t)
 			seedOrchestratorState(t, f, personDecision("pick-a-repo"))
-			return []string{"orchestrator", "answer", "pick-a-repo"}
+			return []string{"orchestrator", "answer", "pick-a-repo", "the web one"}
 		},
 	},
 	"orchestrator patch": {

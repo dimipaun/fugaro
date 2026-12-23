@@ -6451,7 +6451,8 @@ Subcommands:
 Answer one open decision, such as the breaker's question
 
 Close one decision on the orchestrator's state, as a decision_resolve patch
-built on the revision this run reads. The answer defaults to "resume".
+built on the revision this run reads. A breaker question's answer defaults
+to "resume"; any other question needs its answer.
 Answering a breaker-tripped-* question lets the daemon launch and resume again.
 
 Usage: `fugaro orchestrator answer <decision-id> [answer]`
