@@ -768,6 +768,10 @@ type Status struct {
 	// an account that shows a skipped stage only to say a change did not take
 	// effect may leave it out.
 	Idle bool
+	// Warned and Summary are Outcome's, for a Done or Skipped answer: no apply
+	// runs, and a part of the work left out must still reach the screen.
+	Warned  bool
+	Summary string
 }
 
 // Env is what a stage's Plan and Apply are told.

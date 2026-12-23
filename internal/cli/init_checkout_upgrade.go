@@ -409,9 +409,19 @@ func (s *checkoutStage) Check(ctx context.Context) (initflow.Status, error) {
 		if allSkipped(places) {
 			state = initflow.Skipped
 		}
-		return initflow.Status{State: state, Detail: s.detail(places)}, nil
+		st := initflow.Status{State: state, Detail: s.detail(places)}
+		if state == initflow.Skipped {
+			st.Warned, st.Summary = true, skippedText(len(places))
+		}
+		return st, nil
 	}
-	return initflow.Status{State: initflow.Done, Detail: "up to date: " + strings.Join(current, ", ")}, nil
+	skipped := 0
+	for _, p := range places {
+		if p.skip != "" {
+			skipped++
+		}
+	}
+	return initflow.Status{State: initflow.Done, Detail: "up to date: " + strings.Join(current, ", "), Warned: skipped > 0, Summary: skippedText(skipped)}, nil
 }
 
 // allSkipped reports whether every repository of the project is skipped here, so
@@ -524,7 +534,7 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 		// Nothing here is this stage's to run: every repository is skipped for a
 		// reason the plan's line already says, and there is nothing to ask
 		// about or build.
-		return initflow.Outcome{Detail: s.detail(places)}, nil
+		return initflow.Outcome{Detail: s.detail(places), Warned: true, Summary: skippedText(len(places))}, nil
 	}
 	u := s.e.stepCtx(env, pluginwire.Location{})
 	if !env.Yes && !env.Interactive && u.agent == "" {
@@ -574,19 +584,30 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 		}
 	}
 	if len(done) > 0 {
-		return initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", "), Summary: checkoutSummary(len(done), skipped)}, nil
+		return initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", "), Warned: skipped > 0, Summary: checkoutSummary(skipped)}, nil
 	}
-	return initflow.Outcome{Detail: "No changes"}, nil
+	return initflow.Outcome{Detail: "No changes", Warned: skipped > 0, Summary: skippedText(skipped)}, nil
 }
 
-// checkoutSummary says what moved and, so a skip is never hidden behind a
-// clean line, how many repositories did not.
-func checkoutSummary(done, skipped int) string {
-	s := "on new base"
+// checkoutSummary is the summary of a run that pinned a base itself: it names
+// the image and, so a skip is never hidden behind it, the repositories left out.
+func checkoutSummary(skipped int) string {
+	s := "base " + releaseVersion() + " pinned"
 	if skipped > 0 {
-		s += fmt.Sprintf(", %d skipped", skipped)
+		s += ", " + skippedText(skipped)
 	}
-	return fmt.Sprintf("%d %s", done, s)
+	return s
+}
+
+// skippedText is "" when nothing was skipped.
+func skippedText(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 repository skipped"
+	}
+	return fmt.Sprintf("%d repositories skipped", n)
 }
 
 // printRepoStep is one step's line for one of the project's repositories: the
