@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -17,19 +18,26 @@ import (
 
 // fakeProjects stands in for the person route.
 type fakeProjects struct {
-	asked [][]string
-	keys  map[string]string // canonical to project key; "" is "none"
-	err   error
+	asked     [][]string
+	keys      map[string]string // canonical to project key; "" is "none"
+	repoUUIDs map[string]string
+	err       error
+	uuids     map[string]string // pin answers by "<ws>/<key>"
+	max       int               // when set, refuse a larger request
 }
 
 func (f *fakeProjects) PersonProjects(_ context.Context, req creds.PersonProjectsRequest) (creds.PersonProjectsAnswer, error) {
 	f.asked = append(f.asked, req.Repositories)
+	if f.max > 0 && len(req.Repositories)+len(req.Pins) > f.max {
+		return creds.PersonProjectsAnswer{}, fmt.Errorf("%d names", len(req.Repositories)+len(req.Pins))
+	}
 	var a creds.PersonProjectsAnswer
 	for _, r := range req.Repositories {
 		if key, ok := f.keys[r]; ok {
-			a.Repositories = append(a.Repositories, creds.RepositoryProject{Repository: r, Key: key})
+			a.Repositories = append(a.Repositories, creds.RepositoryProject{Repository: r, Key: key, UUID: f.repoUUIDs[r]})
 		}
 	}
+	a.Pins = f.uuids
 	return a, f.err
 }
 
@@ -125,5 +133,44 @@ func TestBBProjectsOneCallPerCommand(t *testing.T) {
 	}
 	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{a, b, gone}) {
 		t.Fatalf("asked %v, want one call for the named workspace", f.asked)
+	}
+}
+
+// batchProjects refuses above the service's cap, and fails the ask holding fail.
+type batchProjects struct {
+	fakeProjects
+	fail string
+}
+
+func (f *batchProjects) PersonProjects(ctx context.Context, req creds.PersonProjectsRequest) (creds.PersonProjectsAnswer, error) {
+	a, _ := f.fakeProjects.PersonProjects(ctx, req)
+	if len(req.Repositories) > 256 || slices.Contains(req.Repositories, f.fail) {
+		return creds.PersonProjectsAnswer{}, errors.New("boom")
+	}
+	return a, nil
+}
+
+func TestBBProjectsAsksInBatches(t *testing.T) {
+	var repos []string
+	keys := map[string]string{}
+	for i := range 257 {
+		r := fmt.Sprintf("bitbucket/acme/r%03d", i)
+		repos, keys[r] = append(repos, r), "CORE"
+	}
+	// The second batch is r256 alone.
+	for name, fail := range map[string]string{"all answered": "", "one batch fails": repos[256]} {
+		f := &batchProjects{fakeProjects: fakeProjects{keys: keys}, fail: fail}
+		was := personProjects
+		personProjects = func(*localcfg.Config) (creds.PersonProjectsClient, error) { return f, nil }
+		t.Cleanup(func() { personProjects = was })
+		b := newBBProjects(nil)
+		b.Want([]string{"bitbucket/acme/core/*"}, repos...)
+		p, err := b.RepoProject(context.Background(), repos[0])
+		if err != nil || p.Key != "CORE" || len(f.asked) != 2 {
+			t.Errorf("%s: %+v, %v after %d asks", name, p, err, len(f.asked))
+		}
+		if _, err := b.RepoProject(context.Background(), repos[256]); (err != nil) != (fail != "") || len(f.asked) != 2 {
+			t.Errorf("%s: the last name = %v after %d asks", name, err, len(f.asked))
+		}
 	}
 }

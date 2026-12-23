@@ -116,7 +116,31 @@ const (
 	// caller alone (LM2): the claim must come from the account the record names
 	// (R4, F12), and what it proves is the JOB and not the execution (F11, U1).
 	ClassJobAccount CallerClass = "job_account"
+	// ClassLocalRun is a later call of a local record: its run token, and the
+	// record's person at the service's door (D4520, D4533). No route of this
+	// table admits it; credsvc.LocalRunRoutes lists what it may call.
+	ClassLocalRun CallerClass = "local_run"
 )
+
+// Placement is where a run's container runs. Absent is the cloud.
+type Placement string
+
+// PlacementLocal is a run on the launching person's own machine (D4520).
+const PlacementLocal Placement = "local"
+
+// UnmarshalJSON refuses a value this release does not know: a placement
+// decides which proof the claim asks for.
+func (p *Placement) UnmarshalJSON(raw []byte) error {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return errors.New("identitywire: placement is not a string")
+	}
+	if s != "" && Placement(s) != PlacementLocal {
+		return errors.New("identitywire: placement must be absent or \"local\"")
+	}
+	*p = Placement(s)
+	return nil
+}
 
 // Route is one of the identity routes: the path it is reached on, the classes
 // it admits, and whether it admits the roster's OPERATORS alone.
@@ -319,6 +343,9 @@ type TicketRequest struct {
 	// checked against the (profile, entry) the published policy maps this
 	// repository and workflow to, and never parsed back.
 	ProfileJob string `json:"profile_job,omitempty"`
+	// Placement is "local" for a run on the person's own machine, which only a
+	// person may ask (D4527), and absent for a cloud run.
+	Placement Placement `json:"placement,omitempty"`
 }
 
 // TicketResponse is the issuer's answer (LM1, LM6). The ticket is the one-time
@@ -583,6 +610,9 @@ type Record struct {
 	// claim route has no id to hold the VM's job to, and the safe side of that
 	// is the run stopping.
 	JobID string `json:"job_id,omitempty"`
+	// Placement marks a local run's record: it is claimed with the ticket
+	// alone, through Caller's relay, and names no job account (D4520).
+	Placement Placement `json:"placement,omitempty"`
 }
 
 // Claim is one run's claim on its record: the account that claimed it, the

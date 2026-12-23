@@ -1370,6 +1370,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, identitywire.ProbePath},
 		{http.MethodPost, identitywire.JobPath},
 		{http.MethodPost, RunProjectsPath},
+		{http.MethodPost, PersonProjectsPath},
 		{http.MethodPost, identitywire.LaunchPath},
 		{http.MethodPost, runstore.PausePath},
 		{http.MethodPost, PauseCancelPath},

@@ -134,8 +134,15 @@ func askAtTerminal(cmd *cobra.Command, question string, refusal func(initflow.Co
 		noteIDETerminalCmd(cmd, out)
 		return true, nil
 	}
+	if cmd.Annotations == nil {
+		cmd.Annotations = map[string]string{}
+	}
+	cmd.Annotations[answeredNo] = "true"
 	return false, nil
 }
+
+// answeredNo marks a command one of whose --ask questions was answered no.
+const answeredNo = "fugaro.answered-no"
 
 // askConditions is the session a command's --ask is decided under, for a
 // command that does not hold an initRun: its own stdin, its own --json and

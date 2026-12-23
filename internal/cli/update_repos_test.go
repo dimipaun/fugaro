@@ -4,7 +4,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,8 +15,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/report"
 )
 
@@ -526,5 +531,165 @@ func TestTheLoopsGoThroughRunStages(t *testing.T) {
 	}
 	if len(loops) != 1 || loops[0] != "init.go" {
 		t.Errorf("the stage loop is called from %v, want init.go alone (runStages): a loop that does not mark the run as running files its stages' lines as a step's notices, and the document would carry them twice", loops)
+	}
+}
+
+// TestUpdateReadsEachRepositoryOnce: one whole update, one read of each
+// repository, however many steps ask for it.
+func TestUpdateReadsEachRepositoryOnce(t *testing.T) {
+	r := newAnywhereRig(t, currentNode())
+	// The rig leaves one step to its owner, after every step has run.
+	if out, errOut, err := execute(t, "update"); err != nil && !strings.Contains(err.Error(), "left for you") {
+		t.Fatalf("fugaro update: %v\n%s\n%s", err, out, errOut)
+	}
+	if got, want := r.forge.reads(), map[string]int{anywhereApp: 1, anywhereSandbox: 1}; !maps.Equal(got, want) {
+		t.Errorf("repository reads = %v, want %v", got, want)
+	}
+}
+
+// onceRepo is a repository that counts its reads and refuses while told to.
+type onceRepo struct {
+	gitprov.Provider
+	reads  int
+	refuse bool
+}
+
+func (r *onceRepo) Repository(context.Context) (gitprov.RepoInfo, error) {
+	r.reads++
+	if r.refuse {
+		return gitprov.RepoInfo{}, errors.New("the service refused the read")
+	}
+	return gitprov.RepoInfo{DefaultBranch: "main"}, nil
+}
+
+func (*onceRepo) Contents(context.Context, string, string) ([]byte, error) {
+	return []byte(anywhereSandboxYAML), nil
+}
+
+func (*onceRepo) Commit(context.Context, string) (string, error) { return reviewHeadSHA, nil }
+
+func (*onceRepo) Tree(context.Context, string, string, gitprov.TreeLimit) ([]gitprov.TreeFile, error) {
+	return nil, nil
+}
+
+// onceEngine is an engine whose two configured repositories are read for real
+// by the enrolled reader, through counting stand-ins.
+func onceEngine(t *testing.T) (*initEngine, map[string]*onceRepo) {
+	t.Helper()
+	clearAgentMarkers(t)
+	stubEnrolledRepos(t, readEnrolledRepos)
+	repos := map[string]*onceRepo{"acme/app": {}, "acme/web": {}, "acme/admitted": {}}
+	oldAdmits, oldOpener, oldLayer := enrolledAdmits, enrolledReadOpener, enrolledLayerRead
+	t.Cleanup(func() { enrolledAdmits, enrolledReadOpener, enrolledLayerRead = oldAdmits, oldOpener, oldLayer })
+	enrolledAdmits = func(context.Context, enrolledIn) []string { return nil }
+	enrolledLayerRead = func(context.Context, *localcfg.Config) (*config.ProjectRepos, string, error) { return nil, "", nil }
+	enrolledReadOpener = func(*cloudEnv) gitprov.Opener {
+		return func(_ context.Context, _, repo string) (gitprov.Provider, []string, error) {
+			return repos[repo], nil, nil
+		}
+	}
+	e := rereadEngine(t)
+	e.lc = &localcfg.Config{Repos: map[string]localcfg.Repo{
+		"acme/app": {Provider: "github"}, "acme/web": {Provider: "github"},
+	}}
+	e.lift = newLiftStage(e)
+	return e, repos
+}
+
+func TestRereadFetchesOnlyRefusedRepositories(t *testing.T) {
+	e, repos := onceEngine(t)
+	repos["acme/web"].refuse = true
+	ctx := context.Background()
+	e.repos(ctx)
+	if _, _, err := readLiftRepositories(ctx, e, e.lc, nil); err != nil {
+		t.Fatal(err)
+	}
+	repos["acme/web"].refuse = false
+	e.serviceMoves()
+	views, _ := e.repos(ctx)
+	if repos["acme/app"].reads != 1 || repos["acme/web"].reads != 2 {
+		t.Errorf("reads: app %d, web %d; want 1 and 2", repos["acme/app"].reads, repos["acme/web"].reads)
+	}
+	if fresh := e.reposState.unseen(views); len(fresh) != 1 || fresh[0].Repo != "acme/web" {
+		t.Errorf("the re-checks would see %v, want acme/web alone", reposOf(fresh))
+	}
+}
+
+// A read asking for more paths that fails leaves the good one in the memo.
+func TestFailedWiderReadKeepsTheGoodOne(t *testing.T) {
+	e, repos := onceEngine(t)
+	ctx := context.Background()
+	in := repofiles.Input{Repos: []repofiles.Listed{{Repo: "acme/web", Provider: "github"}}}
+	open := enrolledReadOpener(nil)
+	read := func(extra ...string) repofiles.Repo {
+		in.ExtraPaths = extra
+		out, _, err := e.reposState.readOnce(ctx, in, open)
+		if err != nil || len(out) != 1 {
+			t.Fatalf("readOnce = %+v, %v", out, err)
+		}
+		return out[0]
+	}
+	read()
+	repos["acme/web"].refuse = true
+	if r := read("x.yaml"); r.Unread == "" {
+		t.Fatal("the wider read did not fail")
+	}
+	if r := read(); r.Unread != "" || repos["acme/web"].reads != 2 {
+		t.Errorf("after the failure: unread %q, %d reads", r.Unread, repos["acme/web"].reads)
+	}
+}
+
+// Lift plans again after the service moved where its plan could not read.
+func TestServiceMoveReplansAnUnreadLift(t *testing.T) {
+	for name, p := range map[string]*liftPlan{"unread": {unread: true}, "skipped": {skip: "no list"}} {
+		e, _ := onceEngine(t)
+		e.lift.p, e.lift.planned = p, true
+		e.serviceMoves()
+		if e.lift.planned {
+			t.Errorf("%s: the plan was kept", name)
+		}
+	}
+}
+
+func TestLiftReadsTheCarriedForwardAdmits(t *testing.T) {
+	e, repos := onceEngine(t)
+	read, _, err := readLiftRepositories(context.Background(), e, e.lc, []string{"github/acme/admitted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read) != 3 || repos["acme/admitted"].reads != 1 {
+		t.Errorf("lift read %+v, want the admitted repository too", read)
+	}
+}
+
+func TestEnrolledStepsSeeTodaysSet(t *testing.T) {
+	e, repos := onceEngine(t)
+	ctx := context.Background()
+	if _, _, err := readLiftRepositories(ctx, e, e.lc, []string{"github/acme/admitted"}); err != nil {
+		t.Fatal(err)
+	}
+	views, _ := e.repos(ctx)
+	if got, want := reposOf(views), []string{"acme/app", "acme/web"}; !slices.Equal(got, want) {
+		t.Errorf("the steps see %v, want %v", got, want)
+	}
+	if repos["acme/app"].reads != 1 || repos["acme/web"].reads != 1 {
+		t.Errorf("reads: app %d, web %d; want 1 each", repos["acme/app"].reads, repos["acme/web"].reads)
+	}
+}
+
+func TestLiftInAnAgentSessionReadsAsToday(t *testing.T) {
+	e, repos := onceEngine(t)
+	t.Setenv("CLAUDECODE", "1")
+	// Lift's own opener reaches no service here, so each repository is unread
+	// with its reason and the run's shared read is never made.
+	read, _, err := readLiftRepositories(context.Background(), e, e.lc, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read) != 2 || read[0].Unreadable == "" || read[0].Unreadable == enrolledAgentReason {
+		t.Errorf("lift read %+v, want its own reason for each repository", read)
+	}
+	if repos["acme/app"].reads != 0 {
+		t.Errorf("the run's shared reader was used in an agent session")
 	}
 }

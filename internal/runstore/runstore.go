@@ -1655,6 +1655,51 @@ type Switch struct {
 	CacheMissUnmeasured bool `json:"cache_miss_unmeasured,omitempty"`
 }
 
+// PublicationStatus is how one publication of a run ended.
+type PublicationStatus string
+
+const (
+	PublicationPublished PublicationStatus = "published"
+	// PublicationReused: the chain had already published this version for
+	// this commit, so nothing was built (D4874).
+	PublicationReused PublicationStatus = "reused"
+	PublicationFailed PublicationStatus = "failed"
+)
+
+// Publication is one published name of a run. A failed one may carry no
+// version, commit or time.
+type Publication struct {
+	Name        string            `json:"name"`
+	Version     string            `json:"version,omitempty"`
+	Commit      string            `json:"commit,omitempty"`
+	PublishedAt *time.Time        `json:"published_at,omitempty"`
+	Status      PublicationStatus `json:"status"`
+	// Reason is a runner sentence, redacted, never the build's output.
+	Reason string `json:"reason,omitempty"`
+}
+
+// FindPublication is r's publication of that name. A name recorded twice is
+// refused, since the two could disagree.
+func (r *Record) FindPublication(name string) (Publication, bool, error) {
+	var found Publication
+	n := 0
+	for _, p := range r.Publications {
+		if p.Name == name {
+			found, n = p, n+1
+		}
+	}
+	if n > 1 {
+		return Publication{}, false, fmt.Errorf("the record of run %s names the publication %q twice", r.RunID, name)
+	}
+	return found, n == 1, nil
+}
+
+// PublicationEnvName is the variable that carries an upstream publication's
+// version into a downstream run.
+func PublicationEnvName(name string) string {
+	return "FUGARO_PUBLICATION_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_VERSION"
+}
+
 // Record is result.json, the run record (design §4.6).
 type Record struct {
 	Version  int    `json:"version"`
@@ -1861,6 +1906,9 @@ type Record struct {
 	// that delivered none, so a record written before this field existed
 	// is byte-for-byte the record an old reader saw.
 	Artifacts []ArtifactFile `json:"artifacts,omitempty"`
+	// Publications is what the run published, one entry per name
+	// (docs/upstream-handoff). Absent for a run that published nothing.
+	Publications []Publication `json:"publications,omitempty"`
 	// Rigor is the mode the run resolved, the layer that decided it, the
 	// areas that matched and the moment of the run each was known at
 	// (docs/rigor-modes/implementation-plan.md T1.2, D22, D24, D25). Absent

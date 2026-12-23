@@ -43,7 +43,7 @@ func TestKeyHomeLocalKeys(t *testing.T) {
 		}
 	}
 	sort.Strings(local)
-	want := []string{"budget_pending", "commit_email", "commit_name", "endpoints", "layer_generation", "node_removals",
+	want := []string{"budget_pending", "commit_email", "commit_name", "endpoints", "layer_generation", "local_runs", "node_removals",
 		"orchestrator_daemon", "policy_generation", "project_config_generation", "rigor_pending",
 		"setup_pending", "update_check", "user"}
 	if !reflect.DeepEqual(local, want) {

@@ -270,6 +270,14 @@ func (l *ProjectLookup) statesAProject(tok Name) bool {
 	return false
 }
 
+type readGateKey struct{}
+
+// WithReadGate holds every lookup made under ctx to allow, asked once per call
+// to bitbucket.org: a held answer asks nothing. A refused one is an error.
+func WithReadGate(ctx context.Context, allow func() bool) context.Context {
+	return context.WithValue(ctx, readGateKey{}, allow)
+}
+
 // ask makes the one call: the repository document at Bitbucket's constant API
 // root, with the candidate project token as a Bearer credential.
 //
@@ -277,6 +285,9 @@ func (l *ProjectLookup) statesAProject(tok Name) bool {
 // nothing" are the caller's business (a 403 and a 404 are coverage answers; a
 // 500 is not).
 func (l *ProjectLookup) ask(ctx context.Context, workspace, repo, value string) (proj projectpolicy.RepoProject, status int, err error) {
+	if allow, ok := ctx.Value(readGateKey{}).(func() bool); ok && !allow() {
+		return proj, 0, errors.New("bbtokens: the project lookup budget is spent")
+	}
 	ctx, cancel := context.WithTimeout(ctx, projectLookupTimeout)
 	defer cancel()
 	target := bitbucket.DefaultBaseURL + "/repositories/" + url.PathEscape(workspace) + "/" + url.PathEscape(repo)

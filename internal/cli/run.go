@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -2472,7 +2471,7 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 	if rec.ImageDigest == "" {
 		return
 	}
-	live, err := checkRegistry().Digest(ctx, image+":latest")
+	live, err := checkRegistry().AMD64Digest(ctx, image+":latest")
 	switch {
 	// A launchers-only identity holds no artifactregistry read (the
 	// operator role has it): every launch would otherwise warn about a
@@ -5981,6 +5980,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			slipEnv, err := runSlipEnv(hctx, env, spec, slug, account, url)
 			if err != nil {
 				cancel()
+				rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				releaseClaim(rctx, env, s, holder)
+				rcancel()
 				return res, err
 			}
 			lspec.Env = append(lspec.Env, slipEnv...)
@@ -6399,8 +6401,21 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
-// twoPoolsRefusal is the service's D4762 line, which says what to do.
-var twoPoolsRefusal = regexp.MustCompile(`you have \d+ pools of your own: choose one with fugaro accounts pool designate POOL`)
+// maxSlipRefusalBytes holds a whole refusal: the multiple-pool one lists every
+// pool name beside a message of up to 8 KiB, and a cut body does not decode.
+const maxSlipRefusalBytes = 1 << 20
+
+// multiplePoolsError refuses the launch of a person with several pools of their
+// own and none chosen. The service may list fewer names than they hold, or none.
+type multiplePoolsError struct{ pools []string }
+
+func (e *multiplePoolsError) Error() string {
+	have := "several pools of your own"
+	if len(e.pools) > 1 {
+		have = "pools " + oneLine(strings.Join(e.pools, ", "))
+	}
+	return "you have " + have + ": pass --pool NAME, or fugaro accounts pool designate NAME"
+}
 
 // slipGrantOverService is the grant call: it presents the launcher's own
 // identity token to the grant route and reads the slip's id out of the answer.
@@ -6452,11 +6467,10 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		// Only the one refusal a person can act on is repeated, matched whole, so
-		// no other body text reaches a warning.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		if line := twoPoolsRefusal.Find(body); line != nil {
-			return credsvc.SlipGrantResponse{}, errors.New(string(line))
+		// Only the type is acted on, so no body text reaches a warning.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxSlipRefusalBytes))
+		if e, err := credsvc.ReadWireError(resp.StatusCode, body); err == nil && e.Error == credsvc.ErrorMultiplePersonalPools {
+			return credsvc.SlipGrantResponse{}, &multiplePoolsError{pools: e.Pools}
 		}
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
@@ -6593,8 +6607,12 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
 		// launcher started before the slip existed, and every way this call can
-		// go wrong is a warning that names its own cause.
+		// go wrong is a warning that names its own cause. The exception is a
+		// person who has to choose a pool first (D4762).
+		var pools *multiplePoolsError
 		switch {
+		case errors.As(err, &pools):
+			return nil, userErr("%w", pools)
 		case errors.Is(err, errSlipRouteAbsent):
 			return nil, nil
 		case err != nil:

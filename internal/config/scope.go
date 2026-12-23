@@ -256,6 +256,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.secrets", In: InProfile | InRepo, Why: whySecrets},
+	{Key: "workflows.*.publications", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.cpu", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.memory", In: InProfile | InRepo},
 	{Key: "workflows.*.timeouts.total", In: InProfile | InRepo | InOverride},
@@ -372,6 +373,7 @@ var ExecutableKeys = []string{
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
 	"workflows.*.cache.warm",
+	"workflows.*.publications",
 }
 
 // ShardRerunExecutableKey is the --executable-changes label of a sharded
