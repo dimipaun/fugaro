@@ -148,6 +148,10 @@ type LadderRequest struct {
 // start spends nothing and the cycle after this one decides the same rung from
 // the same facts.
 //
+// An implementation must launch the item's context and publications (pinned as
+// Starter does) or refuse an item that declares any: a run without them builds
+// on something nobody approved.
+//
 // It is not the intent-first launch D1231 states, and cannot be: a ladder run is
 // not an attempt, so no intent is declared for it and there is nothing to commit
 // ahead of the launch. What covers the one state that ordering would have — a run

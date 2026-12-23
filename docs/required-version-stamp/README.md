@@ -40,7 +40,8 @@ with one sentence that names `brew upgrade` and `fugaro update`. L8 waits on it.
   is a hand edit of the node in the Firebase console.
 - D3269: the release bound is a live check that the tag `v<Version>` is a published release (not a
   draft or pre-release), whatever the update-check switches say. If the lookup fails, the stamp
-  stays and a line says so.
+  stays and a line says so. Amended by D4890: on a 403 or 429, `releases/latest` pointing at this
+  version's tag page confirms it; it never denies one.
 - D3270: `fugaro budget kill`, in every form, `--workspace` included, is exempt from the fence.
 - D3271: `update`'s door read keeps the 2-second timeout every command has; Check 900 measures a
   cold read (U1), and a follow-up raises the timeout only if the read does not fit (closes O7).

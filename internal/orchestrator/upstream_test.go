@@ -31,7 +31,7 @@ func byContext(w *orchestrator.WorkItem)     { w.Context = []string{"owner/repo@
 func byPublication(w *orchestrator.WorkItem) { w.PublicationsFrom = []string{"a:lib"} }
 
 func upRecord(pubs ...runstore.Publication) *runstore.Record {
-	return &runstore.Record{RunID: upRun, Publications: pubs}
+	return &runstore.Record{RunID: upRun, PushedHead: strings.Repeat("a", 40), Publications: pubs}
 }
 
 func itemPhase(t *testing.T, s orchestrator.State, id string) orchestrator.Phase {

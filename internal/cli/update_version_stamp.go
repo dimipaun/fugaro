@@ -30,7 +30,7 @@ import (
 // published" answers: the stamp is left where it is, and the run says so in one
 // line rather than writing a fence it cannot vouch for.
 var publishedRelease = func(ctx context.Context, version string) (bool, error) {
-	return updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, version)
+	return updatecheck.Published(ctx, updateCheckHTTPClient, stampReleaseEndpoint, stampLatestPage, version)
 }
 
 // stampReleaseEndpoint is the endpoint the bound asks, and a package variable
@@ -40,6 +40,9 @@ var publishedRelease = func(ctx context.Context, version string) (bool, error) {
 // different question — Published appends a tag's own path to what it is given,
 // so the two are not interchangeable.
 var stampReleaseEndpoint = updatecheck.ReleasesEndpoint
+
+// stampLatestPage is asked when the API refuses (D4890).
+var stampLatestPage = updatecheck.LatestPage
 
 // The lines this stage prints. stampCurrent is the whole line for a project
 // whose stamp already names a release at or below this binary's — the run did
@@ -283,33 +286,28 @@ func (s *versionStampStage) heldLine(p *versionStampPlan, why string) string {
 // would then not make. What a run is about to do is asked of all of it, the
 // bound included, so the answer a session stops for is one the owner's own
 // terminal would carry out too.
-func (s *versionStampStage) promised(ctx context.Context, p *versionStampPlan) (bool, string) {
+func (s *versionStampStage) promised(ctx context.Context, p *versionStampPlan) (bool, string, error) {
 	if !p.wanted() {
-		return false, stampCurrentLine
+		return false, stampCurrentLine, nil
 	}
 	if why := s.held(p); why != "" {
-		return false, s.heldLine(p, why)
+		return false, s.heldLine(p, why), nil
 	}
 	published, err := publishedRelease(ctx, p.ver)
 	if err != nil {
-		// One line for the person and the reason whole for the run's own log
-		// (D1352): what a lookup failure carries is a URL, a proxy and a
-		// dial error, and none of that belongs on the screen of an update
-		// that did the rest of its work. The line is not a withheld write
-		// (initRun.withheld): nothing is left for the operator to finish
-		// here — the next `fugaro update` raises the stamp — so this is a
-		// state of the run's own read and not a warning about the project.
-		fmt.Fprintf(s.e.r.stageDetail(), "the required CLI was not raised: the release lookup failed: %s\n", oneLineCLI(err.Error()))
-		return false, fmt.Sprintf("the required CLI is left as it is: whether fugaro %s is a published release could not be read (the reason is in this run's log)", p.ver)
+		// err is returned for Apply to warn with; the line is the plan view's,
+		// and the reason whole (a URL, a proxy, a dial error) is for the log
+		// alone (D1352).
+		return false, fmt.Sprintf("the required CLI is left as it is: whether fugaro %s is a published release could not be read (the reason is in this run's log)", p.ver), err
 	}
 	if !published {
 		// A version nobody can install may not be required of the project, and
 		// the build that would require it is the one that is not a release:
 		// the operator reads the fact, and the way out is the release they
 		// install (D3269).
-		return false, fmt.Sprintf("the required CLI is left as it is: fugaro %s is not a published release, and only a published release may be required", p.ver)
+		return false, fmt.Sprintf("the required CLI is left as it is: fugaro %s is not a published release, and only a published release may be required", p.ver), nil
 	}
-	return true, p.line()
+	return true, p.line(), nil
 }
 
 // Check reports what the project's required CLI is. A malformed node is refused
@@ -348,7 +346,7 @@ func (s *versionStampStage) Plan(ctx context.Context, env initflow.Env) (initflo
 	if err != nil {
 		return initflow.Plan{}, err
 	}
-	raise, line := s.promised(ctx, p)
+	raise, line, _ := s.promised(ctx, p)
 	if !raise {
 		return initflow.Plan{NothingToDo: true, Detail: line}, nil
 	}
@@ -396,7 +394,11 @@ func (s *versionStampStage) Apply(ctx context.Context, env initflow.Env) (initfl
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if raise, line := s.promised(ctx, p); !raise {
+	raise, line, miss := s.promised(ctx, p)
+	if miss != nil {
+		return s.missed(p, miss), nil
+	}
+	if !raise {
 		return initflow.Outcome{Detail: line}, nil
 	}
 	body, err := p.payload()
@@ -413,7 +415,7 @@ func (s *versionStampStage) Apply(ctx context.Context, env initflow.Env) (initfl
 		}
 		cmd := s.e.r.cmd
 		if err := s.e.r.asking(func() error {
-			return confirmStageWrite(cmd, p.lc, restoreAsk(s.e.r.conditions(), s.e.r.asksBack()), s.e.r.gateStandsIn(), env.Yes, versionStampWhat)
+			return confirmOwnWrite(cmd, p.lc, restoreAsk(s.e.r.conditions(), s.e.r.asksBack()), s.e.r.gateStandsIn(), env.Yes, versionStampWhat)
 		}); err != nil {
 			return initflow.Outcome{}, err
 		}
@@ -431,7 +433,37 @@ func (s *versionStampStage) Apply(ctx context.Context, env initflow.Env) (initfl
 			return initflow.Outcome{}, err
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: p.line(), Summary: "CLI " + p.ver}, nil
+	summary := "required CLI " + p.ver
+	if p.found {
+		summary = "required CLI " + p.stamp.Min + " → " + p.ver
+	}
+	return initflow.Outcome{Changed: true, Detail: p.line(), Summary: summary}, nil
+}
+
+// missed is a raise the release lookup could not confirm (D4891): a warned
+// step, a Next item, and the run goes on. The next update raises the stamp,
+// but someone has to run it.
+func (s *versionStampStage) missed(p *versionStampPlan, err error) initflow.Outcome {
+	why, when := "the release check failed", "again later"
+	var refused *updatecheck.RefusedError
+	if errors.As(err, &refused) {
+		why = "GitHub refused the release check"
+		if !refused.Reset.IsZero() {
+			when = "after " + refused.Reset.Local().Format("15:04")
+		}
+	}
+	cmd := selfCommand() + " update"
+	if f := s.e.r.cmd.Flags().Lookup("project"); f != nil && f.Value.String() != "" {
+		cmd += " --project " + f.Value.String()
+	}
+	next := fmt.Sprintf("%s: run %s %s to raise the required CLI to %s", why, cmd, when, p.ver)
+	s.e.r.withheld(next, "the release lookup failed: "+oneLineCLI(err.Error()))
+	s.e.r.owe(next)
+	summary := "required CLI not set"
+	if p.found {
+		summary = "required CLI still " + p.stamp.Min
+	}
+	return initflow.Outcome{Warned: true, Summary: summary, Detail: next}
 }
 
 // payload is the document this stage writes: the stamp the node is raised to,
