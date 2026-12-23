@@ -490,19 +490,25 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if err != nil {
 		return err
 	}
-	idp, err := r.identityPlatform(ctx, lc, fp)
-	if err != nil {
-		return err
-	}
-	fsLines, fsWarnings, err := fsStep.Plan(ctx)
-	if err != nil {
+	var idp *idpStep
+	var fsLines, fsWarnings []string
+	if err := retryAPIOff(ctx, r.w, "the Firebase project's reads", func() (err error) {
+		if idp, err = r.identityPlatform(ctx, lc, fp); err != nil {
+			return err
+		}
+		fsLines, fsWarnings, err = fsStep.Plan(ctx)
 		return initErr(err)
+	}); err != nil {
+		return err
 	}
 	for _, w := range fsWarnings {
 		r.warn(w)
 	}
-	confirmed, err := r.deployDatabase(ctx, db, fp, idp, fsStep, fsLines)
-	if err != nil {
+	var confirmed bool
+	if err := retryAPIOff(ctx, r.w, "the database writes", func() (err error) {
+		confirmed, err = r.deployDatabase(ctx, db, fp, idp, fsStep, fsLines)
+		return err
+	}); err != nil {
 		return err
 	}
 	r.mutate = func(next *localcfg.Config) {
@@ -527,7 +533,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	// a person: deployFirestore prints the line saying where the database goes
 	// and creates it there with nothing asked, in every session this stage may
 	// run in (D3090).
-	return r.deployFirestore(ctx, fsStep)
+	return retryAPIOff(ctx, r.w, "the Firestore database", func() error { return r.deployFirestore(ctx, fsStep) })
 }
 
 // firebaseRootInputs is what the Firebase root's apply needs that its own

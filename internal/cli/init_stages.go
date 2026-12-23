@@ -3803,8 +3803,12 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				// The run reports the read's own failure: a stage that could not
 				// read the tfvars may not answer "nothing to move" about them.
 				return ""
-			case doc == nil:
+			case doc == nil && infra.CredentialsInstallationFacts(e.lc) != nil:
 				return "the installation's tfvars carry no credentials service"
+			case doc == nil:
+				// A fresh setup: the first apply had no remote repository to
+				// pin the image through and no Firebase database yet.
+				return ""
 			}
 			stale, err := servicesImageStale(ver, doc)
 			switch {
@@ -3834,6 +3838,25 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		run: func(ctx context.Context) error {
 			if err := e.setup(ctx); err != nil {
 				return err
+			}
+			if doc, _, err := e.recordedCredentialsImage(); err != nil {
+				return err
+			} else if doc == nil {
+				if infra.CredentialsInstallationFacts(e.lc) != nil {
+					return nil
+				}
+				if e.credentialsErr != nil {
+					e.credentialsRead = false // the remote repository exists by now
+					if _, err := e.credentialsResolve(ctx); err != nil {
+						return nil // the first attempt already said why
+					}
+				}
+				if err := e.ensureCredentialsService(ctx); err != nil {
+					return err
+				}
+				if doc, _, err = e.recordedCredentialsImage(); err != nil || doc == nil {
+					return err // still nothing to apply, and the reason was said
+				}
 			}
 			if err := e.moveCredentialsImage(ctx); err != nil {
 				return err
@@ -3871,6 +3894,9 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				return err
 			}
 			e.serviceMoves()
+			if _, err := e.fillCredentialsAudience(ctx); err != nil {
+				return err
+			}
 			if !moved {
 				return nil
 			}

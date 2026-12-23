@@ -48,7 +48,10 @@ func (r *initRun) installationExists(ctx context.Context, c *infra.Clients, spec
 // IAM are what the resume also needs. A stale mark on a managed project is
 // dropped (only a hand edit holds both) and the run converges as an update.
 func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
-	if e.old == nil || e.lc == nil || e.lc.SetupPending == "" {
+	if e.old == nil {
+		return e.unfinishedInstall(ctx)
+	}
+	if e.lc == nil || e.lc.SetupPending == "" {
 		return false, nil
 	}
 	marked, err := e.r.managedScope(ctx, e.c)
@@ -76,6 +79,25 @@ func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
 		return false, userErr("%s holds a setup that did not finish: run fugaro setup to resume it", e.path)
 	}
 	return e.r.resumedCreation != "", nil
+}
+
+// unfinishedInstall is resumesFirstApply for a failed first setup that left no
+// local config: the project is one setup made Fugaro's, and nothing says its
+// installation ever converged -- neither the managed mark nor the installation
+// root's fingerprint, which only a clean apply writes.
+func (e *initEngine) unfinishedInstall(ctx context.Context) (bool, error) {
+	if e.r.o.door != setupDoor.name || e.r.resumedCreation == "" {
+		return false, nil
+	}
+	marked, err := e.r.managedScope(ctx, e.c)
+	if err != nil || marked {
+		return false, err
+	}
+	converged, err := infra.RootFingerprintExists(ctx, e.c, e.spec.StateBucket, infra.StatePrefixInstallation)
+	if err != nil {
+		return false, initErr(err)
+	}
+	return !converged, nil
 }
 
 // newMachineConfig writes the local config from the existing installation and

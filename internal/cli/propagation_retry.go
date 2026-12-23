@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -83,6 +84,25 @@ func propagationRetry(ctx context.Context, w io.Writer, what string, cycle func(
 		}
 		wait := propagationWaits[attempt]
 		fmt.Fprintf(w, "retrying %s in %ds: Google had not yet caught up with a resource it just created (attempt %d of %d)\n",
+			what, int(wait.Seconds()), attempt+1, len(propagationWaits))
+		if err := propagationSleep(ctx, wait); err != nil {
+			return err
+		}
+	}
+}
+
+// retryAPIOff runs call again, on the same waits, while Google answers that an
+// API is off: a root just applied enabled it, and the enable has not
+// propagated. Only for calls made after that apply.
+func retryAPIOff(ctx context.Context, w io.Writer, what string, call func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := call()
+		if err == nil || attempt >= len(propagationWaits) ||
+			!(strings.Contains(err.Error(), "has not been used in project") || strings.Contains(err.Error(), "SERVICE_DISABLED")) {
+			return err
+		}
+		wait := propagationWaits[attempt]
+		fmt.Fprintf(w, "retrying %s in %ds: Google had not yet enabled an API it was just asked for (attempt %d of %d)\n",
 			what, int(wait.Seconds()), attempt+1, len(propagationWaits))
 		if err := propagationSleep(ctx, wait); err != nil {
 			return err
