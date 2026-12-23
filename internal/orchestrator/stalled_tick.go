@@ -182,7 +182,7 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 		// head a rung 0 rebase or a rung 2 pass is working on.
 		return nil
 	}
-	if _, asked := c.state.Decision(stalledQuestionID(w.ID)); asked {
+	if stalledAsked(c.state, w) {
 		// The stop stands and the question is on the node: the line the write
 		// left is the answer until a person acts on it, and reading the pull
 		// request again every cycle answers nothing they have not already been
@@ -230,6 +230,16 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 		}
 		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
 	}
+}
+
+// stalledAsked reports whether the step's stop on w already stands: under the
+// item's own id, or under an attempt's where a later bump left a draft.
+func stalledAsked(s State, w WorkItem) bool {
+	_, asked := s.Decision(stalledQuestionID(w.ID))
+	for n := 1; !asked && n <= w.Attempts; n++ {
+		_, asked = s.Decision(stalledQuestionID(w.ID + "-" + strconv.Itoa(n)))
+	}
+	return asked
 }
 
 // upstreamHolds is what holds w's landing, read off the node alone and never

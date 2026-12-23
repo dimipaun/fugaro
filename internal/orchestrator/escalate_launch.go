@@ -481,6 +481,10 @@ func ladderLaunchable(s State, other crossPhases, w WorkItem) bool {
 		// done — the rebase would move a head under the item waiting on it.
 		return false
 	}
+	if w.Bump != nil && !w.Bump.Bumped {
+		// Its bump blocked it with a pull request open (D4955).
+		return false
+	}
 	at, ok := ladderCoveredAt(w)
 	if !ok {
 		return false

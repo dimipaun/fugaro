@@ -426,7 +426,8 @@ func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, ru
 //
 // A FOLLOW-UP IS ADMITTED ONLY BOUND TO ITS INTENT (R9): chain is what
 // resolvePR says of the intent's pull request, nil for an item's own launch,
-// and the task's pr, branch and previous_run must be exactly those.
+// and the task's pr, branch, previous_run, ref and base_branch must be exactly
+// those (resolvePR never answers an empty ref).
 func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, chain *prChain) error {
 	want, err := task.CanonicalRepo(spec.Repo)
 	if err != nil {
@@ -496,6 +497,13 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 	if !slices.Equal(inputs, ts.PublicationInputs) {
 		return userErr("run %s/%s: the stored task and its item disagree about the publication inputs; nothing was started", slug, ts.RunID)
 	}
+	var bumps []task.ReleaseBump
+	for _, b := range spec.ReleaseBump {
+		bumps = append(bumps, task.ReleaseBump{Name: b.Name})
+	}
+	if !slices.Equal(bumps, ts.ReleaseBump) {
+		return userErr("run %s/%s: the stored task and its item disagree about a release bump; nothing was started", slug, ts.RunID)
+	}
 	for _, f := range []struct {
 		item, stored []string
 		what         string
@@ -516,7 +524,6 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		what string
 	}{
 		{ts.OwnerRuled != "", "an owner ruling"},
-		{len(ts.ReleaseBump) > 0, "a release bump"},
 		// Before the follow-up entry below, which such a task always also
 		// trips: a resumed run's task is a follow-up's too (task.Spec.Resumes
 		// holds branch, pr and previous_run beside it), so the entry that
@@ -561,7 +568,8 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 			return userErr("run %s/%s holds a task carrying %s, and no launch of the item writes that: a resident pass starts the attempt the item was approved as, and the task the runs bucket holds for it is the run's own to write, so a task carrying a field the item cannot declare is one no launch of the item made — nothing was started", slug, ts.RunID, f.what)
 		}
 	}
-	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID) {
+	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID ||
+		ts.Ref != chain.Ref || ts.BaseBranch != specBaseBranch(chain.Ref)) {
 		return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, ts.RunID, spec.PR)
 	}
 	return nil
@@ -624,6 +632,9 @@ type orchestratorLauncher struct {
 // went is that same id, so a re-issued intent after a crash reports the run
 // that exists rather than starting a second one.
 func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
+	if spec.PR != 0 && l.chain == nil {
+		return "", userErr("item %s follows up PR #%d; the item launcher starts no follow-up", oneLine(spec.ItemID), spec.PR)
+	}
 	l.started.begin()
 	defer l.started.done()
 	// The launch reads no checkout, and never the one the daemon happens to run

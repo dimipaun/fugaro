@@ -1955,6 +1955,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				if w, ok := c.state.Item(a.ItemID); ok {
 					c.held[claimKey(c.state.AgentID, w)] = true
 				}
+				// A re-issue is planned again whatever is held.
+				asked[a.ItemID] = true
 				skipped = true
 				continue
 			}

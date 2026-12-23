@@ -796,7 +796,20 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	// off the intents stamped with its own At (AttemptsUnder) and not off the
 	// item's count, which runs on.
 	s.WorkItems[i].SpentApprovalAt = nil
+	reopenBump(&s.WorkItems[i])
 	return nil
+}
+
+// reopenBump returns to review an item a bump blocked, when a person approves
+// it again: its pull request is open, so it is bumped, never run afresh (D4955).
+func reopenBump(w *WorkItem) {
+	if w.Bump == nil || (w.Phase != PhaseBlocked && w.Phase != PhaseQueued) {
+		return
+	}
+	w.Phase = PhaseReview
+	if !w.Bump.Bumped {
+		w.Bump = nil
+	}
 }
 
 // applyCancel stops an item nothing is running: queued, failed or blocked —
