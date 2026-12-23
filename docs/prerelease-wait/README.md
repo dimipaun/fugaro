@@ -1,6 +1,6 @@
 # Waiting on an upstream release
 
-**Status: plan only; nothing is implemented; no task approved.**
+**Status: implemented. Checks 1610 and 1611 are the owner's and have not run.** Usage: [upstream-handoff/usage.md](../upstream-handoff/usage.md).
 
 Owner: paulkore (issue #6160). Reconciled 2026-12-23 against `75711599c8`.
 

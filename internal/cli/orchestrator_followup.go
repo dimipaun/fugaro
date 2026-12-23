@@ -27,7 +27,8 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
-		return err
+		// Busy, so a repository gone from the local config reaches the 24h block.
+		return followUpBusy(err)
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, req.RunID)
 	stored, err := s.ReadTask(ctx)

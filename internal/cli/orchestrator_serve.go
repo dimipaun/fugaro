@@ -1152,7 +1152,7 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 	// and every ceiling at its zero, which is the fail-closed half: a zero cap is
 	// no room at all, so a first launch and a retry plan nothing while the
 	// re-issues still come back, because a re-issue spends nothing a cap bounds
-	// (planNode's own reason).
+	// (planNode's own reason). A bump's takes a slot, so it is the daemon's.
 	caps := orchestrator.Caps{KillSwitch: on}
 	// The starter is one with a LAUNCHER and nothing else: an ActionReissue is
 	// carried out through Starter.Launcher, and every other action a write's
