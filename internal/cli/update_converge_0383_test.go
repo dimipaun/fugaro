@@ -61,9 +61,7 @@ func serviceByRelease(t *testing.T, r *anywhereRig, bundle, newImage string, beh
 		}
 	}))
 	t.Cleanup(srv.Close)
-	prev := http.DefaultTransport
-	http.DefaultTransport = srv.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prev })
+	trustServer(t, srv)
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("read mint: %d minted, %d refused", minted.Load(), refused.Load())

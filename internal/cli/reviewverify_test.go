@@ -344,9 +344,7 @@ func newReadMintStandIn(t *testing.T, tls bool) *readMintStandIn {
 	var srv *httptest.Server
 	if tls {
 		srv = httptest.NewTLSServer(handler)
-		prev := http.DefaultTransport
-		http.DefaultTransport = srv.Client().Transport
-		t.Cleanup(func() { http.DefaultTransport = prev })
+		trustServer(t, srv)
 	} else {
 		srv = httptest.NewServer(handler)
 	}
