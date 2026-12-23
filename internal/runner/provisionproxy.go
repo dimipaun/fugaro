@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 
 	"github.com/dimipaun/fugaro/internal/backend"
@@ -28,6 +29,9 @@ type provisionProxy struct {
 	*egress
 	socket string
 	token  atomic.Pointer[string]
+	// conns are the step's open connections, both sides of a tunnel, closed
+	// with it: the token is checked once, when a connection opens.
+	conns sync.Map
 }
 
 func (r *run) dockerLocal() bool { return backend.DockerLocalCodec().On(r.jobEnv) }
@@ -74,7 +78,14 @@ func (r *run) openProvisionNet() func() {
 	}
 	t := rand.Text()
 	p.token.Store(&t)
-	return func() { p.token.Store(nil) }
+	return func() {
+		p.token.Store(nil)
+		p.conns.Range(func(c, _ any) bool {
+			_ = c.(net.Conn).Close()
+			p.conns.Delete(c)
+			return true
+		})
+	}
 }
 
 // Accept hands the server connections that check their token line on first read.
@@ -97,15 +108,28 @@ type tokenConn struct {
 func (c *tokenConn) Read(b []byte) (int, error) {
 	if !c.ok {
 		line, err := c.p.readTarget(c.Conn)
+		// Listed before the token is read, so a step ending now closes it.
+		c.p.conns.Store(c, nil)
 		t := c.p.token.Load()
 		if err != nil || t == nil || line != *t {
 			// Closed here, so the server answers nothing.
-			_ = c.Conn.Close()
+			_ = c.Close()
 			return 0, errProvisionToken
 		}
 		c.ok = true
 	}
 	return c.Conn.Read(b)
+}
+
+func (c *tokenConn) Close() error {
+	c.p.conns.Delete(c)
+	return c.Conn.Close()
+}
+
+// CloseWrite passes the upstream's end of stream on to the client.
+func (c *tokenConn) CloseWrite() error {
+	egressCloseWrite(c.Conn)
+	return nil
 }
 
 func (p *provisionProxy) serve() {
@@ -163,6 +187,12 @@ func (p *provisionProxy) tunnel(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer up.Close()
+	p.conns.Store(up, nil)
+	defer p.conns.Delete(up)
+	// The step may have ended while dialling, after its connections were closed.
+	if p.token.Load() == nil {
+		return
+	}
 	conn, buf, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return

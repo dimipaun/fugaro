@@ -199,6 +199,9 @@ func (r *run) closeEgress() {
 	}
 }
 
+// fenceProbe is jobfence.Probe; tests may replace it.
+var fenceProbe = jobfence.Probe
+
 // probeFence asks the kernel for the fence before any repository-controlled
 // process runs, and refuses the run where it will not give one. A run that
 // went on unfenced would leave every such process able to take the job's
@@ -208,5 +211,5 @@ func (r *run) probeFence(ctx context.Context) error {
 	if !r.isolated() {
 		return nil
 	}
-	return jobfence.Probe(ctx)
+	return fenceProbe(ctx)
 }

@@ -8,8 +8,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/procgroup"
@@ -163,5 +166,77 @@ func TestFencedProvisioningUsesProxy(t *testing.T) {
 	code, stderr := runFencedChild(t, r.miseFence(), "http://192.0.2.5/", "")
 	if code != 0 {
 		t.Fatalf("the fenced command exited %d: %s", code, stderr)
+	}
+}
+
+// A connection the step opened is dead once the step ends: a warm child can
+// leave one, or the token, to the agent.
+func TestProvisionProxyClosesWithTheStep(t *testing.T) {
+	r := provisionTestRun(t)
+	done := r.openProvisionNet()
+	token := stepToken(r)
+	kept, keptR := proxyDial(t, r, token, "GET http://192.0.2.5/ HTTP/1.1\r\nHost: x.invalid\r\n\r\n")
+	tunnel, tunnelR := proxyDial(t, r, token, "CONNECT 192.0.2.5:443 HTTP/1.1\r\nHost: x.invalid\r\n\r\n")
+	done()
+	for name, c := range map[string]struct {
+		conn net.Conn
+		r    *bufio.Reader
+	}{"kept-alive": {kept, keptR}, "tunnel": {tunnel, tunnelR}} {
+		_, _ = io.WriteString(c.conn, "GET http://192.0.2.5/ HTTP/1.1\r\nHost: x.invalid\r\n\r\n")
+		if _, err := c.r.ReadByte(); err == nil || os.IsTimeout(err) {
+			t.Errorf("%s connection after the step: %v, want it closed", name, err)
+		}
+	}
+}
+
+func TestProvisionProxyPassesUpstreamEOF(t *testing.T) {
+	r := provisionTestRun(t)
+	defer r.openProvisionNet()()
+	c, br := proxyDial(t, r, stepToken(r), "CONNECT 192.0.2.5:443 HTTP/1.1\r\nHost: x.invalid\r\n\r\n")
+	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: x.invalid\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(br); err != nil || !strings.HasSuffix(string(got), "pong") {
+		t.Errorf("read %q, %v; want the answer and then EOF", got, err)
+	}
+}
+
+// proxyDial opens a connection, sends one request and reads its whole answer.
+func proxyDial(t *testing.T, r *run, token, request string) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	c, err := net.Dial("unix", r.provNet.socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := io.WriteString(c, token+"\n"+request); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(c)
+	method, _, _ := strings.Cut(request, " ")
+	res, err := http.ReadResponse(br, &http.Request{Method: method})
+	if err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("%s: %v, %v", method, res, err)
+	}
+	if method != http.MethodConnect {
+		_, _ = io.Copy(io.Discard, res.Body)
+	}
+	return c, br
+}
+
+func TestWarmOpensProvisionProxy(t *testing.T) {
+	w, _ := warmRunFixture(t)
+	p := provisionTestRun(t)
+	w.d.Env = append(w.d.Env, backend.LocalExecutionEnv+"=x")
+	w.provNet = p.provNet
+	var proxied, ran bool
+	warmRun = func(_ context.Context, c procgroup.Cmd) (int, error) {
+		ran, proxied = true, stepToken(w) != "" && argvHasPair(c.Fence, "--proxy-token", stepToken(w))
+		return 1, nil
+	}
+	w.warmCaches(context.Background())
+	if !ran || !proxied || stepToken(w) != "" {
+		t.Errorf("ran %v, proxied %v, token after %q; want the warm proxied, then closed", ran, proxied, stepToken(w))
 	}
 }
