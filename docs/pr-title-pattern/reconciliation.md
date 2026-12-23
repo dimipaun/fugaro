@@ -38,7 +38,7 @@ One capability (two config keys, used by one runner path, checked by one validat
 - **F12 Gap.** The spec says a title that still fails is "opened anyway" but not whether the run's outcome changes → R4.
 - **F13 Rule.** `fugaro.yaml` is decoded with `KnownFields` (`internal/config/config.go`) and so is the layer (`internal/config/layer.go`). A runner or CLI older than the release refuses a file or layer that writes the new keys, loudly. By CLAUDE.md ("A writer never judges a reader's release"), no launch gate is added: an old reader refuses, it does not do the wrong thing silently. How long the gap lasts is U1.
 - **F14 Exists.** The prompt line is in `internal/runner/prompts.go`, and a follow-up's `FollowUp` lines replace it. Changing an agent prompt puts the task under the security-reviewer tier.
-- **F15 Exists.** `config.Resolution.SourceOf` gives the layer a resolved key came from. D4903 needs it in the runner; whether the runner has it is U2.
+- **F15 Exists.** `config.Resolution.SourceOf` gives the layer a resolved key came from, and the runner already holds it at bootstrap: `projectFollowup` (`internal/runner/followup.go`) reads `res.SourceOf("followup.trusted") != config.SourceRepo`. D4903 uses the same test on `git.pr.title_pattern`.
 
 ## Decisions
 
@@ -66,4 +66,3 @@ None.
 ## UNVERIFIED
 
 - **U1.** How long after `fugaro update` a project's job images run a runner that knows the keys, since images rebuild eagerly only when the base changes, otherwise nightly. Until then a run on an older image refuses a config or layer that writes them (F13). T1's author checks how the runner binary reaches the job image and records the answer in the task's pull request; the owner rules if the gap turns out to last longer than a nightly rebuild.
-- **U2.** Whether the runner holds the `Resolution` (or another record of where a key came from), which D4903 needs to tell a repository's pattern from the layer's. T3's author settles it. If it does not, the CLI writes the repository's own pattern into the task alongside the config.
