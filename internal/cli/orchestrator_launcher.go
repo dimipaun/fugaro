@@ -557,6 +557,9 @@ type orchestratorLauncher struct {
 	// stamped with: it is a write under the subtree like any other, and a
 	// laptop's clock is exactly what no stamp there may come from.
 	now orchestrator.ServerNow
+	// chain is set on the copy a follow-up launches with
+	// (orchestratorFollowUpLauncher), and nil for an item's own launch.
+	chain *prChain
 }
 
 // Launch starts the run recorded as runID for one attempt, over the path
@@ -747,6 +750,10 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// run resolves its rigor from the configuration alone, which is what a
 	// launch nobody typed can honestly say.
 	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: spec.Title, planTask: spec.PlanTask}
+	// A follow-up keeps its chain's base branch and workflow.
+	if l.chain != nil {
+		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
+	}
 	plan, err := resolveAttemptPlan(ctx, l.env, o, 0, l.stderr, false)
 	if err != nil {
 		return "", nil, err
@@ -769,6 +776,11 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
 	for _, in := range spec.PublicationInputs {
 		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run})
+	}
+	if l.chain != nil {
+		if err := followUpFields(ts, spec, l.chain); err != nil {
+			return "", nil, err
+		}
 	}
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
