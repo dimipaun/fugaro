@@ -363,6 +363,23 @@
    }
   },
   {
+   "id": "B10",
+   "title": "a hand bump records bumped",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/followup.go",
+     "internal/cli/release_bump_flag_test.go",
+     "plugin/skills/landing/SKILL.md"
+    ]
+   }
+  },
+  {
    "id": "D1",
    "title": "documentation",
    "run": null,
@@ -381,6 +398,31 @@
   }
  ],
  "edges": [
+  {
+   "task": "B10",
+   "needs": "S0",
+   "reason": "the release_bump field"
+  },
+  {
+   "task": "B10",
+   "needs": "W1",
+   "reason": "the input's repo and pr"
+  },
+  {
+   "task": "B10",
+   "needs": "B2",
+   "reason": "the runner's bump try"
+  },
+  {
+   "task": "B10",
+   "needs": "B6",
+   "reason": "followup.go, one file, and a bumped input drops its pr"
+  },
+  {
+   "task": "D1",
+   "needs": "B10",
+   "reason": "what it describes"
+  },
   {
    "task": "W1",
    "needs": "S0",

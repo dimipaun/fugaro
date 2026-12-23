@@ -1,6 +1,6 @@
 # Waiting on an upstream release: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4940 (the bump is the downstream item's own follow-up under its approval; amended after review to its own action, F14), D4941 (one short check, the daemon retries; not the recommendation), D4942 (the launcher writes the upstream's repo and PR), D4943 (the landing skill and a shared daemon predicate), D4944 (every 15 minutes, 8 tries), D4945 (bump tries spend no attempts), D4946 (no `released`: the agent looks the version up).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4940 (the bump is the downstream item's own follow-up under its approval; amended after review to its own action, F14), D4941 (one short check, the daemon retries; not the recommendation), D4942 (the launcher writes the upstream's repo and PR), D4943 (the landing skill and a shared daemon predicate), D4944 (every 15 minutes, 8 tries), D4945 (bump tries spend no attempts), D4946 (no `released`: the agent looks the version up), D4947 (a hand bump records `bumped`, through `--release-bump`).
 
 ## Conventions
 
@@ -11,7 +11,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Never: a confirmation prompt; a change to an outcome a run already decides (F2); a launcher gate on the runner's release (an older runner refuses a task with the new fields at bootstrap, loudly, F10); an edit under `.github/workflows/`; a live registry or cloud action by an agent.
 - **A field never changes meaning**: `waits_on`, `bumped` (record), `release_bump` (task), `repo` and `pr` (publication input), `released` (config), `bump` and the intent's `pr` (state), outcome `release_pending` are new names.
 - Release notes are written at the cut; `### For operators` is "run `fugaro update`" (it migrates the orchestrator state to schema 7 and rebuilds the images on the new base, A6). No task writes one.
-- **Owner's word and independent review** (`fugaro review --pr N`, opus) before landing: S0, F2 and B5 (the resident fence), F0 (the interface a launch path is built on), B7 (it loosens `commitIntent`'s phase and allowance guards), W2 and B2 (the agent's prompt; B2 also runs another repository's commands), W4a and B9 (plugin skills, `CLAUDE.md`), D1 (`SECURITY.md`).
+- **Owner's word and independent review** (`fugaro review --pr N`, opus) before landing: S0, F2 and B5 (the resident fence), F0 (the interface a launch path is built on), B7 (it loosens `commitIntent`'s phase and allowance guards), W2 and B2 (the agent's prompt; B2 also runs another repository's commands), W4a, B9 and B10 (plugin skills, `CLAUDE.md`), D1 (`SECURITY.md`).
 
 ## Global constraints and review focus
 
@@ -33,6 +33,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | Nothing lands unless every upstream is merged and bumped; the daemon computes that from its own state, never from the downstream's record or an unwired reader | W4a, W4b, W4c |
 | A follow-up after a bump neither pins the prerelease nor records `waits_on` for it | B6 |
 | Nothing sets `Tick.Stalled` or `Tick.Ladder` | B5 |
+| A hand bump records `bumped` only through `release_bump`, with the upstream in context under the usual gates | B10 |
 
 ## Slice 0: the shapes
 
@@ -197,10 +198,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### B2: the bump try in the runner
-- Acceptance: R5. A run whose task carries `release_bump`, after bootstrap and before its first agent stage, reads the upstream's `fugaro.yaml` from the context checkout of the input's `repo`, finds the `released` list (R3), runs it under `childFence` with the catalog `egress`, in R3's allow-listed environment with a fresh `HOME`, capped at 2 minutes; a version replaces the input's in the environment and the prompt, with R5's scoping line; nothing printed ends the run with status `succeeded`, outcome `release_pending` and no write to the pull request; a failed or invalid command halts naming it; no list gives the D4946 prompt line; `bumped` is recorded only on a `ready` end (`by: released` with `to`, or `by: agent` with no `to`).
+- Acceptance: R5. A run whose task carries `release_bump`, after bootstrap and before its first agent stage, reads the upstream's `fugaro.yaml` from the context checkout of the input's `repo`, finds the `released` list (R3), runs it under `childFence` with the catalog `egress`, in R3's allow-listed environment with a fresh `HOME`, capped at 2 minutes; a version replaces the input's in the environment and the prompt, with R5's scoping line; the line of an input `release_bump` names leaves out R2's sentence, with a `released` list or without (R5); nothing printed ends the run with status `succeeded`, outcome `release_pending` and no write to the pull request; a failed or invalid command halts naming it; no list gives the D4946 prompt line; `bumped` is recorded only on a `ready` end (`by: released` with `to`, or `by: agent` with no `to`).
 - Files: `internal/runner/release.go` (new), `internal/runner/release_test.go` (new), `internal/runner/runner.go`, `internal/runner/prompts.go`.
 - Interfaces: consumes S0, S2, B1.
-- Tests: `TestReleaseBumpVersion`, `TestReleaseBumpPending`, `TestReleaseBumpNoList`, `TestReleaseBumpAmbiguous`, `TestReleaseBumpEnvAllowList` (no `ANTHROPIC_*`, OAuth token, `GIT_CONFIG_*`, gateway variable or workflow secret; `HOME` empty and fresh), `TestReleaseBumpCap`, `TestReleasePendingTouchesNoPR`, `TestReleaseBumpedOnlyWhenReady`.
+- Tests: `TestReleaseBumpVersion`, `TestReleaseBumpPending`, `TestReleaseBumpNoList`, `TestReleaseBumpAmbiguous`, `TestReleaseBumpEnvAllowList` (no `ANTHROPIC_*`, OAuth token, `GIT_CONFIG_*`, gateway variable or workflow secret; `HOME` empty and fresh), `TestReleaseBumpCap`, `TestReleasePendingTouchesNoPR`, `TestReleaseBumpedOnlyWhenReady`, `TestReleaseBumpPromptAllowsChange`.
 - Command: `go test ./internal/runner/ -run 'ReleaseBump|ReleasePending' -count=1`.
 - Red step: a task with `release_bump` and a `released` command that prints a version runs the agent with the prerelease version.
 - Depends on: S0 (the task type), S2 (the record types), B1 (the config field), W2 (`runner.go` and `prompts.go`, one file each).
@@ -284,14 +285,25 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Commit: `feat(cli): the daemon launches a downstream's bump`.
 - Reviewer tier: opus, independent review and the owner's word (the resident fence).
 
+### B10: a hand bump records `bumped`
+- Acceptance: R13. `fugaro run --pr <N> --release-bump <publication>` (repeatable) writes `release_bump` and adds each named input's `repo` to `--context`'s list before the context gates run, so pinning, `allow_repos` and the credentials service's refusal apply unchanged; R13's refusals, each one line with the fix, before anything is written; the flag joins `taskFlags` (`--retry` refuses it) and a repeated `--run-id` compares it; a launch with no brief keeps the chain's title; an agent's session launches it as any follow-up (no new fence, no prompt). The landing skill's line becomes `fugaro run --pr N --repo <owner/name> --release-bump <publication>`.
+- Files: `internal/cli/run.go`, `internal/cli/followup.go`, `internal/cli/release_bump_flag_test.go` (new), `plugin/skills/landing/SKILL.md`.
+- Interfaces: consumes S0, W1, B2.
+- Tests: `TestReleaseBumpFlagTask` (`release_bump`, the context entry once, the chain's inputs and title), `TestReleaseBumpFlagRefusals`, `TestReleaseBumpFlagRepeat`; the plugin's skill tests.
+- Command: `go test ./internal/cli/ -run 'ReleaseBumpFlag|Docs' -count=1 && go test ./plugin/... -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
+- Red step: `--release-bump` is an unknown flag.
+- Depends on: S0 (the task field), W1 (the input's `repo` and `pr`), B2 (the runner that does the try; without it the field is ignored), B6 (`followup.go`, and a bumped input drops its `pr`).
+- Commit: `feat(cli): run --pr --release-bump records a hand bump (D4947)`.
+- Reviewer tier: opus, independent review (a new way to run another repository's commands; a plugin skill).
+
 ### D1: documentation
-- Acceptance: `docs/upstream-handoff/usage.md` documents `released`, the bump, the retries and `release_pending`; `SECURITY.md` names F13's reach (another repository's default-branch commands in the downstream's job: no credential and a fresh `HOME`, but the checkout and the gateway's socket on the filesystem, as the downstream's tests already give the upstream's published code; on a Vertex run that socket serves model calls with no token, priced and capped by the run's ledger, U4), and `go run ./internal/clidoc` regenerates the website page; the README of this folder moves its status; the Docs tests and the website check pass.
+- Acceptance: `docs/upstream-handoff/usage.md` documents `released`, the bump, the retries, `release_pending` and `--release-bump`; `SECURITY.md` names F13's reach (another repository's default-branch commands in the downstream's job: no credential and a fresh `HOME`, but the checkout and the gateway's socket on the filesystem, as the downstream's tests already give the upstream's published code; on a Vertex run that socket serves model calls with no token, priced and capped by the run's ledger, U4), and `go run ./internal/clidoc` regenerates the website page; the README of this folder moves its status; the Docs tests and the website check pass.
 - Files: `docs/upstream-handoff/usage.md`, `SECURITY.md`, `website/content/security.md` (generated), `docs/prerelease-wait/README.md`.
-- Interfaces: describes B2, B4, B8.
+- Interfaces: describes B2, B4, B8, B10.
 - Tests: the Docs tests; `website/` check.
 - Command: `go run ./internal/clidoc && go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`.
 - Red step: none (documents).
-- Depends on: B2, B4, B8 (what it describes), W5 (`usage.md`).
+- Depends on: B2, B4, B8, B10 (what it describes), W5 (`usage.md`).
 - Commit: `docs: the release bump, and the upstream's commands in a downstream job`.
 - Reviewer tier: opus (`SECURITY.md`).
 
@@ -302,8 +314,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | L0 | S0, S1, S2, F0, B1, B9, W4a, W5 | no dependencies, no shared file |
 | L1 | W1, W2, W3, W4b, W4c, F1, B6 | each needs only L0; no shared file |
 | L2 | F2, B2, B3, B7 | F2 and B7 follow W1's files, B2 follows W2's, B3 follows W4b's |
-| L3 | B4, B8 | both need B7's action; no shared file |
-| L4 | B5, D1 | B5 joins F1, F2, B4 and B8; D1 describes B2, B4 and B8 |
+| L3 | B4, B8, B10 | B4 and B8 need B7's action, B10 needs B2; no shared file |
+| L4 | B5, D1 | B5 joins F1, F2, B4 and B8; D1 describes B2, B4, B8 and B10 |
 
 **Critical path:** S0, W1, B7, B4, B5 (five tasks, as `fugaro plan graph` reads it). `waits-on` is whole at L1 and ships alone; `daemon-followup` is whole at L2.
 
@@ -324,9 +336,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | `internal/orchestrator/tick.go` | B4 (L3) |
 | `internal/orchestrator/runview.go` | B8 (L3) |
 | `internal/orchestrator/followup_launch.go` | F0 (L0) |
-| `internal/cli/followup.go` | B6 (L1) |
+| `internal/cli/followup.go` | B6 (L1), B10 (L3) |
+| `internal/cli/run.go` | B10 (L3) |
 | `docs/upstream-handoff/usage.md` | W5 (L0), D1 (L4) |
-| `plugin/skills/landing/SKILL.md` | W4a (L0) |
+| `plugin/skills/landing/SKILL.md` | W4a (L0), B10 (L3) |
 | `plugin/skills/working/SKILL.md` | B9 (L0) |
 | `plugin/skills/parallelism/SKILL.md` | B9 (L0) |
 | `CLAUDE.md` | B9 (L0) |
@@ -349,7 +362,8 @@ Kept, with the reason:
 - W4b and W4c on S1: the bump state their facts read.
 - B2 on W2, B3 on W4b, B7 on W1, F2 on W1, W1 on S0, B8 on S1, B5 on F2 and B8, D1 on W5: one file each; the order is the file.
 - B5 on F1, B4 and B8: it wires them.
-- D1 on B2, B4 and B8: it describes them.
+- B10 on S0, W1, B2 and B6: the field, the input's repo and PR, the runner's try, and `followup.go`.
+- D1 on B2, B4, B8 and B10: it describes them.
 
 ## Checks the plan takes
 
