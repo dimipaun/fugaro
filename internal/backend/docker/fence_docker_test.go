@@ -4,7 +4,10 @@ package docker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/fence"
@@ -22,10 +25,20 @@ func TestFenceProbeUnderDocker(t *testing.T) {
 	args := slices.DeleteFunc(slices.Clone(f.calls[0]), func(a string) bool { return a == "-d" })
 	args[slices.Index(args, "--platform")+1] = testutil.DockerPlatform(t)
 	args[len(args)-1] = img
+	// The launch removed its copy of the profile.
+	profile := filepath.Join(t.TempDir(), "seccomp.json")
+	if err := os.WriteFile(profile, f.profile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "seccomp=") })
+	args[i] = "seccomp=" + profile
 	// The fake's env is not the docker CLI's here: drop the values' names.
 	for i := slices.Index(args, "-e"); i >= 0; i = slices.Index(args, "-e") {
 		args = slices.Delete(args, i, i+2)
 	}
 	args[slices.Index(args, "--name")+1] += "-probe"
-	testutil.Docker(t, append(append(args, fence.Namespaces()...), "true")...)
+	// The probe, then the real entry: loopback, passwd bind and nested user
+	// namespace.
+	args = append(args, fence.Namespaces()...)
+	testutil.Docker(t, append(args, "fugaro", fence.EntryArg, "--", "true")...)
 }

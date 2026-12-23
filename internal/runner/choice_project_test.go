@@ -77,3 +77,23 @@ func TestProxiedProjectAskUnanswered(t *testing.T) {
 		t.Fatalf("err = %v, want the unanswered repository", err)
 	}
 }
+
+// inCore answers UUID {u}: a pin to another one holds the key to its old project.
+func TestChoiceHoldsPins(t *testing.T) {
+	ctx := context.Background()
+	member := config.PoolMember{Name: "team", Type: config.CredentialTypeClaudeOAuth}
+	for pin, want := range map[string]bool{"{u}": true, "{other}": false} {
+		r, _ := choiceRun(t, inCore)
+		r.projPolicy.policy.BitbucketProjectPins = projectpolicy.ProjectPins{"acme/core": pin}
+		walk, err := r.stageAccountCandidates(ctx)
+		if err != nil || slices.Contains(walk, "team") != want {
+			t.Errorf("pin %s: walk = %v, %v, want team listed: %v", pin, walk, err, want)
+		}
+		if err := r.admitStageAccount(ctx, r.projPolicy.policy, "review", "team", "other"); (err == nil) != want {
+			t.Errorf("pin %s: the repointed stage: %v, want admitted: %v", pin, err, want)
+		}
+		if admits, why, err := r.poolMemberAdmits(ctx, member); err != nil || admits != want {
+			t.Errorf("pin %s: admits = %v %q %v, want %v", pin, admits, why, err, want)
+		}
+	}
+}

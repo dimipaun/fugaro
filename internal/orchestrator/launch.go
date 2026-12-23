@@ -575,6 +575,9 @@ type Starter struct {
 	// (D1223, D1241) — and then every action is this starter's as it was before
 	// there were claims.
 	Claims ClaimGuard
+	// Upstream reads what an item's context and publications_from build on; a
+	// starter without it starts no item that carries either.
+	Upstream UpstreamRead
 }
 
 // Start carries out one action and returns the state the node now holds. A
@@ -600,6 +603,9 @@ type Starter struct {
 // one that approval has already spent. Refusing the kind here is what keeps the
 // starter from claiming a launch nothing recorded.
 func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (State, error) {
+	if w, ok := s.Item(a.ItemID); ok && a.Kind != ActionAbandon && d.Upstream == nil && len(w.Context)+len(w.PublicationsFrom) > 0 {
+		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
+	}
 	switch a.Kind {
 	case ActionLaunch, ActionRetry:
 		if err := d.claim(ctx, s, a.ItemID); err != nil {
