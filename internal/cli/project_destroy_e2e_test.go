@@ -172,7 +172,10 @@ func TestProjectDestroyCreatedEndToEnd(t *testing.T) {
 
 func TestProjectDestroyInstalledEndToEnd(t *testing.T) {
 	r := newDestroyE2E(t)
-	r.destroyed(t)
+	out := r.destroyed(t)
+	if want := "Fugaro's data in the Realtime Database and Firestore of proj-1234 is deleted"; !strings.Contains(out, want) {
+		t.Errorf("no %q in\n%s", want, out)
+	}
 	db, fs := r.data(t)
 	if got := r.buckets(t); !slices.Equal(got, []string{e2eRunsBucket}) || db || fs || r.applies(t) != 1 {
 		t.Errorf("buckets %v, data %v %v, applies %d", got, db, fs, r.applies(t))
@@ -218,5 +221,23 @@ func TestProjectDestroyRetryAfterAPartialFailure(t *testing.T) {
 	db, fs := r.data(t)
 	if got := r.buckets(t); !slices.Equal(got, []string{e2eRunsBucket}) || db || fs {
 		t.Errorf("buckets %v, data %v %v", got, db, fs)
+	}
+}
+
+func TestProjectDestroyRefusesUnderAnUpdatesLease(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.gcs.Put(e2eStateTFB, infra.UpdateLeaseObject, []byte(`{"holder":{"host":"builder-7","pid":1,"command":"fugaro update"}}`))
+	out, err := r.run(t, "proj-1234\n")
+	if err == nil || !strings.Contains(err.Error(), "holds the update lease") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	db, fs := r.data(t)
+	var runs struct{ Items []any }
+	r.get(t, "/storage/v1/b/"+e2eRunsBucket+"/o", &runs)
+	if !db || !fs || len(runs.Items) != 1 || r.applies(t) != 0 || len(r.sched.Paused()) != 0 {
+		t.Errorf("something changed: data %v %v, objects %d, applies %d", db, fs, len(runs.Items), r.applies(t))
+	}
+	if _, err := os.Stat(r.path); err != nil {
+		t.Error(err)
 	}
 }

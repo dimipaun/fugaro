@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 func (in TeardownInput) separateFirebase() bool {
@@ -76,6 +78,18 @@ func PlanTeardown(ctx context.Context, in TeardownInput) (TeardownPlan, error) {
 		p.OwnerSteps = append(p.OwnerSteps, fmt.Sprintf("no Terraform state found, so no root is destroyed; check %s for what remains", in.GCPProject))
 	}
 	p.Buckets = roots.buckets
+	for _, name := range p.Buckets {
+		b, err := in.Clients.Storage.Buckets.Get(name).Context(ctx).Do()
+		if notFound(err) {
+			continue
+		}
+		if err != nil {
+			return TeardownPlan{}, fmt.Errorf("reading gs://%s: %w", name, err)
+		}
+		if owner, ok := b.Labels[gcp.LabelProject]; ok && owner != in.Project {
+			return TeardownPlan{}, userErr("gs://%s is labelled for Fugaro project %q, not %q, so nothing is destroyed", name, owner, in.Project)
+		}
+	}
 	for _, name := range []string{in.StateBucket, in.ManagedStateBucket} {
 		if name == "" {
 			continue

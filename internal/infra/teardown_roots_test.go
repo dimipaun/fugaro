@@ -333,3 +333,21 @@ func TestTeardownRefusesAStateThatWouldDisableAnAPI(t *testing.T) {
 		t.Errorf("something changed: %v", calls)
 	}
 }
+
+func TestTeardownPlanRefusesAnotherProjectsBucket(t *testing.T) {
+	r := newTeardownRig(t)
+	r.gcs.AddBucket("theirs", 42, map[string]string{"fugaro": "managed", "fugaro_project": "borealis"})
+	r.script["show -json@installation"] = map[string]any{"stdout": teardownState(t,
+		[3]string{"google_storage_bucket.runs", "google_storage_bucket", `{"name":"theirs"}`})}
+	crmFake := gcpfake.NewCRM(t)
+	crmFake.AddProject(rdGCP, 42)
+	var err error
+	if r.in.c.CRM, err = crm.NewService(context.Background(), option.WithEndpoint(crmFake.URL+"/"), option.WithoutAuthentication()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = PlanTeardown(context.Background(), TeardownInput{Clients: r.in.c, Project: "acme", GCPProject: rdGCP, Region: "us-east5",
+		StateBucket: r.in.stateBucket, ManagedStateBucket: r.in.managedStateBucket, Workdir: r.in.workdir, Terraform: r.in.terraform})
+	if err == nil || !strings.Contains(err.Error(), "borealis") {
+		t.Errorf("err %v", err)
+	}
+}

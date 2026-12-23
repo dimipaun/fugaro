@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -47,7 +49,7 @@ var (
 
 // teardownTerraform opens terraform on a teardown's workdirs, with init's
 // allowlisted environment.
-func teardownTerraform(lc *localcfg.Config, out io.Writer) func(*infra.Workdir) (*tf.TF, error) {
+func teardownTerraform(lc *localcfg.Config, out io.Writer, guard func(context.Context) error) func(*infra.Workdir) (*tf.TF, error) {
 	return func(wd *infra.Workdir) (*tf.TF, error) {
 		if err := refuseHostileEnv(lc); err != nil {
 			return nil, err
@@ -60,7 +62,7 @@ func teardownTerraform(lc *localcfg.Config, out io.Writer) func(*infra.Workdir) 
 		if err != nil {
 			return nil, err
 		}
-		t.Out = out
+		t.Out, t.Guard = out, guard
 		return t, nil
 	}
 }
@@ -135,11 +137,14 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return userErr("%s: %v", kept, err)
 	}
+	// Set after the owner's consent; terraform checks it before each command.
+	var lease *infra.UpdateLease
+	held := func(ctx context.Context) error { return lease.Held(ctx) }
 	plan, err := planTeardown(ctx, infra.TeardownInput{
 		Project: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, FirebaseProject: firebase,
 		StateBucket: infra.StateBucketName("", lc), ManagedStateBucket: managedmode.ManagedStateBucketName(lc.GCPProject),
 		Clients: clients, RTDB: db, Firestore: store,
-		Terraform: teardownTerraform(lc, cmd.ErrOrStderr()),
+		Terraform: teardownTerraform(lc, cmd.ErrOrStderr(), held),
 		// Under the project's state directory, which forgetMachine removes.
 		Workdir: filepath.Join(filepath.Dir(wd), "teardown"),
 	})
@@ -174,6 +179,23 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 	typed, err := readDestroyConsent(cmd, firebase)
 	if err != nil || typed != firebase {
 		return userErr("%s: that is not the Firebase project's ID, %s", kept, firebase)
+	}
+
+	// No update may apply what is being destroyed. A pending project has
+	// nothing left to hold.
+	if !plan.Pending {
+		holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: "fugaro project destroy"}
+		lease, err = infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(clients.Storage, plan.Input.StateBucket),
+			lc.GCPProject, holder, updateLeaseWait, nil)
+		var busy *infra.UpdateLeaseBusyError
+		switch {
+		case errors.As(err, &busy):
+			return userErr("%s: %s holds the update lease of project %s; rerun when it finishes", kept, busy.Holder.Who(), busy.Project)
+		case err != nil && !errors.Is(err, infra.ErrNoUpdateLease):
+			return remote(fmt.Errorf("%s: could not take the update lease: %w", kept, err))
+		}
+		// A full destroy takes the lease's bucket with it, so this may fail.
+		defer func() { _ = lease.Release(context.WithoutCancel(ctx)) }()
 	}
 
 	// The order from here is R2's: daemon off, cloud tick paused, runs read
@@ -276,6 +298,9 @@ func printTeardownPlan(out io.Writer, lc *localcfg.Config, plan infra.TeardownPl
 		jobs = append(jobs, j.Name)
 	}
 	list("protected jobs", jobs)
+	if !plan.Pending && (!plan.Created || plan.Input.FirebaseProject != "" && plan.Input.FirebaseProject != lc.GCPProject) {
+		fmt.Fprintf(out, "  Fugaro's data in the Realtime Database and Firestore of %s is deleted\n", cmp.Or(plan.Input.FirebaseProject, lc.GCPProject))
+	}
 	list("left in place", plan.Left)
 	list("for you to do", plan.OwnerSteps)
 }

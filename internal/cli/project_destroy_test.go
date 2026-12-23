@@ -13,8 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/api/option"
+	storage "google.golang.org/api/storage/v1"
+
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/firestore"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -38,8 +42,11 @@ func newDestroyRig(t *testing.T) *destroyRig {
 	typed(t)
 	oldP, oldQ, oldA, oldC := planTeardown, quiesce, applyTeardown, teardownClients
 	t.Cleanup(func() { planTeardown, quiesce, applyTeardown, teardownClients = oldP, oldQ, oldA, oldC })
+	gcs := gcpfake.NewGCS(t)
 	teardownClients = func(context.Context, *localcfg.Config, string, bool) (*infra.Clients, *firestore.Client, error) {
-		return &infra.Clients{}, nil, nil
+		// No state bucket, so no update lease to take.
+		svc, err := storage.NewService(context.Background(), option.WithEndpoint(gcs.URL+"/storage/v1/"), option.WithoutAuthentication())
+		return &infra.Clients{Storage: svc}, nil, err
 	}
 	planTeardown = func(_ context.Context, in infra.TeardownInput) (infra.TeardownPlan, error) {
 		r.planned++
