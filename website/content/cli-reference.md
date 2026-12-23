@@ -7981,9 +7981,9 @@ that stores one.
 --allow-list-only writes the published allow-list entry and nothing else,
 as this command did before the enrolment converged: it is what * needs, and
 it is how a pattern such as owner/* is admitted, or
-bitbucket/<ws>/<KEY>/* for one Bitbucket project (a batch lists nothing
-for it). doctor names a project entry not pinned to its UUID, or whose
-key now names another project.
+bitbucket/<ws>/<KEY>/* for one Bitbucket project (without the flag a batch
+enrols the project's admitted repositories). doctor names a project entry
+not pinned to its UUID, or whose key now names another project.
 
 --no-apply writes the enrolment and stops there: the publish of the node
 and the deploy of the repository's own root are saved in this machine's
