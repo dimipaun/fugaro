@@ -71,6 +71,9 @@ func versionChangeScreen(t *testing.T) string {
 
 func TestVersionChangeSummaryIsExact(t *testing.T) {
 	out := versionChangeScreen(t)
+	if strings.Contains(out, "policy node's generation") {
+		t.Errorf("the policy generation record is on the screen, not in the log:\n%s", out)
+	}
 	got := summaryGroupLines(out)
 	// This fixture has no recorded locations, layer file, default profile or
 	// review-signing key, so its first update writes each: real changes, named.

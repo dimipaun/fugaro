@@ -83,6 +83,7 @@ var doctorShorts = map[string]doctorShort{
 	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", ""},
 	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", ""},
 	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", ""},
+	"review-signing-missing":         {"the account runs use has no review-signing key, so fugaro review cannot sign.", "run `fugaro update`"},
 	"review-signing-orphan":          {"a removed account's review-signing keys are still in the credentials bundle.", ""},
 	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", ""},
 	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish`"},
@@ -324,9 +325,9 @@ var doctorShortsByPrefix = []doctorPrefixShort{
 	{prefix: "plugin-settings-", short: doctorShort{problem: "a plugin notice about this checkout's .claude/settings.json."}},
 	{prefix: "shared-image-missing-", short: doctorShort{problem: "a shared image's digest is gone from the registry, so a job on it cannot start."}},
 	{prefix: "timeout-", short: doctorShort{problem: "a check timed out and was skipped."}},
-	{prefix: "token-signers-", short: doctorShort{problem: "someone Fugaro does not design for can sign sign-in tokens, or the policy was unread."}},
+	{prefix: "token-signers-", short: doctorShort{problem: "someone Fugaro does not expect can sign sign-in tokens, or the policy could not be read."}},
 	{prefix: "runs-bucket-iam-", short: doctorShort{problem: "a grant on the runs bucket that Fugaro does not write, or one it could not read."}},
-	{prefix: "job-token-grant-", short: doctorShort{problem: "a job account's read grant on the budget tokens is not one Fugaro writes, or unread."}},
+	{prefix: "job-token-grant-", short: doctorShort{problem: "a job account's read grant on the budget tokens is not one Fugaro writes, or could not be read."}},
 }
 
 // doctorPrefixShort is one per-instance short form: the ID prefix doctor gives
