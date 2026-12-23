@@ -15,18 +15,7 @@
 # and the review artifact; and the fake `gcloud` serves the account, the job list
 # and the credentials service's own lines.
 #
-# Every document a case bends is a file the case wrote: a doctor whose project is
-# another installation or carries no base image; a config with no workflow, a
-# cloned one or a second non-baked one, or no auth at all; a policy with no
-# profiles block, with one, one that does not admit the repository, or no budget
-# mode; a job list with no implicit review-only job, two of them,
-# another hash on its stem, one without the service URL or with a secret, one on
-# another image, or one with a coding project job, a profile's own review variant or
-# the Bitbucket implicit job beside it; a launch on another job, as another account or
-# with no run named; a row that had not finished, failed, or names another pull
-# request; an artifact about another run, another pull request, another account or
-# no verdict; and a log whose first served model call is another credential, of
-# another run, or absent.
+# Every document a case bends is a file the case wrote.
 #
 # Usage: bash scripts/live-checks/check610_test.sh
 #        CHECK_TEST_ONLY=test_happy_path bash scripts/live-checks/check610_test.sh
@@ -78,20 +67,8 @@ gcp_project=chk610-test-proj
 region=us-east5
 repo=acme-owner/chk610-sandbox
 origin=https://github.com/acme-owner/chk610-sandbox.git
-base_image="us-east5-docker.pkg.dev/$gcp_project/fugaro/base@sha256:aa11bb22cc33dd44"
-other_image="us-east5-docker.pkg.dev/$gcp_project/fugaro/other@sha256:dd44ee55ff66aa77"
-# The job names are the real derived ones, never invented: an implicit review-only
-# job is what infra.ImplicitReviewJobName derives from the triple (gcp.derive cuts
-# the readable part to 36 characters before the twelve hex of the hash, so the github
-# job's account segment reads `default-rev` and never `default-review`), a coding job
-# of a project is what gcp.ProjectJobName derives, and a per-repository job is
-# gcp.JobName's. TestLiveCheck610NamesTheImplicitReviewJobs pins the two implicit
-# names to infra, so a naming change breaks that pin rather than leaving this suite
-# passing against names no installation has.
-job="fugaro-p-standard-github-default-rev-04644ca962ed"
-bitbucket_job="fugaro-p-standard-bitbucket-default-491922f654ef"
-coding_job="fugaro-p-standard-github-0ca96e64b636"
-profile_review_job="fugaro-p-standard-github-work-review-1f24aece23df"
+# The profile job a review lands on, and a repository's own job beside it.
+job="fugaro-p-standard-go-9ad48043ad9f"
 per_repo_job="fugaro-acme-owner-chk610-sandbox-chk-105651dae500"
 base_branch=main
 run_base=20261118-120000
@@ -164,7 +141,7 @@ checkout)
     ;;
   esac
   ;;
-add) ;;
+add | clean) ;;
 commit)
   case "$mode" in
   git-commit-fails)
@@ -174,6 +151,13 @@ commit)
   esac
   ;;
 push)
+  case "$mode" in
+  git-push-interrupted)
+    # The check's own shell is this fake's parent's parent or the parent itself.
+    kill -TERM "$PPID"
+    sleep 5
+    ;;
+  esac
   case "$mode" in
   git-push-fails)
     echo "fatal: the remote rejected the push" >&2
@@ -386,15 +370,11 @@ FUGARO_EOF
 # the review artifact of that run, and the credentials service's lines for it.
 write_json() { # dir
   mkdir -p "$1/json"
-  python3 - "$1/json" "$base_image" "$other_image" "$run_slug" "$head_sha" <<'PY'
+  python3 - "$1/json" "$run_slug" "$head_sha" <<'PY'
 import copy, json, os, sys
 
-out_dir, base_image, other_image, run_slug, head_sha = sys.argv[1:6]
-implicit = "fugaro-p-standard-github-default-rev-04644ca962ed"
-implicit_stem = "fugaro-p-standard-github-default-rev"
-bitbucket_implicit = "fugaro-p-standard-bitbucket-default-491922f654ef"
-coding = "fugaro-p-standard-github-0ca96e64b636"
-profile_review = "fugaro-p-standard-github-work-review-1f24aece23df"
+out_dir, run_slug, head_sha = sys.argv[1:4]
+profile_job = "fugaro-p-standard-go-9ad48043ad9f"
 per_repo = "fugaro-acme-owner-chk610-sandbox-chk-105651dae500"
 
 
@@ -412,23 +392,22 @@ def configure(*pairs):
     return {"values": [{"path": p, "value": v} for p, v in pairs]}
 
 
-def envs(*names):
-    return [{"name": n, "value": "placeholder"} for n in names]
-
-
-def job(name, image, env, volumes=None):
+def job(name, secret_env=None, volume=None):
     """One `gcloud run jobs list` entry, in the shape gcloud answers with."""
+    env = [{"name": "FUGARO_PROJECT", "value": "placeholder"}]
+    if secret_env:
+        env.append({"name": "K", "valueFrom": {"secretKeyRef": {"name": secret_env}}})
+    volumes = [{"name": "v", "secret": {"secretName": volume}}] if volume else []
     return {"metadata": {"name": name},
             "spec": {"template": {"spec": {"template": {"spec": {
-                "containers": [{"image": image, "env": env}],
-                "volumes": volumes or []}}}}}}
+                "containers": [{"image": "i", "env": env}], "volumes": volumes}}}}}}
 
 
 def line(run, timestamp, credential, purpose="forward", status="ok", tier="standard"):
     return {"timestamp": timestamp,
             "jsonPayload": {"run": run, "msg": "credsvc: audit", "status": status,
                             "credential": credential, "tier": tier, "purpose": purpose,
-                            "job": implicit, "caller": implicit}}
+                            "job": profile_job, "caller": profile_job}}
 
 
 def row(status="succeeded", terminal=True, outcome="reviewed", **extra):
@@ -436,27 +415,21 @@ def row(status="succeeded", terminal=True, outcome="reviewed", **extra):
          "recipe": "review", "status": status, "terminal": terminal, "outcome": outcome,
          "pushed": False, "pr": 7,
          "pr_url": "https://github.com/acme-owner/chk610-sandbox/pull/7",
-         "execution": "projects/chk610-test-proj/locations/us-east5/jobs/%s/executions/chk610-run" % implicit}
+         "execution": "projects/chk610-test-proj/locations/us-east5/jobs/%s/executions/chk610-run" % profile_job}
     r.update(extra)
     return [r]
 
 
 # ------------------------------------------------------------------- doctor
 doctor = {"project": {"name": "chk610-test", "gcp_project": "chk610-test-proj",
-                      "region": "us-east5",
-                      "base_images": {"base": base_image}}}
+                      "region": "us-east5"}}
 out("doctor.json", doctor)
-d = clone(doctor)
-d["project"]["base_images"] = {}
-out("doctor-nobase.json", d)
 d = clone(doctor)
 d["project"] = {}
 out("doctor-noproject.json", d)
 d = clone(doctor)
 d["project"]["name"] = "belong"
 out("doctor-belong.json", d)
-# A doctor whose document this check cannot read as an installation at all: it
-# answers no project block, and the row says which of the two it read.
 out("doctor-no-document.json", [])
 
 # ------------------------------------------------------------------- config
@@ -474,65 +447,33 @@ out("config-nonbaked-two.json", configure(("agent.model", "claude-sonnet-5"),
 
 # ------------------------------------------------------------------- policy
 policy = {"policy": {"allow_repos": ["github/acme-owner/chk610-sandbox"],
-                     "accounts": {"default": {"allow_repos": ["github/acme-owner/chk610-sandbox"]}},
+                     "profiles": {"standard": {"cpu": 4, "memory": "8Gi"}},
                      "budget": {"mode": "observe"}}}
 out("policy.json", policy)
 p = clone(policy)
-p["policy"]["profiles"] = {"shared": {"provider": "github",
-                                      "allow_repos": ["github/acme-owner/chk610-sandbox"]}}
-out("policy-profiles.json", p)
+del p["policy"]["profiles"]
+out("policy-no-profiles.json", p)
 p = clone(policy)
 del p["policy"]["budget"]
 out("policy-no-mode.json", p)
 p = clone(policy)
 p["policy"]["allow_repos"] = []
 out("policy-not-admitted.json", p)
-p = clone(policy)
-p["policy"]["accounts"]["default"]["allow_repos"] = []
-out("policy-default-not-admitted.json", p)
 
 # --------------------------------------------------------------------- jobs
-review_job = job(implicit, base_image, envs("FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_GITHUB_APP_ID"))
-coding_job = job(coding, base_image, envs("FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_SECRET_ENVS"))
-out("jobs.json", [job(per_repo, other_image, envs("FUGARO_SECRET_ENVS")), review_job])
-out("jobs-coding.json", [job(per_repo, other_image, envs("FUGARO_SECRET_ENVS")), review_job, coding_job])
-out("jobs-no-implicit.json", [job(per_repo, other_image, envs("FUGARO_SECRET_ENVS"))])
-out("jobs-two-implicit.json", [review_job,
-                               job("%s-111111111111" % implicit_stem, base_image,
-                                   envs("FUGARO_CREDENTIALS_SERVICE_URL"))])
-# Another hash on the same stem is not the job infra derives: the check reads a job
-# of the derivation, never one that merely starts like it.
-out("jobs-other-hash.json", [job("%s-abcdefabcdef" % implicit_stem, base_image,
-                                 envs("FUGARO_CREDENTIALS_SERVICE_URL"))])
-# The credentials service on and a Bitbucket repository recorded deploys the
-# Bitbucket implicit review-only job beside the github one: two derivations of one
-# row, both review variants, and U4 counts neither as a job of a profile.
-out("jobs-bitbucket-implicit.json", [job(per_repo, other_image, envs("FUGARO_SECRET_ENVS")),
-                                     review_job,
-                                     job(bitbucket_implicit, base_image,
-                                         envs("FUGARO_CREDENTIALS_SERVICE_URL"))])
-# A profile's own review variant: a project job that is not one of the two implicit
-# names, however much of the word `review` its name carries.
-out("jobs-profile-review.json", [job(per_repo, other_image, envs("FUGARO_SECRET_ENVS")),
-                                 review_job,
-                                 job(profile_review, base_image,
-                                     envs("FUGARO_CREDENTIALS_SERVICE_URL"))])
-out("jobs-no-url.json", [job(implicit, base_image, envs("FUGARO_GITHUB_APP_ID"))])
-out("jobs-secrets.json", [job(implicit, base_image,
-                              envs("FUGARO_CREDENTIALS_SERVICE_URL", "FUGARO_SECRET_ENVS"))])
-out("jobs-secretvolume.json", [job(implicit, base_image,
-                                   envs("FUGARO_CREDENTIALS_SERVICE_URL"),
-                                   volumes=[{"name": "creds", "secret": {"secret": "claude"}}])])
-out("jobs-other-image.json", [job(implicit, other_image, envs("FUGARO_CREDENTIALS_SERVICE_URL"))])
+out("jobs.json", [job(per_repo, secret_env="fugaro-github-app-key"), job(profile_job)])
+out("jobs-none.json", [job(per_repo)])
+out("jobs-appkey-env.json", [job(profile_job, secret_env="fugaro-github-app-key")])
+out("jobs-appkey-volume.json", [job(profile_job, volume="fugaro-github-app-key")])
 
 # ------------------------------------------------------------------- launch
 launch = {"run": run_slug, "run_id": "@RID@", "repo": "acme-owner/chk610-sandbox",
-          "status": "launched", "job": implicit, "account": "default",
-          "execution": "projects/chk610-test-proj/locations/us-east5/jobs/%s/executions/chk610-run" % implicit,
+          "status": "launched", "job": profile_job, "account": "default",
+          "execution": "projects/chk610-test-proj/locations/us-east5/jobs/%s/executions/chk610-run" % profile_job,
           "pr": 7}
 out("launch.json", launch)
 d = clone(launch)
-d["job"] = coding
+d["job"] = per_repo
 out("launch-other-job.json", d)
 d = clone(launch)
 d["account"] = "work"
@@ -566,9 +507,6 @@ d = clone(artifact)
 d["pr"] = 9
 out("artifact-other-pr.json", d)
 d = clone(artifact)
-d["reviewer"]["account"] = "work"
-out("artifact-other-account.json", d)
-d = clone(artifact)
 d["verdict"] = None
 out("artifact-no-verdict.json", d)
 out("artifact-no-artifact.json", [])
@@ -579,9 +517,7 @@ out("log.json", [line("@RID@", "2026-11-18T12:00:10Z", "default"),
 out("log-no-forward.json", [line("@RID@", "2026-11-18T12:00:40Z", "github-app", purpose="git")])
 out("log-other-credential.json", [line("@RID@", "2026-11-18T12:00:10Z", "work"),
                                   line("@RID@", "2026-11-18T12:00:40Z", "default")])
-# Two served model calls, and the earliest by ITS OWN TIMESTAMP is the default
-# account's: a read that took the document's first forward line would take the
-# later switch's credential instead.
+# Two served model calls: the earliest by ITS OWN TIMESTAMP is the first one.
 out("log-two-forwards.json", [line("@RID@", "2026-11-18T12:00:30Z", "work"),
                               line("@RID@", "2026-11-18T12:00:10Z", "default")])
 out("log-other-run.json", [line("20261118-115959-0000", "2026-11-18T12:00:10Z", "work")])
@@ -780,13 +716,13 @@ test_dry_run() {
   expect_contains "$out" "CHECK 610 RESULT" "dry run: the block"
   expect_row dry-run "PASS" "dry run: the row that says nothing was run"
   expect_row sandbox "INFO — planned" "dry run: the rows are planned, not measured"
-  expect_row u4 "INFO — planned" "dry run: all four UNVERIFIED rows are planned"
+  expect_row u4 "INFO — not measurable" "dry run: U4 says it cannot be measured"
   expect_contains "$out" "CHECK 610 RESULT END (exit 0)" "dry run: the end line"
   expect_absent "$out" "FAIL" "dry run: nothing is measured, so nothing fails"
   # A dry run touches nothing at all: not the cloud, not the repository, not even
   # the checkout's own config.
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor" "dry run: no read is made"
-  expect_absent "$(cat "$dir/logs/gcloud.calls")" "run jobs" "dry run: the cloud is not read"
+  expect_absent "$(cat "$dir/logs/gcloud.calls")" "gcloud " "dry run: gcloud is never called"
   assert_no_launch "$dir" "dry run"
   assert_scratch_removed "$dir" "dry run"
 }
@@ -798,20 +734,20 @@ test_happy_path() {
   expect_status "$status" 0 "the happy path"
   expect_row sandbox "PASS — $dir/sandbox is a Fugaro repository's checkout of the GITHUB repository $repo with a clean working tree, and it belongs to the $install installation ($gcp_project, region $region)" "the happy path: the sandbox row"
   expect_row config "PASS — $repo's own fugaro.yaml carries no \`profiles:\` key and every one of its 1 workflow(s) resolves checkout 'baked' (chk=baked)" "the happy path: the config row"
-  expect_row config "the derived image holding a clone the runner moves into place" "the happy path: what the config row read"
-  expect_row policy "PASS — $install's published policy carries NO profiles block and admits $repo to the project (its budget mode is 'observe'), and its accounts block names 1 account(s) (default), the one(s) admitting this repository reading 'default'" "the happy path: the policy row"
-  expect_row job "PASS — the installation's implicit review-only job '$job' is deployed and carries FUGARO_CREDENTIALS_SERVICE_URL" "the happy path: the job row"
+  expect_row config "the derived image holds a clone the runner moves into place" "the happy path: what the config row read"
+  expect_row policy "PASS — $install's published policy admits $repo, 1 profile(s) serve it (standard) and its budget mode is 'observe'" "the happy path: the policy row"
+  expect_row job "PASS — the review landed on '$job', which mounts no GitHub App key" "the happy path: the job row"
   expect_row pull "PASS — a throwaway pull request of $repo was opened by this check: #$pr, branch $branch (base $base_branch, one file, CHK610.md), and the checkout $dir/sandbox is back on $base_branch" "the happy path: the pull request row"
-  expect_row launch "PASS — fugaro review --pr $pr launched ONE review run of $repo ($run_id, status 'launched') on '$job'" "the happy path: the launch row"
+  expect_row launch "PASS — fugaro review --pr $pr launched ONE review run of $repo ($run_id, status 'launched') on the profile job '$job'" "the happy path: the launch row"
   expect_row run "PASS — the review run ($run_id) of $repo ended 'succeeded' with outcome 'reviewed' on the pull request this check opened (#$pr, recipe 'review')" "the happy path: the run row"
   expect_row review "PASS — the review recorded its artifact for the run $run_id and the pull request #$pr" "the happy path: the review row"
   expect_row review "the head commit $head_sha and the verdict 'comment'" "the happy path: what the artifact states"
-  expect_row u1 "PASS — U1: $repo's workflow is BAKED" "the happy path: U1"
-  expect_row u1 "whose container image is the installation's own base image '$base_image'" "the happy path: U1 compares the two images"
-  expect_row u2 "PASS — U2: $install's published policy carries no profiles block and its accounts block admits the DEFAULT account" "the happy path: U2"
-  expect_row u3 "PASS — U3: the review's model calls were served by the installation's credentials service as the credential 'default'" "the happy path: U3"
-  expect_row u4 "PASS — U4: $install ($gcp_project, region $region) deploys 1 project job(s) and EVERY one of them is an implicit review-only job — $job — with no job of a profile at all" "the happy path: U4"
-  expect_row restore "PASS — pull request #$pr of $repo was opened by this check" "the happy path: the restore row"
+  expect_row u1 "INFO — not measurable" "the happy path: U1"
+  expect_row u2 "INFO — not measurable" "the happy path: U2"
+  expect_row u3 "PASS — U3: the credentials service served the review's first model call with the credential 'default'" "the happy path: U3"
+  expect_row u4 "INFO — not measurable" "the happy path: U4"
+  expect_row restore "PASS — pull request #$pr of $repo (branch $branch)" "the happy path: the restore row"
+  expect_row restore "git -C $dir/sandbox branch -D $branch" "the happy path: the local branch is named"
   expect_row scratch-removed "PASS" "the happy path: the scratch row"
   expect_contains "$out" "CHECK 610 RESULT END (exit 0)" "the happy path: the end line"
   expect_absent "$out" "FAIL" "the happy path: no row fails"
@@ -1019,7 +955,7 @@ test_a_doctor_that_never_answers_is_not_measured() {
   expect_status "$status" 2 "a doctor that never answered"
   expect_row sandbox "FAIL — fugaro doctor --json did not answer" "a doctor that never answered: the sandbox row"
   expect_row config "FAIL — there is no checkout to read a workflow of" "a doctor that never answered: the config row"
-  expect_row u2 "FAIL — the checkout could not be read far enough" "a doctor that never answered: U2"
+  expect_row u3 "FAIL — the checkout could not be read far enough" "a doctor that never answered: U3"
   assert_no_launch "$dir" "a doctor that never answered"
   assert_scratch_removed "$dir" "a doctor that never answered"
 }
@@ -1049,7 +985,7 @@ test_a_checkout_whose_fugaro_yaml_carries_profiles_is_not_measured() {
   run_check "$dir"
   expect_status "$status" 2 "a checkout whose own file carries profiles"
   expect_row config "FAIL — the checkout's own fugaro.yaml carries a \`profiles:\` key" "a checkout whose own file carries profiles: the row"
-  expect_row pull "FAIL — the checkout is not the baked, profile-less repository this check is for; the config row says why, so no pull request is opened" "a checkout whose own file carries profiles: nothing is launched on it"
+  expect_row pull "FAIL — the checkout is not the baked repository this check is for; the config row says why, so no pull request is opened" "a checkout whose own file carries profiles: nothing is launched on it"
   assert_no_launch "$dir" "a checkout whose own file carries profiles"
 }
 
@@ -1068,7 +1004,7 @@ test_a_workflow_that_is_not_baked_is_not_measured() {
   run_check "$dir" FAKE_CONFIG_FILE=config-clone.json
   expect_status "$status" 2 "a cloned workflow"
   expect_row config "FAIL — the checkout resolves 1 workflow(s) and chk is not baked (chk=clone)" "a cloned workflow: the row names the workflow and its kind"
-  expect_contains "$out" "which is a different review path from the one D2388 and U1 are about" "a cloned workflow: why it is not measured"
+  expect_contains "$out" "a different review path from the one this check measures" "a cloned workflow: why it is not measured"
   assert_no_launch "$dir" "a cloned workflow"
 }
 
@@ -1097,7 +1033,7 @@ test_a_policy_that_could_not_be_read_is_not_measured() {
   run_check "$dir" FAKE_MODE=policy-fails
   expect_status "$status" 2 "a policy that could not be read"
   expect_row policy "FAIL — fugaro project policy show --project $install --json did not answer (exit 1)" "a policy that could not be read: the row says what answered"
-  expect_row u2 "FAIL — the project's own policy is not one this check can measure a review in" "a policy that could not be read: U2 is not measured"
+  expect_row u3 "FAIL — the project's own policy is not one this check can measure a review in" "a policy that could not be read: U3 is not measured"
   assert_no_launch "$dir" "a policy that could not be read"
 }
 
@@ -1111,14 +1047,13 @@ test_a_repository_the_project_does_not_admit_is_not_measured() {
   assert_no_launch "$dir" "a repository the project does not admit"
 }
 
-test_a_policy_with_profiles_is_not_measured() {
-  local dir=$work/policy-profiles
+test_a_policy_with_no_profile_is_not_measured() {
+  local dir=$work/no-profiles
   prepare "$dir"
-  run_check "$dir" FAKE_POLICY_FILE=policy-profiles.json
-  expect_status "$status" 2 "a project that publishes profiles"
-  expect_row policy "FAIL — $install's published policy carries a profiles block (1: shared)" "a project that publishes profiles: the row names the profile"
-  expect_contains "$out" "so this project is not the profile-less one the plan's RJ9 names" "a project that publishes profiles: why it is not measured"
-  assert_no_launch "$dir" "a project that publishes profiles"
+  run_check "$dir" FAKE_POLICY_FILE=policy-no-profiles.json
+  expect_status "$status" 2 "a policy with no profile"
+  expect_row policy "FAIL — no profile of $install's published policy serves $repo" "a policy with no profile: the row"
+  assert_no_launch "$dir" "a policy with no profile"
 }
 
 test_a_policy_with_no_budget_mode_is_not_measured() {
@@ -1126,57 +1061,28 @@ test_a_policy_with_no_budget_mode_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_POLICY_FILE=policy-no-mode.json
   expect_status "$status" 2 "a policy with no budget mode"
-  expect_row policy "FAIL — $repo is admitted with no profiles block and the policy document carries no budget mode (it reads '-')" "a policy with no budget mode: the row says what it read"
+  expect_row policy "FAIL — the published policy of $install carries no budget mode" "a policy with no budget mode: the row says what it read"
   assert_no_launch "$dir" "a policy with no budget mode"
 }
 
-test_no_implicit_review_job_is_not_measured() {
-  local dir=$work/no-implicit-job
+test_no_profile_job_is_not_measured() {
+  local dir=$work/no-profile-job
   prepare "$dir"
-  run_check "$dir" FAKE_JOBS_FILE=jobs-no-implicit.json
-  expect_status "$status" 2 "an installation with no implicit review-only job"
-  expect_row job "FAIL — no job of the installation is named 'fugaro-p-standard-github-default-rev-<hash>…' in 'gcloud run jobs list', so the implicit review-only job is NOT deployed" "no implicit job: the row"
-  expect_contains "$out" "Run 'fugaro update' (it deploys the job without a profile)" "no implicit job: the fix is named"
-  expect_row pull "FAIL — the installation's review-only job was not read" "no implicit job: nothing is launched on it"
-  assert_no_launch "$dir" "an installation with no implicit review-only job"
+  run_check "$dir" FAKE_JOBS_FILE=jobs-none.json
+  expect_status "$status" 2 "no profile job"
+  expect_row job "FAIL — gcloud run jobs list shows no 'fugaro-p-…' job" "no profile job: the row"
+  assert_no_launch "$dir" "no profile job"
 }
 
-test_two_implicit_review_jobs_is_a_finding() {
-  local dir=$work/two-implicit-jobs
-  prepare "$dir"
-  run_check "$dir" FAKE_JOBS_FILE=jobs-two-implicit.json
-  expect_status "$status" 1 "two implicit review-only jobs"
-  expect_row job "FAIL — 2 jobs of the installation start with 'fugaro-p-standard-github-default-rev-'" "two implicit jobs: the row counts them"
-  expect_contains "$out" "the implicit review-only job's name is one (profile, provider, account) triple plus a hash" "two implicit jobs: why it is a finding"
-  assert_no_launch "$dir" "two implicit review-only jobs"
-}
-
-test_an_implicit_job_without_the_service_url_is_a_finding() {
-  local dir=$work/job-no-url
-  prepare "$dir"
-  run_check "$dir" FAKE_JOBS_FILE=jobs-no-url.json
-  expect_status "$status" 1 "an implicit job with no service URL"
-  expect_row job "FAIL — the implicit review-only job '$job' carries no FUGARO_CREDENTIALS_SERVICE_URL, and a review job mounts NOTHING" "an implicit job with no service URL: the row"
-  assert_no_launch "$dir" "an implicit job with no service URL"
-}
-
-test_an_implicit_job_that_names_the_secret_env_is_a_finding() {
-  local dir=$work/job-secrets
-  prepare "$dir"
-  run_check "$dir" FAKE_JOBS_FILE=jobs-secrets.json
-  expect_status "$status" 1 "an implicit job that names a secret environment"
-  expect_row job "FAIL — the implicit review-only job '$job' names FUGARO_SECRET_ENVS (present) and mounts 0 secret volume(s)" "an implicit job that names a secret environment: the row"
-  expect_contains "$out" "a review variant holds NO secret and NO secret volume" "an implicit job that names a secret environment: why it is a finding"
-  assert_no_launch "$dir" "an implicit job that names a secret environment"
-}
-
-test_an_implicit_job_that_mounts_a_secret_volume_is_a_finding() {
-  local dir=$work/job-secret-volume
-  prepare "$dir"
-  run_check "$dir" FAKE_JOBS_FILE=jobs-secretvolume.json
-  expect_status "$status" 1 "an implicit job that mounts a secret volume"
-  expect_row job "FAIL — the implicit review-only job '$job' names FUGARO_SECRET_ENVS (absent) and mounts 1 secret volume(s)" "an implicit job that mounts a secret volume: the row counts the volume"
-  assert_no_launch "$dir" "an implicit job that mounts a secret volume"
+test_a_review_job_that_mounts_the_app_key_is_a_finding() {
+  local form
+  for form in env volume; do
+    local dir=$work/appkey-$form
+    prepare "$dir"
+    run_check "$dir" FAKE_JOBS_FILE=jobs-appkey-$form.json
+    expect_status "$status" 1 "an App key ($form)"
+    expect_row job "FAIL — the job '$job' the review landed on mounts the GitHub App key" "an App key ($form): the row"
+  done
 }
 
 test_a_jobs_list_that_could_not_be_read_is_not_measured() {
@@ -1194,7 +1100,7 @@ test_a_jobs_list_that_is_not_a_document_is_not_measured() {
   prepare "$dir"
   run_check "$dir" FAKE_MODE=jobs-garbage
   expect_status "$status" 2 "a job list that is not a document"
-  expect_row job "FAIL — no job of the installation is named 'fugaro-p-standard-github-default-rev-<hash>…'" "a job list that is not a document: nothing is read out of it"
+  expect_row job "FAIL — gcloud run jobs list shows no 'fugaro-p-…' job" "a job list that is not a document: nothing is read out of it"
   assert_no_launch "$dir" "a job list that is not a document"
 }
 
@@ -1239,6 +1145,16 @@ test_a_commit_that_failed_is_not_measured() {
   assert_no_launch "$dir" "a commit that failed"
 }
 
+test_an_interrupt_after_the_branch_puts_the_checkout_back() {
+  local dir=$work/interrupted
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=git-push-interrupted
+  expect_status "$status" 130 "an interrupted push"
+  expect_row restore "INFO — branch $branch may be on $repo" "an interrupted push: what is left"
+  expect_row restore "git -C $dir/sandbox branch -D $branch" "an interrupted push: the local branch"
+  assert_checkout_left_clean "$dir" "an interrupted push"
+}
+
 test_a_push_that_failed_is_not_measured() {
   local dir=$work/push-failed
   prepare "$dir"
@@ -1278,7 +1194,6 @@ test_a_launch_that_was_refused_is_not_measured() {
   expect_status "$status" 2 "a launch that was refused"
   expect_row launch "FAIL — fugaro review --pr $pr exited 1 and launched nothing" "a launch that was refused: the row"
   expect_row launch "resolves a review-only variant of a shared project job, and this repository has none" "a launch that was refused: the launcher's own sentence"
-  expect_row launch "the refusal the plan's option C removes" "a launch that was refused: why the row carries it"
   assert_one_launch "$dir" "a launch that was refused"
 }
 
@@ -1315,9 +1230,7 @@ test_a_launch_on_another_job_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_LAUNCH_FILE=launch-other-job.json
   expect_status "$status" 1 "a review that landed on a coding job"
-  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id on '$coding_job', which is NOT the installation's implicit review-only job '$job'" "a review on another job: the row names both"
-  expect_row launch "the launch selecting a CODING job or a profile's job" "a review on another job: why it is a finding"
-  assert_one_launch "$dir" "a review that landed on a coding job"
+  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id on '$per_repo_job', which is not a 'fugaro-p-…' profile job" "a review on another job: the row names it"
 }
 
 test_a_launch_as_another_account_is_a_finding() {
@@ -1325,9 +1238,7 @@ test_a_launch_as_another_account_is_a_finding() {
   prepare "$dir"
   run_check "$dir" FAKE_LAUNCH_FILE=launch-named-account.json
   expect_status "$status" 1 "a review that ran as another account"
-  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id on the review-only job '$job' as the account 'work'" "a review as another account: the row"
-  expect_row launch "the implicit job serves the DEFAULT account only" "a review as another account: why it is a finding"
-  assert_one_launch "$dir" "a review that ran as another account"
+  expect_row launch "FAIL — fugaro review --pr $pr launched the run $run_id as the account 'work', not 'default'" "a review as another account: the row"
 }
 
 test_a_listing_that_could_not_be_read_is_not_measured() {
@@ -1356,7 +1267,7 @@ test_a_run_that_had_not_finished_is_not_measured() {
   run_check "$dir" FAKE_ROW_FILE=row-inflight.json CHECK610_RUN_SECONDS=2
   expect_status "$status" 2 "a run that had not finished"
   expect_row run "FAIL — the review run ($run_id) had not reached a final status after 2s: status=running" "a run that had not finished: the row"
-  expect_row run "A run still in flight is not an answer about the review-only job" "a run that had not finished: why it is not measured"
+  expect_row run "A run still in flight is not an answer about the review" "a run that had not finished: why it is not measured"
   assert_one_launch "$dir" "a run that had not finished"
 }
 
@@ -1421,72 +1332,22 @@ test_an_artifact_with_no_verdict_is_a_finding() {
   expect_row review "does not state this review: review_run matches the run 'yes', pr matches #$pr 'yes', head_sha '$head_sha', verdict '-'" "an artifact with no verdict: the row names what is missing"
 }
 
-test_an_image_that_is_not_the_base_image_fails_u1() {
-  local dir=$work/u1-other-image
-  prepare "$dir"
-  # The job holds everything a review job has to hold — the service's address, no
-  # secret — and runs an image that is not the installation's: the job row cannot
-  # see that, and U1 is the row that can.
-  run_check "$dir" FAKE_JOBS_FILE=jobs-other-image.json
-  expect_status "$status" 1 "a review job on another image"
-  expect_row job "PASS — the installation's implicit review-only job" "a review job on another image: the job row is not the one that reads the image"
-  expect_row u1 "FAIL — U1: $repo's workflow is baked and the review-only job '$job' runs the image '$other_image', which is NOT the installation's base image '$base_image'" "a review job on another image: the row names both images"
-  expect_row u1 "D2388 answers U1 'yes for now' on the ground that the review recipe only READS the checkout" "a review job on another image: why it is a finding"
-  assert_one_launch "$dir" "a review job on another image"
-}
-
-test_a_doctor_with_no_base_image_leaves_u1_unmeasured() {
-  local dir=$work/u1-no-base
-  prepare "$dir"
-  run_check "$dir" FAKE_DOCTOR_FILE=doctor-nobase.json
-  expect_status "$status" 2 "a doctor with no base image"
-  expect_row u1 "FAIL — fugaro doctor --json carried no base image for this installation (project.base_images.base), so the review-only job's image '$base_image' cannot be compared with it" "a doctor with no base image: the row"
-  expect_row u1 "an image this check has no other side to compare against is not that row" "a doctor with no base image: why it is not measured"
-  assert_one_launch "$dir" "a doctor with no base image"
-}
-
-test_a_default_account_that_is_not_admitted_fails_u2() {
-  local dir=$work/u2-default-not-admitted
-  prepare "$dir"
-  # The PROJECT admits the repository and the DEFAULT account does not: the policy
-  # row reads the first and says the second is U2's own row, and U2 is where the
-  # gap the plan puts on record is measured.
-  run_check "$dir" FAKE_POLICY_FILE=policy-default-not-admitted.json
-  expect_status "$status" 1 "a default account the policy does not admit"
-  expect_row policy "PASS — $install's published policy carries NO profiles block and admits $repo to the project" "a default account the policy does not admit: the policy row"
-  expect_row u2 "FAIL — U2: $install's published policy carries no profiles block and its accounts block does NOT admit the default account ('default') to $repo" "a default account the policy does not admit: the row"
-  expect_row u2 "credsvc's admittedAccounts" "a default account the policy does not admit: the service that would refuse the call"
-  assert_one_launch "$dir" "a default account the policy does not admit"
-}
-
-test_an_artifact_naming_another_account_is_a_finding() {
-  local dir=$work/u3-artifact-account
-  prepare "$dir"
-  run_check "$dir" FAKE_ARTIFACT_FILE=artifact-other-account.json
-  expect_status "$status" 1 "an artifact naming another account"
-  expect_row u3 "FAIL — U3: the review's model calls were served as the default account ('default' in the credentials service's own audit for the run $run_id) and the artifact the review wrote names the reviewer account 'work'" "an artifact naming another account: the row names both readings"
-  expect_row u3 "the account the review states it ran as and the account the service really served are two readings of one fact, and they disagree" "an artifact naming another account: why it is a finding"
-  assert_one_launch "$dir" "an artifact naming another account"
-}
-
 test_a_run_the_service_wrote_no_forward_line_for_is_a_finding() {
   local dir=$work/u3-no-forward
   prepare "$dir"
   run_check "$dir" FAKE_LOG_FILE=log-no-forward.json
   expect_status "$status" 1 "a run with no served model line"
   expect_row u3 "FAIL — U3: the review run ($run_id) has NO served model line (purpose 'forward', status ok)" "a run with no served model line: the row"
-  expect_row u3 "a review-only job mounts nothing and the service is its only route to one" "a run with no served model line: why it is a finding"
+  expect_row u3 "nothing shows what answered its model calls" "a run with no served model line: why it is a finding"
   assert_one_launch "$dir" "a run with no served model line"
 }
 
-test_a_first_model_call_with_another_credential_is_a_finding() {
-  local dir=$work/u3-other-credential
+test_the_routed_credential_is_named_not_judged() {
+  local dir=$work/routed
   prepare "$dir"
   run_check "$dir" FAKE_LOG_FILE=log-other-credential.json
-  expect_status "$status" 1 "a first model call on another credential"
-  expect_row u3 "FAIL — U3: the review run's first model call ($run_id) was served with the credential 'work', not the DEFAULT account ('default')" "a first model call on another credential: the row"
-  expect_row u3 "the implicit review-only job serves that account and no other (config.DefaultClaudeAccount, D2385)" "a first model call on another credential: why it is a finding"
-  assert_one_launch "$dir" "a first model call on another credential"
+  expect_status "$status" 0 "a routed credential"
+  expect_row u3 "PASS — U3: the credentials service served the review's first model call with the credential 'work'" "a routed credential: the row names it"
 }
 
 test_the_first_model_call_is_read_by_its_time() {
@@ -1497,8 +1358,7 @@ test_the_first_model_call_is_read_by_its_time() {
   # took that one would fail this row on a review that did nothing wrong.
   run_check "$dir" FAKE_LOG_FILE=log-two-forwards.json
   expect_status "$status" 0 "the earliest served call by its own time"
-  expect_row u3 "PASS — U3: the review's model calls were served by the installation's credentials service as the credential 'default'" "the earliest served call by its own time: the row"
-  expect_row u3 "the earliest served line of purpose 'forward' the service wrote for the run $run_id, read by NAME and never by value" "the earliest served call by its own time: how it was read"
+  expect_row u3 "with the credential 'default'" "the earliest served call by its own time: the row"
 }
 
 test_a_line_of_another_run_is_not_read() {
@@ -1556,61 +1416,6 @@ test_the_log_window_is_widened_by_the_time_since_the_launch() {
   *) fail "a window widened by the launch: the read asked for '$fresh', which is not a window" ;;
   esac
   expect_row u3 "PASS — U3" "a window widened by the launch: the row is still read"
-}
-
-test_an_installation_that_deploys_a_coding_project_job_fails_u4() {
-  local dir=$work/u4-coding-job
-  prepare "$dir"
-  # The job list holds the per-repository job, the implicit review-only job and a
-  # coding project job: U4 is about an installation that deploys NONE, and the
-  # per-repository job is not a project job at all (it is named for the repository).
-  run_check "$dir" FAKE_JOBS_FILE=jobs-coding.json
-  expect_status "$status" 1 "an installation with a coding project job"
-  expect_row u4 "FAIL — U4: $install deploys 1 project job(s) which are NOT an implicit review-only job — $coding_job out of 2 job(s) named 'fugaro-p-…'" "an installation with a coding project job: the row"
-  expect_row u4 "U4 is 'a live terraform apply with NO project jobs'" "an installation with a coding project job: why it is a finding"
-  expect_absent "$(printf '%s\n' "$out" | grep -m1 '^FACT u4: ' || true)" "$per_repo_job" "an installation with a coding project job: the per-repository job is not a project job"
-  # The review itself still landed on the review-only job: U4's finding is about
-  # the apply, not about where this check's review ran.
-  expect_row u1 "PASS — U1" "an installation with a coding project job: U1 still holds"
-  assert_one_launch "$dir" "an installation with a coding project job"
-}
-
-test_a_profiles_review_variant_is_not_an_implicit_job() {
-  local dir=$work/u4-profile-review
-  prepare "$dir"
-  # A profile's own review variant is a project job like any other, and its name
-  # carries the word `review`: a check that read the name for a `-review-` segment
-  # would count it as a review-only job and pass U4 on an installation that deploys
-  # a profile. The classification is the derivation, so it fails.
-  run_check "$dir" FAKE_JOBS_FILE=jobs-profile-review.json
-  expect_status "$status" 1 "a profile's review variant"
-  expect_row u4 "FAIL — U4: $install deploys 1 project job(s) which are NOT an implicit review-only job — $profile_review_job out of 2 job(s) named 'fugaro-p-…'" "a profile's review variant: the row counts it"
-  expect_row u4 "a job of a profile: a coding job, or the profile's own review variant" "a profile's review variant: why it is a finding"
-  assert_one_launch "$dir" "a profile's review variant"
-}
-
-test_the_bitbucket_implicit_job_is_a_review_variant_too() {
-  local dir=$work/u4-bitbucket-implicit
-  prepare "$dir"
-  # The credentials service on and a Bitbucket repository recorded deploys the
-  # Bitbucket implicit review-only job BESIDE the github one: both are derivations
-  # of the same row, and an installation that deploys both has no job of a profile.
-  run_check "$dir" FAKE_JOBS_FILE=jobs-bitbucket-implicit.json
-  expect_status "$status" 0 "an installation with the Bitbucket implicit job"
-  expect_row u4 "PASS — U4: $install ($gcp_project, region $region) deploys 2 project job(s) and EVERY one of them is an implicit review-only job — $job,$bitbucket_job — with no job of a profile at all" "an installation with the Bitbucket implicit job: both names are counted as review variants"
-}
-
-test_a_job_of_another_hash_is_not_the_implicit_job() {
-  local dir=$work/job-other-hash
-  prepare "$dir"
-  # The stem matches and the twelve hex of the hash do not: this is not the name
-  # infra.ImplicitReviewJobName derives from the triple, so the job this check's
-  # rows are about is not deployed under the name they are held to.
-  run_check "$dir" FAKE_JOBS_FILE=jobs-other-hash.json
-  expect_status "$status" 2 "a job of another hash on the implicit stem"
-  expect_row job "FAIL — the installation's job of the implicit review-only stem is '${job%-*}-abcdefabcdef', and the name infra.ImplicitReviewJobName derives from the triple" "a job of another hash on the implicit stem: the row names both"
-  expect_contains "$out" "'$job': a job whose hash is not the one the derivation gives" "a job of another hash on the implicit stem: the derived name is spelled"
-  assert_no_launch "$dir" "a job of another hash on the implicit stem"
 }
 
 test_kept_scratch_is_reported() {
@@ -1709,19 +1514,14 @@ t test_a_second_workflow_that_is_not_baked_is_not_measured
 t test_a_config_that_could_not_be_read_is_not_measured
 t test_a_policy_that_could_not_be_read_is_not_measured
 t test_a_repository_the_project_does_not_admit_is_not_measured
-t test_a_policy_with_profiles_is_not_measured
 t test_a_policy_with_no_budget_mode_is_not_measured
-t test_no_implicit_review_job_is_not_measured
-t test_two_implicit_review_jobs_is_a_finding
-t test_an_implicit_job_without_the_service_url_is_a_finding
-t test_an_implicit_job_that_names_the_secret_env_is_a_finding
-t test_an_implicit_job_that_mounts_a_secret_volume_is_a_finding
 t test_a_jobs_list_that_could_not_be_read_is_not_measured
 t test_a_jobs_list_that_is_not_a_document_is_not_measured
 t test_gh_cannot_read_the_default_branch_is_not_measured
 t test_a_fetch_that_failed_is_not_measured
 t test_a_branch_that_could_not_be_cut_is_not_measured
 t test_a_commit_that_failed_is_not_measured
+t test_an_interrupt_after_the_branch_puts_the_checkout_back
 t test_a_push_that_failed_is_not_measured
 t test_a_pull_request_that_could_not_be_opened_is_not_measured
 t test_a_pull_request_number_that_could_not_be_read_is_not_measured
@@ -1741,21 +1541,16 @@ t test_a_review_show_that_prints_no_artifact_is_a_finding
 t test_an_artifact_about_another_run_is_a_finding
 t test_an_artifact_about_another_pull_request_is_a_finding
 t test_an_artifact_with_no_verdict_is_a_finding
-t test_an_image_that_is_not_the_base_image_fails_u1
-t test_a_doctor_with_no_base_image_leaves_u1_unmeasured
-t test_a_default_account_that_is_not_admitted_fails_u2
-t test_an_artifact_naming_another_account_is_a_finding
 t test_a_run_the_service_wrote_no_forward_line_for_is_a_finding
-t test_a_first_model_call_with_another_credential_is_a_finding
 t test_the_first_model_call_is_read_by_its_time
 t test_a_line_of_another_run_is_not_read
 t test_a_log_read_that_failed_leaves_u3_unmeasured
 t test_the_log_read_asks_for_the_oldest_lines
 t test_the_log_window_is_widened_by_the_time_since_the_launch
-t test_a_job_of_another_hash_is_not_the_implicit_job
-t test_an_installation_that_deploys_a_coding_project_job_fails_u4
-t test_a_profiles_review_variant_is_not_an_implicit_job
-t test_the_bitbucket_implicit_job_is_a_review_variant_too
+t test_a_policy_with_no_profile_is_not_measured
+t test_no_profile_job_is_not_measured
+t test_a_review_job_that_mounts_the_app_key_is_a_finding
+t test_the_routed_credential_is_named_not_judged
 t test_kept_scratch_is_reported
 t test_every_row_of_the_block_is_reached
 t test_the_sandbox_can_be_named_as_an_argument
