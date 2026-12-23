@@ -116,7 +116,8 @@ type ResidentOutcome struct {
 // it. requests are the plan's re-issues: attempts whose run the caller cannot
 // see started, which a starter holding a launcher and no commit carries out —
 // the attempt was committed before this process woke, and starting it is a start
-// and not a write. With an empty RunView that includes a run that is still
+// and not a write. A bump's re-issue is not among them under zero caps (it takes
+// a slot, D4954): a resident pass leaves bumps to the daemon. With an empty RunView that includes a run that is still
 // going (the header says why), so a caller that cannot read the runs bucket must
 // report these under a name that says what it read — attempts not seen to start
 // — and never as launches owed. others are the actions a plan derived that ARE a
@@ -130,7 +131,7 @@ type ResidentOutcome struct {
 // same breaker, and the same ClaimTTL window. A caller that hands the ZERO Caps
 // — a pass that cannot read the installation's guardrails reads no cap at all,
 // and the Tick's own rule is that the zero Caps plans nothing — gets no first
-// launch and no retry, and its requests all the same: a re-issue starts the
+// launch and no retry, and its requests all the same, bumps apart: a re-issue starts the
 // attempt that was already committed and counted, so it spends nothing a cap is
 // there to bound (planNode's own reason). The kill switch is the exception and
 // is NOT one of those zeros: planNode refuses every action under it, and the
