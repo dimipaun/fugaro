@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
@@ -308,7 +309,12 @@ var execSelf = syscall.Exec
 
 // execRun is runner.Run, a variable so a test can read the dependencies an
 // exec built — the installs it hands the runner — instead of starting a run.
-var execRun = runner.Run
+var execRun = func(ctx context.Context, d runner.Deps) (*runstore.Record, error) {
+	// The agent writes the checkout the runner's own git reads. Here and not
+	// in runner.Run: the extra git processes would double its tests' time.
+	gitops.Harden()
+	return runner.Run(ctx, d)
+}
 
 // pathPrepend is what a stage finds first on its PATH, in the order given,
 // with the empty entries dropped: the release's Claude Code when the run

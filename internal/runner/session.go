@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -274,9 +273,10 @@ func sessionGitHead(ctx context.Context, repo *gitops.Repo, n int, args ...strin
 // --no-replace-objects and reports a failure the same way.
 func sessionGitOut(ctx context.Context, repo *gitops.Repo, out io.Writer, args ...string) error {
 	args = append([]string{"--no-replace-objects"}, args...)
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repo.Dir
-	cmd.Env = repo.Environ()
+	cmd, err := repo.Command(ctx, repo.Environ(), args...)
+	if err != nil {
+		return err
+	}
 	cmd.WaitDelay = 5 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr

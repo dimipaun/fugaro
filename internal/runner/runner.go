@@ -2394,6 +2394,11 @@ func (r *run) writeStampHooks(ctx context.Context) error {
 	}
 	r.repo.CommitHooks = r.runnerHooks
 	r.repo.CommitStamp = func() gitops.Stamp {
+		// Written again at each commit: the agent can write what git is about
+		// to run. A failed write leaves no hook, and finalize counts that.
+		if err := errors.Join(os.RemoveAll(r.runnerHooks), gitops.WriteStampHooksNoChain(r.runnerHooks)); err != nil {
+			r.d.Log.Warn("rewriting the run's commit hooks failed", "err", r.redactErr(err))
+		}
 		return gitops.Stamp{Author: r.stampAuthor, Trailers: r.stampTrailers("")}
 	}
 	return nil

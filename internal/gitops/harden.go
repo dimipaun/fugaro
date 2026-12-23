@@ -1,0 +1,239 @@
+package gitops
+
+// The runner's git runs outside the agent's fence on a checkout the agent can
+// write, so nothing the agent can write may name a command for it to run:
+//
+//   - the global configuration (~/.gitconfig, XDG) is not read at all, unless
+//     the process was started with GIT_CONFIG_GLOBAL naming one;
+//   - keys with a fixed name are overridden on the command line, and every
+//     credential helper but the runner's own is reset there;
+//   - keys the agent names (filter.<x>.clean, merge.<x>.driver, ...) cannot be
+//     overridden that way, so they are removed from the checkout's and its
+//     gitlinks' configuration before each call, and the call is refused if one
+//     stays;
+//   - git and whatever it runs are not looked up under HOME.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+)
+
+var hardened atomic.Bool
+
+// Harden makes every git command of this process distrust what the checkout's
+// writer controls, and returns the undo (for tests). `fugaro exec` calls it; a
+// command on a person's own checkout must not, as it edits .git/config.
+func Harden() (restore func()) {
+	was := hardened.Swap(true)
+	return func() { hardened.Store(was) }
+}
+
+// Command returns git with args in r, under env. Every git the runner runs on a
+// checkout is built here.
+func (r *Repo) Command(ctx context.Context, env []string, args ...string) (*exec.Cmd, error) {
+	if !hardened.Load() {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir, cmd.Env = r.Dir, env
+		return cmd, nil
+	}
+	env = hardenEnv(env)
+	if err := sanitize(ctx, r.Dir, env, map[string]bool{}); err != nil {
+		return nil, fmt.Errorf("refusing git on a checkout whose configuration could not be made safe: %w", err)
+	}
+	return rawGit(ctx, r.Dir, env, args...), nil
+}
+
+// hardenEnv drops the home directory's global configuration and the PATH entries the agent can
+// write (the image puts ~/.local/bin and mise's shims before /usr/bin).
+func hardenEnv(env []string) []string {
+	home, path, global := "", "", os.DevNull
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "HOME":
+			home = v
+		case "PATH":
+			path = v
+		case "GIT_CONFIG_GLOBAL":
+			// Set by whoever started the runner, which the agent cannot.
+			global = v
+		}
+	}
+	dirs := slices.DeleteFunc(filepath.SplitList(path), func(d string) bool {
+		return !filepath.IsAbs(d) || home != "" && home != "/" && strings.HasPrefix(d, filepath.Clean(home)+string(filepath.Separator))
+	})
+	return append(slices.Clone(env), "GIT_CONFIG_GLOBAL="+global, "PATH="+strings.Join(dirs, string(filepath.ListSeparator)))
+}
+
+// overrides are the command-line settings, which outrank every file.
+func overrides(env []string) []string {
+	set := []string{
+		"core.fsmonitor=false", "core.sshCommand=ssh", "core.askPass=", "core.pager=cat",
+		"core.editor=true", "sequence.editor=true", "core.alternateRefsCommand=true",
+		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
+		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
+		// Empty resets the helpers of every file and of the environment; the
+		// runner's own follows.
+		"credential.helper=",
+	}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		n, ok := strings.CutPrefix(k, "GIT_CONFIG_VALUE_")
+		if !ok || v != credentialHelper {
+			continue
+		}
+		for _, kv := range env {
+			if key, ok := strings.CutPrefix(kv, "GIT_CONFIG_KEY_"+n+"="); ok {
+				// An https remote: a local or git:// one is the agent's choice,
+				// and a local push runs the target's hooks.
+				set = append(set, key+"="+credentialHelper, "protocol.file.allow=never", "protocol.git.allow=never")
+			}
+		}
+	}
+	var out []string
+	for _, s := range set {
+		out = append(out, "-c", s)
+	}
+	return out
+}
+
+// rawGit is the hardened command with no look at the configuration: what
+// sanitize itself reads with.
+func rawGit(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append(overrides(env), args...)...)
+	// exec resolved "git" on the runner's own PATH; resolve it on env's.
+	path := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v // the last wins, as in the child
+		}
+	}
+	for _, d := range filepath.SplitList(path) {
+		bin := filepath.Join(d, "git")
+		if st, err := os.Stat(bin); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			cmd.Path, cmd.Err = bin, nil
+			break
+		}
+	}
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, env, gitWaitDelay
+	return cmd
+}
+
+// runsACommand reports whether git or git-lfs may run a command key names.
+func runsACommand(key, value string) bool {
+	parts := strings.Split(key, ".")
+	section, name := strings.ToLower(parts[0]), strings.ToLower(parts[len(parts)-1])
+	sub := ""
+	if len(parts) > 2 {
+		sub = strings.Join(parts[1:len(parts)-1], ".")
+	}
+	switch section {
+	case "include", "includeif", "alias", "pager":
+		return true
+	case "core":
+		return slices.Contains([]string{"fsmonitor", "sshcommand", "askpass", "gitproxy", "pager", "editor", "alternaterefscommand"}, name)
+	case "sequence":
+		return name == "editor"
+	case "filter":
+		if name != "clean" && name != "smudge" && name != "process" {
+			return false
+		}
+		// git-lfs's own, as `git lfs install --local` writes them.
+		return sub != "lfs" || !slices.Contains([]string{"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}, value)
+	case "diff":
+		return name == "external" || name == "command" || name == "textconv"
+	case "difftool", "mergetool":
+		return name == "cmd" || name == "path"
+	case "merge":
+		return name == "driver"
+	case "gpg":
+		return name == "program" || name == "defaultkeycommand"
+	case "trailer":
+		return name == "command" || name == "cmd"
+	case "interactive":
+		return name == "difffilter"
+	case "remote":
+		return name == "receivepack" || name == "uploadpack" || name == "vcs"
+	case "submodule":
+		return name == "update" && strings.HasPrefix(value, "!")
+	case "lfs":
+		sub = strings.ToLower(sub)
+		return name == "standalonetransferagent" || strings.HasPrefix(sub, "customtransfer.") || strings.HasPrefix(sub, "extension.")
+	}
+	return false
+}
+
+// sanitize removes the command-running keys from dir's repository
+// configuration, and from that of each gitlink checked out below it: git
+// status and diff run a git of their own in those.
+func sanitize(ctx context.Context, dir string, env []string, seen map[string]bool) error {
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || seen[real] {
+		return err
+	}
+	seen[real] = true
+	read := func(args ...string) ([]byte, error) {
+		var out, stderr bytes.Buffer
+		cmd := rawGit(ctx, dir, env, args...)
+		cmd.Stdout, cmd.Stderr = &out, &stderr
+		if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+			return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		}
+		return out.Bytes(), nil
+	}
+	// A second pass proves the first: a key left (a locked or read-only
+	// config) refuses the call.
+	for pass := 0; ; pass++ {
+		list, err := read("config", "--list", "--show-scope", "-z")
+		if err != nil && strings.Contains(err.Error(), "not a git repository") {
+			// git can run nothing from here, and fails for itself.
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var bad [][2]string // scope flag, key
+		f := strings.Split(string(list), "\x00")
+		for i := 0; i+1 < len(f); i += 2 {
+			key, value, _ := strings.Cut(f[i+1], "\n")
+			if (f[i] == "local" || f[i] == "worktree") && runsACommand(key, value) {
+				bad = append(bad, [2]string{"--" + f[i], key})
+			}
+		}
+		if len(bad) == 0 {
+			break
+		}
+		if pass == 2 {
+			return fmt.Errorf("%s still sets %s", dir, bad[0][1])
+		}
+		for _, b := range bad {
+			// A key from an included file is not in this one: it goes with
+			// the include, and the next pass says whether it did.
+			_, _ = read("config", b[0], "--unset-all", b[1])
+		}
+	}
+	index, err := read("ls-files", "-s", "-z")
+	if err != nil {
+		return err
+	}
+	for _, e := range strings.Split(string(index), "\x00") {
+		if meta, path, ok := strings.Cut(e, "\t"); ok && strings.HasPrefix(meta, "160000 ") {
+			if err := sanitize(ctx, filepath.Join(dir, path), env, seen); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
