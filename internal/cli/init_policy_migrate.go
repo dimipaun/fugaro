@@ -176,6 +176,9 @@ type policyMigration struct {
 	raw []byte
 	// refused is the access gate's cause when this run was cut to withoutEdit.
 	refused string
+	// detail takes the generation record's line in an update, whose screen keeps
+	// one line per step; nil is the command's stdout.
+	detail io.Writer
 }
 
 // policyNodeUnreachable is whether this project has no published policy node to
@@ -1423,6 +1426,7 @@ func (m *policyMigration) doneDetail() string {
 // It is a no-op for a run with nothing of its own to record, which is the run
 // whose file already records the generation the node is at.
 func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Command) error {
+	w := m.detailOr(cmd.OutOrStdout())
 	if m.writesNode() {
 		// The node the run built is handed on so the record of what it removed
 		// can be cleared in the same write of the file (published, nil for a run
@@ -1431,12 +1435,21 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 		if m.pub != nil {
 			published = m.pub.pol
 		}
-		return recordPublishedGeneration(ctx, cmd.OutOrStdout(), m.db, m.lc, m.path, m.payload(), published)
+		return recordPublishedGeneration(ctx, w, m.db, m.lc, m.path, m.payload(), published)
 	}
 	if m.record == "" {
 		return nil
 	}
-	return policyGenerationRecord(cmd.OutOrStdout(), m.path, m.lc, m.record)
+	return policyGenerationRecord(w, m.path, m.lc, m.record)
+}
+
+// detailOr is where the generation record's line goes: the update's detail stream
+// when the stage set one, else w.
+func (m *policyMigration) detailOr(w io.Writer) io.Writer {
+	if m.detail != nil {
+		return m.detail
+	}
+	return w
 }
 
 // confirmReseed is D854's remedy: the operator reads the three-way state and, on
@@ -1479,7 +1492,7 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		// Verify to read back either, which is the whole of what it asks
 		// (writesNode): a re-seed that carries a migration with it does write the
 		// node and is verified like any other write.
-		if err := policyGenerationRecord(w, m.path, m.lc, m.generations.published); err != nil {
+		if err := policyGenerationRecord(m.detailOr(w), m.path, m.lc, m.generations.published); err != nil {
 			return err
 		}
 		return m.importPolicyNodeCloneURLs(w)
@@ -1574,7 +1587,7 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 		return nil
 	}
 	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
-		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs}
+		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs, detail: m.detail}
 	if m.generations != nil {
 		out.path, out.importCloneURLs = "", nil
 	}
@@ -2406,6 +2419,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
+	m.detail = s.e.r.stageDetail()
 	// The role project policy publish asks (#5825), before the managed gate
 	// judges the document: a refused caller gets the release's migration and
 	// nothing from their own local config, which they control.

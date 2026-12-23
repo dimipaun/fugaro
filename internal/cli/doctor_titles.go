@@ -325,9 +325,9 @@ var doctorShortsByPrefix = []doctorPrefixShort{
 	{prefix: "plugin-settings-", short: doctorShort{problem: "a plugin notice about this checkout's .claude/settings.json."}},
 	{prefix: "shared-image-missing-", short: doctorShort{problem: "a shared image's digest is gone from the registry, so a job on it cannot start."}},
 	{prefix: "timeout-", short: doctorShort{problem: "a check timed out and was skipped."}},
-	{prefix: "token-signers-", short: doctorShort{problem: "someone Fugaro does not design for can sign sign-in tokens, or the policy was unread."}},
+	{prefix: "token-signers-", short: doctorShort{problem: "someone Fugaro does not expect can sign sign-in tokens, or the policy could not be read."}},
 	{prefix: "runs-bucket-iam-", short: doctorShort{problem: "a grant on the runs bucket that Fugaro does not write, or one it could not read."}},
-	{prefix: "job-token-grant-", short: doctorShort{problem: "a job account's read grant on the budget tokens is not one Fugaro writes, or unread."}},
+	{prefix: "job-token-grant-", short: doctorShort{problem: "a job account's read grant on the budget tokens is not one Fugaro writes, or could not be read."}},
 }
 
 // doctorPrefixShort is one per-instance short form: the ID prefix doctor gives

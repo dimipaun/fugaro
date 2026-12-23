@@ -109,3 +109,21 @@ func TestUpdateReviewKeySkipsNonOwner(t *testing.T) {
 		t.Errorf("a non-owner wrote %d bundle version(s)", h.adds()-adds)
 	}
 }
+
+// The key is named in the summary the screen shows, not only in the detail,
+// also when the copy stage changed something of its own.
+func TestWithReviewKeyNamesTheKeyInTheSummary(t *testing.T) {
+	const done = "generated the review-signing key for account default"
+	for _, c := range []struct {
+		in   initflow.Outcome
+		want string
+	}{
+		{initflow.Outcome{Detail: "No changes"}, done},
+		{initflow.Outcome{Changed: true, Detail: "copied 1 key", Summary: "1 key copied"}, done + ", 1 key copied"},
+		{initflow.Outcome{Changed: true, Detail: "copied 1 key"}, done},
+	} {
+		if got := withReviewKey(c.in, done); !got.Changed || got.Summary != c.want || !strings.HasPrefix(got.Detail, done) {
+			t.Errorf("withReviewKey(%+v) = %+v, want summary %q", c.in, got, c.want)
+		}
+	}
+}
