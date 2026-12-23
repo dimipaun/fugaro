@@ -129,7 +129,7 @@ var cliStages = []cliStage{
 	// value: an operator who is not the project owner is skipped with the
 	// sentence naming the owner, which is a skip and not a question.
 	{stage: initflow.CredentialsCopy, ctor: "newCredentialsCopyStage(", self: true,
-		build: func(e *initEngine) initflow.Stage { return newCredentialsCopyStage(e) }},
+		build: func(e *initEngine) initflow.Stage { return reviewKeyStage{newCredentialsCopyStage(e)} }},
 	// The legacy repo-to-image member leaving the published node
 	// (repo_images_retire.go, U1c): its own confirmation and never the run's
 	// one (covered: no), because the node it rewrites is one every run of the

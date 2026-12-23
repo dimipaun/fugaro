@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -14,8 +16,9 @@ import (
 )
 
 const (
-	doctorAccountInBundleID     = "account-in-bundle"
-	doctorReviewSigningOrphanID = "review-signing-orphan"
+	doctorAccountInBundleID      = "account-in-bundle"
+	doctorReviewSigningOrphanID  = "review-signing-orphan"
+	doctorReviewSigningMissingID = "review-signing-missing"
 )
 
 // doctorAccountBundleChecks asks the bundle, by served account name (R2),
@@ -54,6 +57,12 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 		orphans = append(orphans, doctorCheck{ID: doctorReviewSigningOrphanID, Severity: "warning",
 			Problem: fmt.Sprintf(reviewSigningOrphanProblem, safetext.Field(acct)),
 			Fix:     fix})
+	}
+	// An unread policy names no account, so it earns no finding.
+	if account, err := reviewKeyAccount(ctx, lc); err == nil && !slices.Contains(run.credsReviewSigning, config.ReviewSigningKeySecret(account)) {
+		orphans = append(orphans, doctorCheck{ID: doctorReviewSigningMissingID, Severity: "warning",
+			Problem: fmt.Sprintf("no review-signing key for account %s, so fugaro review cannot sign", safetext.Field(account)),
+			Fix:     selfCommand() + " update"})
 	}
 	if len(accounts) == 0 {
 		return orphans
