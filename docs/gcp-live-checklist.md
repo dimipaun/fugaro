@@ -15350,7 +15350,12 @@ exchange is only as good as the claim it verifies, and the pinned set is what tu
 so" into a statement a member can hold. It is also named in the release note's `### For operators` section
 (**W9**), which is where the enablement step itself is written down.
 
-## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; RAN 2026-12-22)
+## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; RAN 2026-12-23)
+
+**RUN 2026-12-23: PASS** (exit 0), by the owner, fugaro 0.47.0, installation `fugaro`,
+`dimipaun/fugarosandbox`: run 7aeb ended `infra_error`/`config_invalid` with no model call, and the older run
+bb47 read as `unverified_final_commit` with its record unchanged. PASS: every row of steps 1 to 4. INFO:
+`pre-field` (no record from before the field), `step5`, `step6`. Steps 5 and 6 are still owed.
 
 **RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `sandbox`. `fugaro run` refused
 the throwaway `fugaro.yaml` at launch (`field chk350_invalid_key not found`), so no run existed to classify.
@@ -21805,7 +21810,12 @@ still removed from it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 610: a review of a baked repository on its profile job (the sandbox GitHub repository's own project, never `belong`; run by you; NOT RUN)
+## Check 610: a review of a baked repository on its profile job (the sandbox GitHub repository's own project, never `belong`; run by you; RAN 2026-12-23)
+
+**RUN 2026-12-23: PASS** (exit 0), by the owner, fugaro 0.47.0, installation `fugaro`,
+`dimipaun/fugarosandbox`: run f775 reviewed pull request 11 (verdict `ship`). PASS: every row, `u3` included;
+the credential it names is `belong`, which the owner says is intended. INFO: `u1`, `u2`, `u4` (they went
+with the review-only job).
 
 The old form ran 2026-12-22 and failed `policy` before launching anything (fugaro 0.46.0, `fugaro`).
 
@@ -26180,7 +26190,13 @@ would any other; and the stored reports under `reports/` are untouched, because 
 **Paste back:** the run's reference, the pull request's URL and the files it carried, what the later
 runs printed — and **never a credential and never `belong`'s project**.
 
-## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; RAN 2026-12-22)
+## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; RAN 2026-12-23)
+
+**RUN 2026-12-23: PASS**, by the owner, fugaro 0.47.0, installation `fugaro`, pull request 10 of
+`dimipaun/fugarosandbox`. PASS: `against-run` (names the opening run d55a) and `code-only`. The block itself
+ended exit 3: `unmet` was not run (no `--unmet-pr`), and **the owner waived that row** (2026-12-23). Three
+attempts that day failed first: no review-signing key for `bmb` (set by hand; `update` makes it now, #6477),
+and one `--code-only` verdict refused for a `differs` issue marked `minor` (repaired now, #6478).
 
 **RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `fugaro`, pull request 10 of
 `dimipaun/fugarosandbox`. `against-run` and `code-only`: both review runs (cb38, 3007) failed at bootstrap,
