@@ -375,6 +375,13 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.needs":           true,
 	"workflows.*.ab.reviewer_arm": true,
 	"mobile_allow":                true,
+	// A craft's output limit (D4923), one exact key each: the rest of a local
+	// craft is the models and routing commands' to write.
+	"crafts.coder.max_output_tokens":           true,
+	"crafts.review.max_output_tokens":          true,
+	"crafts.senior-review.max_output_tokens":   true,
+	"crafts.security-review.max_output_tokens": true,
+	"crafts.merge-judge.max_output_tokens":     true,
 }
 
 // settingsGenericPrefixes are the blocks spec §4.4 hands to the generic path
@@ -3028,6 +3035,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if err != nil {
 		return err
 	}
+	if err := settingsCraftOutputFence(cmd, key, lc); err != nil {
+		return err
+	}
 	// The stage account's own rule, before the target is resolved and before a
 	// byte is read: a name this project does not declare, or one whose
 	// allow_data_to covers fewer repositories than the project onboards, is
@@ -3375,6 +3385,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	if err != nil {
 		return err
 	}
+	if err := settingsCraftOutputFence(cmd, key, lc); err != nil {
+		return err
+	}
 	target, err := settingsResolveTarget(cmd.Context(), row, o, lc, sel)
 	if err != nil {
 		return err
@@ -3572,6 +3585,15 @@ func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.
 	}
 	fmt.Fprintf(out, "applied %s\n", strings.Join(steps, ", "))
 	return nil
+}
+
+// settingsCraftOutputFence keeps a craft's output limit the owner's own write,
+// as its effort is: raising or removing it raises what a run may spend.
+func settingsCraftOutputFence(cmd *cobra.Command, key string, lc *localcfg.Config) error {
+	if !strings.HasPrefix(key, "crafts.") || lc == nil {
+		return nil
+	}
+	return raiseOwnerOnly(cmd, "writing "+safetext.Field(key), ownerRaiseCommand(cmd, "", lc.Name))
 }
 
 // settingsChainCapFence is D1576's fence over the caps the chain publishes: in

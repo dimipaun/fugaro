@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/pricing"
 )
 
@@ -183,6 +184,11 @@ var singleMeta = map[string]Meta{
 		Group:       GroupCredentials,
 		Type:        TypeBool,
 	},
+	"crafts.coder.max_output_tokens":           craftOutputMeta("Coder"),
+	"crafts.review.max_output_tokens":          craftOutputMeta("First-line review"),
+	"crafts.senior-review.max_output_tokens":   craftOutputMeta("Senior review"),
+	"crafts.security-review.max_output_tokens": craftOutputMeta("Security review"),
+	"crafts.merge-judge.max_output_tokens":     craftOutputMeta("Merge judge"),
 	"subscription_spread": {
 		Label:       "Spread across subscriptions",
 		Description: "Whether a run may spread across two or more Claude subscriptions.",
@@ -300,5 +306,17 @@ func init() {
 		if err := Register(key, singleMeta[key]); err != nil {
 			panic(err)
 		}
+	}
+}
+
+// craftOutputMeta is one craft's output limit entry.
+func craftOutputMeta(craft string) Meta {
+	return Meta{
+		Label:       craft + " craft output limit",
+		Description: "The most tokens one call of this craft may produce, or 0 to leave it unset.",
+		Group:       GroupRuns,
+		Type:        TypeInt,
+		Min:         "0",
+		Max:         strconv.Itoa(config.MaxOutputTokensLimit),
 	}
 }

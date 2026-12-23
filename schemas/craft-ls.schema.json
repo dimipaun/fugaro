@@ -75,6 +75,16 @@
           "minLength": 1,
           "description": "Where `effort` came from, spelled as `model_from` is. Absent with `effort`."
         },
+        "max_output_tokens": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "This craft's per-call output limit. Absent when no layer sets one and the craft it follows sets none."
+        },
+        "max_output_tokens_from": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where `max_output_tokens` came from, spelled as `model_from` is. Absent with `max_output_tokens`."
+        },
         "chain": {
           "type": "array",
           "description": "Where this craft's calls go out: the sources of the entry the project's routing table resolves `model` to, in the order the project wrote them, first usable one wins. Each item is a source spelled the way `fugaro routing ls` spells one and `fugaro routing set` takes it -- `launcher-pool`, `anthropic`, `vertex`, `pool:<name>`, `provider:<name>`, with `@<model>` appended on a source that serves another model than the one asked for. Always written, empty included, so a consumer reads it without a nil check: empty with no `chain_problem` is a craft that names no model, which the role slot below it serves (F17), and every row of a repository the table does not serve -- none published, or none of its sources admitted here (D3182) -- whose calls go out the release-1 way (D3170, O7, R25, D3196). A source names a credential and never carries its value (spec §1 of docs/model-credentials-routing).",
