@@ -154,7 +154,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| pr-title-pattern | 0/4 | approved 2026-12-22, for 0.47.0: T1 in PR #6442, then T2, T3, T4; owner-run Check 1580; docs/pr-title-pattern |
+| pr-title-pattern | 1/4 | on integration/0.47.0: T2 and T3 in a run, then T4; owner-run Check 1580; docs/pr-title-pattern |
 
 ## To do or parked
 
