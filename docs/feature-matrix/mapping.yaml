@@ -192,6 +192,12 @@ features:
     plan: community
     specs:
       - pr-title-pattern
+  - id: destroy-a-project
+    name: "Remove a project with one command"
+    explanation: "One command removes a project's installation, its data and the secrets Fugaro made."
+    plan: community
+    specs:
+      - issues-6115-6138-6154-5928
   - id: commit-authorship
     name: "Commits credited to the person who asked"
     explanation: "A commit the agent makes is authored by the person who launched the run, and carries trailers that tie it back to the run and the model that produced it."
@@ -646,6 +652,4 @@ excluded:
     reason: "Fixes to fugaro update and setup, not a capability of their own."
   - spec: update-summary
     reason: "Changes how fugaro update prints its result, not a capability of its own."
-  - spec: issues-6115-6138-6154-5928
-    reason: "Not shipped whole: a batch of issues, one task still open."
 retired: []
