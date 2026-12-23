@@ -352,7 +352,10 @@ func lfsGitEnv(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.
 }
 
 func lfsRun(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, stdout io.Writer, args ...string) error {
-	cmd, stderr := lfsCmd(ctx, repo, extra, stdin, args...)
+	cmd, stderr, err := lfsCmd(ctx, repo, extra, stdin, args...)
+	if err != nil {
+		return err
+	}
 	cmd.Stdout = stdout
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
@@ -363,7 +366,10 @@ func lfsRun(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Rea
 // lfsStream hands git's stdout to read as it arrives, so a large output is
 // never held whole.
 func lfsStream(ctx context.Context, repo *gitops.Repo, stdin io.Reader, read func(io.Reader), args ...string) error {
-	cmd, stderr := lfsCmd(ctx, repo, nil, stdin, args...)
+	cmd, stderr, err := lfsCmd(ctx, repo, nil, stdin, args...)
+	if err != nil {
+		return err
+	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -379,15 +385,16 @@ func lfsStream(ctx context.Context, repo *gitops.Repo, stdin io.Reader, read fun
 	return nil
 }
 
-func lfsCmd(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, args ...string) (*exec.Cmd, *bytes.Buffer) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
-	cmd.Dir = repo.Dir
-	cmd.Env = append(repo.Environ(), extra...)
+func lfsCmd(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, args ...string) (*exec.Cmd, *bytes.Buffer, error) {
+	cmd, err := repo.Command(ctx, append(repo.Environ(), extra...), append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	if err != nil {
+		return nil, nil, err
+	}
 	cmd.Stdin = stdin
 	// A credential helper's leftover child can hold the pipes open after git
 	// exits, as gitops' gitWaitDelay explains.
 	cmd.WaitDelay = lfsWaitDelay
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	return cmd, &stderr
+	return cmd, &stderr, nil
 }

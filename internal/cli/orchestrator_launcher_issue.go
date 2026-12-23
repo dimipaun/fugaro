@@ -223,6 +223,9 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 		// pausing the daemon over one ticket. So the item is blocked with the
 		// reason on it, where a person reads what to fix, and the attempt is
 		// closed in the same write (blockUnreadableTicket).
+		if l.chain != nil {
+			return "", followUpRefused(fmt.Errorf("the issue %s can never be read (%w)", safetext.OneLine(spec.External), err))
+		}
 		note := issueUnreadableNote(err, repo, spec.External)
 		if berr := l.blockUnreadableTicket(ctx, spec, note); berr != nil {
 			return "", fmt.Errorf("%w: the issue %s can never be read, and blocking the item over it did not land", berr, safetext.OneLine(spec.External))
@@ -231,6 +234,11 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 	}
 	sum := sha256.Sum256([]byte(iss.Body))
 	if body := hex.EncodeToString(sum[:]); body != spec.BodySHA256 {
+		// Requeueing is for an item with no pull request: a new approval would
+		// open a second one.
+		if l.chain != nil {
+			return "", followUpRefused(fmt.Errorf("the issue %s was edited since the item was approved", safetext.OneLine(spec.External)))
+		}
 		if err := l.requeueBodyChanged(ctx, spec, body); err != nil {
 			return "", fmt.Errorf("%w: the issue %s was edited since the item was approved, and putting the item back to queued did not land", err, safetext.OneLine(spec.External))
 		}
