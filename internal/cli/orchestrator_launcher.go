@@ -438,6 +438,13 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 			return userErr("the item of run %s/%s and the task the runs bucket holds for it disagree about the %s: a resident pass starts the attempt the item was approved as, and that task is the run's own to write, so a task that no longer says what the item says is one no launch gated — nothing was started", slug, ts.RunID, f.what)
 		}
 	}
+	var inputs []task.PublicationInput
+	for _, in := range spec.PublicationInputs {
+		inputs = append(inputs, task.PublicationInput(in))
+	}
+	if !slices.Equal(inputs, ts.PublicationInputs) {
+		return userErr("the item of run %s/%s and the task the runs bucket holds for it disagree about the publication inputs: a resident pass starts the attempt the item was approved as, and that task is the run's own to write, so a task that no longer says what the item says is one no launch gated — nothing was started", slug, ts.RunID)
+	}
 	for _, f := range []struct {
 		item, stored []string
 		what         string
@@ -483,8 +490,6 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{len(ts.ShardEnv) > 0, "test shard variables"},
 		{ts.WriteReadonly, "a read-only paths exemption"},
-		// Refused by presence until a work item can declare them (H3).
-		{len(ts.PublicationInputs) > 0, "publication inputs"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},
@@ -761,6 +766,9 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	ts.External = spec.External
 	// Set before the gates, which judge a task's context repositories.
 	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
+	for _, in := range spec.PublicationInputs {
+		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput(in))
+	}
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
 	// task and nowhere else, so a launch that skipped this would start a run
