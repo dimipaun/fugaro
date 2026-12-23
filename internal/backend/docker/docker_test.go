@@ -125,7 +125,7 @@ func TestLaunchArgsAllowList(t *testing.T) {
 	if args[0] != "run" || args[len(args)-1] != image {
 		t.Fatalf("argv %q: want run ... <image>", args)
 	}
-	allowed := map[string]bool{"-d": false, "--rm": false, "--name": true, "--label": true, "--memory": true, "--cpus": true, "--platform": true, "-e": true, "--cap-drop": true, "--security-opt": true}
+	allowed := map[string]bool{"-d": false, "--rm": false, "--name": true, "--label": true, "--memory": true, "--cpus": true, "--platform": true, "-e": true, "--cap-drop": true, "--user": true, "--security-opt": true}
 	flags := map[string][]string{}
 	for i := 1; i < len(args)-1; i++ {
 		valued, ok := allowed[args[i]]
@@ -139,7 +139,7 @@ func TestLaunchArgsAllowList(t *testing.T) {
 		}
 		flags[args[i-btoi(valued)]] = append(flags[args[i-btoi(valued)]], v)
 	}
-	for flag, want := range map[string]string{"--memory": "8589934592", "--cpus": "4", "--platform": "linux/amd64"} {
+	for flag, want := range map[string]string{"--memory": "8589934592", "--cpus": "4", "--platform": "linux/amd64", "--user": "1000:1000"} {
 		if got := flags[flag]; len(got) != 1 || got[0] != want {
 			t.Errorf("%s = %q, want %s", flag, got, want)
 		}

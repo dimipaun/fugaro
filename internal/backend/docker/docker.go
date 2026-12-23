@@ -134,6 +134,9 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		"--memory", strconv.FormatInt(int64(b.o.MemoryGiB*(1<<30)), 10),
 		"--cpus", strconv.FormatFloat(b.o.CPU, 'f', -1, 64),
 		"--platform", "linux/amd64",
+		// Not left to the image: with /proc unmasked, uid 0 could write
+		// /proc/sys/kernel/core_pattern even with no capability.
+		"--user", "1000:1000",
 		// What the in-container fence needs and no more (F5): the profile
 		// adds its syscalls to Docker's default, and systempaths lets it mount
 		// a fresh /proc.
