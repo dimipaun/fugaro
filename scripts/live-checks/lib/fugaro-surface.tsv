@@ -126,6 +126,7 @@ cmd	models rm
 cmd	models search
 cmd	models use
 cmd	orchestrator
+cmd	orchestrator answer
 cmd	orchestrator compact
 cmd	orchestrator events
 cmd	orchestrator import
@@ -950,6 +951,13 @@ flag	models use	bool	-h	--help
 flag	models use	value		--layer
 flag	orchestrator	bool	-h	--help
 flag	orchestrator	bool	-v	--verbose
+flag	orchestrator answer	bool		--json
+flag	orchestrator answer	bool	-h	--help
+flag	orchestrator answer	value		--config
+flag	orchestrator answer	value		--gcp-project
+flag	orchestrator answer	value		--name
+flag	orchestrator answer	value		--project
+flag	orchestrator answer	value		--region
 flag	orchestrator compact	bool		--backlog
 flag	orchestrator compact	bool		--dry-run
 flag	orchestrator compact	bool		--json
