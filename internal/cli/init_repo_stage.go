@@ -43,6 +43,10 @@ type repositoryStage struct {
 	// line, unlike the stages before it, which take the same answer through
 	// the engine's declined set and report needs-you (gateEarly's declineRepo).
 	notOnboarding bool
+	// onboards is the repository whose entry this run made before the stage
+	// (makeOnboardingRepoEntry): the installation stage writes it, so the
+	// stage's own writes cannot show it was added.
+	onboards string
 }
 
 func newRepositoryStage(e *initEngine) *repositoryStage {
@@ -384,6 +388,9 @@ func (s *repositoryStage) Apply(ctx context.Context, env initflow.Env) (initflow
 	r := s.e.r
 	writes, retired := r.localWrites, r.rootsRetired
 	r.repoEdits = nil
+	if s.onboards != "" {
+		r.repoEdits = map[string]string{s.onboards: "added"}
+	}
 	out, err := s.engineStage.Apply(ctx, env)
 	if err != nil {
 		return out, err
@@ -391,7 +398,7 @@ func (s *repositoryStage) Apply(ctx context.Context, env initflow.Env) (initflow
 	// The enrolment note and the apply's counts stay the Detail; neither says
 	// that this run changed anything (D4892).
 	moved := r.rootsRetired - retired
-	out.Changed = r.localWrites != writes || moved > 0
+	out.Changed = s.onboards != "" || r.localWrites != writes || moved > 0
 	out.Summary = ""
 	if out.Changed {
 		out.Summary = report.Short(repoStageSummary(r.repoEdits, moved))

@@ -112,6 +112,16 @@ func TestRepositoryStageNamesWhatItDid(t *testing.T) {
 	}
 }
 
+// The installation stage already wrote a new repository's entry.
+func TestOnboardedRepositoryReadsAdded(t *testing.T) {
+	s, _ := repoSummaryRig(t, map[string]localcfg.Repo{"acme/app": {Provider: "github"}})
+	s.onboards = "acme/app"
+	out := applyRepoStage(t, s, func() {})
+	if !out.Changed || out.Summary != "added acme/app" {
+		t.Errorf("outcome = %+v", out)
+	}
+}
+
 func TestHeldRepositoryStillReported(t *testing.T) {
 	s, _ := repoSummaryRig(t, nil)
 	s.engineStage.run = func(context.Context) error {
