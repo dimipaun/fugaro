@@ -273,7 +273,7 @@ func sessionGitHead(ctx context.Context, repo *gitops.Repo, n int, args ...strin
 // --no-replace-objects and reports a failure the same way.
 func sessionGitOut(ctx context.Context, repo *gitops.Repo, out io.Writer, args ...string) error {
 	args = append([]string{"--no-replace-objects"}, args...)
-	cmd, err := repo.Command(ctx, repo.Environ(), args...)
+	cmd, err := repo.Command(ctx, repo.Environ(), append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -62,5 +63,43 @@ func TestHardenedReplayGitRunsNoIndexHook(t *testing.T) {
 	}
 	if _, err := os.Stat(mark); err == nil {
 		t.Fatal("the planted hook ran")
+	}
+}
+
+// Nor do the session and shadow gits, one of which fetches.
+func TestHardenedSessionAndShadowGitRunNoHook(t *testing.T) {
+	testutil.IsolateGit(t)
+	origin, dir := t.TempDir(), t.TempDir()
+	testutil.Git(t, origin, "init", "--quiet", "--bare")
+	testutil.Git(t, dir, "init", "--quiet")
+	testutil.Git(t, dir, "commit", "--quiet", "--allow-empty", "-m", "a")
+	testutil.Git(t, dir, "remote", "add", "origin", origin)
+	testutil.Git(t, dir, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	repo, err := gitops.Open(dir, gitops.IdentityEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := filepath.Join(t.TempDir(), "ran")
+	testutil.WriteFiles(t, dir, map[string]string{".git/hooks/reference-transaction": "#!/bin/sh\ncat >/dev/null\ntouch '" + mark + "'\n"})
+	if err := os.Chmod(filepath.Join(dir, ".git", "hooks", "reference-transaction"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gitops.Harden())
+	ctx := context.Background()
+	for name, run := range map[string]func() error{
+		"session": func() error {
+			_, err := sessionGit(ctx, repo, "fetch", "--quiet", "origin", "main:refs/heads/s")
+			return err
+		},
+		"shadow": func() error {
+			return gitStream(ctx, repo, io.Discard, "fetch", "--quiet", "origin", "main:refs/heads/w")
+		},
+	} {
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(mark); err == nil {
+			t.Fatalf("%s: the planted hook ran", name)
+		}
 	}
 }
