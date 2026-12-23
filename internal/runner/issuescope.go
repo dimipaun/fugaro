@@ -49,10 +49,30 @@ func checkIssueScope(is ReviewIssue) error {
 	if !slices.Contains(issueScopes, is.Scope) {
 		return fmt.Errorf("scope is %q, and the three words are %s", is.Scope, strings.Join(issueScopes, ", "))
 	}
-	if (is.Scope == scopeUnmet || is.Scope == scopeDiffers) && is.Severity == "minor" {
+	if unmetAtMinor(is) {
 		return fmt.Errorf("scope is %s and severity is minor, and a change that does not do what its task asks is never below major (R6)", is.Scope)
 	}
 	return nil
+}
+
+func unmetAtMinor(is ReviewIssue) bool {
+	return (is.Scope == scopeUnmet || is.Scope == scopeDiffers) && is.Severity == "minor"
+}
+
+// repairIssueScopes mends the reviewer's answer before the writer checks it, so
+// one field the model got wrong does not discard a billed review: with no task
+// there is nothing for a scope to be about, and with one an unmet or differing
+// issue scored minor is raised to major. Readers of a stored artifact never
+// repair.
+func repairIssueScopes(issues []ReviewIssue, hasTask bool) {
+	for i := range issues {
+		is := &issues[i]
+		if !hasTask {
+			is.Scope = ""
+		} else if unmetAtMinor(*is) {
+			is.Severity = "major"
+		}
+	}
 }
 
 // checkVerdictScopes refuses a review that ships a change carrying an unmet or

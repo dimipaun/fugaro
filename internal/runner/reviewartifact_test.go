@@ -705,7 +705,7 @@ func TestReviewJobStageIsNotParsedAsAnInRunVerdict(t *testing.T) {
 	if v := ParseVerdict(res); v.Verdict != "ship" || len(v.Findings) != 0 {
 		t.Fatalf("the in-run reader read an artifact as %+v: it read %d findings, and this test's premise is that an artifact fed to it is a pass with none. If that changed, reviewMode's review-job arm is what still keeps the two apart -- and this test needs to say so again", v, len(v.Findings))
 	}
-	art, err := decodeReviewAnswer(res.Structured)
+	art, err := decodeReviewAnswer(res.Structured, false)
 	if err != nil {
 		t.Fatalf("the artifact's own reader refused the reviewer's answer: %v", err)
 	}

@@ -900,16 +900,16 @@ func checkReviewIssue(is ReviewIssue) error {
 // in-run reader's leniency granted to a document that has a signature. A
 // result with nothing in it is a failed review, which is what
 // TestUnreadableReviewArtifactEndsTheRunInvalid pins.
-func readReviewAnswer(res agent.Result) (reviewAnswer, error) {
+func readReviewAnswer(res agent.Result, hasTask bool) (reviewAnswer, error) {
 	if len(bytes.TrimSpace(res.Structured)) == 0 {
 		return reviewAnswer{}, fmt.Errorf("%w: the stage's result carries no structured output, and the review job's answer is the artifact's own shape: a result with none is a failed review, never a shorter one", ErrReviewArtifact)
 	}
-	return decodeReviewAnswer(res.Structured)
+	return decodeReviewAnswer(res.Structured, hasTask)
 }
 
 // decodeReviewAnswer reads an answer's bytes, with the presence check D886
 // needs.
-func decodeReviewAnswer(data []byte) (reviewAnswer, error) {
+func decodeReviewAnswer(data []byte, hasTask bool) (reviewAnswer, error) {
 	var ans reviewAnswer
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(data, &present); err != nil {
@@ -930,6 +930,7 @@ func decodeReviewAnswer(data []byte) (reviewAnswer, error) {
 		strings.TrimSpace(ans.Performance) == "" || strings.TrimSpace(ans.TestCoverage) == "" {
 		return ans, fmt.Errorf("%w: a section the review's own shape requires is empty", ErrReviewArtifact)
 	}
+	repairIssueScopes(ans.Issues, hasTask)
 	for i, is := range ans.Issues {
 		if err := checkReviewIssue(is); err != nil {
 			return ans, fmt.Errorf("%w: issues[%d]: %v", ErrReviewArtifact, i, err)
@@ -1013,7 +1014,8 @@ func (r *run) writeReviewArtifact(ctx context.Context, res agent.Result) error {
 	if err != nil {
 		return err
 	}
-	answer, err := readReviewAnswer(res)
+	against := r.reviewAgainst(ctx)
+	answer, err := readReviewAnswer(res, against.Source != runstore.AgainstSourceNone)
 	if err != nil {
 		return err
 	}
@@ -1030,7 +1032,7 @@ func (r *run) writeReviewArtifact(ctx context.Context, res agent.Result) error {
 			Model:   r.stageModel("review"),
 			Effort:  r.artifactReviewEffort(),
 		},
-		Against:        r.reviewAgainst(ctx),
+		Against:        against,
 		Verdict:        answer.Verdict,
 		Overview:       answer.Overview,
 		Strengths:      answer.Strengths,
