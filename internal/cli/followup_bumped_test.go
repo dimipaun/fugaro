@@ -62,9 +62,7 @@ func TestFollowUpTakesBumpedVersion(t *testing.T) {
 
 func TestFollowUpDropsBumpedPR(t *testing.T) {
 	got := followUpInputs(t, runstore.Bump{Name: "lib", From: "1.2.3-rc.1", By: runstore.BumpByAgent})
-	want := pinnedInput
-	want.PR = 0
-	if !slices.Equal(got, []task.PublicationInput{want}) {
+	if len(got) != 0 {
 		t.Fatalf("inputs = %v", got)
 	}
 }
@@ -90,9 +88,7 @@ func TestFollowUpKeepsNewerPinAfterBump(t *testing.T) {
 
 func TestFollowUpIgnoresInvalidBumpTo(t *testing.T) {
 	got := followUpInputs(t, runstore.Bump{Name: "lib", From: "1.2.3-rc.1", To: "not a version", By: runstore.BumpByReleased})
-	want := pinnedInput
-	want.PR = 0
-	if !slices.Equal(got, []task.PublicationInput{want}) {
+	if len(got) != 0 {
 		t.Fatalf("inputs = %v", got)
 	}
 }

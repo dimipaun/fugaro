@@ -1025,26 +1025,33 @@ func publishOf(o *runOptions, c *prChain) []string {
 	return c.Publish
 }
 
-// inputsOf is the launch's own --publication-from, else the chain's: an input
-// a run bumped takes the release and no longer names its upstream pull request.
+// inputsOf is the launch's own --publication-from, else the chain's: a pin a
+// run bumped takes the release and no longer names its upstream pull request,
+// and is left out when no run recorded which release that was.
 func inputsOf(o *runOptions, c *prChain) []task.PublicationInput {
 	if len(o.publicationInputs) > 0 {
 		return o.publicationInputs
 	}
-	inputs := slices.Clone(c.PublicationInputs)
-	for i := range inputs {
-		in, to := &inputs[i], ""
+	var inputs []task.PublicationInput
+	for _, in := range c.PublicationInputs {
+		bumped, to := false, ""
 		for _, b := range c.Bumped {
 			if b.Name != in.Name || b.From != in.Version {
 				continue
 			}
-			in.PR = 0
+			bumped = true
 			// The record is the job's to write: a To that is no version is none.
 			if to == "" && task.ValidPublicationVersion(b.To) {
 				to = b.To
 			}
 		}
-		in.Version = cmp.Or(to, in.Version)
+		switch {
+		case !bumped:
+			inputs = append(inputs, in)
+		case to != "":
+			in.Version, in.PR = to, 0
+			inputs = append(inputs, in)
+		}
 	}
 	return inputs
 }
