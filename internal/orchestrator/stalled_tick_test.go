@@ -791,11 +791,11 @@ func TestStalledTickNeitherFollowsNorLandsAKeptDraft(t *testing.T) {
 	}
 }
 
+const stalledTestQuestionID = "wi-1-stalled"
+
 // TestStalledFactsFromState is the landing fence (R8): the upstream facts come
 // from the node, so a reading that says "shipped" lands only once the upstream
 // is done and bumped.
-const stalledTestQuestionID = "wi-1-stalled"
-
 func TestStalledFactsFromState(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -813,15 +813,17 @@ func TestStalledFactsFromState(t *testing.T) {
 			now := o6Now()
 			up := o6Item("wi-up", tt.phase, now.Add(-time.Hour))
 			up.Approved = nil
-			w, it := stalledQuietItem(now)
+			// Failed with an attempt left: a plan could start it in this cycle.
+			w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
 			w.PublicationsFrom = []string{"wi-up:lib"}
 			w.Bump = tt.bump
-			approved, _ := o6FailedItem("wi-1", now.Add(-time.Hour), now)
-			w.Approved = approved.Approved
-			w.SpentApprovalAt = nil
+			w.Approved.SpecDigest = orchestrator.SpecDigest(w)
 			it.SpecDigest = orchestrator.SpecDigest(w)
 			it.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0.0-rc", Run: "20261107-080000-abcd", Repo: up.Repo, PR: 7}}
-			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now)
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now, "20261107-120000-bbbb")
+			h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+				return upRecord(runstore.Publication{Name: "lib", Version: "1.0.0", Status: runstore.PublicationPublished}), nil
+			}
 			seams := &stalledSeams{read: stalledShipped(42, false)}
 			h.tick.Stalled = seams.seams()
 
@@ -835,6 +837,9 @@ func TestStalledFactsFromState(t *testing.T) {
 			}
 			if len(seams.land) != 0 {
 				t.Fatalf("landed %v past its upstream", seams.land)
+			}
+			if n := len(h.state().Intents); len(h.launcher.asked)+len(seams.launch) != 0 || n != 1 {
+				t.Errorf("started %v %v with %d intents while waiting", h.launcher.asked, seams.launch, n)
 			}
 			// It only waits (upstream_pending): nothing recorded, approval kept.
 			got, _ := h.state().Item("wi-1")

@@ -217,7 +217,9 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 		return c.stalledLand(ctx, w, read)
 	default:
 		if d.Reason == stalled.ReasonUpstream {
-			// Only waiting: nothing is recorded and a later tick looks again.
+			// Only waiting: nothing is recorded and a later tick looks again. The
+			// item is held so this cycle's plan starts no fresh run for it.
+			c.held[claimKey(c.state.AgentID, w)] = true
 			return nil
 		}
 		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
