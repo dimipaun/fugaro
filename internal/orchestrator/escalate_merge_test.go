@@ -2671,3 +2671,42 @@ func TestR3HookFailureLeavesTheBreakerItsQuestion(t *testing.T) {
 		t.Fatalf("the cycle that reached the threshold asked a person nothing: %+v", m.state().Decisions)
 	}
 }
+
+// TestBeyondLandRefusesOpenUpstream: rung 3 lands nothing that waits on an
+// upstream (D4943), and writes no landing marker for it.
+func TestBeyondLandRefusesOpenUpstream(t *testing.T) {
+	now := o6Now()
+	for _, tc := range upstreamCases {
+		if tc.phase == "" {
+			continue // a node never stores a reference to a missing item
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			item := beyondItem("wi-1", r2Ledger(now, headA, 2))
+			item.PublicationsFrom, item.Bump = []string{"wi-up:lib"}, tc.bump
+			items := []orchestrator.WorkItem{item}
+			if tc.phase != "" {
+				up := workItemOf("wi-up")
+				up.Phase = tc.phase
+				items = append(items, up)
+			}
+			m := newBeyondHarness(t, now, nil, items...)
+			m.reader.reads["wi-1"] = mergePass(headA)
+			m.host.head, m.host.checks = headA, mergeGreen()
+
+			m.act("wi-1", r3Step(escalation.CeilingAutoMergeNotify), escalation.ReasonR2Clean, r3Read(headA))
+			if got := len(m.host.merged) == 0; got != tc.held {
+				t.Fatalf("the host merged %v, want held=%v", m.host.merged, tc.held)
+			}
+			if !tc.held {
+				return
+			}
+			fact := orchestrator.GateUpstreamUnbumped
+			if tc.phase != orchestrator.PhaseDone {
+				fact = orchestrator.GateUpstreamOpen
+			}
+			if got := m.stub.line("ladder-r3-wait-" + headA[:8]); !strings.Contains(got.Text, string(fact)) {
+				t.Fatalf("the line reads %q, want %s", got.Text, fact)
+			}
+		})
+	}
+}

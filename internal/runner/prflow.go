@@ -480,14 +480,27 @@ func (r *run) fixesLine() string {
 // the clip rather than before it, so a description that fills the bound
 // cannot cut the one line the issue's closing depends on.
 //
-// It carries the pinned-context footer too, for the same reason.
+// It carries the pinned-context and waits-on footers too, for the same reason.
 func (r *run) withFixes(body string) string {
-	for _, line := range []string{r.fixesLine(), r.contextFooter(), r.readonlyFooter()} {
+	for _, line := range []string{r.fixesLine(), r.contextFooter(), r.waitsOnFooter(), r.readonlyFooter()} {
 		if line != "" {
 			body += "\n\n" + line
 		}
 	}
 	return body
+}
+
+// waitsOnFooter is the pull request's line per upstream pull request the run
+// built on. The task's validation bounds every part.
+func (r *run) waitsOnFooter() string {
+	if r.rec == nil {
+		return ""
+	}
+	var lines []string
+	for _, w := range r.rec.WaitsOn {
+		lines = append(lines, fmt.Sprintf("Waits on: %s#%d (publication %s %s)", w.Repo, w.PR, w.Publication, w.Version))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // ---- the section's text ----

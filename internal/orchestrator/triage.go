@@ -270,6 +270,11 @@ type TriageInput struct {
 	// patience with it. The rule reads no clock of its own (D1230).
 	Elapsed   time.Duration
 	Threshold time.Duration
+	// State and Item are the daemon's own, which the cycle sets over whatever
+	// the reader answered: the merge gate reads the item's upstreams off them
+	// and never off the record (D4943).
+	State State
+	Item  WorkItem
 }
 
 // TriageOutcome is what the rule decided and everything a print or an audit
@@ -429,6 +434,11 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 	}
 	if blocksALanding(in.Findings.List) {
 		return TriageOutcome{}, false
+	}
+	// A held run is only waiting, so it answers here rather than falling
+	// through to a restart.
+	if open, unbumped := upstreamHolds(in.State, in.Item); len(open)+len(unbumped) > 0 {
+		return recommendOnly(ReasonMergeRefused, ""), true
 	}
 	return TriageOutcome{
 		Kind: MergeAsIs,
