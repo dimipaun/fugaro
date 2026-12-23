@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/stalled"
 )
@@ -791,6 +793,8 @@ func TestStalledTickNeitherFollowsNorLandsAKeptDraft(t *testing.T) {
 	}
 }
 
+const stalledTestQuestionID = "wi-1-stalled"
+
 // TestStalledFactsFromState is the landing fence (R8): the upstream facts come
 // from the node, so a reading that says "shipped" lands only once the upstream
 // is done and bumped.
@@ -811,14 +815,27 @@ func TestStalledFactsFromState(t *testing.T) {
 			now := o6Now()
 			up := o6Item("wi-up", tt.phase, now.Add(-time.Hour))
 			up.Approved = nil
-			w, it := stalledQuietItem(now)
+			// Failed with an attempt left: a plan could start it in this cycle.
+			w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
 			w.PublicationsFrom = []string{"wi-up:lib"}
 			w.Bump = tt.bump
+			w.Approved.SpecDigest = orchestrator.SpecDigest(w)
 			it.SpecDigest = orchestrator.SpecDigest(w)
 			it.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0.0-rc", Run: "20261107-080000-abcd", Repo: up.Repo, PR: 7}}
-			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now)
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now, "20261107-120000-bbbb", "20261107-120100-cccc", "20261107-120200-dddd")
+			h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+				return upRecord(runstore.Publication{Name: "lib", Version: "1.0.0", Status: runstore.PublicationPublished}), nil
+			}
 			seams := &stalledSeams{read: stalledShipped(42, false)}
 			h.tick.Stalled = seams.seams()
+			// A hotfix ladder runs rung 2 at once, and the breaker is real.
+			ladder := &ladderStub{t: t, strengths: map[string]int{engineStrong: 10, engineStrongest: 20},
+				reads: map[string]orchestrator.LadderReading{
+					"wi-1":  reading(rigor.Hotfix, time.Hour, headA),
+					"wi-up": {Read: true, Running: "20261107-090000-abcd"},
+				}}
+			h.tick.Ladder = ladder.seams(escalation.DefaultThresholds())
+			h.tick.Breaker = &orchestrator.Breaker{}
 
 			h.step()
 
@@ -828,12 +845,28 @@ func TestStalledFactsFromState(t *testing.T) {
 				}
 				return
 			}
+			for range orchestrator.BreakerThreshold {
+				h.step()
+			}
 			if len(seams.land) != 0 {
 				t.Fatalf("landed %v past its upstream", seams.land)
 			}
+			if len(ladder.launched) != 0 {
+				t.Errorf("the ladder launched %+v for a waiting item", ladder.launched)
+			}
+			if orchestrator.BreakerOpen(h.state(), now) {
+				t.Error("waiting tripped the breaker")
+			}
+			if n := len(h.state().Intents); len(h.launcher.asked)+len(seams.launch) != 0 || n != 1 {
+				t.Errorf("started %v %v with %d intents while waiting", h.launcher.asked, seams.launch, n)
+			}
+			// It only waits (upstream_pending): nothing recorded, approval kept.
 			got, _ := h.state().Item("wi-1")
-			if ref := up.Repo + "#7"; !strings.Contains(got.Note, ref) {
-				t.Errorf("note %q does not name %s", got.Note, ref)
+			if got.Note != "" || got.Approved == nil {
+				t.Errorf("note %q, approval %v, want no stop and the approval kept", got.Note, got.Approved)
+			}
+			if _, asked := h.state().Decision(stalledTestQuestionID); asked {
+				t.Error("a waiting item asked a question")
 			}
 		})
 	}

@@ -257,3 +257,50 @@ func TestDecideStopsOnUnbumped(t *testing.T) {
 		t.Errorf("Decide = %+v, want the upstream stop", got)
 	}
 }
+
+// TestDecideSkipsBumpTries: a bump try (outcome release_pending, or a task with
+// release_bump) is no attempt (D4945).
+func TestDecideSkipsBumpTries(t *testing.T) {
+	first := Run{Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft}
+	for name, try := range map[string]Run{
+		"release_pending": {Outcome: runstore.OutcomeReleasePending},
+		"release_bump":    {Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft, ReleaseBump: true},
+	} {
+		got := Decide(PR{Runs: []Run{first, try, try}})
+		if want := (Decision{Kind: Launch, Reason: ReasonStalled}); got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// TestDecideLandsOnlyAfterAGoodBump: a bump run after the last attempt holds
+// the landing unless it too is verified and shipped.
+func TestDecideLandsOnlyAfterAGoodBump(t *testing.T) {
+	shipped := Run{Outcome: runstore.OutcomeDraft, Verified: true, Verdict: runstore.VerdictShip}
+	good := shipped
+	good.ReleaseBump = true
+	bad := Run{Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft, ReleaseBump: true}
+	pending := Run{Outcome: runstore.OutcomeReleasePending, ReleaseBump: true}
+	review := Run{Outcome: runstore.OutcomeReviewed}
+	kept := good
+	kept.DraftOnRequest = true
+	cancelled := bad
+	cancelled.Class = failure.Cancelled
+	for name, tc := range map[string]struct {
+		runs []Run
+		want Reason
+	}{
+		"failed bump":          {[]Run{shipped, bad}, ReasonStalled},
+		"failed then skipped":  {[]Run{shipped, bad, pending, review}, ReasonStalled},
+		"good bump":            {[]Run{shipped, bad, good, review}, ReasonVerifiedAndShipped},
+		"only pending":         {[]Run{shipped, pending}, ReasonVerifiedAndShipped},
+		"bad bump, then fixed": {[]Run{shipped, bad, shipped}, ReasonVerifiedAndShipped},
+		"allowance spent":      {[]Run{shipped, shipped, bad}, ReasonAttemptsSpent},
+		"kept-draft bump":      {[]Run{shipped, kept, pending}, ReasonKeptDraft},
+		"cancelled bump":       {[]Run{shipped, cancelled, review}, ReasonNeedsAPerson},
+	} {
+		if got := Decide(PR{Runs: tc.runs}); got.Reason != tc.want {
+			t.Errorf("%s: %+v, want %s", name, got, tc.want)
+		}
+	}
+}

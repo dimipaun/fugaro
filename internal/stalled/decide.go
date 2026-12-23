@@ -73,7 +73,8 @@ const (
 	// (`--draft`): the run ended as asked, so there is nothing to follow up.
 	ReasonKeptDraft Reason = "kept_draft"
 	// ReasonUpstream is a landing held because an upstream is still open, or
-	// merged and its prerelease not yet replaced (D4943).
+	// merged and its prerelease not yet replaced (D4943). It is a wait, not a
+	// stop to record: the caller looks again later.
 	ReasonUpstream Reason = "upstream_pending"
 )
 
@@ -214,11 +215,10 @@ type Run struct {
 	// no class, and it is never one class of two.
 	Class failure.Class
 	// Outcome is the state the run left the pull request in, in runstore's
-	// own words. Only the review run is read here: it read a pull request it
-	// may not push to, so it is not an attempt and spends none of the
-	// allowance (CLAUDE.md, the five states). An outcome this build does not
-	// know is an attempt, so a word from a newer build can never be a way
-	// around the allowance.
+	// own words. A review and a release_pending bump try push nothing, so
+	// neither is an attempt (Attempt). An outcome this build does not know is
+	// an attempt, so a word from a newer build can never be a way around the
+	// allowance.
 	Outcome runstore.Outcome
 	// Verified is whether the run left the pull request's final commit
 	// verified — failure.ClassForVerify answering with no class at all.
@@ -229,6 +229,8 @@ type Run struct {
 	// DraftOnRequest is the record's draft_on_request: the run left the pull
 	// request a draft because it was asked to.
 	DraftOnRequest bool
+	// ReleaseBump is whether the run's task carried release_bump.
+	ReleaseBump bool
 }
 
 // Decide is the rule: the pull request and what to do about it.
@@ -246,13 +248,18 @@ func Decide(pr PR) Decision {
 		return stop(ReasonNoRun, "", "")
 	}
 	last := attempts[len(attempts)-1]
-	if last.DraftOnRequest {
+	// newest may be a bump run: it spends no attempt, but it moved the head.
+	newest := newestPush(pr.Runs)
+	if last.DraftOnRequest || newest.DraftOnRequest {
 		return stop(ReasonKeptDraft, "", "")
 	}
 	if slices.Contains(needsAPerson, last.Class) {
 		return stop(ReasonNeedsAPerson, last.Class, settingOf(last.Class))
 	}
-	if last.Verified && last.Verdict == runstore.VerdictShip {
+	if slices.Contains(needsAPerson, newest.Class) {
+		return stop(ReasonNeedsAPerson, newest.Class, settingOf(newest.Class))
+	}
+	if newest.Verified && newest.Verdict == runstore.VerdictShip {
 		if len(pr.UpstreamOpen)+len(pr.Unbumped) > 0 {
 			return stop(ReasonUpstream, "", "")
 		}
@@ -271,18 +278,33 @@ func Decide(pr PR) Decision {
 	return Decision{Kind: Launch, Reason: ReasonStalled}
 }
 
-// attemptsOf is the runs that stand as attempts at the pull request: a review
-// run reads one and pushes nothing, so it is not a run that could have left the
-// pull request stalled and it spends none of the allowance.
+// Attempt is whether the run spends the pull request's allowance: a review run
+// pushes nothing, and a bump try only replaces a prerelease pin (D4945).
+func (r Run) Attempt() bool {
+	return r.Outcome != runstore.OutcomeReviewed && r.Outcome != runstore.OutcomeReleasePending && !r.ReleaseBump
+}
+
+// attemptsOf is the runs that stand as attempts at the pull request.
 func attemptsOf(runs []Run) []Run {
 	attempts := make([]Run, 0, len(runs))
 	for _, run := range runs {
-		if run.Outcome == runstore.OutcomeReviewed {
+		if !run.Attempt() {
 			continue
 		}
 		attempts = append(attempts, run)
 	}
 	return attempts
+}
+
+// newestPush is the newest run that could have pushed to the pull request: a
+// review and a bump that found no release push nothing.
+func newestPush(runs []Run) Run {
+	for _, run := range slices.Backward(runs) {
+		if run.Outcome != runstore.OutcomeReviewed && run.Outcome != runstore.OutcomeReleasePending {
+			return run
+		}
+	}
+	return Run{}
 }
 
 // stop is the one decision that acts on nothing.

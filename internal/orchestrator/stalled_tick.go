@@ -24,7 +24,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/stalled"
 )
 
@@ -217,12 +216,19 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	case stalled.Land:
 		return c.stalledLand(ctx, w, read)
 	default:
-		note, question := stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs)
 		if d.Reason == stalled.ReasonUpstream {
-			refs := " " + strings.Join(append(open, unbumped...), ", ")
-			note, question = note+refs, question+" Upstream:"+refs+"."
+			// Only waiting: nothing is recorded and a later tick looks again. The
+			// item is held so this cycle's plan and ladder start no run for it.
+			key := claimKey(c.state.AgentID, w)
+			c.held[key] = true
+			if c.waiting == nil {
+				c.waiting = map[string]bool{}
+			}
+			c.waiting[key] = true
+			c.rep.Waited++
+			return nil
 		}
-		return c.stalledStop(ctx, w, note, question)
+		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
 	}
 }
 
@@ -468,8 +474,6 @@ func stalledStopReason(r stalled.Reason) string {
 		return "it is a security path, and only a person may land one"
 	case stalled.ReasonKeptDraft:
 		return "kept a draft on request (`--draft`); a person decides"
-	case stalled.ReasonUpstream:
-		return "an upstream is not merged, or its release is not yet taken"
 	default:
 		return "no run of ours is on it"
 	}
@@ -506,14 +510,14 @@ func stalledLandRefusedQuestion(w WorkItem, code string) string {
 }
 
 // stalledRunClasses is the failure class of each of the pull request's attempts,
-// oldest first, as the records write them (SF1). A review run is not an attempt
-// and carries the class of no attempt, and a run that names no class is left
+// oldest first, as the records write them (SF1). A run that is no attempt
+// (stalled.Run.Attempt) and a run that names no class are left
 // out: what this answers is the class the rule read, not a placeholder for one
 // it did not.
 func stalledRunClasses(runs []stalled.Run) string {
 	var parts []string
 	for _, r := range runs {
-		if r.Outcome == runstore.OutcomeReviewed || r.Class == "" {
+		if !r.Attempt() || r.Class == "" {
 			continue
 		}
 		parts = append(parts, string(r.Class))
