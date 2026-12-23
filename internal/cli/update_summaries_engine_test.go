@@ -34,7 +34,7 @@ func TestStageSummariesEngine(t *testing.T) {
 		r.res.Applied = true
 		r.res.Changes = &infra.PlanCounts{Creates: 3, Updates: 1, Deletes: 1, Replaces: 1}
 	}, nil, nil)
-	if want := "4 resources"; out.Summary != want {
+	if want := "4 cloud resources changed"; out.Summary != want {
 		t.Errorf("Summary = %q, want %q", out.Summary, want)
 	}
 	out = applyEngine(t, func(r *initRun) { r.res.Applied = true }, nil, nil)
@@ -62,6 +62,77 @@ func TestStageSummariesEngineLeavesDetail(t *testing.T) {
 		if out.Summary != "" || out.Detail == "" || out.Changed {
 			t.Errorf("%s outcome = %+v, want a Detail and no Summary", name, out)
 		}
+	}
+}
+
+func TestResourcesTextAddsUp(t *testing.T) {
+	for _, c := range []struct {
+		counts infra.PlanCounts
+		want   string
+	}{
+		{infra.PlanCounts{Updates: 5}, "5 cloud resources updated"},
+		{infra.PlanCounts{Updates: 1}, "1 cloud resource updated"},
+		{infra.PlanCounts{Creates: 1}, "1 cloud resource changed"},
+		{infra.PlanCounts{Creates: 1, Deletes: 1, Replaces: 1}, "1 cloud resource changed"},
+		{infra.PlanCounts{Updates: 1, Deletes: 1}, "2 cloud resources changed"},
+	} {
+		if got := resourcesChanged(&c.counts); got != c.want {
+			t.Errorf("resourcesChanged(%+v) = %q, want %q", c.counts, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		a, b bool
+		want string
+	}{
+		{false, false, "3 cloud resources updated"},
+		{true, false, "3 cloud resources changed"},
+		{false, true, "3 cloud resources changed"},
+	} {
+		e, out, _ := screenRun(t)
+		e.endScreen(&initflow.Result{Stages: []initflow.StageResult{
+			{Name: initflow.Installation, State: initflow.Changed, Summary: resourcesText(1, c.a)},
+			{Name: initflow.Compute, State: initflow.Changed, Summary: resourcesText(2, c.b)},
+		}})
+		if !strings.Contains(out.String(), "Infrastructure  "+c.want+"\n") {
+			t.Errorf("want %q in:\n%s", c.want, out)
+		}
+	}
+}
+
+// A Firebase-root apply is counted on the summary and not in --json's changes.
+func TestFirebaseRootDeleteIsCounted(t *testing.T) {
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.Firebase,
+		run: func(context.Context) error {
+			r.res.Applied, r.res.Changes = true, &infra.PlanCounts{}
+			r.countExtra(infra.PlanCounts{Deletes: 1})
+			return nil
+		}}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 cloud resource changed"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
+	}
+	if *r.res.Changes != (infra.PlanCounts{}) {
+		t.Errorf("res.Changes = %+v, want it untouched", *r.res.Changes)
+	}
+}
+
+func TestCredentialsServiceSummary(t *testing.T) {
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.CredentialsService,
+		run: func(context.Context) error {
+			r.res.Applied, r.res.Changes = true, &infra.PlanCounts{Updates: 3}
+			return nil
+		}}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "credentials service updated"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
 	}
 }
 

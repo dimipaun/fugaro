@@ -1174,6 +1174,9 @@ func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time
 	if slipRouteAbsent(resp.StatusCode) {
 		return "", time.Time{}, errStorageRouteAbsent
 	}
+	if gateway.RunEndedAnswer(resp.StatusCode, data) {
+		r.runEnded()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", time.Time{}, fmt.Errorf("the credentials service refused this run's storage token (%d): run fugaro update for this repository, then %s", resp.StatusCode, claimAgain)
 	}
@@ -2585,6 +2588,7 @@ func (r *run) serviceTokens(ctx context.Context) (*github.ServiceTokens, error) 
 		RunIDToken: r.runIDToken,
 		Job:        job,
 		Now:        r.d.Now,
+		RunEnded:   r.runEnded,
 	}, nil
 }
 
@@ -2755,6 +2759,7 @@ func (r *run) startProxiedGit(ctx context.Context) error {
 			Job:        job,
 			RunIDToken: r.runIDToken,
 			IDToken:    func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, service) },
+			RunEnded:   r.runEnded,
 		},
 		Log: r.d.Log,
 	}

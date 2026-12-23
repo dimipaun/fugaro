@@ -1215,6 +1215,9 @@ type initRun struct {
 	// call's own outcome beside the pair above, and what the stage says
 	// "unchanged" for.
 	rootSkipped bool
+	// extraCounts is what a stage's applies changed outside res.Changes, which
+	// is --json's and stays the installation root's: the summary adds the two.
+	extraCounts infra.PlanCounts
 	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
 	// taken down (D3450, D3456), or a plan the guard left because a run is

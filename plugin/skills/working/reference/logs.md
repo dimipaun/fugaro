@@ -52,3 +52,7 @@ Don't dump the log. Quote only the lines that matter. If the run failed or halte
 
 - No entries yet: the run may still be `launching` or `pending`. Check `fugaro runs ls --json` and try again in a minute.
 - A failed log read: the CLI warns and prints what it has. The user's Cloud Logging access, or the project's log isolation, may be the cause. Tell them what the CLI said.
+
+## Local runs
+
+A run may execute on the launching machine instead of the cloud; the command is the same, and a launch that cannot run there goes to the cloud with one line saying why. To turn it on: `fugaro settings set local_runs.max_jobs N` (this machine, default 0; yours to write) and the project's `local_runs.mode` (`off` by default; `fugaro settings set local_runs.mode no-secrets` or `all` is the owner's, at their own terminal). A local run's logs are on the machine it runs on: `fugaro logs <run>` there.

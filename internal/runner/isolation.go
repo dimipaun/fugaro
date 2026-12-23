@@ -106,7 +106,7 @@ func (r *run) agentFence(stage string) []string {
 // unfencedRefusal refuses an agent stage with no fence on a local run: it
 // would reach the person's LAN and read the run's identity.
 func (r *run) unfencedRefusal(stage string) error {
-	if !r.isolated() || !dockerLocal(r.jobEnv) || r.agentFence(stage) != nil {
+	if !r.isolated() || !backend.DockerLocalCodec().On(r.jobEnv) || r.agentFence(stage) != nil {
 		return nil
 	}
 	return fmt.Errorf("stage %s can't be isolated, so a local run refuses it: launch this run in the cloud", stage)

@@ -690,7 +690,7 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &copyPlan{lc: lc, store: store, before: before, root: root, held: map[string]*copyHold{}}
+	p := &copyPlan{lc: lc, store: store, before: before, root: root, held: map[string]*copyHold{}, projects: e.r.bbProjects(lc)}
 	for _, pair := range pairs {
 		row, err := p.read(ctx, e, pair, held)
 		if err != nil {
@@ -1267,12 +1267,12 @@ func (p *copyPlan) projectKeyReaches(ctx context.Context, repo string) (bool, er
 	}
 	if p.projects == nil {
 		p.projects = newBBProjects(p.lc)
-		// One ask for every repository the config lists.
-		for _, e := range entry.AllowDataTo {
-			for r, c := range p.lc.Repos {
-				if c.Provider == gitprov.KindBitbucket {
-					p.projects.Want([]string{gitprov.KindBitbucket + "/" + strings.ToLower(e)}, gitprov.KindBitbucket+"/"+strings.ToLower(r))
-				}
+	}
+	// One ask for every repository the config lists.
+	for _, e := range entry.AllowDataTo {
+		for r, c := range p.lc.Repos {
+			if c.Provider == gitprov.KindBitbucket {
+				p.projects.Want([]string{gitprov.KindBitbucket + "/" + strings.ToLower(e)}, gitprov.KindBitbucket+"/"+strings.ToLower(r))
 			}
 		}
 	}
