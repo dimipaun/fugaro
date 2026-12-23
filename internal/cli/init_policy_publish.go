@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -1579,6 +1581,48 @@ func policyCraftWidening(old, new *projectpolicy.Policy, lc *localcfg.Config) []
 		}
 		out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 	}
+	return append(out, effortWidening(old, new)...)
+}
+
+// effortWidening is the crafts and engine crafts whose effective effort new
+// raises over old. An unset effort counts as high, the model API's own default.
+func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || new == nil {
+		return nil
+	}
+	var out []policyCeiling
+	add := func(member, was, now string) {
+		rank := func(e string) int {
+			if e == "" {
+				e = "high"
+			}
+			return slices.Index(config.Efforts, e)
+		}
+		if rank(now) > rank(was) {
+			out = append(out, policyCeiling{Member: member, Was: cmp.Or(was, "(not set)"), Now: cmp.Or(now, "(not set)")})
+		}
+	}
+	var was, now config.Crafts
+	if old.Crafts != nil {
+		was = *old.Crafts
+	}
+	if new.Crafts != nil {
+		now = *new.Crafts
+	}
+	for _, craft := range config.CraftNames {
+		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
+	}
+	// A removed engine is unknownWidening's.
+	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
+		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
+		for _, craft := range config.CraftNames {
+			x, y := a.Of(craft).Effort, b.Of(craft).Effort
+			if x == "" && y == "" {
+				continue // the crafts' own line above says it
+			}
+			add("engines "+name+" "+craft+".effort", cmp.Or(x, was.Inherited(craft).Effort), cmp.Or(y, now.Inherited(craft).Effort))
+		}
+	}
 	return out
 }
 
@@ -1881,6 +1925,28 @@ func withoutAdmittedReach(old, new *projectpolicy.Policy) *projectpolicy.Policy 
 	return &c
 }
 
+// withoutEfforts is the catalog with no effort, and no craft left empty by that.
+func withoutEfforts(cat config.Engines) config.Engines {
+	out := maps.Clone(cat)
+	for name, e := range out {
+		crafts := maps.Clone(e.Crafts)
+		for craft, c := range crafts {
+			c.Effort = ""
+			if c == (config.Craft{}) {
+				delete(crafts, craft)
+			} else {
+				crafts[craft] = c
+			}
+		}
+		if len(crafts) == 0 {
+			crafts = nil
+		}
+		e.Crafts = crafts
+		out[name] = e
+	}
+	return out
+}
+
 // unreadPools is the pools both sides name, without what the craft classifier
 // reads, in name order.
 func unreadPools(pools, other []config.Pool) []config.Pool {
@@ -1926,7 +1992,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	if p.Crafts != nil {
 		crafts := *p.Crafts
 		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {
-			craft.Access = ""
+			craft.Access, craft.Effort = "", "" // effortWidening reads the efforts
 		}
 		c.Crafts = nil
 		if crafts != (config.Crafts{}) {
@@ -1941,6 +2007,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 			c.Credentials = &cred
 		}
 	}
+	c.Engines = withoutEfforts(p.Engines)
 	c.CraftPools = unreadPools(p.CraftPools, other.CraftPools)
 	if p.ModelRouting != nil {
 		routed := *p.ModelRouting
@@ -1998,7 +2065,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 		return false
 	}
 	old, new, err := m.judged()
-	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyAccountWidening(old, new)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
+	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyAccountWidening(old, new)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(effortWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that

@@ -179,6 +179,12 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 		}
 		p.body = body
 	}
+	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
+		after, err := decodedNode(p.body)
+		if err != nil || len(policyLooseningBetween(node, after, lc)) > 0 {
+			return nil, &effortPublishSkip{reason: "a raised craft effort needs a terminal: run " + selfCommand() + " update at one", undone: true}
+		}
+	}
 	return p, nil
 }
 
