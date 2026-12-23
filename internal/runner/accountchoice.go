@@ -296,6 +296,24 @@ func (r *run) recordStageEffort(stage string) {
 	r.rec.StageEfforts[stage] = effort
 }
 
+// recordStageMaxOutput writes the output limit the stage is pinned to into the
+// record; a stage with no pin or no limit is absent.
+func (r *run) recordStageMaxOutput(stage string) {
+	n := r.stageMaxOutput(stage)
+	if n == 0 || r.stagePins(stage) == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rec == nil {
+		return
+	}
+	if r.rec.StageMaxOutput == nil {
+		r.rec.StageMaxOutput = map[string]int64{}
+	}
+	r.rec.StageMaxOutput[stage] = n
+}
+
 // stageAccountCandidates is the ordered list this stage's walk stands on: the
 // accounts the repository is admitted to, in the order `fugaro accounts ls`
 // prints them, narrowed — for a stage that runs in a job of its own — to the

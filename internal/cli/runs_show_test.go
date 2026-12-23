@@ -1174,3 +1174,24 @@ func TestRunsShowStageEfforts(t *testing.T) {
 		t.Errorf("stage_efforts = %v", doc.StageEfforts)
 	}
 }
+
+func TestRunsShowStageMaxOutput(t *testing.T) {
+	f := showRig(t)
+	rec := showRecord(t, f, showTip)
+	rec.StageMaxOutput = map[string]int64{"implement": 50000, "review": 8192}
+	writeRecord(t, f, showTip, rec)
+	out, errOut, err := execute(t, "runs", "show", "--json", showTip)
+	if err != nil {
+		t.Fatalf("runs show --json: %v (%s)", err, errOut)
+	}
+	validateRunsShowDoc(t, out)
+	var doc struct {
+		StageMaxOutput map[string]int64 `json:"stage_max_output"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.StageMaxOutput["implement"] != 50000 || doc.StageMaxOutput["review"] != 8192 {
+		t.Errorf("stage_max_output = %v", doc.StageMaxOutput)
+	}
+}
