@@ -576,7 +576,7 @@ statement), or that the console draws the class (it does not; §4).
 
 ---
 
-## 6. Check 350 — the live check (owner-run, NOT RUN)
+## 6. Check 350 — the live check (owner-run; steps 1 to 4 passed 2026-12-23, 5 and 6 waived)
 
 **Six steps on the sandbox installation and the sandbox repository only, never the repository the
 owner's own work runs in.** No agent runs any step of it: every live check in this repository is
