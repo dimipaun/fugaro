@@ -19,6 +19,7 @@ import (
 	"time"
 
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // The review job's mutation check (D885, D891(a), spec §2): one mutant, one
@@ -175,7 +176,11 @@ func mutationChildEnv(env []string) []string {
 // and test is a test name, quoted so that it can only ever match the test it
 // names rather than a pattern.
 func runMutationChild(ctx context.Context, env []string, dir, pkg, test string) mutationChildResult {
-	argv := slices.Concat(slices.Clone(mutationFence),
+	fence := slices.Clone(mutationFence)
+	if len(fence) > 0 {
+		fence[0], _ = toolpath.Look(fence[0]) // "" on a refusal starts nothing
+	}
+	argv := slices.Concat(fence,
 		[]string{"go", "test", "-count=1", "-run", "^" + regexp.QuoteMeta(test) + "$", pkg})
 	ctx, cancel := context.WithTimeoutCause(ctx, mutationDeadline, errMutationTimeout)
 	defer cancel()
@@ -488,7 +493,11 @@ func (r *run) runMutationCheck(ctx context.Context) error {
 		return fmt.Errorf("%w: the run resolved %d pull requests, and a mutation check needs the one worktree a single head is checked out into", errMutationRefused, len(r.reviewHeads))
 	}
 	if len(mutationFence) > 0 {
-		if _, err := exec.LookPath(mutationFence[0]); err != nil {
+		bin, err := toolpath.Look(mutationFence[0])
+		if err == nil {
+			_, err = exec.LookPath(bin)
+		}
+		if err != nil {
 			return fmt.Errorf("%w: this container has no %s to fence the mutant with, and a mutant never runs unfenced (U7): %v", errMutationRefused, mutationFence[0], err)
 		}
 	}

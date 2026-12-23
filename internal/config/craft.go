@@ -77,6 +77,9 @@ type Craft struct {
 	// Effort is the effort this craft's stages run at, "" for the craft it
 	// inherits from; project-only (D4632), one of Efforts.
 	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
+	// MaxOutputTokens is this craft's own per-call output limit, 0 for unset;
+	// project-only (D4923), 0 to MaxOutputTokensLimit.
+	MaxOutputTokens int64 `yaml:"max_output_tokens,omitempty" json:"max_output_tokens,omitempty"`
 }
 
 // Crafts is fugaro.yaml's `agent.crafts` and the project layer's
@@ -914,7 +917,8 @@ func ValidatePublishedPools(pools []Pool, creds []Credential) []Problem {
 }
 
 // ValidateCrafts reports every rule a crafts block breaks that its own block
-// can answer: each set access is a credential or pool name of the right shape.
+// can answer: each set access is a credential or pool name of the right shape,
+// and each output limit is in range.
 // Whether the name is defined is not asked here — a repository's file names
 // credentials the project's layers hold, and a document that has no
 // credentials block has no answer to give (the resolver's business, MC2).
@@ -922,6 +926,9 @@ func ValidateCrafts(c Crafts) []Problem {
 	var ps []Problem
 	for _, name := range CraftNames {
 		craft := c.Of(name)
+		if n := craft.MaxOutputTokens; n < 0 || n > MaxOutputTokensLimit {
+			ps = append(ps, Problem{Path: "agent.crafts." + name + ".max_output_tokens", Message: fmt.Sprintf("must be between 0 and %d (0 is unset)", MaxOutputTokensLimit)})
+		}
 		if craft.Access == "" {
 			continue
 		}

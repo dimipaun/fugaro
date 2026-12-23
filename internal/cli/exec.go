@@ -33,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/selfupgrade"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 type execOptions struct {
@@ -263,13 +264,29 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	// The claude the image carries is the one the image was built with, which
 	// a Fugaro release that pins a newer one leaves behind (D3466). The
 	// release's own is fetched here, before any stage runs.
-	claude, err := upgradeClaude(ctx, cmd, store, runID, o.claudeBin, platform, log)
+	// In a job image that keeps its tools root-owned, the runner starts its
+	// own only from there (#6464).
+	if platform.InCloud() && !toolpath.Enforce() {
+		log.Info("tools: this image predates the tool location check; fugaro update rebuilds it")
+	}
+	claudeBin, err := toolpath.Look(o.claudeBin)
+	if err != nil {
+		return recordExecFailure(ctx, cmd, store, runID, err.Error(), time.Now)
+	}
+	claude, err := upgradeClaude(ctx, cmd, store, runID, claudeBin, platform, log)
 	if err != nil {
 		return err
 	}
+	// The release's install is named outright: a stage with no fence resolves
+	// a bare name on the runner's own PATH, which finds the image's old one.
+	// The run's user owns that file, so the checksum before every stage is what
+	// guards it.
+	if claude.Exe != "" && o.claudeBin == "claude" {
+		claudeBin = claude.Exe
+	}
 	prices := execPrices(platform, os.Getenv, warn)
 	rec, runErr := execRun(ctx, runner.Deps{
-		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: o.claudeBin},
+		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: claudeBin},
 		WorkDir: workDir, Remote: o.remote, StateDir: stateDir, Env: env,
 		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
 		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"), ClaimedToken: claimed, CacheRoot: cacheRoot,

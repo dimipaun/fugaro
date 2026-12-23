@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -68,6 +69,9 @@ follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
 
+A craft's output limit inherits as its model does, and only the installation's
+own config sets it: fugaro settings set crafts.<craft>.max_output_tokens N.
+
 The read is offline: it reads this checkout's fugaro.yaml, the installation's
 own config and the project layer file the last cloud read cached, and reaches
 no bucket, no database and no host.`,
@@ -94,7 +98,7 @@ func newCraftLsCmd() *cobra.Command {
 	var o craftLsOptions
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "Show each craft's effective model, the chain it goes out on, and where the model came from",
+		Short: "Show each craft's model, chain and output limit, and where each came from",
 		Args:  cobra.NoArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return runCraftLs(cmd, &o) },
 	}
@@ -138,6 +142,10 @@ type craftLsRow struct {
 	// where it came from, spelled as ModelFrom is; both absent when none is set.
 	Effort     string `json:"effort,omitempty"`
 	EffortFrom string `json:"effort_from,omitempty"`
+	// MaxOutput is the craft's per-call output limit and MaxOutputFrom where it
+	// came from; both absent when none is set.
+	MaxOutput     int64  `json:"max_output_tokens,omitempty"`
+	MaxOutputFrom string `json:"max_output_tokens_from,omitempty"`
 	// Chain is where this craft's calls go out: the sources of the entry the
 	// project's routing table resolves Model to, in the order the project wrote
 	// them, first usable one wins, each spelled the way `fugaro routing ls`
@@ -204,6 +212,7 @@ func runCraftLs(cmd *cobra.Command, o *craftLsOptions) error {
 		doc.Crafts = append(doc.Crafts, craftLsRow{
 			Craft: name, Model: e.Model, ModelFrom: e.ModelFrom,
 			Effort: e.Effort, EffortFrom: e.EffortFrom,
+			MaxOutput: e.MaxOutput, MaxOutputFrom: e.MaxOutputFrom,
 			Chain: chain, ChainProblem: chainWhy,
 			Servable: why == "", ModelProblem: why,
 		})
@@ -284,10 +293,11 @@ func craftLsSpread(lc *localcfg.Config) bool {
 // may create either (F12, D1628). The project layer file carries crafts alone,
 // and only their models: config.Scopes refuses a craft access there, since
 // anyone who can write the runs bucket can write that file.
-// craftNoEffort drops the efforts a repository's file or the project layer
-// holds: a run reads effort from the engine and the node alone (D4643).
+// craftNoEffort drops the efforts and output limits a repository's file or the
+// project layer holds: a run reads neither from them (D4643, D4923).
 func craftNoEffort(c config.Crafts) config.Crafts {
 	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort = "", "", "", "", ""
+	c.Coder.MaxOutputTokens, c.Review.MaxOutputTokens, c.SeniorReview.MaxOutputTokens, c.SecurityReview.MaxOutputTokens, c.MergeJudge.MaxOutputTokens = 0, 0, 0, 0, 0
 	return c
 }
 
@@ -510,7 +520,7 @@ func writeCraftLs(cmd *cobra.Command, doc craftLsDoc) error {
 	}
 	fmt.Fprintln(w)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "CRAFT\tMODEL\tMODEL FROM\tEFFORT\tEFFORT FROM\tCHAIN\tSERVES")
+	fmt.Fprintln(tw, "CRAFT\tMODEL\tMODEL FROM\tEFFORT\tEFFORT FROM\tMAX OUTPUT\tMAX OUTPUT FROM\tCHAIN\tSERVES")
 	for _, r := range doc.Crafts {
 		model := r.Model
 		if model == "" {
@@ -534,9 +544,14 @@ func writeCraftLs(cmd *cobra.Command, doc craftLsDoc) error {
 		if effort == "" {
 			effort, effortFrom = "—", "—"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		maxOutput, maxOutputFrom := "—", "—"
+		if r.MaxOutput != 0 {
+			maxOutput, maxOutputFrom = strconv.FormatInt(r.MaxOutput, 10), r.MaxOutputFrom
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			cellOneLine(r.Craft), cellOneLine(model), cellOneLine(r.ModelFrom),
 			cellOneLine(effort), cellOneLine(effortFrom),
+			cellOneLine(maxOutput), cellOneLine(maxOutputFrom),
 			cellOneLine(chain), oneLine(serves))
 	}
 	if err := tw.Flush(); err != nil {

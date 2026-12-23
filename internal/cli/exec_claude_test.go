@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/selfupgrade"
@@ -139,6 +140,11 @@ func TestExecUpgradesClaude(t *testing.T) {
 	first := strings.SplitN(deps.PathPrepend, string(os.PathListSeparator), 2)[0]
 	if first != deps.ClaudeDir {
 		t.Fatalf("the agent's PATH starts with %q, not the release's claude %s", first, deps.ClaudeDir)
+	}
+	// Named outright: a stage with no fence would resolve a bare "claude" on
+	// the runner's own PATH, which holds the image's old one.
+	if a, ok := deps.Agent.(agent.Claude); !ok || a.Bin != filepath.Join(deps.ClaudeDir, selfupgrade.ClaudeName) {
+		t.Fatalf("the agent starts %#v, not the release's claude", deps.Agent)
 	}
 	want := "/" + selfupgrade.ClaudeVersion + "/linux-"
 	if got := host.paths(); len(got) != 1 || !strings.HasPrefix(got[0], want) {

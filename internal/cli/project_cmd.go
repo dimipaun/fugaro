@@ -1631,6 +1631,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// config carries them, so a file that states a catalog or a pick is the
 	// operator's own edit and wins the names and the members it writes.
 	pol.Engines, pol.Engine = publishedEngines(lc, old)
+	warns = append(warns, engineMaxOutputWarns(lc)...)
 	// The designated repository for committed reports is the owner's own word
 	// about where every report of the project lands (D2750, D2751;
 	// periodic-reviews R14), and the local config is its carrier, the binaries
@@ -1981,8 +1982,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		return node
 	}
 	// While images or the credentials service predate this release the node
-	// takes no effort from the file: an older reader refuses it (D4644), so the
-	// node's own stands.
+	// takes no effort or output limit from the file: an older reader refuses
+	// either (D4644, R9), so the node's own stands.
 	held := effortHeld(lc)
 	out := config.Crafts{}
 	for _, name := range config.CraftNames {
@@ -1995,7 +1996,7 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		}
 		c := lc.Crafts.Of(name)
 		if held {
-			c.Effort = ""
+			c.Effort, c.MaxOutputTokens = "", 0
 		}
 		if node != nil {
 			q := node.Of(name)
@@ -2007,6 +2008,9 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 			}
 			if c.Effort == "" {
 				c.Effort = q.Effort
+			}
+			if c.MaxOutputTokens == 0 {
+				c.MaxOutputTokens = q.MaxOutputTokens
 			}
 		}
 		out = withCraft(out, name, c)
@@ -2160,6 +2164,7 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		}
 		held := effortHeld(lc)
 		for name, e := range lc.Engines {
+			e = withoutEngineMaxOutput(e)
 			if held {
 				e = withoutEngineEffort(e, cat[name])
 			}
@@ -2211,6 +2216,36 @@ func withoutEngineEffort(e, node config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
 		c.Effort = node.Crafts[name].Effort
+		if c != (config.Craft{}) {
+			crafts[name] = c
+		}
+	}
+	e.Crafts = nil
+	if len(crafts) > 0 {
+		e.Crafts = crafts
+	}
+	return e
+}
+
+// engineMaxOutputWarns names each engine craft output limit a publish leaves out.
+func engineMaxOutputWarns(lc *localcfg.Config) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(lc.Engines)) {
+		for _, craft := range config.CraftNames {
+			if lc.Engines[name].Crafts[craft].MaxOutputTokens != 0 {
+				out = append(out, fmt.Sprintf("engines.%s.crafts.%s.max_output_tokens is not published: set crafts.%s.max_output_tokens", name, craft, craft))
+			}
+		}
+	}
+	return out
+}
+
+// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
+// craft that held only one dropped.
+func withoutEngineMaxOutput(e config.Engine) config.Engine {
+	crafts := make(map[string]config.Craft, len(e.Crafts))
+	for name, c := range e.Crafts {
+		c.MaxOutputTokens = 0
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
