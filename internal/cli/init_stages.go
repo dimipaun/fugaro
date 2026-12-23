@@ -490,7 +490,7 @@ func initStages(e *initEngine) []initflow.Stage {
 	// fixed (initflow.CredentialsCopy has the window). It is registered for
 	// both doors, like the service's own stage: an installation that has not
 	// turned the service on skips it with one line.
-	stages = append(stages, newCredentialsCopyStage(e))
+	stages = append(stages, reviewKeyStage{newCredentialsCopyStage(e)})
 	// The re-checks of what was read before the service moved, in a slot of
 	// their own (initflow.Reread).
 	stages = append(stages, projectPinsStage{newRereadStage(e)})
