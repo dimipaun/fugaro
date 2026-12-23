@@ -40,15 +40,29 @@ func retiredProfileAllowRepos(src []byte) []string {
 
 // policyRefusedRepos is each of the config's repositories (its repos: and a
 // retired profile's allow_repos) the published allow-list does not admit, once.
-// A pattern entry counts as admitted when the list admits it as a subject.
-func policyRefusedRepos(lc *localcfg.Config, retired, allow []string) []string {
-	var out []string
-	for _, c := range append(doctorCanonicalRepos(lc), retired...) {
-		if !projectpolicy.AdmitRepo(allow, c) && !slices.Contains(out, c) {
+// A pattern entry counts as admitted when the list admits it as a subject. A
+// repository whose project lookup failed is not refused: unlooked says why.
+func policyRefusedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Config, retired []string, p *projectpolicy.Policy) (out []string, unlooked error) {
+	repos := append(doctorCanonicalRepos(lc), retired...)
+	projects.Want(p.AllowRepos, repos...)
+	for _, c := range repos {
+		if slices.Contains(p.AllowRepos, c) || slices.Contains(out, c) {
+			continue
+		}
+		var ok bool
+		var err error
+		if isCanonical(c) {
+			ok, err = projectpolicy.AdmitRepoIn(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, c)
+		} else {
+			ok = projectpolicy.AdmitRepo(p.AllowRepos, c)
+		}
+		if err != nil {
+			unlooked = err
+		} else if !ok {
 			out = append(out, c)
 		}
 	}
-	return out
+	return out, unlooked
 }
 
 // enrolCommand is the one command that admits a repository; a pattern is
@@ -98,7 +112,11 @@ func (e *initEngine) nameUnadmittedRepos(ctx context.Context) {
 			retired = retiredProfileAllowRepos(src)
 		}
 	}
-	for _, line := range unadmittedLines(policyRefusedRepos(e.lc, retired, p.AllowRepos), e.lc.Name) {
+	refused, unlooked := policyRefusedRepos(ctx, r.bbProjects(e.lc), e.lc, retired, p)
+	for _, line := range unadmittedLines(refused, e.lc.Name) {
 		r.warn(line)
+	}
+	if unlooked != nil {
+		r.warn(unlooked.Error())
 	}
 }

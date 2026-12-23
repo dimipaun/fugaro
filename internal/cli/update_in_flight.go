@@ -1103,7 +1103,11 @@ func (e *initEngine) sharedRootRetires(ctx context.Context) bool {
 	// makes no call at all.
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		provider := lc.Repos[name].Provider
-		if provider == "" || !infra.SharedRepo(policy, provider, name) {
+		if provider == "" {
+			continue
+		}
+		// An unknown admission is named: this clause errs toward saying more.
+		if shared, err := infra.SharedRepoIn(ctx, e.r.bbProjects(lc), policy, provider, name); err == nil && !shared {
 			continue
 		}
 		slug, err := task.Slug(provider, name)

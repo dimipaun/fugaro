@@ -791,6 +791,9 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 // initRun is one run of the converge, whichever front door it is (task
 // W2.1: the verb it used to name was `init`, which is a tombstone now).
 type initRun struct {
+	// projects is this run's one Bitbucket project lookup (bbProjects).
+	projects *bbProjects
+
 	cmd *cobra.Command
 	o   *initOptions
 	w   io.Writer // the human-readable account: stdout, or stderr with --json
@@ -5976,6 +5979,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	r.projects.retry()
 	// An earlier step of this run (the catalog guard, the default profile) may
 	// have rewritten the file since it was read: build on its bytes, or the
 	// write would drop that edit and the stale-write check would refuse it.
@@ -7455,7 +7459,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	in.Policy = repoPolicyInput(lc, p, found, err)
 	policyHoldCause := repoPolicyHoldCause(lc, err)
 	if o.forget {
-		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
+		shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), in.Policy, cfg.Git.Provider, repo)
+		if err != nil {
+			return userErr("%v; nothing was forgotten", err)
+		}
+		if shared {
 			// M7, D2312 as amended: a repository a deployed profile admits has
 			// no root of its own for this door to have applied, so removing it
 			// is the config change alone.
@@ -7540,7 +7548,14 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// decided by; a read that could not be made names nothing, so nothing is
 	// dropped — the direction both halves fail in.
 	in.CopiedWorkflowSecrets = r.workflowSecretsCopiedForPlan(ctx, lc)
+	in.Projects = r.bbProjects(lc)
 	if spec, err = infra.Repo(in); err != nil {
+		// A failed project lookup skips this repository, never the update.
+		var lookup *bbLookupError
+		if errors.As(err, &lookup) {
+			r.warn(lookup.Error() + "; its entry is left as it was")
+			return finish()
+		}
 		return initErr(err)
 	}
 	printWorkflowWarnings(r, spec)
