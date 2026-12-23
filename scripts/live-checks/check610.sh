@@ -1,81 +1,26 @@
 #!/usr/bin/env bash
-# Check 610 — the review-only job: `fugaro review --pr N` on a repository whose
-# project publishes no profiles and whose workflow is baked.
+# Check 610 — `fugaro review --pr N` on a repository whose workflow is baked
+# (docs/review-job/implementation-plan.md, RJ9; the number is that work's own).
 #
-# Plan task RJ9 of docs/review-job/implementation-plan.md writes this check; the
-# number is that work's own (its README.md reserves 610-619). What it settles is
-# read from the outside and nowhere else: the four UNVERIFIED items of
-# docs/review-job/reconciliation.md that only a live installation can answer —
-# **U1**, the base-image review path for a baked-image repository (D2388's "yes
-# for now"); **U2**, that a project with no profiles admits the default account to
-# a repository (F4); **U3**, the default account when the project's auth is an API
-# key or Vertex; and **U4**, a live `terraform apply` with no project jobs (the
-# golden plan test exists, a real apply is the owner's). Everything the owner
-# ruled on 2026-11-13 and 2026-11-14 is merged code; whether a review really works
-# out of the box on such a repository is an answer of a live installation. So this
-# check opens ONE throwaway pull request in a SANDBOX GitHub repository and
-# launches ONE `fugaro review --pr N` on it, then reads back what the installation,
-# the run and the credentials service wrote about it.
+# A review runs on the profile job the repository's runs use. The check opens ONE
+# throwaway pull request in a SANDBOX GitHub repository, launches ONE review of it
+# and reads back:
 #
-# What it measures:
+#   * the checkout: GitHub origin, clean tree, its installation (`fugaro doctor
+#     --json`), every workflow `checkout: baked` and no `profiles:` key;
+#   * the published policy: it admits the repository, a profile serves it and the
+#     budget mode is set;
+#   * the launch: a `fugaro-p-…` job that `gcloud run jobs list` carries, as the
+#     account 'default', and that job mounts no GitHub App key;
+#   * the run's row: `succeeded`, outcome `reviewed`, this pull request;
+#   * the artifact (`fugaro review show`): this run, this pull request, a head
+#     commit and a verdict;
+#   * U3 (`gcloud logging read`): the credentials service served the review's first model call, and the
+#     credential's NAME (the routing table picks it).
 #
-#   * the sandbox checkout: it is a Fugaro repository's checkout and its own origin
-#     is a GITHUB repository (anything else is refused by name: this is the GitHub
-#     half, and the Bitbucket half is Check 611), the working tree is clean and the
-#     project, region and installation it belongs to are read from the checkout
-#     itself (`fugaro doctor --json`), so the check measures the installation you
-#     work in rather than one it guessed;
-#   * the checkout's own `fugaro.yaml`, resolved (`fugaro config show --json`):
-#     EVERY workflow's `checkout` is `baked` (config.CheckoutBaked; a `clone` or
-#     `shared` workflow clones at launch and is a different job), the file carries
-#     no `profiles:` key at all (a project's profiles are the owner's, written in
-#     the project's config and published, never in a repository's file). A baked,
-#     profile-less repository is the case this check exists for: it
-#     resolves no shared coding job, so the launch has to reach the review-only job
-#     instead of refusing;
-#   * the published policy (`fugaro project policy show --json`): it carries NO
-#     profiles block (the project is the profile-less one the plan names, and it is
-#     what makes the run below an answer about the implicit review job), it admits
-#     the repository to the project, its budget mode is one the gateway exists in
-#     (`observe` or `enforce` — off is not a mode any more, D3009: the gateway is
-#     the only route to the credentials service), and its `accounts` block does or
-#     does not admit the default account
-#     to this repository — which is U2, the row below;
-#   * the installation's jobs, read back with `gcloud run jobs list` BEFORE
-#     anything is launched: the implicit review-only job is deployed
-#     (`fugaro-p-standard-github-default-rev-04644ca962ed`, infra.ImplicitReviewJobName
-#     — the profile, provider and account are the constants, the readable part of
-#     the name is cut to 36 characters before the twelve hex of the hash, and both
-#     are spelled below because a shell script cannot compute that derivation), and
-#     it carries `FUGARO_CREDENTIALS_SERVICE_URL` (the switch,
-#     and the ONLY route to a credential for a job that mounts none), it carries no
-#     `FUGARO_SECRET_ENVS` and no secret volume (a review variant mounts nothing:
-#     its read-only installation token and its reviewer's model calls both come
-#     from the service), and its container image is the installation's base image;
-#   * ONE throwaway pull request this check opens in the sandbox repository: one
-#     file on a branch of its own. `fugaro review --pr N` reviews a pull request,
-#     so the check has to leave one behind, and every run it launches reviews it;
-#   * ONE review run: `fugaro review --pr N` from the checkout. What the launch is
-#     held to: it launched a run (its own `--json` document names it, because a
-#     review's run id is minted by the launcher and cannot be computed here), the
-#     JOB it landed on is the implicit review-only job read above (a review on a
-#     coding job is the thing the launcher's own resolution must never do), and the
-#     account it runs as is the default one (`config.DefaultClaudeAccount`, which is
-#     the only account the implicit job serves, D2385);
-#   * the run's own row, polled with `fugaro runs ls --repo <repo> --pr N --json`
-#     until it is terminal: it ended `succeeded` with outcome `reviewed` and it is a
-#     review of THIS pull request — the run a refusing launcher never gets as far as,
-#     and the whole of what "works out of the box" means;
-#   * what the review wrote (`fugaro review show <run> --json`, the artifact's own
-#     bytes): the signed review artifact of that very review run and that very pull
-#     request, with a head commit and a verdict. That is the review being recorded,
-#     and it names the account and model that wrote it — U3's second reading;
-#   * the credentials service's OWN lines (`gcloud logging read` over
-#     `credsvc: audit`, filtered by the review run's id): the earliest served line
-#     of purpose `forward` — the review's first model call — and the NAME of the
-#     credential that answered it. A review job mounts nothing, so the default
-#     account is the only credential that may answer; a line naming any other (the
-#     project's paid key above all) is the finding U3 exists for.
+# NOT MEASURABLE any more, each an INFO row: U1 (a review no longer runs in the
+# base image), U2 (a project with no profiles cannot launch a review) and U4 (an
+# apply with no project jobs: a review needs a profile job).
 #
 # What it creates: ONE throwaway pull request in the sandbox repository (a branch
 # `chk610-<timestamp>` and one file, left behind: this check holds no credential of
@@ -238,12 +183,6 @@ PROJECT=""
 REGION=""
 ACCOUNT=""
 REPO=""
-BASE_IMAGE=""
-# IMPLICIT_JOB and IMPLICIT_BITBUCKET_JOB are the two derived constants assigned in
-# the inputs block below (nothing here computes them); IMPLICIT_IMAGE is what the job
-# list answers for the one of them that is deployed.
-IMPLICIT_JOB=""
-IMPLICIT_IMAGE=""
 BASE_BRANCH=""
 ORIG_BRANCH=""
 BRANCH=""
@@ -259,8 +198,7 @@ REVIEW_ARTIFACT_ACCOUNT=""
 # SANDBOX_STOP: the checkout could not be read far enough to name the
 # installation — this check's own setup, or a doctor that did not answer — and every
 # row below rests on that installation. CONFIG_STOP and POLICY_STOP are the two
-# premises of the measurement (a baked, profile-less repository of a project that
-# publishes no profiles): a sandbox that is not one answers a question this check
+# premises of the measurement (a baked repository a published profile serves): a sandbox that is not one answers a question this check
 # was not written to ask, so nothing is launched. JOB_STOP likewise: a launch whose
 # job was never read cannot be held to it, and a review is billable.
 SANDBOX_STOP=""
@@ -410,30 +348,17 @@ origin  argv: a git remote URL. Prints the `owner/name` it names and the host it
         on, or `-` for a URL that is not one: the repository this check runs for is
         the one the sandbox checkout's own origin names.
 doctor  argv: a `fugaro doctor --json` document. Prints the installation's name, its
-        GCP project, its region and the base image its local config records
-        (project.base_images.base, localcfg.BaseImages[config.BaseKind] — the image
-        a review-only job is deployed with).
+        GCP project and its region.
 config  argv: a `fugaro config show --json` document. Prints, for every workflow,
         the `checkout` kind it resolves to — `checkout=` as a sorted `name=kind` list
         and `nonbaked=` naming the workflows that are NOT `baked` (an absent key is
         the baked default, config's own defaulting).
 policy  argv: the `fugaro project policy show --json` document, a repository and its
-        provider. Prints how many of the document's PROFILES admit it (U1's and
-        RJ9's premise: a project that publishes no `profiles:` block has none), the
-        policy's own profile count, whether the PROJECT's allow_repos admits it,
-        whether the ACCOUNT block admits the default account to it (U2, F4), and the
-        published budget mode.
-jobs    argv: the installation's job list, the name stem of the implicit review-only
-        job and the two names themselves (infra.ImplicitReviewJobName over the two
-        infra.ImplicitReviewProviders). Reads every `fugaro-p-*` job — how many
-        there are, how many of them ARE one of those two names (a review variant,
-        which the name cannot be read for: gcp.derive cuts the readable part to 36
-        characters, so the account segment of the github one is `default-rev`, never
-        `default-review`) and how many are not (a job of a profile), with their
-        names — and, for the stem, how many jobs carry it and the implicit job's own
-        environment: whether it carries the credentials service's URL, whether it
-        carries FUGARO_SECRET_ENVS or a secret volume (a review variant mounts
-        nothing) and its container image.
+        provider. Prints how many of its PROFILES admit the repository, whether the
+        PROJECT's allow_repos admits it, and the published budget mode.
+jobs    argv: the installation's job list. One `job=<name> appkey=present|absent`
+        line per `fugaro-p-*` job: whether it mounts the GitHub App key, as an
+        environment secret or a volume.
 launch  argv: the `fugaro review --json` document. Prints the run it launched, the
         job the execution landed on and the account it runs as.
 run     argv: the listing's file, a run id. Prints that run's row field by field,
@@ -493,21 +418,8 @@ def rows(path):
     return []
 
 
-def env(spec):
-    out = {}
-    if isinstance(spec, dict):
-        for e in spec.get("env") or []:
-            if isinstance(e, dict) and e.get("name"):
-                out[e["name"]] = e
-    return out
-
-
 def spec_of(doc):
-    """The container spec of a job.
-
-    A Job carries spec.template.spec.template.spec (the v1 shape `gcloud run jobs
-    list` answers), and the known paths are tried in order before the document is
-    searched for the first containers list."""
+    """The container spec of a job, as `gcloud run jobs list` answers it."""
     for path in (("spec", "template", "spec", "template", "spec"),
                  ("spec", "template", "spec"),):
         node = doc
@@ -517,48 +429,22 @@ def spec_of(doc):
                 break
         if isinstance(node, dict) and isinstance(node.get("containers"), list):
             return node
-    return None
+    return {}
 
 
-def containers_of(doc):
+def mounts_app_key(doc):
+    """Whether the job mounts the GitHub App key: an env secretKeyRef or a secret
+    volume naming it. Names only, never a value."""
     spec = spec_of(doc)
-    return (spec.get("containers") or []) if isinstance(spec, dict) else []
-
-
-def carries(containers, name):
-    """Whether any of these containers names that variable at all.
-
-    The presence of the NAME is the reading and never its value: a secret a job
-    mounts is a valueSource reference and one it was handed plainly is a value, and
-    both are the job holding it — a reading that only looked at one of the two would
-    answer "no secret" for a job that had one."""
-    for c in containers:
-        if name in env(c):
-            return True
-    return False
-
-
-def secret_volumes(doc):
-    """The count of volumes a job's pod spec mounts from a Secret.
-
-    A secret can reach a container as an env entry or as a mounted volume, and
-    FUGARO_SECRET_ENVS is only the first route: a review variant that mounts nothing
-    has neither, so both are read."""
-    spec = spec_of(doc)
-    if not isinstance(spec, dict):
-        return 0
-    n = 0
+    refs = []
+    for c in spec.get("containers") or []:
+        for e in c.get("env") or []:
+            ref = (e.get("valueFrom") or {}).get("secretKeyRef") or {}
+            refs.append(ref.get("name"))
     for v in spec.get("volumes") or []:
-        if isinstance(v, dict) and v.get("secret") is not None:
-            n += 1
-    return n
-
-
-def image_of(doc):
-    for c in containers_of(doc):
-        if isinstance(c, dict) and c.get("image"):
-            return c["image"]
-    return ""
+        refs.append((v.get("secret") or {}).get("secretName"))
+        refs.append((v.get("secret") or {}).get("secret"))
+    return any("github-app-key" in str(r) for r in refs if r)
 
 
 def inside(entry, canonical):
@@ -617,13 +503,9 @@ if cmd == "origin":
 elif cmd == "doctor":
     doc = load(sys.argv[2]) or {}
     project = doc.get("project") or {}
-    images = project.get("base_images") or {}
     print("install=%s" % word(project.get("name"), 60))
     print("project=%s" % word(project.get("gcp_project"), 80))
     print("region=%s" % word(project.get("region"), 40))
-    # config.BaseKind is "base", the kind a review-only job is deployed with
-    # (infra's implicitReviewVariant: lc.BaseImage(config.BaseKind)).
-    print("base_image=%s" % text(images.get("base"), 300))
 elif cmd == "config":
     doc = load(sys.argv[2]) or {}
     values = doc.get("values") or []
@@ -668,73 +550,19 @@ elif cmd == "policy":
         eff = pr.get("allow_repos") or project
         if any_admits(eff, canonical):
             names.append(name)
-    accounts = policy.get("accounts") or {}
-    if not isinstance(accounts, dict):
-        accounts = {}
-    # config.DefaultClaudeAccount, which is the account the implicit review-only job
-    # serves (the axis's empty account, D2385).
-    default_entry = accounts.get("default")
-    default_entry = default_entry if isinstance(default_entry, dict) else {}
-    default_repos = default_entry.get("allow_repos") or []
-    admitting = [n for n in sorted(accounts)
-                 if any_admits(((accounts.get(n) or {}).get("allow_repos") or []), canonical)]
     print("proj_admits=%s" % ("yes" if any_admits(project, canonical) else "no"))
     print("profiles=%s" % len(names))
     print("profile_names=%s" % text(",".join(sorted(names)), 300))
-    print("policy_profiles=%s" % len(profiles))
-    print("policy_profile_names=%s" % text(",".join(sorted(profiles)), 300))
-    print("accounts=%s" % len(accounts))
-    print("account_names=%s" % text(",".join(sorted(accounts)), 300))
-    print("account_admits=%s" % text(",".join(admitting), 300))
-    print("default_admits=%s" % ("yes" if any_admits(default_repos, canonical) else "no"))
     budget = policy.get("budget")
     budget = budget if isinstance(budget, dict) else {}
     print("mode=%s" % word(budget.get("mode"), 20))
 elif cmd == "jobs":
-    prefix = sys.argv[3]
-    # The installation's implicit review-only jobs, by their own derived names
-    # (infra.ImplicitReviewJobName over the two ImplicitReviewProviders): a
-    # project job that IS one of them is a review variant, and one that is not
-    # is a job of a profile — its coding job or its review variant. The name
-    # cannot be read for that: gcp's derive cuts the readable part to 36
-    # characters before the hash, and that cut leaves the github job's own
-    # account segment as `default-rev`, so the `-review-` a reader of the name
-    # would look for is not in it at all.
-    review_jobs = set(sys.argv[4:])
-    proj = other = review = implicit_jobs = 0
-    proj_names = other_names = review_names = ""
     for doc in load(sys.argv[2]) or []:
         if not isinstance(doc, dict):
             continue
         name = ((doc.get("metadata") or {}).get("name")) or ""
-        if not name.startswith("fugaro-p-"):
-            continue
-        proj += 1
-        proj_names = "%s%s " % (proj_names, name)
-        if name in review_jobs:
-            review += 1
-            review_names = "%s%s " % (review_names, name)
-        else:
-            other += 1
-            other_names = "%s%s " % (other_names, name)
-        if name.startswith(prefix):
-            implicit_jobs += 1
-            if implicit_jobs == 1:
-                print("pjob=%s url=%s secrets=%s secretvolumes=%d image=%s" % (
-                    word(name, 120),
-                    "present" if carries(containers_of(doc), "FUGARO_CREDENTIALS_SERVICE_URL") else "absent",
-                    "present" if carries(containers_of(doc), "FUGARO_SECRET_ENVS") else "absent",
-                    secret_volumes(doc),
-                    text(image_of(doc), 300)))
-            else:
-                print("pjob=%s (a second job of the same prefix)" % word(name, 120))
-    print("proj_total=%d" % proj)
-    print("proj_review=%d" % review)
-    print("proj_other=%d" % other)
-    print("proj_names=%s" % text(proj_names.strip(), 400))
-    print("other_names=%s" % text(other_names.strip(), 400))
-    print("review_names=%s" % text(review_names.strip(), 400))
-    print("implicit_jobs=%d" % implicit_jobs)
+        if name.startswith("fugaro-p-"):
+            print("job=%s appkey=%s" % (word(name, 120), "present" if mounts_app_key(doc) else "absent"))
 elif cmd == "launch":
     doc = load(sys.argv[2]) or {}
     print("run=%s" % word(doc.get("run"), 160))
@@ -892,7 +720,7 @@ blocks_launch() {
     return 0
   fi
   if [ -n "$CONFIG_STOP" ]; then
-    printf '%s' "the checkout is not the baked, profile-less repository this check is for; the config row says why"
+    printf '%s' "the checkout is not the baked repository this check is for; the config row says why"
     return 0
   fi
   if [ -n "$POLICY_STOP" ]; then
@@ -900,7 +728,7 @@ blocks_launch() {
     return 0
   fi
   if [ -n "$JOB_STOP" ]; then
-    printf '%s' "the installation's review-only job was not read; the job row says why"
+    printf '%s' "the installation's profile jobs were not read; the job row says why"
     return 0
   fi
   printf ''
@@ -937,7 +765,7 @@ step_sandbox() {
     stop "the origin of $SANDBOX is '$url', which names no repository: the repository this check runs for is named by the origin, and a URL this check cannot read is one it will not guess at"
   fi
   if [ "$host" != github.com ]; then
-    stop "the origin of $SANDBOX is $url, which is not a GitHub repository (its host is '${host:-none}'): this check is the GITHUB half — the implicit review-only job for provider github, and \`fugaro review --pr N\` resolving onto it — and the Bitbucket half is Check 611. Name a sandbox GITHUB repository checkout"
+    stop "the origin of $SANDBOX is $url, which is not a GitHub repository (its host is '${host:-none}'): this check is the GITHUB half — \`fugaro review --pr N\` of a GitHub pull request — and the Bitbucket half is Check 611. Name a sandbox GITHUB repository checkout"
   fi
   # The working tree has to be clean before this check commits to it: it cuts a
   # branch from the base branch and puts one file on it, and a dirty tree would
@@ -966,7 +794,6 @@ step_sandbox() {
   INSTALL=$(printf '%s\n' "$got2" | sed -n 's/^install=//p')
   PROJECT=$(printf '%s\n' "$got2" | sed -n 's/^project=//p')
   REGION=$(printf '%s\n' "$got2" | sed -n 's/^region=//p')
-  BASE_IMAGE=$(printf '%s\n' "$got2" | sed -n 's/^base_image=//p')
   if [ "$INSTALL" = - ]; then INSTALL=""; fi
   if [ "$REGION" = - ]; then REGION=""; fi
   if [ -z "$PROJECT" ] || [ "$PROJECT" = - ]; then
@@ -983,7 +810,7 @@ step_sandbox() {
 # step_config: the repository half of the premise — a BAKED workflow and no
 # `profiles:` block — read from the checkout's own resolved config rather than by
 # parsing YAML here. A baked repository resolves no shared coding job, which is
-# exactly why a review of it has to reach the implicit review-only job.
+# the case a review has to work on.
 step_config() {
   if [ -n "$SANDBOX_STOP" ]; then
     unmeasured config "there is no checkout to read a workflow of: the row above says why"
@@ -998,7 +825,7 @@ step_config() {
   local stray
   stray=$(grep -nE '^[[:space:]]*profiles:' "$SANDBOX/fugaro.yaml" 2>/dev/null | head -n 1 || true)
   if [ -n "$stray" ]; then
-    unmeasured config "the checkout's own fugaro.yaml carries a \`profiles:\` key (${stray}): this check is written for the sandbox repository of a project that publishes no profiles — a repository whose own file carries the key is a different case. Name a sandbox repository whose fugaro.yaml has no profiles: block and run this check again"
+    unmeasured config "the checkout's own fugaro.yaml carries a \`profiles:\` key (${stray}): profiles are the project's to publish, never a repository's. Name a sandbox repository whose fugaro.yaml has no profiles: key and run this check again"
     CONFIG_STOP=yes
     return 0
   fi
@@ -1024,19 +851,15 @@ step_config() {
     return 0
   fi
   if [ -n "$nonbaked" ]; then
-    unmeasured config "the checkout resolves ${n} workflow(s) and ${nonbaked} is not baked (${workflows}): a workflow that is not 'baked' clones the repository's source at launch or runs a shared dependency layer, which is a different review path from the one D2388 and U1 are about. ${REPO} is not the sandbox this check is written for: name a repository every workflow of which resolves checkout 'baked', or set the workflow's checkout: baked in its own fugaro.yaml, and run this check again"
+    unmeasured config "the checkout resolves ${n} workflow(s) and ${nonbaked} is not baked (${workflows}): a workflow that is not 'baked' is a different review path from the one this check measures. ${REPO} is not the sandbox this check is written for: name a repository every workflow of which resolves checkout 'baked', or set the workflow's checkout: baked in its own fugaro.yaml, and run this check again"
     CONFIG_STOP=yes
     return 0
   fi
-  fact config PASS "${REPO}'s own fugaro.yaml carries no \`profiles:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}) — config.CheckoutBaked, the derived image holding a clone the runner moves into place. A baked, profile-less repository is the case this check exists for: it resolves NO shared coding job, so a review of it has to reach the installation's implicit review-only job instead of being refused. A clone or shared workflow would be a different path, which is why one is not measured here"
+  fact config PASS "${REPO}'s own fugaro.yaml carries no \`profiles:\` key and every one of its ${n} workflow(s) resolves checkout 'baked' (${workflows}): the derived image holds a clone the runner moves into place"
 }
 
-# step_policy: the project half of the premise, and U2's own evidence. The project
-# has to publish NO profiles block (that is what makes the run below an answer about
-# the implicit review-only job rather than about a profile's shared job), it has to
-# admit the repository, and the gateway has to exist — a review job mounts nothing,
-# so the credentials service is its only route to a credential and the gateway is
-# the only route to the service.
+# step_policy: the project half of the premise: the repository is admitted, a
+# profile serves it (a review runs on a profile job) and the budget mode is set.
 step_policy() {
   if [ -n "$SANDBOX_STOP" ] || [ -z "$INSTALL" ]; then
     unmeasured policy "there is no installation to read the published policy of: the row above says why"
@@ -1060,35 +883,26 @@ step_policy() {
     POLICY_STOP=yes
     return 0
   fi
-  local policy_profiles names
-  policy_profiles=$(field "$SCRATCH/policy.txt" policy_profiles)
-  names=$(field "$SCRATCH/policy.txt" policy_profile_names)
-  if [ "${policy_profiles:-0}" -ne 0 ]; then
-    unmeasured policy "${INSTALL}'s published policy carries a profiles block (${policy_profiles}: ${names}), so this project is not the profile-less one the plan's RJ9 names and a review of ${REPO} would answer a different question — U2 is about a project with NO profiles, and the implicit review-only job is what a profile-less project's review resolves onto. Name a sandbox repository of a project that publishes no profiles: block and run this check again"
+  local n names mode
+  n=$(field "$SCRATCH/policy.txt" profiles)
+  names=$(field "$SCRATCH/policy.txt" profile_names)
+  if [ "${n:-0}" -lt 1 ]; then
+    unmeasured policy "no profile of ${INSTALL}'s published policy serves ${REPO}, and a review runs on a profile job, so the launch would be refused: publish one ('fugaro update') and run this check again"
     POLICY_STOP=yes
     return 0
   fi
-  local mode
   mode=$(field "$SCRATCH/policy.txt" mode)
   case "$mode" in
   - | '')
-    unmeasured policy "${REPO} is admitted with no profiles block and the policy document carries no budget mode (it reads '${mode:-<none>}'), so whether the gateway exists for a review of this repository is NOT measured: the gateway exists in observe and enforce (D2071, GatewayOn), and a mode the document does not carry is neither, while the review job's only route to a credential turns on it. Publish the project policy so it carries one ('fugaro project policy publish', observe or enforce) and run this check again"
+    unmeasured policy "the published policy of ${INSTALL} carries no budget mode, and the review's only route to a credential is the gateway: publish one (observe or enforce) and run this check again"
     POLICY_STOP=yes
     return 0
     ;;
   esac
-  local account_n account_names admitting
-  account_n=$(field "$SCRATCH/policy.txt" accounts)
-  account_names=$(field "$SCRATCH/policy.txt" account_names)
-  admitting=$(field "$SCRATCH/policy.txt" account_admits)
-  fact policy PASS "${INSTALL}'s published policy carries NO profiles block and admits ${REPO} to the project (its budget mode is '${mode}'), and its accounts block names ${account_n:-0} account(s) (${account_names:-<none>}), the one(s) admitting this repository reading '${admitting:-<none>}': whether the DEFAULT account is one of them is U2's own row below, read from this same document. A project with no profiles is what makes the run below an answer about the implicit review-only job rather than about a profile's shared job"
+  fact policy PASS "${INSTALL}'s published policy admits ${REPO}, ${n} profile(s) serve it (${names}) and its budget mode is '${mode}'"
 }
 
-# step_jobs: the installation's jobs, read back BEFORE anything is launched. Two
-# things are settled here: the implicit review-only job is deployed and holds what a
-# review job has to hold (the service's address, no mounts, the installation's base
-# image), and how many project jobs the installation deploys at all — U4's reading,
-# kept for its row below.
+# step_jobs: the installation's profile jobs, read BEFORE anything is launched.
 step_jobs() {
   if [ -n "$SANDBOX_STOP" ] || [ -z "$PROJECT" ]; then
     unmeasured job "there is no installation to read the jobs of: the row above says why"
@@ -1098,56 +912,32 @@ step_jobs() {
   say "reading the installation's jobs: gcloud run jobs list --project=${PROJECT} --region=${REGION}"
   run_bounded "$CLI_TIMEOUT" jobs gcloud run jobs list --project="$PROJECT" --region="$REGION" --format=json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured job "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}): the review-only job is what the review has to land on, and a read that did not answer is not an installation without one. Its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
+    unmeasured job "gcloud run jobs list did not answer (exit ${BOUNDED_STATUS}): a read that did not answer is not an installation without one. Its output is in $SCRATCH/jobs.out and $SCRATCH/jobs.err"
     JOB_STOP=yes
     return 0
   fi
-  if ! reader jobs "$SCRATCH/jobs.out" "$IMPLICIT_PREFIX" "$IMPLICIT_JOB" "$IMPLICIT_BITBUCKET_JOB" >"$SCRATCH/jobs.txt" 2>"$SCRATCH/jobs.reader.err"; then
-    unmeasured job "gcloud run jobs list printed a document this check could not read: what it printed is in $SCRATCH/jobs.out"
+  if ! reader jobs "$SCRATCH/jobs.out" >"$SCRATCH/jobs.txt" 2>"$SCRATCH/jobs.reader.err" || ! grep -q '^job=' "$SCRATCH/jobs.txt"; then
+    unmeasured job "gcloud run jobs list shows no 'fugaro-p-…' job this check could read, so there is no profile job for a review to run on: run 'fugaro update' and run this check again"
     JOB_STOP=yes
     return 0
   fi
-  local n
-  n=$(field "$SCRATCH/jobs.txt" implicit_jobs)
-  case "${n:-0}" in
-  1) ;;
-  0)
-    unmeasured job "no job of the installation is named '${IMPLICIT_PREFIX}-<hash>…' in 'gcloud run jobs list', so the implicit review-only job is NOT deployed: a review of a baked, profile-less repository resolves onto that job and nothing else (infra's implicitReviewVariant, which deploys it under the name infra.ImplicitReviewJobName derives from the triple whenever the credentials service is on and one GitHub App ID is recorded), so a launch would refuse and every row below would be a row about nothing. Run 'fugaro update' (it deploys the job without a profile) and run this check again"
-    JOB_STOP=yes
+}
+
+# step_job: the job the review landed on mounts no GitHub App key: its read-only
+# token comes from the credentials service.
+step_job() {
+  [ -z "$JOB_STOP" ] || return 0
+  if [ -z "$REVIEW_JOB" ] || [ "$REVIEW_JOB" = - ]; then
+    unmeasured job "no review launched, so there is no job to read: the launch row says why"
     return 0
-    ;;
-  *)
-    fact job FAIL "${n} jobs of the installation start with '${IMPLICIT_PREFIX}-': the implicit review-only job's name is one (profile, provider, account) triple plus a hash (gcp.ProjectJobName, whose readable part — here 'fugaro-p-standard-github-default-review', the triple sanitized into a name — is cut to 36 characters before the hash, and that cut is why the account segment reads 'default-rev' rather than 'default-review'), so two jobs of that stem are two deployments of one row, and which of them a review landed on would not be a fact of the policy. The jobs this check read: $(field "$SCRATCH/jobs.txt" proj_names). Run 'fugaro update' and read the job list yourself ('gcloud run jobs list --project=${PROJECT} --region=${REGION}')"
-    JOB_STOP=yes
-    return 0
-    ;;
+  fi
+  local line
+  line=$(grep -m1 "^job=${REVIEW_JOB} " "$SCRATCH/jobs.txt" || true)
+  case "$line" in
+  *appkey=absent) fact job PASS "the review landed on '${REVIEW_JOB}', which mounts no GitHub App key" ;;
+  *appkey=present) fact job FAIL "the job '${REVIEW_JOB}' the review landed on mounts the GitHub App key: run 'fugaro update' and run this check again" ;;
+  *) fact job FAIL "the job '${REVIEW_JOB}' the review landed on is not in 'gcloud run jobs list' of ${PROJECT}" ;;
   esac
-  # The job of that stem has to BE the name infra derives, not merely one that starts
-  # like it: the stem is the derived name minus its twelve hex of hash, and both the
-  # launch row and U4's classification below hold the installation to the derivation.
-  local found
-  found=$(field "$SCRATCH/jobs.txt" pjob | awk '{print $1}')
-  if [ "$found" != "$IMPLICIT_JOB" ]; then
-    unmeasured job "the installation's job of the implicit review-only stem is '${found}', and the name infra.ImplicitReviewJobName derives from the triple (profile 'standard', provider 'github', account 'default') is '${IMPLICIT_JOB}': a job whose hash is not the one the derivation gives is not the job this check's rows are about — its derivation here and the installation's may be two versions of one name — and a launch cannot be held to a job read under another name. Read 'gcloud run jobs list --project=${PROJECT} --region=${REGION}', compare the two names and run this check from the version the installation runs"
-    JOB_STOP=yes
-    return 0
-  fi
-  IMPLICIT_IMAGE=$(printf '%s' "$(field "$SCRATCH/jobs.txt" pjob)" | sed -n 's/.*image=//p')
-  local url secrets volumes
-  url=$(printf '%s' "$(field "$SCRATCH/jobs.txt" pjob)" | sed -n 's/.*url=\([a-z]*\).*/\1/p')
-  secrets=$(printf '%s' "$(field "$SCRATCH/jobs.txt" pjob)" | sed -n 's/.*secrets=\([a-z]*\).*/\1/p')
-  volumes=$(printf '%s' "$(field "$SCRATCH/jobs.txt" pjob)" | sed -n 's/.*secretvolumes=\([0-9]*\).*/\1/p')
-  if [ "$url" != present ]; then
-    fact job FAIL "the implicit review-only job '${IMPLICIT_JOB}' carries no FUGARO_CREDENTIALS_SERVICE_URL, and a review job mounts NOTHING: its read-only installation token and its reviewer's model calls both come from the credentials service, so a job that names no service has no route to a credential at all and every review it runs would fail at its first model call. This is the installation's own switch and it is written by the launcher alone ('fugaro update', from this machine's local config: the credentials service must be on). Re-apply and run this check again"
-    JOB_STOP=yes
-    return 0
-  fi
-  if [ "$secrets" = present ] || [ "${volumes:-0}" -gt 0 ]; then
-    fact job FAIL "the implicit review-only job '${IMPLICIT_JOB}' names FUGARO_SECRET_ENVS (${secrets}) and mounts ${volumes:-0} secret volume(s): a review variant holds NO secret and NO secret volume (infra's reviewVariant deletes the variable and sets an empty SecretEnv, D2302's review half) — a job that mounts one is a job whose review runs with credentials this check's U3 row would then be reading the wrong thing about. What the job carries is read with 'gcloud run jobs describe ${IMPLICIT_JOB} --project=${PROJECT} --region=${REGION}'. Re-apply with 'fugaro update' so the variant is rewritten without them, then run this check again"
-    JOB_STOP=yes
-    return 0
-  fi
-  fact job PASS "the installation's implicit review-only job '${IMPLICIT_JOB}' is deployed and carries FUGARO_CREDENTIALS_SERVICE_URL (the switch, which nothing but a launcher writes) with NO secret: it names no FUGARO_SECRET_ENVS and mounts no secret volume — a review variant mounts nothing, so its read-only installation token and its reviewer's model calls both come from the credentials service. Its container image is '${IMPLICIT_IMAGE}', compared with the installation's base image in U1's own row below"
 }
 
 # git_in_sandbox KEY ARGS...: one git command in the sandbox checkout, under the
@@ -1256,12 +1046,8 @@ step_pull() {
   fact pull PASS "a throwaway pull request of ${REPO} was opened by this check: #${PR}, branch ${BRANCH} (base ${BASE_BRANCH}, one file, CHK610.md), and the checkout ${SANDBOX} is back on ${ORIG_BRANCH:-the branch it was on}. A review reviews a PULL REQUEST, so the check has to leave one behind; it is not removed — this check holds no credential of its own"
 }
 
-# step_launch: the ONE command the plan's RJ9 names. `fugaro review --pr N`, run
-# from the checkout (the repository comes from its origin and the recipe from its
-# own config). What it is held to: it launched a run, that run's JOB is the implicit
-# review-only job read above, and the account is the default one — a launcher that
-# put the review on a coding job, or on an account the review job does not serve,
-# would be the very refusal the plan removed arriving in another shape.
+# step_launch: `fugaro review --pr N` from the checkout. It has to land on a
+# profile job of this installation, as the account 'default'.
 step_launch() {
   local why
   why=$(blocks_launch)
@@ -1285,7 +1071,7 @@ step_launch() {
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured launch "fugaro review --pr ${PR} exited ${BOUNDED_STATUS} and launched nothing: $(last_lines "$SCRATCH/launch.err"). A review refused before Cloud Run is the launcher's own sentence, and it is the reading this row carries — the refusal the plan's option C removes is the one that reads 'review-only variant of a shared project job, and this repository has none'. Read it above, fix what it names ('fugaro update' deploys the review-only job; 'fugaro project policy publish' the admission) and run this check again"
+    unmeasured launch "fugaro review --pr ${PR} exited ${BOUNDED_STATUS} and launched nothing: $(last_lines "$SCRATCH/launch.err"). A review refused before Cloud Run is the launcher's own sentence, and it is the reading this row carries. Read it above, fix what it names ('fugaro update' deploys the jobs; 'fugaro project policy publish' the admission) and run this check again"
     return 0
   fi
   if ! reader launch "$SCRATCH/launch.out" >"$SCRATCH/launch.txt" 2>"$SCRATCH/launch.reader.err"; then
@@ -1303,18 +1089,18 @@ step_launch() {
     return 0
   fi
   if [ -z "$REVIEW_JOB" ] || [ "$REVIEW_JOB" = - ]; then
-    unmeasured launch "the launch of the review run (${RUN_ID}) names no job in its own document ($SCRATCH/launch.out): a review on a job nobody read is a review this check cannot hold to the review-only job"
+    unmeasured launch "the launch of the review run (${RUN_ID}) names no job in its own document ($SCRATCH/launch.out): a review on a job nobody read is a review this check cannot hold to a profile job"
     return 0
   fi
-  if [ "$REVIEW_JOB" != "$IMPLICIT_JOB" ]; then
-    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} on '${REVIEW_JOB}', which is NOT the installation's implicit review-only job '${IMPLICIT_JOB}': a review has to resolve onto that job for a baked, profile-less repository (infra.ImplicitReviewJobName, the triple this check read back from the job list), and a review on any other job is the launch selecting a CODING job or a profile's job — the safety the launcher's own resolution exists for. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' and the resolution ('fugaro review --pr ${PR}' prints the job it chose) before anything else"
+  if ! grep -q "^job=${REVIEW_JOB} " "$SCRATCH/jobs.txt"; then
+    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} on '${REVIEW_JOB}', which is not a 'fugaro-p-…' profile job of this installation. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}'"
     return 0
   fi
   if [ "$REVIEW_ACCOUNT" != default ]; then
-    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} on the review-only job '${REVIEW_JOB}' as the account '${REVIEW_ACCOUNT}', and the implicit job serves the DEFAULT account only (config.DefaultClaudeAccount, the axis's empty account: D2385 rules one row for it and no named-account rows). A review running as another account is one the job's own service account cannot be admitted as, so the service would refuse its first model call. Name no account (fugaro review has no such flag: the default is what a profile-less project resolves) and read 'fugaro project policy show --json' for the accounts block"
+    fact launch FAIL "fugaro review --pr ${PR} launched the run ${RUN_ID} as the account '${REVIEW_ACCOUNT}', not 'default', although no account was named"
     return 0
   fi
-  fact launch PASS "fugaro review --pr ${PR} launched ONE review run of ${REPO} (${RUN_ID}, status '${status:-launched}') on '${REVIEW_JOB}' — the installation's implicit REVIEW-ONLY job, the exact name this check read back from the job list, not a recomputation — as the Claude account 'default': no profile of the published policy was needed, and the review did not start on a coding job"
+  fact launch PASS "fugaro review --pr ${PR} launched ONE review run of ${REPO} (${RUN_ID}, status '${status:-launched}') on the profile job '${REVIEW_JOB}' as the account 'default'"
 }
 
 # step_run: the run's own row, polled until it is terminal. A review that ends
@@ -1346,7 +1132,7 @@ step_run() {
     return 0
   fi
   if [ "$terminal" != yes ]; then
-    unmeasured run "the review run (${RUN_ID}) had not reached a final status after ${waited}s: status=$(field "$SCRATCH/row.txt" status). A run still in flight is not an answer about the review-only job — raise CHECK610_RUN_SECONDS, or read that run's row yourself ('fugaro runs show ${RUN_ID} --repo ${REPO}')"
+    unmeasured run "the review run (${RUN_ID}) had not reached a final status after ${waited}s: status=$(field "$SCRATCH/row.txt" status). A run still in flight is not an answer about the review — raise CHECK610_RUN_SECONDS, or read that run's row yourself ('fugaro runs show ${RUN_ID} --repo ${REPO}')"
     return 0
   fi
   RUN_ROW=yes
@@ -1355,14 +1141,14 @@ step_run() {
   outcome=$(field "$SCRATCH/row.txt" outcome)
   pr=$(field "$SCRATCH/row.txt" pr)
   if [ "$status" != succeeded ] || [ "$outcome" != reviewed ]; then
-    fact run FAIL "the review run (${RUN_ID}) of ${REPO} did not end as a review: status=${status:-unread}, outcome=${outcome:-none}, pr=${pr:-none}$(printf '%s' "$(field "$SCRATCH/row.txt" halt_detail)" | sed 's/^/, halt: /')$(printf '%s' "$(field "$SCRATCH/row.txt" reason)" | sed 's/^/, reason: /'). A review reaches 'succeeded' with outcome 'reviewed' when it read the pull request, called a model through the credentials service and wrote its verdict, so a run that stopped is the service, the default account's admission (U2's row below) or the review job not serving it. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' before anything else"
+    fact run FAIL "the review run (${RUN_ID}) of ${REPO} did not end as a review: status=${status:-unread}, outcome=${outcome:-none}, pr=${pr:-none}$(printf '%s' "$(field "$SCRATCH/row.txt" halt_detail)" | sed 's/^/, halt: /')$(printf '%s' "$(field "$SCRATCH/row.txt" reason)" | sed 's/^/, reason: /'). A review reaches 'succeeded' with outcome 'reviewed' when it read the pull request, called a model through the credentials service and wrote its verdict, so a run that stopped is the service, the account or the job. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}' before anything else"
     return 0
   fi
   if [ "$pr" != "$PR" ]; then
     fact run FAIL "the review run (${RUN_ID}) of ${REPO} ended '${status}' (outcome=${outcome}) and its own row names pull request ${pr:-none} rather than the #${PR} this check opened: a review that ended about another pull request is not a review of this one"
     return 0
   fi
-  fact run PASS "the review run (${RUN_ID}) of ${REPO} ended '${status}' with outcome '${outcome}' on the pull request this check opened (#${pr}, recipe '$(field "$SCRATCH/row.txt" recipe)'): it launched from a baked, profile-less repository, ran in the installation's review-only job, read the pull request, called a model and recorded its review — which is 'review works out of the box' in one row, and the run a refusing launcher never gets as far as"
+  fact run PASS "the review run (${RUN_ID}) of ${REPO} ended '${status}' with outcome '${outcome}' on the pull request this check opened (#${pr}, recipe '$(field "$SCRATCH/row.txt" recipe)'): it launched from a baked repository, ran on the profile job, read the pull request, called a model and recorded its review"
 }
 
 # step_review: what the review wrote, read from the artifact's own bytes. That the
@@ -1446,112 +1232,45 @@ audit_read() {
 
 audit_unread() { cat "$1.unread" 2>/dev/null || true; }
 
-# step_answers: the plan's four UNVERIFIED items, one row each, from the readings
-# above. U1 is the baked-image review path, U2 the default account's admission, U3
-# the account the review really ran as, U4 the live apply with no project jobs.
+# step_answers: U3 is measured; U1, U2 and U4 describe a review-only job that no
+# longer exists, and say so.
 step_answers() {
+  fact u1 INFO "not measurable: a review runs on the profile job's image, not the installation's base image"
+  fact u2 INFO "not measurable: a project with no profiles cannot launch a review"
+  fact u4 INFO "not measurable: a review needs a profile job, so an apply with no project jobs has none to run on"
   local why
   why=$(blocks_launch)
   if [ -n "$why" ]; then
-    unmeasured u1 "${why}, so the job's image is not compared"
-    unmeasured u2 "${why}, so the project's accounts block is not read"
-    unmeasured u3 "${why}, so the review's own account is not read"
-    unmeasured u4 "${why}, so the installation's project jobs are not counted"
+    unmeasured u3 "${why}, so the review's credential is not read"
     return 0
   fi
-  answer_u1
-  answer_u2
-  answer_u3
-  answer_u4
-}
-
-# answer_u1: the base-image review path for a baked-image repository (D2388's "yes
-# for now"). The workflow is baked and the review ran in the installation's base
-# image: the two readings are the config row's and the job list's.
-answer_u1() {
-  if [ -z "$BASE_IMAGE" ]; then
-    unmeasured u1 "fugaro doctor --json carried no base image for this installation (project.base_images.base), so the review-only job's image '${IMPLICIT_IMAGE}' cannot be compared with it: U1 is about the review running in the installation's own base image, and an image this check has no other side to compare against is not that row"
-  elif [ "$IMPLICIT_IMAGE" = "$BASE_IMAGE" ]; then
-    fact u1 PASS "U1: ${REPO}'s workflow is BAKED (its checkout resolves 'baked') and the review ran in the implicit review-only job '${IMPLICIT_JOB}', whose container image is the installation's own base image '${BASE_IMAGE}' — fugaro doctor --json's project.base_images.base and infra's lc.BaseImage(config.BaseKind), byte for byte the same string, not a second reading of the same file. That is 'a baked repository is reviewed in the base image' (D2388's 'yes for now'), read from outside: the review of a repository that is never built ran in the image the installation ships"
-  else
-    fact u1 FAIL "U1: ${REPO}'s workflow is baked and the review-only job '${IMPLICIT_JOB}' runs the image '${IMPLICIT_IMAGE}', which is NOT the installation's base image '${BASE_IMAGE}' (fugaro doctor --json's project.base_images.base). D2388 answers U1 'yes for now' on the ground that the review recipe only READS the checkout, so the base image is sufficient — a review job on another image is a base image that was not what reviewed the repository. Compare the two reads yourself ('fugaro doctor --json' and 'gcloud run jobs describe ${IMPLICIT_JOB} --project=${PROJECT} --region=${REGION}') and re-apply with 'fugaro update'"
-  fi
-}
-
-# answer_u2: whether a project with no profiles admits the DEFAULT account to a
-# repository (F4). The policy row read the same document; this is the reading the
-# plan's U2 asks for.
-answer_u2() {
-  local default_admits accounts admitting
-  default_admits=$(field "$SCRATCH/policy.txt" default_admits)
-  accounts=$(field "$SCRATCH/policy.txt" accounts)
-  admitting=$(field "$SCRATCH/policy.txt" account_admits)
-  if [ "$default_admits" = yes ]; then
-    fact u2 PASS "U2: ${INSTALL}'s published policy carries no profiles block and its accounts block admits the DEFAULT account ('default', config.DefaultClaudeAccount) to ${REPO} — read from what 'fugaro project policy publish' writes for a profile-less project, the same document the launch was admitted by. That is F4's other gate: with no profile to carry claude_accounts, the admission a review's service call is checked against comes from the policy's accounts block, and the default account is in it. The launch above was admitted on exactly this reading, and the review's model call was served on it"
-  else
-    fact u2 FAIL "U2: ${INSTALL}'s published policy carries no profiles block and its accounts block does NOT admit the default account ('default') to ${REPO}: the accounts that admit it are '${admitting:-<none>}' out of ${accounts:-0} in the block. The credentials service pairs a review caller by the repository's admissions (credsvc's admittedAccounts), so a default account that is not admitted there is a review whose first model call the service refuses — F4's gap, and the reason the plan's U2 is an UNVERIFIED item at all. Read 'fugaro project policy show --json' and the service's own lines for the review run ('gcloud logging read' with its id); admit the default account to this repository and publish ('fugaro project policy publish')"
-  fi
-}
-
-# answer_u3: the default account a review runs as — the service's own credential
-# name and the artifact's reviewer account, both read.
-answer_u3() {
   if [ "$RUN_ROW" != yes ]; then
     unmeasured u3 "the review run's own row was not read, so the credential the service served its model calls with is not read either: the row above says why"
     return 0
   fi
   say "reading the credentials service's own lines for the review run (${RUN_ID}): gcloud logging read (credsvc: audit)"
-  local lines=$SCRATCH/audit.json got first_forward purposes triples
+  local lines=$SCRATCH/audit.json got first_forward triples
   if ! audit_read "$RUN_ID" "$lines"; then
     unmeasured u3 "$(audit_unread "$lines")"
     return 0
   fi
   got=$(reader audit "$lines" "$RUN_ID" 2>"$SCRATCH/audit.reader.err" || true)
   first_forward=$(printf '%s\n' "$got" | sed -n 's/^first_forward=//p')
-  # What the service's lines DID carry, on one sorted line each: a row that found
-  # nothing has to say what it read instead, and "nothing at all" is written out
-  # rather than left as an empty gap.
-  purposes=$(printf '%s\n' "$got" | sed -n 's/^audit=[^|]*|[^|]*|[^|]*|\([^|]*\)|.*/\1/p' | sort -u | tr '\n' ' ' | sed 's/ *$//')
   triples=$(printf '%s\n' "$got" | sed -n 's/^audit=ok|\([^|]*\)|\([^|]*\)|\([^|]*\)|.*/\1|\2|\3/p' | sort -u | tr '\n' ' ' | sed 's/ *$//')
   if [ -z "$first_forward" ]; then
-    fact u3 FAIL "U3: the review run (${RUN_ID}) has NO served model line (purpose 'forward', status ok) in the credentials service's own audit, so nothing shows which credential answered the review's model calls — while a review-only job mounts nothing and the service is its only route to one. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Check the job's own environment ('gcloud run jobs describe ${IMPLICIT_JOB} --project=${PROJECT} --region=${REGION}') and the service ('fugaro creds set')"
+    fact u3 FAIL "U3: the review run (${RUN_ID}) has NO served model line (purpose 'forward', status ok) in the credentials service's own audit, so nothing shows what answered its model calls. The credential|tier|purpose its lines name: ${triples:-<none>}. Read 'fugaro runs show ${RUN_ID} --repo ${REPO}'"
     return 0
   fi
-  if [ "$first_forward" != default ]; then
-    fact u3 FAIL "U3: the review run's first model call (${RUN_ID}) was served with the credential '${first_forward}', not the DEFAULT account ('default'): the implicit review-only job serves that account and no other (config.DefaultClaudeAccount, D2385), and a review-only job holds no Claude credential of its own, so a call answered as another credential is one the job should not have been able to make. The credential|tier|purpose the service's lines for this run name: ${triples:-<none>}. Read 'fugaro project policy show --json' (its accounts block) and the service's bundle ('fugaro creds set')"
-    return 0
-  fi
-  if [ "$REVIEW_ARTIFACT_ACCOUNT" != default ]; then
-    fact u3 FAIL "U3: the review's model calls were served as the default account ('${first_forward}' in the credentials service's own audit for the run ${RUN_ID}) and the artifact the review wrote names the reviewer account '${REVIEW_ARTIFACT_ACCOUNT:-<none>}': the account the review states it ran as and the account the service really served are two readings of one fact, and they disagree. The artifact's own bytes are the review; read 'fugaro review show ${RUN_SLUG} --json'"
-    return 0
-  fi
-  fact u3 PASS "U3: the review's model calls were served by the installation's credentials service as the credential 'default' — the earliest served line of purpose 'forward' the service wrote for the run ${RUN_ID}, read by NAME and never by value — with the artifact naming the reviewer account '${REVIEW_ARTIFACT_ACCOUNT}': the default account is the one a review runs as, and it reaches the model through the service rather than through anything the review job holds. The purposes the service's lines for this run carry: ${purposes:-<none>}"
-}
-
-# answer_u4: a live terraform apply with no project jobs. Read off the job list: the
-# installation deploys the review-only jobs and NO job of a profile — which is where a
-# coding job comes from — and the review above ran in one of them: the golden plan
-# test's real apply.
-answer_u4() {
-  local proj other other_names review_names
-  proj=$(field "$SCRATCH/jobs.txt" proj_total)
-  other=$(field "$SCRATCH/jobs.txt" proj_other)
-  other_names=$(field "$SCRATCH/jobs.txt" other_names)
-  review_names=$(field "$SCRATCH/jobs.txt" review_names)
-  if [ "${other:-0}" -eq 0 ]; then
-    fact u4 PASS "U4: ${INSTALL} (${PROJECT}, region ${REGION}) deploys ${proj:-0} project job(s) and EVERY one of them is an implicit review-only job — $(printf '%s' "${review_names:-<none>}" | tr ' ' ',') — with no job of a profile at all, and the review above ran in one of them: this is the live 'terraform apply' with no project jobs the golden plan test stands in for, and the review working on it is what U4 asks for (the plan test proves the plan, the apply is yours, and the run it produced is here)"
-  else
-    fact u4 FAIL "U4: ${INSTALL} deploys ${other} project job(s) which are NOT an implicit review-only job — ${other_names:-<none>} out of ${proj:-0} job(s) named 'fugaro-p-…'. U4 is 'a live terraform apply with NO project jobs', and a project job that is neither of the installation's two implicit review-only names (infra.ImplicitReviewJobName over infra.ImplicitReviewProviders) is a job of a profile: a coding job, or the profile's own review variant. The review above still ran in the review-only job, which is U1's and U2's subject, but the apply this row is about is not the one measured. Point this check at a profile-less project that deploys no job of a profile, or record that U4 is answered elsewhere"
-  fi
+  fact u3 PASS "U3: the credentials service served the review's first model call with the credential '${first_forward}' (the routing table picks it; read by NAME, never by value), and the artifact names the reviewer account '${REVIEW_ARTIFACT_ACCOUNT:-<none>}'"
 }
 
 # -------------------------------------------------------------------- the plan
 plan() {
   say "CHECK 610 plan (dry run: nothing below is run, and no row in the block was measured)"
-  say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, the project, the region and the base image the checkout belongs to"
+  say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, the project and the region the checkout belongs to"
   say "  [read] fugaro config show --json — the checkout's workflows (every one has to resolve checkout: baked) and the absence of a profiles: key"
-  say "  [read] fugaro project policy show --json — no profiles block, the project's admission, the accounts block's admission of the default account (U2) and the gateway's mode"
-  say "  [network, read-only] gcloud run jobs list — the implicit review-only job, what it carries and what it mounts, and every fugaro-p-… job the installation deploys (U4)"
+  say "  [read] fugaro project policy show --json — the project's admission, a profile that serves the repository and the budget mode"
+  say "  [network, read-only] gcloud run jobs list — the fugaro-p-… jobs, and whether the one the review lands on mounts the GitHub App key"
   say "  [network, WRITE] one throwaway pull request of the sandbox repository: a branch chk610-<timestamp> cut from its default branch, one file, pushed and opened with gh — LEFT BEHIND"
   say "  [network, BILLABLE] ONE review: fugaro review --pr <that pull request> — about 25 minutes, its model calls billed"
   say "  [read] fugaro runs ls --repo <repo> --pr <N> --json — the review run's own row, polled until it is terminal: status succeeded, outcome reviewed"
@@ -1565,10 +1284,10 @@ plan() {
   fact launch INFO "planned: a real run measures this row; --dry-run did not"
   fact run INFO "planned: a real run measures this row; --dry-run did not"
   fact review INFO "planned: a real run measures this row; --dry-run did not"
-  fact u1 INFO "planned: a real run measures this row; --dry-run did not"
-  fact u2 INFO "planned: a real run measures this row; --dry-run did not"
+  fact u1 INFO "not measurable: see the header"
+  fact u2 INFO "not measurable: see the header"
   fact u3 INFO "planned: a real run measures this row; --dry-run did not"
-  fact u4 INFO "planned: a real run measures this row; --dry-run did not"
+  fact u4 INFO "not measurable: see the header"
   fact dry-run PASS "the plan was printed and nothing was run: no doctor, no config read, no policy read, no job list, no pull request, no launch and no log read"
 }
 
@@ -1633,6 +1352,7 @@ main() {
   step_jobs
   step_pull
   step_launch
+  step_job
   step_run
   step_review
   step_answers
@@ -1668,7 +1388,7 @@ done
 
 SANDBOX=${CHECK610_SANDBOX:-${SANDBOX_CLI:-}}
 if [ -z "$SANDBOX" ]; then
-  die "Check 610 needs --sandbox: the checkout of a sandbox GitHub repository whose project publishes no profiles and whose workflow is baked. The repository this check reviews, and the installation it reads it in, are both taken from that checkout. Usage: bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>"
+  die "Check 610 needs --sandbox: the checkout of a sandbox GitHub repository whose workflow is baked. The repository this check reviews, and the installation it reads it in, are both taken from that checkout. Usage: bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>"
 fi
 # Absolute, before anything changes directory: every command below is run from
 # somewhere else, and a relative path would name a different repository there.
@@ -1707,24 +1427,6 @@ LOG_WAIT_SECONDS=${CHECK610_LOG_WAIT_SECONDS:-120}
 LOG_POLL_SECONDS=${CHECK610_LOG_POLL_SECONDS:-5}
 DOCTOR_TIMEOUT=${CHECK610_DOCTOR_TIMEOUT_SECONDS:-180}
 CLI_TIMEOUT=${CHECK610_CLI_TIMEOUT_SECONDS:-180}
-# The implicit review-only job's names, spelled rather than derived: a shell script
-# cannot compute gcp's derivation (sanitize, cut to 36 characters, then twelve hex
-# of sha256 over the profile, provider and account), and a live check that guessed
-# at it would read an installation as one that deploys no review-only job at all.
-#
-# IMPLICIT_PREFIX is infra.ImplicitReviewJobName("github") without its trailing
-# "-<twelve hex>", and is the stem this check counts the jobs of: two jobs of it
-# are two deployments of one row. IMPLICIT_JOB and IMPLICIT_BITBUCKET_JOB are the
-# two names themselves (infra.ImplicitReviewProviders, the profile-value,
-# provider-value and account-value constants the deployer builds them from), and
-# they are what tells a review-only job from a profile's job below — a project job
-# that is neither of them is a job of a profile. These three strings are pinned to
-# infra.ImplicitReviewJobName by TestLiveCheck610NamesTheImplicitReviewJobs, so a
-# naming change breaks the pin rather than this check's reading of a real
-# installation.
-IMPLICIT_PREFIX="fugaro-p-standard-github-default-rev"
-IMPLICIT_JOB="fugaro-p-standard-github-default-rev-04644ca962ed"
-IMPLICIT_BITBUCKET_JOB="fugaro-p-standard-bitbucket-default-491922f654ef"
 # Resolved before anything runs, and by absolute path: this check drives a real
 # `fugaro` that reaches the cloud, so it must be the one on PATH when the check
 # started rather than one a later step could put there.
