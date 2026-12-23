@@ -286,11 +286,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, independent review and the owner's word (the resident fence).
 
 ### B10: a hand bump records `bumped`
-- Acceptance: R13. `fugaro run --pr <N> --release-bump <publication>` (repeatable) writes `release_bump` and adds each named input's `repo` to `--context`'s list before the context gates run, so pinning, `allow_repos` and the credentials service's refusal apply unchanged; R13's refusals, each one line with the fix, before anything is written; the flag joins `taskFlags` (`--retry` refuses it) and a repeated `--run-id` compares it; a launch with no brief keeps the chain's title; an agent's session launches it as any follow-up (no new fence, no prompt). The landing skill's line becomes `fugaro run --pr N --repo <owner/name> --release-bump <publication>`.
-- Files: `internal/cli/run.go`, `internal/cli/followup.go`, `internal/cli/release_bump_flag_test.go` (new), `plugin/skills/landing/SKILL.md`.
+- Acceptance: R13. `fugaro run --pr <N> --release-bump <publication>` (repeatable) writes `release_bump` and adds each named input's `repo` to `--context`'s list before the context gates run, so pinning, `allow_repos` and the credentials service's refusal apply unchanged; R13's refusals, each one line with the fix, before anything is written; a brief with `--release-bump` is refused; `--context` naming the upstream bare counts once, and an `@ref` on it or an addition past the 5-repository cap is refused; the flag joins `taskFlags` (`--retry` refuses it) and a repeated `--run-id` reuses the stored task when it names the same publications; the title is the chain's; an agent's session launches it as any follow-up (no new fence, no prompt). The landing skill's line becomes `fugaro run --pr N --repo <owner/name> --release-bump <publication>`.
+- Files: `internal/cli/run.go`, `internal/cli/followup.go`, `internal/cli/release_bump_flag_test.go` (new), `plugin/skills/landing/SKILL.md`, `website/content/cli-reference.md` (generated).
 - Interfaces: consumes S0, W1, B2.
 - Tests: `TestReleaseBumpFlagTask` (`release_bump`, the context entry once, the chain's inputs and title), `TestReleaseBumpFlagRefusals`, `TestReleaseBumpFlagRepeat`; the plugin's skill tests.
-- Command: `go test ./internal/cli/ -run 'ReleaseBumpFlag|Docs' -count=1 && go test ./plugin/... -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
+- Command: `go run ./internal/clidoc && go test ./internal/clidoc -count=1 && go test ./internal/cli/ -run 'ReleaseBumpFlag|Docs' -count=1 && go test ./plugin/... -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: `--release-bump` is an unknown flag.
 - Depends on: S0 (the task field), W1 (the input's `repo` and `pr`), B2 (the runner that does the try; without it the field is ignored), B6 (`followup.go`, and a bumped input drops its `pr`).
 - Commit: `feat(cli): run --pr --release-bump records a hand bump (D4947)`.
@@ -338,6 +338,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | `internal/orchestrator/followup_launch.go` | F0 (L0) |
 | `internal/cli/followup.go` | B6 (L1), B10 (L3) |
 | `internal/cli/run.go` | B10 (L3) |
+| `website/content/cli-reference.md` | B10 (L3) |
 | `docs/upstream-handoff/usage.md` | W5 (L0), D1 (L4) |
 | `plugin/skills/landing/SKILL.md` | W4a (L0), B10 (L3) |
 | `plugin/skills/working/SKILL.md` | B9 (L0) |

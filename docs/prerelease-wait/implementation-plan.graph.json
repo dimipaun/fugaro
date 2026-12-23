@@ -375,7 +375,8 @@
      "internal/cli/run.go",
      "internal/cli/followup.go",
      "internal/cli/release_bump_flag_test.go",
-     "plugin/skills/landing/SKILL.md"
+     "plugin/skills/landing/SKILL.md",
+     "website/content/cli-reference.md"
     ]
    }
   },
