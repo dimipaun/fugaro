@@ -226,6 +226,9 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 			if err := spec.Validate(); err != nil {
 				return userErr("%v", err)
 			}
+			if err := checkPublish(spec, nil); err != nil {
+				return err
+			}
 		}
 		runID = spec.RunID
 		if err := runstore.Open(bucket.Bucket, slug, runID).WriteTask(ctx, spec); err != nil {

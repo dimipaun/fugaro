@@ -736,7 +736,7 @@ func checkPublish(spec *task.Spec, co *config.Config) error {
 	switch {
 	case spec.ChangeSet != nil:
 		return userErr("--publish: a change set publishes nothing; drop the flag")
-	case spec.Mode == recipe.ModeReview, spec.Mode == recipe.ModeArtifact:
+	case spec.Mode != "" && spec.Mode != recipe.ModeImplement:
 		return userErr("--publish: a %s run publishes nothing; drop the flag", spec.Mode)
 	}
 	if co == nil {
@@ -2344,7 +2344,13 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := refuseShardEnvSecret(spec, co); err != nil {
 		return config.Inputs{}, err
 	}
-	if err := checkPublish(spec, co); err != nil {
+	// An inherited list is not judged by name: a renamed publication must not end
+	// the chain's follow-ups.
+	pubCo := co
+	if spec.IsFollowUp() && len(o.publish) == 0 {
+		pubCo = nil
+	}
+	if err := checkPublish(spec, pubCo); err != nil {
 		return config.Inputs{}, err
 	}
 	// --commit-reports, ahead of --attach: its pair refusal is the one that

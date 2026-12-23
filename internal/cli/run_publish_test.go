@@ -76,6 +76,9 @@ func TestRunPublishRefusals(t *testing.T) {
 
 func TestRunPublishCheckModes(t *testing.T) {
 	spec := &task.Spec{Workflow: "web", Publish: []string{"api"}, Mode: "artifact"}
+	if err := checkPublish(&task.Spec{Publish: []string{"api"}, Mode: "evaluate"}, nil); err == nil || !strings.Contains(err.Error(), "evaluate") {
+		t.Fatalf("evaluate mode = %v", err)
+	}
 	if err := checkPublish(spec, nil); err == nil || !strings.Contains(err.Error(), "artifact") {
 		t.Fatalf("artifact mode = %v", err)
 	}
@@ -141,5 +144,30 @@ func TestRunPublishExecWritesTask(t *testing.T) {
 	}
 	if data, err := os.ReadFile(found[0]); err != nil || !strings.Contains(string(data), `"publish"`) {
 		t.Fatalf("task.json = %s, %v", data, err)
+	}
+}
+
+// The workflow no longer declares what the chain was launched with.
+func TestFollowUpInheritsPublishNoLongerDeclared(t *testing.T) {
+	f := newCloudFixture(t)
+	root := seedPublishRoot(t, f)
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "also rename x"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSpec(t, f, fuID).Publish; !slices.Equal(got, root.Publish) {
+		t.Fatalf("follow-up publish = %v", got)
+	}
+}
+
+func TestRunPublishExecRefusesMode(t *testing.T) {
+	t.Setenv("FUGARO_RUN", "")
+	dir := t.TempDir()
+	spec := `{"version": 1, "run_id": "20260926-221530-abcd", "repo": "acme/app", "ref": "main", "task": "x", "mode": "evaluate"}`
+	_, _, err := executeStdin(t, spec, "exec", "--bucket", "file://"+dir, "--task-file", "-", "--provider", "fake", "--publish", "api")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "publishes nothing") {
+		t.Fatalf("err = %v", err)
+	}
+	if entries, rerr := os.ReadDir(dir); rerr != nil || len(entries) > 0 {
+		t.Fatalf("the refused exec wrote to the bucket: %v, %v", entries, rerr)
 	}
 }
