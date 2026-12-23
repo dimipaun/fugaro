@@ -2431,7 +2431,7 @@ func wsPlanSeqConverged() []map[string]any {
 // and the four lines below put the rig in exactly that state.
 func wsOwnerConvergeRig(t *testing.T, ownerExtra string) *convergeRig {
 	t.Helper()
-	r := newConvergeRig(t, v7Node())
+	r := newConvergeRig(t, convergeDerived(v7Node(), "github/acme/app", "github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
 	// The installation root's plan moves the service onto this release's image,
@@ -2571,6 +2571,7 @@ func TestUpdateConvergesAWorkspaceFromThePreviousRelease(t *testing.T) {
 func TestUpdateDeploysTheWorkspaceServiceWithARunInFlight(t *testing.T) {
 	r := wsOwnerConvergeRig(t, wsOwnerTable+wsOwnerCap)
 	wsSeedRecorded(t, initProjectName, oldCredentialsRef(convergePrev), wsServiceURL)
+	seedRepoClaimDeploy(t, r.imagesRig)
 	// The block the release behind deployed carries its own audience, so this run
 	// moves the image and writes no url: four reads, the last finding nothing.
 	r.script["plan@workspace"] = wsPlanSeqConverged()

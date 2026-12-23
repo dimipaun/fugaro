@@ -74,6 +74,7 @@ func nodeBytes(t *testing.T, f *projectFixture) []byte {
 // records reached no run — and the key cannot arrive by migration, because this
 // release moves no version.
 func TestUpdatePublishesTheTokensKey(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, typedTokenRecords)
 	f.db.Set(projectpolicy.PathShared(), currentPolicyNode())
 	seedTokenIdentity(t, f, typedTokenKey, "uuid-ci")
@@ -142,6 +143,7 @@ func TestUpdateWithOnlyTheLegacyTokenPublishesNoKey(t *testing.T) {
 // prompt: the migration is what the update always was, and the key rides in the
 // node it writes.
 func TestInstallationAtPreviousVersionConvergesBitbucketTokens(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, typedTokenRecords)
 	f.db.Set(projectpolicy.PathShared(), staleNode(t))
 	seedTokenIdentity(t, f, typedTokenKey, "uuid-ci")
@@ -173,6 +175,7 @@ func TestInstallationAtPreviousVersionConvergesBitbucketTokens(t *testing.T) {
 // coverage entry against the node's would publish on every update, forever,
 // rewriting a document no run reads differently.
 func TestUpdateTokensStepIsIdempotent(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, typedTokenRecords)
 	f.db.Set(projectpolicy.PathShared(), currentPolicyNode())
 	seedTokenIdentity(t, f, typedTokenKey, "uuid-ci")

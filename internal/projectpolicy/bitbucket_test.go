@@ -634,7 +634,7 @@ func TestNodeTokensKeyCarriesNoValue(t *testing.T) {
 // enforces every value it does understand, which is P8 — an unknown TOP-LEVEL
 // key is a newer Fugaro's, never a node to halt on. The older reader is not
 // reached by spelling a key this package does not model, because
-// knownTopLevelKeys holds this one: the same node is decoded twice, once under
+// KnownTopLevelKeys holds this one: the same node is decoded twice, once under
 // this key set and once under a copy of the list as it stood before the key.
 //
 // The key is at the top level for exactly this: every unknown member INSIDE a
@@ -660,8 +660,8 @@ func TestOldRunnerReaderToleratesTheTokensKey(t *testing.T) {
 		t.Errorf("the entry read as %+v, want the name and the identity it carries", got)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, BitbucketTokensKey)

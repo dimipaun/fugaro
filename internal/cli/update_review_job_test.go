@@ -49,7 +49,7 @@ const anchoredYAML = "version: 1\nproject: aurora\ngcp_project: " + initProject 
 // review job from `fugaro update` any more (every launch runs on a profile job,
 // J5d-a), and the run is left running with every later write landing.
 func TestUpdateAddsTheImplicitReviewJobAndLeavesARunInFlightRunning(t *testing.T) {
-	r := newConvergeRigYAML(t, v3Node(nil), anchoredYAML)
+	r := newConvergeRigYAML(t, managedV3Node("github/acme/app"), anchoredYAML)
 	// The credentials service an installation at the previous version holds:
 	// the block in the installation root's tfvars, on that release's image,
 	// with the outputs the module publishes beside it (the installation stage
@@ -59,6 +59,9 @@ func TestUpdateAddsTheImplicitReviewJobAndLeavesARunInFlightRunning(t *testing.T
 	// behind deploys none, which is the fact this test is about.
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	// That release recorded its claim-signing deploy; without the record the
+	// run in flight below holds the image, and with it the required CLI.
+	seedRepoClaimDeploy(t, r.imagesRig)
 	r.script["show -json"] = r.script["show"]
 	r.script["plan@installation"] = map[string]any{"exit": 2}
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)

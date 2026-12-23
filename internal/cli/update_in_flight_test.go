@@ -881,6 +881,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		// tfvars carry, as the module's own do.
 		publishCredentialsImage(t, r.imagesRig, convergeRelease)
 		seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+		seedRepoClaimDeploy(t, r.imagesRig)
 		r.script["show -json"] = r.script["show"]
 		r.script["plan@installation"] = map[string]any{"exit": 2}
 		r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt(convergeRelease))...)
@@ -893,7 +894,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		return inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 	}
 	t.Run("the node's version rises and the service moves", func(t *testing.T) {
-		got := line(t, v7Node())
+		got := line(t, convergeDerived(v7Node(), "github/acme/app"))
 		for _, want := range []string{"credentials service:", "is refused"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("the note does not say %q over a run whose node is raised before the service that reads it is replaced:\n%s", want, got)
@@ -904,7 +905,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		}
 	})
 	t.Run("the service moves over a node that does not", func(t *testing.T) {
-		got := line(t, currentNode())
+		got := line(t, convergeDerived(currentNode(), "github/acme/app"))
 		if strings.Contains(got, "credentials service:") || strings.Contains(got, "is refused") {
 			t.Errorf("the note names the credentials service's window over a run that raises no node, so no call can meet a service that cannot read it:\n%s", got)
 		}
@@ -913,8 +914,9 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		// the daemon's account: the one step that does reach the run, and the
 		// line says it is served by either revision rather than refused.
 		//
-		// Two other lines are not this row's business and are named beside it:
-		// the retirement, which a plain update of a managed project names
+		// Three other lines are not this row's business and are named beside it:
+		// the git copies' retirement, asked of any machine whose config names the
+		// service; the retirement, which a plain update of a managed project names
 		// whatever this run goes on to delete (retireTakesExecutions errs towards
 		// naming a step that may do nothing), and the model container, which
 		// names a secret the drop deletes rather than a reach on a run in flight.
@@ -924,7 +926,8 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		}
 		for _, named := range strings.Split(got, "\n  ")[1:] {
 			if strings.HasPrefix(named, "resident orchestrator:") || strings.HasPrefix(named, "retirement:") ||
-				strings.HasPrefix(named, "model container:") || strings.HasPrefix(named, "job model switch:") {
+				strings.HasPrefix(named, "model container:") || strings.HasPrefix(named, "job model switch:") ||
+				strings.HasPrefix(named, "git retirement:") {
 				continue
 			}
 			t.Errorf("the note names a step of its own over a run this update leaves where it is: %q\n%s", named, got)

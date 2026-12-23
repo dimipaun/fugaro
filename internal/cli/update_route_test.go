@@ -587,6 +587,7 @@ const routeTableConfig = "credentials:\n" +
 // the node is re-read while runs are in flight
 // (docs/design/update-in-flight.md).
 func TestUpdatePublishesModelRouting(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, routeTableConfig)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{})
@@ -670,6 +671,7 @@ func publishedPoolMemberNames(t *testing.T, f *projectFixture) []string {
 // F63 — a bump would stop the release-1 images a paused run resumes on) and the
 // key is additive, so what the update writes is the key and nothing else.
 func TestUpdateConvergesFromAPolicyWithoutRouting(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, routeTableConfig)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	// The node this release publishes, written by the explicit door, because

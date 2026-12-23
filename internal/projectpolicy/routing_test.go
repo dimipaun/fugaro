@@ -263,8 +263,8 @@ func TestAReleaseBehindReaderStillDecodes(t *testing.T) {
 		t.Fatalf("this Fugaro does not read its own node = (%v, %v, %v)", p, found, err)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "model_routing")
