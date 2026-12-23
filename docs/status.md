@@ -145,7 +145,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 | --- | --- | --- |
 | bitbucket-project-patterns | 20/21 | D2 (guides, skills and Check 1510), no pull request yet; then owner-run Check 1510; docs/bitbucket-project-patterns |
 | issues-6115-6138-6154-5928 | 11/15 | P1 in PR #6440 (in review, onto `integration/0.47.0`); P2, I-teardown and DOC, no pull request yet; then owner-run Checks 1560 and 1561; docs/issues-6115-6138-6154-5928 |
-| local-runs | 17/20 | T7, I1 and M1 (the plan puts owner-run Check 1422 before it), no pull request yet; then owner-run Checks 1420 to 1422; docs/local-runs |
+| local-runs | 18/20 | I1 in a run, M1 (the plan puts owner-run Check 1422 before it); then owner-run Checks 1420 to 1422; docs/local-runs |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 | update-summary | 8/9 | T9 (the whole summary, pinned), no pull request yet; then owner-run Check 1575; docs/update-summary |
