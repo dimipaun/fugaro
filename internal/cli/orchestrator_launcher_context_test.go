@@ -15,12 +15,12 @@ import (
 )
 
 // contextState is item "a" of acme/lib in phase, and a queued, approved item
-// "b" of acme/app that reads entry and publishes "lib".
+// "b" of acme/app that reads entry and publishes "api".
 func contextState(phase orchestrator.Phase, entry string) (orchestrator.State, orchestrator.Action) {
 	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	a := orchestrator.WorkItem{ID: "a", Title: "the library", Repo: "acme/lib", Recipe: "standard", RigorTier: "medium", Brief: "Change it.", Phase: phase, RunID: "20261117-040000-aaaa"}
 	b := orchestrator.WorkItem{ID: "b", Title: "the app", Repo: "acme/app", Recipe: "standard", RigorTier: "medium", Brief: "Use it.", Phase: orchestrator.PhaseQueued,
-		Context: []string{entry}, Publish: []string{"lib"}}
+		Context: []string{entry}, Publish: []string{"api"}}
 	b.Approved = &orchestrator.Approval{By: "owner", At: at, SpecDigest: orchestrator.SpecDigest(b), Attempts: orchestrator.ApprovalAttempts}
 	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, Rev: 1, AgentID: "aurora", Role: orchestrator.RoleOrchestrator,
 		Goal: "g", WorkItems: []orchestrator.WorkItem{a, b}}
@@ -44,6 +44,7 @@ func TestLauncherResolvesItemRef(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newLauncherFixture(t)
+			repoConfigWithPublications(t)
 			const runID = "20261117-050000-abcd"
 			s, a := contextState(tc.phase, tc.entry)
 			d := orchestrator.Starter{
@@ -59,8 +60,8 @@ func TestLauncherResolvesItemRef(t *testing.T) {
 				t.Fatal(err)
 			}
 			ts := readSpec(t, f.cloudFixture, runID)
-			if !slices.Equal(ts.ContextRepos, []string{tc.want}) || !slices.Equal(ts.Publish, []string{"lib"}) {
-				t.Fatalf("the task carries %v and publishes %v, want [%s] and [lib]", ts.ContextRepos, ts.Publish, tc.want)
+			if !slices.Equal(ts.ContextRepos, []string{tc.want}) || !slices.Equal(ts.Publish, []string{"api"}) {
+				t.Fatalf("the task carries %v and publishes %v, want [%s] and [api]", ts.ContextRepos, ts.Publish, tc.want)
 			}
 			if got := next.Intents[0].Context; !slices.Equal(got, []string{tc.want}) {
 				t.Fatalf("the intent pinned %v, want [%s]", got, tc.want)
@@ -104,7 +105,7 @@ func TestResidentFenceAdmitsItemContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := residentStoredTask(launched.spec, "dana@example.com", runID)
-	ts.ContextRepos, ts.Publish = []string{pin}, []string{"lib"}
+	ts.ContextRepos, ts.Publish = []string{pin}, []string{"api"}
 	if err := residentRunIsTheItems(launched.spec, "acme-app", ts); err != nil {
 		t.Fatal(err)
 	}
