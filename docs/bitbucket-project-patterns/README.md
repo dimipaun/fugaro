@@ -13,6 +13,6 @@ Owner: Dimi Paun. `spec.md` was written in session on 2026-12-21 from the owner'
 
 Related: [repos-add-bulk](../repos-add-bulk/) (`exclude_repos`, D4371–D4373), [bitbucket-token-types](../bitbucket-token-types/) (project tokens), [workspace-pattern-enrolment](../workspace-pattern-enrolment/).
 
-Numbers taken: decisions D4740–D4759 (D4740–D4750 used), Checks 1510–1519 (1510 used).
+Numbers taken: decisions D4740–D4759 (D4740–D4751 used), Checks 1510–1519 (1510 used).
 
 No typo was fixed in `spec.md`.

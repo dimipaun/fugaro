@@ -117,7 +117,7 @@ func (f *Fold) Sweep(ctx context.Context) (SweepReport, error) {
 	if err != nil {
 		return rep, err
 	}
-	if found && !sum.Complete {
+	if found && (!sum.Complete || sum.Discovery < discovery) {
 		w, err := f.Walk(ctx)
 		rep.Walk = &w
 		return rep, err
@@ -350,6 +350,7 @@ func (f *Fold) complete(ctx context.Context, start time.Time, was Summary, rep *
 	fields := map[string]any{
 		"version":               int64(Version),
 		"complete":              true,
+		"discovery":             int64(discovery),
 		"folded_through":        start,
 		"updated_at":            f.now(),
 		"runs":                  sum.Runs,

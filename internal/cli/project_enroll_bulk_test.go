@@ -868,3 +868,24 @@ func TestBulkEnrolJSONUnchangedByProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestReposAddBulkEnrolsABitbucketProject(t *testing.T) {
+	for name, c := range map[string]struct {
+		pin  string
+		want bool
+	}{
+		"unpinned":    {"", true},
+		"pinned":      {wsProjects[1].UUID, true},
+		"pinned away": {wsProjects[2].UUID, false},
+	} {
+		w := newBulkWorld(t, "bitbucket/ws/one/*")
+		if c.pin != "" {
+			w.db.Set(projectpolicy.PathShared()+"/bitbucket_project_pins", projectpolicy.ProjectPins{"ws/one": c.pin})
+		}
+		w.serve(t, nil, wsProjects[1:2], 2)
+		out, errOut, err := w.bulk(t, "bitbucket/ws/ONE/*")
+		if got := strings.Contains(out, "bitbucket/ws/app-one: done: enrolled"); got != c.want || (err == nil) != c.want {
+			t.Errorf("%s: enrolled %v, err %v\n%s\n%s", name, got, err, out, errOut)
+		}
+	}
+}

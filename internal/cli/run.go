@@ -2553,10 +2553,9 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 
 // registryDenied reports whether err is the registry refusing the launcher's
 // identity rather than failing to answer: a 401 or 403 from the manifest read.
-// The launcher role is granted run.jobs, run.executions, run.operations.get
-// and secretmanager.list, and artifactregistry read goes to operators alone
-// (deploy/terraform/gcp/modules/repo/registry.tf), so a principal that may
-// launch and may not read the registry is the expected state rather than a
+// A launcher reads the shared image registry and no repository's own
+// (deploy/terraform/gcp/modules/installation/registry.tf), so a principal that
+// may launch and may not read this one is the expected state rather than a
 // fault. The check is textual because the error crosses the OCI client, which
 // reports the status in its message and wraps nothing a caller can match on.
 func registryDenied(err error) bool {
@@ -5861,16 +5860,45 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := env.budgetJobBackend(ctx, slug, spec, job); err != nil {
 		return res, err
 	}
-	// The route starts the run and its ticket is the service's own, so a
-	// launch it serves asks for none here.
-	routed, err := env.launchRouteFor(ctx, slug, spec, job, deployedReview, now)
-	if err != nil {
-		return res, err
-	}
+	// Local first (D4524). The launch route starts cloud executions only, so a
+	// local placement asks its own ticket.
 	var ticket *launchTicket
-	if !routed {
-		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+	placing := time.Now()
+	local := env.placeLocally(ctx, slug, spec, job, reviewJob)
+	release := func() {}
+	if local != nil {
+		release = local.release
+		defer release()
+	}
+	if env.lc.LocalRuns.MaxJobs > 0 {
+		// An image pull must not eat the claim's hold.
+		now = now.Add(time.Since(placing))
+	}
+	if local != nil {
+		ticket, err = env.launchTicketFor(withLocalPlacement(ctx), slug, spec, account, variant, job, deployedReview, now)
+		switch {
+		case refusedLocally(launchWarn, err):
+			release()
+			local = nil
+		case err != nil:
 			return res, err
+		default:
+			// The container runs as the person, and its slip must name who the
+			// service will see.
+			account = local.person
+		}
+	}
+	routed := false
+	if local == nil {
+		// The route starts the run and its ticket is the service's own, so a
+		// launch it serves asks for none here.
+		if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
+			return res, err
+		}
+		if !routed {
+			if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+				return res, err
+			}
 		}
 	}
 	hook(launchHooks.beforeClaim)
@@ -6091,6 +6119,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// the defer at the head of this function reads this flag.
 	atBackend = true
 	var ref backend.ExecutionRef
+	be := env.be
+	if local != nil {
+		be = local.be
+	}
 	if routed {
 		cancel()
 		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
@@ -6115,6 +6147,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			}
 			return res, err
 		}
+	} else if local != nil {
+		ref, err = local.be.Launch(lctx, lspec)
+		release()
+		cancel()
 	} else {
 		ref, err = env.be.Launch(lctx, lspec)
 		cancel()
@@ -6178,7 +6214,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// The backend the launch actually used, from the seam, as above: the
 	// launch succeeded on env.be, so env.be's codec is what names it.
-	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(env.be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
+	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
 		if rerr != nil {

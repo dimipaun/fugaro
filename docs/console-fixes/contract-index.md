@@ -29,6 +29,11 @@ no other service account reads it (F8). A person's CLI reads it as the person,
 which is why the read is a query the CLI makes and not a service the console
 calls (D3216: the console never reads Firestore).
 
+A fold finds its runs in `agents/`, in `outcomes/` and among the run ids the
+bucket holds from an hour before `folded_through`: a run that never started is
+in neither node. A complete index whose summary carries no `discovery: 2` is
+walked once more by the sweep.
+
 ## The collections
 
 | Path | What it is | Written by |
@@ -157,6 +162,7 @@ short list, and the estimate table `plan status` draws from (F13, F15).
 | --- | --- | --- |
 | `version` | integer | the document's schema version; `1` for this release (`runindex.Version`) |
 | `complete` | boolean | true once a walk has reached the end of history (D3215, RI5) |
+| `discovery` | integer | the discovery the completing walk ran beside; below 2 the sweep walks once |
 | `folded_through` | timestamp | the moment the index is folded through; absent before the first fold |
 | `updated_at` | timestamp | when the summary was last written |
 | `runs` | integer | every run the index carries |

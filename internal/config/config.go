@@ -144,6 +144,10 @@ type Config struct {
 	// itself. Like the fields above it is never part of the file or of
 	// SHA256.
 	RepoGitAuthorSet bool `yaml:"-" json:"-"`
+	// RepoTitlePrefixSet is whether the repository's own file wrote
+	// git.pr.title_fallback_prefix: a prefix with no pattern warns only then,
+	// a layer's stays silent. Never part of the file or of SHA256.
+	RepoTitlePrefixSet bool `yaml:"-" json:"-"`
 	// RepoSecuritySet is whether the repository's own file wrote the
 	// security: block at all, at any value: the question RepoRigorSet answers
 	// for rigor:, and Security cannot answer it — the key written empty
@@ -605,6 +609,19 @@ type PRSettings struct {
 	// at once at stage boundaries, with a 3-minute retry after a failure.
 	// Independent of early_draft. Unset means true (see CheckpointsOn).
 	Checkpoints *bool `yaml:"checkpoints"`
+	// TitlePattern is the RE2 pattern a title Fugaro writes should match, and
+	// TitleFallbackPrefix what goes in front of one that does not. omitempty
+	// keeps an absent key out of the resolved config's hash, as Git.Author's.
+	TitlePattern        string `yaml:"title_pattern,omitempty" json:"title_pattern,omitempty"`
+	TitleFallbackPrefix string `yaml:"title_fallback_prefix,omitempty" json:"title_fallback_prefix,omitempty"`
+}
+
+// TitleRule is the compiled title_pattern, nil with none set.
+func (p PRSettings) TitleRule() (*regexp.Regexp, error) {
+	if p.TitlePattern == "" {
+		return nil, nil
+	}
+	return regexp.Compile(p.TitlePattern)
 }
 
 // EarlyDraftOn reports whether the draft pull request opens at the first

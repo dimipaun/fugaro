@@ -634,6 +634,18 @@ func TestCreateRefusesWhatItCannotRecord(t *testing.T) {
 // the test also states is that the refusal is whole: no claim secret, and no
 // change to the record, so a caller that merely guessed an id cannot use the
 // store to tell one refusal from another.
+// A person's address is one however it is spelled (the roster's, their token's).
+func TestClaimIgnoresTheAccountsCase(t *testing.T) {
+	st := slipStore(newFakeDB())
+	sl := testSlip("s-case")
+	if err := st.Create(ctx, sl); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.Claim(ctx, sl.ID, run, strings.ToUpper(slipAccount), now); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClaimRefusesASlipThatIsNotThisRuns(t *testing.T) {
 	db := newFakeDB()
 	st := slipStore(db)
