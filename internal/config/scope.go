@@ -117,6 +117,8 @@ var Scopes = []ScopeRow{
 	{Key: "git.pr.reviewers", In: InRepo, Why: keptWhy(whyPeople)},
 	{Key: "git.pr.early_draft", In: InProject | InRepo, Why: whyKept},
 	{Key: "git.pr.checkpoints", In: InProject | InRepo, Why: whyKept},
+	{Key: "git.pr.title_pattern", In: InProject | InRepo, Why: whyKept},
+	{Key: "git.pr.title_fallback_prefix", In: InProject | InRepo, Why: whyKept},
 	{Key: "readonly_paths", In: InRepo, Why: "the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it"},
 	{Key: "agent.auth", In: InProject | InRepo, Retired: InProject | InRepo, RetiredWhy: whyRetiredAuth},
 	// The model choice (B3, D3237) lost its repository half in release B (XB1):

@@ -889,6 +889,12 @@
         "git.pr.reviewers": {
           "default": "unset = none"
         },
+        "git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "git.pr.title_pattern": {
+          "default": "unset = none"
+        },
         "git.provider": {
           "default": "unset = the local config's repos.<owner/name>.provider"
         },
@@ -1249,6 +1255,12 @@
           "default": "unset = true"
         },
         "layer.defaults.git.pr.labels": {
+          "default": "unset = none"
+        },
+        "layer.defaults.git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "layer.defaults.git.pr.title_pattern": {
           "default": "unset = none"
         },
         "layer.defaults.git.provider": {

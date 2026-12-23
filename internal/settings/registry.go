@@ -203,6 +203,9 @@ var yamlMeta = map[string]Row{
 	"git.pr.early_draft": {Default: value("true", "")},
 	"git.pr.checkpoints": {Default: unset("inherit")},
 	"readonly_paths":     {Default: unset("none")},
+
+	"git.pr.title_pattern":         {Default: unset("none")},
+	"git.pr.title_fallback_prefix": {Default: unset("none")},
 	// agent.auth is retired and its document is the routing table's (F23 of
 	// docs/credentials-belong-to-models/reconciliation.md: the row named
 	// `docs/credentials-service.md`, which is no file — the folder is
@@ -846,6 +849,8 @@ var layerRows = []Row{
 	layerRow("defaults.git.pr.labels", "none", "settings set", docLayer),
 	layerRow("defaults.git.pr.early_draft", "true", "settings set", docLayer),
 	layerRow("defaults.git.pr.checkpoints", "inherit", "settings set", docLayer),
+	layerRow("defaults.git.pr.title_pattern", "none", "settings set", docLayer),
+	layerRow("defaults.git.pr.title_fallback_prefix", "none", "settings set", docLayer),
 	layerRow("defaults.agent.auth", "the project's routing table and pools", "settings set", docLayer),
 	layerRow("defaults.agent.model", "Fugaro's own model choice", "models", docModels),
 	layerRow("defaults.agent.models.coder", "defaults.agent.model", "models", docModels),
