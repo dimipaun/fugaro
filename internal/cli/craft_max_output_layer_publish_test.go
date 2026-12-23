@@ -34,3 +34,21 @@ func TestPublishedLayerNeverHoldsCraftMaxOutput(t *testing.T) {
 		t.Error("the local file differs from the published layer")
 	}
 }
+
+func TestPublishAddingOnlyCraftMaxOutputChangesNoExecutable(t *testing.T) {
+	r := newLayerMergeRig(t)
+	folded := strings.Replace(testProjectLayer, "commands: { build: sh build.sh, test: sh test.sh }",
+		"commands:\n      build: sh build.sh\n      test: >\n        sh test.sh\n          --continued\n        --end", 1)
+	if _, _, _, err := r.publish(t, folded, configmerge.Resolution{}, true); err != nil {
+		t.Fatal(err)
+	}
+	ours := strings.Replace(folded, testProjectLayerAgent,
+		"  agent: { "+testProjectLayerRoles+", crafts: {coder: {max_output_tokens: 1000}} }\n", 1)
+	out, _, _, err := r.publish(t, ours, configmerge.Resolution{}, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "EXECUTABLE") || !strings.Contains(r.bucketText(t), "  --continued\n") {
+		t.Errorf("output:\n%s\npublished:\n%s", out, r.bucketText(t))
+	}
+}

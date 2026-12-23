@@ -144,12 +144,12 @@ func keyNodeOf(n *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// marshal renders a document node the way every writer of these documents
+// Marshal renders a document node the way every writer of these documents
 // does, so the merged bytes are the shape the readers expect. yaml re-emits
 // some folded scalars (a more-indented line, a tab) with another value;
 // written literal they read back as held, and a merge that would still change
 // a value is refused.
-func marshal(doc *yaml.Node) ([]byte, error) {
+func Marshal(doc *yaml.Node) ([]byte, error) {
 	out, err := yaml.Marshal(doc)
 	var held any
 	if err != nil || doc.Decode(&held) != nil || readsAs(out, held) {

@@ -111,7 +111,7 @@ func Merge3(base, ours, theirs []byte) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	out, err := marshal(merged)
+	out, err := Marshal(merged)
 	if err != nil {
 		return Result{}, err
 	}
@@ -144,7 +144,7 @@ func Resolve(r Result, res Resolution) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("leaves %s unresolved", strings.Join(keys, ", "))
 	}
-	return marshal(merged)
+	return Marshal(merged)
 }
 
 // Diff lists the key-level changes that turn base into ours, in base's order
