@@ -304,6 +304,17 @@ func MintInstallationToken(ctx context.Context, o Options, perms map[string]stri
 	return src.Token(ctx, buildTokenMinValid)
 }
 
+// AppSlug reads the App's name with the App's own key (GET /app): what the
+// credentials service tells a run that holds no key.
+func AppSlug(ctx context.Context, o Options) (string, error) {
+	if o.AppID == "" || o.PrivateKey == nil {
+		return "", errors.New("github: an App ID and private key are required")
+	}
+	app, o := appClient(o)
+	slug, _, err := (&Provider{app: app}).readAppSlug(ctx)
+	return slug, err
+}
+
 // MintRepositoriesToken mints ONE installation token covering several of o's
 // repositories at once, scoped to exactly them and to perms, and valid for at
 // least half an hour — the shape a catalog build asks for, because one build
@@ -726,7 +737,12 @@ type serviceMintRequest struct {
 type serviceMintAnswer struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	AppSlug   string    `json:"app_slug"`
 }
+
+// appSlugRE bounds the App's name as the service answers it: it goes into a
+// request path, a commit identity and a login comparison.
+var appSlugRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
 
 // serviceContextTokenRequest is a context mint call's body and
 // serviceContextTokenAnswer its answer (credsvc.ContextTokenRequest and
@@ -827,6 +843,15 @@ type ServiceTokens struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+	slug    string
+}
+
+// AppSlug is the App's name as the last mint answered it, "" where it named
+// none (a service of an earlier release). Only the service's answer sets it.
+func (s *ServiceTokens) AppSlug() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slug
 }
 
 // ServiceTokens is the TokenSource a provider installs (gitprov.TokenSource)
@@ -893,6 +918,9 @@ func (s *ServiceTokens) mint(ctx context.Context, minValid time.Duration) (strin
 		// it reaches nobody, and it is never printed, so the caller gets the
 		// refusal instead of a credential it could not honor.
 		return "", time.Time{}, fmt.Errorf("%w: the token the service minted expires too soon to satisfy the requested %s validity", ErrServiceTokens, minValid)
+	}
+	if appSlugRE.MatchString(ans.AppSlug) {
+		s.slug = ans.AppSlug // under Token's lock
 	}
 	return ans.Token, ans.ExpiresAt, nil
 }

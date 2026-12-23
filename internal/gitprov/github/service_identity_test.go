@@ -94,6 +94,36 @@ func TestGitHubSelfFailsClosedWithTheService(t *testing.T) {
 	}
 }
 
+// TestGitHubSelfFromTheServicesName: the service holds the key, so the name it
+// answers a mint with is how a run knows its own pull request. An answer with
+// no name (an earlier service), or with one that is no App's name, leaves the
+// identity unknown.
+func TestGitHubSelfFromTheServicesName(t *testing.T) {
+	now := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		slug string
+		self bool
+	}{
+		"named":       {"fugaro-app", true},
+		"another App": {"other-app", false},
+		"unnamed":     {"", false},
+		"not a name":  {"../fugaro-app", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newServiceFake(t, now)
+			f.token, f.slug = serviceFixtureToken, tc.slug
+			p := openService(t, "pull_open_head_service.json", nil)
+			p.UseServiceTokens(&ServiceTokens{URL: f.srv.URL, AppID: "1234", Now: func() time.Time { return now },
+				RunIDToken: func() string { return "run-identity-token" },
+				IDToken:    func(context.Context) (string, error) { return "job-id-token", nil }})
+			got, err := p.FetchPRHead(ctx, 12)
+			if err != nil || got.Self != tc.self {
+				t.Fatalf("Self = %t, %v, want %t", got.Self, err, tc.self)
+			}
+		})
+	}
+}
+
 // TestGitHubSelfFalseForSomeoneElsesPRWithTheService: the same run on another
 // bot's pull request ("someone-else[bot]") reads Self=false too. The identity
 // is unknown here, so the login's shape decides nothing either way: a
