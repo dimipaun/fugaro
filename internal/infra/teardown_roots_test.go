@@ -291,6 +291,7 @@ func TestTeardownRefusesAPlanThatDeletesWhatIsLeft(t *testing.T) {
 		"database":      {"google_firebase_database_instance", `{}`},
 		"other's grant": {"google_project_iam_member", `{"member":"user:a@example.com"}`},
 		"protected job": {"google_cloud_run_v2_job", `{"deletion_protection":true}`},
+		"disabling API": {"google_project_service", `{"disable_on_destroy":true}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newTeardownRig(t)
@@ -318,5 +319,17 @@ func TestTeardownFirebaseRootUsesItsOwnProject(t *testing.T) {
 		if err != nil || vars["project"] != want {
 			t.Errorf("%s: project %q, want %q (%v)", root, vars["project"], want, err)
 		}
+	}
+}
+
+func TestTeardownRefusesAStateThatWouldDisableAnAPI(t *testing.T) {
+	r := newTeardownRig(t)
+	r.script["show -json@managed"] = map[string]any{"stdout": teardownState(t,
+		[3]string{"google_project_service.x", "google_project_service", `{"disable_on_destroy":true}`})}
+	if _, err := destroyRootsFromState(context.Background(), r.in); err == nil || !strings.Contains(err.Error(), "disable_on_destroy") {
+		t.Errorf("err %v", err)
+	}
+	if calls := r.calls(t); len(withPrefix(calls, "apply")) != 0 || len(r.run.JobDeletes()) != 0 {
+		t.Errorf("something changed: %v", calls)
 	}
 }

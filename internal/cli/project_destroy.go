@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,7 +14,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -27,7 +30,40 @@ var (
 	planTeardown  = infra.PlanTeardown
 	quiesce       = infra.Quiesce
 	applyTeardown = infra.ApplyTeardown
+	// teardownClients are the cloud clients a teardown deletes with; the
+	// Firestore one is nil for a project with no database.
+	teardownClients = func(ctx context.Context, lc *localcfg.Config, firebase string, hasDB bool) (*infra.Clients, *firestore.Client, error) {
+		c, err := newInitClients(ctx, lc)
+		if err != nil || !hasDB {
+			return c, nil, err
+		}
+		s, err := (&initRun{}).firestoreStep(ctx, lc, firebase)
+		if err != nil {
+			return nil, nil, err
+		}
+		return c, s.FS, nil
+	}
 )
+
+// teardownTerraform opens terraform on a teardown's workdirs, with init's
+// allowlisted environment.
+func teardownTerraform(lc *localcfg.Config, out io.Writer) func(*infra.Workdir) (*tf.TF, error) {
+	return func(wd *infra.Workdir) (*tf.TF, error) {
+		if err := refuseHostileEnv(lc); err != nil {
+			return nil, err
+		}
+		bin, err := exec.LookPath("terraform")
+		if err != nil {
+			return nil, userErr("destroy needs terraform (>= 1.9, < 2) on PATH: %v", err)
+		}
+		_, t, err := (&initRun{}).terraformAt(bin, wd)
+		if err != nil {
+			return nil, err
+		}
+		t.Out = out
+		return t, nil
+	}
+}
 
 func newProjectDestroyCmd() *cobra.Command {
 	var name string
@@ -91,20 +127,25 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 	if lc.Budget != nil && lc.Budget.FirebaseProject != "" {
 		firebase = lc.Budget.FirebaseProject
 	}
+	clients, store, err := teardownClients(ctx, lc, firebase, db != nil)
+	if err != nil {
+		return err
+	}
+	wd, err := infra.InstallationWorkdir(os.Getenv, lc.GCPProject)
+	if err != nil {
+		return userErr("%s: %v", kept, err)
+	}
 	plan, err := planTeardown(ctx, infra.TeardownInput{
 		Project: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, FirebaseProject: firebase,
 		StateBucket: infra.StateBucketName("", lc), ManagedStateBucket: managedmode.ManagedStateBucketName(lc.GCPProject),
-		RTDB: db,
+		Clients: clients, RTDB: db, Firestore: store,
+		Terraform: teardownTerraform(lc, cmd.ErrOrStderr()),
+		// Under the project's state directory, which forgetMachine removes.
+		Workdir: filepath.Join(filepath.Dir(wd), "teardown"),
 	})
 	if err != nil {
 		return remote(fmt.Errorf("%s: %w", kept, err))
 	}
-	// An empty plan is the teardown's stub: going on would drop the config and
-	// leave every cloud resource behind.
-	if plan.Input.GCPProject == "" {
-		return userErr("%s: this fugaro cannot delete a project's cloud resources yet", kept)
-	}
-
 	if db == nil && !plan.Pending {
 		return userErr("%s: budget.rtdb_url is not set, so runs in flight cannot be read", kept)
 	}
@@ -190,12 +231,16 @@ func destroyRunsInFlight(ctx context.Context, db *rtdb.Client, lc *localcfg.Conf
 	}
 	// The delete checks the mark, GCP project included, so check it up front.
 	var mark struct {
+		By         string `json:"managed_by"`
 		Project    string `json:"project"`
 		GCPProject string `json:"gcp_project"`
 	}
 	found, err = db.Get(ctx, budget.PathMark, &mark)
 	if err != nil {
 		return nil, dbErr(lc, err, false)
+	}
+	if found && mark.By != "fugaro" {
+		return nil, userErr("nothing was deleted: the mark in the database at budget.rtdb_url is not Fugaro's")
 	}
 	if found && (mark.Project != lc.Name || mark.GCPProject != lc.GCPProject) {
 		return nil, userErr("nothing was deleted: the database at budget.rtdb_url is marked for project %q in %q", oneLine(mark.Project), oneLine(mark.GCPProject))

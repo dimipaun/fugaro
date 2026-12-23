@@ -1,6 +1,6 @@
 # The teardown contract
 
-Code: `internal/infra/teardown.go`. `teardown_stub.go` plans and deletes nothing until the teardown is wired.
+Code: `internal/infra/teardown.go` and `teardown_apply.go`.
 
 The command may rely on:
 
@@ -9,7 +9,7 @@ The command may rely on:
 - An unreadable or disbelieved mark is a `PlanTeardown` error, never `Created=false`.
 - `ApplyTeardown` reads the evidence again before a whole-project delete; a mismatch stops, and never falls back to the installed path.
 - `Quiesce` pauses the cloud orchestrator's scheduler job and nothing else.
-- `ApplyTeardown` runs in this order (R2, F9): when `Created`, a separate Firebase project's root, then the GCP project; otherwise the buckets are emptied, the roots destroyed, Fugaro's data deleted, the state buckets last.
+- `ApplyTeardown` runs in this order (R2, F9): when `Created`, a separate Firebase project's root and Fugaro's data, then the GCP project; otherwise the buckets are emptied, the roots destroyed, Fugaro's data deleted, the state buckets last.
 - A separate Firebase project is never deleted; it is in `OwnerSteps` (R4).
 - A retry after a failure finishes the job: what is already gone counts as done.
 

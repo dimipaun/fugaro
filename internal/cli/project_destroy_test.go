@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -35,8 +36,11 @@ func newDestroyRig(t *testing.T) *destroyRig {
 	t.Setenv("CLAUDECODE", "")
 	t.Setenv("CLAUDE_CODE_SSE_PORT", "")
 	typed(t)
-	oldP, oldQ, oldA := planTeardown, quiesce, applyTeardown
-	t.Cleanup(func() { planTeardown, quiesce, applyTeardown = oldP, oldQ, oldA })
+	oldP, oldQ, oldA, oldC := planTeardown, quiesce, applyTeardown, teardownClients
+	t.Cleanup(func() { planTeardown, quiesce, applyTeardown, teardownClients = oldP, oldQ, oldA, oldC })
+	teardownClients = func(context.Context, *localcfg.Config, string, bool) (*infra.Clients, *firestore.Client, error) {
+		return &infra.Clients{}, nil, nil
+	}
 	planTeardown = func(_ context.Context, in infra.TeardownInput) (infra.TeardownPlan, error) {
 		r.planned++
 		p := infra.TeardownPlan{Input: in, Left: []string{"the default database"}, OwnerSteps: []string{"delete fp-1 yourself"}}
@@ -127,12 +131,14 @@ func TestProjectDestroyRefusesAndDeletesNothing(t *testing.T) {
 		{name: "another GCP project's mark", want: "is marked for project", setup: func(_ *testing.T, r *destroyRig) {
 			r.f.db.Set(budget.PathMark, installMark("aurora", "proj-9999"))
 		}},
+		{name: "a mark Fugaro did not write", want: "is not Fugaro's", setup: func(_ *testing.T, r *destroyRig) {
+			m := installMark("aurora", "proj-1234")
+			m["managed_by"] = "other"
+			r.f.db.Set(budget.PathMark, m)
+		}},
 		{name: "no database configured", want: "budget.rtdb_url is not set", setup: func(t *testing.T, r *destroyRig) { r.dropBudget(t) }},
 		{name: "a mark it does not believe", want: "not believed", setup: func(_ *testing.T, r *destroyRig) {
 			r.plan = func(*infra.TeardownPlan) error { return errors.New("the mark is not believed") }
-		}},
-		{name: "the stub", want: "cannot delete", setup: func(_ *testing.T, r *destroyRig) {
-			r.plan = func(p *infra.TeardownPlan) error { *p = infra.TeardownPlan{}; return nil }
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

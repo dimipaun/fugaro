@@ -1,0 +1,222 @@
+package cli
+
+//fugaro:labels project
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/runindex"
+)
+
+const (
+	e2eGCP        = "proj-1234"
+	e2eRunsBucket = "fugaro-runs-" + e2eGCP
+	e2eStateTFB   = "fugaro-tfstate-" + e2eGCP
+)
+
+type destroyE2E struct {
+	*destroyRig
+	gcs   *gcpfake.GCS
+	crm   *gcpfake.CRM
+	fs    *gcpfake.Firestore
+	sched *gcpfake.Scheduler
+	log   string
+	// script is the fake terraform's, written by save.
+	script map[string]any
+	dir    string
+}
+
+// newDestroyE2E is destroyRig with the real teardown over fakes: a project
+// with an installation state, its two buckets and Fugaro's data.
+func newDestroyE2E(t *testing.T) *destroyE2E {
+	t.Helper()
+	oldP, oldQ, oldA, oldC := planTeardown, quiesce, applyTeardown, teardownClients
+	r := &destroyE2E{destroyRig: newDestroyRig(t), gcs: gcpfake.NewGCS(t), crm: gcpfake.NewCRM(t),
+		fs: gcpfake.NewFirestore(t), sched: gcpfake.NewScheduler(t), dir: t.TempDir()}
+	planTeardown, quiesce, applyTeardown, teardownClients = oldP, oldQ, oldA, oldC
+
+	idle := gcpfake.NewRun(t).URL
+	eps := "endpoints: { no_auth: true, run: " + idle + "/, secret_manager: " + idle + "/, logging: " + idle + "/, iam: " + idle +
+		"/, artifact_registry: " + idle + "/, firebase_rules: " + idle + "/, storage: " + r.gcs.URL + "/storage/v1/, resource_manager: " +
+		r.crm.URL + "/, cloud_scheduler: " + r.sched.URL + "/, firestore: " + r.fs.URL + " }\n"
+	data, err := os.ReadFile(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.path, []byte(strings.Replace(string(data), "endpoints: { no_auth: true }\n", eps, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r.crm.AddProject(e2eGCP, 42)
+	r.gcs.AddProject(e2eGCP, 42)
+	r.gcs.AddBucket(e2eRunsBucket, 42, map[string]string{"fugaro": "managed"})
+	r.gcs.Put(e2eRunsBucket, "runs/x", []byte("x"))
+	r.gcs.AddBucket(e2eStateTFB, 42, map[string]string{"fugaro": "tfstate"})
+	r.gcs.Put(e2eStateTFB, "fugaro/installation/default.tfstate", []byte("{}"))
+	r.f.db.Set("runs/a", map[string]any{"b": 1})
+	r.fs.Set(infra.FirestoreMetaCollection, infra.FirestoreMarkDoc, map[string]any{"managed_by": "fugaro", "version": infra.FirestoreMarkVersion, "project": "aurora", "gcp_project": e2eGCP, "firebase_project": e2eGCP})
+	r.fs.Set(runindex.EntriesCollection, "one", map[string]any{"x": 1})
+	r.sched.SetJob(e2eGCP, "us-east5", "fugaro-tick", "https://example.invalid", "tick@example.invalid")
+	r.sched.SetState("projects/"+e2eGCP+"/locations/us-east5/jobs/fugaro-tick", "ENABLED")
+
+	resource := func(address, typ string, values map[string]any) map[string]any {
+		return map[string]any{"address": address, "mode": "managed", "type": typ, "values": values}
+	}
+	state, err := json.Marshal(map[string]any{"format_version": "1.0", "values": map[string]any{"root_module": map[string]any{"resources": []any{
+		resource("google_storage_bucket.runs", "google_storage_bucket", map[string]any{"name": e2eRunsBucket}),
+		resource("google_cloud_scheduler_job.orchestrator_tick", "google_cloud_scheduler_job", map[string]any{"project": e2eGCP, "region": "us-east5", "name": "fugaro-tick"}),
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.log = filepath.Join(r.dir, "calls.jsonl")
+	r.script = map[string]any{
+		"show -json": map[string]any{"stdout": string(state)},
+		"plan":       map[string]any{"exit": 2},
+		"show":       map[string]any{"stdout": `{"format_version":"1.2","resource_changes":[]}`},
+	}
+	r.save(t)
+	wrapper := "#!/bin/sh\nFAKE_TERRAFORM_LOG='" + r.log + "' FAKE_TERRAFORM_SCRIPT=\"$(cat '" + r.dir + "/script.json')\" exec '" + fakeTerraform(t) + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(r.dir, "terraform"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", r.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return r
+}
+
+func (r *destroyE2E) save(t *testing.T) {
+	t.Helper()
+	b, err := json.Marshal(r.script)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(r.dir, "script.json"), b, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// buckets are the ones still there.
+func (r *destroyE2E) buckets(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, name := range []string{e2eRunsBucket, e2eStateTFB} {
+		if r.get(t, "/storage/v1/b/"+name, nil) == http.StatusOK {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (r *destroyE2E) get(t *testing.T, path string, into any) int {
+	t.Helper()
+	resp, err := http.Get(r.gcs.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if into != nil {
+		if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (r *destroyE2E) applies(t *testing.T) int {
+	t.Helper()
+	b, err := os.ReadFile(r.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(b), `"args":["apply"`)
+}
+
+func (r *destroyE2E) data(t *testing.T) (rtdb, firestore bool) {
+	t.Helper()
+	return r.f.db.Value("runs") != nil, len(r.fs.IDs(runindex.EntriesCollection)) > 0
+}
+
+func (r *destroyE2E) destroyed(t *testing.T) string {
+	t.Helper()
+	out, err := r.run(t, "proj-1234\n")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(r.path); !os.IsNotExist(err) {
+		t.Errorf("the config is still there: %v", err)
+	}
+	return out
+}
+
+func TestProjectDestroyCreatedEndToEnd(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.crm.SetLabels(e2eGCP, map[string]string{"fugaro_created": "true", "fugaro_managed": "true"})
+	r.gcs.Put(e2eRunsBucket, "fugaro/managed.json", []byte(`{"version":1,"gcp_project":"`+e2eGCP+`"}`))
+	out := r.destroyed(t)
+	if !strings.Contains(out, "pending deletion") || r.applies(t) != 0 {
+		t.Errorf("applies %d\n%s", r.applies(t), out)
+	}
+	if got := r.sched.Paused(); len(got) != 1 {
+		t.Errorf("paused %v", got)
+	}
+}
+
+func TestProjectDestroyInstalledEndToEnd(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.destroyed(t)
+	db, fs := r.data(t)
+	if got := r.buckets(t); !slices.Equal(got, []string{e2eRunsBucket}) || db || fs || r.applies(t) != 1 {
+		t.Errorf("buckets %v, data %v %v, applies %d", got, db, fs, r.applies(t))
+	}
+	if r.f.db.Value(budget.PathMark) != nil {
+		t.Error("the mark is left")
+	}
+}
+
+// The order, seen from a failure at the roots: the buckets are already empty,
+// the data and the state bucket are still there, and so is the config.
+func TestProjectDestroyCloudFailureKeepsTheConfig(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.script["apply"] = map[string]any{"exit": 1, "stderr": "quota"}
+	r.save(t)
+	out, err := r.run(t, "proj-1234\n")
+	if err == nil || !strings.Contains(err.Error(), "config is kept") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+	db, fs := r.data(t)
+	if got := r.buckets(t); len(got) != 2 || !db || !fs {
+		t.Errorf("buckets %v, data %v %v", got, db, fs)
+	}
+	var left struct{ Items []any }
+	if r.get(t, "/storage/v1/b/"+e2eRunsBucket+"/o?versions=true", &left); len(left.Items) != 0 {
+		t.Errorf("%d objects left in the runs bucket", len(left.Items))
+	}
+	if _, err := os.Stat(r.path); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestProjectDestroyRetryAfterAPartialFailure(t *testing.T) {
+	r := newDestroyE2E(t)
+	r.script["apply"] = map[string]any{"exit": 1, "stderr": "quota"}
+	r.save(t)
+	if _, err := r.run(t, "proj-1234\n"); err == nil {
+		t.Fatal("no failure")
+	}
+	delete(r.script, "apply")
+	r.save(t)
+	r.destroyed(t)
+	db, fs := r.data(t)
+	if got := r.buckets(t); !slices.Equal(got, []string{e2eRunsBucket}) || db || fs {
+		t.Errorf("buckets %v, data %v %v", got, db, fs)
+	}
+}

@@ -30,7 +30,7 @@ type rootDestroy struct {
 	managedStateBucket string
 	workdir            string
 	terraform          func(*Workdir) (*tf.TF, error)
-	// only limits which roots are destroyed; nil is all. Every root's state is
+	// only limits which roots are planned and destroyed; nil is all. Every root's state is
 	// read either way, to know which service accounts are Fugaro's.
 	only []string
 }
@@ -51,6 +51,8 @@ type rootDestroyPlan struct {
 	roots []stateRoot
 	// left is what is taken out of the state and stays, in words.
 	left []string
+	// buckets are the ones the states hold, emptied before the destroy.
+	buckets []string
 	// ours are the members that are accounts these states created.
 	ours map[string]bool
 	// tick is the cloud orchestrator's scheduler job; zero when there is none.
@@ -80,6 +82,7 @@ type stateResource struct {
 		Role               string `json:"role"`
 		InstanceID         string `json:"instance_id"`
 		DeletionProtection bool   `json:"deletion_protection"`
+		DisableOnDestroy   bool   `json:"disable_on_destroy"`
 	} `json:"values"`
 }
 
@@ -277,9 +280,27 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 	firestoreOf := map[string]bool{}
 	for i := range plan.roots {
 		root := &plan.roots[i]
+		// The tick is paused wherever it is: with the whole project going, its
+		// root is not destroyed but it must still launch nothing.
+		for _, r := range resources[i] {
+			if r.Type == "google_cloud_scheduler_job" && strings.Contains(r.Address, "google_cloud_scheduler_job.orchestrator_tick") {
+				plan.tick = cloudJob{r.Values.Project, r.Values.Region, r.Values.Name}
+			}
+		}
+		if in.only != nil && !slices.Contains(in.only, root.name) {
+			continue
+		}
 		for _, r := range resources[i] {
 			v := r.Values
 			switch r.Type {
+			case "google_storage_bucket":
+				plan.buckets = append(plan.buckets, v.Name)
+			case "google_project_service":
+				// Destroying it would turn the API off for whatever else the
+				// project runs.
+				if v.DisableOnDestroy {
+					return plan, userErr("root %s would disable an API (%s has disable_on_destroy), so nothing is destroyed", root.name, r.Address)
+				}
 			case "google_firebase_database_instance":
 				root.remove = append(root.remove, r.Address)
 				plan.left = append(plan.left, fmt.Sprintf("the default Realtime Database %s of %s", v.InstanceID, v.Project))
@@ -295,10 +316,6 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 				if v.DeletionProtection {
 					root.remove = append(root.remove, r.Address)
 					root.jobs = append(root.jobs, cloudJob{v.Project, v.Location, v.Name})
-				}
-			case "google_cloud_scheduler_job":
-				if strings.Contains(r.Address, "google_cloud_scheduler_job.orchestrator_tick") {
-					plan.tick = cloudJob{v.Project, v.Region, v.Name}
 				}
 			}
 		}
@@ -320,6 +337,11 @@ func destroyRootsFromState(ctx context.Context, in rootDestroy) ([]string, error
 	if err != nil {
 		return nil, err
 	}
+	return plan.left, applyRootDestroy(ctx, in, plan)
+}
+
+// applyRootDestroy destroys what planRootDestroy planned.
+func applyRootDestroy(ctx context.Context, in rootDestroy, plan rootDestroyPlan) error {
 	for _, root := range plan.roots {
 		if in.only != nil && !slices.Contains(in.only, root.name) {
 			continue
@@ -328,30 +350,30 @@ func destroyRootsFromState(ctx context.Context, in rootDestroy) ([]string, error
 		// rerun if the delete fails.
 		for _, j := range root.jobs {
 			if err := deleteCloudJob(ctx, in.c, j); err != nil {
-				return plan.left, fmt.Errorf("deleting job %s: %w", j.name, err)
+				return fmt.Errorf("deleting job %s: %w", j.name, err)
 			}
 		}
 		if _, _, err := RemoveFromState(ctx, root.t.StateRm, root.remove); err != nil {
-			return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+			return fmt.Errorf("root %s: %w", root.name, err)
 		}
 		changed, err := root.t.PlanDestroy(ctx, PlanFile)
 		if err != nil {
-			return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+			return fmt.Errorf("root %s: %w", root.name, err)
 		}
 		if changed {
 			p, err := root.t.Show(ctx, PlanFile)
 			if err != nil {
-				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+				return fmt.Errorf("root %s: %w", root.name, err)
 			}
 			if err := guardRootDestroy(p, plan.ours); err != nil {
-				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+				return fmt.Errorf("root %s: %w", root.name, err)
 			}
 			if err := root.t.Apply(ctx, PlanFile); err != nil {
-				return plan.left, fmt.Errorf("root %s: %w", root.name, err)
+				return fmt.Errorf("root %s: %w", root.name, err)
 			}
 		}
 	}
-	return plan.left, nil
+	return nil
 }
 
 // guardRootDestroy refuses a destroy plan that deletes what the teardown must
@@ -363,7 +385,8 @@ func guardRootDestroy(p *tf.Plan, ours map[string]bool) error {
 		}
 		member, _ := rc.Change.Before["member"].(string)
 		protected, _ := rc.Change.Before["deletion_protection"].(bool)
-		if !tf.AllowedType(rc.Type) || rc.Type == "google_firebase_database_instance" ||
+		disables, _ := rc.Change.Before["disable_on_destroy"].(bool)
+		if !tf.AllowedType(rc.Type) || disables || rc.Type == "google_firebase_database_instance" ||
 			(rc.Type == "google_project_iam_member" && !ours[member]) ||
 			(rc.Type == "google_cloud_run_v2_job" && protected) {
 			return userErr("the plan would delete %s, which destroy must not, so it is not applied", rc.Address)
