@@ -1123,14 +1123,14 @@ func TestResidentRunIsTheItemsRefusesAFieldNoLaunchWrites(t *testing.T) {
 	// The item's own task first: the table below moves one field off a task the
 	// fence has to accept, or every case would pass for the wrong reason.
 	honest := residentStoredTask(spec, "dana@example.com", runID)
-	if err := residentRunIsTheItems(spec, slug, honest); err != nil {
+	if err := residentRunIsTheItems(spec, slug, honest, nil); err != nil {
 		t.Fatalf("the fence refused the task the item's own launch writes: %v", err)
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := residentStoredTask(spec, "dana@example.com", runID)
 			tc.change(ts)
-			err := residentRunIsTheItems(spec, slug, ts)
+			err := residentRunIsTheItems(spec, slug, ts, nil)
 			if err == nil {
 				t.Fatalf("the fence started a task carrying %s, which no launch of the item writes", tc.field)
 			}
@@ -1170,7 +1170,7 @@ func TestResidentRunIsTheItemsAcceptsTheFieldsTheLaunchItselfResolves(t *testing
 	ts.Author = &task.Person{Name: "Dana", Email: "dana@example.com"}
 	ts.ProjectLayer = &task.ProjectLayer{SHA256: strings.Repeat("ab", 32), YAML: "agent:\n  recipe: standard\n"}
 	ts.Overrides.TotalTimeout = "45m"
-	if err := residentRunIsTheItems(spec, "acme-app", ts); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err != nil {
 		t.Fatalf("the fence refused a task carrying the fields the launch itself resolves, which is what every honest re-issue carries: %v", err)
 	}
 }
@@ -1405,7 +1405,7 @@ func TestResidentFenceRefusesPublish(t *testing.T) {
 	} {
 		ts := residentStoredTask(spec, "dana@example.com", runID)
 		change(ts)
-		err := residentRunIsTheItems(spec, "acme-app", ts)
+		err := residentRunIsTheItems(spec, "acme-app", ts, nil)
 		if err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("%s: err = %v", field, err)
 		}
