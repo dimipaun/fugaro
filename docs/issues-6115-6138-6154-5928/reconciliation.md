@@ -101,6 +101,8 @@ The four issues share no code and no consumer: each is its own module, and the p
 - R5. Destroy ends with the git credentials to revoke, by name (F19), and the GitHub App by ID.
 - R6. #5928's missing tests (F28), the banner (F29) and the `--ask` sentence (F30) have one answer each and are tasks, not decisions.
 
+- R7 (the owner's ruling of 2026-12-22, amending F8 and D4841). On the installed-into path destroy also deletes the secrets Fugaro created through the API, which no Terraform state holds: only those whose name and labels are what the creating code writes for this project. Any other that looks like Fugaro's is named as left in place. They go after the roots and before the state buckets; no value is read. On the created path the project's deletion takes them.
+
 ## Open tensions and items
 
 All answered on 2026-12-22: O1 by D4854, O3 by D4851, O4 by D4852, O5 by D4853. O2 is recorded, not open: D4842 rests on a forgeable label (F10) by the owner's ruling; someone who may update the project's labels can relabel an adopted project `fugaro_created=true`, and destroy would then delete it whole.

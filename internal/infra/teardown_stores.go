@@ -161,17 +161,13 @@ func (d fugaroData) deleteFirestore(ctx context.Context, w io.Writer) error {
 	if d.fs == nil {
 		return nil
 	}
-	mark, err := d.fs.Get(ctx, FirestoreMetaCollection, FirestoreMarkDoc)
-	switch {
-	case errors.Is(err, firestore.ErrNotFound), errors.Is(err, firestore.ErrNoDatabase):
+	marked, err := d.firestoreMarked(ctx)
+	if err != nil {
+		return err
+	}
+	if !marked {
 		fmt.Fprintln(w, "Firestore has no Fugaro mark; nothing in it is deleted")
 		return nil
-	case err != nil:
-		return fsErr("reading the Firestore mark", err)
-	}
-	s := FirestoreStep{FP: d.firebaseProject, Project: d.project, GCPProject: d.gcpProject}
-	if why := s.mark().mismatch(mark.Fields); why != "" {
-		return userErr("Firestore is marked for another installation (%s); nothing in it is deleted", why)
 	}
 	for _, coll := range fugaroCollections {
 		for {
@@ -194,4 +190,21 @@ func (d fugaroData) deleteFirestore(ctx context.Context, w io.Writer) error {
 		return fsErr("deleting the Firestore mark", err)
 	}
 	return nil
+}
+
+// firestoreMarked reports this installation's mark in Firestore; another
+// installation's is an error.
+func (d fugaroData) firestoreMarked(ctx context.Context) (bool, error) {
+	mark, err := d.fs.Get(ctx, FirestoreMetaCollection, FirestoreMarkDoc)
+	switch {
+	case errors.Is(err, firestore.ErrNotFound), errors.Is(err, firestore.ErrNoDatabase):
+		return false, nil
+	case err != nil:
+		return false, fsErr("reading the Firestore mark", err)
+	}
+	s := FirestoreStep{FP: d.firebaseProject, Project: d.project, GCPProject: d.gcpProject}
+	if why := s.mark().mismatch(mark.Fields); why != "" {
+		return false, userErr("Firestore is marked for another installation (%s); nothing in it is deleted", why)
+	}
+	return true, nil
 }
