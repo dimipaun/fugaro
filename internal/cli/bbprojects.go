@@ -54,10 +54,14 @@ type bbProjects struct {
 	want   map[string]bool
 	got    map[string]projectpolicy.RepoProject
 	failed map[string]error
+	// listing is update's: one workspace listing answers most repositories, so
+	// the route's hourly reads are left for the rest (D4750).
+	listing bool
+	listed  map[string]bool // workspace to "the listing answered"
 }
 
 func newBBProjects(lc *localcfg.Config) *bbProjects {
-	return &bbProjects{lc: lc, want: map[string]bool{}, got: map[string]projectpolicy.RepoProject{}, failed: map[string]error{}}
+	return &bbProjects{lc: lc, want: map[string]bool{}, got: map[string]projectpolicy.RepoProject{}, failed: map[string]error{}, listed: map[string]bool{}}
 }
 
 // Want adds to the next ask those of repos (canonical) whose workspace a
@@ -105,11 +109,18 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 		return projectpolicy.RepoProject{}, err
 	}
 	b.want[canonical] = true
-	var ask []string
-	for _, r := range slices.Sorted(maps.Keys(b.want)) {
-		if _, ok := b.got[r]; !ok && b.failed[r] == nil {
-			ask = append(ask, r)
+	unanswered := func() (ask []string) {
+		for _, r := range slices.Sorted(maps.Keys(b.want)) {
+			if _, ok := b.got[r]; !ok && b.failed[r] == nil {
+				ask = append(ask, r)
+			}
 		}
+		return ask
+	}
+	ask := unanswered()
+	if b.listing {
+		b.list(ctx, ask)
+		ask = unanswered()
 	}
 	client, clientErr := personProjects(b.lc)
 	for batch := range slices.Chunk(ask, personProjectsBatch) {
@@ -136,10 +147,41 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 	return projectpolicy.RepoProject{}, b.failed[canonical]
 }
 
+// list seeds from one listing of each workspace repos name. A failed listing,
+// or a repository it does not carry, is left to the person route: neither says
+// the repository is in no project. b.mu is held.
+func (b *bbProjects) list(ctx context.Context, repos []string) {
+	for _, repo := range repos {
+		s := strings.Split(repo, "/")
+		if len(s) != 3 || s[0] != "bitbucket" {
+			continue
+		}
+		ws := s[1]
+		if _, done := b.listed[ws]; done {
+			continue
+		}
+		var projects []creds.PersonCheckBitbucketProject
+		pc, err := appPersonCheck(b.lc)
+		if err == nil {
+			projects, _, err = pc.BitbucketRepositories(ctx, ws)
+		}
+		b.listed[ws] = err == nil
+		for _, p := range projects {
+			if p.UUID == "" {
+				continue
+			}
+			for _, c := range p.Repositories {
+				b.got[c] = projectpolicy.RepoProject{Key: p.Key, UUID: p.UUID}
+			}
+		}
+	}
+}
+
 // bbProjects is this update's one resolver, reading the config as it now is.
 func (r *initRun) bbProjects(lc *localcfg.Config) *bbProjects {
 	if r.projects == nil {
 		r.projects = newBBProjects(lc)
+		r.projects.listing = true
 	}
 	r.projects.mu.Lock()
 	defer r.projects.mu.Unlock()
@@ -158,6 +200,7 @@ func (b *bbProjects) retry() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	clear(b.failed)
+	maps.DeleteFunc(b.listed, func(_ string, answered bool) bool { return !answered })
 }
 
 // failure is one of the lookups that failed, or nil.

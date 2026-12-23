@@ -598,7 +598,9 @@ func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *proj
 	if served == nil {
 		return lc, nil, false
 	}
-	images, dropped, err := migrateImageMap(ctx, newBBProjects(lc), lc, node)
+	projects := newBBProjects(lc)
+	projects.listing = true // update's own path (D4750)
+	images, dropped, err := migrateImageMap(ctx, projects, lc, node)
 	if err != nil {
 		// The legacy map the readers serve stays until a lookup answers.
 		return lc, []string{"the image map is left as it is: " + err.Error()}, false
