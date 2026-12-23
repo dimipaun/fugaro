@@ -669,8 +669,8 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
 	appendIntent(s, op, approval.At, a)
-	if w.Bump != nil && !w.Bump.Bumped {
-		// Tries of an earlier attempt's bump do not count against this one's.
+	if w.Bump != nil && (!w.Bump.Bumped || len(op.PublicationInputs) > 0) {
+		// A pinned attempt takes the prerelease again, so its bump starts over.
 		w.Bump = nil
 	}
 	w.RunID = *op.RunID

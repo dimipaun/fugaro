@@ -1,6 +1,7 @@
 package orchestrator_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -150,5 +151,96 @@ func TestStalledLeavesAFailedBumpAlone(t *testing.T) {
 		if after := h.state(); len(seams.launch) != 0 || len(after.Decisions) != len(next.Decisions) {
 			t.Fatalf("after %s: launched %+v, decisions %+v", o, seams.launch, after.Decisions)
 		}
+	}
+}
+
+// A fresh pinned attempt takes the upstream's prerelease again, so it is bumped
+// again; an unpinned follow-up stays on the pull request already bumped.
+func TestBumpResetOnNewAttempt(t *testing.T) {
+	for name, c := range map[string]struct {
+		bumped, pinned, kept bool
+	}{
+		"fresh after bumped":     {bumped: true, pinned: true},
+		"fresh after unbumped":   {pinned: true},
+		"unpinned after bumped":  {bumped: true, kept: true},
+		"unpinned after a draft": {},
+	} {
+		s := bumpState(t, foldNow, 1)
+		s.WorkItems[0].Bump = &orchestrator.BumpState{Tries: 3, Done: true, Bumped: c.bumped}
+		s.WorkItems[0].Phase = orchestrator.PhaseQueued
+		op := intentDeclareOp("wi-1:2", bumpRun, orchestrator.SpecDigest(s.WorkItems[0]), foldNow)
+		if c.pinned {
+			op.WorkItem.Intent.PublicationInputs = bumpAction(s, foldNow).Spec.PublicationInputs
+		}
+		w := mustApply(t, s, orchestrator.Daemon, "d", foldNow, op).WorkItems[0]
+		if (w.Bump != nil) != c.kept {
+			t.Errorf("%s: bump %+v", name, w.Bump)
+		}
+	}
+}
+
+func TestBumpPatchIsTheDaemons(t *testing.T) {
+	s := bumpState(t, foldNow, 1)
+	op := orchestrator.Op{Op: orchestrator.OpWorkItemUpsert, WorkItem: &orchestrator.WorkItemOp{ID: "wi-1", Bump: &orchestrator.BumpState{Bumped: true}}}
+	for _, class := range []orchestrator.Class{orchestrator.Person, orchestrator.Session} {
+		if _, err := applyAs(t, s, class, "x", foldNow, op); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+			t.Errorf("%s: %v", class, err)
+		}
+	}
+}
+
+// padded is s grown past the size cap.
+func padded(t *testing.T, s orchestrator.State) orchestrator.State {
+	t.Helper()
+	s = s.Clone()
+	for i := range 24 {
+		held := workItemOf("wi-old-" + twoDigits(i))
+		held.Phase = orchestrator.PhaseBlocked
+		held.Brief = strings.Repeat("filler ", 250)
+		s.WorkItems = append(s.WorkItems, held)
+	}
+	if !orchestrator.OverCap(s) {
+		t.Fatal("the node is under its cap")
+	}
+	return s
+}
+
+func TestFoldBumpOverCap(t *testing.T) {
+	for _, r := range []orchestrator.RunReport{
+		bumpReport(orchestrator.OutcomeReleasePending, false),
+		bumpReport(orchestrator.OutcomeFailed, false),
+		bumpReport(orchestrator.OutcomeSucceeded, false),
+	} {
+		foldBump(t, padded(t, bumping(t, 1)), r)
+	}
+
+	// The same writes on a normal attempt's outcome are not the fold's.
+	s := bumpState(t, foldNow, 1)
+	s.WorkItems[0].Phase = orchestrator.PhaseQueued
+	s = mustApply(t, s, orchestrator.Daemon, "d", foldNow, intentDeclareOp("wi-1:2", bumpRun, orchestrator.SpecDigest(s.WorkItems[0]), foldNow))
+	s = padded(t, s)
+	long, clear := strings.Repeat("n", 400), true
+	for name, spoil := range map[string]func(*orchestrator.WorkItemOp){
+		"note":           func(w *orchestrator.WorkItemOp) { w.Note = &long },
+		"clear approval": func(w *orchestrator.WorkItemOp) { w.ClearApproval, w.Note = &clear, &long },
+		"bump": func(w *orchestrator.WorkItemOp) {
+			w.Bump = &orchestrator.BumpState{Tries: 1 << 62, NextAt: 1 << 62, Done: true, Bumped: true}
+		},
+	} {
+		op := intentOutcomeOp("wi-1:2", orchestrator.OutcomeFailed)
+		spoil(op.WorkItem)
+		if _, err := applyAs(t, s, orchestrator.Daemon, "d", foldNow, op); !errors.Is(err, orchestrator.ErrTooLarge) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A later draft asks again, though the first question is still on the node.
+func TestFoldBumpSecondDraftAsksAgain(t *testing.T) {
+	s := bumping(t, 1)
+	s.Decisions = []orchestrator.Decision{{ID: "wi-1-stalled", Question: "the first", WaitingOn: orchestrator.OnPerson, At: foldNow}}
+	next := foldBump(t, s, bumpReport(orchestrator.OutcomeSucceeded, false))
+	if len(next.Decisions) != 2 || !strings.Contains(next.Decisions[1].Question, "--release-bump java-api") {
+		t.Fatalf("decisions %+v", next.Decisions)
 	}
 }
