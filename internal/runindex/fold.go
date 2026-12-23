@@ -68,7 +68,7 @@ type Store interface {
 //
 // Three things are the fold's own, and each is stated where it is done: the
 // writer lease it takes (lease.go), the discovery that finds what changed
-// (outcomes/ and agents/, D3202), and the stamp, which moves only when the
+// (outcomes/, agents/ and the bucket's new runs, D3202), and the stamp, which moves only when the
 // whole fold landed (Summary.FoldedThrough).
 type Fold struct {
 	DB     *rtdb.Client
@@ -269,6 +269,14 @@ func stale(t *estimate.Table, now time.Time) bool {
 	return now.Sub(t.WrittenAt) >= estimateRefresh
 }
 
+// discovery is bumped when changed learns to find runs it used to miss, so an
+// index completed before it is walked again (2: the bucket's new runs).
+const discovery = 2
+
+// mintLookback re-reads runs minted shortly before the stamp: a run's
+// launch.json lands after its task.json.
+const mintLookback = time.Hour
+
 // runKey is one run of one repository: what a fold reads and writes.
 type runKey struct {
 	slug string
@@ -288,7 +296,10 @@ type runKey struct {
 // run updated in the same millisecond as the stamp must not fall between two
 // folds and be lost.
 //
-// Both are read whole, and that is what bounds the walk the fold can do
+// Past a stamp, the runs the bucket holds that were minted since are
+// candidates too.
+//
+// Both nodes are read whole, and that is what bounds the walk the fold can do
 // without a stamp: the days it sees are the days the rollover has not pruned
 // yet (PruneAfter, 8 days), and a first fold over an installation whose index
 // is empty therefore reads a week of outcomes rather than all of history --
@@ -341,6 +352,28 @@ func (f *Fold) changed(ctx context.Context, through *time.Time) ([]runKey, error
 		for slug, runs := range slugs {
 			for run := range runs {
 				add(slug, run)
+			}
+		}
+	}
+	// A run that died before its first heartbeat, or never launched, is in
+	// neither node: only the bucket knows it.
+	if through != nil {
+		slugs, err := runstore.ListSlugs(ctx, f.Bucket)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range slugs {
+			runs, err := runstore.ListRunIDs(ctx, f.Bucket, s, through.Add(-mintLookback))
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range runs {
+				// A launch that fails deletes its claim, and nothing deletes an
+				// index entry: a claim that young waits for the next sweep.
+				if t, err := runstore.RunTime(r); err != nil || f.now().Sub(t) < runstore.ClaimTTL {
+					continue
+				}
+				seen[runKey{slug: s, run: r}] = true
 			}
 		}
 	}
