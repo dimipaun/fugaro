@@ -5279,6 +5279,12 @@ func (r *run) systemPromptData() PromptData {
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}
+	if r.cfgRes != nil && r.cfgRes.SourceOf("git.pr.title_pattern") == config.SourceRepo {
+		pd.TitlePattern = r.cfg.Git.PR.TitlePattern
+		if r.cfgRes.SourceOf("git.pr.title_fallback_prefix") == config.SourceRepo {
+			pd.TitleFallbackPrefix = r.cfg.Git.PR.TitleFallbackPrefix
+		}
+	}
 	// The promote brief (LV7.1), resolved here and once: it reads the
 	// checkout's own backlog items, and the same list is what the finalize
 	// reading judges the branch against (promoteRun).
