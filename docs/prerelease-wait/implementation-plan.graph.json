@@ -1,0 +1,382 @@
+{
+ "schema_version": 3,
+ "plan": "docs/prerelease-wait/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "S0",
+   "title": "task and record shapes, fenced from the start",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/runstore/runstore.go",
+     "schemas/task.schema.json",
+     "schemas/result.schema.json",
+     "internal/cli/orchestrator_launcher.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "orchestrator state, schema 7",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/state.go",
+     "internal/orchestrator/validate.go",
+     "schemas/orchestrator-state.schema.json",
+     "internal/orchestrator/state_v7_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W1",
+   "title": "the launchers write the upstream's repo and PR",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/publication_from.go",
+     "internal/cli/publication_from_test.go",
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/launch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W2",
+   "title": "the record, the footer and the prompt",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/runner.go",
+     "internal/runner/prflow.go",
+     "internal/runner/prompts.go",
+     "internal/runner/waits_on_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W3",
+   "title": "runs show --json and the console",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_show.go",
+     "internal/cli/runs_show_waits_on_test.go",
+     "console/src/shared/schema.ts",
+     "console/src/shared/schema.test.ts"
+    ]
+   }
+  },
+  {
+   "id": "W4a",
+   "title": "the landing skill refuses an open upstream",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/landing/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "W4b",
+   "title": "the daemon's landing rules refuse an open upstream",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/stalled/decide.go",
+     "internal/stalled/decide_test.go",
+     "internal/orchestrator/triage.go",
+     "internal/orchestrator/escalate_merge.go",
+     "internal/orchestrator/stalled_tick.go"
+    ]
+   }
+  },
+  {
+   "id": "W5",
+   "title": "the prerelease gate, in the usage doc",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/upstream-handoff/usage.md"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "a production follow-up launcher",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_followup.go",
+     "internal/cli/orchestrator_followup_test.go",
+     "internal/cli/followup.go"
+    ]
+   }
+  },
+  {
+   "id": "F2",
+   "title": "the resident fence admits a follow-up bound to its intent",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_launcher_followup_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "released in the config",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/validate.go",
+     "internal/config/layer.go",
+     "schemas/fugaro.schema.json",
+     "internal/config/released_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "the bump try in the runner",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/release.go",
+     "internal/runner/release_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/prompts.go"
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "release_pending changes nothing",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs_prstate.go",
+     "internal/cli/runs_prstate_release_test.go",
+     "internal/stalled/decide.go",
+     "CLAUDE.md",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "B4",
+   "title": "the trigger and the retries",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/bump.go",
+     "internal/orchestrator/bump_test.go",
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/launch.go"
+    ]
+   }
+  },
+  {
+   "id": "B5",
+   "title": "wire the bump (integration)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_run.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_bump_e2e_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "documentation",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/upstream-handoff/usage.md",
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/prerelease-wait/README.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "W1",
+   "needs": "S0",
+   "reason": "the PublicationInput fields"
+  },
+  {
+   "task": "W1",
+   "needs": "S1",
+   "reason": "the state's PublicationInput fields"
+  },
+  {
+   "task": "W2",
+   "needs": "S0",
+   "reason": "the WaitsOn type"
+  },
+  {
+   "task": "W3",
+   "needs": "S0",
+   "reason": "the WaitsOn and Bump types"
+  },
+  {
+   "task": "W4b",
+   "needs": "S0",
+   "reason": "the waits_on field"
+  },
+  {
+   "task": "F2",
+   "needs": "S0",
+   "reason": "orchestrator_launcher.go, one file"
+  },
+  {
+   "task": "F2",
+   "needs": "S1",
+   "reason": "Intent.PR"
+  },
+  {
+   "task": "B2",
+   "needs": "S0",
+   "reason": "the ReleaseBump and Bump types"
+  },
+  {
+   "task": "B2",
+   "needs": "B1",
+   "reason": "the released config field"
+  },
+  {
+   "task": "B2",
+   "needs": "W2",
+   "reason": "runner.go and prompts.go, one file each"
+  },
+  {
+   "task": "B3",
+   "needs": "S0",
+   "reason": "the release_pending outcome"
+  },
+  {
+   "task": "B3",
+   "needs": "W4b",
+   "reason": "decide.go, one file"
+  },
+  {
+   "task": "B4",
+   "needs": "S0",
+   "reason": "the ReleaseBump type"
+  },
+  {
+   "task": "B4",
+   "needs": "S1",
+   "reason": "Intent.PR and the bump state"
+  },
+  {
+   "task": "B4",
+   "needs": "W1",
+   "reason": "launch.go, and the inputs' repo and pr"
+  },
+  {
+   "task": "B5",
+   "needs": "F1",
+   "reason": "the launcher it wires"
+  },
+  {
+   "task": "B5",
+   "needs": "F2",
+   "reason": "orchestrator_launcher.go, one file"
+  },
+  {
+   "task": "B5",
+   "needs": "B4",
+   "reason": "the step it wires"
+  },
+  {
+   "task": "D1",
+   "needs": "B2",
+   "reason": "what it documents"
+  },
+  {
+   "task": "D1",
+   "needs": "B4",
+   "reason": "what it documents"
+  },
+  {
+   "task": "D1",
+   "needs": "W5",
+   "reason": "usage.md, one file"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
