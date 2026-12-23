@@ -66,8 +66,8 @@ const (
 	// shared project job or a review job (C3.9) — is decided there too, from the
 	// account and never from this header.
 	HeaderRunJob = "X-Fugaro-Run-Job"
-	// HeaderPersonIdentity carries a person's own Google ID token to the GitHub
-	// read mint, beside the same token in Authorization. Cloud Run's front end
+	// HeaderPersonIdentity carries a person's own Google ID token, on a person's
+	// routes and on a local run's calls, beside the same token in Authorization. Cloud Run's front end
 	// consumes a valid ID token in Authorization for the invoker check and hands
 	// the service that header changed, so a person's token (gcloud's own
 	// audience, the only one a user account can mint) never arrives there as a
@@ -1501,8 +1501,9 @@ func SwitchHeader(h http.Header) (Switch, bool, error) {
 }
 
 // RequestFromHTTP extracts what a call presents from its HTTP request: the
-// caller's Google ID token from the Authorization header's bearer scheme, the
-// run's identity from HeaderRunIdentity, and the job the run reports from
+// caller's Google ID token from HeaderPersonIdentity when sent (a local run's
+// relay) and else from the Authorization header's bearer scheme, the run's
+// identity from HeaderRunIdentity, and the job the run reports from
 // HeaderRunJob (review finding m7). The contract owns this because the rules
 // it holds to are the contract's — one value per header, the bearer scheme
 // spelled as RFC 6750 spells it, and a job name that could be one — and

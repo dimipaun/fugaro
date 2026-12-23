@@ -1351,6 +1351,7 @@ flag	run	value		--plan-task
 flag	run	value		--pool
 flag	run	value		--pr
 flag	run	value		--project
+flag	run	value		--publish
 flag	run	value		--recipe
 flag	run	value		--ref
 flag	run	value		--region
