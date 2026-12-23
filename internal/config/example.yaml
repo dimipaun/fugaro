@@ -35,6 +35,7 @@ agent:
   #   reviewer: claude-sonnet-5-5     # review; same rule
   #   background: claude-haiku-4-5    # Claude Code's small background requests; a budget requires it
   # max_output_tokens: { coder: 64000, reviewer: 32000 }   # per call, 0 to 128000; 0 is no limit
+  #   a craft's own limit wins over these; set it in the local config: crafts.<craft>.max_output_tokens
   # max_run_tokens: 5000000   # the run's total tokens, 0 is none; can only tighten the project's ceiling
   # instructions: .fugaro/instructions.md   # appended to the agent's system prompt
   # review: /review           # a skill name, or a repo-relative prompt file
