@@ -1,6 +1,6 @@
 # Waiting on an upstream release: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4920 (the bump is the downstream item's own follow-up under its approval; amended after review to its own action, F14), D4921 (one short check, the daemon retries; not the recommendation), D4922 (the launcher writes the upstream's repo and PR), D4923 (the landing skill and a shared daemon predicate), D4924 (every 15 minutes, 8 tries), D4925 (bump tries spend no attempts), D4926 (no `released`: the agent looks the version up).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4940 (the bump is the downstream item's own follow-up under its approval; amended after review to its own action, F14), D4941 (one short check, the daemon retries; not the recommendation), D4942 (the launcher writes the upstream's repo and PR), D4943 (the landing skill and a shared daemon predicate), D4944 (every 15 minutes, 8 tries), D4945 (bump tries spend no attempts), D4946 (no `released`: the agent looks the version up).
 
 ## Conventions
 
@@ -44,7 +44,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./internal/task/ ./schemas/ -run 'ReleaseBump|PublicationInputRepoPR|TaskSchema' -count=1 && go test ./internal/cli/ -run 'ResidentFenceRefusesReleaseBump' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: a task with `release_bump` is refused as an unknown field by `task.Parse`'s strict decode.
 - Depends on: none.
-- Commit: `feat(task): publication inputs name their upstream; release_bump; the resident fence refuses it (D4922)`.
+- Commit: `feat(task): publication inputs name their upstream; release_bump; the resident fence refuses it (D4942)`.
 - Reviewer tier: opus, independent review and the owner's word (a wire format, and the resident fence).
 
 ### S2: record shapes
@@ -90,7 +90,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./internal/cli/ -run 'PublicationFromRepoPR|ResidentFenceComparesInputRepoPR' -count=1 && go test ./internal/orchestrator/ -run 'StarterPinsRepoPR' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: the stored input has an empty `repo`.
 - Depends on: S0, S1 (the fields; S0 also `orchestrator_launcher.go`).
-- Commit: `feat(cli,orchestrator): a publication input names its upstream repository and pull request (D4922)`.
+- Commit: `feat(cli,orchestrator): a publication input names its upstream repository and pull request (D4942)`.
 - Reviewer tier: standard.
 
 ### W2: the record, the footer and the prompt
@@ -123,7 +123,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./plugin/... -count=1`.
 - Red step: none (a document); the review checks the rule's wording against R8.
 - Depends on: none.
-- Commit: `landing skill: do not land while an upstream it waits on is open or unbumped (D4923)`.
+- Commit: `landing skill: do not land while an upstream it waits on is open or unbumped (D4943)`.
 - Reviewer tier: opus (a plugin skill).
 
 ### W4b: the stalled rule refuses an open or unbumped upstream
@@ -134,7 +134,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./internal/stalled/ ./internal/orchestrator/ -run 'OpenUpstream|Unbumped|StalledFactsFromState' -count=1`.
 - Red step: `Decide` returns `Land` for a verified, shipped pull request with an open upstream.
 - Depends on: S1 (`bump.bumped`).
-- Commit: `feat(stalled): no landing while an upstream is open or unbumped (D4923)`.
+- Commit: `feat(stalled): no landing while an upstream is open or unbumped (D4943)`.
 - Reviewer tier: opus (a landing rule).
 
 ### W4c: the triage and rung-3 gates refuse an open or unbumped upstream
@@ -145,7 +145,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./internal/orchestrator/ -run 'OpenUpstream|Unbumped' -count=1`.
 - Red step: `triageMergeAsIs` allows a merge with an open upstream.
 - Depends on: S1 (`bump.bumped`).
-- Commit: `feat(orchestrator): the triage and rung-3 gates refuse an open or unbumped upstream (D4923)`.
+- Commit: `feat(orchestrator): the triage and rung-3 gates refuse an open or unbumped upstream (D4943)`.
 - Reviewer tier: opus (a landing rule).
 
 ### W5: the prerelease gate, in the usage doc
@@ -197,7 +197,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### B2: the bump try in the runner
-- Acceptance: R5. A run whose task carries `release_bump`, after bootstrap and before its first agent stage, reads the upstream's `fugaro.yaml` from the context checkout of the input's `repo`, finds the `released` list (R3), runs it under `childFence` with the catalog `egress`, in R3's allow-listed environment with a fresh `HOME`, capped at 2 minutes; a version replaces the input's in the environment and the prompt, with R5's scoping line; nothing printed ends the run with status `succeeded`, outcome `release_pending` and no write to the pull request; a failed or invalid command halts naming it; no list gives the D4926 prompt line; `bumped` is recorded only on a `ready` end (`by: released` with `to`, or `by: agent` with no `to`).
+- Acceptance: R5. A run whose task carries `release_bump`, after bootstrap and before its first agent stage, reads the upstream's `fugaro.yaml` from the context checkout of the input's `repo`, finds the `released` list (R3), runs it under `childFence` with the catalog `egress`, in R3's allow-listed environment with a fresh `HOME`, capped at 2 minutes; a version replaces the input's in the environment and the prompt, with R5's scoping line; nothing printed ends the run with status `succeeded`, outcome `release_pending` and no write to the pull request; a failed or invalid command halts naming it; no list gives the D4946 prompt line; `bumped` is recorded only on a `ready` end (`by: released` with `to`, or `by: agent` with no `to`).
 - Files: `internal/runner/release.go` (new), `internal/runner/release_test.go` (new), `internal/runner/runner.go`, `internal/runner/prompts.go`.
 - Interfaces: consumes S0, S2, B1.
 - Tests: `TestReleaseBumpVersion`, `TestReleaseBumpPending`, `TestReleaseBumpNoList`, `TestReleaseBumpAmbiguous`, `TestReleaseBumpEnvAllowList` (no `ANTHROPIC_*`, OAuth token, `GIT_CONFIG_*`, gateway variable or workflow secret; `HOME` empty and fresh), `TestReleaseBumpCap`, `TestReleasePendingTouchesNoPR`, `TestReleaseBumpedOnlyWhenReady`.
@@ -208,7 +208,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, independent review and the owner's word (the agent's prompt; another repository's commands in the job).
 
 ### B3: `release_pending` changes nothing
-- Acceptance: `stalled.attemptsOf` and `stalledRunClasses` skip a run with outcome `release_pending` or a task with `release_bump` (D4925); a test pins that `prVerdict` already ignores `release_pending` (F8).
+- Acceptance: `stalled.attemptsOf` and `stalledRunClasses` skip a run with outcome `release_pending` or a task with `release_bump` (D4945); a test pins that `prVerdict` already ignores `release_pending` (F8).
 - Files: `internal/stalled/decide.go`, `internal/stalled/decide_test.go`, `internal/orchestrator/stalled_tick.go`, `internal/cli/runs_prstate_release_test.go` (new).
 - Interfaces: consumes S2.
 - Tests: `TestDecideSkipsBumpTries`, `TestStalledRunClassesSkipsBumpTries`, `TestPRStateIgnoresReleasePending`.
@@ -241,14 +241,14 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### B7: the bump action
-- Acceptance: `ActionBump` starts an item in `review` under its standing approval or, once spent, under `ladderCoveredAt` (R12), keeps its phase `review` through `Starter.begin`, commits an intent the patch's attempt check and `normalRunsUnder` do not count against `approval.Attempts` and `newestUnder` and `failedUnder` never read (F18), and is refused for an item with no approval ever, a digest that moved, or an intent without `PR` (D4920 amended, D4925); `Start` re-issues an intent with `PR` through `FollowUpLauncher` (R12).
+- Acceptance: `ActionBump` starts an item in `review` under its standing approval or, once spent, under `ladderCoveredAt` (R12), keeps its phase `review` through `Starter.begin`, commits an intent the patch's attempt check and `normalRunsUnder` do not count against `approval.Attempts` and `newestUnder` and `failedUnder` never read (F18), and is refused for an item with no approval ever, a digest that moved, or an intent without `PR` (D4940 amended, D4945); `Start` re-issues an intent with `PR` through `FollowUpLauncher` (R12).
 - Files: `internal/orchestrator/intent.go`, `internal/orchestrator/launch.go`, `internal/orchestrator/patch.go`, `internal/orchestrator/bump_action_test.go` (new).
 - Interfaces: consumes S1, F0; produces the action B4 issues and B8 folds.
 - Tests: `TestBumpActionKeepsReview`, `TestBumpActionSpendsNoAttempt`, `TestBumpActionUnderSpentApproval`, `TestBumpIntentNotNewestAttempt`, `TestBumpReissueUsesFollowUpLauncher`, `TestBumpActionRefusals`.
 - Command: `go test ./internal/orchestrator/ -run 'BumpAction' -count=1`.
 - Red step: a bump intent on a `review` item is refused by the patch's phase move.
 - Depends on: S1 (the fields), F0 (the launcher it re-issues through), W1 (`launch.go`).
-- Commit: `feat(orchestrator): a bump is its own action, spending no attempt (D4920, D4925)`.
+- Commit: `feat(orchestrator): a bump is its own action, spending no attempt (D4940, D4945)`.
 - Reviewer tier: opus, independent review and the owner's word (it loosens `commitIntent`'s guards).
 
 ### B4: the trigger
@@ -270,7 +270,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Command: `go test ./internal/orchestrator/ -run 'FoldBump' -count=1 && go test ./internal/cli/ -run 'OrchestratorOutcomeReleasePending' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: a bump intent whose run ends `release_pending` folds the item to `done`.
 - Depends on: S1 (the bump state), S2 (the outcome), B7 (the action kind).
-- Commit: `feat(orchestrator): a bump's end keeps the item in review and counts the tries (R11, D4924)`.
+- Commit: `feat(orchestrator): a bump's end keeps the item in review and counts the tries (R11, D4944)`.
 - Reviewer tier: standard.
 
 ### B5: wire the bump
@@ -353,25 +353,25 @@ Kept, with the reason:
 
 ## Checks the plan takes
 
-Block reserved: Checks 1600 to 1609.
+Block reserved: Checks 1610 to 1619.
 
 | Check | What | Who |
 | --- | --- | --- |
-| 1600 | U2: an upstream whose build tool differs from the downstream's declares `released`; a downstream bump run on its image runs it and reads the version | the owner |
-| 1601 | On the live daemon: an upstream item publishes, its downstream starts on the prerelease and ends `ready` with `Waits on:` in its pull request; the landing skill refuses it; the upstream merges before its release publishes; the bump ends `release_pending`, retries, and once the release exists replaces the pin and ends `ready` (U3 on the live daemon) | the owner |
+| 1610 | U2: an upstream whose build tool differs from the downstream's declares `released`; a downstream bump run on its image runs it and reads the version | the owner |
+| 1611 | On the live daemon: an upstream item publishes, its downstream starts on the prerelease and ends `ready` with `Waits on:` in its pull request; the landing skill refuses it; the upstream merges before its release publishes; the bump ends `release_pending`, retries, and once the release exists replaces the pin and ends `ready` (U3 on the live daemon) | the owner |
 
 ## After-deploy steps
 
-None beyond `fugaro update`. The orchestrator state moves to schema 7 the first time a binary of this release reads it (`Migrate`), and an older binary refuses a schema-7 node, as on every state bump; `update` deploys the daemon of the same release and rebuilds the images on the new base (A6). A team that wants the bump adds `released` to its publications entry; without it the bump asks the agent (D4926). Each slice's release note says so.
+None beyond `fugaro update`. The orchestrator state moves to schema 7 the first time a binary of this release reads it (`Migrate`), and an older binary refuses a schema-7 node, as on every state bump; `update` deploys the daemon of the same release and rebuilds the images on the new base (A6). A team that wants the bump adds `released` to its publications entry; without it the bump asks the agent (D4946). Each slice's release note says so.
 
 ## Considered and declined
 
 - Fugaro recognising a prerelease from the version string, or turning a draft ready because a prerelease gate failed (A1, F2).
 - A sixth pull-request state, `waiting` (owner's direction, 2026-12-23).
-- A new unapproved item for the bump (D4920).
-- The bump through `nextAttempt` (F14, D4920 amended).
-- `timeouts.release_wait` and a long wait inside one run (D4921).
-- The runner looking up the upstream's repo and PR at finalize (D4922).
+- A new unapproved item for the bump (D4940).
+- The bump through `nextAttempt` (F14, D4940 amended).
+- `timeouts.release_wait` and a long wait inside one run (D4941).
+- The runner looking up the upstream's repo and PR at finalize (D4942).
 - `released` run by the daemon itself, or a version pushed by the team's release CI (owner's direction, 2026-12-23).
 - Handing `released` the upstream's merge commit (round 1: no reader in the plan gives it; U1 withdrawn).
 - Widening `StalledLauncher` instead of a new interface (round 1: the interface would share `stalled_tick.go` with W4b and B3).
