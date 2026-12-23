@@ -570,6 +570,8 @@ type cycle struct {
 	// item whose claim was settled between two cycles is that cycle's work
 	// again.
 	held map[string]bool
+	// offered is the items this cycle has already tried to bump, by claim path.
+	offered map[string]bool
 	// waiting is the items the stalled step found waiting on an upstream, by
 	// claim path: the ladder starts nothing for them.
 	waiting map[string]bool
@@ -1462,6 +1464,7 @@ func (c *cycle) run(ctx context.Context) error {
 	// twice (D2743). Every fold has landed by now, so a run that ended in this
 	// cycle is what this reading leaves out.
 	c.counts = CountsOfAll(c.states(), c.now)
+	c.counts.Running -= waitingBumps(view, c.states()...)
 	// And the pause is read with them, over the same nodes: the question that
 	// stops the daemon is on the state node whatever node the run behind it
 	// belonged to, so a plan node or the backlog that read the pause off its own
@@ -1913,13 +1916,24 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 	busy := map[string]bool{}
 	for {
 		actions, planned := planNode(c.state, view, c.tick.Caps, c.now, c.counts, c.planned, c.paused, c.cross, c.held)
+		bumps, planned, err := c.bumps(ctx, starter, view, planned)
+		if err != nil {
+			return err
+		}
+		actions = append(actions, bumps...)
 		c.planned = planned
 		if len(actions) == 0 {
 			return nil
 		}
 		skipped := false
 		for _, a := range actions {
+			// A bump holds a slot when it is planned, its re-issue included.
+			_, reissued := openBump(c.state, a.ItemID)
+			slot := a.Kind == ActionLaunch || a.Kind == ActionRetry || a.Kind == ActionBump || a.Kind == ActionReissue && reissued
 			if busy[a.ItemID] {
+				if slot {
+					c.planned--
+				}
 				continue
 			}
 			if c.repoIsUnreadable(a) {
@@ -1938,10 +1952,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 				// The slot the plan gave the action goes back to the cycle: the
 				// item was never started, so it must not hold room a launch
-				// would use. Only a launch and a retry are counted by the plan —
-				// a re-issue spends nothing a cap is there to bound (planNode) —
-				// so only those have a slot to hand back.
-				if a.Kind == ActionLaunch || a.Kind == ActionRetry {
+				// would use. A re-issue spends nothing a cap is there to bound
+				// unless it is a bump's (planNode).
+				if slot {
 					c.planned--
 				}
 				if w, ok := c.state.Item(a.ItemID); ok {
@@ -1974,6 +1987,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				c.state = next
 				c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
 				busy[a.ItemID] = true
+				if slot {
+					c.planned--
+				}
 				continue
 			}
 			if err != nil {
@@ -2867,7 +2883,8 @@ func retriesExhausted(s State, w WorkItem) (Intent, bool) {
 // the same answer recovery acts on.
 func stuckAttempt(s State, view RunView, w WorkItem, now time.Time) (Intent, bool) {
 	it, ok := openIntentOf(s, w.ID)
-	if !ok || view.Run(it.RunID).Started {
+	// A bump that has not started waits, and is blocked by its own limit.
+	if !ok || it.isBump() || view.Run(it.RunID).Started {
 		return Intent{}, false
 	}
 	if now.Sub(it.At) < ClaimTTL {
