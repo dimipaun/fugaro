@@ -144,6 +144,10 @@ type Config struct {
 	// itself. Like the fields above it is never part of the file or of
 	// SHA256.
 	RepoGitAuthorSet bool `yaml:"-" json:"-"`
+	// RepoTitlePrefixSet is whether the repository's own file wrote
+	// git.pr.title_fallback_prefix: a prefix with no pattern warns only then,
+	// a layer's stays silent. Never part of the file or of SHA256.
+	RepoTitlePrefixSet bool `yaml:"-" json:"-"`
 	// RepoSecuritySet is whether the repository's own file wrote the
 	// security: block at all, at any value: the question RepoRigorSet answers
 	// for rigor:, and Security cannot answer it — the key written empty

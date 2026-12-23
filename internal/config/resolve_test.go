@@ -57,11 +57,11 @@ func TestResolveMinimalTakesTheDefaultProfile(t *testing.T) {
 func TestTitleKeysResolveRepoOverLayer(t *testing.T) {
 	layer := strings.Replace(testLayer, "    pr:\n", "    pr:\n      title_pattern: '^A '\n      title_fallback_prefix: 'A '\n", 1)
 	l := mustLayer(t, layer)
-	c, res, ps := Resolve([]byte(minimalRepo+"git:\n  pr:\n    title_pattern: '^B '\n"), l)
+	c, res, ps := Resolve([]byte(minimalRepo+"git:\n  pr:\n    title_pattern: '^(A|B) '\n"), l)
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	if c.Git.PR.TitlePattern != "^B " || c.Git.PR.TitleFallbackPrefix != "A " {
+	if c.Git.PR.TitlePattern != "^(A|B) " || c.Git.PR.TitleFallbackPrefix != "A " {
 		t.Fatalf("pr = %+v", c.Git.PR)
 	}
 	if got := res.SourceOf("git.pr.title_pattern"); got != SourceRepo {
