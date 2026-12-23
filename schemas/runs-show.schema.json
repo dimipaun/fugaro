@@ -98,7 +98,7 @@
     "stage_max_output": {
       "type": "object",
       "additionalProperties": {"type": "integer"},
-      "description": "The output token limit each stage ran at, keyed by stage, from the run record. Absent when no stage had one."
+      "description": "The output token limit each stage ran at, keyed by stage, from the run record. Absent when none was recorded."
     },
     "messages": {
       "$ref": "#/$defs/messages",

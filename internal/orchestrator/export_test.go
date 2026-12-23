@@ -73,3 +73,6 @@ func LadderQuestionID(itemID string) string  { return ladderQuestionID(itemID) }
 
 // SpecDigestV5 is the digest the release at schema version 5 stored.
 func SpecDigestV5(w WorkItem) Digest { return specDigestSkipping(w, digestSkippedV5...) }
+
+// AttemptSpec is attemptSpec: what a re-issue starts.
+func AttemptSpec(s State, w WorkItem, runID string) Spec { return attemptSpec(s, w, runID) }

@@ -993,6 +993,9 @@ func TestMaxOutputLimitReachesTheGateway(t *testing.T) {
 	if len(st) != 2 || st[0] != 400 || st[1] != 200 {
 		t.Fatalf("statuses = %v", st)
 	}
+	if rec.StageMaxOutput["implement"] != 4096 {
+		t.Errorf("stage_max_output = %v", rec.StageMaxOutput)
+	}
 	if rec.Status != runstore.StatusFailed || !strings.Contains(rec.Reason, "limit") {
 		t.Fatalf("an over-limit call is a violation: %+v", rec)
 	}

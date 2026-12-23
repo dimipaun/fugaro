@@ -344,10 +344,13 @@ ladder's merge judge — each name a model and an **access**, the credential or 
 on, and the two halves inherit separately: the first-line review and the merge judge follow the coder,
 and the security review follows the senior review
 (§"The senior reviewer on a provider route" above is that rule for the reviewer's model). A merge judge that names
-a model runs it, on the coder's output limit: a judge model with a smaller maximum output needs
-`agent.max_output_tokens`. An engine's or layer's `merge-judge` model is honoured; with no model of its own the
+a model runs it. An engine's or layer's `merge-judge` model is honoured; with no model of its own the
 judge reads the coder slot. The judge follows the coder's access so a
 pool is not judged against a model the judge does not run.
+A craft's output limit is `crafts.<craft>.max_output_tokens`, set only in the local config (a repository's
+or project layer's is ignored). A craft with none takes its parent craft's, then the role's
+`agent.max_output_tokens`; a craft's value wins over a repository's role limit, and a recipe's cap and the
+model's own maximum still apply.
 `fugaro craft ls` prints, per craft, the model it resolves to, where that came from, and the chain
 the model resolves to — the routing table's answer, empty where the table does not serve this
 repository.

@@ -282,9 +282,10 @@
             "draft",
             "none",
             "reviewed",
-            "artifacts"
+            "artifacts",
+            "release_pending"
           ],
-          "description": "Empty while the run is in progress. artifacts is a mode: artifact run whose deliverable is in the runs bucket: it opens no pull request."
+          "description": "Empty while the run is in progress. release_pending is a bump try that found no release yet; it writes nothing to the pull request. artifacts is a mode: artifact run whose deliverable is in the runs bucket: it opens no pull request."
         },
         "branch": {
           "type": "string"

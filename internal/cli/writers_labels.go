@@ -270,6 +270,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"layer.profiles.*.publications.*.secrets.*.env", labelFile, reasonPublications},
 	{"layer.profiles.*.publications.*.secrets.*.file", labelFile, reasonPublications},
 	{"layer.profiles.*.publications.*.secrets.*.name", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.released", labelFile, reasonPublications},
 	{"layer.profiles.*.publications.*.version", labelFile, reasonPublications},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.defaults.engine.areas.*.engine", labelFile, reasonEngineAreas},

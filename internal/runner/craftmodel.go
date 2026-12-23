@@ -66,7 +66,8 @@ func (r *run) applyCrafts(ctx context.Context) error {
 	}
 	WriteCraftRoles(r.cfg, crafts, r.rcp)
 	// The judge's model is held beside the role slots rather than in one: the
-	// judge keeps the coder's role for its output limit (D4591).
+	// judge keeps the coder's role (D4591), whose output limit applies where
+	// no craft sets one (stageMaxOutput).
 	r.judgeModel = CraftJudgeModel(crafts, r.rcp)
 	// The levels are settled once, after the role models are in place
 	// (FirstLineOn reads them), and the same answer decides which of them the

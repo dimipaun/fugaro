@@ -85,9 +85,9 @@ func TestDocsCheck750(t *testing.T) {
 	}
 	flatRow := strings.ToLower(flattenDoc(row))
 	for _, want := range []string{
-		// The register's own marker for an owner-run check that has not been
-		// run: a row that lost either half reads as something an agent did.
-		"**owner-run, not run.**",
+		// The register's own marker for an owner-run check and its recorded
+		// result: a row that lost either half reads as something an agent did.
+		"**owner-run, pass 2026-12-23; `unmet` waived by the owner.**",
 		"no agent runs any step of it",
 		// The installation this check must never touch, and where its one
 		// command lives.

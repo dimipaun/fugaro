@@ -180,10 +180,12 @@ func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool, eng cr
 	if eng.Name != "" {
 		layers = append(layers, eng)
 	}
-	// Effort is the engine's and the node's alone (D4643): the repository's
-	// file and the project layer merged into cfg hold none a stage may read.
+	// Effort and the output limit are the engine's and the node's alone (D4643,
+	// D4923): the repository's file and the project layer merged into cfg hold
+	// none a stage may read.
 	repo := cfg.Agent.Crafts
 	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort = "", "", "", "", ""
+	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens = 0, 0, 0, 0, 0
 	layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: repo})
 	if !found || p == nil {
 		return layers

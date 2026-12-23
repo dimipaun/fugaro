@@ -909,7 +909,13 @@ func reviewJobNotes(cfg *config.Config, lc *localcfg.Config) []config.Problem {
 		return nil
 	}
 	var notes []config.Problem
-	if n := cfg.Agent.MaxOutputTokens.Reviewer; n > 0 && n < reviewArtifactTokens {
+	// The job runs the review stage, at its craft's limit where one is set.
+	craftN, name := craft.MaxOutputFor(localCraftLimits(cfg, lc), "review")
+	if craftN > 0 && craftN < reviewArtifactTokens {
+		notes = append(notes, config.Problem{Path: "crafts." + name + ".max_output_tokens", Message: fmt.Sprintf(
+			"is %d in the local config: a review job's verdict needs up to %d output tokens, so raise it", craftN, reviewArtifactTokens)})
+	}
+	if n := cfg.Agent.MaxOutputTokens.Reviewer; craftN == 0 && n > 0 && n < reviewArtifactTokens {
 		notes = append(notes, config.Problem{Path: "agent.max_output_tokens.reviewer", Message: fmt.Sprintf(
 			"is %d, and a review job's verdict is written as a structured artifact — the verdict, one entry per issue with a file:line and a fix, and the prose around them — which needs up to %d output tokens: a reviewer clipped at this cap writes a truncated artifact, and a truncated artifact is a failed review and never a shorter ship (D886). The figure is a policy key: agent.max_output_tokens.reviewer in the project layer is this installation's ceiling and this file may only tighten it",
 			n, reviewArtifactTokens)})
@@ -919,6 +925,46 @@ func reviewJobNotes(cfg *config.Config, lc *localcfg.Config) []config.Problem {
 	}
 	if msg := reviewPreconditionNote(lc); msg != "" {
 		notes = append(notes, config.Problem{Path: "credentials_service", Message: msg})
+	}
+	return notes
+}
+
+// localCraftLimits is the crafts as the local config of this file's project
+// sets them: the only place a craft's output limit is written.
+func localCraftLimits(cfg *config.Config, lc *localcfg.Config) map[string]craft.Effective {
+	if lc == nil || lc.Name != cfg.Project {
+		return nil
+	}
+	eff, _ := craft.Resolve([]craft.Layer{{Name: craft.SourceProject, Crafts: lc.Crafts}}, false)
+	return eff
+}
+
+// craftLimitNotes says which role limits of the file a craft's limit overrides.
+func craftLimitNotes(data []byte, cfg *config.Config, lc *localcfg.Config) []config.Problem {
+	agent, ok := config.AgentOf(data)
+	if !ok {
+		return nil
+	}
+	eff := localCraftLimits(cfg, lc)
+	var notes []config.Problem
+	for _, role := range []struct {
+		key    string
+		limit  int64
+		crafts []string
+	}{
+		{"coder", agent.MaxOutputTokens.Coder, []string{config.CraftCoder, config.CraftReview, config.CraftMergeJudge}},
+		{"reviewer", agent.MaxOutputTokens.Reviewer, []string{config.CraftSeniorReview, config.CraftSecurityReview}},
+	} {
+		var over []string
+		for _, name := range role.crafts {
+			if n := eff[name].MaxOutput; role.limit > 0 && n > 0 && n != role.limit {
+				over = append(over, fmt.Sprintf("%s %d", name, n))
+			}
+		}
+		if len(over) > 0 {
+			notes = append(notes, config.Problem{Path: "agent.max_output_tokens." + role.key,
+				Message: "is overridden by the local config's craft limit: " + strings.Join(over, ", ")})
+		}
 	}
 	return notes
 }
@@ -2196,6 +2242,7 @@ func newValidateCmd() *cobra.Command {
 				problems = append(problems, dedupeLines(rlc)...)
 				warnings = append(warnings, reviewFloorUnpublishable(lc)...)
 				notes = append(notes, reviewJobNotes(cfg, lc)...)
+				notes = append(notes, craftLimitNotes(data, cfg, lc)...)
 				notes = append(notes, stageAccountNotes(lc)...)
 				problems = append(problems, catalogSourceProblems(lc)...)
 				// The owner's own model_prices against the routes that would
