@@ -74,10 +74,10 @@ resource "google_artifact_registry_repository" "base" {
 
 # The shared image registry: one repository per installation, holding the
 # images every repository's builds share (design
-# docs/forge-authorship-images/shared-images.md §2.6). Its writer and its tag
-# mover are the installation's build identity and nobody else
-# (build_identity.tf, B6): a per-repository account granted here would reach
-# every repository's shared images at once, so none is granted at all, and a
+# docs/forge-authorship-images/shared-images.md §2.6). Its writers, who can push and
+# move tags, are the installation's build identity (build_identity.tf, B6) and
+# the listed operators (iam.tf); only the build identity can delete a tag. A
+# per-repository account granted here would reach every repository's shared images at once, so none is granted at all, and a
 # job needs no reader — Cloud Run's own infrastructure pulls a job's image,
 # not the account the container runs as (modules/compute/reaper.tf). The
 # launchers are its readers (shared_launchers below): a local run pulls the
