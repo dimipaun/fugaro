@@ -117,6 +117,11 @@ type Effective struct {
 	Effort string
 	// EffortFrom is where Effort came from, as ModelFrom is where Model did; "" when Effort is.
 	EffortFrom string
+	// MaxOutput is this craft's per-call output limit, 0 when no layer sets one
+	// and the craft it follows sets none either (D4922).
+	MaxOutput int64
+	// MaxOutputFrom is where MaxOutput came from; "" when MaxOutput is 0.
+	MaxOutputFrom string
 }
 
 // Resolve answers every craft (config.CraftNames) from the layers, read in the
@@ -154,6 +159,7 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 	models := map[string]written{}
 	accesses := map[string]written{}
 	efforts := map[string]written{}
+	maxOutputs := map[string]Layer{}
 	for _, name := range config.CraftNames {
 		for _, l := range layers {
 			c := l.Crafts.Of(name)
@@ -165,6 +171,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 			}
 			if _, ok := efforts[name]; !ok && c.Effort != "" {
 				efforts[name] = written{c.Effort, l}
+			}
+			if _, ok := maxOutputs[name]; !ok && c.MaxOutputTokens != 0 {
+				maxOutputs[name] = l
 			}
 		}
 	}
@@ -186,6 +195,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 		if w, ok := efforts[name]; ok {
 			e.Effort, e.EffortFrom = w.value, w.layer.Name
 		}
+		if l, ok := maxOutputs[name]; ok {
+			e.MaxOutput, e.MaxOutputFrom = l.Crafts.Of(name).MaxOutputTokens, l.Name
+		}
 		if parent := config.CraftParent(name); parent != "" {
 			p := eff(parent)
 			if e.Model == "" && p.Model != "" {
@@ -196,6 +208,9 @@ func Resolve(layers []Layer, subscriptionSpread bool) (map[string]Effective, []c
 			}
 			if e.Effort == "" && p.Effort != "" {
 				e.Effort, e.EffortFrom = p.Effort, InheritedFrom(parent)
+			}
+			if e.MaxOutput == 0 && p.MaxOutput != 0 {
+				e.MaxOutput, e.MaxOutputFrom = p.MaxOutput, InheritedFrom(parent)
 			}
 		}
 		if e.Access == "" {
