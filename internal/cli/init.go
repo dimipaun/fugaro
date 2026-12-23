@@ -890,6 +890,13 @@ type initRun struct {
 	// asks about the job a plan removes (D3450).
 	gcpProject, projectName, region string
 	res                             initResult
+	// deferShared holds every publish of the shared config for flushShared (an
+	// update); sharedOwed is that one is due, sharedPath the config file to
+	// publish when the run wrote none, sharedOutcome how it ended.
+	deferShared, sharedOwed   bool
+	sharedPath, sharedOutcome string
+	// sharedAsked is that a step asked for that publish.
+	sharedAsked bool
 
 	// update --firebase-project: the Firebase root's outputs once known (the history
 	// job's environment), a change to the local config the run makes, the
@@ -2111,6 +2118,11 @@ func runInit(r *initRun) error {
 		return err
 	}
 
+	if o.doorName() == updateDoor.name && !o.planOnly {
+		r.deferShared, r.sharedPath = true, path
+		// Deferred after the lease's unlock, so it runs before it.
+		defer r.flushShared(cmd.Context())
+	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
 	// The lines the steps after the stage loop report are the engine's memo's
 	// (update_repos.go), and the result reads them where it is printed
@@ -2194,6 +2206,7 @@ func runInit(r *initRun) error {
 	if err != nil {
 		return err
 	}
+	r.flushShared(ctx)
 	return r.printResult()
 }
 
@@ -6153,26 +6166,82 @@ func intakeBlock(s *infra.IntakeService) *localcfg.IntakeService {
 }
 
 // publishSharedConfig publishes the shared config after the local config is
-// written. A failure only warns: the installation works without it.
+// written. A failure only warns: the installation works without it. During
+// `fugaro update` it only notes that one is owed: flushShared publishes once.
 func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) {
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
+	if r.deferShared {
+		r.sharedOwed, r.sharedAsked = true, true
 		return
 	}
-	written, publishedOptIn, err := publishSharedWarn(withConfigPin(ctx, r.pin), lc, r.warn)
+	r.publishSharedNow(ctx, lc)
+}
+
+// flushShared is the one publish of an update, of the local config as the file
+// holds it: never the engine's in-memory copy, which can carry views no stage
+// wrote. It runs for a failed or cancelled update too.
+func (r *initRun) flushShared(ctx context.Context) {
+	if !r.sharedOwed {
+		return
+	}
+	r.sharedOwed, r.deferShared = false, false
+	// A run answered "no" publishes only what a step it did take asked for.
+	if !r.sharedAsked && r.cmd != nil && r.cmd.Annotations[answeredNo] != "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if lost := r.leaseHeld(ctx); lost != nil {
+		r.sharedOutcome = "not published: another update took over"
+		return
+	}
+	path := cmp.Or(r.res.Config, r.sharedPath)
+	if path == "" {
+		return
+	}
+	lc, err := localcfg.Load(path)
+	switch {
+	case errors.Is(err, localcfg.ErrMissing):
+	case err != nil:
+		r.warn("could not publish the shared config: " + err.Error())
+		r.sharedOutcome = "not published: " + report.Short(oneLineCLI(err.Error()))
+	default:
+		r.res.Config = path
+		r.sharedOutcome = r.publishSharedNow(ctx, lc)
+	}
+}
+
+// publishSharedNow publishes lc and says how it ended: published, unchanged or
+// not published with why.
+func (r *initRun) publishSharedNow(ctx context.Context, lc *localcfg.Config) string {
+	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
+		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
+		return "not published: a coding agent's session"
+	}
+	unchanged, why := false, "skipped"
+	ctx = context.WithValue(withConfigPin(ctx, r.pin), sharedUnchangedKey{}, &unchanged)
+	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) { why = m; r.warn(m) })
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
-		return
+		return "not published: " + report.Short(oneLineCLI(err.Error()))
 	}
 	if r.lc != nil && lc != r.lc && lc.ProjectConfigGeneration != "" {
 		r.lc.ProjectConfigGeneration = lc.ProjectConfigGeneration
 	}
 	if written {
-		fmt.Fprintf(r.stageDetail(), "published the shared config to %s/%s\n", lc.BucketURL(), infra.SharedConfigObject)
+		if !unchanged {
+			fmt.Fprintf(r.stageDetail(), "published the shared config to %s/%s\n", lc.BucketURL(), infra.SharedConfigObject)
+		}
 		// r.res.Config is the file writeLocalConfig wrote immediately before this
 		// publish, which is the file whose copy of the fact follows it (R15).
 		r.refreshLocalOptIn(r.res.Config, publishedOptIn)
 	}
+	switch {
+	case !written:
+		return "not published: " + report.Short(strings.TrimPrefix(why, "not publishing the shared config: "))
+	case unchanged:
+		return "unchanged"
+	}
+	return "published"
 }
 
 // refreshLocalOptIn rewrites this machine's own copy of the batch block's opt-in

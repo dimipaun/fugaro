@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 588 rows and the generic writer carries 257 of them.** 132 by name
+- **F1 — the registry is 595 rows and the generic writer carries 257 of them.** 132 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -174,7 +174,7 @@ what the guard at the end of this section re-runs.
   (`image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512`), whose owner is the `project`
   family — the catalog's own — so no name in the allowlist and no prefix of it reaches the three. P4 of
   docs/job-model/ took one row out and none of the allowlist: a job profile's `provider`. docs/fixes-after-0-42-2/ added `agent.ci`, which the `agent.` prefix carries. So the
-  registry is 586 rows, the generic writer carries 257 of them, and the rows without one are 329. docs/grade-engines/ added an engine's `strength` (both spellings), which the `layer.defaults.` prefix carries in the layer, and took `escalation.modes.*.r2_coder` off the named list, which the `escalation.` prefix still carries until the row goes. Its X1b took nine grade rows out, seven of them carried by a prefix: the registry is 583 rows, the generic writer carries 254 of them, and 323 have none. docs/fixes-after-0-45-1/ S2 added the two `budget_pending` rows, carried by none: the registry is 585 rows, the generic writer carries 254 of them, and 331 have none. docs/local-runs/ P3 added `local_runs.max_jobs`, `local_runs.mode` and `local_runs.repos.*`, all three named: the registry is 588 rows, the generic writer carries 257 of them, and 331 have none.
+  registry is 586 rows, the generic writer carries 257 of them, and the rows without one are 329. docs/grade-engines/ added an engine's `strength` (both spellings), which the `layer.defaults.` prefix carries in the layer, and took `escalation.modes.*.r2_coder` off the named list, which the `escalation.` prefix still carries until the row goes. Its X1b took nine grade rows out, seven of them carried by a prefix: the registry is 583 rows, the generic writer carries 254 of them, and 323 have none. docs/fixes-after-0-45-1/ S2 added the two `budget_pending` rows, carried by none: the registry is 585 rows, the generic writer carries 254 of them, and 331 have none. docs/upstream-handoff/ P1 added seven `publications` rows, carried by none: the registry is 592 rows, the generic writer carries 254 of them, and 338 have none. docs/local-runs/ P3 added `local_runs.max_jobs`, `local_runs.mode` and `local_runs.repos.*`, all three named: the registry is 595 rows, the generic writer carries 257 of them, and 338 have none.
 - **F2 — `fugaro rigor` does not exist.** There is no `newRigorCmd` in `internal/cli`, no `rigor` cobra
   command and no `floor` subcommand, while the registry names `rigor` (`internal/settings/registry.go:278`)
   and `rigor floor` (`:701`) as the owners of keys. Two of the registry's owner strings name a command a

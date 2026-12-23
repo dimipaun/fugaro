@@ -610,7 +610,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				if reading.hint != "" && errors.Is(err, providers.ErrNoCredential) {
 					return failStep(rep.rep, step, withLease(fmt.Errorf("%w%s", err, reading.hint), lease.release(ctx)))
 				}
-				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
+				return failStep(rep.rep, step, withLease(throttledRebuild(err), lease.release(ctx)))
 			}
 			// The copy lost the checkout a previous build composed into it, if
 			// any: the plan above is this build's own bake and says nothing
@@ -642,7 +642,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// (catalogTarget.commit).
 			commit, err := t.commit(ctx, head, reading, src)
 			if err != nil {
-				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
+				return failStep(rep.rep, step, withLease(throttledRebuild(err), lease.release(ctx)))
 			}
 			spec.GitProvider, spec.RepoURL, spec.BaseBranch = t.spec.Provider, t.repoURL(), cmp.Or(t.spec.BaseBranch, "main")
 			spec.GitUser, spec.GitHubAppID = t.spec.GitUser, t.appID()

@@ -449,6 +449,28 @@ func TestClosedIssueArchivesQueuedItem(t *testing.T) {
 	}
 }
 
+// An issue's item that another names only as an upstream is not archived.
+func TestClosedIssueKeepsAnUpstream(t *testing.T) {
+	for name, edit := range map[string]func(*orchestrator.WorkItem){
+		"context":           func(w *orchestrator.WorkItem) { w.Context = []string{repo + "@item:wi-1"} },
+		"publications_from": func(w *orchestrator.WorkItem) { w.PublicationsFrom = []string{"wi-1:lib"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := item("wi-1")
+			up.External = issuesync.ExternalID(repo, 5)
+			dependent := item("wi-2")
+			edit(&dependent)
+			before := backlog()
+			before.WorkItems = []orchestrator.WorkItem{up, dependent}
+
+			after := ingested(t, issuesync.NewFake(repo), before, cfg(false))
+			if len(after.Archived) != 0 {
+				t.Fatalf("the upstream was archived: %+v", after.Archived)
+			}
+		})
+	}
+}
+
 // TestSyncIsIdempotent is the tick's own rule over this step: the same node read
 // twice answers the same patch, and a turn over the node that patch made writes
 // nothing at all (D1229).

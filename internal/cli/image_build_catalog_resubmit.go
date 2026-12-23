@@ -175,5 +175,6 @@ func admitAndStage(ctx context.Context, cmd *cobra.Command, env *cloudEnv, cat *
 	if stage == nil {
 		return m, catalogHead{}, nil
 	}
-	return m, stage(ctx, e), nil
+	head := stage(ctx, e)
+	return m, head, head.err
 }

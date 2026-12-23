@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -133,7 +134,7 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		return false, "", err
 	}
 	defer b.Close()
-	published, refused, err := readShared(ctx, b, anchor)
+	published, held, refused, err := readSharedHeld(ctx, b, anchor)
 	if err != nil {
 		return false, "", err
 	}
@@ -166,7 +167,13 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		warn("not publishing the shared config: " + err.Error())
 		return false, "", nil
 	}
-	if err := b.Put(ctx, infra.SharedConfigObject, data, "application/yaml"); err != nil {
+	// A write of the bytes already there is one GCS rate limit for nothing: the
+	// object still holds what this publish would leave, so it counts as written.
+	if bytes.Equal(held, data) {
+		if p, ok := ctx.Value(sharedUnchangedKey{}).(*bool); ok {
+			*p = true
+		}
+	} else if err := putShared(ctx, b, data); err != nil {
 		return false, "", operatorWriteErr(lc.BucketURL(), infra.SharedConfigObject, err)
 	}
 	// Read off the config that was written rather than off the value argument:
@@ -183,19 +190,54 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 // is nil too, with refused saying why, so the caller can say it replaces
 // it. A read that fails otherwise is an error.
 func readShared(ctx context.Context, b *blobx.Bucket, anchor SharedAnchor) (c *localcfg.Config, refused string, err error) {
-	data, _, err := b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
+	c, _, refused, err = readSharedHeld(ctx, b, anchor)
+	return c, refused, err
+}
+
+// readSharedHeld is readShared with the object's own bytes (nil when absent or unreadable).
+func readSharedHeld(ctx context.Context, b *blobx.Bucket, anchor SharedAnchor) (c *localcfg.Config, data []byte, refused string, err error) {
+	data, _, err = b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, "", nil
+		return nil, nil, "", nil
 	case errors.Is(err, blobx.ErrTooLarge):
-		return nil, "it is over the 64 KiB limit", nil
+		return nil, nil, "it is over the 64 KiB limit", nil
 	case err != nil:
-		return nil, "", bucketErr("gs://"+anchor.Bucket, "reading "+infra.SharedConfigObject, err)
+		return nil, nil, "", bucketErr("gs://"+anchor.Bucket, "reading "+infra.SharedConfigObject, err)
 	}
 	if c, err = ParseShared(data, anchor); err != nil {
-		return nil, err.Error(), nil
+		return nil, data, err.Error(), nil
 	}
-	return c, "", nil
+	return c, data, "", nil
+}
+
+// sharedUnchangedKey carries a *bool a publish sets when it skipped the write.
+type sharedUnchangedKey struct{}
+
+// sharedPutSleep is a test seam.
+var sharedPutSleep = func(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// putShared writes the shared config, waiting out GCS's per-object rate limit:
+// the storage client retries no unconditional write itself.
+func putShared(ctx context.Context, b *blobx.Bucket, data []byte) error {
+	wait := 2 * time.Second
+	for try := 0; ; try++ {
+		err := b.Put(ctx, infra.SharedConfigObject, data, "application/yaml")
+		if try == 4 || gcerrors.Code(err) != gcerrors.ResourceExhausted {
+			return err
+		}
+		if serr := sharedPutSleep(ctx, wait+rand.N(wait/4)); serr != nil {
+			return err
+		}
+		wait *= 2
+	}
 }
 
 // skipGSOnFakeEndpoints is true in production; this package's tests, which
