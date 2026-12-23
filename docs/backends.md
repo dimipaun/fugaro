@@ -93,6 +93,24 @@ Compute is not the only thing a backend needs. The `Backend` interface above is 
 
 A project that needs more than `image.apt`, `image.tools` and `image.setup` can give a repository Dockerfile built `FROM ${FUGARO_BASE}`, or point the installation at a base image of its own. [base-image.md](base-image.md)'s "Bring your own" section covers both, and the contract a custom base must keep.
 
+## Local runs
+
+A launch can run on your own machine, with the cloud as overflow. Local is a per-launch placement, never a value of `backend:`. It is off until both are set:
+
+```sh
+fugaro settings set local_runs.mode no-secrets   # the project's, operators only; or `all`
+fugaro settings set local_runs.max_jobs 2        # this machine's cap; 0, the default, is off
+```
+
+`no-secrets` sends a workflow that declares `secrets:` to the cloud; `all` lets it run locally with them. A repository may only tighten the mode: `fugaro settings set local_runs.repos.github/acme/app off`. What a local run puts on your machine is in [SECURITY.md](../SECURITY.md#local-runs).
+
+A launch goes to the cloud, with one line saying why, when the cap is reached, Docker has less free memory than the workflow's, the setup is not Docker Desktop, the workflow is `docker: true`, the credentials service is a workspace's or too old, or the launcher is a review, the orchestrator, or a job or service. `max_parallel` still counts cloud runs only.
+
+- An ARM Mac runs the x86 image under Rosetta until the catalog entry has an ARM one.
+- `fugaro logs` reads a local run's logs on its own machine; elsewhere it names that machine.
+- Compute costs `$0`; model spend and budgets are as in the cloud.
+- A sleeping or stopped machine stops the run: it is marked failed, with no failover.
+
 ## Live checks
 
 The offline suites above prove a backend's logic, not the real service. The GCP backend's provisioning stages (project creation, the images stage, the secrets and plugin-wiring stages, `doctor`) are exercised against real Google, ghcr.io and Artifact Registry by [Check 27](gcp-live-checklist.md) of the live checklist: user-run on a throwaway project, with exact steps, expected results and what to paste back. **It has not been run**; until it is, those stages' claims about Google and registry behaviour are from documentation, as the M11 design's §14 says. A second backend brings its own checklist entry for the stages it adds.
