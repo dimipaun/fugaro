@@ -372,7 +372,9 @@ type run struct {
 	egressSock string
 	// egress is the run's listener on egressSock, nil when it started none; it
 	// is closed with the run (closeEgress).
-	egress  *egress
+	egress *egress
+	// provNet is the proxy of a local run's mise and warm, nil on any other.
+	provNet *provisionProxy
 	secrets []string
 	budget  Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
@@ -4589,6 +4591,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// (fence.go, probeFence).
 	if err := r.probeFence(ctx); err != nil {
 		return err
+	}
+	// Before provisioning, whose downloads go through it on a local run.
+	if err := r.startProvisionProxy(ctx); err != nil {
+		return fmt.Errorf("starting the provisioning proxy: %w", err)
 	}
 	// A job that runs without a derived image installs the repository's
 	// mise tools itself (provision.go, design generic-tool.md §2, G4): the
