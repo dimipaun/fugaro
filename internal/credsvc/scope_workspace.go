@@ -515,7 +515,10 @@ func (k workspaceKills) Stop(ctx context.Context, slug string) (bool, string, er
 // installation: the job's own token, the run's, and a state the check could not
 // be made against (which is the service's failure and not the caller's).
 func workspaceRefusalOf(err error) (int, string) {
+	var ended *RunEnded
 	switch {
+	case errors.As(err, &ended):
+		return StatusUnverified, ErrorRunEnded
 	case errors.Is(err, ErrUnverifiedJob):
 		return StatusUnverified, ErrorUnverifiedJobIdentity
 	case errors.Is(err, ErrUnverified):
