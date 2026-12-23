@@ -590,6 +590,11 @@ func prSpec(ctx context.Context, env *cloudEnv, o *runOptions, text string, tota
 	}
 	if o.runID != "" {
 		if spec, err = storedFollowUp(ctx, env, slug, o, text, total); err != nil || spec != nil {
+			// The launch writes --context over the stored list, so a repeat
+			// that gives it needs the upstreams beside it again.
+			if spec != nil && len(o.contextRepos) > 0 {
+				err = bumpContext(o, spec.PublicationInputs)
+			}
 			return slug, spec, spec != nil, err
 		}
 	}
@@ -598,7 +603,58 @@ func prSpec(ctx context.Context, env *cloudEnv, o *runOptions, text string, tota
 		return "", nil, false, err
 	}
 	spec, err = newFollowUpSpec(ctx, env, o, repo, c, text, total, warn)
+	if err == nil && len(o.releaseBump) > 0 {
+		err = releaseBumpSpec(o, c, spec)
+	}
 	return slug, spec, false, err
+}
+
+// releaseBumpSpec writes --release-bump on a new follow-up (R13). Only a pin
+// that still names its upstream pull request has something to replace.
+func releaseBumpSpec(o *runOptions, c *prChain, spec *task.Spec) error {
+	for _, name := range o.releaseBump {
+		named := func(in task.PublicationInput) bool { return in.Name == name }
+		if !slices.ContainsFunc(c.PublicationInputs, named) {
+			return userErr("--release-bump %s: PR #%d has no publication input of that name; see fugaro runs show %s",
+				oneLineCLI(name), spec.PR, task.ShortRun(oneLine(c.Previous.Run)))
+		}
+		i := slices.IndexFunc(spec.PublicationInputs, named)
+		if i < 0 || spec.PublicationInputs[i].Repo == "" || spec.PublicationInputs[i].PR == 0 {
+			return userErr("--release-bump %s: nothing to bump, as the pin is already bumped or waits on no pull request; drop it", oneLineCLI(name))
+		}
+	}
+	// In the inputs' order, so a repeat that names them in another is the same task.
+	for _, in := range spec.PublicationInputs {
+		if slices.Contains(o.releaseBump, in.Name) {
+			spec.ReleaseBump = append(spec.ReleaseBump, task.ReleaseBump{Name: in.Name})
+		}
+	}
+	return bumpContext(o, spec.PublicationInputs)
+}
+
+// bumpContext adds each bumped input's repository to --context as a bare
+// entry, which is what the runner reads released from.
+func bumpContext(o *runOptions, inputs []task.PublicationInput) error {
+	for _, in := range inputs {
+		if !slices.Contains(o.releaseBump, in.Name) {
+			continue
+		}
+		i := slices.IndexFunc(o.contextRepos, func(entry string) bool {
+			repo, _ := task.SplitContextEntry(entry)
+			c, err := task.CanonicalRepo(repo)
+			return err == nil && c == in.Repo
+		})
+		switch {
+		case i >= 0 && strings.Contains(o.contextRepos[i], "@"):
+			return userErr("--context %s: released is read from the default branch; drop the @ref", o.contextRepos[i])
+		case i >= 0:
+		case len(o.contextRepos) >= task.MaxContextRepos:
+			return userErr("--release-bump adds %s to --context, which takes at most %d; drop one", in.Repo, task.MaxContextRepos)
+		default:
+			o.contextRepos = append(o.contextRepos, in.Repo)
+		}
+	}
+	return nil
 }
 
 // repeatOverrides is the overrides a repeat of this launch must find stored,
@@ -757,7 +813,8 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(len(o.shardEnv) > 0 && !maps.Equal(have.ShardEnv, o.shardEnv)) ||
 		(len(o.publish) > 0 && !slices.Equal(have.Publish, o.publish)) ||
 		(len(o.publicationInputs) > 0 && !slices.Equal(have.PublicationInputs, o.publicationInputs)) ||
-		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
+		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) ||
+		(len(o.releaseBump) > 0 && !sameBumpNames(have.ReleaseBump, o.releaseBump)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
 	// The stored account is a recorded name, which chooses nothing (the routing
@@ -767,6 +824,16 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		return nil, err
 	}
 	return have, nil
+}
+
+// sameBumpNames is whether a stored task bumps exactly the inputs named.
+func sameBumpNames(have []task.ReleaseBump, names []string) bool {
+	stored := make([]string, len(have))
+	for i, b := range have {
+		stored[i] = b.Name
+	}
+	slices.Sort(stored)
+	return slices.Equal(stored, slices.Compact(slices.Sorted(slices.Values(names))))
 }
 
 // reuseStored answers a launch that names an --run-id with the task that ID
