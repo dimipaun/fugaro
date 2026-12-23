@@ -661,6 +661,9 @@ type run struct {
 	// only ever created if absent, never overwritten (design §4.7).
 	owned  bool
 	caches []cacheSlot // the cache entries restored, for writeback
+	// secretBuild is set once a build holds a publication secret: it may have
+	// written it under a cached path, which a later run's agent would restore.
+	secretBuild bool
 	// lazy holds the entries with shards, restored when a shard runs
 	// (cachelazy.go); lazyMu guards it and caches against the hook.
 	lazy      []cacheSlot
@@ -8356,6 +8359,8 @@ func (r *run) finalize(ctx context.Context) error {
 	default:
 		r.recordEnd(runstore.StatusFailed, runstore.OutcomeDraft, class, reason)
 	}
+	// Here, between the outcome and the next write of the record (D4870).
+	r.publish(ctx)
 	// The verdict joins the member's record once the ending is known — here
 	// and not at the hold above — so what the set's step reads is the ending
 	// this run reached. Every ending that gets this far writes it, the empty
