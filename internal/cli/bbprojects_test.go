@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -335,5 +337,44 @@ func TestBBProjectsListingAsksOnce(t *testing.T) {
 	kept, dropped := g.listed(rows)
 	if len(kept) != 40 || dropped != 0 || len(f.asked) != 1 || len(f.asked[0]) != 40 {
 		t.Fatalf("kept %d, dropped %d, asked %d times; want all 40 after one call", len(kept), dropped, len(f.asked))
+	}
+}
+
+// update answers more repositories than the route reads in an hour from one
+// listing, and a failed listing falls back to the route (D4750).
+func TestBBProjectsUpdateSeedsFromListing(t *testing.T) {
+	var repos, listed []string
+	keys := map[string]string{}
+	for i := range 61 {
+		repo := fmt.Sprintf("bitbucket/ws/r%02d", i)
+		repos, keys[repo] = append(repos, repo), "core"
+		listed = append(listed, `"`+repo+`"`)
+	}
+	for name, status := range map[string]int{"listed": http.StatusOK, "listing failed": http.StatusServiceUnavailable} {
+		calls := 0
+		service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"bitbucket_projects":[{"key":"core","uuid":"{u}","repositories":[%s]}]}`, strings.Join(listed, ","))
+		}))
+		t.Cleanup(service.Close)
+		was := appPersonCheck
+		appPersonCheck = func(*localcfg.Config) (*creds.ServicePersonCheck, error) {
+			return &creds.ServicePersonCheck{URL: service.URL, HTTP: service.Client(), IDToken: func(context.Context) (string, error) { return "person-token", nil }}, nil
+		}
+		t.Cleanup(func() { appPersonCheck = was })
+		f := &fakeProjects{keys: keys}
+		useFakeProjects(t, f)
+
+		r := (&initRun{}).bbProjects(&localcfg.Config{})
+		r.Want([]string{"bitbucket/ws/core/*"}, repos...)
+		for _, repo := range repos {
+			if p, err := r.RepoProject(context.Background(), repo); err != nil || p.Key != "core" {
+				t.Fatalf("%s: %s = %+v, %v", name, repo, p, err)
+			}
+		}
+		if want := map[bool]int{true: 0, false: 1}[status == http.StatusOK]; calls != 1 || len(f.asked) != want {
+			t.Errorf("%s: %d listings and %d route asks, want 1 and %d", name, calls, len(f.asked), want)
+		}
 	}
 }

@@ -329,7 +329,7 @@ func TestMigrateImageMapFailedLookupKeepsLegacy(t *testing.T) {
 	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
 	lc := repoKeyConfig(map[string]string{"acme/app": "github"}, map[string]string{"acme/app": "go"})
 	node := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/acme/core/*"}}
-	next, lines, migrated := migratedImageMapConfig(context.Background(), lc, node)
+	next, lines, migrated := migratedImageMapConfig(context.Background(), lc, node, nil)
 	if migrated || next != lc || !maps.Equal(next.ImageMap, map[string]string{"acme/app": "go"}) {
 		t.Fatalf("migrated %v to %v, want the legacy map kept", migrated, next.ImageMap)
 	}

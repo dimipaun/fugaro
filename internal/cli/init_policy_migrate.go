@@ -228,7 +228,7 @@ func (e *policyMigrationNotOurs) Error() string { return e.reason }
 // to gcp_project, its own database and its own mark) asks a read it already had
 // to make anyway.
 func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigration, published bool, err error) {
-	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil)
+	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil, nil)
 }
 
 // policyMigrationForIn is policyMigrationFor with the local config file named by
@@ -241,7 +241,7 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 // held is the set of repositories the run holds (D3644 as amended): this stage
 // publishes for every other repository and leaves a held one's entry exactly as
 // the node carries it (O4).
-func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string) (m *policyMigration, published bool, err error) {
+func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects) (m *policyMigration, published bool, err error) {
 	decideEffortHold(ctx, lc)
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
@@ -282,7 +282,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		if !gradesMigrated && !firstPublishCarriesANodeOnlyMember(lc) {
 			return nil, false, nil
 		}
-		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns)
+		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns, projects)
 	}
 	node, derivedWarns, derr := withDerivedMembers(raw, lc, identities)
 	moved, changes, err := projectpolicy.Migrate(node)
@@ -347,7 +347,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// config, so the node the operator's diff shows and the node the write lands
 	// are one document, and the file the record is written into is the file the
 	// migration left.
-	if next, dropped, migrated := migratedImageMapConfig(ctx, lc, old); migrated {
+	if next, dropped, migrated := migratedImageMapConfig(ctx, lc, old, projects); migrated {
 		// The node is written with the map in its new form AND in the old one
 		// (R14, D3376 as amended): repo_images is what a reader of this release
 		// looks a repository up by, and the legacy member is what the file
@@ -580,7 +580,7 @@ func heldRepoLines(slugs []string) []initflow.RepoLine {
 // predates either member, and one whose file writes an empty legacy map — which
 // is how a published map is taken away on purpose, and states no map to move —
 // keep the member they have and the readers read them as they do today (R2).
-func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy) (next *localcfg.Config, dropped []string, migrated bool) {
+func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, projects *bbProjects) (next *localcfg.Config, dropped []string, migrated bool) {
 	served, fromRepoImages := lc.RepoImagesEffective(node)
 	if fromRepoImages {
 		if lc.ImageMap == nil {
@@ -598,7 +598,11 @@ func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *proj
 	if served == nil {
 		return lc, nil, false
 	}
-	images, dropped, err := migrateImageMap(ctx, newBBProjects(lc), lc, node)
+	if projects == nil {
+		projects = newBBProjects(lc)
+		projects.listing = true // update's own path (D4750)
+	}
+	images, dropped, err := migrateImageMap(ctx, projects, lc, node)
 	if err != nil {
 		// The legacy map the readers serve stays until a lookup answers.
 		return lc, []string{"the image map is left as it is: " + err.Error()}, false
@@ -819,12 +823,12 @@ func firstPublishCarriesANodeOnlyMember(lc *localcfg.Config) bool {
 // config states is a member the node does not carry yet — which is what the
 // operator's diff is a diff OF. policyConfigDrift reads a nil node as "nothing
 // to differ from" and would print no diff at all.
-func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string, grades *gradeMigration, gradeWarns []string) (*policyMigration, bool, error) {
+func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string, grades *gradeMigration, gradeWarns []string, projects *bbProjects) (*policyMigration, bool, error) {
 	// The project has never published a node, so there is no published half of
 	// the map to serve: a file that still spells the old member is migrated here
 	// too (U1b, R14), and the first node this run creates carries repo_images
 	// rather than the member L11 retires.
-	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil)
+	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil, projects)
 	body, pol, sources, warns, err := policyNodeForPublish(ctx, next, nil, nil, false, false, false, identities)
 	if err != nil {
 		return nil, false, err
@@ -2153,7 +2157,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
 		lc.SetEffortHold(effortHeldInUpdate)
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades

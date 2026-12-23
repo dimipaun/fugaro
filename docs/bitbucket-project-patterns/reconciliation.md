@@ -59,6 +59,7 @@ Checked against `origin/main` at 8809f2efbc, 2026-12-21. Where this document and
 | D4747 | A 4-segment Bitbucket entry already published changes meaning at upgrade (R7). An agent may run `update` | Behind the fence: an agent session's `update` refuses to publish while one exists and names it | One notice line per entry, and publish | **Notice only**, 2026-12-21, owner. *Not the recommendation.* An agent-run `update` may publish the reinterpretation |
 | D4748 | After the first upgrade an older runner refuses a project-only run until the nightly image rebuild (R6) | Accept and name the window in the release notes | `update` rebuilds job images eagerly this release | **Accept, name it**, 2026-12-21, owner: as recommended |
 | D4749 | The person route's budget (R12) | 60 Bitbucket reads an hour per instance; cache hits free | Six an hour, as the listing | **60 an hour, cache free**, 2026-12-21, owner: as recommended |
+| D4750 | More than 60 repositories admitted only by a project pattern: `update` never reached the later ones (D4749) | `update` seeds from the existing `bitbucket-repositories` listing | Leave D4745 as amended | **Seed from listing**, 2026-12-22, owner: as recommended. *Amends D4745 and D4749 for `update` only:* one listing per workspace; a failed listing, or a repository it does not carry, goes to the person route and is never "not admitted". Launches still use the route |
 
 ## Resolutions
 
