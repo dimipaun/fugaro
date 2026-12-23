@@ -49,7 +49,7 @@ import (
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
 // same plan, where the block's repo and run id did).
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -475,6 +475,18 @@ type WorkItem struct {
 	// the item. It is the daemon's alone to write (applyUpsert) and it is
 	// bookkeeping, so a rung change leaves a standing approval where it is.
 	Escalation *Escalation `json:"escalation,omitempty"`
+	// Bump is where the item's release bump stands. It is bookkeeping: the
+	// daemon moves it on each try, which must not revoke the approval.
+	Bump *BumpState `json:"bump,omitempty"`
+}
+
+// BumpState counts the tries at replacing an upstream's prerelease pin.
+type BumpState struct {
+	Tries int `json:"tries,omitempty"`
+	// NextAt is the earliest time of the next try, in Unix seconds.
+	NextAt int64 `json:"next_at,omitempty"`
+	Done   bool  `json:"done,omitempty"`
+	Bumped bool  `json:"bumped,omitempty"`
 }
 
 // Intent is a committed attempt: the launch is recorded before it is started,
@@ -494,6 +506,10 @@ type Intent struct {
 	// that a re-issue and the launch fence use the same values.
 	Context           []string           `json:"context,omitempty"`
 	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
+	// PR is the pull request a follow-up attempt is on, absent on a fresh one.
+	PR int `json:"pr,omitempty"`
+	// ReleaseBump names the inputs this attempt replaces with a released version.
+	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 }
 
 // PublicationInput is one upstream version handed to a run.
@@ -501,6 +517,14 @@ type PublicationInput struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Run     string `json:"run"`
+	// Repo and PR are the upstream's repository and pull request.
+	Repo string `json:"repo,omitempty"`
+	PR   int    `json:"pr,omitempty"`
+}
+
+// ReleaseBump names one publication input to replace.
+type ReleaseBump struct {
+	Name string `json:"name"`
 }
 
 // Archived is a work item the state no longer carries: its id, how it ended
@@ -635,6 +659,7 @@ func (s State) Clone() State {
 		it := &next.Intents[i]
 		it.Context = slices.Clone(it.Context)
 		it.PublicationInputs = slices.Clone(it.PublicationInputs)
+		it.ReleaseBump = slices.Clone(it.ReleaseBump)
 	}
 	return next
 }
@@ -662,6 +687,10 @@ func (w WorkItem) clone() WorkItem {
 		e := *w.Escalation
 		e.Transitions = copyOf(w.Escalation.Transitions)
 		w.Escalation = &e
+	}
+	if w.Bump != nil {
+		b := *w.Bump
+		w.Bump = &b
 	}
 	w.DependsOn = copyOf(w.DependsOn)
 	// Nil when empty, unlike DependsOn: the wire omits these, and SpecDigest
@@ -794,7 +823,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // daemon records about the attempts at an item rather than what the person
 // approves. It is a skip list and not an include list on purpose, so a field
 // added to WorkItem later is digested without anyone remembering to add it
-// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the eight).
+// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the nine).
 //
 // The ledger is one of them, and it is the one whose absence would stop the
 // ladder: the daemon writes a transition every time it moves an item, and a
@@ -805,7 +834,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
 // (D2702).
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted"}
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted", "bump"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -928,6 +957,9 @@ var digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 //   - 5 is the node from before a work item carried context, publish and
 //     publications_from. All three are digested, so this step rewrites stored
 //     digests for the same reason.
+//   - 6 is the node from before publication inputs named their upstream and
+//     before the bump's fields. All are absent from such a node and none moves
+//     an item's digest, so the stamp is the whole step.
 //
 // A state newer than this release is left exactly as it is and reported as
 // unchanged: the caller's validator refuses it, which is the fail-closed
@@ -952,6 +984,8 @@ func Migrate(s State) (State, bool) {
 		case 5:
 			s.SchemaVersion = 6
 			redigest(&s, digestSkippedV5)
+		case 6:
+			s.SchemaVersion = 7
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather

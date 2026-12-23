@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 6,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0, 1, 2, 3 or 4) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason."
+      "const": 7,
+      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0 to 6) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason. 5 and 6 are the nodes from before context and publications (digests rewritten) and before the release bump's fields (stamp only)."
     },
     "rev": {
       "type": "integer",
@@ -187,6 +187,17 @@
           "type": "boolean",
           "description": "Set on an item the daemon wrote for a run already in flight when it took the id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest. The ladder skips every rung that merges for such an item until a person approves it."
         },
+        "bump": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the item's release bump stands. The daemon's alone to write, and bookkeeping: it moves no digest.",
+          "properties": {
+            "tries": { "type": "integer", "minimum": 0 },
+            "next_at": { "type": "integer", "minimum": 0, "description": "The earliest time of the next try, in Unix seconds." },
+            "done": { "type": "boolean" },
+            "bumped": { "type": "boolean" }
+          }
+        },
         "escalation": {
           "$ref": "#/$defs/escalation",
           "description": "The ladder's ledger on this item, absent until the ladder first acts on it. The daemon's alone to write, and bookkeeping: a rung change leaves a standing approval where it is."
@@ -336,6 +347,8 @@
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
               "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$" },
+              "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$", "description": "The upstream's repository." },
+              "pr": { "type": "integer", "minimum": 1, "description": "The upstream's pull request." },
               "run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" }
             }
           }
@@ -349,6 +362,18 @@
         "spec_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The digest of the spec being launched: the approval's and the item's, at the moment it was declared." },
         "approval_at": { "type": "string", "format": "date-time", "description": "The `at` of the approval this attempt spends." },
         "at": { "type": "string", "format": "date-time", "description": "When the declaration was written, on the server clock." },
+        "pr": { "type": "integer", "minimum": 1, "description": "The pull request a follow-up attempt is on." },
+        "release_bump": {
+          "type": "array",
+          "maxItems": 32,
+          "description": "The publication inputs this attempt replaces with a released version.",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } }
+          }
+        },
         "outcome": {
           "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned"],
           "description": "How the attempt ended, written by the fold that reads the run record. Absent while the attempt is in flight."

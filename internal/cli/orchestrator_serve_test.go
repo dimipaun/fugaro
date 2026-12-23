@@ -395,7 +395,7 @@ func tickForTest(t *testing.T, store *fakeOrchestratorStore, id string, launch o
 // package (DecodeState), and a document this test built with the writer's own
 // marshaller would agree with that decoder whatever either of them did.
 var residentStateDoc = `{
-	"schema_version": 6, "rev": 7, "agent_id": "aurora", "role": "orchestrator",
+	"schema_version": 7, "rev": 7, "agent_id": "aurora", "role": "orchestrator",
 	"goal": "ship the resident orchestrator",
 	"work_items": [{"id": "p5-1c", "title": "the resident service", "repo": "example/repo",
 		"recipe": "default", "rigor_tier": "medium", "brief": "a brief", "depends_on": [], "phase": "queued", "attempts": 1}],
