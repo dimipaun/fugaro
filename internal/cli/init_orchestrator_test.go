@@ -338,3 +338,47 @@ func TestUpdateRetiresTheOrchestratorOnANeverListInstallation(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateAdmitsTheOrchestratorsDeleteOnlyOnANeverListInstallation: the
+// same plan deleting the orchestrator's account is applied where the
+// never-list covers the installation and refused everywhere else. Mutation:
+// hand OrchestratorRetireAllowDelete to the guard on every installation and
+// the ordinary case applies.
+func TestUpdateAdmitsTheOrchestratorsDeleteOnlyOnANeverListInstallation(t *testing.T) {
+	const account = "module.installation.google_service_account.orchestrator[0]"
+	for _, never := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "never-list"}[never], func(t *testing.T) {
+			old := orchestratorNeverHere
+			orchestratorNeverHere = func(names ...string) string {
+				if never && slices.Contains(names, initProjectName) {
+					return initProjectName
+				}
+				return ""
+			}
+			t.Cleanup(func() { orchestratorNeverHere = old })
+
+			r := credentialsRig(t)
+			plan := append(installationCredentialsPlan("update", r.credentialsRef()), planChange{
+				"address": account, "type": "google_service_account",
+				"change": planChange{"actions": []string{"delete"}, "before": planChange{"account_id": "fugaro-orch"}},
+			})
+			r.setPlanAt(t, "installation", plan...)
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+				"credentials_service": credentialsServiceOutput(),
+				"intake":              intakeServiceOutput(),
+			})}
+			r.save(t)
+			applies := r.captureApplies(t)
+
+			out, errOut, err := executeStdin(t, "", "update")
+			s := out + errOut
+			applied := len(capturedApplies(t, applies, "installation")) > 0
+			if never && (err != nil || !applied) {
+				t.Fatalf("the never-list installation's retirement was not applied (err %v):\n%s", err, s)
+			}
+			if !never && applied {
+				t.Fatalf("an ordinary installation applied a plan deleting %s:\n%s", account, s)
+			}
+		})
+	}
+}

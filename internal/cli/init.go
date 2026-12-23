@@ -5221,9 +5221,6 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return outs, false, err
 	}
 	orchestratorRetiring := orchestratorNeverHere(spec.FugaroProject, spec.Project) != ""
-	if orchestratorRetiring && !r.o.planOnly {
-		r.forgetOrchestratorRetired(ctx, t, wd)
-	}
 	// What the installation already is: its name may not change, and an
 	// unnamed one is named only on request. Before any plan.
 	var prior infra.InstallationOutputs
@@ -5269,6 +5266,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// Nothing records a cleanup that was switched on, so say when the
 		// default puts it back in dry-run.
 		r.warn("registry cleanup is on (or off) in the installation, and this plan puts it back to dry-run: pass --registry-cleanup=on or off to keep it")
+	}
+	// After keepStateHeldBlocks, whose mobile switch decides the mailbox key.
+	if orchestratorRetiring && !r.o.planOnly {
+		r.forgetOrchestratorRetired(ctx, t, wd)
 	}
 	// The cycle the retry runs again (propagationRetry): plan, the managed
 	// gate (or the guard and the confirmation), apply. Every pass plans
