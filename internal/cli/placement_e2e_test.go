@@ -200,6 +200,30 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 		t.Errorf("logs did not read docker: %v", d.verbs)
 	}
 
+	// The container's own run label is what lets its output be read.
+	labels := d.labels[0]
+	d.labels[0] = strings.Replace(labels, appSlug+"/"+first, appSlug+"/another", 1)
+	if _, _, err := execute(t, "logs", first); err == nil || !strings.Contains(err.Error(), "another run") {
+		t.Errorf("logs read another run's container: %v", err)
+	}
+	d.labels[0] = labels
+
+	// A record naming any other execution never takes cancel off the container.
+	for name, forged := range map[string]string{
+		"another machine":   strings.Replace(l.Execution, "/machines/"+localMachineName()+"/", "/machines/other-mac/", 1),
+		"a cloud execution": "projects/proj-1234/locations/us-east5/jobs/" + job + "/executions/" + job + "-zzzzz",
+		"a container":       l.Execution + "x",
+	} {
+		if err := runstore.Open(b, appSlug, first).WriteRecord(context.Background(), &runstore.Record{Version: 1, RunID: first,
+			Repo: "acme/app", Status: runstore.StatusRunning, Execution: forged}); err != nil {
+			t.Fatal(err)
+		}
+		d.verbs = nil
+		if out, errOut, err := execute(t, "cancel", first, "--now"); err != nil || !slices.Contains(d.verbs, "stop") {
+			t.Errorf("cancel with a record naming %s did not stop the container: %v %v\n%s%s", name, d.verbs, err, out, errOut)
+		}
+	}
+
 	// Two launches that both saw room start one container between them.
 	d.runs, d.labels = nil, nil
 	warned.Reset()

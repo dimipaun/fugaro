@@ -235,13 +235,13 @@ func launchOf(ctx context.Context, env *cloudEnv, s *runstore.Store, id string, 
 		return nil, remote(err)
 	}
 	owner := l
-	// The run can write its record: it never turns a cloud launch into a local
-	// one, which would take cancel's hand off the real execution.
+	// The run can write its record: where either side is local it never renames
+	// the execution, which would take cancel's hand off the real one.
 	forged := false
 	if rec != nil && l != nil && l.Execution != "" {
 		_, was := localMachine(env, l.Execution)
 		_, is := localMachine(env, rec.Execution)
-		forged = is && !was
+		forged = (is || was) && !backend.SameExecution(rec.Execution, l.Execution)
 	}
 	if rec != nil && rec.Execution != "" && !forged {
 		o := runstore.Launch{Version: 1, RunID: id, LaunchedAt: rec.StartedAt}
