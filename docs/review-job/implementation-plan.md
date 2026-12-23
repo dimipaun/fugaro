@@ -19,7 +19,7 @@ Pieces 1 and 3 are in runs or merged; see the tasks. RJ1, RJ6 and RJ7 are merged
 2026-11-18); RJ4 and RJ5 are not started and not approved. **RJ9 is written and NOT RUN**: Check 610, `scripts/live-checks/check610.sh` with its sibling `check610_test.sh`, the owner's to run. **RJ10 is written and NOT RUN**: the check is
 `scripts/live-checks/check611.sh` with its sibling `check611_test.sh` (both registered in
 `scripts/live_checks_test.go`), and its row and its section are in [docs/gcp-live-checklist.md](../gcp-live-checklist.md).
-The owner runs it, at their own terminal, after Check 191's open state is closed.
+Rewritten 2026-12-23 for a review on the profile job; the owner runs it at their own terminal.
 
 ## Conventions
 
@@ -157,7 +157,7 @@ The owner runs it, at their own terminal, after Check 191's open state is closed
 - Level: L2.
 
 ### RJ10: Check 611, the same on a Bitbucket repository
-- Owner-run: as RJ9 on the Bitbucket sandbox repository, after Check 191's open state is closed. Depends on: RJ8.
+- Owner-run: as RJ9 on the Bitbucket sandbox repository (rewritten 2026-12-23 for the profile job). Depends on: RJ8.
 - Approved (owner word 2026-11-18). Written: `scripts/live-checks/check611.sh` and its test, registered in
   `scripts/live_checks_test.go`, with the row and the NOT RUN section in [docs/gcp-live-checklist.md](../gcp-live-checklist.md).
 
