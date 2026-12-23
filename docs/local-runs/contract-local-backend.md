@@ -17,10 +17,6 @@ D4524, D4526, D4528, D4535.
 
 `local_runs.max_jobs` in this machine's local file (`localcfg.Config.LocalRuns.MaxJobs`), default 0 = off, never published. Its settings row, which lets an agent's session write it, is P3's.
 
-## Stub
-
-`openLocal` (`internal/cli/local_open_stub.go`) returns no backend until I1 deletes it and its test.
-
 ## Test labels
 
 `internal/cli/local_*.go` is label `local`; tests of `placement*.go` carry `local` too (a glob cannot name a file that does not exist yet).

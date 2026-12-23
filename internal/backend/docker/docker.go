@@ -48,7 +48,9 @@ type Options struct {
 	// Machine is this machine's name in an execution name, [a-z0-9-].
 	Machine string
 	// Image is the workflow's x86 image by digest.
-	Image     string
+	Image string
+	// Platform is Image's; "" is linux/amd64.
+	Platform  string
 	CPU       float64
 	MemoryGiB float64
 	// JobEnv is the deployed job's plain environment, as batch.Options.JobEnv.
@@ -97,6 +99,26 @@ func (b *Backend) docker(ctx context.Context, env []string, args ...string) ([]b
 	return stdout.Bytes(), err
 }
 
+func (b *Backend) platform() string {
+	if b.o.Platform == "" {
+		return "linux/amd64"
+	}
+	return b.o.Platform
+}
+
+// Desktop reports whether the daemon is Docker Desktop (D4538).
+func (b *Backend) Desktop(ctx context.Context) (bool, error) {
+	out, err := b.docker(ctx, nil, "info", "--format", "{{.OperatingSystem}}")
+	return strings.TrimSpace(string(out)) == "Docker Desktop", err
+}
+
+// Pull fetches Options.Image, so a launch learns it cannot before it asks for
+// anything.
+func (b *Backend) Pull(ctx context.Context) error {
+	_, err := b.docker(ctx, nil, "pull", "--quiet", "--platform", b.platform(), b.o.Image)
+	return err
+}
+
 // Launch starts the run's container. Every variable travels by name (-e NAME)
 // with its value in the docker CLI's own environment, so no value is in argv.
 func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.ExecutionRef, error) {
@@ -133,7 +155,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		"--label", runLabel + "=" + run, "--label", executionLabel + "=" + full,
 		"--memory", strconv.FormatInt(int64(b.o.MemoryGiB*(1<<30)), 10),
 		"--cpus", strconv.FormatFloat(b.o.CPU, 'f', -1, 64),
-		"--platform", "linux/amd64",
+		"--platform", b.platform(),
 		// Not left to the image: with /proc unmasked, uid 0 could write
 		// /proc/sys/kernel/core_pattern even with no capability.
 		"--user", "1000:1000",
@@ -176,6 +198,12 @@ func (b *Backend) environment(spec backend.LaunchSpec, full string) (map[string]
 	vars[backend.LocalExecutionEnv] = full
 	// Another platform's signal would outrank docker-local's inside the run.
 	reserved := []string{"CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION", "BATCH_TASK_INDEX", "BATCH_TASK_COUNT", backend.ImageNameEnv, backend.LegacyImageEntryEnv}
+	for _, kv := range spec.Env {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := b.o.JobEnv[name]; ok && name != backend.BackendEnv {
+			delete(vars, name)
+		}
+	}
 	for name := range vars {
 		// A switched repository's launch names the service itself; the relay
 		// replaces it below.
@@ -398,6 +426,10 @@ func (b *Backend) Logs(ctx context.Context, q backend.LogQuery, fn func(backend.
 	}
 	if failed != nil {
 		return failed
+	}
+	// Ctrl-C kills the CLI, which is the caller's own end and not a docker fault.
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if err != nil {
 		return fmt.Errorf("docker logs: %w: %s", err, errOut)

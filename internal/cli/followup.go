@@ -520,7 +520,7 @@ func executionTerminal(ctx context.Context, env *cloudEnv, execution string) boo
 	if execution == "" {
 		return false
 	}
-	e, err := env.be.Execution(ctx, execution)
+	e, err := env.backendFor(execution).Execution(ctx, execution)
 	return err == nil && backend.SameExecution(e.Name, execution) && e.State.Terminal()
 }
 

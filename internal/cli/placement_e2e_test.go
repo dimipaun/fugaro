@@ -1,0 +1,190 @@
+package cli
+
+//fugaro:labels local
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gocloud.dev/blob"
+
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/docker"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/runstore"
+)
+
+// localFakeDocker is the docker CLI of a Desktop with 64 GiB and the runs it was
+// asked to start.
+type localFakeDocker struct {
+	runs   []string // container names
+	argv   [][]string
+	env    [][]string
+	labels []string
+	verbs  []string
+}
+
+func (d *localFakeDocker) run(_ context.Context, env []string, stdout, _ io.Writer, args ...string) error {
+	d.verbs = append(d.verbs, args[0])
+	switch args[0] {
+	case "info":
+		if strings.Contains(args[len(args)-1], "OperatingSystem") {
+			io.WriteString(stdout, "Docker Desktop\n")
+		} else {
+			io.WriteString(stdout, "68719476736\n")
+		}
+	case "ps":
+		io.WriteString(stdout, strings.Join(d.runs, "\n"))
+	case "inspect":
+		var out []string
+		for i, name := range d.runs {
+			out = append(out, `{"Name":"/`+name+`","Config":{"Labels":{`+d.labels[i]+`}},"HostConfig":{"Memory":4294967296},"State":{"Status":"running"}}`)
+		}
+		io.WriteString(stdout, "["+strings.Join(out, ",")+"]")
+	case "run":
+		d.argv, d.env = append(d.argv, args), append(d.env, env)
+		var labels []string
+		for i, a := range args {
+			switch a {
+			case "--name":
+				d.runs = append(d.runs, args[i+1])
+			case "--label":
+				k, v, _ := strings.Cut(args[i+1], "=")
+				labels = append(labels, `"`+k+`":"`+v+`"`)
+			}
+		}
+		d.labels = append(d.labels, strings.Join(labels, ","))
+	}
+	return nil
+}
+
+const localYAML = `version: 1
+project: aurora
+git:
+  provider: github
+  base_branch: main
+agent:
+  review_rounds: 2
+workflows:
+  web:
+    checkout: clone
+    commands:
+      build: sh build.sh
+      test: sh test.sh
+    resources: { cpu: 2, memory: 4Gi }
+    timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
+`
+
+func TestLocalPlacementEndToEnd(t *testing.T) {
+	f := newCloudFixture(t)
+	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
+	projectJobCheckoutYAML(t, localYAML)
+	f.appendConfig(t, "local_runs:\n  max_jobs: 1\n")
+	// The route serves the cloud launches; the local one asks its own ticket.
+	route := serveRoute(t, okStart)
+	var asked []identitywire.TicketRequest
+	launchAskTicket = func(_ context.Context, _ *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		asked = append(asked, req)
+		return identitywire.TicketResponse{Ticket: strings.Repeat("t", 32), ExpiresAt: time.Now().Add(time.Hour)}, nil
+	}
+	d := &localFakeDocker{}
+	prevRun, prevRelay, prevArch := localDocker, localRelayEnsure, localArch
+	localDocker, localArch = docker.Runner(d.run), "amd64"
+	localRelayEnsure = func(context.Context, *cloudEnv) (string, string, error) {
+		return "127.0.0.1:4567", "someone@example.com", nil
+	}
+	t.Cleanup(func() { localDocker, localRelayEnsure, localArch = prevRun, prevRelay, prevArch })
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
+	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	f.run.SetJob(job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+projectJobMappedEntry+":latest")
+	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	key, err := gcp.CatalogRecordKey(projectJobMappedEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeBucketFile(t, f, key, `{"imageDigest":"sha256:`+strings.Repeat("a", 64)+`","image_digest":"sha256:`+strings.Repeat("a", 64)+`"}`)
+
+	var warned bytes.Buffer
+	prevWarn := launchWarn
+	launchWarn = &warned
+	t.Cleanup(func() { launchWarn = prevWarn })
+	launch := func(id string) string {
+		t.Helper()
+		_, errOut, err := execute(t, "run", "--repo", "acme/app", "--run-id", id, "do the thing")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, errOut)
+		}
+		return errOut + warned.String()
+	}
+	const first, second = "20261222-100000-aaaa", "20261222-100001-bbbb"
+	out := launch(first)
+	if len(d.argv) != 1 || len(asked) != 1 || asked[0].Placement != identitywire.PlacementLocal || len(route.reqs) != 0 {
+		t.Fatalf("the first launch is not local (docker %d, asks %+v, route %d, %s/%s):\n%s", len(d.argv), asked, len(route.reqs), runtime.GOOS, runtime.GOARCH, out)
+	}
+	if env := strings.Join(d.env[0], "\n"); !strings.Contains(env, "FUGARO_CREDENTIALS_SERVICE_URL=http://host.docker.internal:4567\n") {
+		t.Errorf("the container is not pointed at the relay:\n%s", env)
+	}
+	if img := d.argv[0][len(d.argv[0])-1]; !strings.Contains(img, "@sha256:") {
+		t.Errorf("image %q is not named by digest", img)
+	}
+	b, err := blob.OpenBucket(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	l, err := runstore.Open(b, appSlug, first).ReadLaunch(context.Background())
+	if err != nil || l.Backend != backend.DockerLocal {
+		t.Fatalf("launch.json = %+v, %v", l, err)
+	}
+	// Retrying the same run reads its local record back.
+	launch(first)
+	if len(d.argv) != 1 {
+		t.Fatal("a repeated run ID started a second container")
+	}
+
+	out = launch(second)
+	if len(d.argv) != 1 || len(route.reqs) == 0 || !strings.Contains(out, "max_jobs is 1") {
+		t.Fatalf("the second launch did not go to the cloud:\n%s", out)
+	}
+
+	env := fileEnv(t, f)
+	if _, err := env.checkExecution(t.Context(), nil, l.Execution, appSlug, first); err != nil {
+		t.Fatalf("this machine's run is not followed: %v", err)
+	}
+	if _, errOut, err := execute(t, "logs", first); err != nil {
+		t.Fatalf("logs: %v\n%s", err, errOut)
+	}
+	if !slices.Contains(d.verbs, "logs") {
+		t.Errorf("logs did not read docker: %v", d.verbs)
+	}
+}
+
+func TestPlaceLocallyNeedsDockerIsCloud(t *testing.T) {
+	d := &localFakeDocker{}
+	prev := localDocker
+	localDocker = d.run
+	t.Cleanup(func() { localDocker = prev })
+	var warned bytes.Buffer
+	prevWarn := launchWarn
+	launchWarn = &warned
+	t.Cleanup(func() { launchWarn = prevWarn })
+	f := newCloudFixture(t)
+	projectJobCheckoutYAML(t, strings.Replace(localYAML, "    checkout: clone\n", "    checkout: clone\n    needs: [docker]\n", 1))
+	f.appendConfig(t, "local_runs:\n  max_jobs: 1\n")
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
+	env := fileEnv(t, f)
+	spec := raceSpec(t, env)
+	spec.Ref = "main"
+	if env.placeLocally(t.Context(), appSlug, spec, nil, false) != nil || !strings.Contains(warned.String(), "needs Docker") {
+		t.Errorf("a docker workflow: %q", warned.String())
+	}
+}

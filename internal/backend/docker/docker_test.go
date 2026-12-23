@@ -297,6 +297,11 @@ func TestLogs(t *testing.T) {
 			t.Errorf("follow %t: %q, %v", follow, got, err)
 		}
 	}
+	// Ctrl-C ends a follow as the caller's own cancel, not as a docker fault.
+	cctx, cancel := context.WithCancel(context.Background())
+	if err := b.Logs(cctx, backend.LogQuery{Execution: ref.Name, Follow: true}, func(backend.LogEntry) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled follow: %v", err)
+	}
 	stop := errors.New("stop")
 	if err := b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name}, func(backend.LogEntry) error { return stop }); !errors.Is(err, stop) {
 		t.Errorf("fn's error: %v", err)

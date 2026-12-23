@@ -545,7 +545,7 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 	// A ring of the newest lines: the read runs oldest first.
 	tail := make([]string, diagnoseLogLines)
 	seen := 0
-	err = env.be.Logs(ctx, logQuery(l, false), func(e backend.LogEntry) error {
+	err = env.backendFor(l.Execution).Logs(ctx, logQuery(l, false), func(e backend.LogEntry) error {
 		tail[seen%diagnoseLogLines] = humanLogLine(redactEntry(e, red))
 		seen++
 		return nil
