@@ -300,6 +300,13 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		// daemon cannot approve anything on their behalf.
 		return Action{}, false
 	}
+	// A bump under this approval means the pull request is open: a fresh run
+	// would sit beside it. Only a later approval starts the item again.
+	if slices.ContainsFunc(s.Intents, func(it Intent) bool {
+		return IntentItem(it.ID) == w.ID && it.isBump() && it.ApprovalAt.Equal(approval.At)
+	}) {
+		return Action{}, false
+	}
 	attempt := attemptsCommitted(s, w.ID) + 1
 	action := Action{
 		ItemID:     w.ID,

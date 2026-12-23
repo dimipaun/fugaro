@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,6 +204,12 @@ func TestBumpActionRefusals(t *testing.T) {
 	if _, err := bumpStarter(t, nil, items).Start(context.Background(), s, bumpAction(s, now), now); err == nil || len(items.asked) != 0 {
 		t.Errorf("no follow-up launcher: err %v", err)
 	}
+
+	open := startBump(t, bumpState(t, now, 1), now, &followUps{})
+	f := &followUps{}
+	if _, err := bumpStarter(t, f, items).Start(context.Background(), open, bumpAction(open, now), now); err == nil || !strings.Contains(err.Error(), "has not reported") || len(f.got) != 0 {
+		t.Errorf("a second bump over an open one: err %v, started %d", err, len(f.got))
+	}
 }
 
 // The patch's intent carries pr and release_bump, and neither is re-declared.
@@ -222,5 +229,30 @@ func TestBumpActionPatchFields(t *testing.T) {
 	doc := `{"base_rev":1,"ops":[{"op":"work_item_upsert","work_item":{"id":"wi-1","intent":{"id":"wi-1:2","pr":12,"release_bump":[{"name":"java-api"}]}}}]}`
 	if err := compileSchema(t, "../../schemas/orchestrator-patch.schema.json").Validate(jsonValue(t, []byte(doc))); err != nil {
 		t.Errorf("the patch schema refuses the fields: %v", err)
+	}
+}
+
+// A re-approval in review followed by a refused bump must not start the whole
+// item again beside its open pull request; a later approval still does.
+func TestBumpActionRefusedUnderNewApproval(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	s := bumpState(t, now, 1)
+	digest := s.WorkItems[0].Approved.SpecDigest
+	again := now.Add(time.Minute)
+	s = mustApply(t, s, orchestrator.Person, "owner", again, approveOp("wi-1", digest))
+	a := bumpAction(s, again)
+	refused := &followUps{refuse: fmt.Errorf("%w: a run is going", orchestrator.ErrFollowUpRefused)}
+	s, err := bumpStarter(t, refused, &o6Launcher{}).Start(context.Background(), s, a, again)
+	if err != nil || s.WorkItems[0].Phase != orchestrator.PhaseBlocked {
+		t.Fatalf("err %v, item %+v", err, s.WorkItems[0])
+	}
+	caps := orchestrator.Caps{MaxRunning: 5, MaxPerCycle: 5, SpawnPerMinute: 5, SpawnPerHour: 50, SpawnPerDay: 50}
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, caps, again); len(got) != 0 {
+		t.Fatalf("planned %+v", got)
+	}
+	later := now.Add(time.Hour)
+	s = mustApply(t, s, orchestrator.Person, "owner", later, approveOp("wi-1", digest))
+	if a := onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, caps, later)); a.Kind != orchestrator.ActionLaunch {
+		t.Fatalf("a later approval planned %s", a.Kind)
 	}
 }
