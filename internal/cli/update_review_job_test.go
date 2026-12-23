@@ -59,6 +59,9 @@ func TestUpdateAddsTheImplicitReviewJobAndLeavesARunInFlightRunning(t *testing.T
 	// behind deploys none, which is the fact this test is about.
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	// That release recorded its claim-signing deploy; without the record the
+	// run in flight below holds the image, and with it the required CLI.
+	seedRepoClaimDeploy(t, r.imagesRig)
 	r.script["show -json"] = r.script["show"]
 	r.script["plan@installation"] = map[string]any{"exit": 2}
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
