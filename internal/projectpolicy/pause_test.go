@@ -238,8 +238,8 @@ func TestAReaderThatPredatesThePauseKeyToleratesIt(t *testing.T) {
 		t.Errorf("UnknownKeys = %v, want none: pause is a key this Fugaro reads", p.UnknownKeys)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "pause")

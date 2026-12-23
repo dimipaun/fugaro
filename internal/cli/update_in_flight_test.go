@@ -893,7 +893,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		return inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 	}
 	t.Run("the node's version rises and the service moves", func(t *testing.T) {
-		got := line(t, v7Node())
+		got := line(t, convergeDerived(v7Node(), "github/acme/app"))
 		for _, want := range []string{"credentials service:", "is refused"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("the note does not say %q over a run whose node is raised before the service that reads it is replaced:\n%s", want, got)
@@ -904,7 +904,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		}
 	})
 	t.Run("the service moves over a node that does not", func(t *testing.T) {
-		got := line(t, currentNode())
+		got := line(t, convergeDerived(currentNode(), "github/acme/app"))
 		if strings.Contains(got, "credentials service:") || strings.Contains(got, "is refused") {
 			t.Errorf("the note names the credentials service's window over a run that raises no node, so no call can meet a service that cannot read it:\n%s", got)
 		}

@@ -30,6 +30,7 @@ const rktShape = "credentials:\n" +
 // converges under the policy stage with no other step, the file keeps the
 // repair, and a second run writes nothing.
 func TestUpdateGivesAnOwnerlessPoolOfOneTheProjectPrincipal(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, rktShape)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{})
