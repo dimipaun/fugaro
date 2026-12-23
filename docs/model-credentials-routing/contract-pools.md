@@ -47,7 +47,7 @@ contract.
 | a designation's members | `principal`, `project`, `pool` | one principal's pool for one project (R26) |
 | a pool reference's members | `project`, `pool`, `rule`, `threshold`, `principal` | the pool a run may be served from, as the lookup answers it; `rule` is always resolved (never `""`) |
 | a grant's new members | `sources`, `named_pool` | the sources the grant covers and the pool `--pool` named (CS14) |
-| the listing's members | `project`, `pools`, `name`, `rule`, `principal`, `threshold`, `members`, `state`, `next_reset`, `usage`, `calls`, `tokens`, `headroom` | the JSON of `fugaro accounts pool ls --json` (PL2, PL10) |
+| the listing's members | `project`, `pools`, `name`, `rule`, `principal`, `threshold`, `members`, `state`, `in_bundle`, `next_reset`, `usage`, `calls`, `tokens`, `headroom` | the JSON of `fugaro accounts pool ls --json` (PL2, PL10); `in_bundle` is optional and absent where the bundle was not read (R2, D4153) |
 | `model_routing` | the policy key C1 adds | what tells the service the installation is migrated (PL3) |
 
 **Why the shapes live in `internal/routing`.** A pool's rule and principal are read by the config
