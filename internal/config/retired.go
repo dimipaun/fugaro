@@ -238,28 +238,33 @@ func dropIgnoredKeys(tree map[string]any) (map[string]any, []IgnoredKeyNote) {
 			})
 		}
 	}
-	return out, append(append(notes, dropCraftEffort(out, "")...), dropLevelEffort(out)...)
+	return out, append(append(notes, dropCraftKeys(out, "")...), dropLevelEffort(out)...)
 }
 
-// dropCraftEffort removes every craft's effort from tree's agent.crafts and
-// notes each: a craft's effort is the local config's and reaches a run through
-// the published node alone (D4643), so a repository's file or a layer's
-// defaults (prefix "defaults.") never decides one, and is never refused for it
-// either, which would end the default branch's runs.
-func dropCraftEffort(tree map[string]any, prefix string) []IgnoredKeyNote {
+// localCraftKeys are the craft keys only the local config sets: a repository's
+// file or a layer never decides one, and is never refused for it either, which
+// would end the default branch's runs (D4643, D4923).
+var localCraftKeys = []string{"effort", "max_output_tokens"}
+
+// dropCraftKeys removes every craft's local keys from tree's agent.crafts and
+// notes each (prefix "defaults." for a layer).
+func dropCraftKeys(tree map[string]any, prefix string) []IgnoredKeyNote {
 	agent, _ := tree["agent"].(map[string]any)
 	crafts, _ := agent["crafts"].(map[string]any)
 	var notes []IgnoredKeyNote
 	for _, name := range sortedKeys(crafts) {
 		c, ok := crafts[name].(map[string]any)
-		if _, has := c["effort"]; !ok || !has {
+		if !ok {
 			continue
 		}
-		delete(c, "effort")
-		notes = append(notes, IgnoredKeyNote{
-			Path: prefix + "agent.crafts." + name + ".effort",
-			Why:  prefix + "agent.crafts." + name + ".effort is ignored: set crafts." + name + ".effort in the local config",
-		})
+		for _, key := range localCraftKeys {
+			if _, has := c[key]; !has {
+				continue
+			}
+			delete(c, key)
+			path := prefix + "agent.crafts." + name + "." + key
+			notes = append(notes, IgnoredKeyNote{Path: path, Why: path + " is ignored: set crafts." + name + "." + key + " in the local config"})
+		}
 	}
 	return notes
 }

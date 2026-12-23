@@ -441,6 +441,10 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		if err != nil {
 			return 0, err
 		}
+		next, stripped, err := withoutCraftMaxOutput(next)
+		if err != nil {
+			return 0, err
+		}
 		var prev *config.ProjectRepos
 		switch {
 		case rerr == nil:
@@ -520,7 +524,10 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		}
 		// Before the local records: the object is published whatever they do.
 		mirrorPublishedSplit(ctx, w, log, rec.lc, creds.ConfigMirrorLayer, gen)
-		if merging {
+		if stripped {
+			fmt.Fprintln(w, craftMaxOutputStripped)
+		}
+		if merging || stripped {
 			*l = *next
 			if err := writeMergedLayer(log, rec.file, ours, next.Raw); err != nil {
 				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
@@ -537,6 +544,26 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		}
 		return gen, nil
 	}
+}
+
+// craftMaxOutputStripped is what a publish says when the file held the key.
+const craftMaxOutputStripped = "note: max_output_tokens was left out of the repo settings: set crafts.<craft>.max_output_tokens in the local config"
+
+// withoutCraftMaxOutput is l as it is written: no form of a craft's output
+// limit, which a job image older than the key would refuse the layer for.
+func withoutCraftMaxOutput(l *config.ProjectRepos) (*config.ProjectRepos, bool, error) {
+	data, found, err := config.StripCraftMaxOutput(l.Raw)
+	if err != nil {
+		return nil, false, userErr("nothing was published: removing max_output_tokens: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	if !found {
+		return l, false, nil
+	}
+	next, ps := config.ParseProjectRepos(data, config.ReposAnchor{})
+	if len(ps) > 0 {
+		return nil, false, userErr("nothing was published: without max_output_tokens the layer is invalid: %s", pluginwire.Printable(layerProblemsText(ps)))
+	}
+	return next, true, nil
 }
 
 // layerToWrite is the layer this publish writes over the object key holds, which it read (old,
