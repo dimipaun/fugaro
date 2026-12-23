@@ -1787,6 +1787,13 @@ func (l *loop) endStep(r StageResult, shown string) {
 		// would say the run did the work over.
 		if l.leftFor(r.Name) != nil {
 			s.Left(l.stageText(r, shown))
+		} else if r.Warned {
+			// A warning is never drawn as "nothing to do", and never as a
+			// bare title.
+			if shown == "" {
+				shown = r.Detail
+			}
+			s.Warned(shown)
 		} else {
 			s.Unchanged(shown)
 		}

@@ -913,7 +913,7 @@ func TestRequestFromHTTPTakesOneValuePerHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RequestFromHTTP: %v", err)
 	}
-	want := Request{RunIDToken: runTok, JobIDToken: jobTok, Job: "fugaro-aurora-app-review"}
+	want := Request{RunIDToken: runTok, JobIDToken: jobTok, Job: "fugaro-aurora-app-review", Path: "/"}
 	if got != want {
 		t.Fatalf("RequestFromHTTP = %+v, want %+v", got, want)
 	}

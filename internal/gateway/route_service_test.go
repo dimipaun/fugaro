@@ -337,6 +337,7 @@ func TestAServiceRefusalOnARouteHaltsAsAServiceCallDoes(t *testing.T) {
 	}{
 		{ErrorProviderNotServed, http.StatusServiceUnavailable},
 		{ErrorProviderNotAllowed, http.StatusBadRequest},
+		{ErrorRunEnded, http.StatusForbidden},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			s := newServedRouted(t, func(*http.Request, []byte) anthropicfake.Reply {

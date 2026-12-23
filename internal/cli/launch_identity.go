@@ -118,6 +118,9 @@ var (
 	// what it carried is not a ticket this launch will put on an execution.
 	// Nothing was signed and nothing was written.
 	errLaunchTicketAnswer = errors.New("the installation's credentials service's ticket answer cannot be used")
+	// errLocalTicketUnsupported is a service too old to read a local ask: the
+	// run goes to the cloud instead (O7).
+	errLocalTicketUnsupported = errors.New("it issues no ticket for a local run")
 )
 
 // ticketWaits are the waits before each retry of an ask nothing answered: about
@@ -200,6 +203,24 @@ func issuerAttemptOf(ctx context.Context) identitywire.AttemptID {
 	return attempt
 }
 
+// localPlacementKey is the context key of a launch placed on this machine. It
+// travels as the resident's attempt does: a fact of one launch, not of the
+// environment.
+type localPlacementKey struct{}
+
+// withLocalPlacement makes this launch's ticket ask a local one (D4520).
+func withLocalPlacement(ctx context.Context) context.Context {
+	return context.WithValue(ctx, localPlacementKey{}, true)
+}
+
+// placementOf is the placement this launch's ask names: absent is the cloud.
+func placementOf(ctx context.Context) identitywire.Placement {
+	if local, _ := ctx.Value(localPlacementKey{}).(bool); local {
+		return identitywire.PlacementLocal
+	}
+	return ""
+}
+
 // launchTicket is the ticket one launch holds for its run's identity: the
 // value the execution carries in identitywire.TicketEnv and the run presents at
 // its claim, and when the service stops serving it.
@@ -261,7 +282,8 @@ func (e *cloudEnv) launchTicketFor(ctx context.Context, slug string, spec *task.
 	// held to a job spelled that way (BR17, BR2). R18's rule that a Cloud Run
 	// launch names none is the empty value here.
 	var batchJob identitywire.JobName
-	if launchBackend(e.be) == backend.CloudBatch {
+	// A local run is on no Batch job, whatever backend the installation names.
+	if launchBackend(e.be) == backend.CloudBatch && placementOf(ctx) == "" {
 		full, err := batchJobName(e.lc, slug, variant, spec)
 		if err != nil {
 			return nil, err
@@ -541,6 +563,11 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	// that backend names none (R18): the service writes it on the run's record,
 	// and the VM that claims the run is held to it (BR1, BR17).
 	req.Job = jobName
+	req.Placement = placementOf(ctx)
+	if req.Placement == identitywire.PlacementLocal {
+		// A local run is on no account, and the service refuses an ask naming one.
+		req.Account = ""
+	}
 	return req, nil
 }
 
@@ -719,6 +746,9 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// refusal below: a person sent to launch another run id would launch
 		// again and be refused again, because no run id is what is wrong.
 		if field, unknown := unknownTicketField(e.Message); unknown {
+			if field == "placement" {
+				return fmt.Errorf("%w: %w: run '%s update'", errLaunchTicketRefused, errLocalTicketUnsupported, selfCommand())
+			}
 			return fmt.Errorf("%w: %s — the service knows no %s field of this ask, so this CLI is newer than the service its installation runs: '%s update' converges them", errLaunchTicketRefused, code, field, selfCommand())
 		}
 		// An ask that NAMES a job has one cause more, and it is the

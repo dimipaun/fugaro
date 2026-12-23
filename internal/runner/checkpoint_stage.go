@@ -63,6 +63,10 @@ func (r *run) checkpointStage(ctx context.Context) {
 	}
 	name := checkpointStageName
 	log := r.d.Log.With("stage", name)
+	if err := r.unfencedRefusal(name); err != nil {
+		log.Warn("the checkpoint call is not made; the report keeps the runner's own fields", "err", err.Error())
+		return
+	}
 	pins, err := r.applyStageEffort(name, r.stagePins(name))
 	if err != nil {
 		log.Warn("the checkpoint stage was not set up; the run's checkpoint report keeps the runner's own fields", "err", r.redactErr(err))

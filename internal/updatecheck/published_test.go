@@ -2,9 +2,11 @@ package updatecheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,7 +58,7 @@ func tagServer(t *testing.T, status int, body string) (*httptest.Server, func() 
 func TestPublishedIgnoresTheUpdateCheckSwitches(t *testing.T) {
 	t.Setenv("FUGARO_NO_UPDATE_CHECK", "1")
 	srv, paths := tagServer(t, http.StatusOK, publishedBody("v0.29.0", false, false))
-	ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+	ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 	if err != nil {
 		t.Fatalf("Published = %v, want the releases API still asked with the switch set", err)
 	}
@@ -94,7 +96,7 @@ func TestPublishedIgnoresAStaleCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			srv, paths := tagServer(t, http.StatusOK, publishedBody("v0.29.0", false, false))
-			ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+			ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 			if err != nil {
 				t.Fatalf("Published = %v, want the releases API asked despite the cache", err)
 			}
@@ -141,7 +143,7 @@ func TestOlderLineHotfixIsPublished(t *testing.T) {
 		_, _ = w.Write([]byte(publishedBody("v0.28.0", false, false)))
 	}))
 	defer srv.Close()
-	ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.27.5")
+	ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.27.5")
 	if err != nil {
 		t.Fatalf("Published = %v, want an answer", err)
 	}
@@ -175,7 +177,7 @@ func TestDraftOrPrereleaseIsNotPublished(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, _ := tagServer(t, http.StatusOK, c.body)
-			ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+			ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 			if err != nil {
 				t.Fatalf("Published = %v, want an answer", err)
 			}
@@ -197,7 +199,7 @@ func TestDraftOrPrereleaseIsNotPublished(t *testing.T) {
 // assertion catches.
 func TestUnknownTagIsNotPublished(t *testing.T) {
 	srv, paths := tagServer(t, http.StatusNotFound, `{"message":"Not Found"}`)
-	ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+	ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 	if err != nil {
 		t.Fatalf("Published = %v, want 404 read as \"not a published release\", not as a failure", err)
 	}
@@ -229,7 +231,7 @@ func TestLookupFailureIsAnError(t *testing.T) {
 	t.Run("a network failure", func(t *testing.T) {
 		srv, _ := tagServer(t, http.StatusOK, publishedBody("v0.29.0", false, false))
 		srv.Close()
-		ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+		ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 		if err == nil {
 			t.Fatalf("Published = %v, nil, want an error when nothing answers", ok)
 		}
@@ -250,7 +252,7 @@ func TestLookupFailureIsAnError(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, _ := tagServer(t, c.status, c.body)
-			ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+			ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 			if err == nil {
 				t.Fatalf("Published = %v, nil, want an error", ok)
 			}
@@ -290,7 +292,7 @@ func TestPublishedRefusesARedirect(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	ok, err := Published(context.Background(), client, redirector.URL, "0.29.0")
+	ok, err := Published(context.Background(), client, redirector.URL, "", "0.29.0")
 	if err == nil {
 		t.Fatalf("Published = %v, nil, want a redirect read as an unexpected status", ok)
 	}
@@ -318,7 +320,7 @@ func TestPublishedRefusesANonReleaseVersion(t *testing.T) {
 			called = true
 			return nil, fmt.Errorf("Published asked the releases API about %q", version)
 		}}
-		ok, err := Published(context.Background(), client, "http://unused.example/releases", version)
+		ok, err := Published(context.Background(), client, "http://unused.example/releases", "", version)
 		if err == nil {
 			t.Fatalf("Published(%q) = %v, nil, want an error", version, ok)
 		}
@@ -350,11 +352,143 @@ func TestPublishedBoundsItsOwnTimeout(t *testing.T) {
 	defer srv.Close()
 	defer close(block)
 	start := time.Now()
-	ok, err := Published(context.Background(), srv.Client(), srv.URL, "0.29.0")
+	ok, err := Published(context.Background(), srv.Client(), srv.URL, "", "0.29.0")
 	if err == nil {
 		t.Fatalf("Published = %v, nil, want an error when the server never answers", ok)
 	}
 	if elapsed := time.Since(start); elapsed > 2*FetchTimeout {
 		t.Fatalf("Published took %v, want it bounded near its own FetchTimeout (%v)", elapsed, FetchTimeout)
+	}
+}
+
+// releasePage is the fake of both hosts: the API answers status with header,
+// and /latest answers pageStatus with location.
+func releasePage(t *testing.T, status int, header map[string]string, pageStatus int, location string) (*httptest.Server, *http.Client, *atomic.Int64) {
+	t.Helper()
+	var asked atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("a credential was sent")
+		}
+		if r.URL.Path == "/latest" {
+			asked.Add(1)
+			if location != "" {
+				w.Header().Set("Location", location)
+			}
+			w.WriteHeader(pageStatus)
+			return
+		}
+		for k, v := range header {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, &asked
+}
+
+const tagPage = "https://github.com/" + Repo + "/releases/tag/v0.29.0"
+
+func TestLatestFallbackConfirmsThisRelease(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		srv, client, asked := releasePage(t, status, nil, http.StatusFound, tagPage)
+		ok, err := Published(context.Background(), client, srv.URL, srv.URL+"/latest", "0.29.0")
+		if err != nil || !ok || asked.Load() != 1 {
+			t.Errorf("%d: Published = %v, %v after %d asks", status, ok, err, asked.Load())
+		}
+	}
+}
+
+func TestLatestFallbackOnlyConfirms(t *testing.T) {
+	for name, c := range map[string]struct {
+		status   int
+		location string
+	}{
+		"another tag":  {http.StatusFound, "https://github.com/" + Repo + "/releases/tag/v0.28.0"},
+		"another host": {http.StatusFound, "https://evil.example/" + Repo + "/releases/tag/v0.29.0"},
+		"a longer tag": {http.StatusFound, tagPage + "-rc1"},
+		"a 200":        {http.StatusOK, tagPage},
+		"a 404":        {http.StatusNotFound, ""},
+	} {
+		srv, client, _ := releasePage(t, http.StatusForbidden, nil, c.status, c.location)
+		ok, err := Published(context.Background(), client, srv.URL, srv.URL+"/latest", "0.29.0")
+		var re *RefusedError
+		if ok || !errors.As(err, &re) || re.Status != http.StatusForbidden {
+			t.Errorf("%s: Published = %v, %v, want the API's own refusal", name, ok, err)
+		}
+	}
+}
+
+func TestLatestFallbackFollowsNothing(t *testing.T) {
+	var reached atomic.Int64
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
+	defer target.Close()
+	srv, client, _ := releasePage(t, http.StatusForbidden, nil, http.StatusFound, target.URL)
+	if ok, err := Published(context.Background(), client, srv.URL, srv.URL+"/latest", "0.29.0"); ok || err == nil {
+		t.Errorf("Published = %v, %v", ok, err)
+	}
+	if reached.Load() != 0 {
+		t.Error("the redirect was followed")
+	}
+}
+
+func TestRefusedErrorCarriesTheReset(t *testing.T) {
+	reset := time.Now().Add(time.Hour).Truncate(time.Second)
+	srv, client, _ := releasePage(t, http.StatusForbidden, map[string]string{
+		"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": strconv.FormatInt(reset.Unix(), 10),
+	}, http.StatusNotFound, "")
+	_, err := Published(context.Background(), client, srv.URL, srv.URL+"/latest", "0.29.0")
+	var re *RefusedError
+	if !errors.As(err, &re) || !re.Reset.Equal(reset) || !strings.Contains(err.Error(), reset.UTC().Format(time.RFC3339)) {
+		t.Fatalf("err = %v, want the reset %v in it", err, reset)
+	}
+}
+
+func TestRefusedErrorIgnoresAResetThatIsNotALimit(t *testing.T) {
+	ahead := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	for name, h := range map[string]map[string]string{
+		"calls left":  {"X-RateLimit-Remaining": "12", "X-RateLimit-Reset": ahead},
+		"no count":    {"X-RateLimit-Reset": ahead},
+		"a past time": {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1"},
+		"not a time":  {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "soon"},
+	} {
+		srv, client, _ := releasePage(t, http.StatusTooManyRequests, h, http.StatusNotFound, "")
+		_, err := Published(context.Background(), client, srv.URL, srv.URL+"/latest", "0.29.0")
+		var re *RefusedError
+		if !errors.As(err, &re) || !re.Reset.IsZero() {
+			t.Errorf("%s: err = %v, want no reset", name, err)
+		}
+	}
+}
+
+// A run cancelled while the page is asked keeps the API's refusal.
+func TestLatestFallbackCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/latest" {
+			cancel()
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	ok, err := Published(ctx, srv.Client(), srv.URL, srv.URL+"/latest", "0.29.0")
+	var re *RefusedError
+	if ok || !errors.As(err, &re) {
+		t.Fatalf("Published = %v, %v", ok, err)
+	}
+}
+
+func TestNoFallbackOnANetworkFailure(t *testing.T) {
+	calls := 0
+	client := fakeClient{do: func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, errors.New("no route")
+	}}
+	ok, err := Published(context.Background(), client, "http://unused.example/releases", "http://unused.example/latest", "0.29.0")
+	if ok || err == nil || calls != 1 {
+		t.Fatalf("Published = %v, %v after %d calls", ok, err, calls)
 	}
 }

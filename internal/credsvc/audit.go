@@ -670,7 +670,7 @@ func ValidStatus(status string) bool {
 // about, arrived at silently.
 func validErrorType(s string) bool {
 	switch s {
-	case ErrorExhaustedUntil, ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorStateUnavailable, ErrorRequestRefused, ErrorNoCandidateCredentials, ErrorIssueGone, ErrorProviderNotServed, ErrorProviderNotAllowed:
+	case ErrorExhaustedUntil, ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorStateUnavailable, ErrorRequestRefused, ErrorNoCandidateCredentials, ErrorIssueGone, ErrorProviderNotServed, ErrorProviderNotAllowed, ErrorRunEnded:
 		return true
 	case ErrorSlipOwnerRemoved:
 		// D3146's, answered on a call under a workspace slip whose owner the
