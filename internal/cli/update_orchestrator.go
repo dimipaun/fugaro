@@ -228,8 +228,9 @@ func orchestratorInstallLabel(wrote bool) string {
 }
 
 // orchestratorNeverHere is the first of names the orchestrator's never-list
-// covers, or "" when it covers none.
-func orchestratorNeverHere(names ...string) string {
+// covers, or "" when it covers none. A var so a whole-update test can name its
+// fixture installation the owner's own.
+var orchestratorNeverHere = func(names ...string) string {
 	for _, n := range names {
 		if n != "" && orchestrator.NeverBelong(n) != nil {
 			return n

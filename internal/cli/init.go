@@ -5582,7 +5582,7 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 	holds := func(prefix string) bool {
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
-	orchestrator, mobile := holds("google_service_account.orchestrator"), holds("google_service_account.mobile")
+	orchestrator, mobile := holds("google_service_account.orchestrator") && orchestratorNeverHere(lc.Name, lc.GCPProject) == "", holds("google_service_account.mobile")
 	if !orchestrator && !mobile {
 		return nil
 	}

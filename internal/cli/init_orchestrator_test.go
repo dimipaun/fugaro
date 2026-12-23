@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,6 +282,59 @@ func TestPrepareDropsTheOrchestratorBlockOnANeverListInstallation(t *testing.T) 
 		}
 		if held2 {
 			t.Errorf("project %s/%s: the never-list covers it and the orchestrator block was carried:\n%s", spec.FugaroProject, spec.Project, now)
+		}
+	}
+}
+
+// TestUpdateRetiresTheOrchestratorOnANeverListInstallation: an installation the
+// never-list covers whose state holds the orchestrator (an earlier update
+// created it and its service failed to start) retires it, and nothing in the
+// same run writes the block back. Mutation: drop the never-list check from
+// keepStateHeldBlocks and the apply runs with the block again.
+func TestUpdateRetiresTheOrchestratorOnANeverListInstallation(t *testing.T) {
+	old := orchestratorNeverHere
+	orchestratorNeverHere = func(names ...string) string {
+		if slices.Contains(names, initProjectName) {
+			return initProjectName
+		}
+		return ""
+	}
+	t.Cleanup(func() { orchestratorNeverHere = old })
+
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.installation","resources":[` +
+		`{"address":"module.installation.google_service_account.orchestrator[0]"},` +
+		`{"address":"` + infra.OrchestratorPairingKeyAddress + `"},` +
+		`{"address":"module.installation.google_kms_crypto_key.mailbox_consumer[0]"}]}]}}}`}
+	r.save(t)
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update failed: %v\n%s", err, s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		if o, _ := doc["orchestrator"].(map[string]any); o != nil {
+			t.Fatalf("apply %d ran with an orchestrator block on an installation the never-list covers:\n%v", i+1, doc)
+		}
+	}
+	var forgot []string
+	for _, c := range r.ran(t, "state rm") {
+		forgot = append(forgot, c[2:]...)
+	}
+	for _, want := range []string{infra.OrchestratorPairingKeyAddress, "module.installation.google_kms_crypto_key.mailbox_consumer[0]"} {
+		if !slices.Contains(forgot, want) {
+			t.Errorf("%s was not taken out of the state before the plan (state rm ran on %q):\n%s", want, forgot, s)
 		}
 	}
 }
