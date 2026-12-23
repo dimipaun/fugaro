@@ -40,6 +40,19 @@ func NewFingerprintStore(s *storage.Service, bucket string) *GCSFingerprintStore
 
 var _ FingerprintStore = (*GCSFingerprintStore)(nil)
 
+// RootFingerprintExists is whether root ever converged: its fingerprint object
+// is there, whatever the state has done since.
+func RootFingerprintExists(ctx context.Context, c *Clients, bucket, root string) (bool, error) {
+	_, err := c.Storage.Objects.Get(bucket, fingerprintObject(root)).Context(ctx).Do()
+	switch {
+	case notFound(err):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("reading gs://%s/%s: %w", bucket, fingerprintObject(root), err)
+	}
+	return true, nil
+}
+
 // Read reads a root's fingerprint. The time is the fingerprint object's own
 // Updated, which is the server's clock and not this machine's. The bool is
 // false when there is no usable fingerprint: none was ever written, or the

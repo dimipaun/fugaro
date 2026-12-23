@@ -2437,7 +2437,7 @@ func (e *initEngine) markCreated(ctx context.Context) {
 	// so its absence is exactly the alert's absence: the review reads the same
 	// field to admit the plan's budget resource.
 	if r.budgetAccount == "" {
-		r.warn(fmt.Sprintf("no billing account is linked, so no alert was created: add it with `fugaro update --budget %d --budget-currency %s --billing-account <id>`", amount, currency))
+		r.warn(fmt.Sprintf("no billing account was given, so no alert was created: add it with `fugaro update --budget %d --budget-currency %s --billing-account <id>`", amount, currency))
 	}
 	number, err := infra.ProjectNumber(ctx, e.c, created)
 	if err == nil {
@@ -4501,7 +4501,19 @@ func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infr
 		return spec, nil
 	}
 	if !ok {
-		return spec, nil
+		if !r.o.createProject {
+			return spec, nil
+		}
+		// A resumed first setup: the alert its failed apply made has no
+		// creation fact yet, and dropping it would plan its delete.
+		amount, currency, found, err := infra.InstallationBudgetFigures(ctx, c, spec.StateBucket)
+		if err != nil || !found {
+			if err != nil {
+				r.warn(fmt.Sprintf("the budget alert's amount could not be read from the installation's state, so this run carries no alert: %s", safetext.Field(err.Error())))
+			}
+			return spec, nil
+		}
+		budget = managed.Budget{Amount: amount, Currency: currency}
 	}
 	spec.CarriedBudget = &infra.Budget{BillingAccount: account, Amount: budget.Amount, CurrencyCode: budget.Currency}
 	r.budgetAccount = account

@@ -856,7 +856,7 @@ func (r *initRun) carryPauseAnswers(next *localcfg.Config) {
 // members, so a rerun after a failed apply resumes as a first run
 // (resumesFirstApply). A run that is not a creating first run arms nothing.
 func (e *initEngine) writeFirstApplyPending() {
-	if !e.firstRun() || e.r.o.planOnly || e.path == "" || (e.r.res.Created == "" && e.r.resumedCreation == "") {
+	if !e.firstRun() || e.r.o.planOnly || e.path == "" || (e.r.res.Created == "" && e.r.res.Adopted == "" && e.r.resumedCreation == "") {
 		return
 	}
 	e.r.beforeFirstApply = func() error {
@@ -928,7 +928,8 @@ func (s *projectStage) failRefused(err error, help string) error {
 // Verify re-reads the project: Apply verified each step it took; this is
 // the closing check that nothing is left half done.
 func (s *projectStage) Verify(ctx context.Context) error {
-	if err := s.read(ctx); err != nil {
+	// This read is billed to the project itself, whose APIs were just enabled.
+	if err := infra.RetryUserProjectDenied(ctx, func() error { return s.read(ctx) }); err != nil {
 		return s.fail(err)
 	}
 	if !s.info.Exists || !s.info.Firebase {

@@ -178,11 +178,12 @@ var PropagationRetries = []time.Duration{5 * time.Second, 10 * time.Second, 15 *
 
 // RetryUserProjectDenied runs call, and again on PropagationRetries while it
 // answers USER_PROJECT_DENIED (a new project not yet usable as a quota
-// project). It gives up with the error it last saw.
+// project) or SERVICE_DISABLED (an API just enabled has not propagated). It
+// gives up with the error it last saw.
 func RetryUserProjectDenied(ctx context.Context, call func() error) error {
 	for i := 0; ; i++ {
 		err := call()
-		if err == nil || errorReason(err) != "USER_PROJECT_DENIED" || i >= len(PropagationRetries) {
+		if r := errorReason(err); err == nil || (r != "USER_PROJECT_DENIED" && r != "SERVICE_DISABLED") || i >= len(PropagationRetries) {
 			return err
 		}
 		select {

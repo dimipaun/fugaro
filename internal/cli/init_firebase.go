@@ -373,7 +373,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		r.warn(fmt.Sprintf("the Firebase project is the installation's own project, and its default service account(s) hold a primitive role: %s. Anything that runs as one of them (a Cloud Build build submitted without a serviceAccount, a job or function deployed without one) can reach the database, Firestore and Identity Toolkit, which nothing else in the project should reach. Remove the role (gcloud projects remove-iam-policy-binding %s --member=serviceAccount:<account> --role=roles/editor) and set the organization policy iam.automaticIamGrantsForDefaultServiceAccounts. The converge changes nothing here", strings.Join(risks, ", "), lc.GCPProject))
 	}
 	if len(admins) == 0 && len(r.budgetAdmins(lc)) == 0 {
-		return userErr("project %s has no user or group with roles/owner or roles/editor, and no --budget-admin: nobody could change a cap or a kill switch", lc.GCPProject)
+		return noBudgetAdmins(lc.GCPProject)
 	}
 	// Refused here, before the first apply, whatever the installation module
 	// accepts.
@@ -490,19 +490,25 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if err != nil {
 		return err
 	}
-	idp, err := r.identityPlatform(ctx, lc, fp)
-	if err != nil {
-		return err
-	}
-	fsLines, fsWarnings, err := fsStep.Plan(ctx)
-	if err != nil {
+	var idp *idpStep
+	var fsLines, fsWarnings []string
+	if err := retryAPIOff(ctx, r.w, "the Firebase project's reads", func() (err error) {
+		if idp, err = r.identityPlatform(ctx, lc, fp); err != nil {
+			return err
+		}
+		fsLines, fsWarnings, err = fsStep.Plan(ctx)
 		return initErr(err)
+	}); err != nil {
+		return err
 	}
 	for _, w := range fsWarnings {
 		r.warn(w)
 	}
-	confirmed, err := r.deployDatabase(ctx, db, fp, idp, fsStep, fsLines)
-	if err != nil {
+	var confirmed bool
+	if err := retryAPIOff(ctx, r.w, "the database writes", func() (err error) {
+		confirmed, err = r.deployDatabase(ctx, db, fp, idp, fsStep, fsLines)
+		return err
+	}); err != nil {
 		return err
 	}
 	r.mutate = func(next *localcfg.Config) {
@@ -527,7 +533,11 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	// a person: deployFirestore prints the line saying where the database goes
 	// and creates it there with nothing asked, in every session this stage may
 	// run in (D3090).
-	return r.deployFirestore(ctx, fsStep)
+	return retryAPIOff(ctx, r.w, "the Firestore database", func() error { return r.deployFirestore(ctx, fsStep) })
+}
+
+func noBudgetAdmins(project string) error {
+	return userErr("project %s has no user or group with roles/owner or roles/editor, and no --budget-admin: nobody could change a cap or a kill switch", project)
 }
 
 // firebaseRootInputs is what the Firebase root's apply needs that its own
