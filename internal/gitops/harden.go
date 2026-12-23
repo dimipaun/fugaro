@@ -11,6 +11,9 @@ package gitops
 //     overridden that way, so they are removed from the checkout's and its
 //     gitlinks' configuration before each call, and the call is refused if one
 //     stays;
+//   - a filter other than git-lfs's is never dropped, as its file would be
+//     committed unfiltered: the call is refused, naming the key;
+//   - git looks for no repository above or beside the checkout's .git;
 //   - git and whatever it runs are not looked up under HOME.
 
 import (
@@ -29,6 +32,9 @@ import (
 
 var hardened atomic.Bool
 
+// Hardened reports whether Harden is in effect.
+func Hardened() bool { return hardened.Load() }
+
 // Harden makes every git command of this process distrust what the checkout's
 // writer controls, and returns the undo (for tests). `fugaro exec` calls it; a
 // command on a person's own checkout must not, as it edits .git/config.
@@ -46,8 +52,11 @@ func (r *Repo) Command(ctx context.Context, env []string, args ...string) (*exec
 		return cmd, nil
 	}
 	env = hardenEnv(env)
-	if err := sanitize(ctx, r.Dir, env, map[string]bool{}); err != nil {
-		return nil, fmt.Errorf("refusing git on a checkout whose configuration could not be made safe: %w", err)
+	// The listing also reads the global file the commands will not, so that a
+	// filter there is refused and not ignored.
+	list := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return kv == "GIT_CONFIG_GLOBAL="+os.DevNull })
+	if err := sanitize(ctx, r.Dir, list, env, map[string]bool{}); err != nil {
+		return nil, fmt.Errorf("refusing git: %w", err)
 	}
 	return rawGit(ctx, r.Dir, env, args...), nil
 }
@@ -77,10 +86,13 @@ func hardenEnv(env []string) []string {
 // overrides are the command-line settings, which outrank every file.
 func overrides(env []string) []string {
 	set := []string{
-		"core.fsmonitor=false", "core.sshCommand=ssh", "core.askPass=", "core.pager=cat",
+		"core.fsmonitor=false", "core.sshCommand=ssh -F /dev/null", "core.askPass=", "core.pager=cat",
 		"core.editor=true", "sequence.editor=true", "core.alternateRefsCommand=true",
 		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
 		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
+		"gc.auto=0", "maintenance.auto=false",
+		// A checkout whose .git was moved away is no repository, not a bare one.
+		"safe.bareRepository=explicit",
 		// Empty resets the helpers of every file and of the environment; the
 		// runner's own follows.
 		"credential.helper=",
@@ -124,7 +136,8 @@ func rawGit(ctx context.Context, dir string, env []string, args ...string) *exec
 			break
 		}
 	}
-	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, env, gitWaitDelay
+	// Discovery stops at dir: a .git moved above it is not read.
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, append(slices.Clone(env), "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), gitWaitDelay
 	return cmd
 }
 
@@ -143,12 +156,10 @@ func runsACommand(key, value string) bool {
 		return slices.Contains([]string{"fsmonitor", "sshcommand", "askpass", "gitproxy", "pager", "editor", "alternaterefscommand"}, name)
 	case "sequence":
 		return name == "editor"
-	case "filter":
-		if name != "clean" && name != "smudge" && name != "process" {
-			return false
-		}
-		// git-lfs's own, as `git lfs install --local` writes them.
-		return sub != "lfs" || !slices.Contains([]string{"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}, value)
+	case "hook":
+		return true
+	case "gc":
+		return name == "recentobjectshook"
 	case "diff":
 		return name == "external" || name == "command" || name == "textconv"
 	case "difftool", "mergetool":
@@ -172,10 +183,21 @@ func runsACommand(key, value string) bool {
 	return false
 }
 
+// isForeignFilter reports whether key is a filter command that is not
+// git-lfs's own, as `git lfs install` writes them.
+func isForeignFilter(key, value string) bool {
+	parts := strings.Split(key, ".")
+	name := strings.ToLower(parts[len(parts)-1])
+	if len(parts) < 3 || !strings.EqualFold(parts[0], "filter") || name != "clean" && name != "smudge" && name != "process" {
+		return false
+	}
+	return strings.Join(parts[1:len(parts)-1], ".") != "lfs" || !slices.Contains([]string{"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}, value)
+}
+
 // sanitize removes the command-running keys from dir's repository
 // configuration, and from that of each gitlink checked out below it: git
 // status and diff run a git of their own in those.
-func sanitize(ctx context.Context, dir string, env []string, seen map[string]bool) error {
+func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[string]bool) error {
 	if _, err := os.Lstat(filepath.Join(dir, ".git")); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -184,7 +206,7 @@ func sanitize(ctx context.Context, dir string, env []string, seen map[string]boo
 		return err
 	}
 	seen[real] = true
-	read := func(args ...string) ([]byte, error) {
+	read := func(env []string, args ...string) ([]byte, error) {
 		var out, stderr bytes.Buffer
 		cmd := rawGit(ctx, dir, env, args...)
 		cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -196,7 +218,7 @@ func sanitize(ctx context.Context, dir string, env []string, seen map[string]boo
 	// A second pass proves the first: a key left (a locked or read-only
 	// config) refuses the call.
 	for pass := 0; ; pass++ {
-		list, err := read("config", "--list", "--show-scope", "-z")
+		list, err := read(listEnv, "config", "--list", "--show-scope", "-z")
 		if err != nil && strings.Contains(err.Error(), "not a git repository") {
 			// git can run nothing from here, and fails for itself.
 			return nil
@@ -208,6 +230,9 @@ func sanitize(ctx context.Context, dir string, env []string, seen map[string]boo
 		f := strings.Split(string(list), "\x00")
 		for i := 0; i+1 < len(f); i += 2 {
 			key, value, _ := strings.Cut(f[i+1], "\n")
+			if f[i] != "command" && isForeignFilter(key, value) {
+				return fmt.Errorf("%s configures %s, and Fugaro runs no filter but git-lfs's", dir, key)
+			}
 			if (f[i] == "local" || f[i] == "worktree") && runsACommand(key, value) {
 				bad = append(bad, [2]string{"--" + f[i], key})
 			}
@@ -221,16 +246,16 @@ func sanitize(ctx context.Context, dir string, env []string, seen map[string]boo
 		for _, b := range bad {
 			// A key from an included file is not in this one: it goes with
 			// the include, and the next pass says whether it did.
-			_, _ = read("config", b[0], "--unset-all", b[1])
+			_, _ = read(env, "config", b[0], "--unset-all", b[1])
 		}
 	}
-	index, err := read("ls-files", "-s", "-z")
+	index, err := read(env, "ls-files", "-s", "-z")
 	if err != nil {
 		return err
 	}
 	for _, e := range strings.Split(string(index), "\x00") {
 		if meta, path, ok := strings.Cut(e, "\t"); ok && strings.HasPrefix(meta, "160000 ") {
-			if err := sanitize(ctx, filepath.Join(dir, path), env, seen); err != nil {
+			if err := sanitize(ctx, filepath.Join(dir, path), listEnv, env, seen); err != nil {
 				return err
 			}
 		}

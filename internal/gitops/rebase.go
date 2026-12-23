@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,9 @@ func (r *Repo) RebaseContinue(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := r.checkRebaseTodo(ctx); err != nil {
+		return err
+	}
 	env := append(r.processEnv(), "GIT_EDITOR=true")
 	if err := r.gitRun(ctx, env, noHooks, nil, nil, "rebase", "--continue"); err != nil {
 		if r.RebaseInProgress(ctx) {
@@ -106,6 +110,32 @@ func (r *Repo) RebaseContinue(ctx context.Context) error {
 			return fmt.Errorf("continuing the rebase: %w", ErrRebaseConflict)
 		}
 		return err
+	}
+	return nil
+}
+
+// checkRebaseTodo refuses a hardened continue over a todo list holding
+// anything but picks: the file is the agent's to write, and an exec line in it
+// is a command.
+func (r *Repo) checkRebaseTodo(ctx context.Context) error {
+	if !hardened.Load() {
+		return nil
+	}
+	dir, err := r.GitDir(ctx)
+	if err != nil {
+		return err
+	}
+	todo, err := os.ReadFile(filepath.Join(dir, "rebase-merge", "git-rebase-todo"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(string(todo), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] != "pick" && f[0] != "p" && !strings.HasPrefix(f[0], "#") {
+			return fmt.Errorf("refusing to continue the rebase: its todo list holds %q, not only picks", f[0])
+		}
 	}
 	return nil
 }

@@ -309,11 +309,23 @@ var execSelf = syscall.Exec
 
 // execRun is runner.Run, a variable so a test can read the dependencies an
 // exec built — the installs it hands the runner — instead of starting a run.
-var execRun = func(ctx context.Context, d runner.Deps) (*runstore.Record, error) {
-	// The agent writes the checkout the runner's own git reads. Here and not
-	// in runner.Run: the extra git processes would double its tests' time.
-	gitops.Harden()
-	return runner.Run(ctx, d)
+var execRun = hardenedRun
+
+var (
+	runnerRun = runner.Run
+	// jobImageMark is in every Fugaro job image, root's.
+	jobImageMark = "/etc/fugaro/base.json"
+)
+
+// hardenedRun is runner.Run with the runner's git distrusting the checkout, in
+// a job image only: there is a fence to protect there, and a person's own
+// checkout (--workdir) must keep its configuration. Here and not in
+// runner.Run: the extra git processes would double its tests' time.
+func hardenedRun(ctx context.Context, d runner.Deps) (*runstore.Record, error) {
+	if _, err := os.Stat(jobImageMark); err == nil {
+		gitops.Harden()
+	}
+	return runnerRun(ctx, d)
 }
 
 // pathPrepend is what a stage finds first on its PATH, in the order given,
