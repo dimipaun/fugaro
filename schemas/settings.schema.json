@@ -1679,6 +1679,15 @@
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
         },
+        "local_runs.max_jobs": {
+          "default": "unset = 0: every launch goes to the cloud"
+        },
+        "local_runs.mode": {
+          "default": "unset = off: nothing runs on a person's own machine"
+        },
+        "local_runs.repos.*": {
+          "default": "unset = the project's local_runs.mode; an entry only tightens it"
+        },
         "orchestrator_daemon": {
           "default": "unset = false: this machine's daemon does not drive this project"
         },
