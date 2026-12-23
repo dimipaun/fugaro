@@ -481,7 +481,8 @@ resource "google_artifact_registry_repository_iam_member" "base_writer" {
 
 # An operator's `fugaro update` on an arm64 machine pushes the ARM half of each
 # catalog image, and moves its latest to an index of the two (local runs,
-# D4521). Writer and no more: the tag mover stays the build identity's alone.
+# D4521). Writer and no more: it moves tags, and only the build identity's tag
+# mover deletes one.
 resource "google_artifact_registry_repository_iam_member" "shared_writer" {
   for_each = toset(var.operators)
 

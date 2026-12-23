@@ -1470,3 +1470,15 @@ func TestOrchestratorGrantRefusalStaysRequestRefused(t *testing.T) {
 	resp, answer := s.grantWith(t, s.serviceAccountBearer(testOrchestratorAccount, testOrchestratorSub), body)
 	wantOneGrantRefusal(t, s, resp, answer, testOrchestratorAccount)
 }
+
+func TestSlipIsThisRunsIgnoresTheAccountsCase(t *testing.T) {
+	sl := creds.Slip{Slug: "s", Run: "r", ExpectedAccount: "Jane@Example.com"}
+	id := Identity{Slug: "s", Run: "r", JobAccount: "jane@example.com"}
+	if !slipIsThisRuns(sl, id) {
+		t.Error("one address in another case was refused")
+	}
+	id.JobAccount = "joan@example.com"
+	if slipIsThisRuns(sl, id) {
+		t.Error("another address was accepted")
+	}
+}

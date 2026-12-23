@@ -125,7 +125,7 @@ func logIsolationState(t *testing.T, config map[string]plannedResource, location
 			attrs["location"] = location
 			attrs["id"] = path + "/views/" + stateValue(t, attrs, "name") + "/" + stateValue(t, attrs, "role") + "/" + stateValue(t, attrs, "member")
 		}
-		resources = append(resources, stateResource(t, typ, name, project, key, attrs))
+		resources = append(resources, priorResource(t, typ, name, project, key, attrs))
 	}
 	return map[string]any{
 		"version":   4,
@@ -151,10 +151,10 @@ func stateValue(t *testing.T, attrs map[string]any, name string) string {
 	return s
 }
 
-// stateResource is one resource of that state, at the instance key it is one
+// priorResource is one resource of that state, at the instance key it is one
 // instance of: the index of a count-based resource (the module's log isolation
 // is `count = 1`, so 0) or the member string of a for_each one.
-func stateResource(t *testing.T, typ, name, project string, indexKey any, attrs map[string]any) map[string]any {
+func priorResource(t *testing.T, typ, name, project string, indexKey any, attrs map[string]any) map[string]any {
 	t.Helper()
 	if project == "" {
 		t.Fatalf("%s: the installation's project is empty", typ)

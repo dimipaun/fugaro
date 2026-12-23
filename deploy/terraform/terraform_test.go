@@ -453,8 +453,8 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 		t.Errorf("found %d google_artifact_registry_repository.shared blocks in %s, want exactly 1", found, path)
 	}
 
-	// The installation module grants exactly ONE principal on it, and that is
-	// B6's move: the project's build identity, which a catalog build runs as
+	// The installation module grants two principals on it: the launchers, who
+	// read it alone (a local run pulls its image), and B6's move: the project's build identity, which a catalog build runs as
 	// and which no repository's root creates (it outlives them all, D2301).
 	// Two grants and no third, and the member of both is that account.
 	//
@@ -471,6 +471,12 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 		}
 		for _, blk := range resourceBlocks(t, p, b, "google_artifact_registry_repository_iam_member") {
 			if !strings.Contains(blk.body, "repository.shared") && !strings.Contains(blk.body, gcp.SharedRegistryRepoID()) {
+				continue
+			}
+			if blk.name == "google_artifact_registry_repository_iam_member.shared_launchers" {
+				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "toset(var.launchers)") {
+					t.Errorf("%s: %s must grant the launchers the reader and nothing else", p, blk.name)
+				}
 				continue
 			}
 			installGrants++
@@ -491,7 +497,7 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 		}
 	})
 	if installGrants != 3 {
-		t.Errorf("found %d grants on the shared registry in the installation module, want 3 (the build identity's writer and tag mover, B6, and the operators' writer): a fourth is a reach nobody classified", installGrants)
+		t.Errorf("found %d writing grants on the shared registry in the installation module, want 3 (the build identity's writer and tag mover, B6, and the operators' writer): a fourth is a reach nobody classified", installGrants)
 	}
 }
 

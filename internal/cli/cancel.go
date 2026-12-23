@@ -32,6 +32,7 @@ const (
 	cancelFinalized       = "finalized"         // the runner finalized after the marker (a PR, draft or ready, unless the run needed none: cancelResult.NoPR)
 	cancelCancelled       = "cancelled"         // the execution was cancelled through the backend
 	cancelUnfinalized     = "ended-unfinalized" // the execution ended (or vanished) without a final record
+	cancelRequested       = "requested"         // another machine's local run: the marker stops its runner
 	cancelPauseCancelled  = "pause-cancelled"   // a paused run's chain was ended: the service marked its pause cancelled
 )
 
@@ -244,7 +245,22 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 			return emit(cancelResult{Run: ref, Status: cancelLaunching, Marker: true})
 		}
 	}
-	e, err := env.be.Execution(ctx, l.Execution)
+	// Another machine's local run is stopped by the marker alone.
+	if m, ok := localMachine(env, l.Execution); ok && m != localMachineName() {
+		rec, err := absent(s.ReadRecord(ctx))
+		if err != nil {
+			return remote(err)
+		}
+		if hasFinalized(rec) {
+			return emit(cancelResult{Run: ref, Status: cancelAlreadyFinished})
+		}
+		if err := s.RequestCancel(ctx); err != nil {
+			return remote(fmt.Errorf("writing the cancel marker: %w", err))
+		}
+		return emit(cancelResult{Run: ref, Status: cancelRequested, Marker: true})
+	}
+	be := env.backendFor(l.Execution)
+	e, err := be.Execution(ctx, l.Execution)
 	switch {
 	case errors.Is(err, backend.ErrNotFound):
 		// Forgotten, or not visible yet. Agree with ls (runview.Join).
@@ -312,7 +328,7 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		if hasFinalized(rec) {
 			return emit(finalized(ref, marker, rec))
 		}
-		e, err := env.be.Execution(ctx, l.Execution)
+		e, err := be.Execution(ctx, l.Execution)
 		gone := errors.Is(err, backend.ErrNotFound) // a forgotten execution has finished
 		if err != nil && !gone {
 			return remote(err)
@@ -342,10 +358,10 @@ func cancelRun(ctx context.Context, env *cloudEnv, o *cancelOptions, arg string,
 		case <-time.After(o.poll):
 		}
 	}
-	if err := env.be.Cancel(ctx, l.Execution); err != nil {
+	if err := be.Cancel(ctx, l.Execution); err != nil {
 		// Cloud Run refuses to cancel an execution that has just ended
 		// (FAILED_PRECONDITION); that is the runner finishing, not a failure.
-		if e, eerr := env.be.Execution(ctx, l.Execution); errors.Is(eerr, backend.ErrNotFound) || (eerr == nil && e.State.Terminal()) {
+		if e, eerr := be.Execution(ctx, l.Execution); errors.Is(eerr, backend.ErrNotFound) || (eerr == nil && e.State.Terminal()) {
 			res, note := ended(ctx, env, s, slug, id, l.Execution, ref, marker)
 			if note != "" {
 				fmt.Fprint(errOut, note)
@@ -588,6 +604,8 @@ func printCancel(w io.Writer, r cancelResult, o *cancelOptions) error {
 		msg = fmt.Sprintf("%s was never launched; marked it cancelled, so fugaro run --retry refuses it", r.Run)
 	case cancelLaunching:
 		msg = fmt.Sprintf("a launch of %s is in flight; marked it cancelled, so the launch is refused or its runner stops at bootstrap; check fugaro runs ls", r.Run)
+	case cancelRequested:
+		msg = fmt.Sprintf("marked %s cancelled; it runs on another machine and stops at its next check", r.Run)
 	case cancelFinalized:
 		switch {
 		case r.PR != "":

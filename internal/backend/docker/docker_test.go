@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,8 +299,54 @@ func TestLogs(t *testing.T) {
 			t.Errorf("follow %t: %q, %v", follow, got, err)
 		}
 	}
+	// Ctrl-C ends a follow as the caller's own cancel, not as a docker fault.
+	cctx, cancel := context.WithCancel(context.Background())
+	if err := b.Logs(cctx, backend.LogQuery{Execution: ref.Name, Follow: true}, func(backend.LogEntry) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled follow: %v", err)
+	}
 	stop := errors.New("stop")
 	if err := b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name}, func(backend.LogEntry) error { return stop }); !errors.Is(err, stop) {
 		t.Errorf("fn's error: %v", err)
+	}
+}
+
+func TestPullKeepsTheTokenOutOfArgvAndOffDisk(t *testing.T) {
+	var argv []string
+	var dir, config string
+	b := New(Options{Image: "us-east5-docker.pkg.dev/p/r/i@sha256:aa",
+		Token: func(context.Context) (string, error) { return "tok-value", nil },
+		Run: func(_ context.Context, env []string, stdout, _ io.Writer, args ...string) error {
+			argv = append(argv, args...)
+			if args[0] == "context" {
+				io.WriteString(stdout, "unix:///d.sock\n")
+				return nil
+			}
+			for _, kv := range env {
+				if v, ok := strings.CutPrefix(kv, "DOCKER_CONFIG="); ok {
+					dir = v
+					data, err := os.ReadFile(filepath.Join(v, "config.json"))
+					if err != nil {
+						return err
+					}
+					config = string(data)
+				}
+			}
+			if !slices.Contains(env, "DOCKER_HOST=unix:///d.sock") || !slices.Contains(env, "DOCKER_CONTEXT=") {
+				t.Errorf("pull env %q", env)
+			}
+			return nil
+		}})
+	if err := b.Pull(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte("oauth2accesstoken:tok-value"))
+	if !strings.Contains(config, auth) || !strings.Contains(config, "us-east5-docker.pkg.dev") {
+		t.Errorf("config %s", config)
+	}
+	if a := strings.Join(argv, " "); strings.Contains(a, "tok-value") || strings.Contains(a, auth) || slices.Contains(argv, "login") {
+		t.Errorf("argv %q", a)
+	}
+	if _, err := os.Stat(dir); dir == "" || !os.IsNotExist(err) {
+		t.Errorf("the pull's config stayed at %q: %v", dir, err)
 	}
 }

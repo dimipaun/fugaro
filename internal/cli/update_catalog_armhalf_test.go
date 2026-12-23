@@ -13,17 +13,21 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-const armTestImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-shared/catalog-server"
+var armTestImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-shared/catalog-server"
 
 var armTestX86 = "sha256:" + strings.Repeat("a", 64)
 
@@ -223,4 +227,73 @@ func TestArmHalfRulesRefuseTheBuildIdentity(t *testing.T) {
 	if _, refused := armRules(lc, p, "stopped"); len(refused) != 2 {
 		t.Fatal(refused)
 	}
+}
+
+// newArmManagedRig is newArmRig over a project the marks call managed: the
+// real admin gate, kill switch and audit, with only docker and git faked.
+func newArmManagedRig(t *testing.T) (*armRig, *buildWorld) {
+	t.Helper()
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	noAgentSession(t)
+	fakeTerminal(t)
+	lc := fixtureConfig(t)
+	host, err := infra.RegistryHost(lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevImage, prevSkip := armTestImage, skipGSOnFakeEndpoints
+	armTestImage, skipGSOnFakeEndpoints = host+"/"+gcp.SharedRegistryRepoID()+"/catalog-server", false
+	t.Cleanup(func() { armTestImage, skipGSOnFakeEndpoints = prevImage, prevSkip })
+	r := newArmRig(t, armDefinition)
+	lc.LocalRuns.Mode = projectpolicy.LocalRunsAll
+	lc.Repos = r.s.e.lc.Repos
+	lc.ImageCatalog = r.s.e.lc.ImageCatalog
+	r.s.e.lc = lc
+	armCaller(t, "user:owner@example.com")
+	return r, w
+}
+
+func TestArmHalfAdmittedWritesOneRecord(t *testing.T) {
+	r, w := newArmManagedRig(t)
+	if got := r.run(t); got != "server: ARM half built" || !r.pushed() {
+		t.Fatalf("%q\n%s", got, r.out.String())
+	}
+	oneRecord(t, w, managedmode.AuditAdmitted)
+}
+
+func TestArmHalfNonAdminBuildsNothing(t *testing.T) {
+	r, w := newArmManagedRig(t)
+	w.db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, "user:someone-else@example.com", accesslib.RoleAdmin, "project")))
+	armCaller(t, "user:nobody@example.com")
+	if got := r.run(t); !strings.Contains(got, "project admins only") || len(r.calls) != 2 {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+}
+
+func TestArmHalfKillSwitchBuildsNothing(t *testing.T) {
+	r, w := newArmManagedRig(t)
+	w.db.Set(budget.PathKillRepo(mustSlug("github", "acme/app")), map[string]any{"on": true, "reason": "stop"})
+	if got := r.run(t); !strings.Contains(got, "gate refused") || strings.Contains(strings.Join(r.calls, "\n"), "buildx build") {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+	if rec := oneRecord(t, w, managedmode.AuditRefused); !strings.Contains(strings.Join(rec.Rules, "; "), "kill switch is on") {
+		t.Fatal(rec.Rules)
+	}
+}
+
+func TestArmHalfRefusedAdmissionBuildsNothing(t *testing.T) {
+	r, w := newArmManagedRig(t)
+	armCaller(t, "serviceAccount:"+gcp.BuildIdentityEmail(initProject))
+	if got := r.run(t); !strings.Contains(got, "gate refused") || strings.Contains(strings.Join(r.calls, "\n"), "buildx build") {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+	oneRecord(t, w, managedmode.AuditRefused)
+}
+
+func armCaller(t *testing.T, member string) {
+	t.Helper()
+	prev := userCallerLookup
+	userCallerLookup = func(context.Context) (string, error) { return member, nil }
+	t.Cleanup(func() { userCallerLookup = prev })
 }

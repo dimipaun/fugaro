@@ -74,12 +74,14 @@ resource "google_artifact_registry_repository" "base" {
 
 # The shared image registry: one repository per installation, holding the
 # images every repository's builds share (design
-# docs/forge-authorship-images/shared-images.md §2.6). Its tag mover is the
-# installation's build identity (build_identity.tf, B6) and its writers are that
-# identity and the listed operators (iam.tf): a per-repository account granted here would reach
-# every repository's shared images at once, so none is granted at all, and a
+# docs/forge-authorship-images/shared-images.md §2.6). Its writers, who can push and
+# move tags, are the installation's build identity (build_identity.tf, B6) and
+# the listed operators (iam.tf); only the build identity can delete a tag. A
+# per-repository account granted here would reach every repository's shared images at once, so none is granted at all, and a
 # job needs no reader — Cloud Run's own infrastructure pulls a job's image,
-# not the account the container runs as (modules/compute/reaper.tf).
+# not the account the container runs as (modules/compute/reaper.tf). The
+# launchers are its readers (shared_launchers below): a local run pulls the
+# image to the launcher's own machine.
 #
 # It holds the same kind of object the base registry does — a derived image
 # tagged latest or candidate- — so it carries that registry's cleanup
@@ -148,6 +150,18 @@ resource "google_artifact_registry_repository" "shared" {
   }
 
   depends_on = [google_project_service.this]
+}
+
+# A local run pulls the job's image to the launcher's machine
+# (docs/local-runs). Read only, and on this repository alone.
+resource "google_artifact_registry_repository_iam_member" "shared_launchers" {
+  for_each = toset(var.launchers)
+
+  project    = var.project
+  location   = var.region
+  repository = google_artifact_registry_repository.shared.repository_id
+  role       = "roles/artifactregistry.reader"
+  member     = each.value
 }
 
 # The public Fugaro images from ghcr.io, cached for this installation's

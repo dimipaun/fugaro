@@ -56,8 +56,8 @@ func TestDocsRegistryReaders(t *testing.T) {
 		// ground-rules UO6 deleted the per-repository root and module, and
 		// with them the per-repository grants this section used to name.
 		"Whoever holds pull on the registry the image sits in reads that source",
-		"the installation's own build identity and no one else",
-		"whose writers are that identity and the listed operators",
+		"the installation's own build identity and the listed operators",
+		"only that build identity can delete a tag",
 		"not the leak scan a Cloud Build runs",
 		"no repository's build account and no repository's job accounts are granted on it at all",
 		"every job that runs the image can read it too",
