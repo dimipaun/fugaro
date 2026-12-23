@@ -690,6 +690,17 @@ func TestLaunchTicketLocalPlacement(t *testing.T) {
 	if len(asked) != 1 || ticketAskOf(t, asked[0]).Placement != identitywire.PlacementLocal {
 		t.Fatalf("the ask carries no local placement: %+v", asked)
 	}
+	if req := ticketAskOf(t, asked[0]); req.Account != "" || req.Job != "" || req.ProfileJob != job.Name {
+		t.Fatalf("a local ask names account %q, job %q, profile job %q", req.Account, req.Job, req.ProfileJob)
+	}
+
+	batch := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute)))
+	if _, err := batch.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, batch.spec, batchAskAccount, variantOf(t, batch.spec), job, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := batch.svc.asked(); len(got) != 1 || ticketAskOf(t, got[0]).Job != "" {
+		t.Fatalf("a Batch installation's local ask names a job: %+v", got)
+	}
 }
 
 func TestLaunchTicketCloudUnchanged(t *testing.T) {

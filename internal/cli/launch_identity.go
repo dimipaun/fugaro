@@ -564,6 +564,10 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	// and the VM that claims the run is held to it (BR1, BR17).
 	req.Job = jobName
 	req.Placement = placementOf(ctx)
+	if req.Placement == identitywire.PlacementLocal {
+		// A local run is on no account, and the service refuses an ask naming one.
+		req.Account = ""
+	}
 	return req, nil
 }
 
