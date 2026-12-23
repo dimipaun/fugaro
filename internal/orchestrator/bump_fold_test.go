@@ -244,3 +244,16 @@ func TestFoldBumpSecondDraftAsksAgain(t *testing.T) {
 		t.Fatalf("decisions %+v", next.Decisions)
 	}
 }
+
+// With both ids taken the outcome still lands: a duplicate add would refuse the
+// whole patch every cycle.
+func TestFoldBumpDraftWithBothIDsTaken(t *testing.T) {
+	s := bumping(t, 1)
+	for _, id := range []string{"wi-1-stalled", "wi-1-2-stalled"} {
+		s.Decisions = append(s.Decisions, orchestrator.Decision{ID: id, Question: "standing", WaitingOn: orchestrator.OnPerson, At: foldNow})
+	}
+	next := foldBump(t, s, bumpReport(orchestrator.OutcomeSucceeded, false))
+	if next.Intents[1].Outcome != orchestrator.OutcomeSucceeded || len(next.Decisions) != 2 {
+		t.Fatalf("outcome %q, decisions %+v", next.Intents[1].Outcome, next.Decisions)
+	}
+}

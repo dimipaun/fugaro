@@ -283,6 +283,9 @@ func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int,
 			if _, stands := s.Decision(question.ID); stands {
 				// A later draft is news too, under an id of its own attempt's.
 				question.ID = stalledQuestionID(fmt.Sprintf("%s-%d", w.ID, IntentAttempt(it.ID)))
+				if _, taken := s.Decision(question.ID); taken {
+					question = nil
+				}
 			}
 		}
 		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
