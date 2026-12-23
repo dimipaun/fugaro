@@ -793,7 +793,7 @@ func TestWorkflowSecretsRefusesAnEndedRun(t *testing.T) {
 	f := newWorkflowSvc(t)
 	f.db.set(budget.PathOutcome(budget.Day(f.now), f.slug, f.run))
 	resp, body := f.fetch(t, testWorkflowEnv)
-	assertRefused(t, "an ended run", resp, body, f.svc, f.workflowReads, 0, ErrorUnverifiedRunIdentity)
+	assertRefused(t, "an ended run", resp, body, f.svc, f.workflowReads, 0, ErrorRunEnded)
 }
 
 // TestWorkflowSecretsFailedReadFailsClosed: every step of the route that cannot

@@ -1331,7 +1331,7 @@ func (f *claimFixture) doorBearer(header string) func(*http.Request) {
 	return func(r *http.Request) {
 		if header == HeaderPersonIdentity {
 			// What Cloud Run leaves in Authorization is not verifiable.
-			r.Header.Set("Authorization", "Bearer stripped")
+			r.Header.Set("Authorization", "not-a-bearer")
 			r.Header.Set(header, tok)
 			return
 		}

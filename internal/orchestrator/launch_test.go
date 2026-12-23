@@ -3,6 +3,7 @@ package orchestrator_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -265,7 +266,7 @@ func TestSpawnNeverLeavesTheApprovedItem(t *testing.T) {
 		if a.Attempt != 1 || a.IntentID != orchestrator.IntentID(w.ID, 1) {
 			t.Errorf("the launch of %q is attempt %d under the intent %q", w.ID, a.Attempt, a.IntentID)
 		}
-		if a.Spec != orchestrator.SpecOf(w) {
+		if !reflect.DeepEqual(a.Spec, orchestrator.SpecOf(w)) {
 			t.Errorf("the launch of %q carries the spec %+v, not the item's own %+v", w.ID, a.Spec, orchestrator.SpecOf(w))
 		}
 		if a.Digest != orchestrator.SpecDigest(w) || a.Digest != w.Approved.SpecDigest {
@@ -311,7 +312,7 @@ func TestSpawnNeverLeavesTheApprovedItem(t *testing.T) {
 	if len(fresh.l.specs) != 1 {
 		t.Fatalf("the launcher was handed %d spec(s) for one start", len(fresh.l.specs))
 	}
-	if want := orchestrator.SpecOf(first); fresh.l.specs[0] != want {
+	if want := orchestrator.SpecOf(first); !reflect.DeepEqual(fresh.l.specs[0], want) {
 		t.Errorf("the launcher started %+v, and the item the attempt was committed for is %+v", fresh.l.specs[0], want)
 	}
 }
@@ -441,7 +442,7 @@ func TestRecoveryReissuesUnderTheRecordedRunID(t *testing.T) {
 	if reissue.Kind != orchestrator.ActionReissue || reissue.RunID != recorded.RunID || reissue.IntentID != recorded.ID {
 		t.Fatalf("recovery planned %+v, not a re-issue of %q under %q", reissue, recorded.ID, recorded.RunID)
 	}
-	if reissue.Spec != orchestrator.SpecOf(mid.WorkItems[0]) || reissue.Digest != recorded.SpecDigest {
+	if !reflect.DeepEqual(reissue.Spec, orchestrator.SpecOf(mid.WorkItems[0])) || reissue.Digest != recorded.SpecDigest {
 		t.Errorf("the re-issue carries %+v / %q, not the spec the intent was committed for", reissue.Spec, reissue.Digest)
 	}
 
@@ -565,7 +566,7 @@ func TestEditedSpecIsNeverLaunched(t *testing.T) {
 	again := o6Approve(t, edited, "wi-1", now.Add(time.Minute))
 	a := onlyAction(t, orchestrator.Plan(again, orchestrator.RunView{}, o6Caps(), now.Add(time.Minute)))
 	w, _ := again.Item("wi-1")
-	if a.Spec != orchestrator.SpecOf(w) || a.Digest != orchestrator.SpecDigest(w) {
+	if !reflect.DeepEqual(a.Spec, orchestrator.SpecOf(w)) || a.Digest != orchestrator.SpecDigest(w) {
 		t.Fatalf("the launch after a re-approval carries %+v / %q, not the item as it now stands", a.Spec, a.Digest)
 	}
 	if a.Spec.Brief != "A different brief." {
@@ -641,7 +642,7 @@ func TestOneAutomaticRetryUnderTheSameApproval(t *testing.T) {
 	// under the same approval, so the brief the first attempt ran is the brief
 	// the second one runs.
 	approvedSpec := orchestrator.SpecOf(o6Item("wi-1", orchestrator.PhaseQueued, approvedAt))
-	if len(o.l.specs) != 2 || o.l.specs[0] != approvedSpec || o.l.specs[1] != approvedSpec {
+	if len(o.l.specs) != 2 || !reflect.DeepEqual(o.l.specs[0], approvedSpec) || !reflect.DeepEqual(o.l.specs[1], approvedSpec) {
 		t.Errorf("the launcher was handed %+v, and the item's spec is %+v", o.l.specs, approvedSpec)
 	}
 	// Committing the retry's intent spends the approval in the same write.
