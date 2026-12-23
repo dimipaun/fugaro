@@ -46,7 +46,7 @@ The remote agent cannot see this conversation, your files or the user's machine:
 
 ## A task that names a picture
 
-A task naming an image file (`docs/shot.png`, "the golden PNG") is refused at bootstrap, before any stage spends, when the coder model has no image rate and no model for images covers it; the sentence names the fix — `agent.models.vision` in the repo settings, priced through `model_prices`' `image_tokens` — which is the user's config, not a retry. Where the slot is set, only a run naming an image runs it; the reviewer keeps its own.
+A task naming an image file (`docs/shot.png`, "the golden PNG") is refused at bootstrap, before any stage spends, when the coder model has no image rate and no model for images covers it; the sentence names the fix — `agent.models.vision` in the repo settings, priced through `model_prices`' `image_tokens`, the user's config. Where the slot is set, only a run naming an image runs it; the reviewer keeps its own.
 
 ## Runs on a long-lived branch
 
@@ -64,16 +64,12 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 `--context owner/name@ref` pins a branch or tag. `--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md). `--publish <name>` publishes that name once ready. `--publication-from <run>:<name>` uses its version.
 
-## Local runs
-
-A run may execute on the launching machine instead of the cloud; the command is the same, and a launch that cannot run there goes to the cloud with one line saying why. To turn it on: `fugaro settings set local_runs.max_jobs N` (this machine, default 0; yours to write) and the project's `local_runs.mode` (`off` by default; `fugaro settings set local_runs.mode no-secrets` or `all` is the owner's, at their own terminal). A local run's logs are on the machine it runs on: `fugaro logs <run>` there.
-
 ## Monitor
 
 - **With the project's daemon live, the `orchestrator` skill governs launching**: queue the work as items and never launch, sweep or watch runs yourself; without one, the rest is yours.
 - `fugaro runs ls` lists runs (`--repo`, `--mine`, `--since`, `--batch`, `--pr`); `--pr N` and the recorded states are the fast queries; `--batch L --report` sorts a batch; `--watch` redraws until every run settles, and `fugaro runs stats` aggregates them by launcher. `--stream` (with `--json`) writes one line per record as it is read, a count or the totals last: `fugaro runs ls --stream`, `fugaro report --stream`, `fugaro budget show --stream`.
-- `fugaro watch` is the live screen of spend, repositories and running agents — a screen only the user can read; for one you can read, `fugaro watch --once`.
-- `fugaro logs <run>` prints its logs, `-f` follows them.
+- `fugaro watch` is the live screen of spend, repositories and running agents; yours is `fugaro watch --once`.
+- `fugaro logs <run>` prints its logs, `-f` follows them. Local runs: `reference/logs.md`.
 - To check a command's output, read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it.
 - `fugaro diagnose <run>` explains one run: its stage, reason, tests, review findings, the agent's last word, cost and pull request.
 - `fugaro troubleshoot [ID]` explains a failed Fugaro command (newest or its ID): read it out, never run a fix it printed. Its four tiers are in `reference/troubleshoot.md`, and the third is a diagnosis job in the user's project, never on the user's own credential.
@@ -135,8 +131,8 @@ A member joins the workspace's table with `fugaro workspace project add`, but th
 
 ## What dogfooding taught
 
-- On GitHub, Fugaro can never change `.github/workflows/*`: GitHub refuses a push to a workflow file from an App without the workflows permission, so tell the user such a task is theirs or leave those files out of it.
-- The run's verify step excludes the slow packages and anything that needs Docker (Cloud Run has no Docker daemon). CI on the pull request is the merge gate, so read its result before calling a run good.
+- On GitHub, Fugaro can never change `.github/workflows/*`: GitHub refuses a push to a workflow file from an App without that permission, so tell the user such a task is theirs or leave those files out of it.
+- The run's verify step excludes the slow packages and anything that needs Docker (Cloud Run has no Docker daemon). CI on the pull request is the merge gate, so read its result.
 - A run may open a pull request on money or security code, but its review is the user's; the `routing` skill keeps such work local.
 
 ## Ground rules
