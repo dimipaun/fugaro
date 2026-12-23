@@ -33,7 +33,7 @@ func TestImagesStageSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Pinning the release images base image") {
+	if !strings.Contains(out, "Pinning the release images base 1.2.3") {
 		t.Errorf("the images step does not say what it did:\n%s", out)
 	}
 	// The CONFIRM block keeps the full reference: a prompt is never shortened.
@@ -52,7 +52,7 @@ func TestCatalogRebuildShowsProgress(t *testing.T) {
 	if len(*built) != 1 {
 		t.Fatalf("built %v, want one entry", *built)
 	}
-	for _, want := range []string{"rebuilding 1/1 server", "1/1 server took ", "Rebuilding the catalog images 1 catalog image"} {
+	for _, want := range []string{"rebuilding 1/1 server", "1/1 server took ", "Rebuilding the catalog images 1 catalog image rebuilt"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}

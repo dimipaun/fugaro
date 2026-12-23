@@ -979,7 +979,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
 	out = initflow.Outcome{Changed: changed, Detail: detail}
 	if n := len(built) + len(byOther); n > 0 {
-		out.Summary = fmt.Sprintf("%d catalog %s", n, plural(n, "image", "images"))
+		out.Summary = fmt.Sprintf("%d catalog %s rebuilt", n, plural(n, "image", "images"))
 	}
 	return out, nil
 }
