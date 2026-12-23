@@ -9,10 +9,10 @@ A downstream run that pins an upstream run's unmerged publication says so in its
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The issue, as received |
-| [reconciliation.md](reconciliation.md) | The amended spec: findings, decisions D4940–D4952, resolutions. Where it disagrees with `spec.md`, it wins |
+| [reconciliation.md](reconciliation.md) | The amended spec: findings, decisions D4940–D4953, resolutions. Where it disagrees with `spec.md`, it wins |
 | [implementation-plan.md](implementation-plan.md) | Slices `waits-on`, `daemon-followup`, `release-bump`; tasks, levels, critical path |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph, as `fugaro plan graph` reads it |
 
-Numbers taken: decisions D4940–D4959 (D4940–D4952 used), Checks 1610–1619 (1610–1611 used).
+Numbers taken: decisions D4940–D4959 (D4940–D4953 used), Checks 1610–1619 (1610–1611 used).
 
 `spec.md` is byte for byte the issue body under a heading; no typo was fixed.

@@ -233,7 +233,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus (CLAUDE.md, plugin skills).
 
 ### B6: a follow-up after a bump
-- Acceptance: `inputsOf` (`internal/cli/followup.go`), for an input some run of the chain recorded `bumped` for, takes `to` as its version when there is one and drops its `pr` either way (R10); with no `bumped` it is unchanged (D4880).
+- Acceptance: `inputsOf` (`internal/cli/followup.go`), for an input some run of the chain recorded `bumped` for, matched by name and `from`, takes `to` as its version and drops its `pr`, and with no valid `to` leaves the input out (R10, D4953); with no matching `bumped` it is unchanged (D4880).
 - Files: `internal/cli/followup.go`, `internal/cli/followup_bumped_test.go` (new).
 - Interfaces: consumes S0, S2.
 - Tests: `TestFollowUpTakesBumpedVersion`, `TestFollowUpDropsBumpedPR`, `TestFollowUpKeepsInputWithoutBump`.
