@@ -31,7 +31,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 ## Slices
 
-1. **Identity** (inert alone): C1, T1, T2, T3, T4, T5, L1, P3. The service accepts a local claim through a relay; nothing launches one yet.
+1. **Identity** (inert alone): C1, T1, T2, T3, T4, T5, T6, L1, P3. The service accepts a local claim through a relay; nothing launches one yet.
 2. **Backend and placement**: C2, B1, B2, B3, P1, P2, I1. With `local_runs.max_jobs` set, `fugaro run` places locally; x86 under Rosetta on an ARM Mac.
 3. **ARM images** (useful alone, after slice 2 for a local run to use it): M1, M2, M3; I1 wires M2.
 
@@ -113,6 +113,13 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Depends on: C2.
 - Commit: `runner: a local run's fence refuses the LAN and the host (F21)`
 - Reviewer tier: opus.
+
+### T6: a local run's mise and warm go through a checked proxy (`local-identity`)
+- Acceptance: on `docker-local`, `mise install`/`mise ls` and a cache entry's `warm` run in a network namespace of their own and reach the internet only through a runner proxy that refuses every address T5 refuses; the proxy serves only while such a step runs; a proxy that cannot start stops the run; cloud runs are unchanged.
+- Files: `internal/fence/fence.go`, `internal/fence/egress.go`, `internal/runner/provisionproxy.go` (new), `internal/runner/egress.go`, `internal/runner/isolation.go`, `internal/runner/runner.go`, `internal/runner/provision.go`, `internal/runner/cachewarm.go`.
+- Command: `go test ./internal/fence/ -run 'Proxy' -count=1 && go test ./internal/runner/ -run 'Provision' -count=1`
+- Depends on: T5 (its address check), T4 (one file, `runner.go`).
+- Reviewer tier: opus, mandatory independent review.
 
 ### L1: the host relay (`local-identity`)
 - Acceptance: `fugaro local relay` (hidden) listens on loopback, forwards C1's routes to the service URL of its own project config (never one a caller names) with the person's own Google ID token (their ADC) at the door and the caller's headers otherwise untouched, answers every other path 404, refuses a request whose Host is neither loopback nor `host.docker.internal` or that carries an `Origin` header, follows no redirect, never logs a token, and exits after 10 minutes with no Fugaro container running; one relay per service URL and person; `localrelay.Ensure` starts it detached when none answers and returns its address (D4533, D4536).
@@ -198,7 +205,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Tests: `TestLocalPlacementEndToEnd`.
 - Command: `go test ./internal/cli/ -run 'LocalPlacementEndToEnd|TestPlace' -count=1 && go test ./internal/backend/docker/ -count=1`
 - Red step: with the stub, the first launch goes to the cloud.
-- Depends on: C1, C2, T1, T2, T3, T4, T5, L1, B1, B2, B3, P1, P2, P3, M2.
+- Depends on: C1, C2, T1, T2, T3, T4, T5, T6, L1, B1, B2, B3, P1, P2, P3, M2.
 - Commit: `cli: launch locally when there is room (D4520, D4526, D4533)`
 - Reviewer tier: opus.
 
@@ -244,6 +251,8 @@ Edges kept:
 - T5, B3, P1, P3 → C2: the codec, the capacity interface and the key.
 - P2 → P3: the plugin test reads the rows P3 adds.
 - T4 → T3: one file, `internal/runner/runner.go`.
+- T6 → T5: it uses T5's address check.
+- T6 → T4: one file, `internal/runner/runner.go`.
 - I1 → every side it wires: behaviour, no contract would do.
 
 The providers T1 and B1 compile against C1 and C2 too; the graph lists only consumers' edges, so they are launched after their contract merges (O3).
@@ -262,21 +271,22 @@ Levels:
 | 0 | C1, C2, M1, M2, M3 |
 | 1 | T1, T2, T3, T5, L1, B1, B2, B3, P1, P3 |
 | 2 | T4, P2 |
-| 3 | I1 |
+| 3 | T6 |
+| 4 | I1 |
 
 Shared files: no level holds two writers of one file.
 
 | File | Writers (level) |
 | --- | --- |
-| `internal/runner/runner.go` | T3 (1), T4 (2) |
+| `internal/runner/runner.go` | T3 (1), T4 (2), T6 (3) |
 | `internal/runner/gateway.go`, `internal/gateway/gateway.go` | T3 (1) |
 | `internal/cli/init_policy_publish.go` | P3 (1) |
-| `internal/runner/egress.go` | T5 (1) |
+| `internal/runner/egress.go` | T5 (1), T6 (3) |
 | `internal/credsvc/wire.go`, `internal/gateway/service.go` | C1 (0) |
 | `internal/credsvc/server.go`, `auth.go` | T2 (1) |
 | `internal/cli/exec.go`, `logs.go` | B3 (1) |
-| `internal/cli/run.go`, `cloud.go` | I1 (3) |
-| `internal/backend/docker/docker.go` | B1 (1), I1 (3) |
+| `internal/cli/run.go`, `cloud.go` | I1 (4) |
+| `internal/backend/docker/docker.go` | B1 (1), I1 (4) |
 | `internal/cli/init_images_catalog.go` | M1 (0) |
 | `internal/localcfg/*.go`, `docs/test-labels/map.json` | C2 (0) |
 | `internal/settings/registry.go` | P3 (1) |
@@ -288,6 +298,8 @@ Contract changes anticipated: `R-placement-values` (C1) if a third placement app
 ## The graph read
 
 `fugaro plan graph --plan docs/local-runs/implementation-plan.md` (0.43.0) reads the graph with no refusal: 12 edges broken, 2 kept (T4 → T3 and P2 → P3), 5 tasks added (two contracts, one integration, two anticipated contract changes), 4 levels, critical path C1 → P3 → P2 → I1, weight 6.5 → 5.5. The gain in weight is small; the gain in width is that ten tasks run at once at level 1. The read printed no estimate line, so this plan quotes none; any estimate is informational and reserves no budget.
+
+T6 was added after that read (owner's ruling: a local run's mise and warm must not reach the LAN, the Mac or the relay).
 
 ## Checks (owner-run; after the release unless marked)
 

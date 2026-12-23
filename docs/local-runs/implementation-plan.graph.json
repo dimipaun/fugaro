@@ -137,6 +137,30 @@
       }
     },
     {
+      "id": "T6",
+      "title": "a local run's mise and warm go through a checked proxy",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/egress.go",
+          "internal/fence/proxy_test.go",
+          "internal/runner/provisionproxy.go",
+          "internal/runner/provisionproxy_internal_test.go",
+          "internal/runner/egress.go",
+          "internal/runner/egress_wiring_test.go",
+          "internal/runner/isolation.go",
+          "internal/runner/runner.go",
+          "internal/runner/provision.go",
+          "internal/runner/cachewarm.go"
+        ]
+      }
+    },
+    {
       "id": "L1",
       "title": "the host relay",
       "run": null,
@@ -407,6 +431,16 @@
       "reason": "the capacity interface and the key"
     },
     {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "its address check"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "one file, internal/runner/runner.go"
+    },
+    {
       "task": "T4",
       "needs": "T3",
       "reason": "one file, internal/runner/runner.go"
@@ -444,6 +478,11 @@
     {
       "task": "I1",
       "needs": "T5",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T6",
       "reason": "it wires this side"
     },
     {

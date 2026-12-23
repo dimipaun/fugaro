@@ -73,9 +73,16 @@ func (r *run) childFence() []string {
 // its own either — that pair is refused by the entry (fence.parseEntry),
 // because the network it now shares already carries the ones the runner
 // started there.
+//
+// A local run is the exception: the network it would share has the person's
+// LAN, machine and host relay on it, so it keeps its own and gets out only
+// through the provisioning proxy, which refuses them (provisionproxy.go).
 func (r *run) miseFence() []string {
 	if !r.isolated() {
 		return nil
+	}
+	if r.dockerLocal() {
+		return r.localProvisionFence()
 	}
 	return jobfence.Argv(jobfence.Options{KeepNetwork: true})
 }
@@ -170,12 +177,15 @@ func (r *run) startEgressListener(ctx context.Context) error {
 	return nil
 }
 
-// closeEgress stops the run's egress listener, if it started one. It is safe
+// closeEgress stops the run's listeners, if it started any. It is safe
 // to call more than once (egress.Close is idempotent), and it logs the count
 // of refusals past the first twenty, once (R2).
 func (r *run) closeEgress() {
 	if r.egress != nil {
 		_ = r.egress.Close()
+	}
+	if r.provNet != nil {
+		_ = r.provNet.Close()
 	}
 }
 

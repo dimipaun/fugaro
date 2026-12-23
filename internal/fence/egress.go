@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -108,6 +109,32 @@ func relayConn(conn net.Conn, socket, target string) error {
 	wg.Wait()
 	up.Close()
 	conn.Close()
+	return nil
+}
+
+// startProxy listens on this namespace's loopback, relays every connection to
+// the runner's proxy socket behind the token line, and points the child's proxy variables at it.
+func startProxy(socket, token string) error {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("fence: proxy: %w", err)
+	}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = relayConn(conn, socket, token) }()
+		}
+	}()
+	url := "http://" + ln.Addr().String()
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		os.Setenv(k, url)
+	}
+	for _, k := range []string{"NO_PROXY", "no_proxy"} {
+		os.Setenv(k, "localhost,127.0.0.1,::1")
+	}
 	return nil
 }
 
