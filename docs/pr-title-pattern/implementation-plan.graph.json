@@ -1,0 +1,107 @@
+{
+ "schema_version": 3,
+ "plan": "docs/pr-title-pattern/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the two keys",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/scope.go",
+     "internal/config/resolve_test.go",
+     "schemas/fugaro.schema.json",
+     "docs/repo-settings.md",
+     "schemas/settings.schema.json",
+     "schemas/project-repos.schema.json",
+     "internal/settings/meta_git.go",
+     "internal/settings/meta_layer.go",
+     "internal/settings/registry.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "checked when written",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/prtitle.go",
+     "internal/config/prtitle_test.go",
+     "internal/config/validate.go",
+     "internal/config/layer.go",
+     "internal/config/config.go",
+     "internal/config/resolve.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the runner enforces it",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/prtitle.go",
+     "internal/runner/prtitle_test.go",
+     "internal/runner/runner.go",
+     "internal/runner/prflow.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the agent is told a repository's pattern",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/prompts.go",
+     "internal/runner/prompts_test.go",
+     "internal/runner/runner.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "interface and two files: internal/config/layer.go, internal/config/config.go; a contract would be T1"
+  },
+  {
+   "task": "T3",
+   "needs": "T1",
+   "reason": "interface; a contract would be nearly all of T1"
+  },
+  {
+   "task": "T4",
+   "needs": "T1",
+   "reason": "interface; a contract would be nearly all of T1"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "one file: internal/runner/runner.go"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
