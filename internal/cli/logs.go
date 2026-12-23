@@ -85,7 +85,19 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 		return err
 	}
 	// Docker's logs are on the machine that launched the run (D4530).
-	if m, ok := localMachine(env, l.Execution); ok {
+	be := env.be
+	if m, ok := localMachine(env, l.Execution); ok && m == localMachineName() {
+		if o.url {
+			return userErr("a local run has no console link")
+		}
+		be, err = env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
+		if errors.Is(err, backend.ErrNotFound) {
+			return userErr("run %s has ended, and its container's logs went with it", task.ShortRun(s.RunID()))
+		}
+		if err != nil {
+			return remote(err)
+		}
+	} else if ok {
 		msg := fmt.Sprintf("run %s is on machine %s; its logs are only there", task.ShortRun(s.RunID()), m)
 		if o.url {
 			return userErr("%s", msg)
@@ -108,7 +120,7 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 	red := agent.RedactFunc(cliSecrets(os.Getenv)) // forms built once per command
 	out := cmd.OutOrStdout()
 	n := 0
-	err = env.be.Logs(ctx, logQuery(l, o.follow), func(e backend.LogEntry) error {
+	err = be.Logs(ctx, logQuery(l, o.follow), func(e backend.LogEntry) error {
 		n++
 		return printLogEntry(out, redactEntry(e, red), o.asJSON)
 	})
@@ -223,7 +235,15 @@ func launchOf(ctx context.Context, env *cloudEnv, s *runstore.Store, id string, 
 		return nil, remote(err)
 	}
 	owner := l
-	if rec != nil && rec.Execution != "" {
+	// The run can write its record: where either side is local it never renames
+	// the execution, which would take cancel's hand off the real one.
+	forged := false
+	if rec != nil && l != nil && l.Execution != "" {
+		_, was := localMachine(env, l.Execution)
+		_, is := localMachine(env, rec.Execution)
+		forged = (is || was) && !backend.SameExecution(rec.Execution, l.Execution)
+	}
+	if rec != nil && rec.Execution != "" && !forged {
 		o := runstore.Launch{Version: 1, RunID: id, LaunchedAt: rec.StartedAt}
 		if l != nil {
 			o = *l

@@ -246,6 +246,19 @@ func TestRelayRetriesARefusedIdentity(t *testing.T) {
 	}
 }
 
+// An ended run stays ended whoever asks, so it is not asked twice.
+func TestRelayDoesNotRetryRunEnded(t *testing.T) {
+	u, front := relay(t)
+	u.answer = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(credsvc.StatusUnverified)
+		io.WriteString(w, `{"error":"`+credsvc.ErrorRunEnded+`","message":"over"}`)
+	}
+	status, raw := send(t, front, "POST "+credsvc.MintPath, runHeader)
+	if status != credsvc.StatusUnverified || len(u.calls()) != 1 || !strings.Contains(raw, "over") {
+		t.Fatalf("status %d, %d calls: %s", status, len(u.calls()), raw)
+	}
+}
+
 func TestRelayMintFailureNamesNoCause(t *testing.T) {
 	front := httptest.NewServer(Handler(&url.URL{Scheme: "http", Host: "127.0.0.1:1"},
 		func(context.Context) (string, error) { return "", io.ErrUnexpectedEOF }, fixed("")))

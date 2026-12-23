@@ -499,6 +499,8 @@ The mode decides what reaches the machine:
 - `no-secrets`: the run's token, its GitHub token (Bitbucket stays behind the proxy) and the storage token for its own files.
 - `all`: those, and the workflow's declared secrets.
 
+The machine also pulls the job's image. For that, every launcher on the roster may read the installation's shared image registry, whatever the mode: its images hold the source of every repository baked into them. The pull uses your Application Default Credentials and leaves your Docker configuration alone.
+
 Nothing tells a member's container from the member: anyone who can launch locally can claim a local run by hand and hold what it would hold. `docker inspect` shows a container's environment to anyone with the Docker socket. The run token crosses Docker Desktop's VM link to the relay in cleartext. `fugaro exec` is unchanged: it never calls the service and uses your own credentials.
 
 ### Known limits

@@ -128,7 +128,7 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	present(req, tok)
 	resp, err := d.base.RoundTrip(req)
-	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != credsvc.StatusUnverified) {
+	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != credsvc.StatusUnverified) || runEnded(resp) {
 		return resp, err
 	}
 	// The CLI's own rule for a person's call (personMintDo): a service or a
@@ -146,6 +146,20 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp.Body.Close()
 	present(again, alt)
 	return d.base.RoundTrip(again)
+}
+
+// runEnded reports the refusal no other token changes, leaving the body whole.
+func runEnded(resp *http.Response) bool {
+	head, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	if err != nil {
+		return false
+	}
+	e, err := credsvc.ReadWireError(resp.StatusCode, head)
+	return err == nil && e.Error == credsvc.ErrorRunEnded
 }
 
 // present sends the token twice: behind Cloud Run the service cannot read the

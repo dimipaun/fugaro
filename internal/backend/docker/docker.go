@@ -6,6 +6,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,11 +14,14 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/oauth2/google"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 )
@@ -28,6 +32,8 @@ const (
 	runLabel       = "fugaro.run"
 	executionLabel = "fugaro.execution"
 	credsURLEnv    = "FUGARO_CREDENTIALS_SERVICE_URL"
+	// askTimeout bounds a question to the daemon, which may hang while it starts.
+	askTimeout = 15 * time.Second
 )
 
 // Runner runs the docker CLI with env added to its own environment.
@@ -48,7 +54,9 @@ type Options struct {
 	// Machine is this machine's name in an execution name, [a-z0-9-].
 	Machine string
 	// Image is the workflow's x86 image by digest.
-	Image     string
+	Image string
+	// Platform is Image's; "" is linux/amd64.
+	Platform  string
 	CPU       float64
 	MemoryGiB float64
 	// JobEnv is the deployed job's plain environment, as batch.Options.JobEnv.
@@ -57,6 +65,9 @@ type Options struct {
 	RelayURL string
 	// Run is the docker CLI; nil means the one on PATH.
 	Run Runner
+	// Token is the person's access token for an Artifact Registry pull; nil is
+	// their Application Default Credentials.
+	Token func(context.Context) (string, error)
 }
 
 // Backend runs executions on the local Docker daemon.
@@ -97,6 +108,81 @@ func (b *Backend) docker(ctx context.Context, env []string, args ...string) ([]b
 	return stdout.Bytes(), err
 }
 
+func (b *Backend) platform() string {
+	if b.o.Platform == "" {
+		return "linux/amd64"
+	}
+	return b.o.Platform
+}
+
+// Desktop reports whether the daemon is Docker Desktop (D4538).
+func (b *Backend) Desktop(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	out, err := b.docker(ctx, nil, "info", "--format", "{{.OperatingSystem}}")
+	return strings.TrimSpace(string(out)) == "Docker Desktop", err
+}
+
+// Pull fetches Options.Image, so a launch learns it cannot before it asks for
+// anything.
+//
+// An Artifact Registry image is pulled as the person, from a config of this
+// pull's own: their docker config is neither read for it nor written.
+func (b *Backend) Pull(ctx context.Context) error {
+	var env []string
+	if host, _, ok := strings.Cut(b.o.Image, "/"); ok && strings.HasSuffix(host, "-docker.pkg.dev") {
+		dir, err := os.MkdirTemp("", "fugaro-pull-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if env, err = b.pullAs(ctx, dir, host); err != nil {
+			return err
+		}
+	}
+	_, err := b.docker(ctx, env, "pull", "--quiet", "--platform", b.platform(), b.o.Image)
+	return err
+}
+
+// pullAs writes host's credential into dir and answers the environment that
+// makes docker read it, on the daemon the person's context names.
+func (b *Backend) pullAs(ctx context.Context, dir, host string) ([]string, error) {
+	daemon, err := b.docker(ctx, nil, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+	if err != nil {
+		return nil, err
+	}
+	token := b.o.Token
+	if token == nil {
+		token = adcToken
+	}
+	tok, err := token(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("no registry token (run gcloud auth application-default login): %w", err)
+	}
+	config, err := json.Marshal(map[string]any{"auths": map[string]any{
+		host: map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte("oauth2accesstoken:" + tok))}}})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), config, 0o600); err != nil {
+		return nil, err
+	}
+	// The temporary config holds no contexts, so the daemon is named outright.
+	return []string{"DOCKER_CONFIG=" + dir, "DOCKER_HOST=" + strings.TrimSpace(string(daemon)), "DOCKER_CONTEXT="}, nil
+}
+
+func adcToken(ctx context.Context) (string, error) {
+	src, err := google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		return "", err
+	}
+	t, err := src.Token()
+	if err != nil {
+		return "", err
+	}
+	return t.AccessToken, nil
+}
+
 // Launch starts the run's container. Every variable travels by name (-e NAME)
 // with its value in the docker CLI's own environment, so no value is in argv.
 func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.ExecutionRef, error) {
@@ -133,7 +219,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 		"--label", runLabel + "=" + run, "--label", executionLabel + "=" + full,
 		"--memory", strconv.FormatInt(int64(b.o.MemoryGiB*(1<<30)), 10),
 		"--cpus", strconv.FormatFloat(b.o.CPU, 'f', -1, 64),
-		"--platform", "linux/amd64",
+		"--platform", b.platform(),
 		// Not left to the image: with /proc unmasked, uid 0 could write
 		// /proc/sys/kernel/core_pattern even with no capability.
 		"--user", "1000:1000",
@@ -176,6 +262,12 @@ func (b *Backend) environment(spec backend.LaunchSpec, full string) (map[string]
 	vars[backend.LocalExecutionEnv] = full
 	// Another platform's signal would outrank docker-local's inside the run.
 	reserved := []string{"CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION", "BATCH_TASK_INDEX", "BATCH_TASK_COUNT", backend.ImageNameEnv, backend.LegacyImageEntryEnv}
+	for _, kv := range spec.Env {
+		name, _, _ := strings.Cut(kv, "=")
+		if _, ok := b.o.JobEnv[name]; ok && name != backend.BackendEnv {
+			delete(vars, name)
+		}
+	}
 	for name := range vars {
 		// A switched repository's launch names the service itself; the relay
 		// replaces it below.
@@ -398,6 +490,10 @@ func (b *Backend) Logs(ctx context.Context, q backend.LogQuery, fn func(backend.
 	}
 	if failed != nil {
 		return failed
+	}
+	// Ctrl-C kills the CLI, which is the caller's own end and not a docker fault.
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	if err != nil {
 		return fmt.Errorf("docker logs: %w: %s", err, errOut)

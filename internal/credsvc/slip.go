@@ -696,7 +696,7 @@ const slipNotThisRuns = "the slip is not this run's, or not this account's, or i
 // compare-and-set, repeated here because the reading form does not write and
 // therefore has no cas to make it.
 func slipIsThisRuns(sl creds.Slip, id Identity) bool {
-	return sl.Slug == id.Slug && sl.Run == id.Run && sl.ExpectedAccount == id.JobAccount
+	return sl.Slug == id.Slug && sl.Run == id.Run && strings.EqualFold(sl.ExpectedAccount, id.JobAccount)
 }
 
 // checkGrantSources holds the sources a grant covers to the table's own
