@@ -357,6 +357,9 @@ func validateState(s State, sizeCheck bool) error {
 }
 
 func validateItem(s State, w WorkItem) error {
+	if b := w.Bump; b != nil && (b.Tries < 0 || b.NextAt < 0) {
+		return fmt.Errorf("%w: the bump of %q counts below zero", ErrInvalid, safetext.OneLine(w.ID))
+	}
 	if !idRE.MatchString(w.ID) {
 		return fmt.Errorf("%w: the work item id %q is not a name", ErrInvalid, safetext.OneLine(w.ID))
 	}
@@ -643,6 +646,19 @@ func validateIntent(it Intent) error {
 	}
 	if err := validatePins(it.Context, it.PublicationInputs); err != nil {
 		return fmt.Errorf("the intent %q: %w", it.ID, err)
+	}
+	if it.PR < 0 {
+		return fmt.Errorf("%w: the intent %q names pull request %d", ErrInvalid, safetext.OneLine(it.ID), it.PR)
+	}
+	for _, in := range it.PublicationInputs {
+		if in.PR < 0 || in.Repo != "" && (strings.Contains(in.Repo, "@") || task.ContextEntryProblem(in.Repo) != "") {
+			return fmt.Errorf("%w: the intent %q: the publication input %q names no repository and pull request", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(in.Name))
+		}
+	}
+	for _, b := range it.ReleaseBump {
+		if !slices.ContainsFunc(it.PublicationInputs, func(in PublicationInput) bool { return in.Name == b.Name }) {
+			return fmt.Errorf("%w: the intent %q bumps %q, which is not one of its inputs", ErrInvalid, safetext.OneLine(it.ID), safetext.OneLine(b.Name))
+		}
 	}
 	return nil
 }

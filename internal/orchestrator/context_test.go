@@ -139,7 +139,7 @@ func TestValidateItemRefsHoldTheUpstream(t *testing.T) {
 	}
 }
 
-// A v5 node's approvals and intents are still its items' own at schema 6.
+// A v5 node's approvals and intents are still its items' own.
 func TestMigrateV5KeepsApprovals(t *testing.T) {
 	doc := document(t, readFixture(t))
 	doc["schema_version"] = 5
@@ -150,7 +150,7 @@ func TestMigrateV5KeepsApprovals(t *testing.T) {
 	old.Intents[0].SpecDigest = v5
 
 	got, changed := orchestrator.Migrate(old)
-	if !changed || got.SchemaVersion != 6 {
+	if !changed || got.SchemaVersion != orchestrator.SchemaVersion {
 		t.Fatalf("changed = %v, version = %d", changed, got.SchemaVersion)
 	}
 	want := orchestrator.SpecDigest(w)

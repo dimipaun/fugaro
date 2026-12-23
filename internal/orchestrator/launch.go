@@ -65,6 +65,9 @@ type Spec struct {
 	// PublicationInputs is what the attempt's launch pinned for the item's
 	// publications_from.
 	PublicationInputs []PublicationInput
+	// PR and ReleaseBump are the attempt's intent's, set on a follow-up.
+	PR          int
+	ReleaseBump []ReleaseBump
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -92,6 +95,7 @@ func attemptSpec(s State, w WorkItem, runID string) Spec {
 	for _, it := range s.Intents {
 		if it.RunID == runID && IntentItem(it.ID) == w.ID {
 			spec.Context, spec.PublicationInputs = it.Context, it.PublicationInputs
+			spec.PR, spec.ReleaseBump = it.PR, it.ReleaseBump
 		}
 	}
 	return spec
