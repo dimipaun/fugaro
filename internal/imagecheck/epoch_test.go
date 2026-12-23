@@ -31,6 +31,7 @@ var baseEpochHashes = map[int]string{
 	2: "a16462d25520982280a2f576c394e0e04fbaa2b8e5faa0af4a55f65928fa1d56",
 	3: "7e9d3a4df89ac38d9e1c6a40553cd05d7288560524e919989ae2777a9ef45318",
 	4: "3c86cd9190bf22c5d86cf9e4ec1d7d1bfd2b199a94d8bf568d3de21bdfa56288",
+	5: "e8ef596952f833d8be0d74caafe08c20d89a216170bdd7ec01772fa0f31fac43",
 }
 
 // baseEpochHash hashes the three trees as one value: every file's path under

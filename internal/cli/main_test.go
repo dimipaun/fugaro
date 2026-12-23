@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // testCacheRoot is TestMain's own cache directory. It is never removed (the
@@ -78,6 +79,7 @@ var repoSecretsOffShipped bool
 // means to talk to GCS points its config's endpoints at a fake.
 func TestMain(m *testing.M) {
 	runner.IsolationOff = true // hermetic runs go end to end on kernels that refuse the fence (runner/isolation.go)
+	toolpath.Mark = ""         // a suite run inside a job image starts its own fake tools
 	// The test binary's own flags are not a session's arguments. The commands
 	// that leave an audit trail take theirs from the process (managed_gate.go's
 	// Argv, os.Args[1:]), so a `-run` naming a shard's tests would put the whole

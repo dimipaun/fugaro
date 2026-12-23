@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // TestArgvIsTheMechanism pins the argv every spawn site builds from. It is the
@@ -521,5 +523,32 @@ func TestTheFencesServicesRunAsTheRunUser(t *testing.T) {
 	}
 	if got, want := strings.TrimSpace(readLog(t, log)), fmt.Sprint(os.Getuid()); got != want {
 		t.Errorf("the services ran as uid %s, want the run user's %s", got, want)
+	}
+}
+
+// On a marked image a tool that only the run's user's directory holds is
+// refused, and the fence's argv then starts nothing.
+func TestFenceRefusesAToolOutsideRootOwnedPaths(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root owns the temp directory too")
+	}
+	mark := filepath.Join(t.TempDir(), "root-tools")
+	dir := t.TempDir()
+	for _, f := range []string{mark, filepath.Join(dir, "unshare")} {
+		if err := os.WriteFile(f, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := toolpath.Mark
+	t.Cleanup(func() { toolpath.Mark = old; toolpath.Enforce() })
+	toolpath.Mark = mark
+	toolpath.Enforce()
+	t.Setenv("PATH", dir)
+	err := Probe(t.Context())
+	if err == nil || !strings.Contains(err.Error(), filepath.Join("unshare")) || !strings.Contains(err.Error(), "can write") {
+		t.Errorf("Probe = %v, want a refusal naming unshare", err)
+	}
+	if got := Argv(Options{})[0]; got != "" {
+		t.Errorf("Argv starts %q, want nothing", got)
 	}
 }
