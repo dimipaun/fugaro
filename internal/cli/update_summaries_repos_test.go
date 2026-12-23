@@ -101,7 +101,7 @@ func TestCheckoutSummaryCountsSkips(t *testing.T) {
 	}
 }
 
-// With nothing applied the Detail is the enrolment note, never a Summary.
+// The enrolment note is the Detail, and alone it is no change, applied or not.
 func TestRepositoryStageSummary(t *testing.T) {
 	for _, applied := range []bool{true, false} {
 		r := &initRun{o: &initOptions{}}
@@ -114,7 +114,7 @@ func TestRepositoryStageSummary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !out.Changed || (out.Summary == "") == applied {
+		if out.Changed || out.Summary != "" || (!applied && out.Detail != "enrolled acme/app") {
 			t.Errorf("applied=%v outcome = %+v", applied, out)
 		}
 	}
