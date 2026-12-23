@@ -779,11 +779,11 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 			}
 		}
 	}
-	// A craft's effort is the local config's alone (D4643): dropped from the
-	// tree before the scope check, never refused.
+	// A craft's effort and output limit are the local config's alone: dropped
+	// from the tree before the scope check, never refused.
 	var ignored []IgnoredKeyNote
 	if d, ok := tree["defaults"].(map[string]any); ok {
-		ignored = append(dropCraftEffort(d, "defaults."), dropEngineEffort(d, "defaults.")...)
+		ignored = append(dropCraftKeys(d, "defaults."), dropEngineCraftKeys(d, "defaults.")...)
 	}
 	var ps []Problem
 	for _, k := range sortedKeys(tree) {
@@ -833,9 +833,9 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	if err := strict.Decode(&l); err != nil {
 		return nil, safeProblems(err)
 	}
-	// Before validation: a layer's effort is dropped, never judged (D4634).
+	// Before validation: a dropped key is never judged (D4634).
 	l.HadModelGrades = hadGrades
-	clearEffort(&l.Defaults)
+	clearLocalCraftKeys(&l.Defaults)
 	if ps := validateLayer(&l, a); len(ps) > 0 {
 		return nil, ps
 	}
@@ -1343,9 +1343,10 @@ func validateProfile(p string, pr Profile) []Problem {
 	return append(ps, validateRebuild(p+".rebuild", r)...)
 }
 
-// dropEngineEffort is dropCraftEffort for a layer's engine catalog: the engines
-// of the local config carry an effort, a layer's never does (D4643).
-func dropEngineEffort(d map[string]any, prefix string) []IgnoredKeyNote {
+// dropEngineCraftKeys is dropCraftKeys for a layer's engine catalog. An
+// engine's own output limit is read nowhere (D4928), so its note names the
+// craft's key.
+func dropEngineCraftKeys(d map[string]any, prefix string) []IgnoredKeyNote {
 	engines, _ := d["engines"].(map[string]any)
 	var notes []IgnoredKeyNote
 	for _, en := range sortedKeys(engines) {
@@ -1353,29 +1354,40 @@ func dropEngineEffort(d map[string]any, prefix string) []IgnoredKeyNote {
 		crafts, _ := e["crafts"].(map[string]any)
 		for _, cn := range sortedKeys(crafts) {
 			c, ok := crafts[cn].(map[string]any)
-			if _, has := c["effort"]; !ok || !has {
+			if !ok {
 				continue
 			}
-			delete(c, "effort")
-			path := prefix + "engines." + en + ".crafts." + cn + ".effort"
-			notes = append(notes, IgnoredKeyNote{Path: path, Why: path + " is ignored: set engines." + en + ".crafts." + cn + ".effort in the local config"})
+			for _, key := range localCraftKeys {
+				if _, has := c[key]; !has {
+					continue
+				}
+				delete(c, key)
+				path := prefix + "engines." + en + ".crafts." + cn + "." + key
+				local := "engines." + en + ".crafts." + cn + "." + key
+				if key == "max_output_tokens" {
+					local = "crafts." + cn + "." + key
+				}
+				notes = append(notes, IgnoredKeyNote{Path: path, Why: path + " is ignored: set " + local + " in the local config"})
+			}
 		}
 	}
 	return notes
 }
 
-// clearEffort zeroes what the tree drop took from the decoded defaults, so no
-// reader of the struct meets an effort the layer was not allowed to write.
-func clearEffort(d *LayerDefaults) {
+// clearLocalCraftKeys zeroes what the tree drop took from the decoded defaults,
+// so no reader of the struct meets a value the layer was not allowed to write.
+func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
-	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort = "", "", "", "", ""
+	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge} {
+		cr.Effort, cr.MaxOutputTokens = "", 0
+	}
 	for _, e := range d.Engines {
 		for name, cr := range e.Crafts {
-			had := cr.Effort != ""
-			cr.Effort = ""
+			had := cr.Effort != "" || cr.MaxOutputTokens != 0
+			cr.Effort, cr.MaxOutputTokens = "", 0
 			if had && cr == (Craft{}) {
-				// An effort-only craft is nothing once the effort is dropped,
-				// and the layer must not be refused for it (D4634's shape).
+				// Nothing is left of it, and the layer must not be refused
+				// for it (D4634's shape).
 				delete(e.Crafts, name)
 				continue
 			}

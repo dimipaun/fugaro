@@ -833,6 +833,9 @@ func TestCraftLsSchemaPinsTheDocumentVersion(t *testing.T) {
 		"model_problem":  "string",
 		"effort":         "string",
 		"effort_from":    "string",
+
+		"max_output_tokens":      "integer",
+		"max_output_tokens_from": "string",
 	}
 	var names []string
 	for name := range props {
@@ -840,7 +843,7 @@ func TestCraftLsSchemaPinsTheDocumentVersion(t *testing.T) {
 	}
 	sort.Strings(names)
 	if len(props) != len(wantTypes) {
-		t.Errorf("the row carries %d members (%v), want %d: version 2's three halves, MC16's two, and D4637's effort pair", len(props), names, len(wantTypes))
+		t.Errorf("the row carries %d members (%v), want %d: version 2's three halves, MC16's two, D4637's effort pair and D4922's output limit pair", len(props), names, len(wantTypes))
 	}
 	for name, want := range wantTypes {
 		p, ok := props[name].(map[string]any)

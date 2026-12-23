@@ -22,13 +22,13 @@ import (
 // effort stage's to publish once they are.
 const effortHeldInUpdate = "the images and the credentials service move after the policy"
 
-const effortPublishWhat = "this puts the local config's craft efforts on the published policy: every reader is this release's"
+const effortPublishWhat = "this puts the local config's craft efforts and output limits on the published policy: every reader is this release's"
 
-// statesEffort is whether the local config writes any craft effort at all, so
-// that a config with none never reads the cloud to decide a hold.
+// statesEffort is whether the local config writes any member the hold covers: a
+// craft effort or output limit (R9). A config with none never reads the cloud.
 func statesEffort(lc *localcfg.Config) bool {
 	for _, name := range config.CraftNames {
-		if lc.Crafts.Of(name).Effort != "" {
+		if c := lc.Crafts.Of(name); c.Effort != "" || c.MaxOutputTokens != 0 {
 			return true
 		}
 	}
@@ -42,7 +42,7 @@ func statesEffort(lc *localcfg.Config) bool {
 	return false
 }
 
-// effortHold is why a craft effort may not reach the node yet, "" when it may:
+// effortHold is why a craft effort or output limit may not reach the node yet, "" when it may:
 // a catalog image built by an older release, or a credentials service that runs
 // one, refuses a node that carries it. An image whose release is unknown is not
 // older (the catalog stage names what it could not judge).
@@ -58,7 +58,7 @@ func effortHold(ctx context.Context, st *imagesStage) string {
 			return fmt.Sprintf("the credentials service runs %s", rel)
 		}
 	} else if _, named := installationServiceImageOf(st.e.lc); named {
-		st.e.r.warn("could not read the credentials service release from its image; publishing the effort anyway")
+		st.e.r.warn("could not read the credentials service release from its image; publishing it anyway")
 	}
 	if set := st.staleCatalog(ctx, false); set.any() {
 		return fmt.Sprintf("%d catalog %s this release", len(set.entries), plural(len(set.entries), "image predates", "images predate"))
@@ -82,7 +82,7 @@ func decideEffortHold(ctx context.Context, lc *localcfg.Config) {
 }
 
 // effortPublishPlan is one read of the node and what this run would change in
-// it: only the crafts' and the engines' efforts, never the members the policy
+// it: only the crafts' and the engines' efforts and the crafts' limits, never the members the policy
 // stage and the stages after it own.
 type effortPublishPlan struct {
 	lc      *localcfg.Config
@@ -131,7 +131,7 @@ func (effortPublishStage) Left() initflow.Left {
 func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, error) {
 	lc := s.e.lc
 	if !statesEffort(lc) {
-		return nil, &effortPublishSkip{reason: "no craft effort in the local config"}
+		return nil, &effortPublishSkip{reason: "no craft effort or output limit in the local config"}
 	}
 	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
 		return nil, &effortPublishSkip{reason: credentialsSessionHeld, undone: true}
@@ -169,7 +169,7 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	body := []byte(raw)
 	if crafts != nil && !sameEncoding(crafts, node.Crafts) {
 		if body, err = patchPolicyJSON(body, "crafts", crafts); err != nil {
-			return nil, userErr("writing the crafts' efforts into %s: %v", projectpolicy.PathShared(), err)
+			return nil, userErr("writing the crafts' efforts and limits into %s: %v", projectpolicy.PathShared(), err)
 		}
 		p.body = body
 	}
@@ -182,7 +182,7 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
 		after, err := decodedNode(p.body)
 		if err != nil || len(policyLooseningBetween(node, after, lc)) > 0 {
-			return nil, &effortPublishSkip{reason: "a raised craft effort needs a terminal: run " + selfCommand() + " update at one", undone: true}
+			return nil, &effortPublishSkip{reason: "a raised craft effort or output limit needs a terminal: run " + selfCommand() + " update at one", undone: true}
 		}
 	}
 	return p, nil
@@ -199,8 +199,8 @@ func sameEncoding(a, b any) bool {
 	return string(x) == string(y)
 }
 
-// effortsOnto is the node's crafts and engines with only the efforts taken from
-// the published merge (want): a model or an access in want that the node does
+// effortsOnto is the node's crafts and engines with only the efforts, and the
+// crafts' output limits, taken from the published merge (want): a model or an access in want that the node does
 // not carry yet is the policy stage's to publish, so none of it is copied.
 func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines config.Engines) (*config.Crafts, config.Engines) {
 	var crafts *config.Crafts
@@ -210,11 +210,14 @@ func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines co
 			out = *node.Crafts
 		}
 		for _, name := range config.CraftNames {
-			if e := want.Of(name).Effort; e != "" {
-				c := out.Of(name)
-				c.Effort = e
-				out = withCraft(out, name, c)
+			w, c := want.Of(name), out.Of(name)
+			if w.Effort != "" {
+				c.Effort = w.Effort
 			}
+			if w.MaxOutputTokens != 0 {
+				c.MaxOutputTokens = w.MaxOutputTokens
+			}
+			out = withCraft(out, name, c)
 		}
 		if out != (config.Crafts{}) {
 			crafts = &out
@@ -260,11 +263,11 @@ func (s *effortPublishStage) Check(ctx context.Context) (initflow.Status, error)
 	}
 	switch {
 	case p.why != "":
-		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts stay in the local config: " + p.why + "; they publish once it clears"}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: "craft efforts and limits stay in the local config: " + p.why + "; they publish once it clears"}, nil
 	case p.owed():
-		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts are not on the published policy"}, nil
+		return initflow.Status{State: initflow.Todo, Detail: "the local config's craft efforts or limits are not on the published policy"}, nil
 	}
-	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts"}, nil
+	return initflow.Status{State: initflow.Done, Detail: "the published policy carries the craft efforts and limits"}, nil
 }
 
 func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
@@ -278,7 +281,7 @@ func (s *effortPublishStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	if !p.owed() {
 		return initflow.Plan{NothingToDo: true}, nil
 	}
-	return initflow.Plan{Detail: "publish the local config's craft efforts"}, nil
+	return initflow.Plan{Detail: "publish the local config's craft efforts and limits"}, nil
 }
 
 func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
@@ -300,7 +303,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	if err := p.db.PutIfMatch(ctx, projectpolicy.PathShared(), p.etag, json.RawMessage(p.body)); err != nil {
 		if errors.Is(err, rtdb.ErrPrecondition) {
-			return initflow.Outcome{Detail: fmt.Sprintf("the policy at %s changed during this update, so no effort was published: run %s again", projectpolicy.PathShared(), selfCommand()+" update")}, nil
+			return initflow.Outcome{Detail: fmt.Sprintf("the policy at %s changed during this update, so no effort or limit was published: run %s again", projectpolicy.PathShared(), selfCommand()+" update")}, nil
 		}
 		return initflow.Outcome{}, dbErr(p.lc, err, true)
 	}
@@ -308,7 +311,7 @@ func (s *effortPublishStage) Apply(ctx context.Context, env initflow.Env) (initf
 	if err := recordPublishedGeneration(ctx, cmd.OutOrStdout(), p.db, p.lc, s.e.path, p.body, nil); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return initflow.Outcome{Changed: true, Detail: "published the craft efforts"}, nil
+	return initflow.Outcome{Changed: true, Detail: "published the craft efforts and limits"}, nil
 }
 
 func (s *effortPublishStage) Verify(ctx context.Context) error {
@@ -327,7 +330,7 @@ func (s *effortPublishStage) Verify(ctx context.Context) error {
 		return fmt.Errorf("reading back the policy node (found=%v): %v", ok, err)
 	}
 	if s.p.crafts != nil && !sameEncoding(s.p.crafts, node.Crafts) || s.p.engines != nil && !sameEncoding(s.p.engines, node.Engines) {
-		return errors.New("the policy node does not carry the efforts this run wrote")
+		return errors.New("the policy node does not carry the efforts and limits this run wrote")
 	}
 	return nil
 }

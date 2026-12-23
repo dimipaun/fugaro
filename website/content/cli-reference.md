@@ -3326,11 +3326,11 @@ Flags:
 
 Subcommands:
 
-- `fugaro craft ls` -- Show each craft's effective model, the chain it goes out on, and where the model came from
+- `fugaro craft ls` -- Show each craft's model, chain and output limit, and where each came from
 
 ## `fugaro craft ls`
 
-Show each craft's effective model, the chain it goes out on, and where the model came from
+Show each craft's model, chain and output limit, and where each came from
 
 Usage: `fugaro craft ls`
 
