@@ -1,6 +1,9 @@
 package orchestrator
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // This file is compiled into this package's tests and into nothing else. It
 // exposes the few values the tests pin so that a test asserts against the one
@@ -31,6 +34,15 @@ const MergeReadEvery = mergeReadEvery
 // an item, and a copy of it written into a test would go on passing after the
 // mapping moved.
 func FoldPhase(o Outcome, leftPR bool) (Phase, bool) { return foldPhase(o, leftPR) }
+
+// FoldOps is the ops a tick's fold of these reports applies.
+func FoldOps(s State, reports []RunReport, now time.Time) ([]Op, error) {
+	ops, _, _, err := foldOps(s, reports, now)
+	return ops, err
+}
+
+// UpstreamHolds is what holds an item's landing.
+func UpstreamHolds(s State, w WorkItem) (open, unbumped []string) { return upstreamHolds(s, w) }
 
 // OpPayload is the payload each op kind takes, which the patch schema's
 // branches are pinned against.
