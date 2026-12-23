@@ -1157,9 +1157,10 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// D876's additive per-stage accounts (docs/accounts-add spec §11.5):
 		// the account that served each stage, beside the scalar oauth_account
 		// that names the account the run used last.
-		OAuthAccount:  "team-a",
-		StageAccounts: map[string]string{"implement": "team-b", "review": "team-a"},
-		StageEfforts:  map[string]string{"implement": "high", "adversarial": "max", "merge_judge": "medium"},
+		OAuthAccount:   "team-a",
+		StageAccounts:  map[string]string{"implement": "team-b", "review": "team-a"},
+		StageEfforts:   map[string]string{"implement": "high", "adversarial": "max", "merge_judge": "medium"},
+		StageMaxOutput: map[string]int64{"implement": 64000, "adversarial": 128000, "merge_judge": 32000},
 		// And the owner of the token the run was served with (F16,
 		// docs/secrets-brokering/dynamic-delivery): a launcher's account id
 		// beside the credential's name and the per-stage accounts, which keep

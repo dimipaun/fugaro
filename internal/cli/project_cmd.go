@@ -2009,6 +2009,8 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 				c.Effort = q.Effort
 			}
 		}
+		// No reader holds the member back yet, so no publish carries it.
+		c.MaxOutputTokens = 0
 		out = withCraft(out, name, c)
 	}
 	if out == (config.Crafts{}) {
@@ -2160,6 +2162,7 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		}
 		held := effortHeld(lc)
 		for name, e := range lc.Engines {
+			e = withoutEngineMaxOutput(e)
 			if held {
 				e = withoutEngineEffort(e, cat[name])
 			}
@@ -2211,6 +2214,23 @@ func withoutEngineEffort(e, node config.Engine) config.Engine {
 	crafts := make(map[string]config.Craft, len(e.Crafts))
 	for name, c := range e.Crafts {
 		c.Effort = node.Crafts[name].Effort
+		if c != (config.Craft{}) {
+			crafts[name] = c
+		}
+	}
+	e.Crafts = nil
+	if len(crafts) > 0 {
+		e.Crafts = crafts
+	}
+	return e
+}
+
+// withoutEngineMaxOutput is the file's engine with no craft output limit, and a
+// craft that held only one dropped.
+func withoutEngineMaxOutput(e config.Engine) config.Engine {
+	crafts := make(map[string]config.Craft, len(e.Crafts))
+	for name, c := range e.Crafts {
+		c.MaxOutputTokens = 0
 		if c != (config.Craft{}) {
 			crafts[name] = c
 		}
