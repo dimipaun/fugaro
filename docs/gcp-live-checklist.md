@@ -30404,3 +30404,52 @@ echo "Check 1510 ready"
 **Restore.** `fugaro project repos rm 'bitbucket/<ws>/core/*' --project <sandbox>`, put back what step 1 removed, `fugaro creds rm bitbucket-token--check1510`, and close the check's pull requests.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. `<new-id>` is a new project ID, `<acct>` a billing account, `<name>` its Fugaro project name, `<repo>` a sandbox repository. Settles U3.
+
+```bash
+# === Check 1590: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1590 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1590 stopped: no fugaro on PATH" >&2; exit 1; }
+[ "<name>" != belong ] || { echo "Check 1590 stopped: never belong" >&2; exit 1; }
+echo "Check 1590 ready"
+```
+
+1. `fugaro setup --create-project --gcp-project <new-id> --billing-account <acct> --link-billing --name <name>`, enrol `<repo>`, launch one run and let it end.
+2. `cp ~/.config/fugaro/projects/<name>.yaml /tmp/check1590.yaml` (step 4 needs it).
+3. `fugaro project destroy --project <name>`, typing `<new-id>`. **FACT:** it says it deletes the whole project, then `GCP project <new-id> is pending deletion`; no `~/.config/fugaro/projects/<name>.*` is left; the last lines name the git credentials to revoke.
+4. Second run, against the pending project: `cp /tmp/check1590.yaml ~/.config/fugaro/projects/<name>.yaml`, then step 3 again. **FACT:** it finishes without reading the project's runs or resources, says pending deletion again, and removes the file.
+
+**Passes when** steps 3 and 4 hold. **Fails when** a lien or an error blocks either run, or a file is left.
+
+**Restore.** `rm /tmp/check1590.yaml`. Leave the project pending deletion.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. `<id>` is a new project ID, `<acct>` a billing account, `<name>` its Fugaro project name. Settles U2.
+
+```bash
+# === Check 1591: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1591 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1591 stopped: no fugaro on PATH" >&2; exit 1; }
+[ "<name>" != belong ] || { echo "Check 1591 stopped: never belong" >&2; exit 1; }
+echo "Check 1591 ready"
+```
+
+1. `gcloud projects create <id> && gcloud billing projects link <id> --billing-account <acct>`, then `fugaro setup --gcp-project <id> --name <name>`.
+2. `printf 'not-a-real-value' | fugaro secrets set anthropic-api-key --project <name>`, then `printf x | gcloud secrets create keep-me --data-file=- --project=<id>`.
+3. `fugaro project destroy --project <name>`, typing `<id>`. **FACT:** it says there is no restore, and ends naming what it left.
+4. `gcloud secrets list --project=<id>`, `gcloud storage buckets list --project=<id>`, `gcloud run jobs list --project=<id>`. **FACT:** `keep-me` is there; Fugaro's secrets, buckets (state buckets included) and jobs are gone.
+5. In the Firebase console of `<id>`. **FACT:** both databases are still there, without Fugaro's data.
+
+**Passes when** steps 3 to 5 hold. **Fails when** anything Fugaro made is left, or `keep-me` or a database is gone.
+
+**Restore.** `gcloud projects delete <id>`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**

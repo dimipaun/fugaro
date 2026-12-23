@@ -110,7 +110,7 @@ All answered on 2026-12-22: O1 by D4854, O3 by D4851, O4 by D4852, O5 by D4853. 
 ## UNVERIFIED
 
 - U1. Whether `claude setup-token` has a machine-readable output (only relevant if D862 is ever reopened). Anthropic's documentation settles it.
-- U2. Whether the default Realtime Database instance can be deleted or only disabled through the API. Settled by Check 1561.
-- U3. Whether a project carries a lien that blocks `projects.delete`. Settled by Check 1560.
+- U2. Whether the default Realtime Database instance can be deleted or only disabled through the API. Settled by Check 1591.
+- U3. Whether a project carries a lien that blocks `projects.delete`. Settled by Check 1590.
 - U4. Whether `providers` can ever differ in a publish (`policyConfigDrift` leaves it out on purpose). Under D4845 it fails closed either way.
 - U5. Whether a run still executing when its project is deleted leaves anything behind; R1 makes it moot for a fresh registry, but a stale entry is filtered.
