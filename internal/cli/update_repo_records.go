@@ -87,11 +87,11 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		sets := config.SetsGitBaseBranch(s.view.YAML)
 		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: &sets, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
-			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
+			r.warnRepo(repo, fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
 		}
 		if err := r.enrolSharedRepo(ctx, lc, spec, cfg, path, old); err != nil {
-			r.warn(fmt.Sprintf("note: %s was not enrolled here: %v; a later update enrols it", oneLineCLI(repo), oneLineCLI(err.Error())))
+			r.warnRepo(repo, fmt.Sprintf("note: %s was not enrolled here: %v; a later update enrols it", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
 		}
 		if b, err := localcfg.ReadConfigFile(path); err == nil {

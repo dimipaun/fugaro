@@ -807,6 +807,9 @@ type initRun struct {
 	// warnRepeats counts each warning text the run has said, so warn prints a
 	// text once and a step's end can show how often it came.
 	warnRepeats map[string]int
+	// repoNotes are the per-repository notes the update screen has yet to print,
+	// grouped by their text with the name taken out (warnRepo).
+	repoNotes []repoNote
 	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
 	// warns from one goroutine per entry.
 	warnMu sync.Mutex
@@ -3633,6 +3636,38 @@ func (r *initRun) warn(msg string) {
 		return
 	}
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
+}
+
+// repoNote is one group of warnRepo's notes: the first one whole, the shared
+// text, and every repository's name and line.
+type repoNote struct {
+	key, first   string
+	repos, lines []string
+}
+
+// warnRepo is warn for a note about one repository. The update screen holds it
+// until the step ends (flushWarnRepeats), so a cause every repository shares is
+// one line there; the result keeps each repository's own.
+func (r *initRun) warnRepo(repo, msg string) {
+	if r.repLog == nil || r.repoDoor || r.o.planOnly || r.o.doorName() != updateDoor.name {
+		r.warn(msg) // nothing would flush a held line, or no log would keep the names
+		return
+	}
+	name := oneLineCLI(repo)
+	key := strings.ReplaceAll(msg, "repos."+name+".", "repos.<name>.")
+	key = strings.ReplaceAll(key, name, "each repository")
+	r.warnMu.Lock()
+	defer r.warnMu.Unlock()
+	r.res.Warnings = append(r.res.Warnings, msg)
+	for i := range r.repoNotes {
+		if n := &r.repoNotes[i]; n.key == key {
+			if !slices.Contains(n.repos, name) {
+				n.repos, n.lines = append(n.repos, name), append(n.lines, msg)
+			}
+			return
+		}
+	}
+	r.repoNotes = append(r.repoNotes, repoNote{key: key, first: msg, repos: []string{name}, lines: []string{msg}})
 }
 
 // detailOnly is warn's other half: a fact the run found and can do nothing about.
