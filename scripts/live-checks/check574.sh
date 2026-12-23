@@ -699,7 +699,7 @@ step_sandbox() {
     unmeasured sandbox "$FUGARO_BIN doctor --json did not answer within ${CLI_TIMEOUT}s in $SANDBOX (the released build $FUGARO_BIN)"
     stop "the released CLI did not answer in $SANDBOX, so the installation this check reads its own licence from could not be named"
   fi
-  if [ "$BOUNDED_STATUS" -ne 0 ] && [ "$BOUNDED_STATUS" -ne 1 ]; then
+  if [ "$BOUNDED_STATUS" -ne 0 ] && { [ "$BOUNDED_STATUS" -ne 1 ] || ! grep -q '"project"' "$SCRATCH/doctor.out"; }; then
     unmeasured sandbox "$FUGARO_BIN doctor --json exited $BOUNDED_STATUS in $SANDBOX: $(last_lines "$SCRATCH/doctor.err")"
     stop "the released CLI could not name the installation in $SANDBOX, so this check has no checkout to run its rows from"
   fi

@@ -652,6 +652,10 @@ step_version_before() {
     unmeasured version-before "fugaro doctor --json printed a document this check could not read: what it printed is in $SCRATCH/doctorjson.out"
     return 0
   fi
+  if [ -n "$(field "$SCRATCH/doctorjson.txt" error)" ]; then
+    unmeasured version-before "fugaro doctor --json could not run its checks in ${SANDBOX}: what it printed is in $SCRATCH/doctorjson.out"
+    return 0
+  fi
   local release
   release=$(field "$SCRATCH/doctorjson.txt" release_tag)
   local ids=""
