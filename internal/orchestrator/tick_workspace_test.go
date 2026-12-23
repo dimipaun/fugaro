@@ -423,7 +423,7 @@ func TestAnOrdinaryRefusalStillCountsTowardTheBreaker(t *testing.T) {
 	// O6's rule is the one that still governs: three cycles that do nothing
 	// raise the streak's own question, which is not the workspace's — so a
 	// refusal the build did not claim neither pauses early nor spends the guard.
-	quiet := newHarness(t, tickState(t, now, nil, nil), now)
+	quiet := newHarness(t, tickState(t, now, []orchestrator.WorkItem{stuckItem()}, nil), now)
 	quiet.tick.Breaker = &orchestrator.Breaker{}
 	for range orchestrator.BreakerThreshold - 1 {
 		quiet.step()

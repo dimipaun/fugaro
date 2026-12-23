@@ -687,7 +687,7 @@ func (f *daemonFixture) recover(t *testing.T, d *orchestratorDaemon, cs crashSta
 	if err != nil {
 		t.Fatalf("the tick after the crash: %v", err)
 	}
-	if rep.Outcome == orchestrator.CycleEmpty && rep.Carried == 0 {
+	if (rep.Outcome == orchestrator.CycleEmpty || rep.Outcome == orchestrator.CycleIdle) && rep.Carried == 0 {
 		t.Fatalf("the recovery did nothing at all over the attempt the crash left: %+v", rep)
 	}
 }

@@ -278,6 +278,9 @@ func readPatchDocument(cmd *cobra.Command, file string) ([]byte, error) {
 	case "":
 		return nil, userErr("a patch document is what this command applies: pass -f <file>, or -f - to read it from stdin")
 	case "-":
+		if stdinIsTerminal(cmd.InOrStdin()) {
+			return nil, userErr("-f - reads the patch from stdin, and stdin is a terminal: pipe the document in, or pass -f <file>")
+		}
 		return readAllLimited(cmd.InOrStdin(), maxPatchDocumentBytes, "the patch document on stdin")
 	}
 	f, err := os.Open(file)

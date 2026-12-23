@@ -482,6 +482,20 @@ func TestPatchReadsTheDocumentStrictlyAndRefusesTheRest(t *testing.T) {
 	}
 }
 
+// TestPatchRefusesATerminalStdin: -f - with nothing piped in would wait on the
+// terminal for a document nobody is typing, so it refuses at once instead.
+func TestPatchRefusesATerminalStdin(t *testing.T) {
+	newOrchestratorFixture(t)
+	pinStdinTerminal(t, true)
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", "-")
+	if err == nil {
+		t.Fatalf("a patch from a terminal stdin returned success:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "stdin is a terminal") {
+		t.Errorf("the refusal does not say why: %v", err)
+	}
+}
+
 // TestPatchCancelsAndHoldsAWorkItem is the whole path the owner needed, in one
 // session: an item that is queued and will never run is held (so nothing
 // starts for it while somebody looks), then cancelled with the reason, then

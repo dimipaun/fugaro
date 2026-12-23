@@ -2068,8 +2068,27 @@ func (c *cycle) outcome() CycleOutcome {
 		return c.rep.DecideOutcome
 	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
+	case !c.anyNode(hasActionableWork):
+		return CycleIdle
 	}
 	return CycleEmpty
+}
+
+// hasActionableWork reports whether the node holds an item the daemon could
+// start or is waiting on: an approved item in a startable phase, one a run is
+// moving through, a blocked one, or one the ladder still carries.
+func hasActionableWork(s State) bool {
+	for _, w := range s.WorkItems {
+		switch {
+		case w.Phase == PhaseRunning, w.Phase == PhaseReview, w.Phase == PhaseBlocked:
+			return true
+		case w.Approved != nil && startable(w.Phase):
+			return true
+		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled:
+			return true
+		}
+	}
+	return false
 }
 
 // commit writes a state this cycle derived — to the node the cycle is working
