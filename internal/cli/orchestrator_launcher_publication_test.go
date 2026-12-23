@@ -53,7 +53,7 @@ func TestLauncherPublicationsFrom(t *testing.T) {
 			if got := readSpec(t, f.cloudFixture, runID).PublicationInputs; !slices.Equal(got, want) {
 				t.Fatalf("the task carries %+v, want %+v", got, want)
 			}
-			if got := next.Intents[0].PublicationInputs; len(got) != 1 || task.PublicationInput(got[0]) != want[0] {
+			if got := next.Intents[0].PublicationInputs; len(got) != 1 || asTaskInput(got[0]) != want[0] {
 				t.Fatalf("the intent pinned %+v", got)
 			}
 		})
@@ -113,11 +113,11 @@ func TestResidentFenceRefusesForeignInputs(t *testing.T) {
 	spec := residentFieldSpec()
 	spec.PublicationInputs = []orchestrator.PublicationInput{in}
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
-	ts.PublicationInputs = []task.PublicationInput{task.PublicationInput(in)}
+	ts.PublicationInputs = []task.PublicationInput{asTaskInput(in)}
 	if err := residentRunIsTheItems(spec, "acme-app", ts); err != nil {
 		t.Fatal(err)
 	}
-	other := task.PublicationInput(in)
+	other := asTaskInput(in)
 	other.Version = "9.9.9"
 	for name, inputs := range map[string][]task.PublicationInput{"another version": {other}, "none": nil} {
 		ts.PublicationInputs = inputs

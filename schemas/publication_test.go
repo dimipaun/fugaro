@@ -28,7 +28,8 @@ func TestTaskSchemaPublish(t *testing.T) {
 	validatePublication(t, compile(t, "task.schema.json"), task.Spec{
 		Version: 1, RunID: "20261222-100000-abcd", Repo: "acme/app", Ref: "main", Task: "t",
 		Publish:           []string{"java-api"},
-		PublicationInputs: []task.PublicationInput{{Name: "lib", Version: "1.0", Run: "20261222-090000-0001"}},
+		PublicationInputs: []task.PublicationInput{{Name: "lib", Version: "1.0", Run: "20261222-090000-0001", Repo: "acme/lib", PR: 7}},
+		ReleaseBump:       []task.ReleaseBump{{Name: "lib"}},
 	})
 }
 

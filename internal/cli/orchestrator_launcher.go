@@ -440,7 +440,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 	}
 	var inputs []task.PublicationInput
 	for _, in := range spec.PublicationInputs {
-		inputs = append(inputs, task.PublicationInput(in))
+		inputs = append(inputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run})
 	}
 	if !slices.Equal(inputs, ts.PublicationInputs) {
 		return userErr("run %s/%s: the stored task and its item disagree about the publication inputs; nothing was started", slug, ts.RunID)
@@ -465,6 +465,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		what string
 	}{
 		{ts.OwnerRuled != "", "an owner ruling"},
+		{len(ts.ReleaseBump) > 0, "a release bump"},
 		// Before the follow-up entry below, which such a task always also
 		// trips: a resumed run's task is a follow-up's too (task.Spec.Resumes
 		// holds branch, pr and previous_run beside it), so the entry that
@@ -767,7 +768,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// Set before the gates, which judge a task's context repositories.
 	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
 	for _, in := range spec.PublicationInputs {
-		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput(in))
+		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run})
 	}
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
