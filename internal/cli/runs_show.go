@@ -397,7 +397,7 @@ func newRunsShowCmd() *cobra.Command {
 			"reported as one that could not be read (limits_read false) rather than as a chain\n" +
 			"that bounds nothing (limits_read true, an empty limits).\n\n" +
 			"--json prints {version, repo, run, status, outcome, pr, chain, run_count,\n" +
-			"enforced, limits_read, limits[], halt}: status is the run as runs ls judges\n" +
+			"enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges\n" +
 			"it, outcome the record's ending (absent while the run is going) and pr the\n" +
 			"pull request the run is on (absent when there is none), each limit a\n" +
 			"{dimension, limit, used, remaining, source} whose amounts are in the\n" +
@@ -482,6 +482,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		doc.StageEfforts = rec.StageEfforts
 		doc.StageMaxOutput = rec.StageMaxOutput
 		doc.Publications = publicationsOf(rec, red)
+		doc.WaitsOn, doc.Bumped = waitsOnOf(rec, red), bumpedOf(rec, red)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
@@ -574,6 +575,10 @@ type runsShowDoc struct {
 	// Publications is what the run published, as its record states it, every
 	// string redacted like Verify's. Absent for a run that published nothing.
 	Publications []runstore.Publication `json:"publications,omitempty"`
+	// WaitsOn and Bumped are the record's own, redacted the same way: the
+	// upstreams the run built on and the prerelease pins it replaced.
+	WaitsOn []runstore.WaitsOn `json:"waits_on,omitempty"`
+	Bumped  []runstore.Bump    `json:"bumped,omitempty"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service
@@ -719,6 +724,10 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 			fmt.Fprintf(w, "Paused:   %s\n", oneLine(line))
 		}
 	}
+	for _, u := range doc.WaitsOn {
+		fmt.Fprintf(w, "Waits on: %s#%d (publication %s %s)\n",
+			safetext.Field(u.Repo), u.PR, safetext.Field(u.Publication), safetext.Field(u.Version))
+	}
 	if err := writeChainLimits(w, &doc.ChainLimits); err != nil {
 		return err
 	}
@@ -749,6 +758,26 @@ func publicationsOf(rec *runstore.Record, red func(string) string) []runstore.Pu
 		p := &out[i]
 		p.Name, p.Version, p.Commit, p.Reason = red(p.Name), red(p.Version), red(p.Commit), red(p.Reason)
 		p.Status = runstore.PublicationStatus(red(string(p.Status)))
+	}
+	return out
+}
+
+// waitsOnOf is rec's waits_on, redacted like publicationsOf.
+func waitsOnOf(rec *runstore.Record, red func(string) string) []runstore.WaitsOn {
+	out := slices.Clone(rec.WaitsOn)
+	for i := range out {
+		u := &out[i]
+		u.Repo, u.Publication, u.Version, u.Run = red(u.Repo), red(u.Publication), red(u.Version), red(u.Run)
+	}
+	return out
+}
+
+// bumpedOf is rec's bumped, redacted like publicationsOf.
+func bumpedOf(rec *runstore.Record, red func(string) string) []runstore.Bump {
+	out := slices.Clone(rec.Bumped)
+	for i := range out {
+		b := &out[i]
+		b.Name, b.From, b.To, b.By = red(b.Name), red(b.From), red(b.To), red(b.By)
 	}
 	return out
 }
