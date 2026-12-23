@@ -27,7 +27,7 @@
     "stage_max_output": {
       "type": "object",
       "description": "The output token limit each stage ran at, keyed by stage name. Additive, and `version` stays 1.",
-      "propertyNames": { "enum": ["bootstrap", "plan", "implement", "review_first", "review", "fix", "render", "finalize", "writeback", "triage", "adversarial", "merge_judge"] },
+      "propertyNames": { "enum": ["bootstrap", "plan", "implement", "review_first", "review", "fix", "render", "finalize", "writeback", "triage", "adversarial", "merge_judge", "diagnose"] },
       "additionalProperties": { "type": "integer", "minimum": 1 }
     },
     "credential_owner": { "type": "string", "pattern": "^[0-9]{1,21}$", "description": "The owner of the token the run's model calls were served with (F16, docs/secrets-brokering/dynamic-delivery): the account id of the person whose credential answered, digits only and at most 21 of them (maxLauncherSubDigits, DS1.2). The credentials service states one only where that credential is the launcher's own per-user one, so an absent value is the ordinary answer and never a missing one. It is a third fact beside oauth_account and stage_accounts, which keep their meanings, and it is written by the runner's recordCredential in the same call and under the same lock as the credential's name, so a record never holds one answer's credential beside another answer's owner." },

@@ -158,21 +158,27 @@ const runDigestReviewerMaxOutput int64 = 32000
 // own recipe holding the step is a diagnosis by the same argument — one small
 // question about one failure — wherever it got its name.
 func applyRecipeOutputLimit(a *config.Agent, rcp *recipe.Recipe) (capped bool) {
+	c := recipeOutputCap(rcp)
+	for _, slot := range []struct {
+		n   *int64
+		cap int64
+	}{{&a.MaxOutputTokens.Coder, c.Coder}, {&a.MaxOutputTokens.Reviewer, c.Reviewer}} {
+		if slot.cap == 0 || *slot.n > 0 && *slot.n <= slot.cap {
+			continue
+		}
+		capped = capped || *slot.n > slot.cap
+		*slot.n = slot.cap
+	}
+	return capped
+}
+
+// recipeOutputCap is the recipe's own per-call output cap by role, 0 for none.
+func recipeOutputCap(rcp *recipe.Recipe) config.RoleTokens {
 	switch {
 	case rcp.Name == runDigestRecipe:
-		if n := a.MaxOutputTokens.Reviewer; n > 0 && n <= runDigestReviewerMaxOutput {
-			return false
-		}
-		capped = a.MaxOutputTokens.Reviewer > runDigestReviewerMaxOutput
-		a.MaxOutputTokens.Reviewer = runDigestReviewerMaxOutput
-		return capped
+		return config.RoleTokens{Reviewer: runDigestReviewerMaxOutput}
 	case recipe.UsesDiagnose(rcp):
-		if n := a.MaxOutputTokens.Coder; n > 0 && n <= recipe.TroubleshootReviewerMaxOutput {
-			return false
-		}
-		capped = a.MaxOutputTokens.Coder > recipe.TroubleshootReviewerMaxOutput
-		a.MaxOutputTokens.Coder = recipe.TroubleshootReviewerMaxOutput
-		return capped
+		return config.RoleTokens{Coder: recipe.TroubleshootReviewerMaxOutput}
 	}
-	return false
+	return config.RoleTokens{}
 }

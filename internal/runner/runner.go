@@ -449,6 +449,8 @@ type run struct {
 	// run (poolchoice.go, MC5): off unless a craft's access names a pool, and
 	// the member each stage has reached.
 	pools poolChoice
+	// recipeCap is the recipe's own output cap by role (recipeOutputCap).
+	recipeCap config.RoleTokens
 	// mu guards halt, cancelled, failReason, failClass, tokens, gatewayTokens
 	// and haltStage: the cancel watcher and, with the gateway, its halt
 	// callback record into them from other goroutines. Whichever of a halt
@@ -4391,6 +4393,8 @@ func (r *run) bootstrap(ctx context.Context) error {
 		r.d.Log.Info("agent.models.coder ignored: recipe maps coder to reviewer", "recipe", rrec.Name, "coder", cfg.Agent.Models.Coder)
 	}
 	ApplyRoles(&cfg.Agent, rcp)
+	// Kept apart from the role slots too, so a craft's limit cannot lift it.
+	r.recipeCap = recipeOutputCap(rcp)
 	// The recipe's own output bound, beside the role mapping and for the same
 	// reason: resolvePolicy reads the run's per-call limits off this
 	// configuration into the file layer it merges, so a bound written after it
@@ -7029,6 +7033,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	pins, effErr := r.applyStageEffort(name, r.stagePins(name))
 	if effErr == nil {
 		r.recordStageEffort(name)
+		r.recordStageMaxOutput(name)
 	}
 	if effErr != nil {
 		// The resolver refuses an effort outside the closed set (L3.1), so this
