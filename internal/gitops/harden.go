@@ -19,7 +19,8 @@ package gitops
 //     The system's, an environment-named global's and the environment's own
 //     proxy and CA stay;
 //   - git looks for no repository above or beside the checkout's .git;
-//   - git and whatever it runs are not looked up under HOME.
+//   - git and whatever it runs are not looked up under HOME, and in a marked
+//     job image only where root alone can write (internal/toolpath).
 
 import (
 	"bytes"
@@ -33,6 +34,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 var hardened atomic.Bool
@@ -80,7 +83,8 @@ func (r *Repo) Command(ctx context.Context, env []string, args ...string) (*exec
 }
 
 // hardenEnv drops the home directory's global configuration and the PATH entries the agent can
-// write (the image puts ~/.local/bin and mise's shims before /usr/bin).
+// write (the image puts ~/.local/bin and mise's shims before /usr/bin). git
+// hands this PATH to the programs it starts.
 func hardenEnv(env []string) []string {
 	home, path, global := "", "", os.DevNull
 	for _, kv := range env {
@@ -98,7 +102,7 @@ func hardenEnv(env []string) []string {
 	dirs := slices.DeleteFunc(filepath.SplitList(path), func(d string) bool {
 		return !filepath.IsAbs(d) || home != "" && home != "/" && strings.HasPrefix(d, filepath.Clean(home)+string(filepath.Separator))
 	})
-	return append(slices.Clone(env), "GIT_CONFIG_GLOBAL="+global, "PATH="+strings.Join(dirs, string(filepath.ListSeparator)))
+	return append(slices.Clone(env), "GIT_CONFIG_GLOBAL="+global, "PATH="+toolpath.Filter(strings.Join(dirs, string(filepath.ListSeparator))))
 }
 
 // overrides are the command-line settings, which outrank every file.
@@ -144,18 +148,26 @@ func overrides(env []string) []string {
 // sanitize itself reads with.
 func rawGit(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append(overrides(env), args...)...)
-	// exec resolved "git" on the runner's own PATH; resolve it on env's.
-	path := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			path = v // the last wins, as in the child
+	// With toolpath's check on, git is the file it vouches for; otherwise exec
+	// resolved "git" on the runner's own PATH, so resolve it on env's.
+	switch bin, err := toolpath.Look("git"); {
+	case err != nil:
+		cmd.Err = err
+	case bin != "git":
+		cmd.Path, cmd.Err = bin, nil
+	default:
+		path := ""
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+				path = v // the last wins, as in the child
+			}
 		}
-	}
-	for _, d := range filepath.SplitList(path) {
-		bin := filepath.Join(d, "git")
-		if st, err := os.Stat(bin); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			cmd.Path, cmd.Err = bin, nil
-			break
+		for _, d := range filepath.SplitList(path) {
+			bin := filepath.Join(d, "git")
+			if st, err := os.Stat(bin); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				cmd.Path, cmd.Err = bin, nil
+				break
+			}
 		}
 	}
 	// Discovery stops at dir: a .git moved above it, or above its symlink

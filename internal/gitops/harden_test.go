@@ -9,11 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // An agent writes the checkout, the global config and HOME: no command it
@@ -514,4 +516,75 @@ func included(t *testing.T, key, value string) string {
 	f := filepath.Join(t.TempDir(), "inc")
 	testutil.Git(t, t.TempDir(), "config", "--file", f, key, value)
 	return f
+}
+
+// enforceToolpath turns toolpath's check on, as a marked job image does, and
+// returns a directory the run's user can write that holds a planted git,
+// first on the PATH.
+func enforceToolpath(t *testing.T) (planted, ran string) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("root owns the planted directory too")
+	}
+	planted, ran = t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	testutil.WriteFiles(t, planted, map[string]string{"git": "#!/bin/sh\ntouch '" + ran + "'\nexit 1\n", "root-tools": ""})
+	if err := os.Chmod(filepath.Join(planted, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := toolpath.Mark
+	t.Cleanup(func() { toolpath.Mark = ""; toolpath.Enforce(); toolpath.Mark = old })
+	toolpath.Mark = filepath.Join(planted, "root-tools")
+	toolpath.Enforce()
+	t.Setenv("PATH", planted+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return planted, ran
+}
+
+// The runner's git is the root-owned one, and started from its resolved path it
+// still finds its helpers. Only where the run's user can write, it is refused.
+func TestHardenedGitResolvesFromRootOwnedPath(t *testing.T) {
+	repo, _ := setup(t)
+	planted, ran := enforceToolpath(t)
+	t.Cleanup(Harden())
+
+	// A fetch starts git's own helpers.
+	if _, err := repo.git(ctx, "fetch", "--quiet", "origin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the planted git ran")
+	}
+
+	t.Setenv("PATH", planted)
+	_, err := repo.git(ctx, "status")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(planted, "git")) {
+		t.Errorf("err = %v, want one naming the planted git", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the planted git ran")
+	}
+}
+
+func TestHardenedGitChildPathIsFiltered(t *testing.T) {
+	repo, _ := setup(t)
+	planted, _ := enforceToolpath(t)
+	t.Cleanup(Harden())
+
+	cmd, err := repo.Command(ctx, repo.processEnv(), "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := ""
+	for _, kv := range cmd.Env {
+		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
+			path = v
+		}
+	}
+	real, err := filepath.EvalSymlinks(planted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := filepath.SplitList(path)
+	if len(dirs) == 0 || slices.Contains(dirs, planted) || slices.Contains(dirs, real) {
+		t.Errorf("git's PATH = %q, want only directories the run's user cannot write", path)
+	}
 }
