@@ -141,7 +141,7 @@ checkout)
     ;;
   esac
   ;;
-add) ;;
+add | clean) ;;
 commit)
   case "$mode" in
   git-commit-fails)
@@ -151,6 +151,13 @@ commit)
   esac
   ;;
 push)
+  case "$mode" in
+  git-push-interrupted)
+    # The check's own shell is this fake's parent's parent or the parent itself.
+    kill -TERM "$PPID"
+    sleep 5
+    ;;
+  esac
   case "$mode" in
   git-push-fails)
     echo "fatal: the remote rejected the push" >&2
@@ -440,7 +447,7 @@ out("config-nonbaked-two.json", configure(("agent.model", "claude-sonnet-5"),
 
 # ------------------------------------------------------------------- policy
 policy = {"policy": {"allow_repos": ["github/acme-owner/chk610-sandbox"],
-                     "profiles": {"standard": {"provider": "github"}},
+                     "profiles": {"standard": {"cpu": 4, "memory": "8Gi"}},
                      "budget": {"mode": "observe"}}}
 out("policy.json", policy)
 p = clone(policy)
@@ -715,7 +722,7 @@ test_dry_run() {
   # A dry run touches nothing at all: not the cloud, not the repository, not even
   # the checkout's own config.
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "doctor" "dry run: no read is made"
-  expect_absent "$(cat "$dir/logs/gcloud.calls")" "run jobs" "dry run: the cloud is not read"
+  expect_absent "$(cat "$dir/logs/gcloud.calls")" "gcloud " "dry run: gcloud is never called"
   assert_no_launch "$dir" "dry run"
   assert_scratch_removed "$dir" "dry run"
 }
@@ -739,7 +746,8 @@ test_happy_path() {
   expect_row u2 "INFO — not measurable" "the happy path: U2"
   expect_row u3 "PASS — U3: the credentials service served the review's first model call with the credential 'default'" "the happy path: U3"
   expect_row u4 "INFO — not measurable" "the happy path: U4"
-  expect_row restore "PASS — pull request #$pr of $repo was opened by this check" "the happy path: the restore row"
+  expect_row restore "PASS — pull request #$pr of $repo (branch $branch)" "the happy path: the restore row"
+  expect_row restore "git -C $dir/sandbox branch -D $branch" "the happy path: the local branch is named"
   expect_row scratch-removed "PASS" "the happy path: the scratch row"
   expect_contains "$out" "CHECK 610 RESULT END (exit 0)" "the happy path: the end line"
   expect_absent "$out" "FAIL" "the happy path: no row fails"
@@ -1137,6 +1145,16 @@ test_a_commit_that_failed_is_not_measured() {
   assert_no_launch "$dir" "a commit that failed"
 }
 
+test_an_interrupt_after_the_branch_puts_the_checkout_back() {
+  local dir=$work/interrupted
+  prepare "$dir"
+  run_check "$dir" FAKE_MODE=git-push-interrupted
+  expect_status "$status" 130 "an interrupted push"
+  expect_row restore "INFO — branch $branch may be on $repo" "an interrupted push: what is left"
+  expect_row restore "git -C $dir/sandbox branch -D $branch" "an interrupted push: the local branch"
+  assert_checkout_left_clean "$dir" "an interrupted push"
+}
+
 test_a_push_that_failed_is_not_measured() {
   local dir=$work/push-failed
   prepare "$dir"
@@ -1503,6 +1521,7 @@ t test_gh_cannot_read_the_default_branch_is_not_measured
 t test_a_fetch_that_failed_is_not_measured
 t test_a_branch_that_could_not_be_cut_is_not_measured
 t test_a_commit_that_failed_is_not_measured
+t test_an_interrupt_after_the_branch_puts_the_checkout_back
 t test_a_push_that_failed_is_not_measured
 t test_a_pull_request_that_could_not_be_opened_is_not_measured
 t test_a_pull_request_number_that_could_not_be_read_is_not_measured

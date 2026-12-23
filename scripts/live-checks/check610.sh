@@ -186,6 +186,10 @@ REPO=""
 BASE_BRANCH=""
 ORIG_BRANCH=""
 BRANCH=""
+# What restore has to undo or name, each set before the command that makes it.
+OFF_BRANCH=""
+LOCAL_BRANCH=""
+PUSHED=""
 PR=""
 # The review's own run, read back from `fugaro review --json`: its id is minted by
 # the launcher (a review takes no --run-id), so it is read and never computed here,
@@ -248,14 +252,23 @@ restore() {
     fact restore PASS "this was a dry run: no pull request was opened, no command was given to fugaro, git, gh or gcloud, and nothing was created"
     return 0
   fi
-  if [ -n "$PR" ]; then
-    fact restore PASS "pull request #${PR} of ${REPO} was opened by this check (branch ${BRANCH}, one file, base ${BASE_BRANCH}) and is NOT removed, and the review run launched on it (${RUN_ID:-none}) is not undone: settle them yourself when you are done — 'gh pr close ${PR} --repo ${REPO} --delete-branch' (the review comment it carries goes with it). The checkout ${SANDBOX} is back on the branch it was on (${ORIG_BRANCH:-unknown}). This check created no cloud resource, wrote no record and touched no other repository"
+  local back="The checkout ${SANDBOX} is on the branch it was on (${ORIG_BRANCH:-unknown})"
+  local drop="git -C ${SANDBOX} branch -D ${BRANCH}"
+  if [ -n "$OFF_BRANCH" ]; then
+    fact restore FAIL "the checkout ${SANDBOX} could not be put back: run 'git -C ${SANDBOX} checkout ${ORIG_BRANCH}', then '${drop}'${PUSHED:+ and 'git -C ${SANDBOX} push origin --delete ${BRANCH}'}"
+  elif [ -n "$PR" ]; then
+    fact restore PASS "pull request #${PR} of ${REPO} (branch ${BRANCH}) and its review run (${RUN_ID:-none}) are left: run 'gh pr close ${PR} --repo ${REPO} --delete-branch' and '${drop}'. ${back}"
+  elif [ -n "$PUSHED" ]; then
+    fact restore INFO "branch ${BRANCH} may be on ${REPO}, with a pull request: run 'git -C ${SANDBOX} push origin --delete ${BRANCH}' (it closes one) and '${drop}'. ${back}"
+  elif [ -n "$LOCAL_BRANCH" ]; then
+    fact restore INFO "nothing was pushed; the local branch is left: run '${drop}'. ${back}"
   else
-    fact restore PASS "no pull request was opened and no run was launched, so nothing was created: it stopped before the pull request. This check creates no cloud resource, writes no record and touches no repository"
+    fact restore PASS "nothing was created: it stopped before the pull request"
   fi
 }
 
 cleanup() {
+  if [ -n "$OFF_BRANCH" ]; then pull_back; fi
   restore
   FACTS_CAPTURED=$(cat "$FACTS_FILE" 2>/dev/null || true)
   remove_scratch
@@ -354,8 +367,8 @@ config  argv: a `fugaro config show --json` document. Prints, for every workflow
         and `nonbaked=` naming the workflows that are NOT `baked` (an absent key is
         the baked default, config's own defaulting).
 policy  argv: the `fugaro project policy show --json` document, a repository and its
-        provider. Prints how many of its PROFILES admit the repository, whether the
-        PROJECT's allow_repos admits it, and the published budget mode.
+        provider. Prints its PROFILES' count (0 unless the
+        PROJECT's allow_repos admits the repository), whether it does, and the published budget mode.
 jobs    argv: the installation's job list. One `job=<name> appkey=present|absent`
         line per `fugaro-p-*` job: whether it mounts the GitHub App key, as an
         environment secret or a volume.
@@ -535,21 +548,9 @@ elif cmd == "policy":
     profiles = policy.get("profiles") or {}
     if not isinstance(profiles, dict):
         profiles = {}
-    names = []
-    for name in sorted(profiles):
-        pr = profiles.get(name) or {}
-        if not isinstance(pr, dict):
-            continue
-        # A profile admits only repositories of ITS OWN provider
-        # (projectpolicy.Admits, which compares the canonical's provider against the
-        # profile's): a profile serving another provider says nothing about this
-        # repository, and one that writes no list of its own falls back to the
-        # project's, which is nowhere near enough to count it.
-        if repo_provider and pr.get("provider") != repo_provider:
-            continue
-        eff = pr.get("allow_repos") or project
-        if any_admits(eff, canonical):
-            names.append(name)
+    # A published profile names no provider and no repositories: the project's
+    # admission covers every one.
+    names = list(profiles) if any_admits(project, canonical) else []
     print("proj_admits=%s" % ("yes" if any_admits(project, canonical) else "no"))
     print("profiles=%s" % len(names))
     print("profile_names=%s" % text(",".join(sorted(names)), 300))
@@ -954,7 +955,9 @@ git_in_sandbox() { # git_in_sandbox KEY GIT-ARGS...
 # only ever discard this check's own CHK610.md — never anything of yours.
 pull_back() {
   [ -n "$ORIG_BRANCH" ] || return 0
-  git -C "$SANDBOX" checkout --quiet --force "$ORIG_BRANCH" 2>/dev/null || true
+  # An interrupt can land before the add, leaving the file untracked.
+  git -C "$SANDBOX" clean --quiet --force -- CHK610.md 2>/dev/null || true
+  if git -C "$SANDBOX" checkout --quiet --force "$ORIG_BRANCH" 2>/dev/null; then OFF_BRANCH=""; fi
 }
 
 # step_pull: the pull request the review reviews. `fugaro review --pr N` reviews a
@@ -997,8 +1000,12 @@ step_pull() {
     unmeasured pull "git could not fetch ${BASE_BRANCH} from ${REPO}'s origin (exit ${BOUNDED_STATUS}): $(last_lines "$SCRATCH/git_fetch.err"). The branch this check pushes is cut from that commit, and one cut from a guess is a pull request nobody asked for"
     return 0
   fi
+  OFF_BRANCH=yes
+  LOCAL_BRANCH=yes
   git_in_sandbox git_branch checkout --quiet -B "$BRANCH" FETCH_HEAD
   if [ "$BOUNDED_STATUS" != 0 ]; then
+    OFF_BRANCH=""
+    LOCAL_BRANCH=""
     unmeasured pull "git could not cut the throwaway branch ${BRANCH} in $SANDBOX (exit ${BOUNDED_STATUS}): $(last_lines "$SCRATCH/git_branch.err")"
     return 0
   fi
@@ -1014,8 +1021,11 @@ step_pull() {
     unmeasured pull "git could not commit the throwaway file in $SANDBOX (exit ${BOUNDED_STATUS}): $(last_lines "$SCRATCH/git_commit.err"). The checkout is back on ${ORIG_BRANCH:-the branch it was on}"
     return 0
   fi
+  PUSHED=yes
   git_in_sandbox git_push push --quiet origin "HEAD:refs/heads/$BRANCH"
   rc=$BOUNDED_STATUS
+  # A push that answered with a failure left nothing; a timeout may have.
+  if [ "$rc" != 0 ] && [ "$BOUNDED_TIMED_OUT" != yes ]; then PUSHED=""; fi
   # The checkout goes back to the branch it was on, whatever the push did: the
   # review below resolves its recipe from this checkout and does not care which
   # branch it is on, and your tree is left as it was found.
@@ -1431,7 +1441,8 @@ CLI_TIMEOUT=${CHECK610_CLI_TIMEOUT_SECONDS:-180}
 # `fugaro` that reaches the cloud, so it must be the one on PATH when the check
 # started rather than one a later step could put there.
 FUGARO_BIN=$(command -v fugaro || true)
-ACCOUNT=$(gcloud config get-value account 2>/dev/null | head -n 1 || true)
+ACCOUNT=""
+if [ -z "$DRY_RUN" ]; then ACCOUNT=$(gcloud config get-value account 2>/dev/null | head -n 1 || true); fi
 case "$ACCOUNT" in
 "" | *@*) ;;
 *) ACCOUNT="" ;;
