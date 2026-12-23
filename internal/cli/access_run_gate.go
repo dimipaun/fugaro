@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -441,13 +440,18 @@ func (g accessRowGate) listed(rows []runview.Row) (kept []runview.Row, dropped i
 	if g.inert {
 		return rows, 0
 	}
-	patterns := slices.Clone(g.in.AllowRepos)
+	// Once per list: a plain entry of one admits nothing by another.
+	lists := [][]string{g.in.AllowRepos}
 	for _, grant := range g.in.Grants {
-		patterns = append(patterns, grant.Scope.Repos...)
+		if grant.User == g.caller {
+			lists = append(lists, grant.Scope.Repos)
+		}
 	}
 	for _, r := range rows {
 		if canonical, ok := accessRunRepo(rowSlug(r), r.Repo); ok {
-			g.projects.Want(patterns, canonical)
+			for _, patterns := range lists {
+				g.projects.Want(patterns, canonical)
+			}
 		}
 	}
 	for _, r := range rows {

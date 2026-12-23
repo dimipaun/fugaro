@@ -372,6 +372,8 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `git.pr.reviewers` | repo | reviewers are people of one repository; the owner kept it settable in a repository |
 | `git.pr.early_draft` | project, repo | the owner kept it settable in a repository |
 | `git.pr.checkpoints` | project, repo | the owner kept it settable in a repository |
+| `git.pr.title_pattern` | project, repo | the owner kept it settable in a repository |
+| `git.pr.title_fallback_prefix` | project, repo | the owner kept it settable in a repository |
 | `readonly_paths` | repo | the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it |
 | `agent.auth` | project, repo |  |
 | `agent.model` | project, override |  |
@@ -453,7 +455,7 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.commands.probe` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.rerun_failed` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.reports` | profile, repo | the owner kept it settable in a repository |
-| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. An entry may also set `shards` (the test shards that use it): it is restored just before the first of them runs, in test verifies only, and its `warm` runs then too, only while the agent has changed nothing. Run `fugaro update` before a profile uses `rollover`, `warm` or `shards` |
+| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. An entry may also set `shards` (the test shards that use it): it is restored just before the first of them runs, in test verifies only, and its `warm` runs then too, only while the agent has changed nothing. On a local run, `warm` and `mise install` reach the network only through an HTTP proxy: SSH does not work there. Run `fugaro update` before a profile uses `rollover`, `warm` or `shards` |
 | `workflows.*.secrets` | profile, repo | a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value |
 | `workflows.*.publications` | profile, repo |  |
 | `workflows.*.resources.cpu` | profile, repo |  |
@@ -484,6 +486,8 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `planning.decoupling` | project, repo | the owner kept it settable in a repository |
 | `security.patterns` | project, repo | it is a guardrail: the repo settings states the rows every repository of the project treats as security-sensitive and a repository can only add to them — the list in force is Fugaro's floor, then the project's rows, then the repository's, unioned by row name (D1506) — so neither layer can drop what another said, and `**` is refused in both because that is the layer's `always_level_3`. 0.22.0 decodes and validates both halves, and the readers resolve them: what a run matches a change against, what `fugaro security paths` prints and what `fugaro doctor` counts are that one resolution of the floor, the project's rows and the repository's, each row carrying the layer it came from (SC9). SC10 landed the other half: `always_level_3`, and the per-run request that goes with it, `fugaro run --security` — the task's own `security: true` — turn review level 3 on when the run resolves its levels; the owner kept it settable in a repository |
 <!-- scope-table:end -->
+
+`git.pr.title_pattern` is a regular expression a pull request title should match, in RE2 syntax (Go's): no lookaround, no backreferences. `git.pr.title_fallback_prefix` goes in front of a title that does not match it. A repository's value replaces the project's.
 
 `defaults.engines` is the project's catalog of engines (a name, an optional `extends`, one model per craft) and `defaults.engine` picks from it: `default`, `repos` and `areas`. Order, lowest to highest: the project default, a path rule, the repository's own entry, a rule that names the repository, then `--engine`. Write both with `fugaro engines set` and `use`; [multi-model.md](multi-model.md#engines) has the commands.
 

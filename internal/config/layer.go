@@ -597,6 +597,9 @@ type LayerPR struct {
 	Labels      []string `yaml:"labels"`
 	EarlyDraft  *bool    `yaml:"early_draft"`
 	Checkpoints *bool    `yaml:"checkpoints"`
+	// See PRSettings: a repository's own value replaces either.
+	TitlePattern        string `yaml:"title_pattern,omitempty"`
+	TitleFallbackPrefix string `yaml:"title_fallback_prefix,omitempty"`
 }
 
 // LayerAgent is defaults.agent.

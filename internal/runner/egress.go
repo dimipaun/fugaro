@@ -182,33 +182,36 @@ func (e *egress) handle(conn net.Conn) {
 		e.refuse(line, "not in the egress list")
 		return
 	}
-	ips, err := e.resolve(e.baseCtx, strings.ToLower(host))
-	if err != nil || len(ips) == 0 {
-		e.refuse(line, "cannot resolve")
-		return
-	}
-	for _, ip := range ips {
-		if egressAddressRefused(ip) || e.localRefused(ip) {
-			e.markListedRefused()
-			e.refuse(line, "resolves to a blocked address")
-			return
-		}
-	}
-	// The address checked is the address dialled: the host is never resolved
-	// again, and every address tried here was checked (R2).
-	var up net.Conn
-	for _, ip := range ips {
-		up, err = e.dial(e.baseCtx, "tcp", net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			break
-		}
-	}
-	if up == nil {
-		e.refuse(line, "unreachable")
+	up, err := e.dialChecked(e.baseCtx, host, port)
+	if err != nil {
+		e.refuse(line, err.Error())
 		return
 	}
 	defer up.Close()
 	egressRelay(conn, up)
+}
+
+// dialChecked resolves host and dials it, unless any address it has is one
+// this run refuses. The error is the refusal's reason.
+func (e *egress) dialChecked(ctx context.Context, host, port string) (net.Conn, error) {
+	ips, err := e.resolve(ctx, strings.ToLower(host))
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("cannot resolve")
+	}
+	for _, ip := range ips {
+		if egressAddressRefused(ip) || e.localRefused(ip) {
+			e.markListedRefused()
+			return nil, errors.New("resolves to a blocked address")
+		}
+	}
+	// The address checked is the address dialled: the host is never resolved
+	// again, and every address tried here was checked (R2).
+	for _, ip := range ips {
+		if up, err := e.dial(ctx, "tcp", net.JoinHostPort(ip.String(), port)); err == nil {
+			return up, nil
+		}
+	}
+	return nil, errors.New("unreachable")
 }
 
 // readTarget reads the connection's first line: "host:port", at most

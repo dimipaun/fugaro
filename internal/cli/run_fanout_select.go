@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -23,11 +24,27 @@ func selectFanOut(view *reposView, repos, globs []string) ([]string, error) {
 		}
 		picked[c] = true
 	}
+	var projects projectpolicy.ProjectResolver
+	if view.Allow.projects != nil {
+		projects = view.Allow.projects
+	}
+	var pins map[string]string
+	if view.Allow.policy != nil {
+		pins = view.Allow.policy.BitbucketProjectPins
+	}
 	for _, g := range globs {
 		pat := task.ASCIILower(g)
+		if view.Allow.projects != nil {
+			view.Allow.projects.Want([]string{pat}, known...)
+		}
 		n := 0
 		for _, c := range known {
-			if projectpolicy.MatchRepo(pat, c) || projectpolicy.MatchRepo(pat, projectpolicy.RepoName(c)) {
+			// A project glob matches no name: its repositories are asked for.
+			inProject, err := projectpolicy.AdmitRepoIn(context.Background(), projects, []string{pat}, pins, c)
+			if err != nil {
+				return nil, userErr("--repo-glob %q: %v", g, err)
+			}
+			if inProject || projectpolicy.MatchRepo(pat, c) || projectpolicy.MatchRepo(pat, projectpolicy.RepoName(c)) {
 				picked[c] = true
 				n++
 			}

@@ -208,14 +208,14 @@ func routeFactsOf(ctx context.Context, r *initRun, lc *localcfg.Config) (routeFa
 		unlooked:    map[string]error{},
 	}
 	if facts.bitbucket {
-		facts.lookUpProjects(ctx, lc)
+		facts.lookUpProjects(ctx, lc, r.bbProjects(lc))
 	}
 	return facts, nil
 }
 
 // lookUpProjects asks, once, about the Bitbucket repositories no plain pattern
 // reaches and a project pattern might.
-func (f routeFacts) lookUpProjects(ctx context.Context, lc *localcfg.Config) {
+func (f routeFacts) lookUpProjects(ctx context.Context, lc *localcfg.Config, projects *bbProjects) {
 	var lists [][]string
 	if t := f.policy.BitbucketToken; t != nil {
 		lists = append(lists, t.AllowRepos)
@@ -231,7 +231,6 @@ func (f routeFacts) lookUpProjects(ctx context.Context, lc *localcfg.Config) {
 			repos = append(repos, c)
 		}
 	}
-	projects := newBBProjects(lc)
 	projects.Want(slices.Concat(lists...), repos...)
 	for _, c := range slices.Sorted(slices.Values(repos)) {
 		for _, list := range lists {

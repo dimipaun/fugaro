@@ -164,14 +164,40 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		lines = append(lines, bulkRepoLine(m, initflow.RepoSkipped, bulkMalformedDetail))
 	}
 	var toRead []string
+	admits := newBBProjects(lc)
+	// The listing already says each repository's project. Asking again would
+	// spend the lookup budget on the same ones every run.
+	for _, l := range listed {
+		if l.uuid != "" {
+			admits.seed(l.canonical, projectpolicy.RepoProject{Key: l.key, UUID: l.uuid})
+		}
+	}
+	// A repository already enrolled is never asked about: the service's
+	// lookup budget would go on them every run.
+	for c, named := range candidates {
+		if _, ownerName, _ := strings.Cut(c, "/"); named || configRepoKey(local, ownerName) == "" {
+			admits.Want(node.AllowRepos, c)
+		}
+	}
 	for _, c := range slices.Sorted(maps.Keys(candidates)) {
 		provider, ownerName, _ := strings.Cut(c, "/")
+		var by string
+		var lookup error
+		if candidates[c] {
+			by, lookup = admittingEntry(ctx, admits, node.AllowRepos, node.BitbucketProjectPins, c)
+		}
+		var shared bool
+		if lookup == nil && (!candidates[c] || by != "") && configRepoKey(local, ownerName) == "" {
+			shared, lookup = infra.SharedRepoIn(ctx, admits, node, provider, ownerName)
+		}
 		switch {
-		case candidates[c] && !projectpolicy.AdmitRepo(node.AllowRepos, c):
+		case lookup != nil:
+			lines = append(lines, bulkRepoLine(c, initflow.RepoUnread, oneLineCLI(lookup.Error())))
+		case candidates[c] && by == "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoDone, "already enrolled"))
-		case !infra.SharedRepo(node, provider, ownerName):
+		case !shared:
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
 		default:
 			toRead = append(toRead, c)
@@ -180,7 +206,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if len(patterns) > 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), bulkCountLine(patterns, excluded+len(candidates), excluded, len(candidates)-len(toRead), len(toRead)))
 	}
-	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead, *o.noApply)
+	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead, *o.noApply, admits)
 	if err != nil {
 		return err
 	}
@@ -367,7 +393,7 @@ func bulkJudged(entry string, patterns []string, projects map[string][]creds.Per
 
 // bulkReadPlans reads the repositories one at a time, a line each on warn, and
 // builds each one's enrolment; a repository that cannot be enrolled gets its line instead.
-func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string, noApply bool) ([]reposEnrolment, []initflow.RepoLine, error) {
+func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string, noApply bool, admits *bbProjects) ([]reposEnrolment, []initflow.RepoLine, error) {
 	if len(toRead) == 0 {
 		return nil, nil, nil
 	}
@@ -377,6 +403,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 	if err != nil {
 		return nil, nil, err
 	}
+	allow.projects = admits // it already holds what the listing said
 	readNames := map[string]bool{}
 	var plans []reposEnrolment
 	var lines []initflow.RepoLine

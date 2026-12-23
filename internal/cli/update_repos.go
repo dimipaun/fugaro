@@ -458,6 +458,7 @@ func (e *initEngine) serviceMoves() {
 		return
 	}
 	e.moved = true
+	e.r.projects = nil // a lookup that failed before the move is asked again
 	e.reposState.forget()
 	// Lift's plan is read again only where it holds a repository it could not
 	// read: any other would print the same lines.

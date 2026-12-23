@@ -304,7 +304,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	}
 	// The rig has something to apply, so the installation's step is a tick
 	// carrying what it did, not a skip or a plan.
-	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "1 resource") {
+	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "1 cloud resource changed") {
 		t.Errorf("the stage that applied does not say so: %q\n%s", l, out)
 	}
 	path, log := onlyLog(t, "update")
@@ -897,7 +897,7 @@ func TestThePolicyStagesConfirmationIsNeverDrawnOver(t *testing.T) {
 	fakeTerminal(t)
 	writerAsTerminal(t)
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
+	f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
 	h := newMigrationRig(t, f, &initOptions{})
 	run := h.s.e.r
 	run.rep = report.New(report.Options{Out: h.out, Getenv: os.Getenv, IsTerminal: writerIsTerminal})

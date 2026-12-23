@@ -3,7 +3,9 @@ package github
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -73,6 +75,11 @@ func (p *Provider) Commit(ctx context.Context, ref string) (string, error) {
 		SHA string `json:"sha"`
 	}
 	if err := p.api.Do(ctx, "GET", p.repoPath("/commits/"+url.PathEscape(ref)), nil, &c); err != nil {
+		// GitHub answers a ref it does not have with a 422; a 404 is the repository.
+		var se *httpjson.StatusError
+		if errors.As(err, &se) && se.Status == http.StatusUnprocessableEntity && notFoundAnswerOf(se.Body) == notFoundRef {
+			return "", fmt.Errorf("%w: resolving %s: %w", ErrRefNotFound, at, err)
+		}
 		return "", fmt.Errorf("resolving %s: %w", at, err)
 	}
 	if c.SHA == "" {

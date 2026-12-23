@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -60,6 +62,9 @@ type Spec struct {
 	Context []string
 	// Publish is the item's own list of publications.
 	Publish []string
+	// PublicationInputs is what the attempt's launch pinned for the item's
+	// publications_from.
+	PublicationInputs []PublicationInput
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -86,7 +91,7 @@ func attemptSpec(s State, w WorkItem, runID string) Spec {
 	spec := SpecOf(w)
 	for _, it := range s.Intents {
 		if it.RunID == runID && IntentItem(it.ID) == w.ID {
-			spec.Context = it.Context
+			spec.Context, spec.PublicationInputs = it.Context, it.PublicationInputs
 		}
 	}
 	return spec
@@ -98,9 +103,9 @@ type RefPinner interface {
 	PinRef(ctx context.Context, itemRepo, repo, ref string) (string, error)
 }
 
-// ErrContextPin is an item whose context could not be pinned: nothing was
-// committed or started, and the cycle goes on without it.
-var ErrContextPin = errors.New("orchestrator: a context entry could not be pinned")
+// ErrContextPin is an item whose context or publications_from could not be
+// pinned: nothing was committed or started, and the cycle goes on without it.
+var ErrContextPin = errors.New("orchestrator: a context entry or publication could not be pinned")
 
 // Launcher starts one run for one attempt. It is handed the run id the state
 // has already recorded and returns the run id it started; a launcher that
@@ -648,10 +653,15 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		if err != nil {
 			return s, err
 		}
+		spec := attemptSpec(s, w, a.RunID)
+		// An intent with no pins would start the run without its inputs.
+		if len(spec.Context) != len(w.Context) || len(spec.PublicationInputs) != len(w.PublicationsFrom) {
+			return s, fmt.Errorf("%w: item %q: the recorded attempt pins nothing for its context or publications_from; cancel it and file it again", ErrContextPin, safetext.OneLine(w.ID))
+		}
 		if err := d.claim(ctx, s, w.ID); err != nil {
 			return s, err
 		}
-		return s, d.start(ctx, attemptSpec(s, w, a.RunID), a.RunID)
+		return s, d.start(ctx, spec, a.RunID)
 	case ActionAbandon:
 		return d.abandon(ctx, s, a, now)
 	}
@@ -691,9 +701,10 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 		return s, errors.New("orchestrator: the starter carries no launcher, no commit or no mint, and a start it cannot record is one it must not make")
 	}
 	var pins []string
+	var inputs []PublicationInput
 	if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
 		var err error
-		if pins, err = d.pins(ctx, s, w); err != nil {
+		if pins, inputs, err = d.pins(ctx, s, w); err != nil {
 			return s, fmt.Errorf("%w: item %q: %w", ErrContextPin, safetext.OneLine(w.ID), err)
 		}
 	}
@@ -704,7 +715,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	op := WorkItemOp{
 		ID:     a.ItemID,
 		RunID:  &runID,
-		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins},
+		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins, PublicationInputs: inputs},
 	}
 	if w, ok := s.Item(a.ItemID); ok && w.Phase != PhaseQueued {
 		// failed and blocked reach queued on their way to an attempt, and the
@@ -729,52 +740,95 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 
 // pins is w's context as a run reads it: a bare entry as it is, `@<ref>` as
 // the commit it names now, and `@item:` as its upstream's ready head, or bare
-// once that upstream is merged (D4876).
-func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, error) {
+// once that upstream is merged (D4876). Its publications_from are the versions
+// the same upstream records hold (D4878).
+func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []PublicationInput, error) {
+	// One read per upstream, so its head and its versions are of one run.
+	records := map[string]*runstore.Record{}
+	upstream := func(up WorkItem) (*runstore.Record, error) {
+		if rec, ok := records[up.ID]; ok {
+			return rec, nil
+		}
+		rec, err := d.Upstream(ctx, up.Repo, runIDsOf(s, up))
+		if err != nil {
+			return nil, err
+		}
+		records[up.ID] = rec
+		return rec, nil
+	}
 	var out []string
 	for _, entry := range w.Context {
 		repo, ref, id, err := ContextEntry(entry)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		switch {
 		case id != "":
 			up, ok := s.Item(id)
 			if !ok {
-				return nil, fmt.Errorf("its upstream %s is not an item", id)
+				return nil, nil, fmt.Errorf("its upstream %s is not an item", id)
 			}
 			if up.Phase == PhaseDone {
 				break
 			}
 			if up.Phase != PhaseReview {
-				return nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
+				return nil, nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
 			}
-			rec, err := d.Upstream(ctx, up.Repo, runIDsOf(s, up))
+			rec, err := upstream(up)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if rec == nil || rec.PushedHead == "" {
-				return nil, fmt.Errorf("its upstream %s has no ready run that pushed a commit", id)
+				return nil, nil, fmt.Errorf("its upstream %s has no ready run that pushed a commit", id)
 			}
 			ref = rec.PushedHead
 		case ref != "" && task.ContextEntryProblem(repo+"@"+ref) != "":
 			p, ok := d.Launcher.(RefPinner)
 			if !ok {
-				return nil, fmt.Errorf("this starter cannot pin %s@%s", repo, ref)
+				return nil, nil, fmt.Errorf("this starter cannot pin %s@%s", repo, ref)
 			}
 			if ref, err = p.PinRef(ctx, w.Repo, repo, ref); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		if ref != "" {
 			if problem := task.ContextEntryProblem(repo + "@" + ref); problem != "" {
-				return nil, fmt.Errorf("the commit %q for %s %s", safetext.OneLine(ref), repo, problem)
+				return nil, nil, fmt.Errorf("the commit %q for %s %s", safetext.OneLine(ref), repo, problem)
 			}
 			repo += "@" + ref
 		}
 		out = append(out, repo)
 	}
-	return out, nil
+	var inputs []PublicationInput
+	for _, entry := range w.PublicationsFrom {
+		id, name, _ := strings.Cut(entry, ":")
+		up, ok := s.Item(id)
+		if !ok {
+			return nil, nil, fmt.Errorf("its upstream %s is not an item", id)
+		}
+		if up.Phase != PhaseReview && up.Phase != PhaseDone {
+			return nil, nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
+		}
+		if slices.ContainsFunc(inputs, func(in PublicationInput) bool { return in.Name == name }) {
+			return nil, nil, fmt.Errorf("publications_from takes %s twice", name)
+		}
+		rec, err := upstream(up)
+		if err != nil {
+			return nil, nil, err
+		}
+		if rec == nil {
+			return nil, nil, fmt.Errorf("its upstream %s has no ready run", id)
+		}
+		p, found, err := rec.FindPublication(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found || (p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused) || !task.ValidPublicationVersion(p.Version) {
+			return nil, nil, fmt.Errorf("its upstream %s has no published %s", id, name)
+		}
+		inputs = append(inputs, PublicationInput{Name: name, Version: p.Version, Run: rec.RunID})
+	}
+	return out, inputs, nil
 }
 
 // start asks the launcher for one run id and refuses an answer that is not the

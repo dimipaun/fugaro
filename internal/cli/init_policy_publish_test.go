@@ -21,6 +21,7 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -28,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -48,6 +50,7 @@ func staleBudgetNode() map[string]any {
 		"allow_repos":                       []string{"bitbucket/acme/other", "github/acme/app"},
 		"accounts":                          fixtureSentinelAccounts(),
 		"bitbucket_token":                   map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true},
+		"providers":                         fixtureProviders(),
 	}
 }
 
@@ -970,7 +973,7 @@ func TestUpdatePolicyRecordsTheGenerationOfAMigrationOnlyWrite(t *testing.T) {
 func TestUpdatePolicyReseedWithAMigrationRecordsTheGenerationItWrote(t *testing.T) {
 	f := newProjectFixture(t, "")
 	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
-	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
+	f.db.Set(projectpolicy.PathShared(), derivedV3Node(map[string]any{
 		"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
 	}))
 	h := newMigrationRig(t, f, &initOptions{})
@@ -1183,7 +1186,7 @@ func TestUpdateStageAndTheExplicitDoorBuildTheSameNode(t *testing.T) {
 // are one write.
 func TestInstallationAtThePreviousVersionConvergesPolicyStage(t *testing.T) {
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
+	f.db.Set(projectpolicy.PathShared(), derivedV3Node(map[string]any{
 		"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
 	}))
 	h := newMigrationRig(t, f, &initOptions{})
@@ -2905,6 +2908,7 @@ func TestUpdateSeedsNothingWhenTheNodeCarriesNeitherBlock(t *testing.T) {
 // the node would keep the URL it has and the operator's edit would never reach a
 // run.
 func TestUpdatePublishesTheCloneURLsTheConfigStates(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, "clone_urls:\n  github/acme/app: https://github.com/acme/app\n")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
@@ -2974,6 +2978,7 @@ func TestUpdatePublishesTheCloneURLsTheConfigStates(t *testing.T) {
 // publish did not honour would be the same silent no-op the review found, one
 // step further on.
 func TestUpdateTakesThePublishedBlockAwayWhenTheConfigWritesAnEmptyOne(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, "")
 	nodeWithCloneURLs(t, f)
 	setConfig(t, f, func(s string) string { return s + "clone_urls: {}\n" })
@@ -4113,7 +4118,7 @@ func fillValue(v reflect.Value) {
 func TestPolicyLooseningFailsClosedOnAnUnknownMember(t *testing.T) {
 	classified := []string{"budget", "orchestrator", "image_egress", "pause", "followup", "default_claude_account",
 		"claude_account_stages", "crafts", "craft_credentials", "craft_pools", "credentials", "bitbucket_project_pins",
-		"image_catalog", "image_map", "repo_images", "workflow_images"}
+		"image_catalog", "image_map", "repo_images", "workflow_images", "local_runs"}
 	fields := map[string]int{}
 	typ := reflect.TypeFor[projectpolicy.Policy]()
 	for i := range typ.NumField() {
@@ -4210,7 +4215,7 @@ func TestPolicyLooseningCountsADerivedVerifierAccount(t *testing.T) {
 func TestUnattendedMigrationOnlyUpdateStillPublishes(t *testing.T) {
 	noTerminalCron(t)
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
+	f.db.Set(projectpolicy.PathShared(), derivedV3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5},
 		"allow_repos": []string{"github/acme/app"}}))
 	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
 	if err != nil {
@@ -4225,7 +4230,7 @@ func TestUnattendedGradeMigrationStillPublishes(t *testing.T) {
 	noTerminalCron(t)
 	f := newProjectFixture(t, "")
 	node := staleBudgetNodeAt(5)
-	node["model_grades"] = map[string]any{"standard": map[string]any{"model": "claude-sonnet-4-6"}}
+	node["model_grades"] = map[string]any{"strong": map[string]any{"model": "claude-sonnet-4-6"}}
 	f.db.Set(projectpolicy.PathShared(), node)
 	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
 	if err != nil {
@@ -4263,5 +4268,226 @@ func TestManagedAgentUpdateRefusedForADerivedMember(t *testing.T) {
 	var agent *initflow.AgentError
 	if err := m.refuseGrantsInAnAgentSession(initflow.Conditions{Agent: "CLAUDECODE"}); !errors.As(err, &agent) {
 		t.Errorf("err = %v, want the agent refusal", err)
+	}
+}
+
+// localRunsNodeOf is a policy that carries only a local_runs block.
+func localRunsNodeOf(mode projectpolicy.LocalRunsMode, repos projectpolicy.LocalRunsRepos) *projectpolicy.Policy {
+	p := &projectpolicy.Policy{}
+	if mode != "" || repos != nil {
+		p.LocalRuns = &projectpolicy.LocalRuns{Mode: mode, Repos: repos}
+	}
+	return p
+}
+
+// TestRaisingLocalRunsModeIsLoosening: absent is off, so every step up takes
+// the loosening fence and every step down, removal included, does not.
+func TestRaisingLocalRunsModeIsLoosening(t *testing.T) {
+	steps := []projectpolicy.LocalRunsMode{"", projectpolicy.LocalRunsNoSecrets, projectpolicy.LocalRunsAll}
+	for i, was := range steps {
+		for j, now := range steps {
+			got := policyLoosening(localRunsNodeOf(was, nil), localRunsNodeOf(now, nil))
+			var members []string
+			for _, c := range got {
+				if strings.HasPrefix(c.Member, "local_runs") {
+					members = append(members, c.Member)
+				}
+			}
+			if (j > i) != (len(members) == 1) {
+				t.Errorf("%q -> %q: %v", was, now, members)
+			}
+		}
+	}
+}
+
+// TestLocalRunsModeRepoTightensOnly: lifting a repository's tightening is a
+// loosening, and a file silent about a repository keeps the node's entry.
+func TestLocalRunsModeRepoTightensOnly(t *testing.T) {
+	const repo = "github/acme/my.app"
+	old := localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsOff})
+	for _, now := range []*projectpolicy.Policy{
+		localRunsNodeOf(projectpolicy.LocalRunsAll, nil),
+		localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsAll}),
+	} {
+		if got := policyLoosening(old, now); len(got) != 1 || got[0].Member != "local_runs.repos."+repo {
+			t.Errorf("lifting the entry: %v", got)
+		}
+	}
+	lc := &localcfg.Config{LocalRuns: localcfg.LocalRuns{Repos: map[string]projectpolicy.LocalRunsMode{"github/acme/other": projectpolicy.LocalRunsOff}}}
+	got := localRunsForPublish(lc, old.LocalRuns)
+	if got.Mode != projectpolicy.LocalRunsAll || got.Repos[repo] != projectpolicy.LocalRunsOff || got.Repos["github/acme/other"] != projectpolicy.LocalRunsOff {
+		t.Errorf("a file silent about a repository dropped its entry: %+v", got)
+	}
+}
+
+// TestLocalRunsModeOperatorOnly: a coding agent's session may tighten the mode
+// and never raise it (from off included), and may set this machine's cap.
+func TestLocalRunsModeOperatorOnly(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	before := readFileString(t, path)
+	out, _, err := execute(t, "settings", "set", "local_runs.mode", "no-secrets")
+	settingsKeptWriteIsRefused(t, err, out, "local_runs.mode", "what a laptop may hold")
+	if readFileString(t, path) != before {
+		t.Error("the refused write changed the config")
+	}
+	for _, args := range [][]string{
+		{"local_runs.max_jobs", "8"},
+		{"local_runs.repos.github/acme/my.app", "off"},
+	} {
+		if out, _, err := execute(t, "settings", "set", args[0], args[1]); err != nil {
+			t.Fatalf("settings set %v: %v\n%s", args, err, out)
+		}
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lc.LocalRuns.MaxJobs != 8 || lc.LocalRuns.Repos["github/acme/my.app"] != projectpolicy.LocalRunsOff {
+		t.Errorf("local_runs = %+v", lc.LocalRuns)
+	}
+}
+
+// TestLocalRunsModeShownPerRepository: the repository's row is what the node
+// holds that repository to.
+func TestLocalRunsModeShownPerRepository(t *testing.T) {
+	r := &settingsRead{node: localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{"github/acme/app": projectpolicy.LocalRunsOff})}
+	row, _ := settings.Lookup("local_runs.mode")
+	for name, want := range map[string]string{"Acme/App": "off", "acme/other": "all"} {
+		if got := r.localRunsRepoRow(setting{}, row, repoRead{name: name}); got.Value != want {
+			t.Errorf("%s: %q, want %q", name, got.Value, want)
+		}
+	}
+}
+
+// TestLocalRunsModeAgentPublishRefused: an explicit publish is no way around
+// the session's refusal, a first publish included.
+func TestLocalRunsModeAgentPublishRefused(t *testing.T) {
+	const repo = "github/acme/app"
+	node := func(mode projectpolicy.LocalRunsMode, own projectpolicy.LocalRunsMode) *projectpolicy.Policy {
+		return localRunsNodeOf(mode, projectpolicy.LocalRunsRepos{repo: own})
+	}
+	for name, tc := range map[string]struct{ old, new *projectpolicy.Policy }{
+		"mode raised":   {localRunsNodeOf("", nil), localRunsNodeOf(projectpolicy.LocalRunsNoSecrets, nil)},
+		"entry lifted":  {node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff), node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsAll)},
+		"first publish": {nil, localRunsNodeOf(projectpolicy.LocalRunsAll, nil)},
+	} {
+		if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", tc.old, tc.new); err == nil {
+			t.Errorf("%s: not refused", name)
+		}
+		if err := refuseLocalRunsInAnAgentSession("", tc.old, tc.new); err != nil {
+			t.Errorf("%s: the owner was refused: %v", name, err)
+		}
+	}
+	if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", nil, localRunsNodeOf(projectpolicy.LocalRunsOff, nil)); err != nil {
+		t.Errorf("publishing off was refused: %v", err)
+	}
+	lines := policyLines(node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff))
+	if lines["local_runs.mode"] != "all" || lines["local_runs.repos."+repo] != "off" {
+		t.Errorf("the diff leaves local_runs out: %v", lines)
+	}
+}
+
+// TestLocalRunsModeExplicitPublishInAgentSession: the fence is on the command.
+func TestLocalRunsModeExplicitPublishInAgentSession(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: all\n")
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session's first publish of local_runs was not refused: %v", err)
+	}
+}
+
+// TestLocalRunsModeRepoEntryStepsAndFence: a repository's entry owes the
+// publish however its name is spelled, and a session may state "off" only.
+func TestLocalRunsModeRepoEntryStepsAndFence(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	for _, repo := range []string{"github/acme/app", "github/acme/my.app"} {
+		key := "local_runs.repos." + repo
+		steps := apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: key}, writersTableStore(settingsLayerLocal))
+		if !slices.Equal(steps, []string{initflow.Policy}) {
+			t.Errorf("%s owes %v, want the policy step", key, steps)
+		}
+		before := readFileString(t, path)
+		out, _, err := execute(t, "settings", "set", key, "all")
+		settingsKeptWriteIsRefused(t, err, out, key, "what a laptop may hold")
+		if readFileString(t, path) != before {
+			t.Errorf("%s: the refused write changed the config", key)
+		}
+		if out, _, err := execute(t, "settings", "set", key, "off", "--no-apply"); err != nil {
+			t.Errorf("%s off: %v\n%s", key, err, out)
+		}
+	}
+}
+
+// TestLocalRunsModeAgentPublishRaisesExistingNode: the fence reads the node.
+func TestLocalRunsModeAgentPublishRaisesExistingNode(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: no-secrets\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the owner's publish: %v\n%s", err, out)
+	}
+	before := nodeOf(t, f.db)
+	// The publish moved local_runs to the local half, so the owner's own write
+	// is what states the raise there.
+	if out, _, err := execute(t, "settings", "set", "local_runs.mode", "all", "--no-apply"); err != nil {
+		t.Fatalf("the owner's write: %v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session raised the mode: %v", err)
+	}
+	if nodeOf(t, f.db) != before {
+		t.Error("the refused publish moved the node")
+	}
+}
+
+// TestPolicyLooseningSkipsAnEnrolledRepository: reach the project's own
+// accounts and token gain over a repository the published allow_repos already
+// admits is enrolment's widening, not this write's; a named account's is not.
+func TestPolicyLooseningSkipsAnEnrolledRepository(t *testing.T) {
+	node := func(account string, reach ...string) *projectpolicy.Policy {
+		return &projectpolicy.Policy{
+			AllowRepos:     []string{"github/acme/*", "bitbucket/acme/*"},
+			Accounts:       map[string]projectpolicy.Account{account: projectpolicy.NewAccount(reach)},
+			BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: reach},
+		}
+	}
+	for _, account := range []string{config.ProviderKeyAccount, config.AnthropicKeyAccount} {
+		old := node(account, "github/acme/app")
+		if got := policyLooseningBetween(old, node(account, "github/acme/app", "github/acme/new"), nil); len(got) != 0 {
+			t.Errorf("%s: an admitted repository counted: %+v", account, got)
+		}
+		if got := policyCeilingNames(policyLooseningBetween(old, node(account, "github/acme/app", "github/other/new"), nil)); got != "accounts, bitbucket_token" {
+			t.Errorf("%s: a repository nothing admits = %q", account, got)
+		}
+	}
+	old, now := node("team", "github/acme/app"), node("team", "github/acme/app", "github/acme/new")
+	if got := policyCeilingNames(policyLooseningBetween(old, now, nil)); got != "accounts" {
+		t.Errorf("a named account = %q, want accounts", got)
+	}
+}
+
+// TestUpdateReseedWithNoTerminalCutsTheDerivedMembers: a re-seed's migration
+// publishes nothing derived from this machine's file with nobody present.
+func TestUpdateReseedWithNoTerminalCutsTheDerivedMembers(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "verifier_accounts: [verifier@acme.iam.gserviceaccount.com]\n")
+	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
+		"allow_repos": []string{"github/acme/app"}}))
+	blockBudgetConfig(t, f)
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if p := publishedPolicy(t, f); p.Version != projectpolicy.Version || len(p.VerifierAccounts) != 0 {
+		t.Errorf("version %d, verifiers %v:\n%s", p.Version, p.VerifierAccounts, out)
+	}
+	if !strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("no line says why:\n%s", out)
 	}
 }

@@ -108,9 +108,7 @@ func newLaunchService(t *testing.T, answers map[string]ticketAnswer) *launchServ
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.Close)
 
-	prev := http.DefaultTransport
-	http.DefaultTransport = s.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prev })
+	trustServer(t, s.Server)
 	return s
 }
 

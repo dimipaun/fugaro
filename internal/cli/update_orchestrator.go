@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // update_orchestrator.go is the resident orchestrator's writer (mobile plan
@@ -60,10 +64,8 @@ func (e *initEngine) orchestratorVerdict(doc []byte, image string) (write bool, 
 	if b := e.lc.Budget; b != nil {
 		names = append(names, b.FirebaseProject)
 	}
-	for _, n := range names {
-		if orchestrator.NeverBelong(n) != nil {
-			return false, n + " is the owner's own installation"
-		}
+	if n := orchestratorNeverHere(names...); n != "" {
+		return false, n + " is the owner's own installation"
 	}
 	held, err := infra.OrchestratorRecorded(doc)
 	switch {
@@ -223,4 +225,50 @@ func orchestratorInstallLabel(wrote bool) string {
 		return " (this release's credentials service and the resident orchestrator)"
 	}
 	return " (this release's credentials service)"
+}
+
+// orchestratorNeverHere is the first of names the orchestrator's never-list
+// covers, or "" when it covers none. A var so a whole-update test can name its
+// fixture installation the owner's own.
+var orchestratorNeverHere = func(names ...string) string {
+	for _, n := range names {
+		if n != "" && orchestrator.NeverBelong(n) != nil {
+			return n
+		}
+	}
+	return ""
+}
+
+// forgetOrchestratorRetired takes what the retirement's plan may not destroy
+// out of the state before that plan, on an installation the never-list covers:
+// the pairing key and, unless the mobile service keeps them, the mailbox key and
+// ring. Each stays in the cloud; Terraform just stops managing it.
+func (r *initRun) forgetOrchestratorRetired(ctx context.Context, t *tf.TF, wd *infra.Workdir) {
+	fail := func(err error) {
+		r.warn(fmt.Sprintf("the orchestrator's keys stay in Terraform's state, so this plan refuses to retire it: %s", safetext.FieldErr(err)))
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		fail(err)
+		return
+	}
+	want, err := infra.OrchestratorRetireForget(vars)
+	if err != nil {
+		fail(err)
+		return
+	}
+	st, err := t.ShowState(ctx)
+	if err != nil {
+		fail(err)
+		return
+	}
+	held := slices.DeleteFunc(want, func(a string) bool { return !slices.Contains(st.Addresses(), a) })
+	if len(held) == 0 {
+		return
+	}
+	if _, _, err := infra.RemoveFromState(ctx, t.StateRm, held); err != nil {
+		fail(err)
+		return
+	}
+	fmt.Fprintln(r.w, "retiring the resident orchestrator, which never runs on this installation; its pairing key and signing key are kept")
 }

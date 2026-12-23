@@ -251,6 +251,14 @@ func runProjectReposStatus(cmd *cobra.Command, o *projectReposOptions, args []st
 	return reposStatusPrint(cmd.OutOrStdout(), doc, asJSON)
 }
 
+// pins are the view's published project pins, nil where no policy was read.
+func (r *reposStatusReads) pins() map[string]string {
+	if r.view == nil || r.view.Allow.policy == nil {
+		return nil
+	}
+	return r.view.Allow.policy.BitbucketProjectPins
+}
+
 // reposStatusReads carries what more than one row reads, so a screen that shows
 // every repository asks each store once rather than once per row.
 type reposStatusReads struct {
@@ -396,6 +404,10 @@ func reposStatusRowEnrolmentOf(canonical string) doctorCheck {
 // the App's private key and the network and is refused in an agent's session;
 // this row answers what the stores this program already holds say.
 func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+	if why := row.Published.State; why != "" {
+		return doctorCheck{ID: reposStatusRowApp, Severity: "warning",
+			Problem: cappedLine(why), Fix: "rerun when the credentials service answers"}
+	}
 	if !row.Published.Admitted {
 		return doctorCheck{ID: reposStatusRowApp,
 			Problem: fmt.Sprintf("the published allow-list admits no entry for %s, so a run of it is refused before it mints a git token", pluginwire.Printable(row.Canonical)),
@@ -417,11 +429,18 @@ func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
 
 // gitNameNeeded is whether the repository's own configuration calls for the git
 // credential: its GitHub App, or a Bitbucket token the published node admits it to.
-func gitNameNeeded(lc *localcfg.Config, repo, name string) bool {
+func gitNameNeeded(ctx context.Context, lc *localcfg.Config, pins map[string]string, repo, name string) bool {
 	if name == config.GitHubAppKeySecret {
 		return lc.Repos[repoConfigKey(lc, repo)].GitHubAppID != ""
 	}
-	return bitbucketAdmits(lc, repo)
+	return maybeProxied(ctx, lc, pins, repo)
+}
+
+// maybeProxied is bitbucketAdmits with a failed lookup read as needed: the row
+// then checks the credential rather than calling the repository unadmitted.
+func maybeProxied(ctx context.Context, lc *localcfg.Config, pins map[string]string, repo string) bool {
+	admitted, err := bitbucketAdmits(ctx, newBBProjects(lc), lc, pins, repo)
+	return admitted || err != nil
 }
 
 // reposStatusRowCredentialOf is the row the whole order exists for: the
@@ -450,7 +469,7 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 	if held, read := reads.bundleHolds(ctx, want); held {
 		return doctorCheck{ID: reposStatusRowCredential, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("%s's %s is held in the credentials bundle", pluginwire.Printable(row.Canonical), pluginwire.Printable(want))}
-	} else if read && lc.CredentialsService != nil && (want != config.BitbucketSecret || bitbucketAdmits(lc, repo)) {
+	} else if read && lc.CredentialsService != nil && (want != config.BitbucketSecret || maybeProxied(ctx, lc, reads.pins(), repo)) {
 		// A Bitbucket repository the node leaves out is not proxied, yet its jobs
 		// still mount their own container: the checks below read that one.
 		// Runs are served from the bundle: a container copy is not what they read.
@@ -458,7 +477,7 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 		if slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
 			bundleFix = selfCommand() + " update" // copies the container into the bundle (G21)
 		}
-		if !gitNameNeeded(lc, repo, want) {
+		if !gitNameNeeded(ctx, lc, reads.pins(), repo, want) {
 			// An installation holding no git credential is valid until a repository needs one.
 			return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
 				Problem: fmt.Sprintf("the credentials bundle holds no %s, and %s does not need one yet", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),
@@ -875,7 +894,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 	var refusal error
 	var jobName string
 	for _, name := range names {
-		profile, entry, err := resolveProfileJob(lc, pol, name, defs[name], row.Provider, localName)
+		profile, entry, err := resolveProfileJob(ctx, lc, reads.view.Allow.projects, pol, name, defs[name], row.Provider, localName)
 		if err != nil {
 			refused, refusal = append(refused, pluginwire.Printable(name)), err
 			continue

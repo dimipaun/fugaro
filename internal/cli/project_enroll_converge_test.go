@@ -34,6 +34,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1011,6 +1012,13 @@ func TestReposAddNeedsNoTerminal(t *testing.T) {
 	r := enrolRig(t)
 	noAgentSession(t)
 	noTerminal(t)
+	// A node in step with the config, so the enrolment is the only change.
+	n := addPolicyNode()
+	reach := map[string]any{"allow_repos": []string{"github/owner/repo-a"}}
+	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
+	n["profiles"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
+	n["verifier_accounts"] = []string{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
+	r.db.Set(projectpolicy.PathShared(), n)
 	enrolAsksNothing(t, r)
 }
 

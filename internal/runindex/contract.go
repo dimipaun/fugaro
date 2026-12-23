@@ -258,6 +258,9 @@ type Summary struct {
 	// failed fold leaves the stamp where it was and the next sweep re-reads
 	// what it could not fold.
 	FoldedThrough *time.Time `json:"folded_through,omitempty"`
+	// Discovery is the discovery the walk that completed the index ran beside.
+	// Below the current one, runs may be missing and the sweep walks once.
+	Discovery int `json:"discovery,omitempty"`
 	// UpdatedAt is when the summary was last written.
 	UpdatedAt time.Time `json:"updated_at"`
 	// Runs is every run the index carries, and States counts them by how they

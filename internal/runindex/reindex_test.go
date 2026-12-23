@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -356,6 +357,35 @@ func (e *foldEnv) bucketWrite(t *testing.T, slug, run, name string) {
 	t.Helper()
 	if err := e.bucket.WriteAll(context.Background(), "runs/"+slug+"/"+run+"/"+name, []byte("x"), nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSweepRewalksAnIndexBuiltByTheOldDiscovery(t *testing.T) {
+	e := newFoldEnv(t)
+	e.reindexTwoRuns()
+	if _, err := e.walk(e.now); err != nil {
+		t.Fatal(err)
+	}
+	walks := func() bool {
+		rep, err := e.index().Sweep(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep.Walk != nil
+	}
+	for i := 0; walks(); i++ {
+		if i == 5 {
+			t.Fatal("every sweep walks: the walk left no discovery mark")
+		}
+	}
+	if _, err := e.index().FS.Patch(context.Background(), SummaryCollection, SummaryDocument, map[string]any{}, firestore.Clear("discovery")); err != nil {
+		t.Fatal(err)
+	}
+	if !walks() {
+		t.Fatal("a complete index with no discovery mark was folded, not walked")
+	}
+	if walks() {
+		t.Fatal("the walk left no discovery mark, so every sweep walks")
 	}
 }
 

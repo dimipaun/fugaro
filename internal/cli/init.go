@@ -791,6 +791,9 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 // initRun is one run of the converge, whichever front door it is (task
 // W2.1: the verb it used to name was `init`, which is a tombstone now).
 type initRun struct {
+	// projects is this run's one Bitbucket project lookup (bbProjects).
+	projects *bbProjects
+
 	cmd *cobra.Command
 	o   *initOptions
 	w   io.Writer // the human-readable account: stdout, or stderr with --json
@@ -945,6 +948,12 @@ type initRun struct {
 	// (repositoryStage's did). "" on every other path, which is every path that
 	// applied a root.
 	enrolmentNote string
+	// localWrites, rootsRetired and repoEdits are what the repository stage
+	// reads to tell a change from a re-run: local config writes, repository
+	// roots retired, and each repository entry "added", "removed" or "updated".
+	localWrites  int
+	rootsRetired int
+	repoEdits    map[string]string
 	// licence is the licence renewal job as the installation root's last
 	// completion decided it (licenceJob): the block that root's plan is written
 	// from, and nil where this installation deploys no coordinator job. It is
@@ -1206,6 +1215,9 @@ type initRun struct {
 	// call's own outcome beside the pair above, and what the stage says
 	// "unchanged" for.
 	rootSkipped bool
+	// extraCounts is what a stage's applies changed outside res.Changes, which
+	// is --json's and stays the installation root's: the summary adds the two.
+	extraCounts infra.PlanCounts
 	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
 	// taken down (D3450, D3456), or a plan the guard left because a run is
@@ -4700,9 +4712,15 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 	// data-bearing under D1551, so the run is refused and the installation stops
 	// converging — the same shape as the four above, and the same one missed
 	// update.
-	for _, prev := range documents {
-		if vars, err = infra.CarriedOrchestrator(vars, prev); err != nil {
-			return nil, userErr("reading the installation's tfvars: %v", err)
+	//
+	// Except where the never-list covers the installation: the service refuses
+	// to start there, so a carried block fails every apply. Dropping it retires
+	// the orchestrator (installRoot forgets the pairing key and admits the rest).
+	if orchestratorNeverHere(spec.FugaroProject, spec.Project) == "" {
+		for _, prev := range documents {
+			if vars, err = infra.CarriedOrchestrator(vars, prev); err != nil {
+				return nil, userErr("reading the installation's tfvars: %v", err)
+			}
 		}
 	}
 	// And the licence renewal job's block (K4.2), the last of the keys this spec
@@ -5263,6 +5281,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err != nil {
 		return outs, false, err
 	}
+	orchestratorRetiring := orchestratorNeverHere(spec.FugaroProject, spec.Project) != ""
 	// What the installation already is: its name may not change, and an
 	// unnamed one is named only on request. Before any plan.
 	var prior infra.InstallationOutputs
@@ -5308,6 +5327,10 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// Nothing records a cleanup that was switched on, so say when the
 		// default puts it back in dry-run.
 		r.warn("registry cleanup is on (or off) in the installation, and this plan puts it back to dry-run: pass --registry-cleanup=on or off to keep it")
+	}
+	// After keepStateHeldBlocks, whose mobile switch decides the mailbox key.
+	if orchestratorRetiring && !r.o.planOnly {
+		r.forgetOrchestratorRetired(ctx, t, wd)
 	}
 	// The cycle the retry runs again (propagationRetry): plan, the managed
 	// gate (or the guard and the confirmation), apply. Every pass plans
@@ -5382,6 +5405,11 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// infra.CatalogCheckRecordsRowsAllowDelete).
 		identity = append(identity, infra.BuildIdentityRecordsRowsAllowDelete(plan)...)
 		identity = append(identity, infra.CatalogCheckRecordsRowsAllowDelete(plan)...)
+		// The resident orchestrator retired from an installation its never-list
+		// covers: the account, its grants, the service and the tick go.
+		if orchestratorRetiring {
+			identity = append(identity, infra.OrchestratorRetireAllowDelete(plan)...)
+		}
 		// The addresses of the project jobs this run retired on the way in:
 		// their instances are out of the state, so the plan's own deletes at
 		// them are the service accounts and grants the retired jobs owned, and
@@ -5616,7 +5644,7 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 	holds := func(prefix string) bool {
 		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
 	}
-	orchestrator, mobile := holds("google_service_account.orchestrator"), holds("google_service_account.mobile")
+	orchestrator, mobile := holds("google_service_account.orchestrator") && orchestratorNeverHere(lc.Name, lc.GCPProject) == "", holds("google_service_account.mobile")
 	if !orchestrator && !mobile {
 		return nil
 	}
@@ -5976,6 +6004,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	r.projects.retry()
 	// An earlier step of this run (the catalog guard, the default profile) may
 	// have rewritten the file since it was read: build on its bytes, or the
 	// write would drop that edit and the stale-write check would refuse it.
@@ -6511,6 +6540,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
 	}
+	r.noteLocalWrite(old, data)
 	fmt.Fprintf(r.stageDetail(), "wrote %s\n", path)
 	for _, note := range migrationNotes {
 		fmt.Fprintf(r.stageDetail(), "note: %s\n", note)
@@ -7455,7 +7485,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	in.Policy = repoPolicyInput(lc, p, found, err)
 	policyHoldCause := repoPolicyHoldCause(lc, err)
 	if o.forget {
-		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
+		shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), in.Policy, cfg.Git.Provider, repo)
+		if err != nil {
+			return userErr("%v; nothing was forgotten", err)
+		}
+		if shared {
 			// M7, D2312 as amended: a repository a deployed profile admits has
 			// no root of its own for this door to have applied, so removing it
 			// is the config change alone.
@@ -7540,7 +7574,14 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// decided by; a read that could not be made names nothing, so nothing is
 	// dropped — the direction both halves fail in.
 	in.CopiedWorkflowSecrets = r.workflowSecretsCopiedForPlan(ctx, lc)
+	in.Projects = r.bbProjects(lc)
 	if spec, err = infra.Repo(in); err != nil {
+		// A failed project lookup skips this repository, never the update.
+		var lookup *bbLookupError
+		if errors.As(err, &lookup) {
+			r.warn(lookup.Error() + "; its entry is left as it was")
+			return finish()
+		}
 		return initErr(err)
 	}
 	printWorkflowWarnings(r, spec)

@@ -211,7 +211,7 @@ func TestUpdateMigratesAV3PolicyNodeAfterConfirmation(t *testing.T) {
 func TestUpdateMigrationTakesNoTypedName(t *testing.T) {
 	t.Run("a person at the terminal", func(t *testing.T) {
 		f := newProjectFixture(t, "")
-		f.db.Set(projectpolicy.PathShared(), v3Node(nil))
+		f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
 		h := newMigrationRig(t, f, &initOptions{})
 		fakeTerminal(t)
 		h.cmd.SetIn(strings.NewReader("not-the-project\n"))
@@ -232,7 +232,7 @@ func TestUpdateMigrationTakesNoTypedName(t *testing.T) {
 	})
 	t.Run("nobody at the terminal", func(t *testing.T) {
 		f := newProjectFixture(t, "")
-		f.db.Set(projectpolicy.PathShared(), v3Node(nil))
+		f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
 		h := newMigrationRig(t, f, &initOptions{})
 		noTerminal(t)
 		h.cmd.SetIn(iotest.ErrReader(errors.New("stdin was read")))
@@ -803,7 +803,6 @@ func TestPolicyStageMigratesImageMap(t *testing.T) {
 // own row was read as a difference like any other, the re-seed was offered for a
 // member the node has no value of, and every later update refused the same file.
 func TestUpdateConvergesAStaleGenerationWithAnImageMap(t *testing.T) {
-	fakeTerminal(t) // the publish also adds the file's providers, a loosening
 	f := newProjectFixture(t, imageMapConfigYAML)
 	node := currentPolicyNode()
 	withDerivedBitbucketBlock(t, f, node)
@@ -1667,6 +1666,7 @@ func TestUpdatePolicyMigrationETagConflictWritesNothing(t *testing.T) {
 }
 
 func TestUpdateMigrationDerivesTheBitbucketBlockFromLocalConfig(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, bitbucketTokenConfig)
 	f.db.Set(projectpolicy.PathShared(), v3Node(v3NodeMountingTheBitbucketToken()))
 	h := newMigrationRig(t, f, &initOptions{})
@@ -1718,6 +1718,7 @@ func TestUpdateMigrationDerivesTheBitbucketBlockFromLocalConfig(t *testing.T) {
 // (policyConfigDrift → publishPlanFor) rather than through the migration chain
 // alone — the half the reviewer found uncovered.
 func TestUpdateConvergesALocalConfigThatMountsTheBitbucketToken(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, bitbucketTokenConfig)
 	node := v3Node(v3NodeMountingTheBitbucketToken())
 	node["budget"] = map[string]any{"mode": "enforce", "per_run_usd": 9}
@@ -1771,6 +1772,7 @@ func TestUpdateFirstPublishesALocalConfigThatMountsTheBitbucketToken(t *testing.
 // to say where it came from. A node that states its own list keeps it: that
 // list is the node's, and this machine's config is not its to replace.
 func TestUpdateMigrationCarriesBitbucketAPIRoots(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	const roots = "bitbucket_api_roots: [https://api.bitbucket.example/2.0]\n"
 	f := newProjectFixture(t, roots)
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
@@ -1802,6 +1804,7 @@ func TestUpdateMigrationCarriesBitbucketAPIRoots(t *testing.T) {
 }
 
 func TestUpdateMigrationKeepsHandEditedAllowListWhileDeriving(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, bitbucketTokenConfig)
 	node := v3Node(v3NodeMountingTheBitbucketToken())
 	node["allow_repos"] = []string{"github/acme/app", "github/acme/un-enrolled-on-purpose"}
@@ -1854,6 +1857,7 @@ func TestUpdateMigrationKeepsAHandEditedCrashReportSwitch(t *testing.T) {
 // out of the migration carrying it. Without the derivation the node migrates
 // cleanly and the project's Bitbucket runs fail closed afterwards.
 func TestUpdateMigrationDerivesTheBlockWhenNoProfileMountsTheToken(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, bitbucketTokenWithoutAProfile)
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
 	h := newMigrationRig(t, f, &initOptions{})
@@ -1963,7 +1967,17 @@ func currentPolicyNode() map[string]any {
 		"mobile":                            defaultMobileNode(),
 		projectpolicy.MobileCrashReportsKey: projectpolicy.DefaultMobileCrashReports,
 		"accounts":                          fixtureSentinelAccounts(),
+		"providers":                         fixtureProviders(),
+		"bitbucket_token":                   map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true},
 	}
+}
+
+// fixtureProviders is projectProvidersYAML as a publish writes it on the node.
+func fixtureProviders() map[string]any {
+	return map[string]any{"openrouter": map[string]any{
+		"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer",
+		"secret": "openrouter-key", "models": []string{"deepseek/*"}, "require_zdr": false, "price_policy": "highest", "allow_data_to": []string{"*"},
+	}}
 }
 
 // fixtureSentinelAccounts is the accounts block every node this release
@@ -2306,7 +2320,7 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	run := func(t *testing.T, managed, terminal, ask bool, marker string) (*migrationRig, *projectFixture, error) {
 		t.Helper()
 		f := newProjectFixture(t, "")
-		f.db.Set(projectpolicy.PathShared(), v3Node(nil))
+		f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
 		h := newMigrationRig(t, f, &initOptions{ask: ask})
 		if ask {
 			// The flag is what the sanctioned question reads, and --ask is only
@@ -2439,7 +2453,7 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	})
 	t.Run("a managed project whose owner answered the question", func(t *testing.T) {
 		f := newProjectFixture(t, "")
-		f.db.Set(projectpolicy.PathShared(), v3Node(nil))
+		f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
 		h := newMigrationRig(t, f, &initOptions{ask: true})
 		h.cmd.Flags().Bool("ask", true, "")
 		fakeTerminal(t)

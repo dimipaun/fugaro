@@ -54,10 +54,18 @@ func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string,
 		return nil, "", false, needCheckout
 	}
 	// Shared-ness is judged as if admitted: the admission below is this run's own.
-	admitted := projectpolicy.AdmitRepo(node.AllowRepos, canonical)
+	projects := newBBProjects(lc)
+	admitted, err := projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, node.BitbucketProjectPins, canonical)
+	if err != nil {
+		return nil, "", false, userErr("%v; nothing was changed", err)
+	}
 	asAdmitted := *node
 	asAdmitted.AllowRepos = append(slices.Clone(node.AllowRepos), canonical)
-	if !infra.SharedRepo(&asAdmitted, provider, ownerName) {
+	shared, err := infra.SharedRepoIn(ctx, projects, &asAdmitted, provider, ownerName)
+	if err != nil {
+		return nil, "", false, userErr("%v; nothing was changed", err)
+	}
+	if !shared {
 		return nil, "", false, needCheckout
 	}
 	if agentMarker(os.Getenv, processTerminal()) != "" {

@@ -7,13 +7,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runview"
 )
 
 // fakeProjects stands in for the person route.
@@ -136,6 +142,129 @@ func TestBBProjectsOneCallPerCommand(t *testing.T) {
 	}
 }
 
+func TestUnadmittedHonoursProject(t *testing.T) {
+	const a, b = "bitbucket/ws/a", "bitbucket/ws/b"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	lc := &localcfg.Config{Repos: map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}, "ws/b": {Provider: "bitbucket"}}}
+	useFakeProjects(t, &fakeProjects{keys: map[string]string{a: "core", b: "archive"}})
+	got, err := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, nil, p)
+	if err != nil || !slices.Equal(got, []string{b}) {
+		t.Fatalf("refused %v, %v; want b alone", got, err)
+	}
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	got, err = policyRefusedRepos(context.Background(), newBBProjects(lc), lc, nil, p)
+	if err == nil || len(got) != 0 {
+		t.Fatalf("refused %v, %v; want none and the reason", got, err)
+	}
+}
+
+// The default entry is withheld as "not admitted" only for a repository no
+// pattern admits; a failed project lookup is its own answer.
+func TestUnadmittedReposHonoursProjectPatterns(t *testing.T) {
+	const a, b = "bitbucket/ws/a", "bitbucket/ws/b"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	lc := &localcfg.Config{
+		Repos:    map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}, "ws/b": {Provider: "bitbucket"}},
+		Profiles: map[string]config.JobProfile{"default": {}},
+	}
+	useFakeProjects(t, &fakeProjects{keys: map[string]string{a: "core", b: "archive"}})
+	got, unlooked, err := unadmittedRepos(context.Background(), newBBProjects(lc), lc, p)
+	if err != nil || len(unlooked) != 0 || !slices.Equal(got, []string{b}) {
+		t.Fatalf("unadmitted %v, unlooked %v, %v; want b alone", got, unlooked, err)
+	}
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	got, unlooked, err = unadmittedRepos(context.Background(), newBBProjects(lc), lc, p)
+	if err == nil || len(got) != 0 || !slices.Equal(unlooked, []string{a, b}) {
+		t.Fatalf("unadmitted %v, unlooked %v, %v; want both unlooked", got, unlooked, err)
+	}
+}
+
+// A repository a plain entry admits costs no read of the budget.
+func TestBBProjectsWantSkipsPlainlyAdmitted(t *testing.T) {
+	const only = "bitbucket/ws/zz"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	var listed []string
+	for i := range 60 {
+		listed = append(listed, fmt.Sprintf("bitbucket/ws/r%02d", i))
+	}
+	p.AllowRepos = append(p.AllowRepos, listed...)
+	f := &fakeProjects{keys: map[string]string{only: "core"}}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	got, err := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, append(listed, only), p)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("refused %v, %v; want none", got, err)
+	}
+	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{only}) {
+		t.Fatalf("asked %v, want %s alone", f.asked, only)
+	}
+}
+
+// A name that is not canonical is judged by name alone and never sent.
+func TestBBProjectsNeverAsksNonCanonical(t *testing.T) {
+	const good = "bitbucket/ws/a"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	f := &fakeProjects{keys: map[string]string{good: "core"}}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	odd := []string{"bitbucket/ws/Upper", "bitbucket/ws/*", "bitbucket/ws/a.git"}
+	got, err := policyRefusedRepos(context.Background(), newBBProjects(lc), lc, append([]string{good}, odd...), p)
+	if err != nil || !slices.Equal(got, odd) {
+		t.Fatalf("refused %v, %v; want %v", got, err, odd)
+	}
+	if len(f.asked) != 1 || !slices.Equal(f.asked[0], []string{good}) {
+		t.Fatalf("asked %v, want %s alone", f.asked, good)
+	}
+}
+
+// A lookup that failed before the service moved is asked again after it.
+func TestServiceMovesDropsFailedProjectLookups(t *testing.T) {
+	const a = "bitbucket/ws/a"
+	f := &fakeProjects{err: errors.New("boom")}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	e := &initEngine{r: &initRun{o: &initOptions{}}}
+	ctx := context.Background()
+	if _, err := e.r.bbProjects(lc).RepoProject(ctx, a); err == nil {
+		t.Fatal("want a failed lookup")
+	}
+	f.err, f.keys = nil, map[string]string{a: "core"}
+	e.serviceMoves()
+	if p, err := e.r.bbProjects(lc).RepoProject(ctx, a); err != nil || p.Key != "core" {
+		t.Fatalf("after the move = %+v, %v", p, err)
+	}
+}
+
+// One update shares one resolver: it asks in batches the route takes, and a
+// failure is asked again only once the service has been deployed.
+func TestBBProjectsUpdateResolver(t *testing.T) {
+	f := &fakeProjects{err: errors.New("boom")}
+	useFakeProjects(t, f)
+	lc := &localcfg.Config{}
+	run := &initRun{}
+	r := run.bbProjects(lc)
+	var repos []string
+	for i := range personProjectsBatch + 1 {
+		repos = append(repos, fmt.Sprintf("bitbucket/ws/r%03d", i))
+	}
+	r.Want([]string{"bitbucket/ws/core/*"}, repos...)
+	ctx := context.Background()
+	if _, err := r.RepoProject(ctx, repos[0]); err == nil || len(f.asked) != 2 {
+		t.Fatalf("%v after %d calls; want both batches to fail", err, len(f.asked))
+	}
+	f.asked, f.err, f.keys = nil, nil, map[string]string{}
+	for _, repo := range repos {
+		f.keys[repo] = "core"
+	}
+	run.projects.retry()
+	if p, err := run.bbProjects(lc).RepoProject(ctx, repos[0]); err != nil || p.Key != "core" {
+		t.Fatalf("after retry = %+v, %v", p, err)
+	}
+	if len(f.asked) != 2 || len(f.asked[0]) != personProjectsBatch || len(f.asked[1]) != 1 {
+		t.Fatalf("%d calls, want %d then 1", len(f.asked), personProjectsBatch)
+	}
+}
+
 // batchProjects refuses above the service's cap, and fails the ask holding fail.
 type batchProjects struct {
 	fakeProjects
@@ -171,6 +300,81 @@ func TestBBProjectsAsksInBatches(t *testing.T) {
 		}
 		if _, err := b.RepoProject(context.Background(), repos[256]); (err != nil) != (fail != "") || len(f.asked) != 2 {
 			t.Errorf("%s: the last name = %v after %d asks", name, err, len(f.asked))
+		}
+	}
+}
+
+// The launch asks once, though the two policy lists admit differently.
+func TestBBProjectsLaunchAsksOnce(t *testing.T) {
+	f := &fakeProjects{keys: map[string]string{projectCanon: "core"}}
+	var names []string
+	for i := range 5 {
+		name := fmt.Sprintf("workspace-a/lib%d", i)
+		names, f.keys["bitbucket/"+name] = append(names, name), "core"
+	}
+	useFakeProjects(t, f)
+	lb := newLaunchBudget(t, "enforce")
+	publishPolicy(t, lb, `{"version":9,"allow_repos":["bitbucket/workspace-a/*"],"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/core/*"],"proxy":true}}`)
+	err := launchPolicyGates(context.Background(), fileEnv(t, lb.cloudFixture), mustSlug("bitbucket", proxiedRepo), bbContextSpec(names...), "app", false, false, io.Discard)
+	if err != nil || len(f.asked) != 1 || len(f.asked[0]) != 6 {
+		t.Fatalf("%v; asked %v, want one call for all six", err, f.asked)
+	}
+}
+
+// A listing asks once, for the policy's list and the caller's grant alike.
+func TestBBProjectsListingAsksOnce(t *testing.T) {
+	f := &fakeProjects{keys: map[string]string{}}
+	var rows []runview.Row
+	for i := range 40 {
+		repo := fmt.Sprintf("ws/r%02d", i)
+		f.keys["bitbucket/"+repo] = "core"
+		rows = append(rows, runview.Row{Run: mustSlug("bitbucket", repo) + "/" + budgetRun, Repo: repo})
+	}
+	useFakeProjects(t, f)
+	g := accessRowGate{ctx: context.Background(), projects: newBBProjects(&localcfg.Config{}), caller: accessOperator,
+		in: accesslib.Input{AllowRepos: []string{"bitbucket/ws/*"}, Grants: []accesslib.Grant{{User: accessOperator, Role: accesslib.RoleViewer,
+			Scope: accesslib.Scope{Kind: accesslib.ScopeRepos, Repos: []string{"bitbucket/ws/core/*"}}}}}}
+	kept, dropped := g.listed(rows)
+	if len(kept) != 40 || dropped != 0 || len(f.asked) != 1 || len(f.asked[0]) != 40 {
+		t.Fatalf("kept %d, dropped %d, asked %d times; want all 40 after one call", len(kept), dropped, len(f.asked))
+	}
+}
+
+// update answers more repositories than the route reads in an hour from one
+// listing, and a failed listing falls back to the route (D4750).
+func TestBBProjectsUpdateSeedsFromListing(t *testing.T) {
+	var repos, listed []string
+	keys := map[string]string{}
+	for i := range 61 {
+		repo := fmt.Sprintf("bitbucket/ws/r%02d", i)
+		repos, keys[repo] = append(repos, repo), "core"
+		listed = append(listed, `"`+repo+`"`)
+	}
+	for name, status := range map[string]int{"listed": http.StatusOK, "listing failed": http.StatusServiceUnavailable} {
+		calls := 0
+		service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"bitbucket_projects":[{"key":"core","uuid":"{u}","repositories":[%s]}]}`, strings.Join(listed, ","))
+		}))
+		t.Cleanup(service.Close)
+		was := appPersonCheck
+		appPersonCheck = func(*localcfg.Config) (*creds.ServicePersonCheck, error) {
+			return &creds.ServicePersonCheck{URL: service.URL, HTTP: service.Client(), IDToken: func(context.Context) (string, error) { return "person-token", nil }}, nil
+		}
+		t.Cleanup(func() { appPersonCheck = was })
+		f := &fakeProjects{keys: keys}
+		useFakeProjects(t, f)
+
+		r := (&initRun{}).bbProjects(&localcfg.Config{})
+		r.Want([]string{"bitbucket/ws/core/*"}, repos...)
+		for _, repo := range repos {
+			if p, err := r.RepoProject(context.Background(), repo); err != nil || p.Key != "core" {
+				t.Fatalf("%s: %s = %+v, %v", name, repo, p, err)
+			}
+		}
+		if want := map[bool]int{true: 0, false: 1}[status == http.StatusOK]; calls != 1 || len(f.asked) != want {
+			t.Errorf("%s: %d listings and %d route asks, want 1 and %d", name, calls, len(f.asked), want)
 		}
 	}
 }

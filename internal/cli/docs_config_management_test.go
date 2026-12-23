@@ -498,8 +498,8 @@ const (
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 592
-	cfmAllowlistNamed = 129
+	cfmRegistryRows   = 599
+	cfmAllowlistNamed = 132
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -786,6 +786,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // P1 of docs/upstream-handoff/ is the last mover, by seven rows and by none:
 // `publications`, a repository's and a profile's, written by hand.
+//
+// T1 of docs/pr-title-pattern/ is the last mover, by four rows and by four: the
+// two `git.pr.title_*` keys in both spellings.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

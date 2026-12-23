@@ -119,6 +119,29 @@ func workflowImagesForPublish(lc *localcfg.Config, published projectpolicy.Workf
 	return effective
 }
 
+// localRunsForPublish overlays this file's local_runs mode and repository
+// entries on the node's, so a file silent about them (or about one repository)
+// never drops what another machine published.
+func localRunsForPublish(lc *localcfg.Config, node *projectpolicy.LocalRuns) *projectpolicy.LocalRuns {
+	var out projectpolicy.LocalRuns
+	if node != nil {
+		out.Mode, out.Repos = node.Mode, maps.Clone(node.Repos)
+	}
+	if lc.LocalRuns.Mode != "" {
+		out.Mode = lc.LocalRuns.Mode
+	}
+	for repo, mode := range lc.LocalRuns.Repos {
+		if out.Repos == nil {
+			out.Repos = projectpolicy.LocalRunsRepos{}
+		}
+		out.Repos[repo] = mode
+	}
+	if out.Mode == "" && len(out.Repos) == 0 {
+		return nil
+	}
+	return &out
+}
+
 // policyConfigDrift is the members of the published node the local config is
 // the source of and that the node does not carry, in the order a diff reads.
 //
@@ -161,6 +184,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		}
 		out = append(out, d)
 	}
+	add("local_runs", localRunsForPublish(lc, p.LocalRuns), p.LocalRuns, false)
 	// The file's own mode is asked through the vocabulary (AB8a): the word the
 	// mode's vocabulary dropped (D3009) is no mode of its own — a file that
 	// spells it asks for the mode it means, which is the mode the migration has
@@ -1084,6 +1108,7 @@ type policyCeiling struct {
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
+		"local_runs.mode",
 		"orchestrator.max_running", "orchestrator.batch_size", "orchestrator.spawn_per_minute",
 		"orchestrator.spawn_per_hour", "orchestrator.spawn_per_day",
 	}
@@ -1133,6 +1158,10 @@ func policyCeilingValues(p *projectpolicy.Policy) map[string]string {
 	out := make(map[string]string, len(policyCeilingMembers))
 	if p == nil {
 		return out
+	}
+	out["local_runs.mode"] = string(projectpolicy.LocalRunsOff)
+	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
+		out["local_runs.mode"] = string(p.LocalRuns.Mode)
 	}
 	out["budget.mode"] = p.Budget.Mode
 	out["budget.per_run_usd"] = formatFloat(p.Budget.PerRunUSD)
@@ -1220,9 +1249,32 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 		}
 	}
+	out = append(out, policyLocalRunsRepoWidening(old, new)...)
 	out = append(out, policyEgressWidening(old, new)...)
 	out = append(out, policyPinWidening(old, new)...)
 	return append(out, policyContinueWidening(old, new)...)
+}
+
+// policyLocalRunsRepoWidening is the repositories whose own tightening the new
+// node lifts: the entry's mode rose, or the entry is gone.
+func policyLocalRunsRepoWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || old.LocalRuns == nil {
+		return nil
+	}
+	var out []policyCeiling
+	for _, repo := range slices.Sorted(maps.Keys(old.LocalRuns.Repos)) {
+		was := old.LocalRuns.Repos[repo]
+		now := projectpolicy.LocalRunsAll // no entry: the project's mode alone decides
+		if new != nil && new.LocalRuns != nil {
+			if m, ok := new.LocalRuns.Repos[repo]; ok {
+				now = m
+			}
+		}
+		if now.Looser(was) {
+			out = append(out, policyCeiling{Member: "local_runs.repos." + repo, Was: string(was), Now: string(now)})
+		}
+	}
+	return out
 }
 
 // continueSteps maps a block's continue steps to their expiry.
@@ -1754,6 +1806,10 @@ func (m *policyMigration) judged() (old, new *projectpolicy.Policy, err error) {
 	default:
 		new, err = decodedNode(m.moved)
 	}
+	if err == nil && m.pub != nil && m.pub.pol != nil {
+		// Not part of the node: the pin comparison reads them off the publisher's.
+		new.SecretRuleRepos, new.SecretRulesUnread = m.pub.pol.SecretRuleRepos, m.pub.pol.SecretRulesUnread
+	}
 	return old, new, err
 }
 
@@ -1782,6 +1838,7 @@ func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	if old == nil || new == nil {
 		return nil
 	}
+	new = withoutAdmittedReach(old, new)
 	a, b := unreadByClassifiers(old, new), unreadByClassifiers(new, old)
 	var out []policyCeiling
 	for _, key := range slices.Sorted(maps.Keys(projectpolicy.KnownTopLevelKeys)) {
@@ -1789,6 +1846,52 @@ func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: key})
 		}
 	}
+	return out
+}
+
+// withoutAdmittedReach is new without the repositories the project's own
+// accounts and Bitbucket token gained that the published allow_repos already
+// admits: enrolment widened those, not this write (owner, 2026-12-22). Named
+// accounts, and an account or block the node does not carry, stay strict.
+func withoutAdmittedReach(old, new *projectpolicy.Policy) *projectpolicy.Policy {
+	kept := func(was, now []string) []string {
+		out := slices.DeleteFunc(slices.Clone(now), func(r string) bool {
+			return !slices.Contains(was, r) && widenedAllowList(old.AllowRepos, []string{r}) == ""
+		})
+		if slices.Equal(was, out) {
+			return was
+		}
+		return out
+	}
+	c := *new
+	c.Accounts = maps.Clone(new.Accounts)
+	for _, name := range []string{config.ProviderKeyAccount, config.AnthropicKeyAccount} {
+		was, had := old.Accounts[name]
+		now, has := new.Accounts[name]
+		if had && has {
+			now.AllowDataTo = kept(was.AllowDataTo, now.AllowDataTo)
+			c.Accounts[name] = now
+		}
+	}
+	if old.BitbucketToken != nil && new.BitbucketToken != nil {
+		token := *new.BitbucketToken
+		token.AllowRepos = kept(old.BitbucketToken.AllowRepos, token.AllowRepos)
+		c.BitbucketToken = &token
+	}
+	return &c
+}
+
+// unreadPools is the pools both sides name, without what the craft classifier
+// reads, in name order.
+func unreadPools(pools, other []config.Pool) []config.Pool {
+	var out []config.Pool
+	for _, pool := range pools {
+		if slices.ContainsFunc(other, func(q config.Pool) bool { return q.Name == pool.Name }) {
+			pool.Members, pool.Strategy, pool.Owner, pool.AllowedUsers, pool.LegacyOpen = nil, "", "", nil, false
+			out = append(out, pool)
+		}
+	}
+	slices.SortFunc(out, func(a, b config.Pool) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
@@ -1802,7 +1905,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	// Which repository an image is for moves on most updates (D4850).
 	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
 	c.DefaultClaudeAccount, c.ClaudeAccountStages = "", nil
-	c.Followup, c.CraftCredentials, c.BitbucketProjectPins = nil, nil, nil
+	c.Followup, c.CraftCredentials, c.BitbucketProjectPins, c.LocalRuns = nil, nil, nil, nil
 	if p.Orchestrator != nil {
 		o := *p.Orchestrator
 		o.MaxRunning, o.BatchSize, o.SpawnPerMinute, o.SpawnPerHour, o.SpawnPerDay = 0, 0, 0, 0, 0
@@ -1838,14 +1941,16 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 			c.Credentials = &cred
 		}
 	}
-	c.CraftPools = nil
-	for _, pool := range p.CraftPools {
-		if slices.ContainsFunc(other.CraftPools, func(q config.Pool) bool { return q.Name == pool.Name }) {
-			pool.Members, pool.Strategy, pool.Owner, pool.AllowedUsers, pool.LegacyOpen = nil, "", "", nil, false
-			c.CraftPools = append(c.CraftPools, pool)
+	c.CraftPools = unreadPools(p.CraftPools, other.CraftPools)
+	if p.ModelRouting != nil {
+		routed := *p.ModelRouting
+		var theirs []config.Pool
+		if other.ModelRouting != nil {
+			theirs = other.ModelRouting.Pools
 		}
+		routed.Pools = unreadPools(routed.Pools, theirs)
+		c.ModelRouting = &routed
 	}
-	slices.SortFunc(c.CraftPools, func(a, b config.Pool) int { return strings.Compare(a.Name, b.Name) })
 	var doc map[string]json.RawMessage
 	b, err := json.Marshal(&c)
 	if err == nil {
@@ -2514,6 +2619,21 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				lc.Followup.Trusted = slices.Clone(p.Followup.Trusted)
 				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
+		case "local_runs":
+			// The node wins: splice what it states, and name what a splice
+			// cannot take out of the file.
+			node := p.LocalRuns
+			if node == nil {
+				node = &projectpolicy.LocalRuns{}
+			}
+			if lc.LocalRuns.Mode != "" && lc.LocalRuns.Mode != node.Mode {
+				set(member, []string{"local_runs", "mode"}, string(node.Mode), func() { lc.LocalRuns.Mode = node.Mode })
+			}
+			for _, repo := range slices.Sorted(maps.Keys(lc.LocalRuns.Repos)) {
+				if mode := node.Repos[repo]; mode != lc.LocalRuns.Repos[repo] {
+					set(member, []string{"local_runs", "repos", repo}, string(mode), func() { lc.LocalRuns.Repos[repo] = mode })
+				}
+			}
 		case "base_branch":
 			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.SetBaseBranch(p.BaseBranch) })
 		case "mobile", projectpolicy.MobileCrashReportsKey:

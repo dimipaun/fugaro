@@ -401,10 +401,10 @@ func imageMapMembersCheck(lc *localcfg.Config) []doctorCheck {
 // about a name no provider could be admitted under, never about the provider a
 // run of it will actually carry, which is a repository's own file and not this
 // node's question.
-func layerRigorRepoAdmissionCheck(lc *localcfg.Config, names []string, p *projectpolicy.Policy) *doctorCheck {
+func layerRigorRepoAdmissionCheck(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, names []string, p *projectpolicy.Policy) *doctorCheck {
 	var refused []string
 	for _, name := range names {
-		if !layerRigorRepoAdmitted(lc, p.AllowRepos, name) {
+		if !layerRigorRepoAdmitted(ctx, projects, lc, p, name) {
 			refused = append(refused, name)
 		}
 	}
@@ -419,7 +419,13 @@ func layerRigorRepoAdmissionCheck(lc *localcfg.Config, names []string, p *projec
 // layerRigorRepoAdmitted reports whether the allow-list admits the repository a
 // project layer's rigor block names, by the reading
 // layerRigorRepoAdmissionCheck sets out.
-func layerRigorRepoAdmitted(lc *localcfg.Config, allow []string, name string) bool {
+// A failed project lookup counts as admitted: doctor's pin check says it failed.
+func layerRigorRepoAdmitted(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, p *projectpolicy.Policy, name string) bool {
+	allow := p.AllowRepos
+	admits := func(canonical string) bool {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, projects, allow, p.BitbucketProjectPins, canonical)
+		return ok || err != nil
+	}
 	c, err := task.CanonicalRepo(name)
 	if err != nil {
 		// Not a repository name at all, so no entry can admit it: the layer's
@@ -430,7 +436,7 @@ func layerRigorRepoAdmitted(lc *localcfg.Config, allow []string, name string) bo
 	if lc != nil {
 		if r, ok := lc.Repos[repoConfigKey(lc, c)]; ok && r.Provider != "" {
 			if q, err := projectpolicy.Canonical(r.Provider, c); err == nil {
-				return projectpolicy.AdmitRepo(allow, q)
+				return admits(q)
 			}
 		}
 	}
@@ -445,7 +451,8 @@ func layerRigorRepoAdmitted(lc *localcfg.Config, allow []string, name string) bo
 			return true
 		}
 	}
-	return false
+	// A project entry's segments do not line up with a bare name's.
+	return admits("bitbucket/" + c)
 }
 
 // layerDrift compares the repository's last run with the published layer.

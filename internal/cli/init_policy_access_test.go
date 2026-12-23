@@ -307,6 +307,7 @@ func TestUpdatePolicyStageBitbucketNeedIsForANodeBelowTheFloor(t *testing.T) {
 	star := []string{"*"}
 	current := currentPolicyNode()
 	current["allow_repos"] = star
+	delete(current, "bitbucket_token")
 	raw, err := json.Marshal(current)
 	if err != nil {
 		t.Fatal(err)

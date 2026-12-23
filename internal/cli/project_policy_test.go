@@ -2062,11 +2062,11 @@ func TestRemovalWarningSaysWhatTheNextRunDoes(t *testing.T) {
 		"pattern, a star inside the removed pattern": {[]string{"github/acme/a*", "github/acme/a*b"}, "github/acme/a*b", true, "github/acme/a*"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, by := admittedBy(tc.allow, tc.arg)
+			got, by, _ := admittedBy(nil, nil, tc.allow, tc.arg)
 			if got != tc.still || by != tc.admitting {
 				t.Fatalf("admittedBy(%v, %q) = (%v, %q), want (%v, %q)", tc.allow, tc.arg, got, by, tc.still, tc.admitting)
 			}
-			w := removalWarning(tc.allow, tc.arg)
+			w := removalWarning(nil, nil, tc.allow, tc.arg)
 			if !strings.Contains(w, tc.arg) {
 				t.Errorf("the warning does not name the entry: %q", w)
 			}
@@ -2199,10 +2199,10 @@ func TestProjectReposRmWithoutAnythingElseAdmittingSaysItStopsRuns(t *testing.T)
 // removalWarning's last sentence: this test fails, reading "its runs are
 // refused from now on" while github/acme/* is on the list.
 func TestProjectReposRmTheWildcardSaysWhatIsLeft(t *testing.T) {
-	if got := removalWarning([]string{"*"}, "*"); !strings.Contains(got, "refused from now on") || !strings.Contains(got, "only entry") {
+	if got := removalWarning(nil, nil, []string{"*"}, "*"); !strings.Contains(got, "refused from now on") || !strings.Contains(got, "only entry") {
 		t.Errorf("removing the only entry = %q, want it to say every run is refused", got)
 	}
-	if got := removalWarning([]string{"*", "github/acme/*"}, "*"); strings.Contains(got, "refused from now on") {
+	if got := removalWarning(nil, nil, []string{"*", "github/acme/*"}, "*"); strings.Contains(got, "refused from now on") {
 		t.Errorf("removing the wildcard with a pattern left = %q, want no claim that runs stop", got)
 	} else if !strings.Contains(got, "github/acme/*") {
 		t.Errorf("the confirmation does not name the entry that still admits its own: %q", got)
