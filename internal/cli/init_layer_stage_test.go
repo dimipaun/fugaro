@@ -892,6 +892,7 @@ func rigorObject(t *testing.T, r *layerStageRig) (string, bool) {
 // anchor keys and the mode) and the object is that file's bytes, published
 // through the stage `fugaro update` already publishes with.
 func TestSetupWritesTheRigorAnswerAndPublishesItInTheSameRun(t *testing.T) {
+	fakeTerminal(t)
 	r := newRigorStageRig(t, "", "", "", string(rigor.Critical))
 	ctx := context.Background()
 	if _, err := r.s.Apply(ctx, initflow.Env{Yes: true}); err != nil {
@@ -961,6 +962,7 @@ func rerunStage(t *testing.T, r *layerStageRig) {
 // (setupRigorRefusal), so the project would run the built-in pro with nobody
 // having chosen it and `fugaro rigor set` as the only way back.
 func TestTheLayerStageWritesTheRigorAnswerAStoppedFirstRunLeft(t *testing.T) {
+	fakeTerminal(t)
 	// No --rigor: the flag is a first run's, and the person who answered the
 	// question once is not asked it again.
 	r := newRigorStageRig(t, "", "", "", "")
@@ -1144,6 +1146,7 @@ func TestUpdateLayerStageVerifiesTheRecordItWrote(t *testing.T) {
 // not — so nothing but reading the object back can catch a publish that did
 // not land, or one another publisher overwrote afterwards.
 func TestUpdateLayerStageVerifiesThePublishItWrote(t *testing.T) {
+	fakeTerminal(t)
 	r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
 	ctx := context.Background()
 
@@ -1297,6 +1300,7 @@ func layerGateNeverAsked(t *testing.T) {
 // the gate config publish asks; a refused caller gets one warning line, the
 // object stays, and the stage returns no error so the rest of update runs.
 func TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse(t *testing.T) {
+	fakeTerminal(t)
 	ctx := context.Background()
 	t.Run("edit", func(t *testing.T) {
 		r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
@@ -1341,6 +1345,7 @@ func TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse(t *testing.T) {
 // TestUpdateLayerStagePublishesForAProjectAdmin: the gate admits a project
 // admin, and the publish lands as before.
 func TestUpdateLayerStagePublishesForAProjectAdmin(t *testing.T) {
+	fakeTerminal(t)
 	r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
 	layerGateRoles(r)
 	userPairAs(t, layerGateAdmin)
@@ -1380,6 +1385,7 @@ func TestUpdateLayerStageSeedAsksNoRole(t *testing.T) {
 // TestUpdateLayerStageSkipLineCarriesTheGateCause: a caller the gate cannot
 // read is warned with that cause, and not told the roles refused them.
 func TestUpdateLayerStageSkipLineCarriesTheGateCause(t *testing.T) {
+	fakeTerminal(t)
 	r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
 	layerGateRoles(r)
 	settingsAccessCallerFails(t)

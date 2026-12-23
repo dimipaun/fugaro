@@ -57,3 +57,44 @@ func TestPublicationsProfile(t *testing.T) {
 		t.Fatalf("profile = %+v", p)
 	}
 }
+
+func TestPublicationSecretOverlapRefused(t *testing.T) {
+	const at = "workflows.web.publications[0].secrets[0]"
+	has := func(ps []Problem, path string) bool {
+		return slices.ContainsFunc(ps, func(p Problem) bool { return p.Path == path })
+	}
+	for name, tc := range map[string]struct {
+		add     string
+		refused bool
+	}{
+		"same entry":               {"    secrets: [{name: registry-deploy, env: REGISTRY_DEPLOY}]\n", true},
+		"same name, other env":     {"    secrets: [{name: registry-deploy, env: OTHER, file: true}]\n", true},
+		"same env, other name":     {"    secrets: [{name: other, env: REGISTRY_DEPLOY}]\n", true},
+		"distinct":                 {"    secrets: [{name: other, env: OTHER}]\n", false},
+		"name in another workflow": {"  api:\n    commands: {test: [t]}\n    secrets: [{name: registry-deploy, env: X}]\n", true},
+		"env in another workflow":  {"  api:\n    commands: {test: [t]}\n    secrets: [{name: other, env: REGISTRY_DEPLOY}]\n", false},
+	} {
+		if _, ps := Parse([]byte(publicationsYAML + tc.add)); has(ps, at) != tc.refused || !tc.refused && len(ps) != 0 {
+			t.Errorf("%s: %v", name, ps)
+		}
+	}
+
+	pub := "    publications:\n      - {names: [api], build: [b], version: [v], secrets: [{name: deploy, env: DEPLOY}]}\n"
+	sec := "    secrets: [{name: deploy, env: DEPLOY}]\n"
+	_, ps := ParseProjectRepos([]byte(layerHead+"profiles:\n  svc:\n"+sec+pub), testAnchor)
+	if !has(ps, "profiles.svc.publications[0].secrets[0]") {
+		t.Errorf("one profile: %v", ps)
+	}
+	// The overlap that only the merge of profile and repository makes.
+	l := mustLayer(t, layerHead+"profiles:\n  web:\n"+pub)
+	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: {provider: github}\nworkflows:\n  web:\n    profile: web\n    commands: {test: [t]}\n" + sec
+	if _, _, ps := Resolve([]byte(repo), l); !has(ps, at) {
+		t.Errorf("merged: %v", ps)
+	}
+
+	c, _ := Parse([]byte(publicationsYAML))
+	providers := map[string]ModelProvider{"deepseek": {Secret: "registry-deploy"}}
+	if ps := CheckWorkflowProviderSecrets(c, providers); !has(ps, at+".name") {
+		t.Errorf("provider key: %v", ps)
+	}
+}

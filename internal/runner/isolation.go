@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -93,6 +94,15 @@ func (r *run) agentFence(stage string) []string {
 		return nil
 	}
 	return r.childFence()
+}
+
+// unfencedRefusal refuses an agent stage with no fence on a local run: it
+// would reach the person's LAN and read the run's identity.
+func (r *run) unfencedRefusal(stage string) error {
+	if !r.isolated() || !dockerLocal(r.jobEnv) || r.agentFence(stage) != nil {
+		return nil
+	}
+	return fmt.Errorf("stage %s can't be isolated, so a local run refuses it: launch this run in the cloud", stage)
 }
 
 // warnAgentUnfenced says, once per run, that an agent stage runs unisolated

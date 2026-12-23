@@ -40,6 +40,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend"
 )
 
 // MergeMintPath is the path the merge token is asked for on, spelled as the
@@ -263,7 +265,7 @@ func checkServiceURL(raw string, refusal error) error {
 	case "https":
 		return nil
 	case "http":
-		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" || backend.RelayHost(u.Hostname()) {
 			return nil
 		}
 	}

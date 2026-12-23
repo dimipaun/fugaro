@@ -1894,7 +1894,7 @@ func (c *cycle) overflow() {
 // allowance on skips and never plan the work that is its own. Each pass either
 // carries everything it planned or leaves at least one more item out, so it ends.
 func (c *cycle) carry(ctx context.Context, view RunView) error {
-	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims}
+	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream}
 	if c.held == nil {
 		c.held = map[string]bool{}
 	}
