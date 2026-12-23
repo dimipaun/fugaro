@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration/0.47.0` at `07a0c8a406` (release 0.47.0, not yet on `main`; its merges count as merged).
+As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration/0.47.0` at `7a94054728` (release 0.47.0, not yet on `main`; its merges count as merged).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -28,6 +28,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 | api-key-review | not counted | owner Check 330 (AK8); its premise `agent.auth: api-key` is gone since 0.31.0, so it wants a re-plan or a waiver |
 | batch-run-identity | 27/27 | owner-run Check 831; C1, BRS, BR0 and BR6 approved 2026-11-20; the owner settled the link on 2026-11-29: it rests on the identity token's four claims, `compute.instances.get` is a cross-check; owner 2026-12-01: best effort for 0.33.0 |
 | bitbucket-credentials | not counted | T3.3 is a parked agent task, not a check; owner Check 148's read half, once the coordinator job is deployed (`fugaro update --firebase-project <id> --coordinator`); T3.3's trust paths |
+| bitbucket-project-patterns | 21/21 | owner-run Check 1510, after 0.47.0 and `fugaro update`; docs/bitbucket-project-patterns |
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Checks 180 and 181) |
 | build-shards | 15/15 | owner-run Check 1300 (its script merged, #5770); `build` is optional or a list of shards, outside readiness; D4330, D4332–D4338 answered; docs/build-shards |
@@ -98,6 +99,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 | personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
+| pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
 | repos-add-bulk | 4/4 | owner-run Check 1340; D4370–D4375 answered; docs/repos-add-bulk |
@@ -126,6 +128,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 | update-output | 19/19 | owner-run Checks 1410 and 1411, runnable on 0.44.0; P2b landed (the root is planned twice on a version change, D4443 amended) and is released in 0.45.0; docs/update-output |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
+| update-summary | 9/9 | owner-run Check 1575, after 0.47.0 and `fugaro update`; docs/update-summary |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
@@ -138,21 +141,18 @@ As of 2026-12-22 (US Eastern), read from `main` at `08c1596445` and `integration
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| bitbucket-project-patterns | 20/21 | D2 (guides, skills and Check 1510), no pull request yet; then owner-run Check 1510; docs/bitbucket-project-patterns |
 | failure-classes | not counted | rewrite check-350 (its forced failure is refused at launch), then owner Check 350 |
-| issues-6115-6138-6154-5928 | 11/15 | P1 in PR #6440 (in review, onto `integration/0.47.0`); P2, I-teardown and DOC, no pull request yet; then owner-run Checks 1560 and 1561; docs/issues-6115-6138-6154-5928 |
-| local-runs | 18/20 | I1 in a run, M1 (the plan puts owner-run Check 1422 before it); then owner-run Checks 1420 to 1422; docs/local-runs |
+| issues-6115-6138-6154-5928 | 12/15 | P1 in PR #6440 (review fixes in a run); P2, waiting on P1; DOC in a run; then owner-run live checks (DOC renumbers them); docs/issues-6115-6138-6154-5928 |
+| local-runs | 19/20 | M1 in PR #6456 (in its last review); then owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22); docs/local-runs |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 | review-against-task | not counted | fix: review mode refuses Fugaro's own pull request where the credentials service holds the App key; then owner Check 750 |
 | review-job | not counted | rewrite check610 (it needs a project with no profile), check 611 the same way if it shares that; then owner Checks 610 and 611 |
-| update-summary | 8/9 | T9 (the whole summary, pinned), no pull request yet; then owner-run Check 1575; docs/update-summary |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| pr-title-pattern | 1/4 | on integration/0.47.0: T2 and T3 in a run, then T4; owner-run Check 1580; docs/pr-title-pattern |
 
 ## To do or parked
 
