@@ -30269,6 +30269,15 @@ echo "Check 1510 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
+## Check 1575: the update summary names what changed, and nothing on a second run (the sandbox installation, never `belong`; run by you; RAN 2026-12-23)
+
+**RUN 2026-12-23: PASS**, by the owner, fugaro 0.47.0, installation `sandbox`, from `dimipaun/fugarosandbox2`.
+[`docs/update-summary/`](update-summary/implementation-plan.md), "Checks the plan takes". PASS: the first
+summary named base 0.46.0 → 0.47.0, policy version 15, required CLI 0.45.1 → 0.47.0 and 8 cloud resources,
+with none of the four retired phrases; its To do named `dimipaun/fugaro-rehearsal`'s version-1 `fugaro.yaml`
+and the edit; the second run read "43 steps unchanged" (the rehearsal item gone, its file moved to version 2
+in between); `fugaro doctor --project sandbox --all` had no `cli-below-required`.
+
 ## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
 
 **NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
