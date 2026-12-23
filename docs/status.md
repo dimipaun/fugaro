@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration/0.47.0` at `7a94054728` (release 0.47.0, not yet on `main`; its merges count as merged).
+As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration/0.47.0` at `33ba88ed58` (release 0.47.0, not yet on `main`; its merges count as merged).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -80,6 +80,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | launcher-does-not-mint | 26/26 | owner-run Checks 840 and 841 |
 | licence-key-v2 | 22/24 | owner-run K0.1 (counsel and the privacy text: the packet is drafted for the owner to send), K0.2 (the production signing keys, the same step as subscriptions S3.8 and portal P0.4; the services half of P0.4 is not applied) and K5.2 (the Paddle account); owner Checks 560–564 |
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
+| local-runs | 20/20 | owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22), after 0.47.0 and `fugaro update`; docs/local-runs |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
 | managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
 | merge-judge-slot | 4/4 | owner-run Check 1450 (a named judge model), runnable on 0.44.0 (released 2026-12-20); D4591–D4596 answered; docs/merge-judge-slot |
@@ -142,8 +143,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | Spec | Merged | Left |
 | --- | --- | --- |
 | failure-classes | not counted | rewrite check-350 (its forced failure is refused at launch), then owner Check 350 |
-| issues-6115-6138-6154-5928 | 12/15 | P1 in PR #6440 (review fixes in a run); P2, waiting on P1; DOC in a run; then owner-run live checks (DOC renumbers them); docs/issues-6115-6138-6154-5928 |
-| local-runs | 19/20 | M1 in PR #6456 (in its last review); then owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22); docs/local-runs |
+| issues-6115-6138-6154-5928 | 14/15 | P1 in PR #6440 and P2 waiting on it; then owner-run Checks 1590 and 1591, after 0.47.0; docs/issues-6115-6138-6154-5928 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 | review-against-task | not counted | fix: review mode refuses Fugaro's own pull request where the credentials service holds the App key; then owner Check 750 |
