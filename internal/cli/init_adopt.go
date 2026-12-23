@@ -101,11 +101,13 @@ func (s *projectStage) markAdopted(ctx context.Context) error {
 // user's own credentials — built once for this stage: the footprint read and
 // the label write are the two calls that need them, and neither is a call
 // ProjectClients (the create, the Firebase and the billing calls) can make.
+// No quota project is named: the adopted project's APIs are off until this
+// stage enables them, so the credentials' own project pays.
 func (s *projectStage) initClients(ctx context.Context) (*infra.Clients, error) {
 	if s.ic != nil {
 		return s.ic, nil
 	}
-	c, err := newInitClients(ctx, s.e.lc)
+	c, err := newInitClientsFor(ctx, s.e.lc, "")
 	if err != nil {
 		return nil, err
 	}

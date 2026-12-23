@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -444,6 +445,9 @@ repos:
 	if n := strings.Count(got, "no account serves"); n != 1 {
 		t.Errorf("the migration says no account serves the repository %d times, want exactly one line:\n%s", n, got)
 	}
+	if want := fmt.Sprintf(routingNoAccountTodo, "acme/api"); !slices.Contains(e.r.owed, want) {
+		t.Errorf("the To do list lacks %q: %q", want, e.r.owed)
+	}
 	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
 		t.Errorf("the migration wrote a table with no account to serve it: %+v", written.ModelRouting)
 	}
@@ -498,7 +502,7 @@ repos:
 	e.lc = parseLocalConfig(t, local)
 	convergeTail(t, e, path, nil)
 	got := out.String()
-	if !strings.Contains(got, "no account serves acme/api's calls") {
+	if !strings.Contains(got, "no account serves the calls of acme/api") {
 		t.Errorf("the repository this machine read and no account serves is not named, because another repository's file was not here:\n%s", got)
 	}
 	if !strings.Contains(got, "no checkout of acme/other is here") {

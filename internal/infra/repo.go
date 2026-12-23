@@ -111,12 +111,31 @@ func InstallationStateExists(ctx context.Context, c *Clients, stateBucket string
 // alert's deletion, which the guard then refuses — the loud direction, and the
 // one that says the read failed rather than the alert never existed.
 func InstallationBudgetAccount(ctx context.Context, c *Clients, stateBucket string) (account string, found bool, err error) {
+	err = eachInstallationState(ctx, c, stateBucket, func(data []byte) (bool, error) {
+		account, found, err = budgetBillingAccountOf(data)
+		return found, err
+	})
+	return account, found, err
+}
+
+// InstallationBudgetFigures is the alert's amount and currency as the
+// installation's state records them.
+func InstallationBudgetFigures(ctx context.Context, c *Clients, stateBucket string) (amount int64, currency string, found bool, err error) {
+	err = eachInstallationState(ctx, c, stateBucket, func(data []byte) (bool, error) {
+		amount, currency, found, err = budgetFiguresOf(data)
+		return found, err
+	})
+	return amount, currency, found, err
+}
+
+// eachInstallationState reads the installation's state objects until read is done.
+func eachInstallationState(ctx context.Context, c *Clients, stateBucket string, read func([]byte) (done bool, err error)) error {
 	names, err := StateObjects(ctx, c, stateBucket, StatePrefixInstallation)
 	if err != nil {
 		if notFound(err) {
-			return "", false, nil
+			return nil
 		}
-		return "", false, fmt.Errorf("listing gs://%s/%s: %w", stateBucket, StatePrefixInstallation, err)
+		return fmt.Errorf("listing gs://%s/%s: %w", stateBucket, StatePrefixInstallation, err)
 	}
 	for _, name := range names {
 		data, err := ReadStateObject(ctx, c, stateBucket, name)
@@ -124,17 +143,17 @@ func InstallationBudgetAccount(ctx context.Context, c *Clients, stateBucket stri
 			if notFound(err) {
 				continue
 			}
-			return "", false, err
+			return err
 		}
-		account, found, err := budgetBillingAccountOf(data)
+		done, err := read(data)
 		if err != nil {
-			return "", false, fmt.Errorf("gs://%s/%s: %w", stateBucket, name, err)
+			return fmt.Errorf("gs://%s/%s: %w", stateBucket, name, err)
 		}
-		if found {
-			return account, true, nil
+		if done {
+			return nil
 		}
 	}
-	return "", false, nil
+	return nil
 }
 
 // StateExists reports whether the state bucket holds any object under the

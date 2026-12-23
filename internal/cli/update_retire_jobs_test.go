@@ -995,6 +995,101 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 	}
 }
 
+// TestUpdateRetiresAnOrphanedProfileJob: a profile job the state holds no row
+// of — an earlier update removed the instance's address and its own delete did
+// not land, or a hand-delete left the job behind — is found by the labels the
+// module writes and deleted, once nothing is executing on it. The listing is
+// the whole of what this run has to go on (deleteRetiredJobs's orphan branch):
+// the document declares no pair of it and the state no row, so the job's own
+// marks are what the API delete is judged by.
+func TestUpdateRetiresAnOrphanedProfileJob(t *testing.T) {
+	r, _, _ := retireJobsRig(t)
+	registerInstallation(t, r.initRig)
+	orphan := gcp.ProfileJobName("standard", "tools")
+	// The state is the rig's own — no row names the orphan — so the listing is
+	// the only thing that can find it.
+	r.run.AddJob(orphan, "2", "8Gi")
+	r.run.SetJob(orphan, profileJobStateLabels("standard", "tools"), "image")
+	r.save(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if d := r.run.JobDeletes(); !slices.Contains(d, orphan) {
+		t.Errorf("deleted jobs = %v; want the orphaned profile job %s: nothing is executing on it", d, orphan)
+	}
+	if r.run.HasJob(orphan) {
+		t.Errorf("the orphaned %s job is still there; want it retired", orphan)
+	}
+	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+		t.Errorf("the run did not report the orphan's retirement:\n%s", out)
+	}
+	// Nothing of it is in the state, so nothing of it is there to remove.
+	for _, addr := range stateRemovals(t, r) {
+		if strings.Contains(addr, orphan) {
+			t.Errorf("terraform state rm was handed %v; want nothing of %s: the state holds no row of it", addr, orphan)
+		}
+	}
+}
+
+// TestUpdateKeepsAProfileJobWhoseEntryThePolicyStoppedNaming: the other half of
+// the carry, asked of the pair rather than the profile. The entry is the second
+// half of a profile job's name (F13), and the entry set is the effective
+// policy's — this machine's catalog and maps when it states them, the published
+// node's otherwise — so an entry the resolved policy no longer names drops the
+// job exactly as a dropped profile does. A run in flight is on it, so this
+// update leaves it whole and says so; the update after the run has ended is the
+// one that retires it, which is what "waits for the next update" means.
+func TestUpdateKeepsAProfileJobWhoseEntryThePolicyStoppedNaming(t *testing.T) {
+	r, _, kept := retireJobsRig(t)
+	registerInstallation(t, r.initRig)
+	gone := gcp.ProfileJobName("standard", "tools")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: gone, Profile: true, Labels: profileJobStateLabels("standard", "tools")})}
+	r.run.AddJob(gone, "2", "8Gi")
+	r.run.SetJob(gone, profileJobStateLabels("standard", "tools"), "image")
+	// The release behind left the record this machine carries: the job in the
+	// document of the installation's own tfvars, which is what the carry puts
+	// back (infra.Workdir.PrevVars).
+	writePrevVars(t, r, map[string]any{infra.ProfileJobsKey: map[string]any{
+		gone: map[string]any{"profile": "standard", "entry": "tools", "job": gone},
+	}})
+	r.save(t)
+	exec := r.run.Start(gone)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if d := r.run.JobDeletes(); slices.Contains(d, gone) {
+		t.Errorf("deleted jobs = %v; want not %s: a run in flight is on it", d, gone)
+	}
+	if !r.run.HasJob(gone) {
+		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
+	}
+	if !strings.Contains(out, "retired profile jobs: 0 deleted, 1 left for a later update") {
+		t.Errorf("the run did not report the job it left:\n%s", out)
+	}
+	for _, addr := range stateRemovals(t, r) {
+		if strings.Contains(addr, gone) {
+			t.Errorf("terraform state rm was handed %v; want nothing of %s: the row of an instance a run is on stays", addr, gone)
+		}
+	}
+
+	// The run has ended: the row the first update kept is still in the state,
+	// and this update retires the job and removes it — the wait the first
+	// update's line named.
+	r.run.SetState(exec, backend.StateSucceeded)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("the update after the run ended stopped: %v\n%s\n%s", err, out, errOut)
+	}
+	if r.run.HasJob(gone) {
+		t.Errorf("job %s survives the update after its run ended:\n%s", gone, out)
+	}
+	if !strings.Contains(out, "retired profile jobs: 1 deleted, 0 left for a later update") {
+		t.Errorf("the update after the run ended did not report the retirement:\n%s", out)
+	}
+}
+
 // TestAdmissionDropsOnlyForGoneJobs is J5b's acceptance: the update that
 // retires the per-account jobs and their review twins leaves the credentials
 // service's two legacy tables naming no account of a job that is gone, and

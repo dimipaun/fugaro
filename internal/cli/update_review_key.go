@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -161,10 +162,16 @@ func (s reviewKeyStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 	if err := k.write(ctx, s.e); err != nil {
 		return initflow.Outcome{}, err
 	}
-	done := "generated the review-signing key for account " + safetext.Field(k.account)
+	return withReviewKey(out, "generated the review-signing key for account "+safetext.Field(k.account)), nil
+}
+
+// withReviewKey names the generated key in the copy stage's outcome: the summary
+// line is what the update screen shows, so the key goes there as well as in the detail.
+func withReviewKey(out initflow.Outcome, done string) initflow.Outcome {
 	if !out.Changed {
-		return initflow.Outcome{Changed: true, Detail: done, Summary: done}, nil
+		return initflow.Outcome{Changed: true, Detail: done, Summary: done}
 	}
 	out.Detail = done + "; " + out.Detail
-	return out, nil
+	out.Summary = strings.TrimSuffix(done+", "+out.Summary, ", ")
+	return out
 }

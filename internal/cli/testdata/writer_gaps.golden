@@ -260,6 +260,7 @@ layer.profiles.web.image.setup	open:writer-unproven
 layer.profiles.web.image.tools	open:writer-unproven
 layer.profiles.web.publications.conformance.build	label:file
 layer.profiles.web.publications.conformance.names	label:file
+layer.profiles.web.publications.conformance.released	label:file
 layer.profiles.web.publications.conformance.secrets.conformance.env	label:file
 layer.profiles.web.publications.conformance.secrets.conformance.file	label:file
 layer.profiles.web.publications.conformance.secrets.conformance.name	label:file

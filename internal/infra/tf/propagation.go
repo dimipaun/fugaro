@@ -156,9 +156,26 @@ var notFound404 = regexp.MustCompile(`googleapi: Error 404: Resource '([^']+)' o
 // it has not seen.
 var missingAccount400 = regexp.MustCompile(`googleapi: Error 400: Service account (\S+@\S+) does not exist`)
 
-// propagationError reports whether one diagnostic is on the list: an IAM
-// grant, and an error about a resource the plan created.
+// apiOff403 is Google's 403 for an API not yet on, naming the API in the
+// console link.
+var apiOff403 = regexp.MustCompile(`googleapi: Error 403: .*has not been used in project \S+ before or it is disabled\..*/apis/api/([a-z0-9.-]+\.googleapis\.com)/overview`)
+
+// enables is whether the plan creates the enablement of service.
+func enables(p *Plan, service string) bool {
+	return p != nil && slices.ContainsFunc(p.ResourceChanges, func(rc ResourceChange) bool {
+		return rc.Type == "google_project_service" && slices.Contains(rc.Change.Actions, "create") && rc.Change.After["service"] == service
+	})
+}
+
+// propagationError reports whether one diagnostic is on the list: an API the
+// plan enables and Google still calls off, or an IAM grant with an error about
+// a resource the plan created.
 func propagationError(d diagnostic, applied *Plan) bool {
+	// An API the step enables takes minutes to answer, whatever depends_on
+	// says, for any resource type.
+	if m := apiOff403.FindStringSubmatch(d.text); m != nil {
+		return enables(applied, m[1])
+	}
 	typ := resourceType(d.address)
 	if !isIAMGrant(typ) {
 		return false

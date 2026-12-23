@@ -3803,8 +3803,12 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				// The run reports the read's own failure: a stage that could not
 				// read the tfvars may not answer "nothing to move" about them.
 				return ""
-			case doc == nil:
+			case doc == nil && infra.CredentialsInstallationFacts(e.lc) != nil:
 				return "the installation's tfvars carry no credentials service"
+			case doc == nil:
+				// A fresh setup: the first apply had no remote repository to
+				// pin the image through and no Firebase database yet.
+				return ""
 			}
 			stale, err := servicesImageStale(ver, doc)
 			switch {
@@ -3834,6 +3838,26 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		run: func(ctx context.Context) error {
 			if err := e.setup(ctx); err != nil {
 				return err
+			}
+			if doc, _, err := e.recordedCredentialsImage(); err != nil {
+				return err
+			} else if doc == nil {
+				if infra.CredentialsInstallationFacts(e.lc) != nil {
+					return nil
+				}
+				if e.credentialsErr != nil {
+					e.credentialsRead = false // the remote repository exists by now
+					if _, err := e.credentialsResolve(ctx); err != nil {
+						e.r.warn(oneLineCLI("the credentials service is not deployed: " + err.Error()))
+						return nil
+					}
+				}
+				if err := e.ensureCredentialsService(ctx); err != nil {
+					return err
+				}
+				if doc, _, err = e.recordedCredentialsImage(); err != nil || doc == nil {
+					return err // still nothing to apply, and the reason was said
+				}
 			}
 			if err := e.moveCredentialsImage(ctx); err != nil {
 				return err
@@ -3871,6 +3895,12 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				return err
 			}
 			e.serviceMoves()
+			if _, err := e.fillCredentialsAudience(ctx); err != nil {
+				return err
+			}
+			if err := e.finishServices(ctx); err != nil {
+				return err
+			}
 			if !moved {
 				return nil
 			}
@@ -3880,6 +3910,90 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
 	return st
+}
+
+// finishServices is what a run that just deployed the services still owes in
+// the same run: the local config's blocks, which credentials-copy and every
+// command read, and the issuer's grant on the token signer, which only the
+// Firebase root makes and which ran before there was a service to name.
+func (e *initEngine) finishServices(ctx context.Context) error {
+	r := e.r
+	if r.o.planOnly || r.declined != "" || agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		return nil
+	}
+	raw, err := e.t.Output(ctx)
+	if err != nil {
+		return remote(err)
+	}
+	outs, err := infra.DecodeOutputs(raw)
+	if err != nil {
+		return remote(err)
+	}
+	if err := e.recordServices(ctx, outs); err != nil {
+		return err
+	}
+	cs := outs.CredentialsService
+	if cs == nil || cs.Account == "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return nil
+	}
+	fp := cmp.Or(r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
+	managed, ok := r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
+	if !ok {
+		r.warn("the token signer's issuer_minter grant was not checked: the Firebase root's state could not be read")
+		return nil
+	}
+	for a := range managed {
+		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
+			return nil
+		}
+	}
+	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
+		r.warn(oneLineCLI("the token signer's issuer_minter grant is missing and your IAM rights could not be read: " + err.Error()))
+		return nil
+	} else if !may {
+		r.warn("the token signer's issuer_minter grant is missing: it takes an account that may change the IAM of project " + fp)
+		return nil
+	}
+	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
+	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
+	if err != nil {
+		return initErr(err)
+	}
+	if len(admins) == 0 && len(r.budgetAdmins(e.lc)) == 0 {
+		return noBudgetAdmins(e.lc.GCPProject)
+	}
+	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: cs.Account})
+	return err
+}
+
+// recordServices adds the services' addresses to the local config. It edits the
+// file as it is, never the engine's copy: a fresh setup's copy lacks what the
+// stages before this one wrote.
+func (e *initEngine) recordServices(ctx context.Context, outs infra.InstallationOutputs) error {
+	service, intake := credentialsServiceBlock(outs.CredentialsService), intakeBlock(outs.Intake)
+	if !(e.lc.CredentialsService == nil && service != nil) && !(e.lc.Intake == nil && intake != nil) {
+		return nil
+	}
+	old, err := localcfg.ReadConfigFile(e.path)
+	if err != nil {
+		return userErr("recording the services: %v", err)
+	}
+	next, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return userErr("recording the services: %v", err)
+	}
+	if next.CredentialsService == nil {
+		next.CredentialsService = service
+	}
+	if next.Intake == nil {
+		next.Intake = intake
+	}
+	if err := e.r.writeLocalConfig(next, e.path, old, true); err != nil {
+		return err
+	}
+	e.lc.CredentialsService, e.lc.Intake = next.CredentialsService, next.Intake
+	e.r.publishSharedConfig(ctx, next)
+	return nil
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this

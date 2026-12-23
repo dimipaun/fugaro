@@ -86,7 +86,8 @@ const (
 	routingUnreadableWarn   = "the routing table was not written: %s could not be read (%s)"
 	routingWriteFailedWarn  = "the routing table was not written: %s (%s)"
 	routingUnpublishedWarn  = "the routing table was not published: the project's policy cannot carry the pool %s, so a table naming it is refused"
-	routingNoAccountWarn    = "the routing table was not written: no account serves %s's calls; add one with `fugaro accounts add --shared`"
+	routingNoAccountWarn    = "the routing table was not written: no account serves the calls of %s; add one with `fugaro accounts add --shared`"
+	routingNoAccountTodo    = "run `fugaro accounts add --shared`: no account serves the calls of %s"
 	routingFallbackAutoLine = "routing: fallback is auto, so a run pays on the key as soon as its subscriptions are exhausted, not after the old threshold"
 )
 
@@ -150,7 +151,9 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 		// The answer names the repositories that were read: one this machine
 		// cannot read was not judged here and gets its own line below, rather
 		// than hiding behind them in a silence (#5147's review).
-		r.warn(fmt.Sprintf(routingNoAccountWarn, strings.Join(slices.Sorted(maps.Keys(cfgs)), ", ")))
+		names := strings.Join(slices.Sorted(maps.Keys(cfgs)), ", ")
+		r.warn(fmt.Sprintf(routingNoAccountWarn, names))
+		r.owe(fmt.Sprintf(routingNoAccountTodo, names))
 		if len(unseen) > 0 {
 			r.warn(fmt.Sprintf(routingNoCheckoutWarn, strings.Join(unseen, ", ")))
 		}
