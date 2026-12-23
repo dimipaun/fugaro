@@ -236,7 +236,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	}
 	c.Previous = runs[i]
 	if err := checkBranchLock(ctx, env, slug, c.Branch, now, warn); err != nil {
-		return nil, busyFollowUp{err}
+		return nil, err
 	}
 	prev, err := readTask(ctx, env, slug, c.Previous.RunID)
 	switch {
@@ -492,7 +492,7 @@ func checkBranchLock(ctx context.Context, env *cloudEnv, slug, branch string, no
 		return nil
 	}
 	if !lock.Stale(h, executionTerminal(ctx, env, h.Execution)) {
-		return userErr("branch busy: run %s holds it until %s; wait for it, or cancel it", task.ShortRun(oneLine(h.RunID)), h.ExpiresAt.UTC().Format(time.RFC3339))
+		return busyFollowUp{userErr("branch busy: run %s holds it until %s; wait for it, or cancel it", task.ShortRun(oneLine(h.RunID)), h.ExpiresAt.UTC().Format(time.RFC3339))}
 	}
 	gen, err := lock.Takeover(ctx, env.bucket, key, h)
 	switch {
@@ -500,9 +500,9 @@ func checkBranchLock(ctx context.Context, env *cloudEnv, slug, branch string, no
 		fmt.Fprintf(warn, "note: run %s's execution has ended (confirmed by the backend); cleared its branch lock\n", task.ShortRun(oneLine(h.RunID)))
 		return nil
 	case errors.Is(err, lock.ErrHolderChanged):
-		return userErr("branch busy: run %s holds it until %s; wait for it, or cancel it", task.ShortRun(oneLine(h.RunID)), h.ExpiresAt.UTC().Format(time.RFC3339))
+		return busyFollowUp{userErr("branch busy: run %s holds it until %s; wait for it, or cancel it", task.ShortRun(oneLine(h.RunID)), h.ExpiresAt.UTC().Format(time.RFC3339))}
 	case isAccessDenied(err):
-		return userErr("%s", lockClearMessage(env, key, gen, h.RunID))
+		return busyFollowUp{userErr("%s", lockClearMessage(env, key, gen, h.RunID))}
 	default:
 		return remote(err)
 	}

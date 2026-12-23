@@ -319,3 +319,53 @@ func TestBumpActionReapprovedBumpsAgain(t *testing.T) {
 		}
 	}
 }
+
+// Another item's skip plans the node again; the busy bump is not asked twice.
+func TestBumpActionBusyAskedOnceOverAReplan(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	busy := &followUps{refuse: fmt.Errorf("%w: a run is going", orchestrator.ErrFollowUpBusy)}
+	s, _ := bumpStarter(t, busy, &o6Launcher{}).Start(context.Background(), bumpState(t, now, 1), bumpAction(bumpState(t, now, 1), now), now)
+	other := s.WorkItems[1]
+	other.ID, other.Phase, other.Context = "wi-2", orchestrator.PhaseQueued, []string{"owner/other@main"}
+	other.PublicationsFrom = nil
+	s.WorkItems = append(s.WorkItems, other)
+	s = mustApply(t, s, orchestrator.Person, "owner", now, approveOp("wi-2", orchestrator.SpecDigest(other)))
+
+	h := newHarness(t, s, now)
+	h.tick.FollowUp = busy
+	h.tick.Upstream = bumpStarter(t, busy, &o6Launcher{}).Upstream
+	h.tick.Now = func() (time.Time, bool) { return now.Add(orchestrator.ClaimTTL), true }
+	rep, err := h.tick.Step(context.Background())
+	if err != nil || rep.PinErr == nil {
+		t.Fatalf("err %v, pin %v: the cycle did not plan again", err, rep.PinErr)
+	}
+	if len(busy.got) != 2 {
+		t.Fatalf("%d follow-ups asked, want the start and one re-issue", len(busy.got))
+	}
+}
+
+// Only a bump, under a new approval of the item as it now is, is kept in review.
+func TestBumpActionRecoveryOnlyKeepsAReapprovedBump(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	caps := orchestrator.Caps{MaxRunning: 5, MaxPerCycle: 5, SpawnPerMinute: 5, SpawnPerHour: 50, SpawnPerDay: 50}
+	for name, spoil := range map[string]func(*orchestrator.State){
+		"not a bump": func(s *orchestrator.State) { s.Intents[1].PR, s.Intents[1].ReleaseBump = 0, nil },
+		"the approval is of another spec": func(s *orchestrator.State) {
+			s.WorkItems[0].Brief = "another"
+		},
+	} {
+		s := startBump(t, bumpState(t, now, 1), now, &followUps{})
+		again := now.Add(time.Minute)
+		s = mustApply(t, s, orchestrator.Person, "owner", again, approveOp("wi-1", orchestrator.SpecDigest(s.WorkItems[0])))
+		spoil(&s)
+		later := now.Add(orchestrator.ClaimTTL)
+		a := onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, caps, later))
+		s, err := bumpStarter(t, &followUps{}, &o6Launcher{}).Start(context.Background(), s, a, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := s.WorkItems[0]; a.Kind != orchestrator.ActionAbandon || w.Phase != orchestrator.PhaseBlocked {
+			t.Errorf("%s: %s, item %s", name, a.Kind, w.Phase)
+		}
+	}
+}

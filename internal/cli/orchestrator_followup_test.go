@@ -255,3 +255,10 @@ func TestOrchestratorFollowUpRefusesRecipeModes(t *testing.T) {
 		}
 	}
 }
+
+// A lock only a person can clear is not one a later cycle gets past.
+func TestOrchestratorFollowUpRefusesOversizedLock(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	putBuildObject(t, f.cloudFixture, lock.Key(appSlug, "fugaro/"+rootID), make([]byte, 2<<20))
+	wantFollowUpRefused(t, f, l, req, "larger than fugaro reads")
+}
