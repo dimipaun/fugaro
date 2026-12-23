@@ -107,7 +107,6 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | retire-allow-data-to | 17/17 | owner Check 1230 (after `fugaro update` on 0.42.0); docs/retire-allow-data-to |
-| review-job | not counted | owner-run Check 611 (rewritten) |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
 | roles-scopes | not counted | owner live check that a viewer cannot launch or cancel |
@@ -245,6 +244,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | retire-agent-auth | none (28/28; RA25 merged, #5168; RA11's review finding merged as a follow-up, #5082) |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | review-against-task | none (not counted; Check 750 passed 2026-12-23, its `unmet` row waived) |
+| review-job | none (not counted; Checks 610 and 611 passed 2026-12-23) |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |
 | roles | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | run-messages | none (11/11; Check 740 passed 2026-12-22, its two IAM rows waived) |
