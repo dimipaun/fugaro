@@ -1248,7 +1248,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1256,20 +1256,20 @@ finish() {
   # read as a finished run would offer FAILed rows as readings of the resolver
   # when the steps that would have filled them never ran.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the resolver"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"restore|PASS|nothing was created: the run stopped before it made a scratch directory, so there is nothing to remove and no run of this check's to cancel"
-  elif ! printf '%s' "$facts" | grep -q '^restore|'; then
+  elif ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|FAIL|the Restore recorded nothing, so the runs this check launched may still be going: cancel them by hand with 'fugaro cancel $SLUG/<run-id>' for$LAUNCHED"
   fi
   # The verdict is taken from the facts, not from the exit path: an exit 0 beside
   # a FAILed row would read as a pass. The latency row is INFO and can never do
   # this, which is deliberate — it is a figure, not a criterion.
-  if [ "$status" -eq 0 ] && printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+  if [ "$status" -eq 0 ] && grep -q '|FAIL|' <<<"$facts"; then
     status=1
   fi
   if [ -n "$SCRATCH" ] && [ "$SCRATCH_REMOVED" = no ]; then
