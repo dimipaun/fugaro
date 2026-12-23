@@ -216,12 +216,11 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	case stalled.Land:
 		return c.stalledLand(ctx, w, read)
 	default:
-		note, question := stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs)
 		if d.Reason == stalled.ReasonUpstream {
-			refs := " " + strings.Join(append(open, unbumped...), ", ")
-			note, question = note+refs, question+" Upstream:"+refs+"."
+			// Only waiting: nothing is recorded and a later tick looks again.
+			return nil
 		}
-		return c.stalledStop(ctx, w, note, question)
+		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
 	}
 }
 
@@ -467,8 +466,6 @@ func stalledStopReason(r stalled.Reason) string {
 		return "it is a security path, and only a person may land one"
 	case stalled.ReasonKeptDraft:
 		return "kept a draft on request (`--draft`); a person decides"
-	case stalled.ReasonUpstream:
-		return "an upstream is not merged, or its release is not yet taken"
 	default:
 		return "no run of ours is on it"
 	}

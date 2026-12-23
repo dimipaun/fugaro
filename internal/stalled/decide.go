@@ -73,7 +73,8 @@ const (
 	// (`--draft`): the run ended as asked, so there is nothing to follow up.
 	ReasonKeptDraft Reason = "kept_draft"
 	// ReasonUpstream is a landing held because an upstream is still open, or
-	// merged and its prerelease not yet replaced (D4943).
+	// merged and its prerelease not yet replaced (D4943). It is a wait, not a
+	// stop to record: the caller looks again later.
 	ReasonUpstream Reason = "upstream_pending"
 )
 

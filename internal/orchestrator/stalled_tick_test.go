@@ -794,6 +794,8 @@ func TestStalledTickNeitherFollowsNorLandsAKeptDraft(t *testing.T) {
 // TestStalledFactsFromState is the landing fence (R8): the upstream facts come
 // from the node, so a reading that says "shipped" lands only once the upstream
 // is done and bumped.
+const stalledTestQuestionID = "wi-1-stalled"
+
 func TestStalledFactsFromState(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -814,6 +816,9 @@ func TestStalledFactsFromState(t *testing.T) {
 			w, it := stalledQuietItem(now)
 			w.PublicationsFrom = []string{"wi-up:lib"}
 			w.Bump = tt.bump
+			approved, _ := o6FailedItem("wi-1", now.Add(-time.Hour), now)
+			w.Approved = approved.Approved
+			w.SpentApprovalAt = nil
 			it.SpecDigest = orchestrator.SpecDigest(w)
 			it.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0.0-rc", Run: "20261107-080000-abcd", Repo: up.Repo, PR: 7}}
 			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now)
@@ -831,9 +836,13 @@ func TestStalledFactsFromState(t *testing.T) {
 			if len(seams.land) != 0 {
 				t.Fatalf("landed %v past its upstream", seams.land)
 			}
+			// It only waits (upstream_pending): nothing recorded, approval kept.
 			got, _ := h.state().Item("wi-1")
-			if ref := up.Repo + "#7"; !strings.Contains(got.Note, ref) {
-				t.Errorf("note %q does not name %s", got.Note, ref)
+			if got.Note != "" || got.Approved == nil {
+				t.Errorf("note %q, approval %v, want no stop and the approval kept", got.Note, got.Approved)
+			}
+			if _, asked := h.state().Decision(stalledTestQuestionID); asked {
+				t.Error("a waiting item asked a question")
 			}
 		})
 	}
