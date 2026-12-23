@@ -217,7 +217,7 @@ need_tools() {
 
 guard_installation() {
   local doc name project
-  doc=$("$FUGARO" doctor --json 2>/dev/null) || stop "fugaro doctor --json did not answer, so which installation this is cannot be read: fix it with $FUGARO doctor"
+  doc=$("$FUGARO" doctor --json 2>/dev/null) || [ $? = 1 ] || stop "fugaro doctor --json did not answer, so which installation this is cannot be read: fix it with $FUGARO doctor"
   name=$(printf '%s' "$doc" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("project") or {}).get("name",""))' 2>/dev/null) ||
     stop "fugaro doctor --json did not carry a project block: fix it with $FUGARO doctor"
   project=$(printf '%s' "$doc" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("project") or {}).get("gcp_project",""))' 2>/dev/null)
@@ -623,7 +623,7 @@ PY
 
 step_preflight() {
   local doc name project policy designated dir
-  doc=$("$FUGARO" doctor --json 2>/dev/null) || {
+  doc=$("$FUGARO" doctor --json 2>/dev/null) || [ $? = 1 ] || {
     preflight_block doctor "fugaro doctor --json did not answer, so the installation cannot be read" "$FUGARO doctor --json"
     return 0
   }

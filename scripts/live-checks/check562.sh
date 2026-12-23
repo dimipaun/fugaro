@@ -306,7 +306,7 @@ step_sandbox() {
   [ -f "$SANDBOX/fugaro.yaml" ] || die "--sandbox carries no fugaro.yaml: $SANDBOX is not a Fugaro repository's checkout, and the sign-in this check drives is one of that installation's"
   say "reading the installation: fugaro doctor --json, in ${SANDBOX}"
   run_bounded "$CLI_SECONDS" doctor "$SANDBOX" "$FUGARO_BIN" doctor --json
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+  if [ "$BOUNDED_TIMED_OUT" = yes ] || { [ "$BOUNDED_STATUS" != 0 ] && [ "$BOUNDED_STATUS" != 1 ]; }; then
     unmeasured sandbox "fugaro doctor --json did not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}): this check cannot read the installation the checkout belongs to, and the sign-in is one of that installation's. Its output is in $SCRATCH/doctor.out and $SCRATCH/doctor.err"
     stop "fugaro doctor --json did not answer in the sandbox checkout"
   fi

@@ -576,7 +576,7 @@ step_sandbox() {
     unmeasured sandbox "fugaro doctor --json did not answer within ${CLI_TIMEOUT}s in $SANDBOX"
     stop "fugaro doctor --json did not answer within ${CLI_TIMEOUT}s in $SANDBOX, so the installation this check signs in could not be named"
   fi
-  if [ "$BOUNDED_STATUS" -ne 0 ]; then
+  if [ "$BOUNDED_STATUS" -ne 0 ] && { [ "$BOUNDED_STATUS" -ne 1 ] || ! grep -q '"project"' "$SCRATCH/doctor.out"; }; then
     unmeasured sandbox "fugaro doctor --json exited ${BOUNDED_STATUS} in $SANDBOX: $(last_lines "$SCRATCH/doctor.err")"
     stop "fugaro doctor --json exited ${BOUNDED_STATUS} in $SANDBOX, so this check could not name the installation it signs in"
   fi
