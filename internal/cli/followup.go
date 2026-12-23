@@ -115,6 +115,9 @@ type prChain struct {
 	// both (D4880), so a downstream fix round keeps its versions.
 	Publish           []string
 	PublicationInputs []task.PublicationInput
+	// Bumped is every input pin the runs on the pull request recorded as
+	// replaced, newest run first (R10).
+	Bumped []runstore.Bump
 	// Engine is the engine the previous run recorded (Record.Engine, B3): a
 	// follow-up keeps the engine its PR's runs ran under, as it keeps the
 	// recipe and the tier (docs/engines/reconciliation.md D4129), unless
@@ -255,6 +258,11 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	c.VerifyRun, c.VerifyPackages = prev.VerifyRun, prev.VerifyPackages
 	c.ShardEnv = prev.ShardEnv
 	c.Publish, c.PublicationInputs = prev.Publish, prev.PublicationInputs
+	if len(c.PublicationInputs) > 0 {
+		if c.Bumped, err = chainBumps(ctx, env, slug, runs, warn); err != nil {
+			return nil, err
+		}
+	}
 	c.Title = chainTitle(prev)
 	c.PrevReport = len(prev.DigestRuns) > 0
 	// The previous run's record, read once for the two things only it knows:
@@ -1017,12 +1025,48 @@ func publishOf(o *runOptions, c *prChain) []string {
 	return c.Publish
 }
 
-// inputsOf is the launch's own --publication-from, else the chain's.
+// inputsOf is the launch's own --publication-from, else the chain's: an input
+// a run bumped takes the release and no longer names its upstream pull request.
 func inputsOf(o *runOptions, c *prChain) []task.PublicationInput {
 	if len(o.publicationInputs) > 0 {
 		return o.publicationInputs
 	}
-	return c.PublicationInputs
+	inputs := slices.Clone(c.PublicationInputs)
+	for i := range inputs {
+		in, to := &inputs[i], ""
+		for _, b := range c.Bumped {
+			if b.Name != in.Name {
+				continue
+			}
+			in.PR = 0
+			// The record is the job's to write: a To that is no version is none.
+			if to == "" && task.ValidPublicationVersion(b.To) {
+				to = b.To
+			}
+		}
+		in.Version = cmp.Or(to, in.Version)
+	}
+	return inputs
+}
+
+// chainBumps reads what each run recorded as bumped. A missing or unreadable
+// record says nothing; a failed read refuses, since carrying on would pin the
+// prerelease again.
+func chainBumps(ctx context.Context, env *cloudEnv, slug string, runs []runview.Row, warn io.Writer) ([]runstore.Bump, error) {
+	var bumps []runstore.Bump
+	for _, r := range runs {
+		rec, err := readRunRecord(ctx, runstore.Open(env.bucket.Bucket, slug, r.RunID))
+		switch {
+		case errors.Is(err, runstore.ErrNotFound):
+		case corruptObject(err):
+			fmt.Fprintf(warn, "warning: run %s's result.json is unreadable; any bump it recorded is ignored\n", task.ShortRun(oneLine(r.Run)))
+		case err != nil:
+			return nil, remote(fmt.Errorf("reading the record of run %s for its bumps: %w; nothing was launched", task.ShortRun(oneLine(r.Run)), err))
+		default:
+			bumps = append(bumps, rec.Bumped...)
+		}
+	}
+	return bumps, nil
 }
 
 // shardEnvOf is the variables a follow-up's task carries: the launch's own
