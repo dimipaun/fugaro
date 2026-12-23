@@ -569,8 +569,11 @@ func TestEntriesReadsNoFile(t *testing.T) {
 func TestCommitTypesOnlyAMissingBranch(t *testing.T) {
 	f := newCommitsServer(t)
 	f.routes[branchRoute("gone")] = commitsReply{status: 200, ctype: "application/json", body: `{"values": []}`}
+	for name, body := range map[string]string{"empty": "", "object": "{}", "null": "null"} {
+		f.routes[branchRoute(name)] = commitsReply{status: 200, ctype: "application/json", body: body}
+	}
 	p := f.provider(t)
-	for ref, want := range map[string]bool{"gone": true, "hidden": false} {
+	for ref, want := range map[string]bool{"gone": true, "hidden": false, "empty": false, "object": false, "null": false} {
 		if _, err := p.Commit(ctx, ref); err == nil || errors.Is(err, ErrRefNotFound) != want {
 			t.Errorf("Commit(%q) = %v, want ErrRefNotFound %v", ref, err, want)
 		}
