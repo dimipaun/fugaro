@@ -304,11 +304,13 @@ const (
 	// OutcomeAbandoned is an intent recovery refused to re-issue: nothing was
 	// ever started under its run id, and nothing will be.
 	OutcomeAbandoned Outcome = "abandoned"
+	// OutcomeReleasePending is a bump that found no release yet.
+	OutcomeReleasePending Outcome = "release_pending"
 )
 
 // Outcomes is the whole vocabulary, the empty outcome (declared, nothing
 // reported yet) standing beside it rather than in it.
-var Outcomes = []Outcome{OutcomeSucceeded, OutcomeFailed, OutcomeRefused, OutcomeCancelled, OutcomeAbandoned}
+var Outcomes = []Outcome{OutcomeSucceeded, OutcomeFailed, OutcomeRefused, OutcomeCancelled, OutcomeAbandoned, OutcomeReleasePending}
 
 // Known reports whether o is one of the recorded outcomes.
 func (o Outcome) Known() bool {

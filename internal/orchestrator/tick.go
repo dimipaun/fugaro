@@ -1725,11 +1725,10 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	// fold is the only way out of a corner the compaction alone cannot leave.
 	// A write that still will not land is named (Overflow) and the cycle
 	// carries on.
-	ops, notes, err := foldOps(c.state, reports)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now)
 	if err != nil {
 		return err
 	}
-	folded := len(ops)
 	// What the runs reported about the graph goes in the patch that ends their
 	// attempts, and in the room that patch has left: the state is what the
 	// daemon's own recovery and the caps read, and a run's entries are read
@@ -1782,11 +1781,10 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // it does not already carry are refused and named (Overflow) rather than ending
 // the cycle (X4: a node over its cap stops that node alone).
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
-	ops, notes, err := foldOps(c.state, reports)
+	ops, folded, notes, err := foldOps(c.state, reports, c.now)
 	if err != nil {
 		return err
 	}
-	folded := len(ops)
 	// A node beside the state node folds the graph its own runs reported the
 	// same way, into its own items and no other node's: a dependency never
 	// crosses nodes (F44), and the fold of one node's report reads that node.
