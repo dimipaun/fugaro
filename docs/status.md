@@ -151,7 +151,8 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| issues-5984-6464-6432 | 0/19 | the whole plan, none approved: K1–K9 (#5984), G1–G9 and G6a (#6464; G1 is draft #6457, to retarget to main); owner Check 1600; #6432 out (D4927); docs/issues-5984-6464-6432 |
+| issues-5984-6464-6432 | 12/19 | G1–G5 and G9 on draft #6457, G7 in a local agent's build, then a fix round from its security review; then owner Check 1600 (after a release carrying #6457); #6432 out (D4927); docs/issues-5984-6464-6432 |
+| prerelease-wait | 0/22 | all tasks approved 2026-12-23, local agents on the level-0 tasks (#6160); owner Checks 1610 and 1611; docs/prerelease-wait |
 
 ## To do or parked
 
