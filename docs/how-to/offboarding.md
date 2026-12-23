@@ -35,6 +35,6 @@ Removing the `fugaro_managed` label takes the project out of managed mode, but i
 **Per installation.** `fugaro project destroy --project <name>`, run by the owner at their own terminal, on the machine holding the project's config file. It prints what goes, asks you to type the Firebase project's ID, and refuses a coding agent's session, a workspace owner or member, runs in flight and a held update lease.
 
 - **A project `setup --create-project` made** is deleted whole, restorable for 30 days.
-- **A project Fugaro was installed into** loses what Fugaro made, with no restore: the Terraform resources, the buckets and state buckets, the secrets Fugaro created, and Fugaro's data in the Realtime Database and Firestore. The databases, people's role grants and anything not shown to be Fugaro's are left and named.
+- **A project Fugaro was installed into** loses what Fugaro made, with no restore: the Terraform resources, the buckets and state buckets, the secrets Fugaro created, and Fugaro's data in the Realtime Database and Firestore. It leaves everything else, including the databases and people's role grants, and names only what it takes out of Terraform and secrets that look like Fugaro's.
 
 A separate Firebase project is never deleted. Revoke at the host the git credentials it names. If it fails partway, run it again.
