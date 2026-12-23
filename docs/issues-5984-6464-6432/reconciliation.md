@@ -28,7 +28,7 @@ The modules share no code or data, so the plan has no edge between them (D4920).
 | Craft fallback | `craft.Resolve` and `craft.EffortFor`: review and merge-judge follow coder, security-review follows senior-review |
 
 - F1 (Exists). The issue's mapping of stages to roles is right, and `docs/merge-judge-slot` D4591 left it unchanged on purpose. This issue is the separate one that ruling named.
-- F2 (Exists). One function gives the limit to both readers: `(*run).stageMaxOutput` (`internal/runner/agentenv.go`). It feeds the environment pin (`agent.PinVars`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`) and the gateway's stage limit (`stageSpec` to `gateway.Stage.MaxOutputTokens`). `DirectCall` (`internal/runner/directcall.go`) reads the same bound separately. A per-craft limit changes those two places.
+- F2 (Exists). One function gives the limit to both readers: `(*run).stageMaxOutput` (`internal/runner/agentenv.go`). It feeds the environment pin (`agent.PinVars`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`) and the gateway's stage limit (`stageSpec` to `gateway.Stage.MaxOutputTokens`). The merge judge goes through the same function. `DirectCall` (`internal/runner/directcall.go`) serves the evaluate step (`evaluateStage`, `"judge"`), which no craft owns (`stageCraft` returns ""), so it keeps the role's limit. A per-craft limit changes `stageMaxOutput` alone.
 - F3 (Wrong, partly). The gateway itself needs no change. It refuses a request above the model's maximum or above the stage's limit (`checkRequest`, `internal/gateway/forward.go`), and the stage's limit comes from the runner. The security path is the runner's computation of that limit, and it is reviewed as one.
 - F4 (Gap). The starvation has two sources (D4921). First, every call reserves its worst case (`max_tokens` priced) from the lease (`reserveLease`, `internal/gateway/lease.go`), so a craft that needs little output still holds a reviewer-sized reservation. Second, lowering a role's limit for one craft cuts short every other craft that shares the role.
 - F5 (Rule). The role keys are tighten-only policy keys that a repository may lower (`policy.KeyMaxOutputCoder` and `KeyMaxOutputReviewer`, merged with `tightenInt`). A project-only craft key (D4923) sits outside that merge. D4924 settles how the two meet.
@@ -40,7 +40,10 @@ The modules share no code or data, so the plan has no edge between them (D4920).
   - `internal/cli/validate.go` `reviewJobNotes`;
   - `internal/config/example.yaml`;
   - the `crafts` descriptions in `schemas/`.
-- F9 (Gap). A craft limit raised above what the stage had before raises each call's reservation. The node's publish has to judge that as a loosening. Under #5928's fail-closed publish (docs/issues-6115-6138-6154-5928, P1), a member with no classifier is already a loosening, so the plan gives this member its own classifier rather than leaving it to that default.
+- F9 (Gap). A craft limit raised above what the stage had before raises each call's reservation, so the node's publish has to judge it a loosening. #5928's fail-closed publish (docs/issues-6115-6138-6154-5928, P1) was reverted from 0.47.0 (#6475), so this member's own classifier is the only guard. It also has to count in `grantOnly` (`internal/cli/init_policy_publish.go`), or a raise is waived as a grant, as `effortWidening` counts.
+- F18 (Wrong, in this document's first draft). The node's `crafts` block is decoded strictly (`DisallowUnknownFields`, `internal/projectpolicy/policy.go`), so a runner or credentials service from before this change refuses the whole node once it carries the new member. Effort met the same fact (docs/craft-effort, D4644) and is held from the publish until no job image predates the release and the credentials service runs it (`effortHeld`, `publishedCrafts` in `internal/cli/project_cmd.go`, `decideEffortHold` and `statesEffort` in `internal/cli/update_effort_publish_stage.go`). `publishedCrafts` copies a local craft whole, so the new member would be published unheld unless the hold covers it.
+- F19 (Gap). Effort is project-only through three drops, and the new key needs the same three. `craftLayers` (`internal/runner/poolchoice.go`) clears the repository's and the layer's effort before `craft.Resolve`. `clearEffort` (`internal/config/layer.go`) drops the project layer's. `internal/config/retired.go` drops a repository file's effort with an ignored-key note. Without the first, a repository's `agent.crafts.<craft>.max_output_tokens` reaches `craft.Resolve` and sets its own limit.
+- F20 (Gap). `config.Craft` is also an engine's craft, so the field would exist as `engines.<engine>.crafts.<craft>.max_output_tokens` (D4928).
 
 ## git-fence (#6464)
 
@@ -48,11 +51,11 @@ This section is written at the level of the public issue (D4926). The detailed r
 
 - F10 (Exists). On `main`, every git call the runner makes is a bare `git` on the process PATH, and it reads the checkout's own config. This covers the commit, the push, the checkpoint, the rebase, the session archive, the shadow and the A/B replay. The fence (`internal/fence`, `unshare` namespaces) runs the agent as the same user on the same checkout, so the agent can write that config, the hooks and `HOME`. SECURITY.md says so ("A publication's secret is used by code the agent can write").
 - F11 (Exists). #6457 (draft) builds the fix: `gitops.Repo.Command` as the one hardened builder, `-c` overrides, a sanitize pass and a refusal of foreign filters. Its base is `integration/0.47.0`, its release note is `docs/releases/v0.47.0.md`, and it has diverged from `main`. Its reviews are not on the pull request.
-- F12 (Gap). Two independent reviews left findings open on #6457. They cover the failure paths of the sanitize pass, the checkout's path resolution, submodule configuration, hooks on the calls that skip `core.hooksPath`, and when hardening turns on. The owner holds the list; each finding gets a named regression test (G2).
+- F12 (Gap). Two independent reviews left findings open on #6457. The owner holds the list (D4926); each finding gets a named regression test (G2).
 - F13 (Gap). The checkout's transport and TLS keys still apply to the runner's network git, and that git carries the push token. #6457's overrides do not reset them.
 - F14 (Gap). #6457 refuses a foreign filter only when a git call meets it, mid-run, as an ordinary git error. It drops a merge driver or a textconv command silently. The owner ruled on 2026-12-23 that a dropped merge driver refuses the run, as a filter does.
 - F15 (Gap). The base image's PATH starts with directories under `HOME` (`images/base/Dockerfile`). The runner finds `unshare` (`internal/fence`), `mise` (`internal/runner/provision.go`) and `claude` (`internal/agent`) by bare name. Only #6457's git lookup skips `HOME`.
-- F16 (Gap). #6457 turns hardening on only when the job image's mark file exists (`hardenedRun`, `internal/cli/exec.go`), so a custom image without it fails open. The runner already knows a cloud run apart from a local one (`r.d.Local`, `internal/runner/isolation.go`).
+- F16 (Gap). #6457 decides whether to harden from a file in the job image (`hardenedRun`, `internal/cli/exec.go`). The runner already knows a cloud run apart from a local one (`r.d.Local`, `internal/runner/isolation.go`), which is the fact to key on.
 - F17 (Rule). `.claude/rules/credentials-service.md` covers SECURITY.md: edit SECURITY.md only, regenerate the website mirror with `go run ./internal/clidoc`, and hold an independent review before merging.
 
 ## ci-followup (#6432): recorded for the later discussion
@@ -78,22 +81,26 @@ Out of this plan (D4927). This is what the reconciliation found, so the later di
 | D4925 | Build on #6457? | Retarget it to `main` and finish it with follow-up runs | As recommended |
 | D4926 | How much of the open review findings goes in this public plan? | Only what the issue says, plus generic acceptance; the detail goes in uncommitted briefs | As recommended |
 | D4927 | #6432 | (asked about the red `main` case) | Out of this spec: "a larger discussion" |
+| D4928 | An engine's craft limit (F20)? | Drop it for engines | As recommended (after review round 1): dropped on read with one note; only the local config's crafts set it |
+| D4929 | Does anything tell a repository its role tightening was overridden (D4924)? | One `fugaro validate` note | As recommended (after review round 1) |
 
 ## Resolutions
 
 - R1 (F14, the owner's ruling of 2026-12-23). A filter, merge driver or textconv command in the checkout's config that the runner would drop refuses the run at bootstrap, after the checkout and before the agent, as `failure.ConfigInvalid` naming the key. A key the agent writes later refuses the git call that meets it, naming the key.
-- R2 (F16). Hardening is on for every run that is not local, and wherever the job image's mark exists. It no longer depends on the mark alone.
-- R3 (F15). At start the runner resolves `git`, `unshare`, `mise` and `claude` from PATH with every directory under `HOME` or the checkout removed. The PATH the runner's git runs with is the same, because git itself starts `git-lfs` and `ssh`. A tool that is missing there refuses the run, naming the tool.
-- R4 (F13). The runner's network git sets the transport and TLS keys itself: verification on, no proxy, no CA from the checkout, the `http.<url>.*` forms included. Any of these keys in the checkout is ignored.
+- R2 (F16). Hardening is keyed on the run being a cloud run (not local), as well as on the image's mark.
+- R3 (F15, A3). At start the runner resolves `git`, `unshare`, `mise` and `claude` only from PATH directories owned by root and writable by no group or other user, which leaves out everything under `HOME` and the checkout. The PATH the runner's git runs with is the same, because git itself starts `git-lfs` and `ssh`. A tool that is missing there refuses the run, naming the tool.
+- R4 (F13). The runner's network git sets every transport and TLS key itself: verification on, no proxy, no CA from the checkout, the per-URL and per-remote forms included (G4's brief lists them). Any of these keys in the checkout is ignored.
 - R5 (F11). The release note moves from `docs/releases/v0.47.0.md` to the next release's notes, and the SECURITY.md sentence changes once the fence holds (F17).
-- R6 (F2, F6, D4922, D4924). A stage's limit is its craft's value, else its parent craft's, else its role's. Both readers take it from `stageMaxOutput`. The recipe caps (run-digest, troubleshoot) and the checkpoint stage's own limit still win where they are lower. Recipe aliasing rewrites role values only.
-- R7 (F7). The run record gains the per-craft limits it applied, as a new field beside `PolicyOutput`. Adding a field changes no meaning.
-- R8 (F9). The node's publish classifies a craft limit: a raise above the limit the stage had is a loosening, and a cut is not.
-- R9. No version gate on the new node member. A runner from before this change ignores the member and keeps today's role limit, which skips nothing it enforced before.
+- R6 (F2, F6, D4922, D4924). A stage's limit is its craft's value, else its parent craft's (`config.CraftParent`), else its role's. Both readers take it from `stageMaxOutput`; the evaluate step keeps the role's. The recipe caps (run-digest, troubleshoot) and the checkpoint stage's own limit still win where they are lower. Recipe aliasing rewrites role values only.
+- R7 (F7). The run record gains `stage_max_output`, each stage's applied limit, beside `stage_efforts`. Adding a field changes no meaning.
+- R8 (F9). The node's publish classifies a craft limit against the limit each stage had before: the old node's craft value (inherited from the parent), else the node's role key, else none (0, no limit). A raise above it is a loosening, and so is a removal that raises it; a cut is not. `grantOnly` counts it, as it counts `effortWidening`.
+- R9 (amended after review round 1, F18). The member is held from the publish exactly as effort is: no version bump, only the order D4644 set, because an older reader refuses the node loudly. The first draft said an older runner ignores the member; the strict decode says otherwise.
+- R10 (F19, D4923). The repository's and the layer's copy of the key is dropped in the three places effort's is, with the same ignored-key note.
+- R11 (D4929). `fugaro validate` prints one line when a repository's role limit is overridden by a craft's, naming the craft.
 
 ## Open tensions and items
 
-None.
+None. D4928 and D4929 were asked after review round 1 and answered.
 
 ## UNVERIFIED
 

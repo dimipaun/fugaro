@@ -7,10 +7,10 @@ Owner: Dimi Paun. `spec.md` holds issues #5984, #6464 and #6432, unchanged. They
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The three issues as received |
-| [reconciliation.md](reconciliation.md) | Capability map, findings F1–F17, decisions D4920–D4927 with the owner's answers, resolutions R1–R9. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 14 tasks in six levels, no contract; Check 1600. None approved |
+| [reconciliation.md](reconciliation.md) | Capability map, findings F1–F20, decisions D4920–D4929 with the owner's answers, resolutions R1–R11. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 16 tasks in six levels, no contract; Check 1600. None approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D4920–D4939 (D4920–D4927 used), Checks 1600–1609 (1600 used).
+Numbers taken: decisions D4920–D4939 (D4920–D4929 used), Checks 1600–1609 (1600 used).
 
 No typo was fixed in `spec.md`.
