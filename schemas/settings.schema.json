@@ -631,6 +631,9 @@
         "crafts.coder.effort": {
           "default": "unset = the engine's, else none"
         },
+        "crafts.coder.max_output_tokens": {
+          "default": "unset = the role's limit"
+        },
         "crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model"
         },
@@ -639,6 +642,9 @@
         },
         "crafts.merge-judge.effort": {
           "default": "unset = the coder's effort"
+        },
+        "crafts.merge-judge.max_output_tokens": {
+          "default": "unset = the coder's, else the role's"
         },
         "crafts.merge-judge.model": {
           "default": "unset = the coder's model"
@@ -649,6 +655,9 @@
         "crafts.review.effort": {
           "default": "unset = the coder's effort"
         },
+        "crafts.review.max_output_tokens": {
+          "default": "unset = the coder's, else the role's"
+        },
         "crafts.review.model": {
           "default": "unset = the coder's model"
         },
@@ -658,6 +667,9 @@
         "crafts.security-review.effort": {
           "default": "unset = the senior review's effort"
         },
+        "crafts.security-review.max_output_tokens": {
+          "default": "unset = the senior review's, else the role's"
+        },
         "crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
@@ -666,6 +678,9 @@
         },
         "crafts.senior-review.effort": {
           "default": "unset = none"
+        },
+        "crafts.senior-review.max_output_tokens": {
+          "default": "unset = the role's limit"
         },
         "crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs"

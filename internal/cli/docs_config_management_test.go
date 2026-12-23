@@ -498,7 +498,7 @@ const (
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 599
+	cfmRegistryRows   = 604
 	cfmAllowlistNamed = 132
 )
 
@@ -789,6 +789,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // T1 of docs/pr-title-pattern/ is the last mover, by four rows and by four: the
 // two `git.pr.title_*` keys in both spellings.
+//
+// K1 of docs/issues-5984-6464-6432/ is the last mover, by five rows and by none:
+// `crafts.<craft>.max_output_tokens`.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three
