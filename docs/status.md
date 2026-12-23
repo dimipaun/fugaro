@@ -6,14 +6,14 @@ How this page is written
 3. **Left** lists only the tasks still to do and the state of each (in a run, a draft PR #N, waiting on X, owner-run). Never finished work: merged tasks are counted in Merged and named nowhere else. A ruling on a still-open task may stay as a short clause on it.
 4. **UAT** holds every spec whose agent work is complete: no live run, no open pull request, and no task an agent can launch or that waits on one; what is left is the owner's alone (owner-run checks, owner steps, owner decisions), and Left lists only those. Its test is the plan's remaining tasks, never the percentage, and when it is unclear whether an agent task remains the spec stays out of UAT. A spec with an agent task left sits in "Nearly There (NT)" at merged/total of 0.7 or more and in "Work in progress (WIP)" below 0.7; for an "about n/m" row, n/m decides. "Done" holds only specs with nothing left at all, owner work included.
 5. A spec in the works (a task of it with a live run, a local agent's build or review, or an open pull request, draft or not, or a merged task) is in UAT, NT or WIP and never in "To do or parked", which holds only specs with nothing merged, no live run and no open pull request, plus the specs the owner parked by name (a parked spec keeps its merged count and is not worked until the owner unparks it).
-6. A pull request is in one of five states, and the five words are the same ones everyone uses: **live** (a run is going on it, which is what rule 3's "in a run" means), **paused** (a run suspended itself on it and the orchestrator will resume it at a named time: it needs nothing from a person, is not landed and takes no follow-up while the pause stands), **ready** (no run is going, it is not a draft, and the last run that opened or followed it ended with the outcome `ready`, a review job's own outcome `reviewed` changing nothing), **stalled** (it had a run, no run is going, no pause stands and it is not ready — the outcome `draft`, a `[DRAFT]`-titled ordinary pull request on a host with no drafts included, or a ready one a person turned back into a draft, or one whose run was kept a draft on request (`--draft`), which needs no follow-up, only a person's word) and **orphan** (no run ever produced or follows it). Landing is an action, not a sixth state: to **land** a pull request is to merge it as-is, with the findings it still carries recorded as follow-up tasks, rather than running another fix round (the `landing` skill). The five states name open pull requests only: `runs ls` never asks the host, so filter its stalled and ready rows against `gh pr list --repo <owner/name> --state open --limit 1000`.
+6. A pull request is in one of five states, and the five words are the same ones everyone uses: **live** (a run is going on it, which is what rule 3's "in a run" means), **paused** (a run suspended itself on it and the orchestrator will resume it at a named time: it needs nothing from a person, is not landed and takes no follow-up while the pause stands), **ready** (no run is going, it is not a draft, and the last run that opened or followed it ended with the outcome `ready`, a review job's own outcome `reviewed` changing nothing) (nor does `release_pending`), **stalled** (it had a run, no run is going, no pause stands and it is not ready — the outcome `draft`, a `[DRAFT]`-titled ordinary pull request on a host with no drafts included, or a ready one a person turned back into a draft, or one whose run was kept a draft on request (`--draft`), which needs no follow-up, only a person's word) and **orphan** (no run ever produced or follows it). Landing is an action, not a sixth state: to **land** a pull request is to merge it as-is, with the findings it still carries recorded as follow-up tasks, rather than running another fix round (the `landing` skill). The five states name open pull requests only: `runs ls` never asks the host, so filter its stalled and ready rows against `gh pr list --repo <owner/name> --state open --limit 1000`.
 7. Every table (UAT, NT, WIP, To do or parked and Done) sorts its specs alphabetically by name, ascending, case-insensitive; a row moved between tables takes its place there.
 8. The page opens with its date and commit and a one-line menu linking each section (UAT, NT, WIP, To do or parked, Done): no list of merged pull requests, no summary of the week. What is merged is counted in Merged and named nowhere else.
 -->
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0, not yet tagged).
+As of 2026-12-23 (US Eastern), read from `main` at `bcddc1b47c` (release 0.47.0).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -74,6 +74,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
+| issues-5984-6464-6432 | 19/19 | owner-run Check 1600, after a release carrying #6457 (issue #6464 stays open until then); #6432 out (D4927); docs/issues-5984-6464-6432 |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | job-model | 67/68 | R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
@@ -144,14 +145,13 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | --- | --- | --- |
 | issues-6115-6138-6154-5928 | 14/15 | P1 (#5928, the policy publish fails closed): reverted from 0.47.0 (#6475), to redo, waits on an owner ruling about management commands; owner-run Checks 1590 and 1591, after 0.47.0; docs/issues-6115-6138-6154-5928 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
+| prerelease-wait | 17/24 | B7 open #6513; F2 open #6516; B10 not started; B4 and B8 wait on B7; B5 waits on F2, B4 and B8; D1 waits on B4, B8 and B10; owner-run Checks 1610 and 1611; docs/prerelease-wait |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| issues-5984-6464-6432 | 12/19 | G1–G5 and G9 on draft #6457, G7 in a local agent's build, then a fix round from its security review; then owner Check 1600 (after a release carrying #6457); #6432 out (D4927); docs/issues-5984-6464-6432 |
-| prerelease-wait | 0/22 | all tasks approved 2026-12-23, local agents on the level-0 tasks (#6160); owner Checks 1610 and 1611; docs/prerelease-wait |
 
 ## To do or parked
 
