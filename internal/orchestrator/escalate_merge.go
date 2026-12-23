@@ -395,6 +395,11 @@ const (
 	// GateMergeRefused is a merge the host would not take. The refusal's own
 	// closed code sits beside it (MergeOutcome.Refusal).
 	GateMergeRefused GateReason = "merge_refused"
+	// GateUpstreamOpen and GateUpstreamUnbumped are a landing held by an
+	// upstream release: one not merged, or one merged whose pin is still the
+	// prerelease (D4943).
+	GateUpstreamOpen     GateReason = "upstream_open"
+	GateUpstreamUnbumped GateReason = "upstream_unbumped"
 	// GateScoped is rung 4's split scoped to the blocker the judge named.
 	GateScoped GateReason = "scoped"
 	// GateUnscoped is rung 4 with no blocker to scope a split to, which is a
@@ -960,6 +965,16 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		in.PR, in.CI, in.CIPending = &pr, gitprov.ChecksState(checks), gitprov.ChecksPending(checks)
 	}
 	out := mergeGate(in)
+	// Refused before the landing marker, so a later merge by a person is never
+	// read as this ladder's. A wait, since the bump moves it on by itself.
+	if out.Kind == MergeLand {
+		switch open, unbumped := upstreamHolds(st, item); {
+		case len(open) > 0:
+			out = retry(vetoed(in, GateUpstreamOpen))
+		case len(unbumped) > 0:
+			out = retry(vetoed(in, GateUpstreamUnbumped))
+		}
+	}
 	if out.Retry {
 		// A wait the gate reads as movement is retried, and a reading that never
 		// moves has to stop looking like one: the bound is what turns it into the

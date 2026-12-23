@@ -2338,6 +2338,7 @@ func (c *cycle) triage(ctx context.Context) error {
 			return err
 		}
 		in.Elapsed, in.Threshold = target.Age, target.Threshold
+		in.State, in.Item = c.state, target.Item
 		out := Triage(in)
 		if !out.Due() {
 			// A run the rule read no outcome for is left undocumented: it is

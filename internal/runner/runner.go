@@ -3791,6 +3791,13 @@ func (r *run) bootstrap(ctx context.Context) error {
 	}
 	r.spec = spec
 	r.rec.RunID, r.rec.Repo = spec.RunID, spec.Repo
+	// Set, not appended: a resumed run bootstraps over its own record.
+	r.rec.WaitsOn = nil
+	for _, in := range spec.PublicationInputs {
+		if in.PR > 0 && in.Repo != "" {
+			r.rec.WaitsOn = append(r.rec.WaitsOn, runstore.WaitsOn{Repo: in.Repo, PR: in.PR, Publication: in.Name, Version: in.Version, Run: in.Run})
+		}
+	}
 	// The owner's ruling this launch was given (OD1), onto the record with the
 	// rest of what the task says the run is: it is the answer the brief below
 	// works from, and a reader of the record has to find the same text the

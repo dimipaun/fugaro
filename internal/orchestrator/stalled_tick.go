@@ -209,7 +209,7 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	if !read.Read || read.PRNumber <= 0 {
 		return nil
 	}
-	open, unbumped := stalledUpstreams(c.state, w)
+	open, unbumped := upstreamHolds(c.state, w)
 	switch d := stalled.Decide(stalled.PR{Runs: read.Runs, SecurityPath: read.SecurityPath, UpstreamOpen: open, Unbumped: unbumped}); d.Kind {
 	case stalled.Launch:
 		return c.stalledFollowUp(ctx, w, read)
@@ -224,10 +224,10 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	}
 }
 
-// stalledUpstreams is what holds w's landing, read off the node alone and never
+// upstreamHolds is what holds w's landing, read off the node alone and never
 // off w's own record (R8): its publications_from upstreams not done, and those
 // done while w is not bumped. An upstream the node does not carry is open.
-func stalledUpstreams(s State, w WorkItem) (open, unbumped []string) {
+func upstreamHolds(s State, w WorkItem) (open, unbumped []string) {
 	for _, entry := range w.PublicationsFrom {
 		id, name, _ := strings.Cut(entry, ":")
 		up, ok := s.Item(id)
