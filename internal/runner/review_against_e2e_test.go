@@ -278,6 +278,29 @@ func TestReviewAgainstTaskCodeOnlyEndToEnd(t *testing.T) {
 	}
 }
 
+// TestReviewAgainstTaskRepairsScopeEndToEnd: an issue scored below what its
+// scope allows does not discard the review. With no task the scope is dropped,
+// with one the severity is raised.
+func TestReviewAgainstTaskRepairsScopeEndToEnd(t *testing.T) {
+	codeOnly := &task.ReviewSpec{Source: task.ReviewSpecNone, Reason: "--code-only"}
+	for _, tc := range []struct {
+		spec            *task.ReviewSpec
+		severity, scope string
+	}{
+		{codeOnly, "minor", ""},
+		{reviewAgainstTask(), "major", scopeDiffers},
+	} {
+		issue := reviewAgainstIssue()
+		issue.Severity, issue.Scope = "minor", scopeDiffers
+		r, _, _ := reviewAgainstRun(t, tc.spec, "fix first", []ReviewIssue{issue}, nil)
+		reviewAgainstDrives(t, r)
+		got := reviewAgainstArtifact(t, r).Issues[0]
+		if got.Severity != tc.severity || got.Scope != tc.scope {
+			t.Errorf("the issue is %s/%q, want %s/%q", got.Severity, got.Scope, tc.severity, tc.scope)
+		}
+	}
+}
+
 // TestReviewAgainstTaskShipWithUnmetEndToEnd is the rule the parts have to
 // agree on: a reviewer that answers `ship` beside a finding whose own scope
 // says the task is not done is refused, on the reader's side and not only in
