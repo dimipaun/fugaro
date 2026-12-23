@@ -74,6 +74,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	kinds := map[string]report.Kind{}
 	steps := map[string][]string{}
 	resAt, resN := map[string]int{}, map[string]int{}
+	resChanged := map[string]bool{}
 	other := 0
 	var todo []string
 	for _, it := range items {
@@ -102,11 +103,12 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
 			kinds[g] = kind
 		}
-		// Two Terraform stages in one group read as one total, not "1 resource, 1 resource".
-		if n, ok := resourcesCount(text); ok {
+		// Two Terraform stages in one group read as one total, not "1 cloud resource updated" twice.
+		if n, changed, ok := resourcesCount(text); ok {
+			resChanged[g] = resChanged[g] || changed
 			if i, seen := resAt[g]; seen {
 				resN[g] += n
-				steps[g][i] = resourcesText(resN[g])
+				steps[g][i] = resourcesText(resN[g], resChanged[g])
 				continue
 			}
 			resAt[g], resN[g] = len(steps[g]), n
@@ -141,16 +143,20 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 }
 
 // resourcesCount reads back the count resourcesText wrote.
-func resourcesCount(s string) (int, bool) {
-	num, ok := strings.CutSuffix(s, " resources")
+func resourcesCount(s string) (n int, changed, ok bool) {
+	num, rest, ok := strings.Cut(s, " cloud resource")
 	if !ok {
-		num, ok = strings.CutSuffix(s, " resource")
+		return 0, false, false
 	}
-	if !ok {
-		return 0, false
+	switch strings.TrimPrefix(rest, "s") {
+	case " updated":
+	case " changed":
+		changed = true
+	default:
+		return 0, false, false
 	}
 	n, err := strconv.Atoi(num)
-	return n, err == nil
+	return n, changed, err == nil
 }
 
 // summaryHeader is `fugaro update <release> · <project> (<GCP project>) ·
