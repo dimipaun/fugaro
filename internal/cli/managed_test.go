@@ -850,7 +850,10 @@ var inlineAgentSites = []inlineAgentSite{
 var propertyAgentSites = map[string]string{
 	"init.go askBanner":  "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation); ask is its wrapper (the question is asked with the run's line in flight down)",
 	"init.go confirmNow": "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation), which reaches it through ask and askCovered",
-	"init.go conditions": "TestManagedConfirmRuleMatchesTheTable, and every path of the property through the conditions it builds",
+	// The shared-config publish writes nothing under a marker, managed or not
+	// (D4103): it prints the owner's command and says it was not published.
+	"init.go publishSharedNow": "TestInitPublishFromACodingAgentSession",
+	"init.go conditions":       "TestManagedConfirmRuleMatchesTheTable, and every path of the property through the conditions it builds",
 	// stepConfirmation is the marker's own fence for the money-or-permanent
 	// steps: the property reaches it through askCovered and askTyped, and its
 	// rows are what a run that carries its own answer, or a session nobody is
@@ -956,7 +959,6 @@ var propertyAgentSites = map[string]string{
 var outsideAgentSites = map[string]string{
 	"init.go refuseCoordinatorUnattended": "OUTSIDE: the marker is admitted (D3425) — a coding agent's session is read here and passes, so no marker refusal is left to drive. What the site refuses is a run with no terminal at all, marker or not, which is the flag's own requirement rather than a confirmation (the --coordinator opt-in; checkCoordinator's own arms refuse --yes beside it, and its steps confirm through ask, covered)",
 	"init.go gateCosign":                  "OUTSIDE: the marker only lifts a refusal, never adds one: a session resolves no credentials image, so there is nothing for cosign to verify and the door lets it through; no prompt or write is decided here",
-	"init.go publishSharedConfig":         "OUTSIDE: the shared-config publish after the local config is written; not a confirmation, it skips with a note under a marker",
 	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
 	"initsecrets.go gitInBundle":          "OUTSIDE: the read is fenced before anything is read; under a marker it answers unknown with its cause, never stored or missing, and the stage says so once; the delete is retireGitCopies's, held by TestUpdateGitRetireFence",
 	"init_stages.go moveCredentialsImage": "OUTSIDE: unreachable under a marker through the loop — the credentials-service stage's own skip answers first (newCredentialsStage, in propertyAgentSites) and the loop never runs a stage it skipped, so this is the second of the two guards and no test drives it under one. It stays because what it guards is the resolve (cosign and the registry on the operator's ADC) and the tfvars write after it, which a session must not do even if a caller reaches the method by another route",

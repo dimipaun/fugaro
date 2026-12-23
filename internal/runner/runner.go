@@ -1174,6 +1174,9 @@ func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time
 	if slipRouteAbsent(resp.StatusCode) {
 		return "", time.Time{}, errStorageRouteAbsent
 	}
+	if gateway.RunEndedAnswer(resp.StatusCode, data) {
+		r.runEnded()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", time.Time{}, fmt.Errorf("the credentials service refused this run's storage token (%d): run fugaro update for this repository, then %s", resp.StatusCode, claimAgain)
 	}
@@ -2585,6 +2588,7 @@ func (r *run) serviceTokens(ctx context.Context) (*github.ServiceTokens, error) 
 		RunIDToken: r.runIDToken,
 		Job:        job,
 		Now:        r.d.Now,
+		RunEnded:   r.runEnded,
 	}, nil
 }
 
@@ -2755,6 +2759,7 @@ func (r *run) startProxiedGit(ctx context.Context) error {
 			Job:        job,
 			RunIDToken: r.runIDToken,
 			IDToken:    func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, service) },
+			RunEnded:   r.runEnded,
 		},
 		Log: r.d.Log,
 	}
@@ -4796,6 +4801,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// that does not exist is worse than no variable at all.
 		set["FUGARO_INPUTS_DIR"] = filepath.Join(r.d.WorkDir, inputsDir)
 	}
+	// An upstream's published versions. In Set, so every stage and command
+	// gets them; setup does not (provisionEnv). task.Parse bounds the values.
+	for _, in := range r.spec.PublicationInputs {
+		set[runstore.PublicationEnvName(in.Name)] = in.Version
+	}
 	for k, v := range gitops.IdentityFor(r.identity) {
 		set[k] = v
 	}
@@ -5264,7 +5274,8 @@ func (r *run) systemPromptData() PromptData {
 		// The brief is the coder's, and "implement" is one of its stages: the
 		// answer is the coder's own model, never a review stage's, which is
 		// why denyBinaryReads' review half cannot reach it (D2014).
-		NoImageReads: r.denyBinaryReads("implement")}
+		NoImageReads:      r.denyBinaryReads("implement"),
+		PublicationInputs: r.spec.PublicationInputs}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}

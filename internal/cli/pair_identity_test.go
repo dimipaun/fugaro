@@ -95,12 +95,12 @@ func newPairService(t *testing.T, answers map[string]pairAnswer) *pairService {
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.Close)
 
-	prevTransport, prevIdentity, prevSelf := http.DefaultTransport, pairIdentity, selfCommand
-	http.DefaultTransport = s.Client().Transport
+	trustServer(t, s.Server)
+	prevIdentity, prevSelf := pairIdentity, selfCommand
 	pairIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: pairIssuerIdentity}, nil }
 	selfCommand = func() string { return "fugaro" }
 	t.Cleanup(func() {
-		http.DefaultTransport, pairIdentity, selfCommand = prevTransport, prevIdentity, prevSelf
+		pairIdentity, selfCommand = prevIdentity, prevSelf
 	})
 	return s
 }

@@ -804,6 +804,7 @@ func (r *run) serviceIdentities(url, job string, runToken func() string) *gatewa
 		Job:        job,
 		RunIDToken: runToken,
 		IDToken:    func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, url) },
+		RunEnded:   r.runEnded,
 	}
 	if hold := r.slipHold(); hold != nil {
 		svc.SlipID, svc.SlipClaim = hold.id, hold.secret

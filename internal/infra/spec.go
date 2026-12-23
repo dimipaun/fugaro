@@ -982,40 +982,49 @@ func resolve(in Inputs) (*repoCtx, error) {
 	return c, nil
 }
 
-// resolveProject asks for the repository's Bitbucket project when a project
-// entry, and no plain one, could admit it: the token block's allow_repos, or a
-// project_secrets or workflow_secrets list.
 func (c *repoCtx) resolveProject() error {
-	if c.provider != gitprov.KindBitbucket || c.in.Projects == nil {
+	if c.in.Projects == nil {
 		return nil
 	}
-	canonical, err := projectpolicy.Canonical(c.provider, c.in.Repo)
-	if err != nil {
-		return userErr("%v", err)
+	var err error
+	if c.project, err = RepoProjectFor(context.Background(), c.in.Projects, c.lc, c.in.Policy, c.provider, c.in.Repo); err != nil {
+		return &UserError{Err: err}
 	}
-	ws, _, _ := strings.Cut(c.in.Repo, "/")
+	return nil
+}
+
+// RepoProjectFor asks r for the repository's Bitbucket project when a project
+// entry, and no plain one, could admit it: the token block's allow_repos, or a
+// project_secrets or workflow_secrets list. The zero project otherwise.
+func RepoProjectFor(ctx context.Context, r projectpolicy.ProjectResolver, lc *localcfg.Config, p *projectpolicy.Policy, provider, repo string) (projectpolicy.RepoProject, error) {
+	var none projectpolicy.RepoProject
+	if provider != gitprov.KindBitbucket {
+		return none, nil
+	}
+	canonical, err := projectpolicy.Canonical(provider, repo)
+	if err != nil {
+		return none, err
+	}
+	ws, _, _ := strings.Cut(repo, "/")
 	needs := false
-	if p := c.in.Policy; p != nil && p.BitbucketToken != nil && !projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) {
+	if p != nil && p.BitbucketToken != nil && !projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) {
 		needs = slices.ContainsFunc(p.BitbucketToken.AllowRepos, func(e string) bool {
 			w, _, _, ok := projectpolicy.ProjectPattern(e)
 			return ok && strings.EqualFold(w, ws)
 		})
 	}
-	for _, lists := range []map[string]config.ProjectSecret{c.lc.ProjectSecrets, c.lc.WorkflowSecrets} {
+	for _, lists := range []map[string]config.ProjectSecret{lc.ProjectSecrets, lc.WorkflowSecrets} {
 		for _, s := range lists {
-			needs = needs || !s.AllowsData(c.in.Repo) && slices.ContainsFunc(s.AllowDataTo, func(e string) bool {
+			needs = needs || !s.AllowsData(repo) && slices.ContainsFunc(s.AllowDataTo, func(e string) bool {
 				seg := strings.Split(e, "/")
 				return len(seg) == 3 && strings.EqualFold(seg[0], ws)
 			})
 		}
 	}
 	if !needs {
-		return nil
+		return none, nil
 	}
-	if c.project, err = c.in.Projects.RepoProject(context.Background(), canonical); err != nil {
-		return &UserError{Err: err}
-	}
-	return nil
+	return r.RepoProject(ctx, canonical)
 }
 
 // resolveBitbucketProxied decides the per-repository fact of the flip

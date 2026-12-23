@@ -130,12 +130,16 @@ func credsRm(cmd *cobra.Command, o cloudOptions, name string) error {
 			return userErr("nothing was removed: the published policy could not be read: %v", err)
 		}
 		var published []string
-		if p != nil && p.BitbucketToken != nil {
-			published = p.BitbucketToken.AllowRepos
+		var pins map[string]string
+		if p != nil {
+			pins = p.BitbucketProjectPins
+			if p.BitbucketToken != nil {
+				published = p.BitbucketToken.AllowRepos
+			}
 		}
 		left := slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == name })
 		repos, wildcards := credsRmRepos(lc, published)
-		asks, err := bitbucketTokenAsks(lc, repos, left)
+		asks, err := bitbucketTokenAsks(ctx, newBBProjects(lc), lc, pins, repos, left)
 		if err != nil {
 			return userErr("nothing was removed: %v", err)
 		}

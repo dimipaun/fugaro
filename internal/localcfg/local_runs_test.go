@@ -13,7 +13,7 @@ func TestLocalMaxJobsDefaultZero(t *testing.T) {
 	if c, err = Parse([]byte(sample + "local_runs: {max_jobs: 3}\n")); err != nil || c.LocalRuns.MaxJobs != 3 {
 		t.Fatalf("max_jobs: %v", err)
 	}
-	if c.Shared().LocalRuns != (LocalRuns{}) {
+	if c.Shared().LocalRuns.MaxJobs != 0 {
 		t.Error("local_runs was published")
 	}
 }

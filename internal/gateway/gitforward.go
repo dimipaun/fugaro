@@ -66,6 +66,7 @@ package gateway
 //     headers or a token — and one line when it starts waiting for the service.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -218,6 +219,7 @@ func StartGitForward(ctx context.Context, o GitForwardOptions) (*GitForward, err
 			Job:        up.Service.Job,
 			RunIDToken: up.Service.RunIDToken,
 			IDToken:    up.Service.IDToken,
+			RunEnded:   up.Service.RunEnded,
 		}
 	}
 	if f.log == nil {
@@ -284,6 +286,11 @@ func (f *GitForward) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden && f.identity.RunEnded != nil {
+		head, _ := io.ReadAll(io.LimitReader(resp.Body, maxServiceRefusalBytes))
+		f.identity.noteRunEnded(resp.StatusCode, head)
+		resp.Body = replayBody{io.MultiReader(bytes.NewReader(head), resp.Body), resp.Body}
+	}
 	copyForwardAnswer(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)

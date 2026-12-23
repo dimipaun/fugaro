@@ -142,7 +142,8 @@ func TestServiceUpstreamSendsIDTokenAndRunIdentity(t *testing.T) {
 		"x-fugaro-switch", `{"from":"x","to":"y","reason":"exhausted"}`,
 		"x-fugaro-slip", "a-slip-the-agent-invented",
 		"x-fugaro-slip-claim", "a-claim-the-agent-invented",
-		"x-fugaro-provider", "a-provider-the-agent-invented")
+		"x-fugaro-provider", "a-provider-the-agent-invented",
+		"x-fugaro-person-identity", "a-token-the-agent-invented")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the call: %d %s", resp.StatusCode, body)
 	}
@@ -171,7 +172,7 @@ func TestServiceUpstreamSendsIDTokenAndRunIdentity(t *testing.T) {
 	// none -- so the only name that could travel is the agent's, and on the
 	// service's side that name is what decides which of the repository's
 	// provider keys a call is served with.
-	for _, k := range []string{HeaderTier, HeaderCredential, HeaderSwitch, HeaderSlip, HeaderSlipClaim, HeaderProvider} {
+	for _, k := range []string{HeaderTier, HeaderCredential, HeaderSwitch, HeaderSlip, HeaderSlipClaim, HeaderProvider, HeaderPersonIdentity} {
 		if got := up.Header.Values(k); len(got) > 0 {
 			t.Errorf("the agent's %s reached the service as %q", k, got)
 		}

@@ -34,6 +34,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
 
@@ -491,7 +492,8 @@ func putWorkflowRecordBoth(t *testing.T, r *initRig, wf, version, base string) {
 }
 
 // currentRelease is the update check's answer: this binary is the latest
-// release, so doctor's cli-version check has nothing to warn about.
+// release, so doctor's cli-version check has nothing to warn about, and the
+// version stamp's "is this release published" gets the same answer.
 func currentRelease(t *testing.T) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -501,6 +503,9 @@ func currentRelease(t *testing.T) {
 	oldClient, oldEndpoint := updateCheckHTTPClient, updateCheckEndpoint
 	updateCheckHTTPClient, updateCheckEndpoint = srv.Client(), srv.URL
 	t.Cleanup(func() { updateCheckHTTPClient, updateCheckEndpoint = oldClient, oldEndpoint })
+	api, page := stampReleaseEndpoint, stampLatestPage
+	stampReleaseEndpoint, stampLatestPage = srv.URL, srv.URL
+	t.Cleanup(func() { stampReleaseEndpoint, stampLatestPage = api, page })
 }
 
 // TestUpdateConvergesFromThePreviousRelease: an installation one release
@@ -866,6 +871,10 @@ func convergeOn(t *testing.T, r *convergeRig, stale []string) string {
 	if err != nil {
 		t.Fatalf("fugaro update stopped at %s (exit %d), so this installation needs a second command:\n%s\n%s",
 			stoppedStage(out), ExitCode(err), out, errOut)
+	}
+
+	if v, _ := r.db.Value(versionstamp.Path).(map[string]any); v["min"] != convergeRelease {
+		t.Errorf("after one fugaro update the required CLI is %v, want %s:\n%s", v["min"], convergeRelease, out)
 	}
 
 	after := doctorChecks(t, r.root)

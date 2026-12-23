@@ -1337,7 +1337,7 @@ func TestLayerRigorRepoAdmissionCheck(t *testing.T) {
 		{"a name that is no repository at all", machine, []string{"*"}, []string{"acme/app/../etc"}, []string{"acme/app/../etc"}},
 	}
 	for _, c := range cases {
-		got := layerRigorRepoAdmissionCheck(c.lc, c.names, &projectpolicy.Policy{AllowRepos: c.allow})
+		got := layerRigorRepoAdmissionCheck(context.Background(), nil, c.lc, c.names, &projectpolicy.Policy{AllowRepos: c.allow})
 		if len(c.want) == 0 {
 			if got != nil {
 				t.Errorf("%s: check = %+v; want none", c.name, got)

@@ -443,7 +443,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		inputs = append(inputs, task.PublicationInput(in))
 	}
 	if !slices.Equal(inputs, ts.PublicationInputs) {
-		return userErr("the item of run %s/%s and the task the runs bucket holds for it disagree about the publication inputs: a resident pass starts the attempt the item was approved as, and that task is the run's own to write, so a task that no longer says what the item says is one no launch gated — nothing was started", slug, ts.RunID)
+		return userErr("run %s/%s: the stored task and its item disagree about the publication inputs; nothing was started", slug, ts.RunID)
 	}
 	for _, f := range []struct {
 		item, stored []string

@@ -1,13 +1,16 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -39,8 +42,8 @@ import (
 // doctorProjectSecrets and doctorSecrets do — and an installation it cannot
 // read (no Secret Manager endpoint, a listing that did not answer) says
 // nothing rather than failing.
-func doctorBitbucketOwnTokenSharedJob(ctx context.Context, lc *localcfg.Config, p *projectpolicy.Policy) []doctorCheck {
-	repos := doctorBitbucketSharedRepos(lc, p)
+func doctorBitbucketOwnTokenSharedJob(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, p *projectpolicy.Policy) []doctorCheck {
+	repos := doctorBitbucketSharedRepos(ctx, projects, lc, p)
 	if len(repos) == 0 {
 		return nil
 	}
@@ -90,7 +93,7 @@ type doctorBitbucketSharedRepo struct {
 // The two questions are asked of one repository at a time and in this order:
 // the default profile (with no default the repository keeps its
 // per-repository job), and only then the node's admission.
-func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []doctorBitbucketSharedRepo {
+func doctorBitbucketSharedRepos(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, p *projectpolicy.Policy) []doctorBitbucketSharedRepo {
 	if p == nil {
 		return nil
 	}
@@ -110,7 +113,7 @@ func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []
 			// its per-repository job — the one that mounts the copy.
 			continue
 		}
-		admitted, err := p.Admits(profile, canonical)
+		admitted, err := p.AdmitsIn(ctx, projects, profile, canonical)
 		if err != nil || !admitted {
 			continue
 		}
@@ -123,6 +126,83 @@ func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []
 			continue
 		}
 		out = append(out, doctorBitbucketSharedRepo{name: name, label: label})
+	}
+	return out
+}
+
+// doctorProjectPins names each Bitbucket project an entry names that has no
+// pinned UUID, and each pin whose key now resolves to another project (R5).
+func doctorProjectPins(ctx context.Context, projects *bbProjects, lc *localcfg.Config, p *projectpolicy.Policy) []doctorCheck {
+	if p == nil {
+		return nil
+	}
+	lists := [][]string{p.AllowRepos}
+	if p.BitbucketToken != nil {
+		lists = append(lists, p.BitbucketToken.AllowRepos)
+	}
+	if p.BitbucketTokens != nil {
+		for _, e := range p.BitbucketTokens.Entries {
+			lists = append(lists, e.Coverage)
+		}
+	}
+	for _, a := range p.Accounts {
+		lists = append(lists, a.Reach())
+	}
+	named := map[string]bool{}
+	for _, list := range lists {
+		for _, e := range list {
+			if ws, key, _, ok := projectpolicy.ProjectPattern(e); ok {
+				named[strings.ToLower(ws+"/"+key)] = true
+			}
+		}
+	}
+	// The secret lists spell a project without the provider.
+	for _, secrets := range []map[string]config.ProjectSecret{lc.ProjectSecrets, lc.WorkflowSecrets} {
+		for _, s := range secrets {
+			for _, e := range s.AllowDataTo {
+				if seg := strings.Split(e, "/"); len(seg) == 3 {
+					named[strings.ToLower(seg[0]+"/"+seg[1])] = true
+				}
+			}
+		}
+	}
+	var out []doctorCheck
+	var pinned, unpinned []string
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		if _, ok := pinOf(p.BitbucketProjectPins, name); ok {
+			pinned = append(pinned, name)
+		} else {
+			unpinned = append(unpinned, name)
+		}
+	}
+	// Asked as pin questions: a repository lookup has the pins applied, so a
+	// reused key would answer "none" and never be seen.
+	var ans creds.PersonProjectsAnswer
+	var askErr error
+	if len(pinned) > 0 {
+		req, err := pinRequest(ctx, lc, pinned)
+		if err == nil && len(req.Pins) > 0 {
+			req.Repositories = nil
+			ans, err = askPins(ctx, lc, req)
+		}
+		askErr = err
+	}
+	for _, name := range pinned {
+		was, _ := pinOf(p.BitbucketProjectPins, name)
+		if got, _ := pinOf(ans.Pins, name); got != "" && !strings.EqualFold(got, was) {
+			out = append(out, doctorCheck{ID: "bitbucket-project-repointed", Severity: "warning",
+				Problem: fmt.Sprintf("Bitbucket project %s is now another project than the pinned one; only the pinned one is admitted", pluginwire.Printable(name)),
+				Fix:     "to take the new one, remove the entry and add it again"})
+		}
+	}
+	if len(unpinned) > 0 {
+		out = append(out, doctorCheck{ID: "bitbucket-project-unpinned", Severity: "warning",
+			Problem: "Bitbucket projects matched by key, not pinned: " + pluginwire.Printable(namesCapped(unpinned)),
+			Fix:     selfCommand() + " project policy publish"})
+	}
+	if err := cmp.Or(projects.failure(), askErr); err != nil {
+		out = append(out, doctorCheck{ID: "bitbucket-project-unread", Severity: "warning",
+			Problem: oneLineCLI(err.Error()), Fix: "rerun doctor when the credentials service answers"})
 	}
 	return out
 }

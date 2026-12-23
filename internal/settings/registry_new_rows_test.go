@@ -19,7 +19,7 @@ import (
 const effortIgnored = "a craft's effort is the local config's alone (D4643): a repository's or a layer's is dropped with a note, so the key a person sets is crafts.<craft>.effort"
 
 var registryFieldExemptions = map[string]string{
-	"local_runs.max_jobs":                                "its row lands with the settings rows of docs/local-runs (P3)",
+	"local_runs.repos":                                   "written one repository at a time: the row is local_runs.repos.*",
 	"ab.challengers":                                     "the project layer's alone (validateRepoAB refuses every leaf but rate in a repository's file), so the key a person can set is layer.ab.challengers and no repository has this one",
 	"ab.exchange_rate":                                   "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.exchange_rate",
 	"ab.judge_model":                                     "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.judge_model",
