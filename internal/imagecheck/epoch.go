@@ -15,4 +15,4 @@ package imagecheck
 // TestBaseEpochTracksBaseImage hashes those three trees and fails until this
 // number moves with them, so the bump is not something a person has to
 // remember.
-const BaseEpoch = 3
+const BaseEpoch = 5

@@ -164,9 +164,8 @@ func TestReviewArtifactUnmetBelowMajorRefused(t *testing.T) {
 		}
 	}
 
-	// The same rule holds on the reviewer's own answer, which is the path the
-	// review job takes: an answer refused there ends the run as an invalid
-	// verdict rather than being signed and stored (finishReviewJob).
+	// The writer mends the reviewer's own answer instead: a billed review is not
+	// thrown away over one field.
 	answer := reviewAnswerOf("fix first", "one requirement is missing",
 		ReviewIssue{Severity: "minor", Class: "correctness", Scope: scopeUnmet,
 			File: "a.go", Line: 1, Summary: "the brief asks for a flag the change does not add",
@@ -175,8 +174,13 @@ func TestReviewArtifactUnmetBelowMajorRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeReviewAnswer(data); err == nil {
-		t.Error("the reviewer's own answer carried an unmet issue at minor and was accepted")
+	got, err := decodeReviewAnswer(data, true)
+	if err != nil || got.Issues[0].Severity != "major" || got.Issues[0].Scope != scopeUnmet {
+		t.Errorf("with a task, the answer read as %+v (%v), want unmet raised to major", got.Issues, err)
+	}
+	got, err = decodeReviewAnswer(data, false)
+	if err != nil || got.Issues[0].Severity != "minor" || got.Issues[0].Scope != "" {
+		t.Errorf("with no task, the answer read as %+v (%v), want the scope dropped", got.Issues, err)
 	}
 }
 
@@ -216,6 +220,7 @@ func TestReviewArtifactShipWithUnmetRefused(t *testing.T) {
 	// The reviewer's own answer: a ship beside an unmet issue never reaches
 	// the signer, and the run ends the way an unreadable verdict ends it.
 	r, _ := reviewJobRun(t, nil)
+	r.reviewSpec = reviewAgainstTask()
 	res := reviewResult(t, reviewAnswerOf("ship", "everything the brief asked for is here",
 		ReviewIssue{Severity: "major", Class: "correctness", Scope: scopeUnmet,
 			File: "a.go", Line: 1, Summary: "the brief asks for a reader the change does not add",

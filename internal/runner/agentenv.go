@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -517,20 +518,37 @@ func (r *run) stagePins(stage string) map[string]string {
 	return pins
 }
 
-// stageMaxOutput is the stage's per-call output limit: the role slot's own
-// (config.Agent.MaxOutputFor), except for the checkpoint stage, whose answer is
-// three labelled lines and whose limit is the small figure the gateway admits
-// its one call at (checkpoint_stage.go).
+// stageMaxOutput is the stage's per-call output limit, 0 for none: its craft's
+// (craft.MaxOutputFor), else the role slot's (config.Agent.MaxOutputFor),
+// under the recipe's cap and the model's own maximum. The checkpoint stage's
+// is its own small figure (checkpoint_stage.go).
 //
-// It is one mapping because two readers have to agree: the pin Claude Code is
-// given in its environment and the limit the gateway refuses a call over are
-// the same number, and a stage pinned above the limit it is enforced at would
-// have every call refused (stagePins, stageSpec).
+// The environment pin and the gateway's stage limit both read it: a stage
+// pinned above the limit it is enforced at would have every call refused
+// (stagePins, stageSpec).
 func (r *run) stageMaxOutput(stage string) int64 {
 	if stage == checkpointStageName {
 		return checkpointMaxOutputTokens
 	}
-	return r.cfg.Agent.MaxOutputFor(stageRole(stage))
+	role := stageRole(stage)
+	// A craft's value beats the role's, a repository's tightening of it too (D4924).
+	var n int64
+	if r.spec != nil { // the crafts' engine is the task's; a bare run has neither
+		n, _ = craft.MaxOutputFor(r.stageCrafts(context.Background()), stage)
+	}
+	if n == 0 {
+		n = r.cfg.Agent.MaxOutputFor(role)
+	}
+	if n == 0 {
+		return 0
+	}
+	if c := (config.Agent{MaxOutputTokens: r.recipeCap}).MaxOutputFor(role); c > 0 {
+		n = min(n, c)
+	}
+	if m, ok := r.spend.Prices.Lookup(r.stageModel(stage)); ok && m.MaxOutputTokens > 0 {
+		n = min(n, m.MaxOutputTokens)
+	}
+	return n
 }
 
 // stageServedByProvider reports whether a stage whose model and background are

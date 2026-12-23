@@ -480,6 +480,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		Messages: messagesOf(rec, red), Verify: verifyOf(rec, red)}
 	if rec != nil {
 		doc.StageEfforts = rec.StageEfforts
+		doc.StageMaxOutput = rec.StageMaxOutput
 		doc.Publications = publicationsOf(rec, red)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
@@ -568,6 +569,8 @@ type runsShowDoc struct {
 	Verify []verify.Record `json:"verify,omitempty"`
 	// StageEfforts is the record's own, absent when no stage had one.
 	StageEfforts map[string]string `json:"stage_efforts,omitempty"`
+	// StageMaxOutput is the record's own, absent when none was recorded.
+	StageMaxOutput map[string]int64 `json:"stage_max_output,omitempty"`
 	// Publications is what the run published, as its record states it, every
 	// string redacted like Verify's. Absent for a run that published nothing.
 	Publications []runstore.Publication `json:"publications,omitempty"`

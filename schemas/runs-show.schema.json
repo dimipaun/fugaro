@@ -95,6 +95,11 @@
       "additionalProperties": {"type": "string"},
       "description": "The effort each stage ran at, keyed by stage, from the run record. Absent when no stage had one."
     },
+    "stage_max_output": {
+      "type": "object",
+      "additionalProperties": {"type": "integer"},
+      "description": "The output token limit each stage ran at, keyed by stage, from the run record. Absent when none was recorded."
+    },
     "messages": {
       "$ref": "#/$defs/messages",
       "$comment": "Absent, never null, for a run whose record carries no messages block: a run that reads no messages has the block with accepting false, and a run from before the channel existed has none at all (internal/cli.messagesOf)."

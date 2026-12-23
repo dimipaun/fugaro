@@ -2582,6 +2582,15 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		// by every other reader, the engines' own tolerance rule above.
 		for name, e := range cat {
 			for craft, c := range e.Crafts {
+				// An engine craft has no output limit of its own (D4928).
+				if c.MaxOutputTokens != 0 {
+					c.MaxOutputTokens = 0
+					if c == (config.Craft{}) {
+						delete(e.Crafts, craft)
+						continue
+					}
+					e.Crafts[craft] = c
+				}
 				if c.Effort == "" || config.ValidEffort(c.Effort) {
 					continue
 				}

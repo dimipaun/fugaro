@@ -136,7 +136,11 @@ func (r *run) checkpointStage(ctx context.Context) {
 	} else {
 		r.warnAgentUnfenced(name)
 	}
-	res, err := r.d.Agent.Run(stageCtx, req)
+	var res agent.Result
+	err = r.checkInstalls()
+	if err == nil {
+		res, err = r.d.Agent.Run(stageCtx, req)
+	}
 	violations, _ := r.endGatewayStage(name)
 	// The stage's spend is the run's like any other stage's, and the ledger is
 	// what the run's own figure is read from (recordGatewayStageCost). Its row

@@ -28,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -892,6 +893,23 @@ func TestFixBriefVerifiesADefaultAccountReview(t *testing.T) {
 		calls := svc.recorded()[before:]
 		if len(calls) != 1 || calls[0].Account != "acme-personal" {
 			t.Errorf("the named review's verify call names %v, want acme-personal", calls)
+		}
+	})
+
+	// The sign route signs a "default" review under the published policy's
+	// default account, so the launcher asks about that one.
+	t.Run("the published default account", func(t *testing.T) {
+		f, reviewID := fixBriefSeed(t)
+		data := putReviewObject(t, f, reviewID, fixFirstArtifact(reviewID))
+		putReviewTask(t, f, reviewID, "")
+		f.budget.DB.Set(projectpolicy.PathShared(), map[string]any{"version": projectpolicy.Version, "default_claude_account": "acme-personal"})
+		svc := setFixBriefVerifier(t)
+		putReviewSignature(t, f, reviewID, appSlug, reviewID, data)
+
+		before := len(svc.recorded())
+		err := fixBriefLaunch(t, f, reviewID)
+		if calls := svc.recorded()[before:]; len(calls) != 1 || calls[0].Account != "acme-personal" {
+			t.Errorf("the verify call names %v, want acme-personal (launch: %v)", calls, err)
 		}
 	})
 

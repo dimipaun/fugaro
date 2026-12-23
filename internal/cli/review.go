@@ -627,7 +627,15 @@ func reviewFindings(ctx context.Context, env *cloudEnv, repo, reviewRun string, 
 	if err != nil {
 		return "", err
 	}
-	verifier, err := reviewVerifier(ctx, env, reviewAccount(reviewSpec), id, slug)
+	// "default" is the sign route's to resolve through the published policy, and
+	// the verify route takes the name as asked: resolve it the same way here.
+	account := reviewAccount(reviewSpec)
+	if account == config.DefaultClaudeAccount {
+		if account, err = reviewKeyAccount(ctx, env.lc); err != nil {
+			return "", remote(err)
+		}
+	}
+	verifier, err := reviewVerifier(ctx, env, account, id, slug)
 	if err != nil {
 		return "", err
 	}

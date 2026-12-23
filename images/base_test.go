@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/images"
 	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 func baseDockerfile(t *testing.T) string {
@@ -630,5 +631,42 @@ func TestGraphifyToolsRow(t *testing.T) {
 	}
 	if len(found.Argv) == 0 || found.Argv[0] != "graphify" {
 		t.Errorf("graphify's presence check argv is %v, want it to start with graphify", found.Argv)
+	}
+}
+
+// The tools the runner starts live where only root can write: git and unshare
+// (util-linux, Debian essential) come from apt, mise and claude go into
+// /usr/local/bin while the build is still root.
+func TestBaseImageRunnerToolsAreRootOwned(t *testing.T) {
+	df := baseDockerfile(t)
+	_, final, _ := strings.Cut(df, "\nFROM debian:trixie-slim@")
+	root, user, ok := strings.Cut(final, "\nUSER fugaro\n")
+	if !ok {
+		t.Fatal("no USER fugaro in the final stage")
+	}
+	for tool, install := range map[string]string{
+		"git":    ` git git-lfs `,
+		"mise":   `install -m 0755 "$tmp/mise/bin/mise" /usr/local/bin/mise;`,
+		"claude": `"$(pick "$CLAUDE_CODE_SHA256_AMD64" "$CLAUDE_CODE_SHA256_ARM64")" /usr/local/bin/claude; \` + "\n    chmod 0755 /usr/local/bin/claude",
+	} {
+		if !strings.Contains(root, install) {
+			t.Errorf("%s is not installed as root: the Dockerfile lacks %q before USER fugaro", tool, install)
+		}
+	}
+	// The mark the runner's check is keyed on (internal/toolpath.Mark).
+	if !strings.Contains(root, ": > "+toolpath.Mark) {
+		t.Errorf("the image does not write %s", toolpath.Mark)
+	}
+	// No second copy in fugaro's home, which the PATH searches first.
+	if strings.Contains(df, ".local/bin/claude") || strings.Contains(user, "fetch.sh") {
+		t.Error("a tool is downloaded as fugaro or into fugaro's home")
+	}
+	for dir := range fugaroOwnedDirs(df) {
+		if dir == "/" || strings.HasPrefix(dir, "/usr") {
+			t.Errorf("%s is fugaro's", dir)
+		}
+	}
+	if m := regexp.MustCompile(`(?m)\b(chown|chmod [0-7]*[ugoa]*\+w|chmod [0-7]?[0-7][2367][0-7]|chmod [0-7]?[0-7][0-7][2367])\b.*/usr.*$`).FindString(df); m != "" {
+		t.Errorf("a /usr path is opened to others: %s", m)
 	}
 }

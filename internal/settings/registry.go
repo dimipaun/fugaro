@@ -1350,18 +1350,23 @@ var localRows = []Row{
 	locLocal("crafts.coder.model", "required: the coder implements, so a run needs its model", "models", docCrafts),
 	locLocal("crafts.coder.access", "required: the coder's calls go out on a credential or a pool", routingOwnerToken, docCrafts),
 	locLocal("crafts.coder.effort", "the engine's, else none", "models", docCrafts),
+	locLocal("crafts.coder.max_output_tokens", "the role's limit", "settings set", docCrafts),
 	locLocal("crafts.review.model", "the coder's model", "models", docCrafts),
 	locLocal("crafts.review.access", "the coder's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.review.effort", "the coder's effort", "models", docCrafts),
+	locLocal("crafts.review.max_output_tokens", "the coder's, else the role's", "settings set", docCrafts),
 	locLocal("crafts.senior-review.model", "required: the senior review is the second opinion a run needs", "models", docCrafts),
 	locLocal("crafts.senior-review.access", "required: the senior review's calls go out on a credential or a pool", routingOwnerToken, docCrafts),
 	locLocal("crafts.senior-review.effort", "none", "models", docCrafts),
+	locLocal("crafts.senior-review.max_output_tokens", "the role's limit", "settings set", docCrafts),
 	locLocal("crafts.security-review.model", "the senior review's model", "models", docCrafts),
 	locLocal("crafts.security-review.access", "the senior review's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.security-review.effort", "the senior review's effort", "models", docCrafts),
+	locLocal("crafts.security-review.max_output_tokens", "the senior review's, else the role's", "settings set", docCrafts),
 	locLocal("crafts.merge-judge.model", "the coder's model", "models", docCrafts),
 	locLocal("crafts.merge-judge.access", "the coder's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.merge-judge.effort", "the coder's effort", "models", docCrafts),
+	locLocal("crafts.merge-judge.max_output_tokens", "the coder's, else the role's", "settings set", docCrafts),
 	// The same catalog and pick, stated in this file (D4120, D4124): the local
 	// config carries the block the publish copies onto the policy node, which
 	// is the only document a run reads a model choice from (D4130). It is

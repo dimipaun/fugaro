@@ -29,6 +29,8 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // EntryArg runs this binary as a fence's first process.
@@ -112,7 +114,10 @@ func Argv(o Options) []string {
 		flags = keepNetworkArgs
 	}
 	out := make([]string, 0, len(flags)+4+2*len(o.Egress)+2)
-	out = append(out, "unshare")
+	// Probe has refused an untrusted unshare by name before any run gets
+	// here; "" starts nothing.
+	unshare, _ := toolpath.Look("unshare")
+	out = append(out, unshare)
 	out = append(out, flags...)
 	out = append(out, self(), EntryArg)
 	if o.KeepNetwork {
@@ -367,7 +372,11 @@ func fail(err error) int {
 // command able to take the job's token, so the run is refused by name rather
 // than run unisolated.
 func Probe(ctx context.Context) error {
-	argv := append([]string{"unshare"}, unshareArgs...)
+	unshare, err := toolpath.Look("unshare")
+	if err != nil {
+		return err
+	}
+	argv := append([]string{unshare}, unshareArgs...)
 	argv = append(argv, "true")
 	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
 	if err == nil {
