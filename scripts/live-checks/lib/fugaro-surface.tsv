@@ -153,6 +153,7 @@ cmd	project clone-url ls
 cmd	project clone-url rm
 cmd	project clone-url set
 cmd	project clone-url show
+cmd	project destroy
 cmd	project lease
 cmd	project lease break
 cmd	project orchestrator
@@ -1082,6 +1083,8 @@ flag	project clone-url ls	bool	-h	--help
 flag	project clone-url rm	bool	-h	--help
 flag	project clone-url set	bool	-h	--help
 flag	project clone-url show	bool	-h	--help
+flag	project destroy	bool	-h	--help
+flag	project destroy	value		--project
 flag	project lease	bool		--json
 flag	project lease	bool	-h	--help
 flag	project lease	bool	-v	--verbose
