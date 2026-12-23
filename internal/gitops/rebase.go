@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,9 @@ func (r *Repo) RebaseContinue(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := r.checkRebaseTodo(ctx); err != nil {
+		return err
+	}
 	env := append(r.processEnv(), "GIT_EDITOR=true")
 	if err := r.gitRun(ctx, env, noHooks, nil, nil, "rebase", "--continue"); err != nil {
 		if r.RebaseInProgress(ctx) {
@@ -106,6 +110,41 @@ func (r *Repo) RebaseContinue(ctx context.Context) error {
 			return fmt.Errorf("continuing the rebase: %w", ErrRebaseConflict)
 		}
 		return err
+	}
+	return nil
+}
+
+// checkRebaseTodo refuses a hardened continue over a todo list holding
+// anything but picks, or with a strategy other than git's own: the files are
+// the agent's to write, an exec line is a command, and any other strategy runs
+// git-merge-<name>. strategy_opts is left alone: it runs nothing under those.
+func (r *Repo) checkRebaseTodo(ctx context.Context) error {
+	if !hardened.Load() {
+		return nil
+	}
+	dir, err := r.GitDir(ctx)
+	if err != nil {
+		return err
+	}
+	strategy, err := os.ReadFile(filepath.Join(dir, "rebase-merge", "strategy"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	// Trimmed as git's read_oneliner trims it.
+	if v := strings.TrimRight(string(strategy), "\r\n"); v != "" && v != "ort" && v != "recursive" {
+		return fmt.Errorf("refusing to continue the rebase: its strategy is %q", v)
+	}
+	todo, err := os.ReadFile(filepath.Join(dir, "rebase-merge", "git-rebase-todo"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, line := range strings.Split(string(todo), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] != "pick" && f[0] != "p" && !strings.HasPrefix(f[0], "#") {
+			return fmt.Errorf("refusing to continue the rebase: its todo list holds %q, not only picks", f[0])
+		}
 	}
 	return nil
 }

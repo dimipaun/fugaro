@@ -2401,6 +2401,11 @@ func (r *run) writeStampHooks(ctx context.Context) error {
 	}
 	r.repo.CommitHooks = r.runnerHooks
 	r.repo.CommitStamp = func() gitops.Stamp {
+		// Written again at each commit: the agent can write what git is about
+		// to run. A failed write leaves no hook, and finalize counts that.
+		if err := errors.Join(os.RemoveAll(r.runnerHooks), gitops.WriteStampHooksNoChain(r.runnerHooks)); err != nil {
+			r.d.Log.Warn("rewriting the run's commit hooks failed", "err", r.redactErr(err))
+		}
 		return gitops.Stamp{Author: r.stampAuthor, Trailers: r.stampTrailers("")}
 	}
 	return nil
@@ -3249,6 +3254,11 @@ func (e endClass) Unwrap() error { return e.err }
 // far enough to name anything else, which is what the fallback wrote for all
 // of them before this existed (design §3).
 func endClassOf(err error) failure.Class {
+	// Any git call can meet the key, so no one site names this class.
+	var key *gitops.ConfigKeyError
+	if errors.As(err, &key) {
+		return failure.ConfigInvalid
+	}
 	var ec endClass
 	if errors.As(err, &ec) {
 		return ec.class
@@ -4970,6 +4980,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	r.warmCaches(ctx)
+	// The last step before the first agent stage: the tool install, the warm
+	// step and the cache restore can each have written the config.
+	if err := r.repo.CheckConfig(ctx); err != nil {
+		return err
+	}
 	r.save(ctx)
 	return nil
 }
