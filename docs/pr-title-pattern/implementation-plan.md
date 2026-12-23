@@ -25,8 +25,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A bad pattern or prefix never reaches title enforcement: the runner's bootstrap runs the same validators and refuses it like any invalid key (F16; T2's `TestLayerTitleRuleRefused` covers the validator that bootstrap calls).
 - The prefix survives the 200-rune clip (T3's `TestTitleRulePrefixSurvivesTheClip`).
 - A follow-up on an existing pull request sends no title; one with no pull request to resume (`noPRResume`) opens one under the rule (T3's `TestTitleRuleFollowUpSendsNoTitle`, `TestTitleRuleFollowUpWithNoPRApplies`).
-- The pattern quoted in the status section and the report goes through `inlineText` and `r.redact` (T3's `TestTitleRuleNoteIsInlineText`).
-- A project layer's pattern never reaches any prompt (T4's `TestTitlePatternFromTheLayerIsNotInThePrompt`).
+- The report note and status line name the key and never quote the pattern (T3's `TestTitleRuleNoteNamesTheKey`).
+- No project layer text reaches any prompt: neither its pattern nor its prefix (T4's `TestTitlePatternFromTheLayerIsNotInThePrompt`, `TestTitlePrefixFromTheLayerIsNotInThePrompt`).
 
 ## Slices and tasks
 
@@ -46,10 +46,10 @@ One slice: the keys are inert until T3, and each task ships alone without harm.
 - Also: the author records the answer to U1 (how the runner binary reaches a job image after `fugaro update`) in the pull request body.
 
 ### T2: checked when written
-- Acceptance: `fugaro validate` and the layer publish (and so the runner's bootstrap, F16) refuse a pattern that does not compile (the compile error in the line), a prefix the pattern rejects when followed by `Example title` (D4902), and R8's limits: a pattern over 200 characters, a prefix over 64, a control character or line break in either, a prefix starting `[DRAFT]`. A prefix with no pattern passes with R8's one warning line (D4901, through `CheckWarnings`). Each message is one line under about 140 characters.
+- Acceptance: `fugaro validate` and the layer publish (and so the runner's bootstrap, F16) refuse a pattern that does not compile (the compile error in the line), a prefix the pattern rejects when followed by `Example title` (D4902), and R8's limits: a pattern over 200 characters, a prefix over 64, a control character or line break in either, a prefix starting `[DRAFT]`. A prefix with no pattern passes; R8's one warning line comes only when the repository's own file sets the prefix (D4901, through `CheckWarnings`). Each message is one line under about 140 characters.
 - Files: `internal/config/prtitle.go` (new: `titleRuleProblems`, `titleRuleWarnings`), `internal/config/prtitle_test.go` (new), `internal/config/validate.go` (the calls in `Validate` and `CheckWarnings`), `internal/config/layer.go` (the call in `validateLayer`).
 - Interfaces: consumes T1's fields and `TitleRule()`.
-- Tests: `TestTitleRuleBadPatternRefused`, `TestTitleRulePrefixMustMatch`, `TestTitleRulePrefixNeedsSampleText` (the `^\[NO TICKET\] \S` case passes), `TestTitleRuleLimits` (table: lengths, control characters, `[DRAFT]`), `TestTitleRulePrefixAloneWarns`, `TestLayerTitleRuleRefused`.
+- Tests: `TestTitleRuleBadPatternRefused`, `TestTitleRulePrefixMustMatch`, `TestTitleRulePrefixNeedsSampleText` (the `^\[NO TICKET\] \S` case passes), `TestTitleRuleLimits` (table: lengths, control characters, `[DRAFT]`), `TestTitleRulePrefixAloneWarns`, `TestTitleRuleLayerPrefixAloneIsSilent`, `TestLayerTitleRuleRefused`.
 - Command: `go test ./internal/config/ -run 'TitleRule|LayerTitleRule' -count=1`
 - Red step: `TestTitleRuleBadPatternRefused` finds no problem until the check exists.
 - Depends on: T1 (it reads the fields and `TitleRule`; and both write `internal/config/layer.go`).
@@ -57,10 +57,10 @@ One slice: the keys are inert until T3, and each task ships alone without harm.
 - Reviewer tier: standard.
 
 ### T3: the runner enforces it
-- Acceptance: every title `prText` and `earlyPRText` return goes through `applyTitleRule` in R2's order: kept when it matches, prefixed when not, opened as written when it still fails. Whether the last title sent matched is held in the run's memory (R4); when it did not, the report gets R4's note and the status section one line, the pattern through `inlineText` and `r.redact` (R8), and neither outcome nor draft state changes. The rule applies to pr.md, `titleLine` and the `Fugaro run` fallback alike (R6), before `DraftTitle` (R1). A follow-up on an existing pull request sends no title (D4900); one with no pull request to resume opens one under the rule (F3). With no pattern nothing changes.
+- Acceptance: every title `prText` and `earlyPRText` return goes through `applyTitleRule` in R2's order: kept when it matches, prefixed when not, opened as written when it still fails. Whether the last title sent matched is held in the run's memory, set at the three send sites and worked out for the swap before finalize's status section is built (R4); when it did not, the report and the status section each get R4's line, and neither outcome nor draft state changes. The rule applies to pr.md, `titleLine` and the `Fugaro run` fallback alike (R6), before `DraftTitle` (R1). A follow-up on an existing pull request sends no title (D4900); one with no pull request to resume opens one under the rule (F3). With no pattern nothing changes.
 - Files: `internal/runner/prtitle.go` (new: `applyTitleRule`), `internal/runner/prtitle_test.go` (new), `internal/runner/runner.go` (`prText`, the report note in the notes list), `internal/runner/prflow.go` (`earlyPRText`, the status-section line).
 - Interfaces: consumes T1's fields and `TitleRule()`.
-- Tests: `TestTitleRuleKeepsAMatch`, `TestTitleRulePrefixesAMiss`, `TestTitleRuleStillFailingIsANote`, `TestTitleRuleNoteIsInlineText`, `TestTitleRuleLastWriteWins` (a placeholder that missed, then a pr.md title that matches: no note), `TestTitleRuleAbsentChangesNothing`, `TestTitleRulePrefixSurvivesTheClip`, `TestTitleRuleFallbackTitles`, `TestTitleRuleBeforeDraftMarker`, `TestTitleRuleFollowUpSendsNoTitle`, `TestTitleRuleFollowUpWithNoPRApplies` (through `runnertest`, against the fake provider).
+- Tests: `TestTitleRuleKeepsAMatch`, `TestTitleRulePrefixesAMiss`, `TestTitleRuleStillFailingIsANote`, `TestTitleRuleNoteNamesTheKey`, `TestTitleRuleLastWriteWins` (a placeholder that missed, then a pr.md title that matches: no note in the report or the status section), `TestTitleRuleAbsentChangesNothing`, `TestTitleRulePrefixSurvivesTheClip`, `TestTitleRuleFallbackTitles`, `TestTitleRuleBeforeDraftMarker`, `TestTitleRuleFollowUpSendsNoTitle`, `TestTitleRuleFollowUpWithNoPRApplies` (in the runner's own harness, `internal/runner/runner_test.go`, against the fake provider).
 - Command: `go test ./internal/runner/ -run 'TitleRule' -count=1`
 - Red step: `TestTitleRulePrefixesAMiss` sees the bare title until `applyTitleRule` is wired.
 - Depends on: T1 (it reads the fields and `TitleRule`).
@@ -68,11 +68,11 @@ One slice: the keys are inert until T3, and each task ships alone without harm.
 - Reviewer tier: standard.
 
 ### T4: the agent is told a repository's pattern
-- Acceptance: when `git.pr.title_pattern` comes from the repository's own `fugaro.yaml` (`res.SourceOf("git.pr.title_pattern") == config.SourceRepo`, the `projectFollowup` test), the implementing agent's system prompt carries one line beside the pr.md line, with the pattern and prefix Go-quoted (R7). A pattern from the project layer is never in any prompt (D4903). A follow-up's prompt carries no such line (R7).
+- Acceptance: when `git.pr.title_pattern` comes from the repository's own `fugaro.yaml` (`res.SourceOf("git.pr.title_pattern") == config.SourceRepo`, the `projectFollowup` test), the implementing agent's system prompt carries one line beside the pr.md line, with the pattern Go-quoted, and the prefix only when it also comes from the repository (R7). A pattern from the project layer is never in any prompt (D4903). A follow-up's prompt carries no such line (R7).
 - Files: `internal/runner/prompts.go` (`PromptData` fields, the line), `internal/runner/prompts_test.go`, `internal/runner/runner.go` (record the source at bootstrap beside `projectFollowup`; fill `systemPromptData`).
 - Interfaces: consumes T1's fields.
-- Tests: `TestTitlePatternFromTheRepoIsInThePrompt`, `TestTitlePatternFromTheLayerIsNotInThePrompt`, `TestTitlePatternNotInAFollowUpPrompt`.
-- Command: `go test ./internal/runner/ -run 'TitlePattern' -count=1`
+- Tests: `TestTitlePatternFromTheRepoIsInThePrompt`, `TestTitlePatternFromTheLayerIsNotInThePrompt`, `TestTitlePrefixFromTheLayerIsNotInThePrompt` (repository pattern, layer prefix), `TestTitlePatternNotInAFollowUpPrompt`.
+- Command: `go test ./internal/runner/ -run 'TitlePattern|TitlePrefix' -count=1`
 - Red step: `TestTitlePatternFromTheRepoIsInThePrompt` finds no line until it is added.
 - Depends on: T1 (the fields); T3 (one file: `internal/runner/runner.go`).
 - Commit: `runner: tell the agent the repository's title pattern`
