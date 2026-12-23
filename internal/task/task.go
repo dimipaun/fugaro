@@ -825,14 +825,25 @@ type Spec struct {
 	// PublicationInputs are versions an upstream run published that this run
 	// builds against.
 	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
+	// ReleaseBump names the inputs whose pin this run replaces with the
+	// upstream's release.
+	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 }
 
 // PublicationInput is one upstream publication a run takes: its name, the
-// version published and the run that recorded it.
+// version published, the run that recorded it, and that run's repository
+// (canonical owner/name) and pull request, where known.
 type PublicationInput struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Run     string `json:"run"`
+	Repo    string `json:"repo,omitempty"`
+	PR      int    `json:"pr,omitempty"`
+}
+
+// ReleaseBump is one input of Spec.ReleaseBump.
+type ReleaseBump struct {
+	Name string `json:"name"`
 }
 
 var (
@@ -2031,6 +2042,20 @@ func (s *Spec) Validate() error {
 		if !ValidRunID(in.Run) {
 			bad("task spec: publication_inputs run %q must look like 20260926-221530-a1b2", in.Run)
 		}
+		if c, err := CanonicalRepo(in.Repo); in.Repo != "" && (err != nil || c != in.Repo) {
+			bad("task spec: publication_inputs repo must be a canonical owner/name")
+		}
+		if in.PR < 0 {
+			bad("task spec: publication_inputs pr %d must be positive", in.PR)
+		}
+	}
+	bumped := map[string]bool{}
+	for _, b := range s.ReleaseBump {
+		// taken holds the inputs' names, which are checked above.
+		if !ValidPublicationName(b.Name) || !taken[b.Name] || bumped[b.Name] {
+			bad("task spec: release_bump name %q must name a publication input and be listed once", b.Name)
+		}
+		bumped[b.Name] = true
 	}
 	// The change set (Spec.ChangeSet, fugaro run --change-set): an ID that is
 	// its first member's run, two to MaxChangeSetMembers members, each a

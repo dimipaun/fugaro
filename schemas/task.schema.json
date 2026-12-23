@@ -150,8 +150,20 @@
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
           "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$" },
-          "run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" }
+          "run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
+          "repo": { "type": "string", "pattern": "^[a-z0-9._-]+(/[a-z0-9._-]+)+$" },
+          "pr": { "type": "integer", "minimum": 1 }
         }
+      }
+    },
+    "release_bump": {
+      "type": "array",
+      "description": "The publication inputs whose pin this run replaces with the upstream's release; each names one of publication_inputs (task.Spec.Validate). A runner older than the field refuses the task.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": { "name": { "type": "string", "pattern": "^[a-z0-9-]+$" } }
       }
     },
     "context_repos": {
