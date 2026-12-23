@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-23 (US Eastern), read from `main` at `5a4607306b` (after release 0.47.0).
+As of 2026-12-23 (US Eastern), read from `main` at `dc02b2196d` (after release 0.47.0).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -22,6 +22,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `5a4607306b` (after release 0
 | Spec | Merged | Left |
 | --- | --- | --- |
 | account-aliases | not counted | owner Check 550 (rewritten, #4405; waits on a binary with #4469) |
+| account-token-bundle | 8/8 | owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
 | accounts-add | not counted | owner checks LC1 to LC4 |
 | always-a-budget | 19/19 | owner-run Check 790 (a pass of 2026-11-29 is recorded in its section; Check 791 passed 2026-11-29; its script fixes merged, #4218) |
 | api-key-review | not counted | owner Check 330 (AK8); its premise `agent.auth: api-key` is gone since 0.31.0, so it wants a re-plan or a waiver |
@@ -99,6 +100,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `5a4607306b` (after release 0
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
+| prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
 | repos-add-bulk | 4/4 | owner-run Check 1340; D4370–D4375 answered; docs/repos-add-bulk |
@@ -139,11 +141,9 @@ As of 2026-12-23 (US Eastern), read from `main` at `5a4607306b` (after release 0
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| account-token-bundle | 8/8 | stalled drafts from new launches of merged tasks, to close: A1 #6529, R2 #6522, H1 #6527, S1 #6523; owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
 | issues-6115-6138-6154-5928 | 14/15 | P1 (#5928, the policy publish fails closed): being redone on the owner's ruling of 2026-12-23 (with no terminal, outside an agent session, a command publishes what it names), open #6534; owner-run Check 1590, after the release fixing `setup` on a fresh project (1591 passed 2026-12-23); docs/issues-6115-6138-6154-5928 |
-| job-model | 67/68 | J5d-a follow-up #6520 (live); R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
+| job-model | 67/68 | J5d-a follow-up, draft #6520 (run 6a67, last seen running); R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| prerelease-wait | 22/24 | B5 being built by a local agent, no PR yet; D1 not started; owner-run Checks 1610 and 1611; docs/prerelease-wait |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 | update-summary | 9/9 | #6531 open (the fixes for #6528) |
 
