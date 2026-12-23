@@ -1,0 +1,94 @@
+package cli
+
+//fugaro:labels orchestrator
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/task"
+)
+
+// boundFollowUp is a follow-up intent's spec on the pull request of rootID, and
+// the task a launcher stored for it.
+func boundFollowUp() (orchestrator.Spec, *task.Spec) {
+	spec := residentFieldSpec()
+	spec.PR = 7
+	ts := residentTaskOf(spec, "dana@example.com")
+	ts.Branch, ts.PR, ts.PreviousRun = "fugaro/"+rootID, 7, rootID
+	return spec, ts
+}
+
+func TestResidentFenceAdmitsBoundFollowUp(t *testing.T) {
+	f := newLauncherFixture(t)
+	ctx := context.Background()
+	seedRoot(t, f.cloudFixture, rootID, time.Now().Add(-time.Hour))
+	spec, ts := boundFollowUp()
+	seedTaskRun(t, f.cloudFixture, fuID, ts)
+	p := residentPass{launch: f.resident(t), state: orchestrator.State{Intents: []orchestrator.Intent{{ID: spec.ItemID + ":1", RunID: fuID, PR: 7}}}}
+	req := orchestrator.FollowUpRequest{RunID: fuID, Spec: spec}
+
+	// The item launch never admits it: a follow-up is no fallback of Launch.
+	if _, err := p.Launch(ctx, spec, fuID); err == nil || !strings.Contains(err.Error(), "does not follow up") {
+		t.Fatalf("Launch: %v", err)
+	}
+	// Twice: the second finds the run started, holding the lock it took.
+	for range 2 {
+		if err := p.LaunchFollowUp(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		holdBranch(t, f, fuID)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Fatalf("%d executions, want 1", n)
+	}
+}
+
+func TestResidentFenceFollowUpRefusedByResolve(t *testing.T) {
+	f := newLauncherFixture(t)
+	seedRoot(t, f.cloudFixture, rootID, time.Now().Add(-time.Hour))
+	spec, ts := boundFollowUp()
+	seedTaskRun(t, f.cloudFixture, fuID, ts)
+	holdBranch(t, f, wallRunIDAt(0, "000100", "bbbb"))
+	err := f.resident(t).LaunchFollowUp(context.Background(), orchestrator.FollowUpRequest{RunID: fuID, Spec: spec})
+	if err == nil || !strings.Contains(err.Error(), "branch busy") || len(f.run.Executions()) != 0 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func wantFollowUpFenced(t *testing.T, want string, change func(*orchestrator.Spec, *task.Spec)) {
+	t.Helper()
+	spec, ts := boundFollowUp()
+	ts.RunID, ts.Repo = fuID, spec.Repo
+	chain := &prChain{Branch: "fugaro/" + rootID}
+	chain.Previous.RunID = rootID
+	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err != nil {
+		t.Fatal(err)
+	}
+	change(&spec, ts)
+	if err := residentRunIsTheItems(spec, "acme-app", ts, chain); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+}
+
+func TestResidentFenceRefusesOtherBranch(t *testing.T) {
+	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.Branch = "fugaro/" + fuID })
+	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.PreviousRun = fuID })
+}
+
+func TestResidentFenceRefusesOtherPR(t *testing.T) {
+	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.PR = 8 })
+	wantFollowUpFenced(t, "does not follow up", func(_ *orchestrator.Spec, ts *task.Spec) { ts.Branch, ts.PR, ts.PreviousRun = "", 0, "" })
+}
+
+func TestResidentFenceRefusesFollowUpWithoutIntent(t *testing.T) {
+	wantFollowUpFenced(t, "the pull request of a follow-up", func(s *orchestrator.Spec, _ *task.Spec) { s.PR = 0 })
+	// The fields R9 leaves out stay refused on a follow-up.
+	wantFollowUpFenced(t, "compression", func(_ *orchestrator.Spec, ts *task.Spec) { ts.CompressionOff = true })
+	wantFollowUpFenced(t, "a release bump", func(_ *orchestrator.Spec, ts *task.Spec) {
+		ts.ReleaseBump = []task.ReleaseBump{{Name: "sdk"}}
+	})
+}

@@ -19,21 +19,19 @@ import (
 // it is the sentence a session reads in the brief's own words
 // (internal/orchestrator's BreakerBriefPrefix).
 //
-// The question's id is in the line because the answer is a `decision_resolve`
-// op that has to name it: the id is what the owner types back, and a line that
-// left it out would name a command the owner cannot run. The command is
-// `fugaro orchestrator patch -f -`: the one door a session writes through,
-// reading the one-op patch document from stdin. A hostile writer is not what
-// the answer loosens — the daemon-only gate is on WRITING a breaker-tripped-*
-// decision, not on resolving one, and a session resolving it is the person's
-// own credential acting for them.
+// The question's id is in the line because the answer names it, and
+// `fugaro orchestrator answer <id>` reads the revision itself, so the line is
+// one the owner runs as printed. A hostile writer is not what the answer
+// loosens — the daemon-only gate is on WRITING a breaker-tripped-* decision,
+// not on resolving one, and a session resolving it is the person's own
+// credential acting for them.
 func breakerHolds(id, age string) string { return id + " holds the daemon (" + age + ")" }
 
-const breakerFix = "answer it: `fugaro orchestrator patch -f -`"
+func breakerFix(id string) string { return "answer it: `fugaro orchestrator answer " + id + "`" }
 
 // breakerNotice is breakerHolds and breakerFix as the one line runs ls prints:
 // the same sentence doctor's item is made of.
-func breakerNotice(id, age string) string { return breakerHolds(id, age) + " " + breakerFix }
+func breakerNotice(id, age string) string { return breakerHolds(id, age) + " " + breakerFix(id) }
 
 // doctorOrchestratorBreaker is doctor's line about a breaker question nobody
 // has answered: the pause that holds the resume pass and every launch, which
@@ -80,7 +78,7 @@ func doctorOrchestratorBreaker(ctx context.Context, lc *localcfg.Config) []docto
 	if now.Sub(d.At) >= time.Hour {
 		severity = "warning"
 	}
-	return []doctorCheck{{ID: id, Severity: severity, Problem: breakerHolds(d.ID, age), Fix: breakerFix}}
+	return []doctorCheck{{ID: id, Severity: severity, Problem: breakerHolds(d.ID, age), Fix: breakerFix(d.ID)}}
 }
 
 // lsStalled reports whether a listing shows work an open breaker could be

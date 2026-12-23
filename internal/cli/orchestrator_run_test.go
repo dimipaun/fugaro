@@ -1130,15 +1130,20 @@ func TestDaemonRearmsTheBreakerWhenTheAnswerLands(t *testing.T) {
 	d, _ := f.running(t, "")
 	ctx := context.Background()
 
-	// Three cycles with nothing to do, as the loop runs them: the third
-	// reaches the threshold and leaves its question on the node.
+	// Three cycles over an approved item the kill switch keeps from starting,
+	// as the loop runs them: the third reaches the threshold and leaves its
+	// question on the node. A node with no work at all is idle and never trips.
+	seeded := f.state(t)
+	seeded.WorkItems = append(seeded.WorkItems, approvedItem("wi-stuck", time.Now()))
+	f.putState(t, seeded)
+	d.tick.Caps.KillSwitch = true
 	for i := range orchestrator.BreakerThreshold {
 		if _, err := d.tick.Step(ctx); err != nil {
 			t.Fatalf("cycle %d: %v", i+1, err)
 		}
 	}
 	if !d.tick.Breaker.Tripped() {
-		t.Fatal("three empty cycles did not trip the breaker, so this test proves nothing")
+		t.Fatal("three stuck cycles did not trip the breaker, so this test proves nothing")
 	}
 	s, _, err := d.node.Load(ctx)
 	if err != nil {

@@ -100,7 +100,11 @@ type residentPass struct {
 	state  orchestrator.State
 }
 
-var _ orchestrator.Launcher = residentPass{}
+var (
+	_ orchestrator.Launcher         = residentPass{}
+	_ orchestrator.FollowUpLauncher = residentPass{}
+	_ orchestrator.FollowUpLauncher = (*residentLauncher)(nil)
+)
 
 // Launch is orchestrator.Launcher over the pass's own record: the attempt is
 // read out of it, installed for the ask, and the launch is the launcher's own.
@@ -110,6 +114,20 @@ func (p residentPass) Launch(ctx context.Context, spec orchestrator.Spec, runID 
 		return "", err
 	}
 	return p.launch.Launch(withIssuerAttempt(ctx, attempt), spec, runID)
+}
+
+// LaunchFollowUp is Launch for an intent that names a pull request. A launch
+// stand-in that follows nothing up is refused, never asked to Launch it.
+func (p residentPass) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
+	f, ok := p.launch.(orchestrator.FollowUpLauncher)
+	if !ok {
+		return errors.New("this resident launcher starts no follow-up")
+	}
+	attempt, err := residentAttempt(p.state, req.Spec.ItemID, req.RunID)
+	if err != nil {
+		return err
+	}
+	return f.LaunchFollowUp(withIssuerAttempt(ctx, attempt), req)
 }
 
 // residentAttempt is the attempt a resident pass is re-issuing, read off the
@@ -202,6 +220,21 @@ func residentService(ctx context.Context, env *cloudEnv) *localcfg.Config {
 // the one whose id it happens to name, over a task the run's own job account
 // could have rewritten since.
 func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
+	return l.start(ctx, spec, runID, false)
+}
+
+// LaunchFollowUp starts the stored follow-up of the pull request spec.PR. A
+// refusal is a plain error, not ErrFollowUpRefused: this pass writes nothing,
+// so it cannot abandon the intent, and the reason has to reach the log.
+func (l *residentLauncher) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
+	if req.Spec.PR <= 0 {
+		return userErr("the follow-up of item %s names no pull request", oneLine(req.Spec.ItemID))
+	}
+	_, err := l.start(ctx, req.Spec, req.RunID, true)
+	return err
+}
+
+func (l *residentLauncher) start(ctx context.Context, spec orchestrator.Spec, runID string, followUp bool) (string, error) {
 	// A container has no checkout, and this launch must not read one if a
 	// deployment ever gives it one: every reader below that could reach a
 	// working tree — the document, the account, the job decision — is a
@@ -255,7 +288,21 @@ func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, r
 	if err != nil {
 		return "", err
 	}
-	if err := residentRunIsTheItems(spec, slug, ts); err != nil {
+	var chain *prChain
+	if followUp {
+		// Asked before resolvePR, which would refuse a started run for the
+		// branch lock it holds itself.
+		s := runstore.Open(env.bucket.Bucket, slug, runID)
+		if started, err := followUpStarted(ctx, env, s, slug, &task.Spec{RunID: runID, PlanTask: spec.PlanTask}, ts); err != nil {
+			return "", err
+		} else if started {
+			return runID, nil
+		}
+		if chain, err = resolvePR(ctx, env, spec.Repo, slug, spec.PR, runID, false, nil); err != nil {
+			return "", err
+		}
+	}
+	if err := residentRunIsTheItems(spec, slug, ts, chain); err != nil {
 		return "", err
 	}
 	// The repository's document is deliberately NOT installed here, and the
@@ -376,7 +423,11 @@ func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, r
 // record with it, so a rewritten task chooses the attribution the rules then
 // tie every budget entry to (RBOK: an entry's requestedBy must equal the token's
 // rb claim) without gaining an access the token's grant does not already carry.
-func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) error {
+//
+// A FOLLOW-UP IS ADMITTED ONLY BOUND TO ITS INTENT (R9): chain is what
+// resolvePR says of the intent's pull request, nil for an item's own launch,
+// and the task's pr, branch and previous_run must be exactly those.
+func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, chain *prChain) error {
 	want, err := task.CanonicalRepo(spec.Repo)
 	if err != nil {
 		return userErr("the item of run %s/%s names no repository this release can read (%v), and a resident launch starts what the item and the run's own task agree on", slug, ts.RunID, err)
@@ -476,7 +527,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		// (PR4, D3189) — so a task carrying `resumes` is a task no launch of
 		// THIS item wrote, exactly as the follow-up fields above it are.
 		{ts.Resumes != "", "a resumed run's pause"},
-		{ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != "", "the pull request of a follow-up"},
+		{spec.PR == 0 && (ts.Branch != "" || ts.PR != 0 || ts.PreviousRun != ""), "the pull request of a follow-up"},
 		{len(ts.ReviewPRs) > 0, "review pull requests"},
 		{ts.ChangeSet != nil, "a change set"},
 		{len(ts.Inputs) > 0, "attached inputs"},
@@ -509,6 +560,9 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		if f.set {
 			return userErr("run %s/%s holds a task carrying %s, and no launch of the item writes that: a resident pass starts the attempt the item was approved as, and the task the runs bucket holds for it is the run's own to write, so a task carrying a field the item cannot declare is one no launch of the item made — nothing was started", slug, ts.RunID, f.what)
 		}
+	}
+	if spec.PR != 0 && (chain == nil || ts.PR != spec.PR || ts.Branch != chain.Branch || ts.PreviousRun != chain.Previous.RunID) {
+		return userErr("run %s/%s: the stored task does not follow up PR #%d as its runs stand; nothing was started", slug, ts.RunID, spec.PR)
 	}
 	return nil
 }
