@@ -104,7 +104,7 @@ func TestUpdateScreenPlain(t *testing.T) {
 	}
 	// What the run's steps said of a repeated warning, and the line a tail step
 	// leaves for the person, are on the screen through the real stages.
-	for _, want := range []string{"(×", "needs you"} {
+	for _, want := range []string{"(×", "acme/app: " + repoNoticePinFile + ": "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, out)
 		}

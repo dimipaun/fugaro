@@ -319,6 +319,32 @@ func TestFoldNeverRemovesOrUnblocks(t *testing.T) {
 	})
 }
 
+// A loop closed through `@item:` or publications_from is refused as one through
+// depends_on is.
+func TestFoldRefusesCycleThroughUpstream(t *testing.T) {
+	now := o6Now()
+	approvedAt := now.Add(-time.Hour)
+	const runID = "20261107-090000-abcd"
+	for name, edit := range map[string]func(*orchestrator.WorkItem){
+		"context":           func(w *orchestrator.WorkItem) { w.Context = []string{"owner/repo@item:wi-b"} },
+		"publications_from": func(w *orchestrator.WorkItem) { w.PublicationsFrom = []string{"wi-b:lib"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, it := foldRun("wi-a", runID, approvedAt, now.Add(-30*time.Minute), edit)
+			target := foldItem("wi-b", orchestrator.PhaseQueued, approvedAt, planTask("plan-a/T2"))
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w, target}, []orchestrator.Intent{it}), now)
+			foldOnly(h)
+			h.reader.reports = []orchestrator.RunReport{
+				foldReport(runID, orchestrator.OutcomeSucceeded, []runstore.DiscoveredItem{namesTask("plan-a/T2")}, nil),
+			}
+			h.step()
+			if b := foldItemOf(t, h.state(), "wi-b"); len(b.DependsOn) != 0 {
+				t.Errorf("the fold closed a loop: wi-b depends on %v", b.DependsOn)
+			}
+		})
+	}
+}
+
 // TestFoldRefusesCycle pins F42's half of the fence: ValidateState checks no
 // cycle, so the fold refuses one itself — with a line, and without stopping the
 // fold of the run that ended.

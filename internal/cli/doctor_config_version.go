@@ -190,9 +190,7 @@ func (e *initEngine) noticeConfigVersions(ctx context.Context, views []repoView)
 		return
 	}
 	e.reportRepos(repoYAMLVersionStep, lines)
-	for _, l := range lines {
-		fmt.Fprintf(e.r.w, "%s: %s: %s\n", l.Repo, l.State, l.Detail)
-	}
+	e.oweRepoLines(lines)
 }
 
 // doctorConfigVersionChecks is doctor's half: one warning naming every

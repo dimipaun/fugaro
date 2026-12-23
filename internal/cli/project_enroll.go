@@ -936,7 +936,7 @@ func canonicalRepoArg(lc *localcfg.Config, arg string) (string, error) {
 		}
 		canonical = c
 	}
-	if err := projectpolicy.ValidPattern(canonical); err != nil {
+	if err := projectpolicy.ValidWritePattern(canonical); err != nil {
 		return "", userErr("%v", err)
 	}
 	return canonical, nil

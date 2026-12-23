@@ -167,6 +167,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			requestRefused+"the ask is not one JSON object of this route's fields: "+err.Error())
 		return
 	}
+	if req.Placement != "" {
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+			requestRefused+"this service issues no ticket for a local run yet")
+		return
+	}
 	if req.Job != "" && !s.cfg.Identity.BatchEnabled {
 		// R17 (D3112): a job is named by a Batch launch and by nothing else,
 		// and this installation serves Batch only where its deploy input says

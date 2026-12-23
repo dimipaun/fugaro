@@ -225,7 +225,11 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		input.Repos = append(input.Repos, repofiles.Listed{Repo: enrolledRepoName(name), Provider: r.Provider})
 	}
 	slices.SortFunc(input.Repos, func(a, b repofiles.Listed) int { return strings.Compare(repoSortKey(a.Repo), repoSortKey(b.Repo)) })
-	read, patterns, err := repofiles.Read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC, enrolledInRun: in.InRun}))
+	read := repofiles.Read
+	if in.Reads != nil {
+		read = in.Reads.readOnce
+	}
+	repos, patterns, err := read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC, enrolledInRun: in.InRun}))
 	if err != nil {
 		// The reader's one error is the caller's own cancellation, and a stage
 		// with no list must not converge on nothing: it is returned as no list
@@ -234,8 +238,8 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		return nil, nil
 	}
 	layer, layerErr := enrolledLayer(ctx, in)
-	out := make([]repoView, 0, len(read))
-	for _, r := range read {
+	out := make([]repoView, 0, len(repos))
+	for _, r := range repos {
 		out = append(out, enrolledView(r, layerFor(r, in.LC, layer), layerErrFor(r, in.LC, layerErr)))
 	}
 	return out, patterns
@@ -304,6 +308,7 @@ func enrolledView(r repofiles.Repo, layer *config.ProjectRepos, layerErr error) 
 			Repo:     enrolledRepoName(r.Repo),
 			Provider: r.Provider,
 			Unread:   pluginwire.Printable(oneLine(reason)),
+			Throttle: r.Throttle,
 		}
 	}
 	switch {

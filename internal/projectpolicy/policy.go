@@ -416,6 +416,11 @@ type Policy struct {
 	// BitbucketProjectPins pins a project pattern's "<workspace>/<key>" to the
 	// project's UUID, so a reused key never widens admission (D4746).
 	BitbucketProjectPins ProjectPins `json:"bitbucket_project_pins,omitempty"`
+	// SecretRuleRepos is what the rules of creds/projectsecrets name, noted by a
+	// publisher so a pin a live rule needs is kept; SecretRulesUnread keeps every
+	// pin. Neither is part of the node.
+	SecretRuleRepos   []string `json:"-"`
+	SecretRulesUnread bool     `json:"-"`
 
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer
@@ -979,6 +984,11 @@ type Policy struct {
 	// carries no member is byte for byte what it was before this key existed.
 	ModelRouting *ModelRouting `json:"model_routing,omitempty"`
 
+	// LocalRuns is what may run on a person's own machine (D4539); nil is off.
+	// Ask through LocalRunsFor. A top-level key, so an older reader ignores it,
+	// and the Version does not move: an older service refuses a local ticket.
+	LocalRuns *LocalRuns `json:"local_runs,omitempty"`
+
 	// UnknownKeys lists the top-level keys of the node this Fugaro does not
 	// know, sorted. Decode fills it in and never writes it back (json:"-"):
 	// the keys are tolerated so that a policy a newer Fugaro wrote does not
@@ -1091,7 +1101,8 @@ var knownTopLevelKeys = map[string]bool{
 	// update publish it while runs are in flight (F49, R21). A member written
 	// inside `credentials` would be refused by that reader instead, and the
 	// credentials block is therefore left byte for byte what it decodes.
-	"pause": true,
+	"pause":      true,
+	"local_runs": true,
 }
 
 // Budget is the ceiling a run is held to. An absent field is zero and means
@@ -2272,6 +2283,14 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 	// block, the orchestrator's rule: the two spellings of "this project states
 	// no pause" are one answer and a writer that round trips this policy writes
 	// no member for it.
+	if lraw, ok := doc["local_runs"]; ok && !IsNull(lraw) {
+		block, err := decodeLocalRuns(lraw, strict)
+		if err != nil {
+			return nil, true, err
+		}
+		p.LocalRuns = block
+	}
+
 	if zraw, ok := doc["pause"]; ok && !IsNull(zraw) {
 		names, err := objectMemberNames(zraw)
 		if err != nil {

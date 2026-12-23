@@ -134,6 +134,9 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		b.Log = r.repLog.Path()
 	}
 	b.Rerun = r.rep.RerunLine()
+	if r.sharedOutcome != "" {
+		b.Note = "Shared config: " + r.sharedOutcome
+	}
 	return b
 }
 
