@@ -14,9 +14,11 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
@@ -24,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/localrelay"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -32,6 +35,7 @@ import (
 var (
 	localDocker      docker.Runner // nil is the docker CLI
 	localArch        = runtime.GOARCH
+	localPullToken   func(context.Context) (string, error) // nil is ADC
 	localRelayEnsure = ensureRelay
 )
 
@@ -51,7 +55,7 @@ func localMachineName() string {
 
 func (e *cloudEnv) dockerBackend(o docker.Options) *docker.Backend {
 	o.GCPProject, o.Region, o.FugaroProject = e.lc.GCPProject, e.lc.Region, e.lc.Name
-	o.Machine, o.Run = localMachineName(), localDocker
+	o.Machine, o.Run, o.Token = localMachineName(), localDocker, localPullToken
 	return docker.New(o)
 }
 
@@ -62,6 +66,20 @@ func (e *cloudEnv) backendFor(execution string) backend.Backend {
 		return e.dockerBackend(docker.Options{})
 	}
 	return e.be
+}
+
+// checkedBackend is backendFor for a read of the run's own output: this
+// machine's container is read only once it is seen to be that run's.
+func (e *cloudEnv) checkedBackend(ctx context.Context, execution, slug, runID string) (backend.Backend, error) {
+	if m, ok := localMachine(e, execution); !ok || m != localMachineName() {
+		return e.be, nil
+	}
+	be := e.backendFor(execution)
+	x, err := be.Execution(ctx, execution)
+	if err != nil {
+		return nil, err
+	}
+	return be, gcp.CheckRunExecution(x, slug, runID)
 }
 
 // ensureRelay starts, or finds, this person's relay: its port and whose it is.
@@ -91,6 +109,9 @@ type localLaunch struct {
 	be *docker.Backend
 	// person is who the relay presents, so the account a slip is granted to.
 	person string
+	memory int64
+	// release drops the machine's launch lock.
+	release func()
 }
 
 // toCloud says why a launch that could have been local is not.
@@ -120,7 +141,7 @@ func (e *cloudEnv) placeLocally(ctx context.Context, slug string, spec *task.Spe
 	}
 	w := cfg.Workflows[spec.Workflow]
 	// The daemon's and the resident service's launches present their own identity.
-	daemon := e.identity != nil || e.issuerAttempt != "" || e.launchService != nil
+	daemon := e.identity != nil || e.issuerAttempt != "" || e.launchService != nil || checkoutless(ctx)
 	reader := e.dockerBackend(docker.Options{})
 	if !placeLaunch(ctx, launchWarn, placeRequest{
 		Repo: repo, Policy: pol, MaxJobs: e.lc.LocalRuns.MaxJobs, Workflow: w, Docker: slices.Contains(w.Needs, catalog.DockerTag),
@@ -131,8 +152,40 @@ func (e *cloudEnv) placeLocally(ctx context.Context, slug string, spec *task.Spe
 	l, why := e.prepareLocal(ctx, job, float64(w.Resources.CPU), w.Resources.Memory)
 	if l == nil {
 		toCloud(why)
+		return nil
+	}
+	// Another launch may have filled the machine while this one pulled: asked
+	// again under this machine's lock, held until the container is started.
+	if why := l.take(ctx, e.lc.LocalRuns.MaxJobs); why != "" {
+		toCloud(why)
+		return nil
 	}
 	return l
+}
+
+func (l *localLaunch) take(ctx context.Context, maxJobs int) string {
+	state, err := localcfg.CheckoutsPath(os.Getenv)
+	if err != nil {
+		return err.Error()
+	}
+	release, err := localrelay.Hold(filepath.Join(filepath.Dir(state), "local-launch.lock"))
+	if err != nil {
+		return "this machine's launch lock could not be taken: " + err.Error()
+	}
+	free, running, err := l.be.Free(ctx)
+	switch {
+	case err != nil:
+		release()
+		return "Docker did not answer: " + err.Error()
+	case running >= maxJobs:
+		release()
+		return fmt.Sprintf("%d local jobs are running (local_runs.max_jobs is %d)", running, maxJobs)
+	case free < l.memory:
+		release()
+		return "Docker no longer has the workflow's memory free"
+	}
+	l.release = sync.OnceFunc(release)
+	return ""
 }
 
 // workspaceServes is true where a workspace's service serves any of the
@@ -198,6 +251,7 @@ func (e *cloudEnv) prepareLocal(ctx context.Context, job *launchProjectJob, cpu 
 	}
 	o := docker.Options{Image: ref, Platform: platform, CPU: cpu, MemoryGiB: gib, JobEnv: maps.Clone(env)}
 	// Pulled before the ticket and the relay: a pull can outlast both.
+	fmt.Fprintln(launchWarn, "pulling the job's image for a local run")
 	if err := e.dockerBackend(o).Pull(ctx); err != nil {
 		return nil, "the image could not be pulled: " + err.Error()
 	}
@@ -210,7 +264,7 @@ func (e *cloudEnv) prepareLocal(ctx context.Context, job *launchProjectJob, cpu 
 		return nil, "the local relay answered no address"
 	}
 	o.RelayURL = "http://host.docker.internal:" + port
-	return &localLaunch{be: e.dockerBackend(o), person: person}, ""
+	return &localLaunch{be: e.dockerBackend(o), person: person, memory: int64(gib * (1 << 30))}, ""
 }
 
 // refusedLocally reports whether a local ticket's error sends the launch to the

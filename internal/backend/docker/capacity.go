@@ -14,6 +14,8 @@ var _ backend.LocalCapacity = (*Backend)(nil)
 // Free is Docker's memory less the running Fugaro containers' limits, and
 // their count (D4528).
 func (b *Backend) Free(ctx context.Context) (int64, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
 	out, err := b.docker(ctx, nil, "info", "--format", "{{.MemTotal}}")
 	if err != nil {
 		return 0, 0, err

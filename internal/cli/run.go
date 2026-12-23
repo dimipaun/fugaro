@@ -2553,10 +2553,9 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 
 // registryDenied reports whether err is the registry refusing the launcher's
 // identity rather than failing to answer: a 401 or 403 from the manifest read.
-// The launcher role is granted run.jobs, run.executions, run.operations.get
-// and secretmanager.list, and artifactregistry read goes to operators alone
-// (deploy/terraform/gcp/modules/repo/registry.tf), so a principal that may
-// launch and may not read the registry is the expected state rather than a
+// A launcher reads the shared image registry and no repository's own
+// (deploy/terraform/gcp/modules/installation/registry.tf), so a principal that
+// may launch and may not read this one is the expected state rather than a
 // fault. The check is textual because the error crosses the OCI client, which
 // reports the status in its message and wraps nothing a caller can match on.
 func registryDenied(err error) bool {
@@ -5866,6 +5865,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	var ticket *launchTicket
 	placing := time.Now()
 	local := env.placeLocally(ctx, slug, spec, job, reviewJob)
+	release := func() {}
+	if local != nil {
+		release = local.release
+		defer release()
+	}
 	if env.lc.LocalRuns.MaxJobs > 0 {
 		// An image pull must not eat the claim's hold.
 		now = now.Add(time.Since(placing))
@@ -5874,6 +5878,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		ticket, err = env.launchTicketFor(withLocalPlacement(ctx), slug, spec, account, variant, job, deployedReview, now)
 		switch {
 		case refusedLocally(launchWarn, err):
+			release()
 			local = nil
 		case err != nil:
 			return res, err
@@ -6144,6 +6149,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		}
 	} else if local != nil {
 		ref, err = local.be.Launch(lctx, lspec)
+		release()
 		cancel()
 	} else {
 		ref, err = env.be.Launch(lctx, lspec)

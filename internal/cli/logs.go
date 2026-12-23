@@ -16,7 +16,6 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -91,13 +90,9 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 		if o.url {
 			return userErr("a local run has no console link")
 		}
-		be = env.backendFor(l.Execution)
-		x, err := be.Execution(ctx, l.Execution)
+		be, err = env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
 		if errors.Is(err, backend.ErrNotFound) {
 			return userErr("run %s has ended, and its container's logs went with it", task.ShortRun(s.RunID()))
-		}
-		if err == nil {
-			err = gcp.CheckRunExecution(x, s.Slug(), s.RunID())
 		}
 		if err != nil {
 			return remote(err)

@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,9 +20,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // localFakeDocker is the docker CLI of a Desktop with 64 GiB and the runs it was
@@ -31,11 +35,16 @@ type localFakeDocker struct {
 	env    [][]string
 	labels []string
 	verbs  []string
+	mu     sync.Mutex
 }
 
 func (d *localFakeDocker) run(_ context.Context, env []string, stdout, _ io.Writer, args ...string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.verbs = append(d.verbs, args[0])
 	switch args[0] {
+	case "context":
+		io.WriteString(stdout, "unix:///d.sock\n")
 	case "info":
 		if strings.Contains(args[len(args)-1], "OperatingSystem") {
 			io.WriteString(stdout, "Docker Desktop\n")
@@ -65,6 +74,17 @@ func (d *localFakeDocker) run(_ context.Context, env []string, stdout, _ io.Writ
 		d.labels = append(d.labels, strings.Join(labels, ","))
 	}
 	return nil
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 const localYAML = `version: 1
@@ -97,12 +117,22 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 		return identitywire.TicketResponse{Ticket: strings.Repeat("t", 32), ExpiresAt: time.Now().Add(time.Hour)}, nil
 	}
 	d := &localFakeDocker{}
-	prevRun, prevRelay, prevArch := localDocker, localRelayEnsure, localArch
+	prevRun, prevRelay, prevArch, prevToken := localDocker, localRelayEnsure, localArch, localPullToken
+	localPullToken = func(context.Context) (string, error) { return "t", nil }
+	var granted []string
+	prevSlip := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		granted = append(granted, req.Account)
+		return credsvc.SlipGrantResponse{}, errSlipRouteAbsent
+	}
+	t.Cleanup(func() { slipGrant = prevSlip })
 	localDocker, localArch = docker.Runner(d.run), "amd64"
 	localRelayEnsure = func(context.Context, *cloudEnv) (string, string, error) {
 		return "127.0.0.1:4567", "someone@example.com", nil
 	}
-	t.Cleanup(func() { localDocker, localRelayEnsure, localArch = prevRun, prevRelay, prevArch })
+	t.Cleanup(func() {
+		localDocker, localRelayEnsure, localArch, localPullToken = prevRun, prevRelay, prevArch, prevToken
+	})
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"],"local_runs":{"mode":"no-secrets"}}`)))
 	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
 	f.run.SetJob(job, nil, "us-east5-docker.pkg.dev/proj-1234/"+gcp.SharedRegistryRepoID()+"/catalog-"+projectJobMappedEntry+":latest")
@@ -145,6 +175,9 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 	if err != nil || l.Backend != backend.DockerLocal {
 		t.Fatalf("launch.json = %+v, %v", l, err)
 	}
+	if len(granted) != 1 || granted[0] != "someone@example.com" {
+		t.Errorf("a local run's slip is granted to %q, not to the person", granted)
+	}
 	// Retrying the same run reads its local record back.
 	launch(first)
 	if len(d.argv) != 1 {
@@ -165,6 +198,44 @@ func TestLocalPlacementEndToEnd(t *testing.T) {
 	}
 	if !slices.Contains(d.verbs, "logs") {
 		t.Errorf("logs did not read docker: %v", d.verbs)
+	}
+
+	// Two launches that both saw room start one container between them.
+	d.runs, d.labels = nil, nil
+	warned.Reset()
+	launchWarn = &lockedWriter{w: &warned}
+	var wg sync.WaitGroup
+	var took atomic.Int32
+	spec := &task.Spec{Version: 1, RunID: first, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x"}
+	for range 2 {
+		e := fileEnv(t, f)
+		cloudJob := &launchProjectJob{Name: job, ProfileJob: true}
+		wg.Go(func() {
+			l := e.placeLocally(context.Background(), appSlug, spec, cloudJob, false)
+			if l == nil {
+				return
+			}
+			took.Add(1)
+			time.Sleep(50 * time.Millisecond)
+			d.run(context.Background(), nil, io.Discard, io.Discard, "run", "--name", "one", "--label", "fugaro.run=x")
+			l.release()
+		})
+	}
+	wg.Wait()
+	if took.Load() != 1 {
+		t.Fatalf("%d launches took the machine's one place:\n%s", took.Load(), warned.String())
+	}
+
+	// A local ticket the service refuses sends the launch to the cloud.
+	d.runs, d.labels = nil, nil
+	launchWarn = &warned
+	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		return identitywire.TicketResponse{}, errLaunchTicketRefused
+	}
+	routed, started := len(route.reqs), len(d.argv)
+	out = launch("20261222-100002-cccc")
+	if len(d.argv) != started || len(route.reqs) == routed || !strings.Contains(out, "refused a local run's ticket") {
+		t.Fatalf("a refused local ticket did not go to the cloud:\n%s", out)
 	}
 }
 
