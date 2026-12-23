@@ -193,14 +193,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus.
 
 #### DOC: the docs and the checks
-- Acceptance: `docs/how-to/offboarding.md` points at `project destroy` and drops the stale registry `prevent_destroy` line; the CLI reference, regenerated with `go run ./ee/clidoc`, carries the command; `docs/gcp-live-checklist.md` holds Checks 1560 and 1561.
+- Acceptance: `docs/how-to/offboarding.md` points at `project destroy` and drops the stale registry `prevent_destroy` line; the CLI reference, regenerated with `go run ./ee/clidoc`, carries the command; `docs/gcp-live-checklist.md` holds Checks 1590 and 1591.
 - Files: `docs/how-to/offboarding.md`, `website/content/cli-reference.md`, `docs/gcp-live-checklist.md`.
 - Interfaces: none.
 - Tests: `TestCliReferenceNamesEveryCommandAndFlag`, `TestCoreCommandsAreInTheReference`, the Docs tests, `npm run check` in `website/`.
 - Command: `go test ./internal/cli/ ./internal/clidoc/ -run 'Docs|TestCliReference|TestCoreCommands' -count=1 && (cd website && npm run check)`
 - Red step: the CLI reference test fails until regenerated.
 - Depends on: I-teardown (documents the finished command).
-- Commit: `docs: project destroy, offboarding and Checks 1560-1561 (#6138)`
+- Commit: `docs: project destroy, offboarding and Checks 1590-1591 (#6138)`
 - Reviewer tier: standard.
 
 ## Parallel execution
@@ -241,8 +241,8 @@ A T task, or D1, that finds the plan type short (a field for a legacy `repos/<sl
 
 ## Checks the plan takes
 
-- **Check 1560** (owner-run): `fugaro setup --create-project` a throwaway project, launch one run, let it end, then `fugaro project destroy --project <name>` at your own terminal: the project is pending deletion, `~/.config/fugaro/projects/<name>.*` is gone, the daemon no longer lists it, and the closing lines name the git credentials. Settles U3.
-- **Check 1561** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, Fugaro's data in the default Realtime Database and Firestore gone, the project and both databases left and named in the closing lines (D4852). Settles U2 for the record.
+- **Check 1590** (owner-run): `fugaro setup --create-project` a throwaway project, launch one run, let it end, then `fugaro project destroy --project <name>` at your own terminal: the project is pending deletion, `~/.config/fugaro/projects/<name>.*` is gone, the daemon no longer lists it, and the closing lines name the git credentials. Settles U3. Then, with the config file copied back, a second run against the project pending deletion.
+- **Check 1591** (owner-run): the same on a throwaway project Fugaro was installed into (not created): every root destroyed, the buckets, secrets and state buckets gone, Fugaro's data in the default Realtime Database and Firestore gone, the project and both databases left and named in the closing lines (D4852). Settles U2 for the record.
 
 No agent runs any step of either.
 
