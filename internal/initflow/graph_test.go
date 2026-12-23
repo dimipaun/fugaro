@@ -228,3 +228,23 @@ func TestChangedAndWarnedStageCountsAsChanged(t *testing.T) {
 		t.Errorf("Summary is %+v, want 2 changed, 0 unchanged, 1 warned", o)
 	}
 }
+
+// A stage that warned and changed nothing keeps the warning mark, and shows
+// its detail when it has no summary.
+func TestWarnedDoneStageIsDrawnWarned(t *testing.T) {
+	var log []string
+	var out bytes.Buffer
+	stages := fakes(&log, Preflight, Installation)
+	f := stages[1].(*fake)
+	f.outWarned, f.unchanged, f.outDetail = true, true, "left for fugaro apply"
+	opts := yesOpts()
+	opts.Out = &out
+	opts.SummaryOnly = true
+	opts.Report = reporterTo(&out, report.Options{})
+	if _, err := Run(context.Background(), stages, opts); err != nil {
+		t.Fatal(err)
+	}
+	if o := opts.Report.Summary(); o.Warned != 1 || !strings.Contains(out.String(), "left for fugaro apply") {
+		t.Errorf("Summary is %+v:\n%s", o, out.String())
+	}
+}

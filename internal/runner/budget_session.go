@@ -945,7 +945,7 @@ func checkSlipServiceURL(raw string) error {
 	case "https":
 		return nil
 	case "http":
-		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" || backend.RelayHost(u.Hostname()) {
 			return nil
 		}
 	}

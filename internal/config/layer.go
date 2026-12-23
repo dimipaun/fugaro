@@ -1325,6 +1325,8 @@ func validateProfile(p string, pr Profile) []Problem {
 	}
 	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validatePublications(p, pr.Publications)...)
+	key := strings.TrimPrefix(p, "profiles.")
+	ps = append(ps, publicationSecretOverlaps("profiles", map[string][]Secret{key: pr.Secrets}, map[string][]Publication{key: pr.Publications})...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {

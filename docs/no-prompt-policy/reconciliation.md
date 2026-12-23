@@ -401,3 +401,7 @@ plan). Every decision D1540–D1555 is answered (2026-11-07).
   naming the family, the resource, the unit and the region, `serviceRegions`, and
   `pricingInfo[0].pricingExpression.usageUnit` (`min` for machine time, `GiBy` for network) — is what T8's
   parser is written against, and an unknown or unmapped SKU still **refuses**.
+
+## 7. Amendments
+
+**2026-12-22, D4843** (the owner's ruling, [issues-6115-6138-6154-5928](../issues-6115-6138-6154-5928/reconciliation.md)): `fugaro project destroy` reads the Firebase project's ID at the owner's terminal, the one exception besides `--ask`. With no terminal, in a marked agent session or under `--json` it refuses at once, and a mismatch deletes nothing. The read is the owner's consent, not the fence against agents: that is the marker refusal and the terminal check (`AgentSessionRefusal`), as for the other owner-only commands, since an agent's session holds the owner's own cloud credentials.
