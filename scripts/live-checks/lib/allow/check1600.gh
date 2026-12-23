@@ -1,0 +1,2 @@
+# gh calls scripts/live-checks/check1600.sh makes. See lib/strict.sh.
+cmd	pr diff
