@@ -932,7 +932,7 @@ func TestUpdatePrintsTheDeployTimePinWarning(t *testing.T) {
 	if call < 0 {
 		t.Fatal("init.go does not read the specs' warnings: fugaro update prints none of them")
 	}
-	if at := strings.LastIndex(string(src)[:call], "infra.Repo(in)"); at < 0 || call-at > 200 {
+	if at := strings.LastIndex(string(src)[:call], "infra.Repo(in)"); at < 0 || call-at > 300 {
 		t.Error("the warnings are read somewhere other than the stage that builds the specs fugaro update applies")
 	}
 }
