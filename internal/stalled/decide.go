@@ -248,22 +248,25 @@ func Decide(pr PR) Decision {
 		return stop(ReasonNoRun, "", "")
 	}
 	last := attempts[len(attempts)-1]
-	if last.DraftOnRequest {
+	// newest may be a bump run: it spends no attempt, but it moved the head.
+	newest := newestPush(pr.Runs)
+	if last.DraftOnRequest || newest.DraftOnRequest {
 		return stop(ReasonKeptDraft, "", "")
 	}
 	if slices.Contains(needsAPerson, last.Class) {
 		return stop(ReasonNeedsAPerson, last.Class, settingOf(last.Class))
 	}
-	if last.Verified && last.Verdict == runstore.VerdictShip {
+	if slices.Contains(needsAPerson, newest.Class) {
+		return stop(ReasonNeedsAPerson, newest.Class, settingOf(newest.Class))
+	}
+	if newest.Verified && newest.Verdict == runstore.VerdictShip {
 		if len(pr.UpstreamOpen)+len(pr.Unbumped) > 0 {
 			return stop(ReasonUpstream, "", "")
 		}
 		if pr.SecurityPath {
 			return stop(ReasonSecurityPath, "", "")
 		}
-		if bumpShipped(pr.Runs) {
-			return Decision{Kind: Land, Reason: ReasonVerifiedAndShipped}
-		}
+		return Decision{Kind: Land, Reason: ReasonVerifiedAndShipped}
 	}
 	if len(attempts) >= MaxAttempts {
 		previous := attempts[len(attempts)-2]
@@ -293,17 +296,15 @@ func attemptsOf(runs []Run) []Run {
 	return attempts
 }
 
-// bumpShipped reports whether no bump run since the last attempt left the pull
-// request unfit to land: the newest one, if any, is verified and shipped. A
-// bump that found no release pushed nothing.
-func bumpShipped(runs []Run) bool {
+// newestPush is the newest run that could have pushed to the pull request: a
+// review and a bump that found no release push nothing.
+func newestPush(runs []Run) Run {
 	for _, run := range slices.Backward(runs) {
-		if run.Outcome == runstore.OutcomeReviewed || run.Outcome == runstore.OutcomeReleasePending {
-			continue
+		if run.Outcome != runstore.OutcomeReviewed && run.Outcome != runstore.OutcomeReleasePending {
+			return run
 		}
-		return !run.ReleaseBump || run.Verified && run.Verdict == runstore.VerdictShip
 	}
-	return true
+	return Run{}
 }
 
 // stop is the one decision that acts on nothing.

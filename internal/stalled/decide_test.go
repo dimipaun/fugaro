@@ -282,18 +282,24 @@ func TestDecideLandsOnlyAfterAGoodBump(t *testing.T) {
 	bad := Run{Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft, ReleaseBump: true}
 	pending := Run{Outcome: runstore.OutcomeReleasePending, ReleaseBump: true}
 	review := Run{Outcome: runstore.OutcomeReviewed}
+	kept := good
+	kept.DraftOnRequest = true
+	cancelled := bad
+	cancelled.Class = failure.Cancelled
 	for name, tc := range map[string]struct {
 		runs []Run
-		want Kind
+		want Reason
 	}{
-		"failed bump":          {[]Run{shipped, bad}, Launch},
-		"failed then skipped":  {[]Run{shipped, bad, pending, review}, Launch},
-		"good bump":            {[]Run{shipped, bad, good, review}, Land},
-		"only pending":         {[]Run{shipped, pending}, Land},
-		"bad bump, then fixed": {[]Run{shipped, bad, shipped}, Land},
-		"allowance spent":      {[]Run{shipped, shipped, bad}, Stop},
+		"failed bump":          {[]Run{shipped, bad}, ReasonStalled},
+		"failed then skipped":  {[]Run{shipped, bad, pending, review}, ReasonStalled},
+		"good bump":            {[]Run{shipped, bad, good, review}, ReasonVerifiedAndShipped},
+		"only pending":         {[]Run{shipped, pending}, ReasonVerifiedAndShipped},
+		"bad bump, then fixed": {[]Run{shipped, bad, shipped}, ReasonVerifiedAndShipped},
+		"allowance spent":      {[]Run{shipped, shipped, bad}, ReasonAttemptsSpent},
+		"kept-draft bump":      {[]Run{shipped, kept, pending}, ReasonKeptDraft},
+		"cancelled bump":       {[]Run{shipped, cancelled, review}, ReasonNeedsAPerson},
 	} {
-		if got := Decide(PR{Runs: tc.runs}); got.Kind != tc.want {
+		if got := Decide(PR{Runs: tc.runs}); got.Reason != tc.want {
 			t.Errorf("%s: %+v, want %s", name, got, tc.want)
 		}
 	}
