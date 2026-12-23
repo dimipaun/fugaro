@@ -165,7 +165,13 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	var toRead []string
 	admits := newBBProjects(lc)
-	admits.Want(node.AllowRepos, slices.Collect(maps.Keys(candidates))...)
+	// A listed repository already enrolled is never asked about: the service's
+	// lookup budget would go on them every run.
+	for c, named := range candidates {
+		if _, ownerName, _ := strings.Cut(c, "/"); named || configRepoKey(local, ownerName) == "" {
+			admits.Want(node.AllowRepos, c)
+		}
+	}
 	for _, c := range slices.Sorted(maps.Keys(candidates)) {
 		provider, ownerName, _ := strings.Cut(c, "/")
 		var by string

@@ -82,6 +82,22 @@ func TestReposBulkThroughProjectEntry(t *testing.T) {
 	}
 }
 
+func TestReposBulkDoesNotAskAboutEnrolled(t *testing.T) {
+	w := newBulkWorldOver(t, strings.Replace(enrolRigLocal, "\nrepos:\n", "\nrepos:\n  ws/app-two: { provider: bitbucket }\n", 1), "bitbucket/ws/one/*")
+	w.serve(t, nil, wsProjects, 0)
+	f := &fakeProjects{keys: map[string]string{"bitbucket/ws/app-one": "ONE"}}
+	useFakeProjects(t, f)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil || !strings.Contains(out, "bitbucket/ws/app-two: done: already enrolled") {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	for _, names := range f.asked {
+		if slices.Contains(names, "bitbucket/ws/app-two") {
+			t.Errorf("asked about an enrolled repository: %v", f.asked)
+		}
+	}
+}
+
 func TestReposBulkSharedLookupFails(t *testing.T) {
 	const entry = "bitbucket/ws/one/*" // the listing is the whole workspace
 	w := newBulkWorld(t, entry)
