@@ -30404,3 +30404,11 @@ echo "Check 1510 ready"
 **Restore.** `fugaro project repos rm 'bitbucket/<ws>/core/*' --project <sandbox>`, put back what step 1 removed, `fugaro creds rm bitbucket-token--check1510`, and close the check's pull requests.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1422: an index in the shared registry runs on Cloud Run and Batch (`fugaro-sandbox`, `us-east5`; run by you; first half RUN 2026-12-22: PASS)
+
+[`docs/local-runs/`](local-runs/implementation-plan.md) task **M1**'s gate.
+
+**First half: PASS (2026-12-22).** In the shared images repository, with operator credentials, `docker buildx imagetools create` pushed an index (linux/amd64 and linux/arm64) (U3). `test "$(uname -m)" = x86_64` succeeded on a Cloud Run job and on a Batch job, both pulling `:latest` (U4). The image was a public alpine tagged `latest-amd64` and `latest-arm64`, not a catalog entry. The registry's cleanup pass was **not observed** (U6).
+
+**Second half: owed, after the release.** As an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
