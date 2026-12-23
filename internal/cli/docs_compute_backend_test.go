@@ -209,7 +209,7 @@ var computeBackendSymbols = map[string][]string{
 	// it), and the launch record's backend is read from the codec of the
 	// backend the launch ran on rather than written as Cloud Run's constant.
 	"internal/cli/cloud.go": {"openCloudFor", "checkExecution", "cloudOpeners", "batchOptions", "launchBackend"},
-	"internal/cli/run.go":   {"Backend: launchBackend(env.be)"},
+	"internal/cli/run.go":   {"Backend: launchBackend(be)"},
 	// Task 8's command: the two names a project config may select and the
 	// project's own answer, read from localcfg with no cloud call.
 	"internal/cli/backends.go": {"newBackendsCmd", "selectableBackends", "backendsLs", "backendsListDoc"},
