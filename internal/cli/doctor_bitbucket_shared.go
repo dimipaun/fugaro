@@ -192,7 +192,7 @@ func doctorProjectPins(ctx context.Context, projects *bbProjects, lc *localcfg.C
 		if got, _ := pinOf(ans.Pins, name); got != "" && !strings.EqualFold(got, was) {
 			out = append(out, doctorCheck{ID: "bitbucket-project-repointed", Severity: "warning",
 				Problem: fmt.Sprintf("Bitbucket project %s is now another project than the pinned one; only the pinned one is admitted", pluginwire.Printable(name)),
-				Fix:     "to take the new one, remove the entry and add it again"})
+				Fix:     "to take it: remove every entry naming it, " + selfCommand() + " project policy publish, add again, " + selfCommand() + " update"})
 		}
 	}
 	if len(unpinned) > 0 {

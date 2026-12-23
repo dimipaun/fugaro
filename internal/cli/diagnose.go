@@ -545,11 +545,14 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 	// A ring of the newest lines: the read runs oldest first.
 	tail := make([]string, diagnoseLogLines)
 	seen := 0
-	err = env.be.Logs(ctx, logQuery(l, false), func(e backend.LogEntry) error {
-		tail[seen%diagnoseLogLines] = humanLogLine(redactEntry(e, red))
-		seen++
-		return nil
-	})
+	be, err := env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
+	if err == nil {
+		err = be.Logs(ctx, logQuery(l, false), func(e backend.LogEntry) error {
+			tail[seen%diagnoseLogLines] = humanLogLine(redactEntry(e, red))
+			seen++
+			return nil
+		})
+	}
 	if err != nil {
 		// Deliberately not exit 2, unlike every other GCP API error: the
 		// log tail is the one optional part of a diagnosis. The row, tests,

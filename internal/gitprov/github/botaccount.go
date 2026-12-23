@@ -5,7 +5,7 @@ package github
 // when its address is that account's noreply identity (docs/git-providers.md).
 //
 // The App's slug comes from comments.go's appSlug -- the same cached read
-// (GET /app with the App's JWT) that the comment and review-mode identity
+// (GET /app with the App's JWT, or the credentials service's answer) that the comment and review-mode identity
 // uses, so a run makes one GET /app and not two -- and the account behind it
 // is then read by name, because an installation token cannot read the App's
 // own identity itself: GitHub refuses it GET /user ("Resource not accessible
@@ -27,8 +27,8 @@ import (
 // The read is two steps: the App's slug from appSlug (GET /app with the App's
 // JWT, read once per Provider), then GET /users/<slug>[bot] with the
 // installation token the run already has, for the bot account's numeric ID.
-// Without the App's key in this process (the credentials service holds it)
-// there is no JWT and so no slug, and the read fails: the run keeps the
+// Without the App's key in this process the slug is the credentials
+// service's; where it names none the read fails and the run keeps the
 // default identity. It is deliberately strict about the answer, for the same
 // reason appSlug is: only a bot account is this App's own identity, and it
 // must be this App's own bot -- the login exactly "<slug>[bot]" -- because an

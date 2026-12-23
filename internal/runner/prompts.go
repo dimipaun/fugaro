@@ -28,6 +28,10 @@ type PromptData struct {
 	// request exists, and the agent writes its account elsewhere
 	// (followup.SystemPromptLines).
 	FollowUp []string
+	// TitlePattern and TitleFallbackPrefix are set only from the repository's
+	// own file: the project layer's text never reaches a prompt.
+	TitlePattern        string
+	TitleFallbackPrefix string
 	// NoWorkflows adds the rule that the run can't change GitHub workflow
 	// files (provider github): Fugaro's push of them is always refused.
 	NoWorkflows bool
@@ -264,6 +268,13 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 		lines = append(lines, d.FollowUp...)
 	} else {
 		lines = append(lines, fmt.Sprintf("- Write the pull request title on the first line of %s/pr.md and the description below it.", d.StateDir))
+		if d.TitlePattern != "" {
+			line := fmt.Sprintf("- The pull request title must match this regular expression: %q.", d.TitlePattern)
+			if d.TitleFallbackPrefix != "" {
+				line += fmt.Sprintf(" Fugaro puts %q in front of one that does not.", d.TitleFallbackPrefix)
+			}
+			lines = append(lines, line)
+		}
 	}
 	lines = append(lines, fmt.Sprintf("- Tell Fugaro what you found out about the order of the work by writing %s/%s, which is outside your checkout: a JSON object with `blocks` (the items that must wait for this run) and `needed` (the items this run found it needed first), each a list of entries naming a plan task as `plan_task`, or a path your change touches as `path`, with a one-line `reason`. Fugaro reads it when the run ends, and a file that is missing or unreadable changes nothing.", d.StateDir, discoveredFile))
 	s := strings.Join(lines, "\n") + "\n"

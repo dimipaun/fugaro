@@ -222,7 +222,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 				return userErr("nothing was enrolled: see the lines above")
 			}
 		}
-		if notAdmitted > 0 {
+		// notAdmitted counts the whole workspace, so it explains only an
+		// empty match: not one that was all excluded or already enrolled.
+		if notAdmitted > 0 && len(listed) == 0 {
 			return userErr("nothing was enrolled: no listed repository is on the allow-list; `--allow-list-only` admits one")
 		}
 		return nil
@@ -308,8 +310,11 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 	if err != nil {
 		return nil, nil, nil, 0, err
 	}
-	matches := func(c string) bool {
-		return slices.ContainsFunc(patterns, func(p string) bool { return projectpolicy.MatchRepo(p, c) })
+	// proj is zero off Bitbucket, where no project pattern matches anyway.
+	matches := func(c string, proj projectpolicy.RepoProject) bool {
+		return slices.ContainsFunc(patterns, func(p string) bool {
+			return projectpolicy.MatchRepo(p, c) || projectpolicy.MatchProjectPattern(p, node.BitbucketProjectPins, c, proj)
+		})
 	}
 	if slices.ContainsFunc(patterns, func(p string) bool { return strings.HasPrefix(p, gitprov.KindGitHub+"/") }) {
 		appID, ok := projectGitHubAppID(lc, "")
@@ -322,7 +327,7 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 		}
 		for _, n := range names {
 			c, err := projectpolicy.Canonical(gitprov.KindGitHub, n)
-			if err != nil || !matches(c) {
+			if err != nil || !matches(c, projectpolicy.RepoProject{}) {
 				continue
 			}
 			if !projectpolicy.AdmitRepo(node.AllowRepos, c) {
@@ -347,15 +352,16 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 		}
 		projects[ws], notAdmitted = ps, notAdmitted+n
 		for _, proj := range ps {
+			in := projectpolicy.RepoProject{Key: proj.Key, UUID: proj.UUID}
 			for _, c := range proj.Repositories {
 				// The service is a separate binary: its names are checked, not trusted.
 				if got, err := projectpolicy.Canonical(providerBitbucket, strings.TrimPrefix(c, providerBitbucket+"/")); err != nil || got != c {
-					if matches(c) {
+					if matches(c, in) {
 						malformed = append(malformed, c)
 					}
 					continue
 				}
-				if matches(c) {
+				if matches(c, in) {
 					out = append(out, bulkListed{canonical: c, key: proj.Key, uuid: proj.UUID})
 				}
 			}

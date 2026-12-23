@@ -102,6 +102,8 @@ The four issues share no code and no consumer: each is its own module, and the p
 - R6. #5928's missing tests (F28), the banner (F29) and the `--ask` sentence (F30) have one answer each and are tasks, not decisions.
 - R7. Owner ruling, 2026-12-22 (amends D4845): reach added to `provider-key`, `anthropic-key` or `bitbucket_token.allow_repos` is no loosening when the published `allow_repos` already admits the repository, so an enrolment does not stall the next unattended update. Named accounts, and a block the node does not carry, stay strict.
 
+- R7 (the owner's ruling of 2026-12-22, amending F8 and D4841). On the installed-into path destroy also deletes the secrets Fugaro created through the API, which no Terraform state holds: only those whose name and labels are what the creating code writes for this project. Any other that looks like Fugaro's is named as left in place. They go after the roots and before the state buckets; no value is read. On the created path the project's deletion takes them.
+
 ## Open tensions and items
 
 All answered on 2026-12-22: O1 by D4854, O3 by D4851, O4 by D4852, O5 by D4853. O2 is recorded, not open: D4842 rests on a forgeable label (F10) by the owner's ruling; someone who may update the project's labels can relabel an adopted project `fugaro_created=true`, and destroy would then delete it whole.
@@ -109,7 +111,7 @@ All answered on 2026-12-22: O1 by D4854, O3 by D4851, O4 by D4852, O5 by D4853. 
 ## UNVERIFIED
 
 - U1. Whether `claude setup-token` has a machine-readable output (only relevant if D862 is ever reopened). Anthropic's documentation settles it.
-- U2. Whether the default Realtime Database instance can be deleted or only disabled through the API. Settled by Check 1561.
-- U3. Whether a project carries a lien that blocks `projects.delete`. Settled by Check 1560.
+- U2. Whether the default Realtime Database instance can be deleted or only disabled through the API. Settled by Check 1591.
+- U3. Whether a project carries a lien that blocks `projects.delete`. Settled by Check 1590.
 - U4. Whether `providers` can ever differ in a publish (`policyConfigDrift` leaves it out on purpose). Under D4845 it fails closed either way.
 - U5. Whether a run still executing when its project is deleted leaves anything behind; R1 makes it moot for a fresh registry, but a stale entry is filtered.

@@ -19,20 +19,16 @@
 #      reference carrying a `fugaro.yaml` with an unknown key, which the runner
 #      refuses at bootstrap as `config_invalid` and which calls no model — then
 #      `fugaro runs ls --json` and `fugaro diagnose`: the row and the diagnosis
-#      carry the same class, and it is the class the cause deserves;
+#      carry the same class. The launcher refuses such a file too, so the
+#      checkout's `origin/<branch>` ref is left on HEAD and only origin has it;
 #   2. `fugaro runs ls --group-by failure_class`: the groups' runs add up to the
 #      window's failed rows, `share` follows the runs and not the spend, and the
 #      totals are the plain listing's own;
-#   3. `fugaro runs digest --period week`: the Failures table is there, the
-#      summary block carries `failures`, and an old record of the same week — one
-#      whose own bytes hold no `failure_class` — lands in the class its `reason`
-#      maps to, so the week is not split into before and after;
-#   4. the read-only step: that old record is read twice through `runs ls
-#      --json` and once through `diagnose`, and its object in the bucket is
-#      hashed before the first of those reads and again after the last: the
-#      bytes, and the bucket's own line for the object, are unchanged. §5's claim
-#      is that nothing is written back, and this is what falsifies it if a later
-#      change does. It is the one step a code review cannot settle;
+#   3. `fugaro runs digest --period week --date <day>`: the week of an older
+#      failed run, with its Failures table and `failures` block counting that
+#      run's class;
+#   4. the read-only step: that run's record is hashed before the first `fugaro`
+#      read and after the last: bytes and the bucket's own line unchanged;
 #   5. the refutation step (read only with `--step5-run`): a run whose agent call
 #      the account's own limit refused carries `stage_error_unexplained` and no
 #      class of its own — which is O6 unanswered, and this read is what tells the
@@ -43,6 +39,11 @@
 #      afterwards. This script prints that prompt and measures nothing of it: a
 #      step needed there that the plan did not name is a defect in the release,
 #      not in the check.
+#
+# NOT MEASURABLE any more (the `pre-field` row): that a record written BEFORE
+# failure_class shipped (v0.21.0, 2026-11-07) is classed at read time and not
+# written back. Records live 90 days; the sandboxes hold none. internal/runview's
+# tests cover it.
 #
 # Step 5 is HALF yours: the run is yours to make and this check never fakes it,
 # but once you name it with --step5-run the class it carries IS a criterion like
@@ -66,11 +67,9 @@
 #             steps 1, 3 and 4 are read. --gcp-project is the GCP project id the
 #             bucket lives in (default: the same value as --project): `fugaro
 #             setup` names the two the same, and the gcloud reads are addressed
-#             with this one. --since is the window of steps 1 and 2 AND the oldest mint
-#             steps 3 and 4 choose the old record from (default: the one that
-#             reaches back past the week the digest reports, with room for a run
-#             that was minted before that week and finished inside it), so a
-#             sandbox whose records are older than that wants a wider one. --step5-run is a run YOU made for step 5,
+#             with this one. --since is the window of steps 1 and 2 AND
+#             the one the older failed run of steps 3 and 4 is chosen from
+#             (default 30d). --step5-run is a run YOU made for step 5,
 #             whose class is then read here; without it step 5 is the prompt and
 #             an INFO row. `--dry-run` prints the guards and every command a real
 #             run would make, and runs nothing at all: no gcloud call, no
@@ -108,7 +107,7 @@
 #             could not confirm that the branch is gone, which the block's
 #             `restore` row names, and 2 when the run could not tell (a guard
 #             stopped it, the
-#             window holds no record old enough for steps 3 and 4, the run never
+#             window holds no failed run of a closed week for steps 3 and 4, the run never
 #             ended, a read did not answer, a tool is missing, an internal error
 #             ended it). `2` is not an answer about the classes, and the block's
 #             `aborted` row says so.
@@ -120,7 +119,7 @@
 # CHECK350_RUN_TIMEOUT_SECONDS, CHECK350_POLL_SECONDS, CHECK350_CALL_SECONDS,
 # CHECK350_LAUNCH_SECONDS and CHECK350_CANDIDATES exist for this script's own
 # test: they shorten the wait for the one run to end, bound a single call, and
-# set how many old records the read-only step looks at before it gives up on the
+# set how many records the read-only step looks at before it gives up on the
 # window. None of them can point the check at another repository, project or
 # bucket.
 set -euo pipefail
@@ -221,11 +220,10 @@ PROJECT_SEEN=""
 SETTLED=no
 CANCEL_DONE=no
 CANCEL_OK=""
-# The old record steps 3 and 4 are about, and the two readings of its object.
+# The failed record steps 3 and 4 are about, and the two readings of its object.
 TARGET_KEY=""
 TARGET_RUN=""
 TARGET_CLASS=""
-TARGET_BYTES_CLASS=""
 TARGET_STAMP=""
 T0_HASH=""
 T0_LINE=""
@@ -241,6 +239,7 @@ POLL_READ=no
 WEEK_FROM=""
 WEEK_TO=""
 WEEK_LAST=""
+THIS_MONDAY=""
 SINCE_USED=""
 SINCE_STAMP=""
 WEEK_TO_STAMP=""
@@ -324,6 +323,7 @@ restore_run() {
   # way, and a ref left behind in your checkout is a stray branch you would find
   # later and not know about.
   git -C "$REPO" update-ref -d "refs/heads/$BRANCH" >/dev/null 2>&1 || true
+  git -C "$REPO" update-ref -d "refs/remotes/origin/$BRANCH" >/dev/null 2>&1 || true
   # Both deletions are READ BACK rather than assumed: the local ref by resolving
   # it, and the origin by listing its heads. A listing that does not answer is
   # neither "gone" nor "there", and saying it was deleted on a listing nobody
@@ -440,7 +440,10 @@ guard_repo() {
   fi
   local url
   url=$(git -C "$REPO" remote get-url origin 2>/dev/null | head -1)
-  fact repo PASS "$REPO is a git work tree of a Fugaro repository with an origin ($url), and the reference this check makes ($BRANCH) does not exist yet: nothing of yours is switched, and your branch is never moved"
+  # Named from the origin, so a failed launch cannot widen the later reads to
+  # every repository; the launch's own answer overrides it.
+  REPO_NAME=$(printf '%s\n' "$url" | sed -E 's#(\.git)?/?$##; s#.*[:/]([^/:]+/[^/:]+)$#\1#')
+  fact repo PASS "$REPO is a git work tree of a Fugaro repository with an origin ($(printf '%s' "$url" | sed -E 's#://[^@/]*@#://#')), and the reference this check makes ($BRANCH) does not exist yet: nothing of yours is switched, and your branch is never moved"
 }
 
 # Every command this check runs outside the launch gets its own wall clock, so
@@ -663,7 +666,7 @@ elif what == "objects":
     for url, text in objs:
         print("object\t%s\t%s" % (url, text))
 elif what == "candidates":
-    # The old records steps 3 and 4 are about: one per repository slug, minted
+    # The records steps 3 and 4 are about: one per repository slug, minted
     # inside the listing window (at or after SINCE, because that is what the
     # listing command itself shows) and minted BEFORE the week's last day (a run
     # minted later cannot have finished inside the week), newest first, so the
@@ -755,75 +758,45 @@ first_line() {
 }
 
 # --------------------------------------------------------------- the window
-# compute_window: the week steps 3 and 4 are about, and the window the listing is
-# read with. The digest reports the most recent CLOSED period — the week before
-# the one today falls in, Monday to Sunday, UTC (a run counts in the period it
-# finishes, in UTC) — so this computes exactly those bounds: a record chosen
-# outside them is one the digest never reports, and step 3 would then read a week
-# that is not the week's. The default window reaches back past the week's first
-# day with a week of room, because a run minted before the week and finishing
-# inside it is one steps 3 and 4 must still be able to read, and `runs ls
-# --since` windows on the mint and not on the finish.
+# compute_window: this week's Monday (UTC; a week not yet closed has no report)
+# and the oldest mint the listing shows, which is where the failed record of
+# steps 3 and 4 is chosen from.
 compute_window() {
+  SINCE_USED=${SINCE:-30d}
   local bounds
-  if ! bounds=$(python3 - "$SINCE" <<'PY'
+  if ! bounds=$(python3 - "$SINCE_USED" <<'PY'
 import datetime
 import re
 import sys
 now = datetime.datetime.now(datetime.timezone.utc)
-today = now.date()
-monday = today - datetime.timedelta(days=today.weekday())
-to = monday
-frm = monday - datetime.timedelta(days=7)
-days = -(-(now - datetime.datetime.combine(frm, datetime.time.min, datetime.timezone.utc)).total_seconds() // 86400)
-days = int(max(1, days)) + 7
-# The bucket scan's lower bound is the LISTING's own window and never a second
-# one: the old record is CHOSEN from the bucket, but its row is read out of
-# `runs ls --since`, so a record minted outside that window would have no row to
-# read and a record minted inside it is one the listing already shows. That is
-# why `--since` moves this bound too — the default reaches back past the week's
-# first day with a week of room, because a run minted before the week and
-# finishing inside it is one steps 3 and 4 must still be able to read, and
-# `runs ls --since` windows on the mint and not on the finish.
-back = datetime.timedelta(days=days)
-want = sys.argv[1] if len(sys.argv) > 1 else ""
-match = re.match(r"^([0-9]*)([dhm])$", want)
+monday = now.date() - datetime.timedelta(days=now.weekday())
+back = datetime.timedelta(days=30)
+match = re.match(r"^([0-9]*)([dhm])$", sys.argv[1])
 if match:
     back = datetime.timedelta(seconds=int(match.group(1) or 0) * {"d": 86400, "h": 3600, "m": 60}[match.group(2)])
-# An hour of slack on the window's own edge: the CLI windows on its own clock,
-# read a moment after this one, so a run minted right at the edge is still in the
-# listing even though this stamp says it is just outside.
-since = now - back + datetime.timedelta(hours=1)
-print(frm.isoformat())
-print(to.isoformat())
-print(days)
-print(since.strftime("%Y%m%d-%H%M%S"))
-print(to.strftime("%Y%m%d-000000"))
-print((to - datetime.timedelta(days=1)).isoformat())
+# An hour of slack: the CLI windows on its own clock, read a moment later.
+print(monday.isoformat())
+print((now - back + datetime.timedelta(hours=1)).strftime("%Y%m%d-%H%M%S"))
+print(monday.strftime("%Y%m%d-000000"))
 PY
   ); then
-    stop "this check could not work out the week the digest reports (python3 did not answer), so it cannot tell which records steps 3 and 4 are about"
+    stop "python3 did not work out this week's Monday, so the record of steps 3 and 4 cannot be chosen"
   fi
-  WEEK_FROM=$(printf '%s\n' "$bounds" | sed -n 1p)
-  WEEK_TO=$(printf '%s\n' "$bounds" | sed -n 2p)
-  local days
-  days=$(printf '%s\n' "$bounds" | sed -n 3p)
-  SINCE_STAMP=$(printf '%s\n' "$bounds" | sed -n 4p)
-  WEEK_TO_STAMP=$(printf '%s\n' "$bounds" | sed -n 5p)
-  WEEK_LAST=$(printf '%s\n' "$bounds" | sed -n 6p)
-  SINCE_USED=${SINCE:-${days}d}
+  THIS_MONDAY=$(printf '%s\n' "$bounds" | sed -n 1p)
+  SINCE_STAMP=$(printf '%s\n' "$bounds" | sed -n 2p)
+  WEEK_TO_STAMP=$(printf '%s\n' "$bounds" | sed -n 3p)
 }
 
-# in_window STAMP: whether an RFC3339 stamp falls inside the week steps 3 and 4
-# are about. That week is the digest's own period, which runs from WEEK_FROM to
-# WEEK_LAST inclusive (the Sunday); the listing's mint bound is the exclusive
-# WEEK_TO beside it. A stamp the reader could not give is "no": a record whose
-# own time cannot be read is not evidence about a week.
-in_window() { # in_window STAMP
-  [ -n "$1" ] || return 1
-  local day=${1%%T*}
-  [ "$day" \> "$WEEK_FROM" ] || [ "$day" = "$WEEK_FROM" ] || return 1
-  [ "$day" \< "$WEEK_TO" ]
+# week_of STAMP: sets WEEK_FROM and WEEK_LAST, the Monday and Sunday of the week
+# an RFC3339 stamp finished in.
+week_of() { # week_of STAMP
+  local bounds
+  bounds=$(python3 -c 'import datetime, sys
+d = datetime.date.fromisoformat(sys.argv[1][:10])
+m = d - datetime.timedelta(days=d.weekday())
+print(m.isoformat(), (m + datetime.timedelta(days=6)).isoformat())' "$1") || stop "the finish stamp '$1' could not be read as a date"
+  WEEK_FROM=${bounds% *}
+  WEEK_LAST=${bounds#* }
 }
 
 # object_line FILE — the bucket's own line for one object (its size and its own
@@ -892,6 +865,13 @@ step_branch() {
     return 0
   fi
   BRANCH_PUSHED=yes
+  # The launcher reads refs/remotes/origin/<branch> and would refuse the unknown
+  # key itself, so that ref goes back to HEAD; the runner fetches from origin.
+  if ! git -C "$REPO" update-ref "refs/remotes/origin/$BRANCH" "$head" 2>"$SCRATCH/git.err"; then
+    fact branch FAIL "refs/remotes/origin/$BRANCH could not be set ($(first_line "$SCRATCH/git.err")): the launcher would refuse the file, so nothing was launched"
+    BRANCH_COMMIT=""
+    return 0
+  fi
   say "pushed $BRANCH ($commit, one file replaced) to $REPO's origin"
   fact branch PASS "the reference this check cut is $BRANCH ($commit): cut at $REPO's HEAD with ONE file replaced and pushed to its origin, so the run below is cut from a ref the runner can fetch. It is this check's own — your work tree was never switched — and the Restore deletes it again"
 }
@@ -902,7 +882,7 @@ step_branch() {
 # is the reference's file, and the refusal is the runner's, recorded in the run's
 # record. That is the repeatable `config_invalid` step 1 asks for.
 step_launch() {
-  if [ "$BRANCH_PUSHED" != yes ]; then
+  if [ "$BRANCH_PUSHED" != yes ] || [ -z "$BRANCH_COMMIT" ]; then
     fact run FAIL "no run was launched: the reference above was not pushed, and a run is cut from a ref the runner can fetch"
     return 0
   fi
@@ -1024,22 +1004,18 @@ step_class() {
   fact class PASS "the run ended $(field "$SCRATCH/record.txt" status) with failure_class config_invalid, calling no model ($(field "$SCRATCH/record.txt" stage_count) stages, cost_usd $(field "$SCRATCH/record.txt" cost_usd)): the class is the one the cause deserves, and not unclassified. Its reason reads: $(printf '%s' "$reason" | cut -c1-200)"
 }
 
-# step_target: the old record steps 3 and 4 are about — one written BEFORE the
-# field shipped, whose own bytes carry no failure_class and which failed all the
-# same, and which finished inside the week the digest reports. It is chosen from
-# the BUCKET alone, and its bytes are hashed here, before any `fugaro` read of
-# the window: a class written back by a reader would already be in the record at
-# the first CLI read, and a hash taken after it would compare a rewritten record
-# with itself.
+# step_target: an older failed record of a closed week. It is chosen from the
+# BUCKET alone and hashed here, before any `fugaro` read of the window, so a
+# record a reader wrote back could not be hashed after the write.
 step_target() {
   if [ -z "$SLUG" ]; then
-    fact target FAIL "there is no repository slug to look the old record up under: the row above says why"
+    fact target FAIL "there is no repository slug to look the failed record up under: the row above says why"
     return 0
   fi
-  say "listing the records under runs/$SLUG/ to find one written before failure_class shipped (gs://$B, metadata only)"
+  say "listing the records under runs/$SLUG/ to find an older failed one (gs://$B, metadata only)"
   run_bounded "$RUN_BOUND_SECONDS" objects "$REPO" gcloud storage ls -l --recursive "gs://$B/runs/$SLUG/" --project="$GCP"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    fact target FAIL "gs://$B/runs/$SLUG/ could not be listed (exit $BOUNDED_STATUS): the old record this step is about is chosen from the bucket, before any fugaro read of the window, so a listing that does not answer leaves nothing to choose from. What gcloud printed is in $SCRATCH/objects.err"
+    fact target FAIL "gs://$B/runs/$SLUG/ could not be listed (exit $BOUNDED_STATUS): the record this step is about is chosen from the bucket, before any fugaro read of the window, so a listing that does not answer leaves nothing to choose from. What gcloud printed is in $SCRATCH/objects.err"
     return 0
   fi
   if ! python3 "$SCRATCH/read.py" candidates "$SCRATCH/objects.out" "$SLUG" "$SINCE_STAMP" "$WEEK_TO_STAMP" >"$SCRATCH/candidates.txt" 2>"$SCRATCH/candidates.err"; then
@@ -1049,9 +1025,10 @@ step_target() {
   local seen candidates
   seen=$(field "$SCRATCH/candidates.txt" count)
   candidates=$(field "$SCRATCH/candidates.txt" candidates)
+  local none="no failed run of $SLUG minted inside --since $SINCE_USED finished before $THIS_MONDAY: widen --since (90d at most), or run this check after next Monday"
   if [ -z "$candidates" ] || [ "$candidates" = 0 ]; then
-    fact target FAIL "gs://$B/runs/$SLUG/ holds $seen run record(s) and none of them was minted inside the window this check reads (--since $SINCE_USED: minted at or after $SINCE_STAMP and before ${WEEK_TO}T00:00:00Z, the day after the week's own last day): steps 3 and 4 need a record written before failure_class shipped that finished inside the week $WEEK_FROM..$WEEK_LAST, and this window holds none. Run the check on a sandbox repository that has run for longer than one week, or widen the window with --since 60d, which moves this bucket scan as well as the listing"
-    stop "the window --since $SINCE_USED of $SLUG holds no run record minted before the week $WEEK_FROM..$WEEK_LAST, so the week's own half of step 3 and the whole of step 4 have nothing to read. Nothing is concluded about the classes: this is a could-not-tell"
+    fact target FAIL "gs://$B/runs/$SLUG/ holds $seen run record(s): $none"
+    stop "$none. Nothing is concluded about the classes: this is a could-not-tell"
   fi
   local want=$CANDIDATES read_any=no skipped="" why="" stamp url line
   [ "$want" -gt "$candidates" ] && want=$candidates
@@ -1067,28 +1044,20 @@ step_target() {
       continue
     fi
     read_any=yes
-    local status finished present
+    local status finished
     status=$(field "$out.txt" status)
     finished=$(field "$out.txt" finished_at)
-    present=$(field "$out.txt" field_present)
-    if ! in_window "$finished"; then
-      why="${why:+$why; }$key finished outside the week (finished_at=${finished:-none})"
+    if [ -z "$finished" ] || [[ "${finished%%T*}" > "$THIS_MONDAY" || "${finished%%T*}" == "$THIS_MONDAY" ]]; then
+      why="${why:+$why; }$key did not finish in a closed week (finished_at=${finished:-none})"
       continue
     fi
-    if [ "$status" = succeeded ] || [ -z "$status" ]; then
-      why="${why:+$why; }$key finished inside the week and did not fail (status=${status:-none})"
+    if [ "$status" = succeeded ] || [ "$status" = running ] || [ -z "$status" ]; then
+      why="${why:+$why; }$key did not fail (status=${status:-none})"
       continue
     fi
-    if [ "$present" = true ]; then
-      why="${why:+$why; }$key failed inside the week and its own record already carries failure_class '$(field "$out.txt" failure_class)'"
-      continue
-    fi
-    # The record step 3 wants: it failed, it finished inside the week, and its
-    # own bytes carry no failure_class at all — a record written before the field
-    # shipped, and the one a write-back would have changed.
+    week_of "$finished"
     TARGET_KEY=$key
     TARGET_RUN=$(field "$out.txt" run_id)
-    TARGET_BYTES_CLASS=$(field "$out.txt" failure_class)
     TARGET_STAMP=$stamp
     T0_HASH=$(hash_of "$out.out")
     cp "$out.out" "$SCRATCH/target.out"
@@ -1099,8 +1068,8 @@ step_target() {
     if [ "$read_any" != yes ]; then
       why="none of them could be read at all ($skipped)"
     fi
-    fact target FAIL "of the $candidates record(s) minted inside the window (--since $SINCE_USED), the $want nearest the week were read and none of them is the one steps 3 and 4 are about: ${why:-none of them was a failed run whose record carries no failure_class}. The listing is in $SCRATCH/objects.out and each record read is in $SCRATCH/cand*.out, so what each one holds can be looked at by hand"
-    stop "no record of the window $SINCE_USED is a failed run written before failure_class shipped, so the week's own half of step 3 and the whole of step 4 have nothing to read. Nothing is concluded about the classes: this is a could-not-tell"
+    fact target FAIL "of the $candidates record(s) minted inside the window, the $want newest were read and none is a failed run of a closed week: ${why:-none}"
+    stop "$none. Nothing is concluded about the classes: this is a could-not-tell"
   fi
   # The bucket's own line for the object, from a direct listing of it: the second
   # reading the read-only step compares beside the bytes.
@@ -1112,14 +1081,14 @@ step_target() {
     fact target FAIL "the bucket's own line for gs://$B/$TARGET_KEY could not be read (exit $BOUNDED_STATUS), so the second half of the read-only step has nothing to compare: what gcloud printed is in $SCRATCH/target-ls.out and $SCRATCH/target-ls.err"
     return 0
   fi
-  fact target PASS "the old record of this week is $TARGET_KEY (run ${TARGET_RUN:-unknown}, finished $(field "$SCRATCH/target.txt" finished_at), minted $TARGET_STAMP): its own bytes carry NO failure_class (the field's value there is '${TARGET_BYTES_CLASS:-none}'), and both readings of it — sha256 $T0_HASH and the bucket's own line '$T0_LINE' — were taken BEFORE any fugaro read of the window"
+  fact target PASS "the failed record of steps 3 and 4 is $TARGET_KEY (run ${TARGET_RUN:-unknown}, finished $(field "$SCRATCH/target.txt" finished_at), week $WEEK_FROM..$WEEK_LAST): its sha256 $T0_HASH and the bucket's own line '$T0_LINE' were taken BEFORE any fugaro read of the window"
 }
 
 # ----------------------------------------------------------------- the reads
 # step_rows: the listing of steps 1 and 2's window, read ONCE and used for both —
 # the row of the run this check launched, and the rows the groups below are
 # checked against. This is the first `fugaro` read of the window, and with it the
-# old record has been read once.
+# failed record has been read once.
 step_rows() {
   say "reading the window: fugaro runs ls --repo $REPO_NAME --since $SINCE_USED --project $P --json"
   run_bounded "$RUN_BOUND_SECONDS" rows "$REPO" fugaro runs ls --repo "$REPO_NAME" --since "$SINCE_USED" --project "$P" --json
@@ -1181,7 +1150,7 @@ step_agree() {
 # step_groups: step 2 — the grouping, in three rows: the groups' runs add up to
 # the window's FAILED rows and each group holds exactly that class's rows, `share`
 # follows the runs and not the spend, and the totals are the plain listing's own.
-# This read is the second `fugaro` read of the old record.
+# This read is the second `fugaro` read of the failed record.
 step_groups() {
   if [ ! -s "$SCRATCH/rows.txt" ]; then
     fact groups FAIL "there is no plain listing to compare the grouping with: the row above says why"
@@ -1279,21 +1248,21 @@ step_groups() {
 # of that record before the hash is taken the second time.
 step_target_class() {
   if [ -z "$TARGET_KEY" ]; then
-    fact old-record FAIL "there is no old record to read: the row above says why"
+    fact old-record FAIL "there is no failed record to read: the row above says why"
     return 0
   fi
   if [ -z "$TARGET_RUN" ]; then
-    fact old-record FAIL "the old record $TARGET_KEY carries no run_id this check could diagnose: the class it lands in is what this row is about"
+    fact old-record FAIL "the failed record $TARGET_KEY carries no run_id this check could diagnose: the class it lands in is what this row is about"
     return 0
   fi
-  say "reading the diagnosis of the old record: fugaro diagnose $SLUG/$TARGET_RUN --project $P --json"
+  say "reading the diagnosis of the failed record: fugaro diagnose $SLUG/$TARGET_RUN --project $P --json"
   run_bounded "$RUN_BOUND_SECONDS" old-diagnose "$REPO" fugaro diagnose "$SLUG/$TARGET_RUN" --project "$P" --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    fact old-record FAIL "fugaro diagnose exited $BOUNDED_STATUS for the old record ${SLUG}/${TARGET_RUN}: the class its reason maps to is one of the two readings this row holds against each other. What it printed is in $SCRATCH/old-diagnose.err"
+    fact old-record FAIL "fugaro diagnose exited $BOUNDED_STATUS for the failed record ${SLUG}/${TARGET_RUN}: the class its reason maps to is one of the two readings this row holds against each other. What it printed is in $SCRATCH/old-diagnose.err"
     return 0
   fi
   if ! read_json diagnose "$SCRATCH/old-diagnose.out" "$SCRATCH/old-diagnose.txt"; then
-    fact old-record FAIL "fugaro diagnose --json printed a document this check could not read for the old record: what it printed is in $SCRATCH/old-diagnose.out"
+    fact old-record FAIL "fugaro diagnose --json printed a document this check could not read for the failed record: what it printed is in $SCRATCH/old-diagnose.out"
     return 0
   fi
   local row_class diag_class
@@ -1301,22 +1270,26 @@ step_target_class() {
   diag_class=$(field "$SCRATCH/old-diagnose.txt" failure_class)
   TARGET_CLASS=$row_class
   if [ -z "$row_class" ]; then
-    fact old-record FAIL "the old record $TARGET_KEY carries no failure_class in its own bytes AND none in its row of fugaro runs ls --json (window --since $SINCE_USED): a record written before the field shipped is classed from its reason at read time, so an empty row here says the reader did not class it — the week IS split into before and after, which is what the redesign exists to remove. Its reason reads: $(field "$SCRATCH/target.txt" reason)"
+    fact old-record FAIL "the failed record $TARGET_KEY has no failure_class in its row of fugaro runs ls --json (window --since $SINCE_USED). Its reason reads: $(field "$SCRATCH/target.txt" reason)"
     return 0
   fi
   if [ "$row_class" != "$diag_class" ]; then
-    fact old-record FAIL "the old record's row carries '${row_class}' and its diagnosis carries '${diag_class:-none}': the two commands read one record, and a record written before the field shipped is exactly where a reader that classes it one way and reports it another would show. The documents are in $SCRATCH/rows.out and $SCRATCH/old-diagnose.out"
+    fact old-record FAIL "the record's row carries '${row_class}' and its diagnosis carries '${diag_class:-none}'. The documents are in $SCRATCH/rows.out and $SCRATCH/old-diagnose.out"
     return 0
   fi
-  fact old-record PASS "the old record $TARGET_KEY — written before failure_class shipped, its own bytes carrying none — is read as failure_class '${row_class}' by fugaro runs ls --json and by fugaro diagnose alike: the reader classes it from its reason rather than leaving the week split into before and after"
+  fact old-record PASS "$TARGET_KEY is read as failure_class '${row_class}' by fugaro runs ls --json and by fugaro diagnose alike"
 }
 
 # step_digest: step 3 — the week's report. The table has to be there (the half a
 # person reads) and the summary block has to carry `failures` (the half a later
-# report reads), and the old record's own class has to be counted among them.
+# report reads), and the failed record's own class has to be counted among them.
 step_digest() {
-  say "reading the week's report: fugaro runs digest --period week --repo $REPO_NAME --project $P --stdout"
-  run_bounded "$RUN_BOUND_SECONDS" digest "$REPO" fugaro runs digest --period week --repo "$REPO_NAME" --project "$P" --stdout
+  if [ -z "$TARGET_KEY" ]; then
+    fact digest FAIL "there is no failed run whose week could be reported: the target row says why"
+    return 0
+  fi
+  say "reading the week's report: fugaro runs digest --period week --date $WEEK_FROM --repo $REPO_NAME --project $P --stdout"
+  run_bounded "$RUN_BOUND_SECONDS" digest "$REPO" fugaro runs digest --period week --date "$WEEK_FROM" --repo "$REPO_NAME" --project "$P" --stdout
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     fact digest FAIL "fugaro runs digest --period week exited $BOUNDED_STATUS in $REPO: the week's report was not read. What it printed is in $SCRATCH/digest.err"
     return 0
@@ -1325,8 +1298,8 @@ step_digest() {
     fact digest FAIL "the week's report carries no '## Failures' table: the table is drawn only when the period's summary holds failures, so either the week had none (and the block read below says which classes it does hold) or the report is not the one this check reads. The report is in $SCRATCH/digest.out"
     return 0
   fi
-  say "reading the week's summary block: fugaro runs digest --period week --repo $REPO_NAME --project $P --json"
-  run_bounded "$RUN_BOUND_SECONDS" digest-json "$REPO" fugaro runs digest --period week --repo "$REPO_NAME" --project "$P" --json
+  say "reading the week's summary block: fugaro runs digest --period week --date $WEEK_FROM --repo $REPO_NAME --project $P --json"
+  run_bounded "$RUN_BOUND_SECONDS" digest-json "$REPO" fugaro runs digest --period week --date "$WEEK_FROM" --repo "$REPO_NAME" --project "$P" --json
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
     fact digest FAIL "fugaro runs digest --json exited $BOUNDED_STATUS in $REPO: the summary block is the half of this step a later report reads, and it was not read. What it printed is in $SCRATCH/digest-json.err"
     return 0
@@ -1342,36 +1315,36 @@ step_digest() {
   pt=$(field "$SCRATCH/digest-json.txt" period_end)
   see="the week $(field "$SCRATCH/digest-json.txt" period) (${pf:-?}..${pt:-?})"
   if [ "$present" != true ] || [ -z "$total" ] || [ "$total" = 0 ]; then
-    fact digest FAIL "the week's summary block carries no failures (failures_present=${present:-false}, failures_total=${total:-0}): the Failures table beside it is drawn from that block, and a week whose block holds none is a week whose classes this check cannot read the old record out of. The block is in $SCRATCH/digest-json.out"
+    fact digest FAIL "the week's summary block carries no failures (failures_present=${present:-false}, failures_total=${total:-0}): the Failures table beside it is drawn from that block, and a week whose block holds none is a week whose classes this check cannot read the failed record out of. The block is in $SCRATCH/digest-json.out"
     return 0
   fi
   # The period the document itself names is held against this check's own week:
   # the candidates were drawn from this check's bounds, and a document reporting
   # another period would mean the two are not the same week.
   if [ "$pf" != "$WEEK_FROM" ] || [ "$pt" != "$WEEK_LAST" ]; then
-    fact digest FAIL "$see is not the week this check read the bucket for (${WEEK_FROM}..${WEEK_LAST}): the old record was chosen from this check's own week, so a report of another period cannot be held against it — read the report's own period and run the check again. The block is in $SCRATCH/digest-json.out"
+    fact digest FAIL "$see is not the week this check read the bucket for (${WEEK_FROM}..${WEEK_LAST}): the run was chosen from that week, so a report of another period cannot be held against it — read the report's own period and run the check again. The block is in $SCRATCH/digest-json.out"
     return 0
   fi
   local counted
   counted=$(awk -F'\t' -v c="$TARGET_CLASS" '$1 == "failure" && $2 == c { print $3; exit }' "$SCRATCH/digest-json.txt")
   if [ -z "$counted" ]; then
-    fact digest FAIL "the week's summary block does not count the class the old record is read as ('${TARGET_CLASS:-none}'): its classes are $(awk -F'\t' '$1 == "failure" { printf "%s ", $2 }' "$SCRATCH/digest-json.txt"). A record written before the field shipped whose class the report does not count is exactly the split into before and after this step exists to falsify. The block is in $SCRATCH/digest-json.out"
+    fact digest FAIL "the week's summary block does not count the class the failed run is read as ('${TARGET_CLASS:-none}'): its classes are $(awk -F'\t' '$1 == "failure" { printf "%s ", $2 }' "$SCRATCH/digest-json.txt"). The block is in $SCRATCH/digest-json.out"
     return 0
   fi
-  fact digest PASS "$see carries the Failures table, and its summary block counts $total failure(s) by class — the old record's own class '$TARGET_CLASS' among them, $counted time(s): a record written before the field shipped is counted in the week beside the ones written after it"
+  fact digest PASS "$see carries the Failures table, and its summary block counts $total failure(s) by class — that run's class '$TARGET_CLASS' among them, $counted time(s)"
 }
 
-# step_readonly: step 4's comparison — the bytes of the old record, and the
+# step_readonly: step 4's comparison — the bytes of the failed record, and the
 # bucket's own line for it, taken now that the CLI has read it (twice through
 # `runs ls --json`, once through `diagnose`) and held against the same two taken
 # before the first of those reads. This is the one step a code review cannot
 # settle: the design's claim is that a reader writes nothing back.
 step_readonly() {
   if [ -z "$TARGET_KEY" ]; then
-    fact readonly FAIL "there is no old record whose bytes could be compared: the row above says why"
+    fact readonly FAIL "there is no failed record whose bytes could be compared: the row above says why"
     return 0
   fi
-  say "re-reading the old record to compare it with the readings taken before the first read: gcloud storage cat gs://$B/$TARGET_KEY"
+  say "re-reading the failed record to compare it with the readings taken before the first read: gcloud storage cat gs://$B/$TARGET_KEY"
   local out="$SCRATCH/target-after.out"
   run_bounded "$RUN_BOUND_SECONDS" target-after "$REPO" gcloud storage cat "gs://$B/$TARGET_KEY" --project="$GCP"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
@@ -1385,7 +1358,7 @@ step_readonly() {
     return 0
   fi
   if ! read_objects "$SCRATCH/target-after-ls.txt" "$SCRATCH/target-after-ls.out" "^gs://[^/]+/runs/$SLUG/[^/]+/result\\.json$"; then
-    fact readonly FAIL "the bucket's line for the old record could not be read ($(first_line "$SCRATCH/target-after-ls.txt.err")): gcloud printed $(head -c 300 "$SCRATCH/target-after-ls.out" 2>/dev/null)"
+    fact readonly FAIL "the bucket's line for the failed record could not be read ($(first_line "$SCRATCH/target-after-ls.txt.err")): gcloud printed $(head -c 300 "$SCRATCH/target-after-ls.out" 2>/dev/null)"
     return 0
   fi
   T1_LINE=$(object_line "$SCRATCH/target-after-ls.txt")
@@ -1437,6 +1410,10 @@ step_step5() {
 }
 
 # step_step6: the HARD RULE, which is yours and is not measured here.
+step_prefield() {
+  fact pre-field INFO "not measurable: failure_class shipped in v0.21.0 (2026-11-07) and these sandboxes hold no record without it, so classing one at read time is left to internal/runview's tests"
+}
+
 step_step6() {
   fact step6 INFO "not measured by this run, and not measurable by it: step 6 is the HARD RULE on a real installation at the PREVIOUS version — 'brew upgrade', then 'fugaro update' ALONE, with 'fugaro doctor' clean afterwards. This check measures the failure classes; that step is the release's own and owes you no second command. A step a release needs there that the plan did not name is a defect in the release, not in this check"
 }
@@ -1473,7 +1450,7 @@ step_verdict() {
     owner "the classes were read, and a run this check launched may still be going: read the block's 'cancelled' row"
     exit 1
   fi
-  owner "every criterion this run measured held: the run's class is the one its cause deserves and the listing and the diagnosis agree on it, the window's groups add up with the shares the runs give, the week's report carries its Failures table and counts the old record's own class, and the old record's bytes are unchanged by three reads of it${STEP5_RUN:+, and the run you named for step 5 carries the class the plan expects}. Step 6 is yours and no exit status of this check is about it: the block's 'step5' and 'step6' rows say what is still to run"
+  owner "every criterion this run measured held: the run's class is the one its cause deserves and the listing and the diagnosis agree on it, the window's groups add up with the shares the runs give, the week's report carries its Failures table and counts the failed run's class, and that record's bytes are unchanged by three reads of it${STEP5_RUN:+, and the run you named for step 5 carries the class the plan expects}. Step 6 is yours and no exit status of this check is about it: the block's 'step5' and 'step6' rows say what is still to run"
   exit 0
 }
 
@@ -1483,20 +1460,20 @@ step_verdict() {
 # the plan names the shape of each command and never makes one.
 print_plan() {
   say "dry run: NOTHING below was run. A real run would run, in this order:"
-  say "  [local, writes] git -C $REPO hash-object -w, read-tree, update-index, write-tree and commit-tree into an index of this run's own (GIT_INDEX_FILE), with ONE file replaced — fugaro.yaml plus the unknown key chk350_invalid_key — then git update-ref refs/heads/$BRANCH and git push --no-verify origin refs/heads/$BRANCH: your work tree is never switched and your branch never moves"
+  say "  [local, writes] git -C $REPO hash-object -w, read-tree, update-index, write-tree and commit-tree into an index of this run's own (GIT_INDEX_FILE), with ONE file replaced — fugaro.yaml plus the unknown key chk350_invalid_key — then git update-ref refs/heads/$BRANCH, git push --no-verify origin refs/heads/$BRANCH: then refs/remotes/origin/$BRANCH set back to HEAD; your work tree is never switched and your branch never moves"
   say "  [network, writes] fugaro run --repo $REPO --ref $BRANCH --project $P --json '<the task below>' — ONE run of ${REPO_NAME:-this repository}, refused at bootstrap: no model is called and nothing is billed, and it does start one job execution"
   say "  [network, reads] gcloud storage cat gs://$B/runs/<the slug fugaro run answers>/<the run>/result.json every ${POLL_SECONDS}s until it is terminal (up to ${RUN_TIMEOUT}s; a run still going is cancelled with 'fugaro cancel <run> --now')"
-  say "  [network, reads] gcloud storage ls -l --recursive gs://$B/runs/<the slug>/ — metadata only, and the OLD records are chosen from it: minted inside --since $SINCE_USED, before the week's last day ${WEEK_TO:-?}, nearest the week first"
-  say "  [network, reads] gcloud storage cat of up to $CANDIDATES of those records, and gcloud storage ls -l of the one that is the old record — the step that takes the hash and the bucket's own line BEFORE the first fugaro read of the window, so a class written back by a reader could not be in them"
+  say "  [network, reads] gcloud storage ls -l --recursive gs://$B/runs/<the slug>/ — metadata only, and the failed record is chosen from it: minted inside --since $SINCE_USED and before this Monday, newest first"
+  say "  [network, reads] gcloud storage cat of up to $CANDIDATES of those records, and gcloud storage ls -l of the one chosen — the step that takes the hash and the bucket's own line BEFORE the first fugaro read of the window, so a class written back by a reader could not be in them"
   say "  [network, reads] fugaro runs ls --repo ${REPO_NAME:-<the repository>} --since $SINCE_USED --project $P --json — the window's rows, and the row of the run above"
   say "  [network, reads] fugaro diagnose <the run> --project $P --json — the same class through the command a person reads a run with (step 1's agreement)"
   say "  [network, reads] fugaro runs ls --repo ${REPO_NAME:-<the repository>} --since $SINCE_USED --project $P --group-by failure_class --json — the groups, the shares and the totals of step 2"
-  say "  [network, reads] fugaro diagnose <the old record's run> --project $P --json — the third read of the old record, which is what step 4 counts"
-  say "  [network, reads] fugaro runs digest --period week --repo ${REPO_NAME:-<the repository>} --project $P --stdout, and again with --json — the week's Failures table and the summary block beside it (step 3)"
-  say "  [network, reads] gcloud storage cat of the old record again, and gcloud storage ls -l of it: the same bytes and the same line as before the reads above (step 4)"
+  say "  [network, reads] fugaro diagnose <the chosen run> --project $P --json — the third read of the failed record, which is what step 4 counts"
+  say "  [network, reads] fugaro runs digest --period week --date <its week> --repo ${REPO_NAME:-<the repository>} --project $P --stdout, and again with --json — the week's Failures table and the summary block beside it (step 3)"
+  say "  [network, reads] gcloud storage cat of that record again, and gcloud storage ls -l of it: the same bytes and the same line as before the reads above (step 4)"
   say "  [network, reads] fugaro diagnose <--step5-run> --project $P --json, ONLY when you passed one: the refutation run is yours to make and this check never fakes it"
   say "and its Restore (also from the exit trap) would run:"
-  say "  [network, deletes] git -C $REPO push --no-verify origin --delete $BRANCH, then git update-ref -d refs/heads/$BRANCH, then git ls-remote --heads origin $BRANCH and git rev-parse of the local ref, read back as gone"
+  say "  [network, deletes] git -C $REPO push --no-verify origin --delete $BRANCH, then git update-ref -d of the local and origin refs, then git ls-remote --heads origin $BRANCH and git rev-parse of the local ref, read back as gone"
   say "  [network, reads, on giving up or on Ctrl-C] fugaro cancel <the run> --now --project $P --json"
   say "The run's own record is LEFT in the runs bucket (it is what step 1 read), and nothing else of this check's survives it."
   say "Nothing was pushed, launched, cancelled or deleted: this dry run made no gcloud call and no fugaro call at all."
@@ -1509,7 +1486,7 @@ print_plan() {
 # recorded it. That is what makes the block safe to diff between two runs.
 BLOCK_KEYS=(project gcp-project bucket repo belong agent-session xtrace branch
   run settled class agree window target groups share totals digest old-record
-  readonly step5 step6 restore)
+  readonly pre-field step5 step6 restore)
 
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   local facts=$1 status=$2
@@ -1685,7 +1662,7 @@ main() {
   fact project PASS "$P (typed by the owner, and the Fugaro project every command this check makes carries)"
   fact gcp-project PASS "$GCP (the GCP project the runs bucket belongs to)"
   fact bucket PASS "$B (typed by the owner: the runs bucket the records of steps 1, 3 and 4 are read from, and READ ONLY — this check writes no object)"
-  fact week INFO "the window steps 1 and 2 are listed with is --since $SINCE_USED, and the week steps 3 and 4 are about is ${WEEK_FROM}..${WEEK_LAST} — the week the digest reports: the one before the week today falls in, Monday to Sunday, UTC, with a run counted in the period it finishes"
+  fact week INFO "steps 1 and 2 list --since $SINCE_USED; steps 3 and 4 take a failed run of a week closed before $THIS_MONDAY"
   if [ -n "$DRY_RUN" ]; then
     fact dry-run PASS "guards and the plan only: nothing was pushed, launched, cancelled or deleted, and no gcloud call and no fugaro call was made at all"
     print_plan
@@ -1709,6 +1686,7 @@ main() {
   step_target_class
   step_digest
   step_readonly
+  step_prefield
   step_step5
   step_step6
   step_verdict

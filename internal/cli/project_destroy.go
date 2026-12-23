@@ -1,19 +1,25 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -27,7 +33,40 @@ var (
 	planTeardown  = infra.PlanTeardown
 	quiesce       = infra.Quiesce
 	applyTeardown = infra.ApplyTeardown
+	// teardownClients are the cloud clients a teardown deletes with; the
+	// Firestore one is nil for a project with no database.
+	teardownClients = func(ctx context.Context, lc *localcfg.Config, firebase string, hasDB bool) (*infra.Clients, *firestore.Client, error) {
+		c, err := newInitClients(ctx, lc)
+		if err != nil || !hasDB {
+			return c, nil, err
+		}
+		s, err := (&initRun{}).firestoreStep(ctx, lc, firebase)
+		if err != nil {
+			return nil, nil, err
+		}
+		return c, s.FS, nil
+	}
 )
+
+// teardownTerraform opens terraform on a teardown's workdirs, with init's
+// allowlisted environment.
+func teardownTerraform(lc *localcfg.Config, out io.Writer, guard func(context.Context) error) func(*infra.Workdir) (*tf.TF, error) {
+	return func(wd *infra.Workdir) (*tf.TF, error) {
+		if err := refuseHostileEnv(lc); err != nil {
+			return nil, err
+		}
+		bin, err := exec.LookPath("terraform")
+		if err != nil {
+			return nil, userErr("destroy needs terraform (>= 1.9, < 2) on PATH: %v", err)
+		}
+		_, t, err := (&initRun{}).terraformAt(bin, wd)
+		if err != nil {
+			return nil, err
+		}
+		t.Out, t.Guard = out, guard
+		return t, nil
+	}
+}
 
 func newProjectDestroyCmd() *cobra.Command {
 	var name string
@@ -91,20 +130,28 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 	if lc.Budget != nil && lc.Budget.FirebaseProject != "" {
 		firebase = lc.Budget.FirebaseProject
 	}
+	clients, store, err := teardownClients(ctx, lc, firebase, db != nil)
+	if err != nil {
+		return err
+	}
+	wd, err := infra.InstallationWorkdir(os.Getenv, lc.GCPProject)
+	if err != nil {
+		return userErr("%s: %v", kept, err)
+	}
+	// Set after the owner's consent; terraform checks it before each command.
+	var lease *infra.UpdateLease
+	held := func(ctx context.Context) error { return lease.Held(ctx) }
 	plan, err := planTeardown(ctx, infra.TeardownInput{
 		Project: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, FirebaseProject: firebase,
 		StateBucket: infra.StateBucketName("", lc), ManagedStateBucket: managedmode.ManagedStateBucketName(lc.GCPProject),
-		RTDB: db,
+		Clients: clients, RTDB: db, Firestore: store,
+		Terraform: teardownTerraform(lc, cmd.ErrOrStderr(), held), Held: held,
+		// Under the project's state directory, which forgetMachine removes.
+		Workdir: filepath.Join(filepath.Dir(wd), "teardown"),
 	})
 	if err != nil {
 		return remote(fmt.Errorf("%s: %w", kept, err))
 	}
-	// An empty plan is the teardown's stub: going on would drop the config and
-	// leave every cloud resource behind.
-	if plan.Input.GCPProject == "" {
-		return userErr("%s: this fugaro cannot delete a project's cloud resources yet", kept)
-	}
-
 	if db == nil && !plan.Pending {
 		return userErr("%s: budget.rtdb_url is not set, so runs in flight cannot be read", kept)
 	}
@@ -133,6 +180,27 @@ func runProjectDestroy(cmd *cobra.Command, name string) error {
 	typed, err := readDestroyConsent(cmd, firebase)
 	if err != nil || typed != firebase {
 		return userErr("%s: that is not the Firebase project's ID, %s", kept, firebase)
+	}
+
+	// No update may apply what is being destroyed. A pending project has
+	// nothing left to hold.
+	if !plan.Pending {
+		holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: "fugaro project destroy"}
+		lease, err = infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(clients.Storage, plan.Input.StateBucket),
+			lc.GCPProject, holder, updateLeaseWait, nil)
+		var busy *infra.UpdateLeaseBusyError
+		switch {
+		case errors.As(err, &busy):
+			return userErr("%s: %s holds the update lease of project %s; rerun when it finishes", kept, busy.Holder.Who(), busy.Project)
+		case err != nil && !errors.Is(err, infra.ErrNoUpdateLease):
+			return remote(fmt.Errorf("%s: could not take the update lease: %w", kept, err))
+		}
+		// A full destroy takes the lease's bucket with it, so this may fail.
+		defer func() {
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			_ = lease.Release(rctx)
+		}()
 	}
 
 	// The order from here is R2's: daemon off, cloud tick paused, runs read
@@ -190,12 +258,16 @@ func destroyRunsInFlight(ctx context.Context, db *rtdb.Client, lc *localcfg.Conf
 	}
 	// The delete checks the mark, GCP project included, so check it up front.
 	var mark struct {
+		By         string `json:"managed_by"`
 		Project    string `json:"project"`
 		GCPProject string `json:"gcp_project"`
 	}
 	found, err = db.Get(ctx, budget.PathMark, &mark)
 	if err != nil {
 		return nil, dbErr(lc, err, false)
+	}
+	if found && mark.By != "fugaro" {
+		return nil, userErr("nothing was deleted: the mark in the database at budget.rtdb_url is not Fugaro's")
 	}
 	if found && (mark.Project != lc.Name || mark.GCPProject != lc.GCPProject) {
 		return nil, userErr("nothing was deleted: the database at budget.rtdb_url is marked for project %q in %q", oneLine(mark.Project), oneLine(mark.GCPProject))
@@ -231,6 +303,10 @@ func printTeardownPlan(out io.Writer, lc *localcfg.Config, plan infra.TeardownPl
 		jobs = append(jobs, j.Name)
 	}
 	list("protected jobs", jobs)
+	list("secrets", plan.Secrets)
+	if !plan.Pending && (!plan.Created || plan.Input.FirebaseProject != "" && plan.Input.FirebaseProject != lc.GCPProject) {
+		fmt.Fprintf(out, "  Fugaro's data in the Realtime Database and Firestore of %s is deleted\n", cmp.Or(plan.Input.FirebaseProject, lc.GCPProject))
+	}
 	list("left in place", plan.Left)
 	list("for you to do", plan.OwnerSteps)
 }

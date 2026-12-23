@@ -16,8 +16,8 @@
 # ends (the check has to cancel it), a record that never appears, a class other
 # than config_invalid, a row and a diagnosis that disagree, groups that do not
 # add up, a share that follows the spend, totals that move between the two
-# listings, a week whose report carries no Failures table, a window with no old
-# record in it, a record whose BYTES change between the two readings of step 4, a
+# listings, a week whose report carries no Failures table, a window with no failed
+# record of a closed week, a record whose BYTES change between the two readings of step 4, a
 # record whose bucket line moves while its bytes do not, a refutation run under
 # another class, and a Restore that cannot delete the reference it made.
 #
@@ -115,7 +115,7 @@ print(last.strftime("%Y%m%d-000000"))
 print((last + datetime.timedelta(days=1)).isoformat() + "T10:00:00Z")
 print((last + datetime.timedelta(days=3)).strftime("%Y%m%d-000000"))
 print((last - datetime.timedelta(days=3)).isoformat() + "T10:00:00Z")
-print((last - datetime.timedelta(days=14)).strftime("%Y%m%d-000000"))
+print((last - datetime.timedelta(days=60)).strftime("%Y%m%d-000000"))
 print(today.strftime("%Y%m%d-130000"))
 print(now.strftime("%Y-%m-%dT%H:%M:%SZ"))
 PY
@@ -260,6 +260,9 @@ printf 'fugaro %s (in %s)\n' "$*" "$PWD" >>"$FAKE_LOG_DIR/fugaro.calls"
 mode=${FAKE_MODE:-default}
 case "${1:-}" in
 run)
+  # What the launcher reads (the tracking ref) and what the runner clones.
+  git show "refs/remotes/origin/$5:fugaro.yaml" >"$FAKE_LOG_DIR/launcher.yaml"
+  git --git-dir="$(git remote get-url origin)" show "$5:fugaro.yaml" >"$FAKE_LOG_DIR/runner.yaml"
   case "$mode" in
   *launch-fails*)
     printf 'fugaro: the launch was refused\n' >&2
@@ -361,7 +364,7 @@ JSON
   # Minted inside the window and nearest the week, so it is read FIRST: its
   # finish is outside the week, which is the first reason the check skips one.
   cat >"$json/rec-$neighbour_run.json" <<JSON
-{"version":1,"run_id":"$neighbour_run","repo":"$repo_name","workflow":"agent","status":"infra_error","stage":"implement","failure_class":"tests_failed","reason":"implement: the tests failed","started_at":"${neighbour_stamp:0:4}-${neighbour_stamp:4:2}-${neighbour_stamp:6:2}T09:00:00Z","finished_at":"$neighbour_finished","stages":[],"cost_usd":0.2}
+{"version":1,"run_id":"$neighbour_run","repo":"$repo_name","workflow":"agent","status":"infra_error","stage":"implement","failure_class":"tests_failed","reason":"implement: the tests failed","started_at":"${neighbour_stamp:0:4}-${neighbour_stamp:4:2}-${neighbour_stamp:6:2}T09:00:00Z","finished_at":"$now_stamp","stages":[],"cost_usd":0.2}
 JSON
   # Minted before the window opens: never read, and the listing's own proof that
   # the window and not the bucket decides what is a candidate.
@@ -573,7 +576,7 @@ assert_branch_gone() { # dir what
   heads=$(git -C "$1/repo" ls-remote --heads "$1/origin.git" 2>/dev/null || true)
   expect_contains "$heads" "refs/heads/main" "$2: the origin answered and still holds the repository's own branch"
   expect_absent "$heads" "chk350-" "$2: the throwaway branch is gone from the origin"
-  expect_absent "$(git -C "$1/repo" for-each-ref refs/heads/chk350- 2>/dev/null || true)" "chk350-" \
+  expect_absent "$(git -C "$1/repo" for-each-ref 2>/dev/null || true)" "chk350-" \
     "$2: the throwaway branch is gone from the checkout"
 }
 
@@ -635,7 +638,11 @@ test_happy_path() {
   expect_contains "$out" "FACT window: PASS" "happy path: the listing"
   expect_contains "$out" "FACT agree: PASS" "happy path: the listing and the diagnosis agree"
   expect_contains "$out" "FACT target: PASS" "happy path: the old record"
-  expect_contains "$out" "carry NO failure_class" "happy path: what makes it the old record"
+  expect_contains "$out" "week $week_from..$week_last" "happy path: the week it reports"
+  expect_contains "$out" "FACT pre-field: INFO — not measurable" "happy path: what cannot be measured any more"
+  expect_absent "$(cat "$dir/logs/launcher.yaml")" "chk350_invalid_key" "happy path: the launcher reads a valid file"
+  expect_contains "$(cat "$dir/logs/runner.yaml")" "chk350_invalid_key" "happy path: the runner clones the unknown key"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "runs digest --period week --date $week_from" "happy path: the digest is of that week"
   expect_contains "$out" "FACT groups: PASS" "happy path: the groups add up"
   expect_contains "$out" "FACT share: PASS" "happy path: the shares follow the runs"
   expect_contains "$out" "FACT totals: PASS" "happy path: the totals did not move"
@@ -803,6 +810,7 @@ test_a_launch_that_fails() {
   expect_contains "$out" "fugaro run exited 1" "a launcher that refuses: what it read"
   expect_contains "$out" "FACT settled: FAIL" "a launcher that refuses: nothing to follow"
   expect_contains "$out" "there is no run to follow" "a launcher that refuses: why nothing was followed"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "runs ls --repo launchfails/origin " "a launcher that refuses: later reads stay on one repository"
   expect_contains "$out" "FACT readonly: FAIL" "a launcher that refuses: step 4 measured nothing"
   expect_contains "$out" "FACT restore: PASS" "a launcher that refuses: the Restore still ran"
   assert_no_cancel "$dir" "a launcher that refuses"
@@ -1016,26 +1024,25 @@ test_totals_that_move() {
 test_a_window_with_no_old_record() {
   local dir=$work/nooldrecord
   prepare "$dir"
-  # The candidates are readable and every one of them is ineligible: the nearest
-  # finished outside the week, and the one inside it carries the field already.
-  sed 's/"stage":"bootstrap","reason"/"stage":"bootstrap","failure_class":"config_invalid","reason"/' \
+  # Both candidates are ineligible: one did not finish in a closed week, the
+  # other did not fail.
+  sed 's/"status":"infra_error"/"status":"succeeded"/' \
     "$dir/json/rec-$target_run.json" >"$dir/json/rec-$target_run.json.new"
   mv "$dir/json/rec-$target_run.json.new" "$dir/json/rec-$target_run.json"
   run_check "$dir"
-  expect_status "$status" 2 "a window with no old record in it"
-  expect_contains "$out" "FACT target: FAIL" "a window with no old record in it: the row"
-  expect_contains "$out" "already carries failure_class" "a window with no old record in it: the reason it was skipped"
-  expect_contains "$out" "finished outside the week" "a window with no old record in it: both reasons are named"
-  expect_contains "$out" "FACT aborted: FAIL" "a window with no old record in it: nothing is concluded about the classes"
-  assert_branch_gone "$dir" "a window with no old record in it"
+  expect_status "$status" 2 "no failed record of a closed week"
+  expect_contains "$out" "FACT target: FAIL" "no failed record of a closed week: the row"
+  expect_contains "$out" "did not fail" "no failed record of a closed week: one reason"
+  expect_contains "$out" "did not finish in a closed week" "no failed record of a closed week: the other"
+  expect_contains "$out" "FACT aborted: FAIL" "no failed record of a closed week: nothing is concluded"
+  assert_branch_gone "$dir" "no failed record of a closed week"
 }
 
 test_a_wider_since_reaches_an_older_record() {
   local dir=$work/widersince far_stamp
   far_stamp=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=40)).strftime("%Y%m%d-%H%M%S"))')
-  # The old record's MINT stamp is 40 days back -- outside the window the check
-  # works out for itself, and inside the one --since widens the bucket scan to.
-  # Its finish stays inside the week, which is what steps 3 and 4 need of it,
+  # The record's MINT stamp is 40 days back -- outside the default window, and
+  # inside the one --since widens it to. Its finish stays inside a closed week,
   # and the two records nearer the week are taken out of the listing so that the
   # default window really does hold none: that is the reading whose own advice
   # is `--since 60d`, and this case is what says the advice works.
@@ -1045,7 +1052,7 @@ test_a_wider_since_reaches_an_older_record() {
   run_check "$dir"
   expect_status "$status" 2 "a record minted outside the default window"
   expect_contains "$out" "FACT target: FAIL" "a record minted outside the default window: the row"
-  expect_contains "$out" "widen the window with --since 60d, which moves this bucket scan as well as the listing" "a record minted outside the default window: the advice"
+  expect_contains "$out" "widen --since (90d at most)" "a record minted outside the default window: the advice"
   run_check "$dir" -- --since 60d
   expect_status "$status" 0 "the same record with --since 60d"
   expect_contains "$out" "FACT target: PASS" "the same record with --since 60d: the row"
@@ -1063,9 +1070,9 @@ test_a_bucket_with_no_record_in_the_window() {
   run_check "$dir"
   expect_status "$status" 2 "a bucket with no record in the window"
   expect_contains "$out" "FACT target: FAIL" "a bucket with no record in the window: the row"
-  expect_contains "$out" "holds 1 run record(s) and none of them was minted inside the window" \
+  expect_contains "$out" "holds 1 run record(s): no failed run" \
     "a bucket with no record in the window: what it read"
-  expect_contains "$out" "widen the window with --since 60d" "a bucket with no record in the window: what the owner can do"
+  expect_contains "$out" "widen --since (90d at most)" "a bucket with no record in the window: what the owner can do"
 }
 
 test_the_old_records_bytes_change() {
@@ -1122,15 +1129,13 @@ test_a_week_that_counts_no_class() {
   run_check "$dir"
   expect_status "$status" 1 "a week that does not count the old record's class"
   expect_contains "$out" "FACT digest: FAIL" "a week that counts no class: the row"
-  expect_contains "$out" "does not count the class the old record is read as" "a week that counts no class: what it read"
+  expect_contains "$out" "does not count the class the failed run is read as" "a week that counts no class: what it read"
 }
 
 test_the_old_records_row_carries_no_class() {
   local dir=$work/oldrowempty
   prepare "$dir"
-  # The record written before the field shipped, whose row the READER could not
-  # class: the week is then still split into before and after, which is the whole
-  # of what step 3 exists to falsify.
+  # The failed record's row carries no class.
   python3 - "$dir/json/rows.json" "$target_run" <<'PY'
 import json, sys
 path, rid = sys.argv[1], sys.argv[2]
@@ -1143,7 +1148,7 @@ PY
   run_check "$dir"
   expect_status "$status" 1 "an old record no reader classed"
   expect_contains "$out" "FACT old-record: FAIL" "an old record no reader classed: the row"
-  expect_contains "$out" "the week IS split into before and after" "an old record no reader classed: why it matters"
+  expect_contains "$out" "has no failure_class in its row" "an old record no reader classed: what it read"
   expect_contains "$out" "FACT digest: FAIL" "an old record no reader classed: the week's report cannot count it either"
   expect_contains "$out" "FACT readonly: PASS" "an old record no reader classed: the record itself was still not written back"
 }

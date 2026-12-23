@@ -198,7 +198,8 @@ func TestLogsDockerLocalElsewhere(t *testing.T) {
 	if out, stderr, err := execute(t, "logs", id, "--json"); err != nil || out != "" || !strings.Contains(stderr, "my-mac") {
 		t.Fatalf("logs --json = %q, %q, %v", out, stderr, err)
 	}
-	if out, stderr, err := execute(t, "cancel", id); err == nil || !strings.Contains(err.Error(), "not following") {
+	// The marker alone stops it: nothing here can reach its container.
+	if out, stderr, err := execute(t, "cancel", id); err != nil || !strings.Contains(out, "another machine") {
 		t.Fatalf("cancel = %q, %q, %v", out, stderr, err)
 	}
 	if out, stderr, err := execute(t, "diagnose", id); err != nil || !strings.Contains(stderr, "my-mac") {

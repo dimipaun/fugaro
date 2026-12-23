@@ -219,6 +219,41 @@ func (r *Registry) HasManifest(ctx context.Context, ref string) (bool, error) {
 	return true, nil
 }
 
+// CanPush reports why this caller may not push to ref's repository: it starts
+// a blob upload, which the registry admits only for a writer, and leaves the
+// session to expire.
+func (r *Registry) CanPush(ctx context.Context, ref string) error {
+	host, name, _, err := parseImageRef(ref)
+	if err != nil {
+		return err
+	}
+	if !arHostRE.MatchString(host) {
+		return fmt.Errorf("%s is not in Artifact Registry", ref)
+	}
+	base := "https://" + host
+	if r.Endpoint != nil {
+		base = strings.TrimSuffix(r.Endpoint(host), "/")
+	}
+	hc, err := r.googleClient(ctx)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v2/"+name+"/blobs/uploads/", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("asking the registry about a push: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusAccepted {
+		return fmt.Errorf("you may not push to the shared registry (HTTP %d)", resp.StatusCode)
+	}
+	return nil
+}
+
 // DeleteManifest removes the manifest ref names from its registry, which is
 // how `fugaro image prune` takes a shared image away (design §9).
 //

@@ -71,7 +71,7 @@ version)
   cat "$dir/version"
   ;;
 doctor)
-  if [ "${2:-}" = "--json" ]; then cat "$dir/doctor.json"; else cat "$dir/doctor.txt"; fi
+  if [ "${2:-}" = "--json" ]; then cat "$dir/doctor.json"; [ ! -f "$dir/doctor.rc" ] || exit "$(cat "$dir/doctor.rc")"; else cat "$dir/doctor.txt"; fi
   ;;
 update)
   cat "$dir/update.txt" 2>/dev/null || true
@@ -270,6 +270,14 @@ test_a_version_2_checkout_leaves_the_notice_unverified() {
   expect_row "$out" v2-stop PASS "step 4"
 }
 
+test_a_doctor_with_findings_still_answers() {
+  case_dir doctorfindings 1
+  printf 1 >"$answers/doctor.rc"
+  run1120
+  expect_status "$status" 0 "doctor exits 1 on a finding and still answers"
+  expect_row "$out" installation PASS "doctor's document is read"
+}
+
 test_a_silent_surface_is_a_finding() {
   case_dir silent 1
   : >"$answers/validate-sandbox.err"
@@ -427,6 +435,7 @@ t test_help
 t test_dry_run_calls_nothing
 t test_a_version_1_checkout_is_a_pass
 t test_a_version_2_checkout_leaves_the_notice_unverified
+t test_a_doctor_with_findings_still_answers
 t test_a_silent_surface_is_a_finding
 t test_an_update_that_refuses_is_not_measured
 t test_a_version_1_command_that_fails_is_a_finding

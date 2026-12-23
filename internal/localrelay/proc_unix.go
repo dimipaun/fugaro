@@ -5,6 +5,7 @@ package localrelay
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -19,6 +20,22 @@ func lock(f *os.File) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return false
+}
+
+// Hold takes the machine-wide lock in file, waiting for whoever has it.
+func Hold(file string) (release func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // held reports whether a relay holds f.

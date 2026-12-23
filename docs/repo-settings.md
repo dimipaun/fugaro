@@ -372,8 +372,8 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `git.pr.reviewers` | repo | reviewers are people of one repository; the owner kept it settable in a repository |
 | `git.pr.early_draft` | project, repo | the owner kept it settable in a repository |
 | `git.pr.checkpoints` | project, repo | the owner kept it settable in a repository |
-| `git.pr.title_pattern` | project, repo | the owner kept it settable in a repository |
-| `git.pr.title_fallback_prefix` | project, repo | the owner kept it settable in a repository |
+| `git.pr.title_pattern` | project, repo |  |
+| `git.pr.title_fallback_prefix` | project, repo |  |
 | `readonly_paths` | repo | the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it |
 | `agent.auth` | project, repo |  |
 | `agent.model` | project, override |  |

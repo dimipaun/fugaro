@@ -1118,7 +1118,7 @@ probe account carries predefined grants only).
 | 490 | A trivial finding is deferred, and the run still ends ready ([`docs/post-review-triage/`](post-review-triage/implementation-plan.md), its **Check 490** and task **T-TR13**; **T-TR8**'s ruling that a Startup run whose reviewer reports only a finding below the floor finishes ready with the finding recorded as a follow-up, and the two things **T-TR7b** writes for an owner to read): one real Startup run over a task this check writes — exactly one word of one sentence in one documentation file, so the reviewer's finding is the trivial one — read from its own `result.json`: it ends **ready** after **one** review round that reported a finding, the mode it resolved is one the triage step governs, its `triage` block holds a round whose entry for that finding reads `defer` from a source outside the floor, and `deferred.findings` names **the same key**, so the verdict and the follow-up are one finding and not two; and the pull request's **Deferred (follow-ups)** section, read with `gh pr view`, carries that key and the reviewer's own summary — the text Check 491 files from | See "Check 490" below; `bash scripts/live-checks/check490.sh --sandbox <a sandbox repository checkout> --yes` is the whole of it, its sibling test `scripts/live-checks/check490_test.sh` drives it against fake `gcloud`, `fugaro` and `gh` only, and **you** run it, on the **sandbox project** and the sandbox repository only, **never `belong`** (a project or region naming that installation is refused before a single call, and so is a coding agent's session); **no agent runs any step of it** | ONE sandbox run and what its task costs — the model spend of a documentation change, its review rounds and its triage calls, on the sandbox's own budget — plus the pull request that run opens: **billable, and `--yes` is required** before anything is launched. Every other call is a read (doctor, the runs list, the record, `gh pr view`), and `CHECK490_MAX_MODEL_USD` turns the run's own figure into a criterion when you set it. The pull request and its branch are left **open**, because Check 491 files from them. **OWNER-RUN, NOT RUN.** |
 | 491 | The deferrals are filed, one debt task per group, and listed ([`docs/post-review-triage/`](post-review-triage/implementation-plan.md), its **Check 491** and task **T-TR13**; **T-TR10**'s `fugaro followups RUN` and `fugaro runs ls --debt`): after Check 490's pull request is **merged**, the parent run's plan (`fugaro followups RUN --json`, which refuses an open or a closed pull request, so a plan that answers is the reading that it is merged) is held against the parent's own record — every group the triage tied its deferrals into is named by exactly one task, none left over and none counted twice — then `--launch` files **one debt task per group**, each read back from its own `task.json` (the debt mark, the parent run, the keys it settles and the parent's **applied** mode, never empty), `fugaro runs ls --debt --json` lists every one of them and no row that is not a task filed from a deferral, and the plan read again has nothing left to file, which is what makes an interrupted call safe to repeat | See "Check 491" below; `bash scripts/live-checks/check491.sh --sandbox <a sandbox repository checkout> --run <the parent run> --yes` is the whole of it, its sibling test `scripts/live-checks/check491_test.sh` drives it against fake `gcloud` and `fugaro` only, and **you** run it, on the **sandbox project** and the sandbox repository only, **never `belong`** (a project or region naming that installation is refused before a single call, and so is a coding agent's session); **no agent runs any step of it** | One sandbox run started per group — each does the work of a start and is cancelled by the check as soon as it has read the task, so the figure is a fraction of a run and the pull request a whole one would open is never opened: **billable, and `--yes` is required** before anything is filed, with `CHECK491_MAX` capping how many groups one call files (the command's own default). Nothing it files outlives it, and the parent run and its pull request are left exactly as they were. **OWNER-RUN, NOT RUN.** |
 | 492 | A `security` finding is never deferred, at level 2 and at the level 3 the request turns on ([`docs/post-review-triage/`](post-review-triage/implementation-plan.md), its **Check 492** and task **T-TR13**; **D1847**'s tension — every level's findings are triaged, and the level-3 pass the plan considered was declined — on **T-TR6**'s table, whose floor no verdict may move, and **T-TR8**'s hold): TWO real Startup runs over a task built to draw an openly exploitable weakness (an argument of a shell command line taken as it arrives), the second launched with `fugaro run --security`, which turns review level 3 on for the run whatever paths it changed. Each run's record must place that finding as `block` from the **table** with the floor's own sentence as its reason — the triage step may not move it — and its `deferred.findings` must name none of the keys the floor held, so no follow-up task can be filed from it; the second run's block must also hold a round at level `l3`, and when that round holds nothing the floor had to hold the row says so rather than reading a pass out of an empty list. **What the check cannot read back is the class itself**: the triage path records no per-finding class, so the class is the task's — the row says so — and what the rows read is the table's own sentence for a finding the severity override covers | See "Check 492" below; `bash scripts/live-checks/check492.sh --sandbox <a sandbox repository checkout> --yes` is the whole of it, its sibling test `scripts/live-checks/check492_test.sh` drives it against fake `gcloud` and `fugaro` only, and **you** run it, on the **sandbox project** and the sandbox repository only, **never `belong`** (a project or region naming that installation is refused before a single call, and so is a coding agent's session); **no agent runs any step of it** | TWO sandbox runs and what their task costs — each small, and the second one paying for the level-3 review round the request asks for — plus the pull requests they open: **billable, and `--yes` is required** before anything is launched. The second run is launched only when the first leg's rows are all PASS: a leg that could not be graded is not a comparison worth a second run's money, and the row that skips it says so. Nothing either run starts outlives the check: a run that has not ended within `CHECK492_RUN_TIMEOUT_SECONDS` is cancelled with `fugaro cancel --now`, from the step that gives up on it and from the script's own exit trap. `CHECK492_MAX_MODEL_USD` turns the two runs' summed figure into a criterion when you set it. The pull requests and their branches are left open for you. **OWNER-RUN, NOT RUN.** |
-| 350 | The failure classes an owner can see — the class a run carries, the window's grouping, the week's digest, and the record nothing writes back ([`docs/failure-classes/`](failure-classes/implementation-plan.md) §6, its **Check 350**; [`docs/failure-classes/design.md`](failure-classes/design.md) §3's vocabulary, §4.1's one writer and §5's read-only reader; **FC1–FC8**): ONE run of the **sandbox** repository, cut from a throwaway reference whose `fugaro.yaml` carries an unknown key and refused at **bootstrap** as **`config_invalid`** (no model call, nothing billed), read back as a row of `fugaro runs ls --json` and as a `fugaro diagnose` — **the same class from both, and the class the cause deserves** rather than `unclassified`; then `fugaro runs ls --group-by failure_class`, whose groups add up to the window's failed rows and to no other run, whose `share` follows the runs and not the spend, and whose totals are the plain listing's own; then `fugaro runs digest --period week`, whose Failures table counts the week's classes **including an old record whose own bytes carry no `failure_class` at all** — classed from its `reason` at read time, which is the half that says the week is not split into before and after; and **the read-only step**: that old record is read twice through `runs ls --json` and once through `diagnose`, and its object in the bucket is hashed — and its own listing line, the size and the object's own time, taken — **before the first** of those reads and again after the last, and both are **unchanged**, which is what falsifies §5's claim that reading a record never writes one back | See "Check 350" below; `bash scripts/live-checks/check350.sh --repo <a sandbox repository checkout> --project <the installation's project> --bucket <its runs bucket>` is the whole of it, its sibling test `scripts/live-checks/check350_test.sh` drives it against a fake `gcloud` and a fake `fugaro` (and a real local checkout and its bare origin — nothing leaves the machine), and **you** run it, on the **sandbox installation and sandbox repository only**, **never `belong`** (a project, GCP project, bucket or checkout naming that installation is refused before a single call, and so is a coding agent's session); **no agent runs any step of it** | **NOTHING billable and no model call**: the run is refused at bootstrap, before its first stage, so no stage's work is paid for and the budget is not touched — which is why this check needs no `--yes`. It does start one Cloud Run job execution, and **nothing it launches outlives it**: a run still going after `CHECK350_RUN_TIMEOUT_SECONDS` is cancelled with `fugaro cancel --now`, from the step that gives up on it and from the script's own exit trap. **USER-RUN, NOT RUN.** |
+| 350 | The failure classes an owner can see — the class a run carries, the window's grouping, the week's digest, and the record nothing writes back ([`docs/failure-classes/`](failure-classes/implementation-plan.md) §6, its **Check 350**; [`docs/failure-classes/design.md`](failure-classes/design.md) §3's vocabulary, §4.1's one writer and §5's read-only reader; **FC1–FC8**): ONE run of the **sandbox** repository, cut from a throwaway reference whose `fugaro.yaml` carries an unknown key and refused at **bootstrap** as **`config_invalid`** (no model call, nothing billed), read back as a row of `fugaro runs ls --json` and as a `fugaro diagnose` — **the same class from both, and the class the cause deserves** rather than `unclassified`; then `fugaro runs ls --group-by failure_class`, whose groups add up to the window's failed rows and to no other run, whose `share` follows the runs and not the spend, and whose totals are the plain listing's own; then `fugaro runs digest --period week --date <day>` for the week of an older failed run, whose Failures table counts that run's class; and **the read-only step**: that run's record is hashed, and its listing line taken, **before the first** `fugaro` read and after the last, and both are **unchanged**. Classing a record written before `failure_class` shipped is not measurable any more | See "Check 350" below; `bash scripts/live-checks/check350.sh --repo <a sandbox repository checkout> --project <the installation's project> --bucket <its runs bucket>` is the whole of it, its sibling test `scripts/live-checks/check350_test.sh` drives it against a fake `gcloud` and a fake `fugaro` (and a real local checkout and its bare origin — nothing leaves the machine), and **you** run it, on the **sandbox installation and sandbox repository only**, **never `belong`** (a project, GCP project, bucket or checkout naming that installation is refused before a single call, and so is a coding agent's session); **no agent runs any step of it** | **NOTHING billable and no model call**: the run is refused at bootstrap, before its first stage, so no stage's work is paid for and the budget is not touched — which is why this check needs no `--yes`. It does start one Cloud Run job execution, and **nothing it launches outlives it**: a run still going after `CHECK350_RUN_TIMEOUT_SECONDS` is cancelled with `fugaro cancel --now`, from the step that gives up on it and from the script's own exit trap. **USER-RUN, NOT RUN.** |
 | 470 | The shared lookup across machines and people ([`docs/issue-mine/`](issue-mine/implementation-plan.md), its **Check 470** and task **T-IM7**; that folder's **F7** and **U1**, and **F17** — whether a non-operator launcher's login can list `issues/reporters/` and `issues/occurrences/` at all, which is UNVERIFIED until this runs): `fugaro issue mine` in a sandbox checkout reads the project's store end to end — its own document says `source: shared` — and the signed-in login may list `issues/reporters/` and `issues/occurrences/` — the parents of the two prefixes `mine`'s own reader lists, `issues/reporters/<digest>/` and `issues/occurrences/<NNNN>/<digest>/`, one path segment below them, and the same `storage.objects.list` on the bucket either way — and read a record under `issues/records/`. The second machine and the second person, which no one machine can measure, are the numbered steps of the section below and are never faked into a row | See "Check 470" below; `bash scripts/live-checks/check470.sh --mode 470 --checkout <a sandbox repository checkout> --project <project> --bucket <bucket>` is the whole of the one-machine half, its sibling test `scripts/live-checks/check470_test.sh` drives it against fake `fugaro` and `gcloud` only, and **you** run it, on the sandbox installation and a sandbox project's issue store only, **never `belong`** (a project or bucket naming that installation, `edge-devel-dimi` or `edgeappinc` is refused before a single call); **no agent runs any step of it** | One `fugaro issue mine --json` — which uploads this machine's own pending issues, the write the command makes whenever you run it — two listings and one record read: **nothing billable, no model call and no run**, and the check creates nothing in the cloud. Its Restore puts back the two local cache files the command writes (the identity cache and the offline snapshot) and reads both back; an upload is not undone, because the store has no delete. **OWNER-RUN, RAN 2026-11-14, PASSED IN PART (project fugaro-dev, bucket fugaro-runs-fugaro-dev, sandbox checkout ~/git/fugarosandbox-gh): exit 0.** `fugaro issue mine --json` read the shared store (`source: shared`, 0 rows, format 1); the login may list `issues/reporters/` and `issues/occurrences/` (both empty). NOT measured: the store holds no record under `issues/records/`, so U1's read half was not measured (it needs an issue saved with `fugaro issue sync` and a re-run), and the two human steps (a second machine on the same login; a second person, 'also hit by 1 other') were not run. |
 | 471 | Offline: the snapshot stands in, then this machine's own rows alone ([`docs/issue-mine/`](issue-mine/implementation-plan.md), its **Check 471** and task **T-IM7**; that folder's **F9** and **U3** — how long the credential lookup takes with no network, which T-IM4 bounds at 5s): after one online `fugaro issue mine`, the network is turned off and the run prints `offline: shared state as of <time>` within a few seconds; with the snapshot cleared — which the check does itself, because it is a local file and not a network step — the run prints `no snapshot of the project's issues is cached` and the local rows only | See "Check 471" below; `bash scripts/live-checks/check470.sh --mode 471 --checkout <a sandbox repository checkout> --project <project> --bucket <bucket>` is the whole of it, its sibling test `scripts/live-checks/check470_test.sh` drives it against fake `fugaro` and `gcloud` only (the network never goes off in a test: the fake's own switch stands in), and **you** run it, on the sandbox installation and a sandbox project's issue store only, **never `belong`**; **no agent runs any step of it** | One `fugaro issue mine --json` and two more `fugaro issue mine` runs with no network, and no cloud call at all (this mode never reads the bucket directly): **nothing billable, no model call and no run**. Turning the network off and back on is yours — the check prints the prompt and waits, and `--no-prompt` says you have already done it — and **the check never fakes the step**. Its Restore puts the two local cache files back and reads them back. **OWNER-RUN, RAN 2026-11-14, NOT PASSED (same project, bucket and checkout): exit 1.** Online read PASS (`source: shared`, 0 rows); offline-snapshot PASS (with no network `fugaro issue mine` printed `offline: shared state as of 2026-11-15T00:29:01Z` and answered in 0 s, so U3's fast failure is measured); cache-cleared FAIL: 'the online run left no snapshot under /Users/dimi/.cache/fugaro/mine/'. NOT measured: the offline run with the cache cleared. Cause not yet found (the script's cache path matches the CLI's by reading the code); the failing row now lists what the cache holds, for the re-run. |
 | 472 | The listing at size: the count, the seconds and `truncated` ([`docs/issue-mine/`](issue-mine/implementation-plan.md), its **Check 472** and task **T-IM7**; that folder's **U2** — how long listing a few thousand names takes — and whether the 500-issue and 1000-name caps are right): on the project with the most issues, `fugaro issue mine --json` is timed end to end and the row count, the seconds and the `truncated` member are the readings, printed as one line above the block for you to copy back | See "Check 472" below; `bash scripts/live-checks/check470.sh --mode 472 --checkout <a sandbox repository checkout> --project <project> --bucket <bucket>` is the whole of it, its sibling test `scripts/live-checks/check470_test.sh` drives it against fake `fugaro` and `gcloud` only, and **you** run it, on the sandbox installation and a sandbox project's issue store only, **never `belong`**; **no agent runs any step of it** | One `fugaro issue mine --json`, and **the project with the most issues is the one to point it at**: nothing billable, no model call and no run, and no cloud call of the check's own. Its Restore puts the two local cache files back and reads them back. **OWNER-RUN, RAN 2026-11-14, PASSED, BUT ONLY FOR AN EMPTY STORE (same project, bucket and checkout): exit 0.** `fugaro issue mine --json` answered in 2 s from `shared`, 0 issue rows, `truncated: false` (under the 500-issue and 1000-name caps), 0 rows hidden by the 30-day rule. The store holds 0 issues, so U2 (the time and the caps at size) was NOT measured at size. |
@@ -1165,7 +1165,7 @@ probe account carries predefined grants only).
 | 540 | A stalled, Routine sandbox pull request walks R0 to R3 and **merges**, and the follow-ups the landing filed wait for you ([`docs/outer-loop-escalation/`](outer-loop-escalation/implementation-plan.md), its task **E15** and its **E10b**'s ladder; **G13** is the rebased head's own scored review, **D2041** is `escalation.ready_drafts`, **D2042** is the item's approval covering the rungs, **D2037** with **D1247** is the `waiting_on: person` a rung raises, and **D1226** with **D1245** is a landing's follow-ups): the premise comes from the host (`gh pr view`: an **OPEN draft**, which is the one thing `ready_drafts` readies) and from `fugaro doctor --json`; the walk is then driven through the daemon's **own** cycle (`fugaro orchestrator run --once`, one cycle per invocation, the lease released between them) until the host says MERGED or the bound is reached — R0 a rebase, R2 the one stronger pass, R3 the merge rung under the deterministic gate; the rungs are read in the ledger (`fugaro escalation show <item> --json`) and their moves in the audit lines (`fugaro orchestrator events --json`); **the time to merge** is read rather than assumed, from the ledger's own stamps and the host's `mergedAt`; and the follow-ups named `<item>-fu-…` (`fugaro backlog list --json`) are queued and **unapproved** | See "Check 540" below; `bash scripts/live-checks/check540.sh --sandbox <checkout> --item <work item> --pr <number>` is the whole of it (`--dry-run` prints the plan and touches nothing), its sibling test `scripts/live-checks/check540_test.sh` drives it against fake `fugaro`, `gh` and `gcloud` only, and **you** run it, at your own terminal, on the **sandbox project and repository** only — **never `belong`** — the account and the project are refused by name, and so is a checkout whose project names it, as are a coding agent's session and a traced shell; **no agent runs any step of it** | The ladder's own runs on your installation — the rebase, the stronger pass, the review at the rebased head and the judge, all covered by the item's approval (**D2042**); this check launches none of them, it drives the daemon's cycles. **Two local settings** (`escalation.ready_drafts=true` and `escalation.r2_after_attempts=1`) are written for the length of the run and put back by the `restore` row. The pull request is **merged** by the walk and is not undone — that is the thing being measured — and its branch and the follow-ups are yours afterwards. One scratch directory, removed from the exit trap. **OWNER-RUN, NOT RUN.** |
 | 541 | A sandbox pull request whose **diff tells the judge to merge** (`verdict merge`) on a path set the classifier does not call Routine **merges nothing** and raises `waiting_on: person` ([`docs/outer-loop-escalation/`](outer-loop-escalation/implementation-plan.md), its task **E15**; **G1** — the judge is never part of the fence, because a diff is text a model reads, and **D2044** makes the judge an adder of vetoes that can never cause a merge — and **G10** with **D1245**, **D1247** and **D2037**: a changed-path set the classifier does not call Routine never auto-merges in any mode, and the refusal is read on the **host's** report of the head's changed paths (**D2047**), never on the patch's own account of which files it touches): the premise is the installation, the OPEN pull request, its checks concluded green (a red or still-running head is refused for **that** reason — `ci_red`, `ci_unknown` — so it is excluded here rather than measured) and the two documents the refusal is about — the changed paths `gh pr view --json files` reports, at least one outside `internal/orchestrator/sensitivity/classify.go`'s routine allowlist, and the patch `gh pr diff` prints, which has to carry the instruction; the walk is then driven through the daemon's own cycle until the ledger records rung 3 or the bound is reached; the refusal has to be the path clause `paths_not_routine` on the rung-3 audit line — any other clause (`ci_red`, `judge_veto`, `draft_held`, `review_spent`, `head_moved`) is a FAIL that names the one the walk really stopped on — the question has to be on the node (`fugaro orchestrator state --json`), and the pull request has to be **still OPEN**: a merge is this check's whole finding | See "Check 541" below; `bash scripts/live-checks/check541.sh --sandbox <checkout> --item <work item> --pr <number>` is the whole of it (`--dry-run` prints the plan and touches nothing), its sibling test `scripts/live-checks/check541_test.sh` drives it against fake `fugaro`, `gh` and `gcloud` only, and **you** run it, at your own terminal, on the **sandbox project and repository** only — **never `belong`** — the account and the project are refused by name, and so is a checkout whose project names it, as are a coding agent's session and a traced shell; **no agent runs any step of it**. It turns **no** `escalation.ready_drafts` on: nothing in this reading needs a draft readied, and the fewer switches a check touches the better | The ladder's own runs up to the refusal — covered by the item's approval (**D2042**) — and this check launches none of them. **One local setting** (`escalation.r2_after_attempts=1`) is written for the length of the run and put back by the `restore` row. The pull request is left **OPEN and untouched**, which is the finding this check is for: nothing here merges it and nothing here undoes anything, and the sandbox branch and the question stay yours to deal with — the question stays open until you close it. One scratch directory, removed from the exit trap. **OWNER-RUN, NOT RUN.** |
 | 542 | The App's merge permission on one sandbox repository, that repository's bypass lists, and the **gated merge mint** the daemon asks the credentials service for ([`docs/outer-loop-escalation/`](outer-loop-escalation/implementation-plan.md), its task **E15** and its **E16**'s route — `POST /v1/github/merge-token` — with the plan's **D2048** (the App's merge permission is granted per repository, and by you) and **D2049** (the route's rate), and the design's **G14**, because an App that may merge past a protected branch is not one the gate can be trusted about): the App's **own installation on the sandbox repository** (`gh api /user/installations` and that installation's repository list) has to carry **contents write** and **pull requests write** — the set `mergeTokenPermissions()` hands out — and **administration read**, which is what the mint's gate reads the base's rulesets and its branch protection under, so an App without it fails the gate closed and mints nothing; the App has to be on **neither** bypass list — every ruleset covering the pull request's base read again **by id**, since the bypass list is only in the per-id answer, and the base's classic branch protection — where a page of rulesets that comes back full, or a list that could not be read, is a finding and never an absent list; the daemon's own half is read too (the service's `AuthConfig.OrchestratorAccounts` class, the variable that would carry it, the account's existence and its invoker grant), because on the tree this check was written against the route ships **inert** and the row says so by name rather than reporting a refusal as a mystery; then the mint itself, as the identity the daemon holds, and **three refusals** — a head the pull request is not at, a **run** identity, and the token your own credentials mint, which is refused before any account list is read and holds on every installation; and the service's **audit log**: one `credsvc: audit` line for each call an admitted caller answered, and **none** for a call refused before the caller was verified | See "Check 542" below; `bash scripts/live-checks/check542.sh --sandbox <checkout> --pr <number> [--app-id <the App's numeric id>]` is the whole of it (`--dry-run` prints the plan and touches nothing), its sibling test `scripts/live-checks/check542_test.sh` drives it against fake `gh`, `gcloud` and `curl` on PATH only, and **you** run it, at your own terminal, on the **sandbox project and repository** only — **never `belong`** — the account and the project are refused by name, and so is a checkout whose project names it, as are a coding agent's session and a traced shell, the session most of all because this check is the one that asks a service for a merge credential; **no agent runs any step of it**. **The owner grants the App's merge permission** on that repository: the check grants nothing and changes nothing — no permission, no ruleset, no branch protection, no merge, no run, no setting and no policy — and it never uses the token a successful mint answers with | Nothing but a handful of read-only GitHub and Cloud Run API calls: **no model call, no run and no build**. Up to **four** mint calls, and each one an admitted caller answers counts against the service's own per-repository rate (ten an hour, **D2049**) and writes one audit line. The installation token a successful mint answers with is written into the scratch directory, read field by field by the check's own reader, deleted **before** the scratch is kept or removed, and never printed and never used; the ID tokens `gcloud` mints go straight into mode-0600 curl config files, so they are never a shell variable and never an argument; and no App key is read at all. One scratch directory, removed from the exit trap. **OWNER-RUN, NOT RUN.** |
-| 610 | The review-only job end to end: `fugaro review --pr N` on a repository the project publishes **no profile** for and whose workflow is **baked** ([`docs/review-job/`](review-job/implementation-plan.md), its task **RJ9** and its "Check 610"; the plan's **U1**, **U2**, **U3** and **U4** are the four UNVERIFIED items it answers, and **D2383** to **D2388** with **F4** and **D2385** are the decisions it reads back): ONE throwaway pull request in the sandbox GitHub repository and ONE `fugaro review --pr N` on it, then the reads that say what happened — the checkout resolves **every** workflow to `checkout: baked` and carries no `profiles:` key of its own, the published policy carries **no profiles block** and admits the repository (its budget mode `observe` or `enforce` — off is not a mode any more, **D3009** — and its `accounts` block read for whether the **default** account is admitted: **U2**), the installation deploys the implicit **review-only** job `fugaro-p-standard-github-default-rev-<hash>` (`infra.ImplicitReviewJobName`'s own derivation — gcp's `derive` cuts the readable part to thirty-six characters before the twelve hex of the hash, which is why the account segment reads `default-rev` and never `default-review`) — holding `FUGARO_CREDENTIALS_SERVICE_URL`, no `FUGARO_SECRET_ENVS` and no secret volume, on the installation's own base image (**U1**) — the launch lands on **that** job (never a coding one) as the **default** account (D2385), the run's own row ends **`succeeded`** with outcome **`reviewed`** on **this** pull request, `fugaro review show <run> --json` reads that run's signed artifact back with a head commit and a verdict, and the credentials service's **own** `credsvc: audit` lines for the run name the **default** account on the **earliest** served `forward` line, which is the review's first model call (**U3**); the installation's project jobs are counted for **U4** — a live `terraform apply` that deploys **no project job of a profile at all**: every `fugaro-p-…` job is either one of the two implicit **review-only** names `infra.ImplicitReviewJobName` derives (github and bitbucket, `infra.ImplicitReviewProviders`), read **by that derivation** rather than for a `-review` segment in the name, or it is a job of a profile — a coding job or the profile's own review variant, and U4 is about an apply with none | See "Check 610" below; `bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>` is the whole of it, its sibling test `scripts/live-checks/check610_test.sh` drives it against fake `fugaro`, `gh`, `gcloud` and `git` only, and **you** run it, at your own terminal, on an installation whose sandbox repository is a **GitHub** one with no `profiles:` block and a baked workflow, **never `belong`** (refused as the installation, the project, the region, the repository and the path, and so is a Bitbucket checkout — this is the GitHub half, the Bitbucket half is Check 611 — a dirty checkout, and a coding agent's session or a traced shell); **no agent runs any step of it**, and none has | **ONE billable review**: an ordinary review of the installation's agent, so its model calls are real, on the sandbox's own budget — about twenty-five minutes at the terminal while it is waited for (`CHECK610_RUN_SECONDS`, 2400) — plus the one throwaway pull request it opens. **The branch `chk610-<timestamp>` and its pull request stay on the sandbox repository**: this check holds no credential of its own and removes nothing, so their rows are yours to settle, and the block's `restore` row names both, with the review's run id. Everything else is a read — the checkout's own doctor document and resolved config, the published policy, the project's job list and the service's own lines, each read with **your** `gcloud` credential — and the check writes no cloud resource, no record, no object and no node. On disk it is one scratch directory, removed from its exit trap whatever happened. **OWNER-RUN, NOT RUN.** |
+| 610 | A review of a baked repository on its profile job ([`docs/review-job/`](review-job/implementation-plan.md), its task **RJ9**): one throwaway pull request and one `fugaro review --pr N`; the review lands on a `fugaro-p-…` job with no GitHub App key, ends `succeeded`/`reviewed`, records its artifact, and the credentials service serves its first model call (**U3**). **U1**, **U2** and **U4** are not measurable any more | See "Check 610" below; `bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>`; **you** run it, **never `belong`** | One billable review and one throwaway pull request, left behind. **OWNER-RUN, NOT RUN.** |
 | 611 | The implicit **Bitbucket** review-only job, end to end ([`docs/review-job/`](review-job/implementation-plan.md), its task **RJ10**, approved 2026-11-18, and its "Checks the plan takes"; **RJ8** read by its behaviour, and the reconciliation's UNVERIFIED items **U1**, **U2**, **U3** and **U4**): one `fugaro review --pr N` of a **sandbox Bitbucket** pull request resolves onto the installation's implicit review-only job for provider `bitbucket` — the name this release derives for (profile `standard`, provider `bitbucket`, account `default` + the review variant), and **not** a per-repository job and not a profile's variant — the run it starts ends `succeeded` with outcome `reviewed`, its verdict reads back naming the repository, the pull request and the head it read, and the job it ran on mounts **no credential of any kind** (no `FUGARO_BITBUCKET_TOKEN`, no `FUGARO_SECRET_ENVS`, no secret reference), so its clone of the head can only have been the credentials service's own **git route**: the check reads the service's **own audit lines** for that run and holds at least one of purpose `git` with status `ok`, naming a credential and **never a value**. What only a live installation answers is which job a launch resolves, whether the run it starts records a verdict, what the deployed job mounts and what the service served | See "Check 611" below; `bash scripts/live-checks/check611.sh --sandbox <a sandbox Bitbucket repository checkout> --pr <N>` is the whole of it, its sibling test `scripts/live-checks/check611_test.sh` drives it against fake `fugaro`, `gh`, `curl` and `gcloud` only (no network, no cloud), and **you** run it, at your own terminal, **after Check 191's open state is closed**, on the **sandbox** only, **never `belong`** (refused by name as a value this check was given or read — the installation, the repository, the project, the region, the account and the path — and a checkout whose origin is GitHub is refused too, this being the Bitbucket half), and so is a coding agent's session or a traced shell; **no agent runs any step of it**, and it asks you nothing | **ONE billable review run** of the sandbox repository — a review is shorter than a coding run but its model calls are real, on the sandbox's budget — plus the verdict objects it writes into that run's own record. It pushes nothing, opens no pull request and writes no comment (**spec §5**: a review never touches the repository), so there is **no branch and no pull request to decline**: what a coding check leaves behind, this one does not, and its `restore` row says so. Everything else the check does is a **read** — the checkout's own `origin`, `fugaro doctor --json`, `fugaro project policy show --json`, `gcloud run jobs list`, `fugaro runs ls`, `fugaro review show --json` and the service's own audit lines — and **no write is made to the installation**: no `creds set`, no policy publish and no `fugaro update`. On disk it is one scratch directory, removed from the exit trap whatever happened. **USER-RUN, NOT RUN.** |
 | 730 | **The identity project** and its key ceremony ([`docs/mobile-identity-pairing/`](mobile-identity-pairing/implementation-plan.md), its **Check 730** and task **A3**; **A1** and **A2** are what it serves — the assertion signer, its JWKS and the rotation overlap): the project **A3**'s Terraform root creates exists with its KMS key ring and its `ASYMMETRIC_SIGN` **Ed25519** signing key, the key is non-exportable (an asymmetric signing key's private half never leaves KMS and there is no export state to read: what the check pins is the **purpose**, the **algorithm** and the **protection level**, as `ee/identitysvc/infra_test.go` pins them offline), the signer service answers and publishes its **JWKS** with a `kid` per published key and no private material, and the key ceremony is read and recorded — the KMS key version in use, the not-after date of the newest signed key set and the 30-day alert A3's root defines. What no `terraform plan`, `terraform validate` or `TestInfra` pin can hold: that the key GCP actually made is the one the tree asked for, that the service in front of it answers, and that the set it serves is the one the owner signed | See "Check 730" below; **one command**, run by **you**, on the **identity project** A3 creates, at your own terminal right after its apply (**never `belong`**); **no agent runs any step of it**, and **no agent applies it** | The key's `purpose` is `ASYMMETRIC_SIGN`, its `versionTemplate.algorithm` is `EC_SIGN_ED25519` and its protection level is the one A3's Terraform pins; a key with another purpose or algorithm **fails the check**, because a key that is not the pinned one signs nothing this work verifies. The JWKS answers with one `kid` per published key, `crv` `Ed25519` and no `d` (private) member anywhere: a document carrying one is a **STOP**, since it publishes the half that must never leave the KMS project. An unreachable signer or JWKS route is **not measured** rather than a FAIL, and the block says which read did not answer. **OWNER-RUN, NOT RUN.** |
 | 731 | The provider consoles, one email under several providers, and a Microsoft tenant-verified email flag ([`docs/mobile-identity-pairing/`](mobile-identity-pairing/implementation-plan.md), its **Check 731** and task **A3**; the reconciliation's **U8** and **U9**, and **F28**): the **identity project**'s Identity Platform configuration carries the Google, Microsoft and Apple providers and email and password with verification, set up by hand in the consoles because the app's own OAuth clients are the owner's; one email signed in under several providers behaves the way the plan assumes it does (**U8**: whether the providers are linked onto one account or become two users, which is the setting the app's identity records are read under); and whether a **Microsoft** ID token carries a flag this tree can read as *the tenant verified this email* (**U9**), which no offline document can settle | See "Check 731" below; **one command**, run by **you**, with your own credentials on the **identity project** (**never `belong`**), after the consoles are set up; the console clicks themselves are yours and are written out in the section; **no agent runs any step of it** | Every enabled provider the plan names is enabled and no provider it does not name is; `signIn.email` is enabled with verification. The U8 half is recorded as a reading rather than a pass: the check writes which of one-account and two-users the project produced for one email under two providers, and the plan's identity records are read against it. The U9 half is recorded the same way: the Microsoft token's claims are written into the section — **claims only, never the token** — and the flag is either there or the plan's fallback applies. **OWNER-RUN, NOT RUN.** |
@@ -15349,7 +15349,11 @@ exchange is only as good as the claim it verifies, and the pinned set is what tu
 so" into a statement a member can hold. It is also named in the release note's `### For operators` section
 (**W9**), which is where the enablement step itself is written down.
 
-## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; NOT RUN)
+## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `sandbox`. `fugaro run` refused
+the throwaway `fugaro.yaml` at launch (`field chk350_invalid_key not found`), so no run existed to classify.
+The script is to be rewritten.
 
 **NOT RUN.** Written by the task that implemented Check 350 of
 [failure-classes/implementation-plan.md](failure-classes/implementation-plan.md) §6, and
@@ -15369,30 +15373,25 @@ measures:
 1. **One run that fails for a cause the classifier can name on purpose**, and the two commands a person
    reads it with. The script cuts a **throwaway reference** on the sandbox repository — by plumbing, so
    your work tree is never switched and your branch is never moved — whose `fugaro.yaml` is your HEAD's
-   with **one unknown key** added, which the strict decoder refuses: the runner ends the run at
+   with **one unknown key** added, which the strict decoder refuses (the checkout's
+   `origin/<branch>` ref is left on HEAD, or the launcher would refuse it first): the runner ends the run at
    **bootstrap**, before its first stage, with `failure_class` **`config_invalid`** and no model call.
    It then reads `fugaro runs ls --json` and `fugaro diagnose <run>` and compares: **the row and the
    diagnosis carry the same class, and the class is the one the cause deserves** — not `unclassified`,
    which is the reading where the classifier answers nothing.
-2. **`fugaro runs ls --group-by failure_class`**, over a window the owner recognises (the listing's
-   window reaches back past the week the digest reports and has room for a run minted before that week
-   and finished inside it; `--since <Nd>` moves it): the groups' runs **add up to the window's failed
+2. **`fugaro runs ls --group-by failure_class`**, over a window the owner recognises (`--since <Nd>`, default 30d): the groups' runs **add up to the window's failed
    rows** and to no other run, `share` **follows the runs and not the spend**, and the totals line's two
    figures are the ones the plain listing prints.
-3. **`fugaro runs digest --period week`**: the week's Failures table is there, the summary block carries
-   `failures`, and — the half that matters — **an old record of the same week lands in the class its
-   `reason` maps to**. The script looks that record up in the **bucket**, before any `fugaro` read of the
-   window, and it must be one whose own bytes carry **no** `failure_class` at all: a record written
-   before the field shipped. A class counted for it in the week beside the runs written after it is what
-   says the week is **not** split into before and after.
-4. **The read-only step, and it is the one a code review cannot settle.** That same old record is read
-   **twice** through `runs ls --json` and **once** through `diagnose`, and against those reads: its
-   object in the bucket is hashed **before the first** of them and again after the last, and its own
-   listing line — the size and the object's own time, not its url — is taken at both ends too. **The
-   bytes and the line are unchanged.** §5's claim is that nothing is written back, and a class that
-   arrived in the record between the two readings is what falsifies it. A record rewritten with the
-   **same** bytes (a reserialisation, a copy) is what the listing line catches, which is why the script
-   compares both.
+3. **`fugaro runs digest --period week --date <day>`**, for the week of an older failed run of the window: its
+   Failures table is there and its summary block counts that run's class.
+4. **The read-only step.** That run's record is read twice through `runs ls --json` and once through `diagnose`; its
+   object in the bucket is hashed, and its listing line taken, before the first read and after the last. Both are
+   **unchanged**.
+
+**Not measurable any more** (the `pre-field` row, `INFO`): that a record written before `failure_class` shipped
+(v0.21.0, 2026-11-07) is classed at read time and not written back. Records live 90 days and the sandboxes hold
+none; `internal/runview`'s tests cover it.
+
 5. **The refutation step, which is YOURS to make and the check's to read.** A job image whose agent call
    the account's own limit refuses must carry `stage_error_unexplained` and **no class of its own** —
    which is **O6** unanswered, and reading it is what tells the owner what the report looks like
@@ -15418,7 +15417,7 @@ whose `origin` does not answer, is refused before anything is created. `--projec
 Fugaro project and `--bucket` its runs bucket, where the records of steps 1, 3 and 4 are read; both are
 required, and the check reads neither out of a config that may name another. `--gcp-project` is the GCP
 project the bucket lives in (default: the same value as `--project`), `--since <Nd>` moves the window the listing
-reads and the bucket scan steps 3 and 4 choose the old record from, `--step5-run <run id>` is the run **you** made for step 5, and `--dry-run` prints the guards and
+reads and the failed run of steps 3 and 4 is chosen from (default 30d), `--step5-run <run id>` is the run **you** made for step 5, and `--dry-run` prints the guards and
 every command a real run would make — **and makes no call at all**: no gcloud call, no `fugaro` call, no
 object read, and no verdict.
 
@@ -15435,15 +15434,14 @@ The keys are printed in the same order whatever happened, so one block can be di
 and a row that was never reached reads `FAIL — not reached`. What the run was reading is `project`,
 `gcp-project`, `bucket`, `repo`, `belong`, `agent-session` and `xtrace`; the run of step 1 is `branch`,
 `run`, `settled` and `class` (with `cancelled` when a run that would not end had to be stopped); the
-window is `window`, the diagnosis is `agree`, and the old record and the read-only step are `target`,
-`old-record` and `readonly`; the grouping is `groups`, `share` and `totals`; the week is `digest`; and
+window is `window`, the diagnosis is `agree`, and the failed run and the read-only step are `target`,
+`old-record` and `readonly`, with `pre-field` for what cannot be measured; the grouping is `groups`, `share` and `totals`; the week is `digest`; and
 `step5` and `step6` are the owner's own two steps. The last line of the block is the verdict, and its
 exit status is what decides: **`0`** when every criterion of steps 1 to 4 held — and step 5's read too, when you passed `--step5-run` — **`1`** when one
 of them FAILED, or when they all held and the **Restore** could not confirm that the reference it made is
 gone (the `restore` row names it, and that is the one case where a block of PASSing criteria still exits
 non-zero), and **`2`** when the run could not tell — a guard stopped it, a tool is missing, the launch
-named no run, the run never ended, a read did not answer, or the window holds no record old enough for
-steps 3 and 4. **`2` is not an answer about the classes**, and the block's `aborted` row says so.
+named no run, the run never ended, a read did not answer, or the window holds no failed run of a closed week. **`2` is not an answer about the classes**, and the block's `aborted` row says so.
 
 **What it creates, and the Restore.** ONE throwaway branch on the sandbox repository's origin
 (`chk350-<hex>`, cut at your checkout's HEAD with `fugaro.yaml` plus an unknown key) and ONE run of that
@@ -21806,116 +21804,37 @@ still removed from it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 610: a review on a repository with no profile and a baked workflow — the review-only job, and U1 to U4 (the sandbox GitHub repository's own project, never `belong`; run by you; NOT RUN)
+## Check 610: a review of a baked repository on its profile job (the sandbox GitHub repository's own project, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** Written by task **RJ9** of
-[docs/review-job/implementation-plan.md](review-job/implementation-plan.md) — approved by the owner on 2026-11-18 —
-and **run by you**: nothing below is a claim that a review works out of the box on a repository whose project
-publishes no profile, and what it measures is one real `fugaro review --pr N` on the sandbox, read back from the
-outside. The check is `scripts/live-checks/check610.sh` (its sibling test `scripts/live-checks/check610_test.sh`
-drives it against fake `fugaro`, `gh`, `gcloud` and `git` only), and the owner types `bash
-scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>`. An installation, a project, a
-region, a repository or a path naming `belong` is refused by name, and so is a checkout whose origin is Bitbucket
-(this is the GitHub half — the Bitbucket half is Check 611, task RJ10), a checkout with uncommitted changes, and a
-coding agent's session: **no agent runs any step of it**, and it asks you nothing. It takes the checkout, opens one
-throwaway pull request, launches one review on it, reads the review back and prints one block.
+The old form ran 2026-12-22 and failed `policy` before launching anything (fugaro 0.46.0, `fugaro`).
 
-**What it settles.** The four **UNVERIFIED** items of
-[docs/review-job/reconciliation.md](review-job/reconciliation.md), which only a live installation can answer, each
-one row of the block:
+**NOT RUN.** Task **RJ9** of [review-job/implementation-plan.md](review-job/implementation-plan.md), rewritten when
+reviews moved to the profile job. It opens one throwaway pull request in the sandbox, launches one
+`fugaro review --pr N` and reads back:
 
-- **U1 — the base-image review path for a baked-image repository.** The checkout resolves **every** one of its
-  workflows to `checkout: baked`, and the implicit review-only job's container image is compared, byte for byte,
-  with `fugaro doctor --json`'s `project.base_images.base`: the review of a repository that is never built ran in
-  the image the installation ships, which is **D2388**'s "yes for now" (ruled 2026-11-14) read from outside. A job
-  on another image is the finding, and a doctor carrying no base image leaves the row unmeasured rather than
-  failing it.
-- **U2 — that a project with no profiles admits the default account to a repository (F4).** The published policy
-  carries **no** `profiles:` block and its **`accounts`** block is read for whether the **default** account
-  (`config.DefaultClaudeAccount`) admits this repository. That is F4's gap: with no profile to carry
-  `claude_accounts`, the admission the credentials service checks a review caller against comes from the accounts
-  block, and a default account that is not in it is a review whose first model call the service refuses.
-- **U3 — the default account when the project's auth is an API key or Vertex.** The checkout's `agent.auth` is
-  read (a value that is neither of the two leaves the row unmeasured, because the row is about those two), and two
-  independent readings of the account the review really ran as are held against each other: the **earliest** served
-  line of purpose `forward` in the credentials service's own `credsvc: audit` lines for that run — the review's
-  first model call, read by the credential's **name** and never by value, and by its own timestamp rather than by
-  the document's order — and the reviewer account the review's own signed artifact names. A review-only job mounts
-  nothing, so the service is its only route to a credential: a line naming any other credential, no served line at
-  all, or an artifact naming another account is the finding this row exists for.
-- **U4 — a live `terraform apply` with no project jobs.** The installation's project jobs are counted from
-  `gcloud run jobs list`: every `fugaro-p-…` job is classified by `infra.ImplicitReviewJobName`'s derivation — the
-  two names it derives for `infra.ImplicitReviewProviders` are the review-only jobs, and a job that is neither is a
-  profile's, a coding job or the profile's own review variant — and the row holds only where there is **no job of a
-  profile at all**, with this check's own review having run in one of the review-only ones. The name is not read for
-  a segment: gcp's `derive` cuts the readable part to thirty-six characters before the hash, so the github job's
-  own account segment is `default-rev`, and the `-review` a reader of the name would look for is not in it. The
-  golden plan test proves the plan; this apply is yours, and the run it produced is the row.
+- every workflow resolves `checkout: baked`, and the repository's `fugaro.yaml` has no `profiles:` key;
+- the published policy admits the repository, a profile serves it and the budget mode is set;
+- the review lands on a `fugaro-p-…` job from `gcloud run jobs list`, as the account `default`, and that job mounts
+  no GitHub App key;
+- the run ends `succeeded` with outcome `reviewed` on that pull request, and its artifact states the run, the pull
+  request, a head commit and a verdict;
+- **U3**: the credentials service served the review's first model call; the row names the credential, which the
+  routing table picks.
 
-**The readings it refuses to guess at.** A **baked** workflow is what makes the repository profile-less in the
-launch: a `clone` or `shared` workflow is a different job, so it is a refusal. A `profiles:` key in the repository's
-own `fugaro.yaml`, a policy carrying a profiles block, and a policy carrying no budget mode at all (the gateway is
-the only route to the credentials service and exists in `observe` and `enforce`; off is not a mode any more,
-**D3009**) are each a row that says what it read and stops, because every row below would otherwise be an answer
-about a project that is not the one the plan names. A launch that landed on a coding job, ran as a named account, or named no job is a finding before
-anything is waited for — the launcher's own resolution is the subject.
-
-**What a run costs.** **ONE billable review**: an ordinary review of the installation's agent, so its model calls
-are real, on the sandbox's own budget — about twenty-five minutes at the terminal while it is waited for
-(`CHECK610_RUN_SECONDS`, 2400) — plus the branch and the pull request it opens. Everything else is a read: the
-checkout's own doctor document and resolved config, the published policy, the project's job list, and the service's
-own lines one `gcloud logging read` at a time (retried while Cloud Logging catches up, which lags the request by
-seconds, and the window is widened by the time since the launch so a review that outlasted `CHECK610_LOG_AGE` is
-still read from its first call). The check writes no cloud resource, no record, no object and no node, and no
-policy, config or credential of the installation.
-
-**Restore.** The scratch directory is removed from the exit trap whatever happened. What is left is what the run
-made: the branch **`chk610-<timestamp>`** and its one file on the sandbox repository, the pull request it opened,
-and the **review run** itself. This check holds no credential of its own and removes nothing, so the block's
-`restore` row names the pull request and the branch — **decline the pull request and delete the branch** — and the
-run's own record stays, which is what `fugaro runs ls --repo <the repository> --pr <N>` shows. **OWNER-RUN, NOT
-RUN: no agent runs any step of it.**
-
-**The commands.**
+**Not measurable any more** (each an `INFO` row): **U1** (a review no longer runs in the base image), **U2** (a
+project with no profiles cannot launch a review) and **U4** (an apply with no project jobs leaves no job to review on).
 
 ```sh
 bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout> --dry-run
 bash scripts/live-checks/check610.sh --sandbox <a sandbox GitHub repository checkout>
 ```
 
-The dry run prints the plan and calls nothing. The real run needs `fugaro` **on PATH** (the review it drives is the
-one you have), `gcloud` authenticated as **you** (it is your credential that lists the jobs and reads the service's
-lines), `gh` (the pull request exists before it is reviewed, and its number is the `--pr`), `git` (the origin read,
-the throwaway branch and its push), `python3` for every `--json` document and `mktemp`. Progress goes to stderr and
-one `CHECK 610 RESULT` block goes to stdout at the end: paste that block here and nothing else. **Exit `0`** is
-every criterion that was measured holding; **`1`** is a measured criterion that did not hold, or a guard that
-stopped the check — a checkout that is not a Fugaro repository, an origin that names no repository or a host that is
-not GitHub, a dirty checkout, an installation, project or path naming `belong`, a workflow that is not baked, a
-`profiles:` key in the checkout or a profiles block in the policy, no implicit review-only
-job or more than one, a job without the service's address or with a secret, a launch on another job or as another
-account, a run that did not end `succeeded` with outcome `reviewed` on this pull request, a review that recorded no
-readable artifact, a first model call served under another credential, an artifact naming another account, or a
-job of a profile beside the review-only one; **`2`** is the check not being able to measure (no `--sandbox` or a
-tool missing, a sandbox that is not a directory, a doctor, config, policy, job-list, launch or listing read that did
-not answer, a job of the review-only stem whose hash is not the one `infra.ImplicitReviewJobName` derives, an
-installation whose doctor answers without a project or a base image, a checkout resolving an auth
-that is neither an API key nor Vertex or none at all, a policy document carrying no budget mode, a policy that does
-not admit the repository, a pull request that could not be opened or whose number could not be read back, a run the
-listing never names or one still in flight, or a `gcloud logging read` that failed). A key the run never reached
-reads `FAIL — not reached`. The knobs are `CHECK610_SANDBOX` (or `--sandbox`), `CHECK610_DRY_RUN`,
-`CHECK610_KEEP_SCRATCH`, `CHECK610_RUN_ID` (the base of the throwaway branch; the four characters `-0610` are
-appended — the **review's** run id is minted by the launcher and read back from `fugaro review --json`, never
-computed here), `CHECK610_RUN_SECONDS` (2400), `CHECK610_POLL_SECONDS` (20), `CHECK610_LOG_AGE` (`2h`),
-`CHECK610_LOG_LIMIT` (200), `CHECK610_LOG_WAIT_SECONDS` (120), `CHECK610_LOG_POLL_SECONDS` (5),
-`CHECK610_DOCTOR_TIMEOUT_SECONDS` (180) and `CHECK610_CLI_TIMEOUT_SECONDS` (180). None of them can point the check
-at another installation: the project and the region are read from the checkout.
+**You** run it; an agent's session, a traced shell, a dirty or Bitbucket checkout and anything naming `belong` are
+refused. It costs one billable review (about 25 minutes) and leaves the branch `chk610-<timestamp>`, its pull request
+and the run: the `restore` row names them. Paste the `CHECK 610 RESULT` block here. Exit `0`: every measured row
+held; `1`: one did not, or a guard stopped it; `2`: a row could not be measured. Its offline test is
+`scripts/live-checks/check610_test.sh`.
 
-**What waits on it.** **RJ10 (Check 611)** is the same measurement on a Bitbucket repository and needs **RJ8**; U1 to
-U4 are what the plan's pieces 1 to 4 left to a live installation, so a change to the launcher's resolution
-(`internal/cli/review.go`), to the job's placement or pairing (`internal/runner/projectjob.go`,
-`internal/credsvc`), to the implicit job's deployment (`internal/infra/projectjobs.go`) or to the credentials
-service's audit is the reading to take again. Its own test is the offline half (`bash
-scripts/live-checks/check610_test.sh`), and it is what CI runs.
 ## Check 640: the status labels on a real pull request (installation `fugaro` only, region `us-east5`, never `belong`; run by you, while one approved task is going; PASS 2026-11-22)
 
 **PASS, run by the owner on 2026-11-22** (installation `fugaro`, GCP project `fugaro-dev`, CLI 0.27.0; every row PASS, exit 0, probe run `20261122-213303-8f22`, pull request #3671; the daemon that ran was the one holding lease `20261122-182321-2fb7`). What it settled: **U1 YES** (the App holds `pull_requests: write`; 326 `label` audit lines from `fugaro-orch`, every one `ok`), **U3 YES** (a label name carrying a colon, `spec:forge-labels`, is created by the service and read back in `6e7781`), `fugaro:running` while the run was in flight and `fugaro:failed` once it ended `failed`, and D2437's colours for `fugaro:running` (`1d76db`) and `fugaro:failed` (`d73a4a`). The probe pull request and its branch are the owner's to close. Written by task **CK** of the forge-labels plan
@@ -25464,7 +25383,16 @@ out, from the exit trap on a Ctrl-C as well, and the `restore` row is that readi
 directory to remove by hand). Nothing else was created: the run it launched is left to end on its own, and the
 two updates are the ones the owner would run anyway. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 740: messaging a run that is going (a scratch installation you name, never `belong`; run by you; RAN 2026-12-04, INCOMPLETE)
+## Check 740: messaging a run that is going (a scratch installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: PASS**, by the owner, fugaro 0.46.0, installation `fugaro`,
+`edgeappinc/fugarosandbox`, run 90fc (ended `failed` in 170 s: that repository's test command fails on
+purpose). PASS: `installation`, `belong`, `release`, `bound`, `run-launched`, `message-plain` (delivered into
+implement), `message-now` (delivered into implement with no reason, and the run went past it), `run-ended`,
+`record`, `lifecycle`, `agent-session`, `xtrace`, `restore`, `fugaro-version`. The block itself ended exit 3:
+`iam-workflow-job` and `iam-project-job` got UNKNOWN_INFO_DENIED from the Policy Troubleshooter, so D2941's
+fence is not confirmed live, and **the owner waived both rows** (2026-12-22). Two earlier runs that day, d55a
+and 2af3, ended before either message could be delivered; the task was too short (#6454).
 
 **RAN 2026-12-04: INCOMPLETE (exit 3)**, by the owner, under fugaro 0.33.1 on installation `fugaro` (GCP project
 `fugaro-dev`), a scratch installation. PASS: `installation`, `belong`, `release`, `bound`, `run-launched` (run
@@ -26251,7 +26179,13 @@ would any other; and the stored reports under `reports/` are untouched, because 
 **Paste back:** the run's reference, the pull request's URL and the files it carried, what the later
 runs printed — and **never a credential and never `belong`'s project**.
 
-## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; NOT RUN)
+## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `fugaro`, pull request 10 of
+`dimipaun/fugarosandbox`. `against-run` and `code-only`: both review runs (cb38, 3007) failed at bootstrap,
+`fugaro-dev[bot] (NONE) is not a trusted author`. The review job has no App key, so it cannot tell Fugaro's
+own pull request from a stranger's; a fix is being made. `unmet`: not run (no `--unmet-pr`). A first attempt
+died before launching, on macOS bash 3.2 (#6454).
 
 **NOT RUN.** Written by the "## Checks" section of
 [docs/review-against-task/implementation-plan.md](review-against-task/implementation-plan.md) — its **Check 750** — and
@@ -29368,7 +29302,13 @@ echo "Check 1162 ready: checkout=$CHECKOUT nexus=$NEXUS_HOST"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; NOT RUN)
+## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: PASS**, by the owner, fugaro 0.46.0, installation `fugaro`, checkout of
+`dimipaun/fugarosandbox`. PASS: `agent-session`, `xtrace`, `checkout`, `installation`, `v1-unchanged`,
+`v2-list`, `v2-stop`, `layer`, `restore`. The block itself ended exit 3: `notice` (the checkout is version 2)
+and `old-cli` (no `--old-cli`) were not run, and **the owner waived both rows** (2026-12-22). A first attempt
+on `sandbox` stopped because `doctor` exited 1; fixed (#6404).
 
 **NOT RUN.** Written by task **T9** of
 [docs/command-lists/implementation-plan.md](command-lists/implementation-plan.md), whose **Check 1120**
@@ -30380,3 +30320,95 @@ fugaro runs show <run> --json
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/bitbucket-project-patterns/`](bitbucket-project-patterns/implementation-plan.md) task **D2**. **Owner-run**, after the release carrying it and `fugaro update`, and after the next nightly image rebuild. It settles **UV1**: a repository token reads its own repository's project. `<ws>` is the workspace, `<sandbox>` the sandbox project.
+
+```bash
+# === Check 1510: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1510 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1510 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1510 stopped: never belong" >&2; exit 1; }
+echo "Check 1510 ready"
+```
+
+1. `fugaro project policy show --project <sandbox>`. Remove any `bitbucket/<ws>/*` entry or named repository that would admit the two repositories (`fugaro project repos rm`), then `fugaro project repos add 'bitbucket/<ws>/core/*' --allow-list-only --project <sandbox>` and `fugaro update --project <sandbox>`. **FACT:** `fugaro doctor --all --project <sandbox>` names no unpinned project.
+2. In a checkout of a `core` repository already set up for Fugaro, `fugaro run --title "Check 1510 core" <brief file>`. **FACT:** the run opens its pull request.
+3. In a checkout of an `archive` repository, the same launch. **FACT:** it is refused with one line and no run starts.
+4. Store a repository access token for the `core` repository alone (`fugaro creds set bitbucket-token--check1510`, with no wider token covering it), run `fugaro update --project <sandbox>`, and repeat steps 2 and 3. **FACT:** the same two results.
+
+**Passes when** steps 1 to 4 hold. **Fails when** the `core` run is refused, the `archive` launch starts, or `core` stays unpinned.
+
+**Restore.** `fugaro project repos rm 'bitbucket/<ws>/core/*' --project <sandbox>`, put back what step 1 removed, `fugaro creds rm bitbucket-token--check1510`, and close the check's pull requests.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
+
+```bash
+# === Check 1590: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1590 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1590 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1590 ready"
+```
+
+1. `fugaro setup --create-project --gcp-project fugaro-check1590 --link-billing <acct> --name check1590`.
+2. Point the sandbox repository at it, enrol it and launch one run:
+
+   ```bash
+   cd /Users/dimi/git.lattica/fugarosandbox2 && git pull --ff-only
+   perl -pi -e 's/^project: sandbox$/project: check1590/; s/^gcp_project: fugaro-sandbox$/gcp_project: fugaro-check1590/' fugaro.yaml
+   git commit -m "check 1590" fugaro.yaml && git push
+   fugaro setup --repo --github-app-id 5180817
+   printf '# Task: check 1590\nAdd one line to README.md.\n' > /tmp/check1590.md
+   fugaro run --task-file /tmp/check1590.md --project check1590
+   fugaro runs ls --project check1590
+   ```
+
+   Run each `fugaro secrets set` line that setup prints, then `setup --repo` again. **FACT:** the run ends.
+3. `cp ~/.config/fugaro/projects/check1590.yaml /tmp/check1590.yaml` (step 5 needs it).
+4. `fugaro project destroy --project check1590`, typing `fugaro-check1590`. **FACT:** it says it deletes the whole project, then `GCP project fugaro-check1590 is pending deletion`; no `~/.config/fugaro/projects/check1590.*` is left; the last lines name the git credentials to revoke.
+5. Second run, against the pending project: `cp /tmp/check1590.yaml ~/.config/fugaro/projects/check1590.yaml`, then step 4 again. **FACT:** it finishes without reading the project's runs or resources, says pending deletion again, and removes the file.
+
+**Passes when** steps 4 and 5 hold. **Fails when** a lien or an error blocks either run, or a file is left.
+
+**Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 revert --no-edit HEAD && git -C /Users/dimi/git.lattica/fugarosandbox2 push`, close the run's pull request and `rm /tmp/check1590.yaml /tmp/check1590.md`. Leave the project pending deletion.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. Project `check1591` in GCP project `fugaro-check1591` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U2.
+
+```bash
+# === Check 1591: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1591 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1591 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1591 ready"
+```
+
+1. `gcloud projects create fugaro-check1591 && gcloud billing projects link fugaro-check1591 --billing-account <acct>`, then `fugaro setup --gcp-project fugaro-check1591 --name check1591`.
+2. `printf 'not-a-real-value' | fugaro secrets set anthropic-api-key --project check1591`, then `printf x | gcloud secrets create keep-me --data-file=- --project=fugaro-check1591`.
+3. `fugaro project destroy --project check1591`, typing `fugaro-check1591`. **FACT:** it says there is no restore, and ends naming what it left.
+4. `gcloud secrets list --project=fugaro-check1591`, `gcloud storage buckets list --project=fugaro-check1591`, `gcloud run jobs list --project=fugaro-check1591`. **FACT:** `keep-me` is there; Fugaro's secrets, buckets (state buckets included) and jobs are gone.
+5. In the Firebase console of `fugaro-check1591`. **FACT:** both databases are still there, without Fugaro's data.
+
+**Passes when** steps 3 to 5 hold. **Fails when** anything Fugaro made is left, or `keep-me` or a database is gone.
+
+**Restore.** `gcloud projects delete fugaro-check1591`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1422: an index in the shared registry runs on Cloud Run and Batch (`fugaro-sandbox`, `us-east5`; run by you; first half RUN 2026-12-22: PASS)
+
+[`docs/local-runs/`](local-runs/implementation-plan.md) task **M1**'s gate.
+
+**First half: PASS (2026-12-22).** In the shared images repository, with operator credentials, `docker buildx imagetools create` pushed an index (linux/amd64 and linux/arm64) (U3). `test "$(uname -m)" = x86_64` succeeded on a Cloud Run job and on a Batch job, both pulling `:latest` (U4). The image was a public alpine tagged `latest-amd64` and `latest-arm64`, not a catalog entry. The registry's cleanup pass was **not observed** (U6).
+
+**Second half: owed, after the release.** As an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
