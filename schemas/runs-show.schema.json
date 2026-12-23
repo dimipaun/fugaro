@@ -90,6 +90,35 @@
         }
       }
     },
+    "waits_on": {
+      "type": "array",
+      "description": "The upstream pull requests the run built on, as the run record states it (docs/prerelease-wait), not their state now; strings are redacted. Absent for a run that waits on nothing.",
+      "items": {
+        "type": "object",
+        "required": ["repo", "pr", "publication", "version", "run"],
+        "properties": {
+          "repo": {"type": "string"},
+          "pr": {"type": "integer"},
+          "publication": {"type": "string"},
+          "version": {"type": "string"},
+          "run": {"type": "string"}
+        }
+      }
+    },
+    "bumped": {
+      "type": "array",
+      "description": "The publication inputs whose prerelease pin the run replaced, as the run record states it; strings are redacted. `to` is absent when `by` is `agent`. Absent for a run that replaced none.",
+      "items": {
+        "type": "object",
+        "required": ["name", "from", "by"],
+        "properties": {
+          "name": {"type": "string"},
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "by": {"type": "string"}
+        }
+      }
+    },
     "stage_efforts": {
       "type": "object",
       "additionalProperties": {"type": "string"},
