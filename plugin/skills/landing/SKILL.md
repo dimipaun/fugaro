@@ -51,6 +51,20 @@ fugaro diagnose <run> --json
 - `findings` — the JSON field holding the last review round's findings — and `tolerated`, the ones the run's own mode let through on purpose. Together they are the leftovers a land writes down.
 - `report_path` — the JSON field naming the report the run wrote, and the file to read when a row and the report disagree.
 
+### An upstream it waits on
+
+Before answering **land**, read the run the land is read from:
+
+```bash
+fugaro runs show <run> --json
+```
+
+For each entry of `waits_on` (`repo`, `pr`, `publication`), the landing goes on only when both hold, and stops on anything else, an upstream closed unmerged included, naming the upstream:
+- `gh pr view <pr> --repo <repo> --json state` says it is merged;
+- some run of this pull request (`runs show` on each row of step 1) lists that publication's `name` under `bumped`.
+
+When the upstream is merged but nothing bumped it because the run was launched by hand, give the person the line that bumps it, naming the released version: `fugaro run --pr N --repo <owner/name> "Replace the <publication> prerelease with the released <version>"`.
+
 ## 2. Prepare the land
 
 Resolve a conflict with the base branch first, when there is one: it is the one thing a merge needs that nothing else can carry. Do it in a worktree, so the checkout you are in is never moved, and fetch both refs first so the worktree is the branch as the run last pushed it rather than what this checkout last saw:
