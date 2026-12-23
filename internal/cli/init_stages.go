@@ -820,6 +820,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// it counts include those.
 	opts := e.options()
 	opts.DeferClosingLine = true
+	// Past the refusals: from here the update publishes the shared config at
+	// its end, however it ends.
+	e.r.sharedOwed = e.r.deferShared
 	res, err := e.r.runStages(ctx, stages, opts)
 	e.flushWarnRepeats()
 	// The steps this run answered are steps nothing owes any more: `update`
@@ -993,6 +996,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		r.res.Stages, r.res.LeftForYou, r.res.Failed, r.res.Note = res.Stages, res.Left, res.Failed, res.Note
 	}
 	e.markCreated(ctx)
+	if e.envErr != nil || runErr != nil || res.Failed != nil {
+		r.flushShared(ctx)
+	}
 	switch {
 	case e.envErr != nil:
 		_ = r.printResult()
@@ -1169,6 +1175,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// each with its own line, and the line that counts what changed prints
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
+	r.flushShared(ctx)
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err

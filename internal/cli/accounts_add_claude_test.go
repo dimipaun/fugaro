@@ -156,6 +156,24 @@ func TestAccountsAddClaudeRunsTheLoginThenAsksForOnePaste(t *testing.T) {
 	}
 }
 
+// TestAccountsAddClaudeSaysToClearTheScrollback: the login's print is left on
+// the screen, and the command says so (#6115).
+func TestAccountsAddClaudeSaysToClearTheScrollback(t *testing.T) {
+	newAddRig(t)
+	unsetClaudeLoginCredentials(t)
+	loginFindable(t)
+	loginStubOnPath(t, loginPrint(), 0)
+	tty := newTTY(t)
+
+	done := runOnTerminal(t, tty, "accounts", "add", "--shared", "team-a", "--claude")
+	waitTerminal(t, tty, loginPrint())
+	pasteAtThePrompt(t, tty, config.ClaudeAccountSecret("team-a"), addToken())
+	if err := waitCommand(t, done); err != nil {
+		t.Fatalf("accounts add --claude: %v\nterminal:\n%s", err, tty.displayed())
+	}
+	waitTerminal(t, tty, "clear your terminal's scrollback")
+}
+
 // TestAccountsAddClaudeWritesTheValueNowhere: the login prints a value-shaped
 // run of characters on its own stdout, and nothing fugaro writes holds it — the
 // value comes only from the paste. The terminal shows the login's own bytes

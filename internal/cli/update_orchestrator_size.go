@@ -36,6 +36,6 @@ func (e *initEngine) reportOrchestratorSize(ctx context.Context) {
 		return
 	}
 	if bytes := orchestrator.StateBytes(s); bytes*100 > orchestrator.MaxStateBytes*orchestratorSizeWarnPercent {
-		fmt.Fprintf(r.w, "%s: %s\n", orchestratorSizeProblem(bytes), orchestratorSizeFix)
+		r.warn(fmt.Sprintf("%s: %s", orchestratorSizeProblem(bytes), orchestratorSizeFix))
 	}
 }

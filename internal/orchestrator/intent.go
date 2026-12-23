@@ -75,11 +75,26 @@ func dependenciesDone(s State, w WorkItem) bool {
 // as done: that is a thing for a person to look at, and holding back is the
 // direction that starts nothing.
 //
+// An item named by `@item:` or publications_from is a dependency whether or not
+// depends_on says so, met at review (D4871); a cancelled one is not (D4872).
+//
 // A reference to this node's own orchestrator is a cross reference by shape and
 // resolves like any other, which is what keeps one rule for both spellings: the
 // cycle that resolved it read this node's items anyway.
 func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
+	upstreams := w.Upstreams()
+	for _, id := range upstreams {
+		if item, ok := s.Item(id); !ok || (item.Phase != PhaseReview && item.Phase != PhaseDone) {
+			return false
+		}
+	}
+	if _, wait := other[upstreamWait+w.ID]; wait {
+		return false
+	}
 	for _, dep := range w.DependsOn {
+		if slices.Contains(upstreams, dep) {
+			continue
+		}
 		if _, cross, err := depRef(dep); err == nil && cross {
 			if phase, ok := other[dep]; !ok || !phase.Done() {
 				return false
