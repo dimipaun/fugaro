@@ -54,6 +54,7 @@ var secretReaderExceptions = []struct {
 			"images/derived/cloudbuild.yaml",
 		},
 	},
+	{id: "E34", keys: []string{"internal/infra/teardown_secrets.go"}},
 	{id: "E6", keys: []string{"internal/backend/gcp/catalog.go"}},
 	{
 		id: "E7",
