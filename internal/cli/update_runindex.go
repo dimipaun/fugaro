@@ -144,7 +144,7 @@ func (e *initEngine) reindexRunIndex(ctx context.Context) {
 		r.warn(fmt.Sprintf(reindexNotRebuilt, safetext.FieldErr(err)))
 		return
 	}
-	fmt.Fprintf(r.w, "run index: rebuilding from the runs bucket: %d run(s) to walk\n", count)
+	fmt.Fprintf(r.stageDetail(), "run index: rebuilding from the runs bucket: %d run(s) to walk\n", count)
 	// The walk is resumable, which is what makes a second update a continuation
 	// and not a restart: a pass that reaches reindexStepBudget leaves its cursor
 	// beside the writer lease, and the next update's pass reads that cursor and
@@ -172,7 +172,7 @@ func (e *initEngine) reindexRunIndex(ctx context.Context) {
 		// holds the lease, so nothing was read and nothing written: the walk it
 		// is on is the one the index is owed. The line names no command for the
 		// reader to run, because there is none: this step is the upgrade's.
-		fmt.Fprintf(r.w, "run index: %s holds the index, so nothing was walked; its walk is the one the index is owed\n", oneLine(rep.Holder))
+		fmt.Fprintf(r.stageDetail(), "run index: %s holds the index, so nothing was walked; its walk is the one the index is owed\n", oneLine(rep.Holder))
 	case rep.Done:
 		fmt.Fprintf(r.w, "run index: rebuilt over the runs bucket's %d run(s), so `fugaro runs ls` reads the whole history. No run was waited for.\n", count)
 	default:
