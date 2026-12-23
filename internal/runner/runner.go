@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"cmp"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -6963,6 +6964,15 @@ func (r *run) noteStageTimeoutClamped(stage string, own time.Duration) {
 		"from", ig.From, "limit_from", ig.Source)
 }
 
+// checkInstalls is the check before an agent starts that what a job-start
+// upgrade installed is still the file it verified.
+func (r *run) checkInstalls() error {
+	return cmp.Or(
+		selfupgrade.Check(r.d.UpgradedDir, r.d.UpgradedSha, selfupgrade.BinaryName),
+		selfupgrade.Check(r.d.ClaudeDir, r.d.ClaudeSum, selfupgrade.ClaudeName),
+	)
+}
+
 // stageOnce is one attempt at a stage: the whole of what stage did before
 // C1.17, including its own failure handling.
 func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opts stageOpts) (agent.Result, bool, error) {
@@ -6983,14 +6993,9 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// user, which could plant a tool beside it for a later stage to find
 	// (F33). The release's own Claude Code, which exec installed before the
 	// run started, is checked the same way.
-	for _, inst := range []struct{ dir, sum, name string }{
-		{r.d.UpgradedDir, r.d.UpgradedSha, selfupgrade.BinaryName},
-		{r.d.ClaudeDir, r.d.ClaudeSum, selfupgrade.ClaudeName},
-	} {
-		if err := selfupgrade.Check(inst.dir, inst.sum, inst.name); err != nil {
-			r.fail("stage " + name + ": " + err.Error())
-			return agent.Result{}, false, err
-		}
+	if err := r.checkInstalls(); err != nil {
+		r.fail("stage " + name + ": " + err.Error())
+		return agent.Result{}, false, err
 	}
 	if r.budget.Exhausted() {
 		r.fail("time budget exhausted before stage " + name)
