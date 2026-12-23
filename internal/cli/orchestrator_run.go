@@ -1888,6 +1888,7 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			// pull request and the item it left it for is the item the report
 			// is folded into.
 			rep.PRNumber = rec.PR.Number
+			rep.Ready = rec.Outcome == runstore.OutcomeReady
 		}
 		if rec != nil && rec.Halt != nil {
 			// The halt travels whole, and the marker with it: the fold asks the
@@ -1963,7 +1964,7 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 					outcome = orchestrator.OutcomeCancelled
 				}
 				if done, o := orchestratorOutcome(fresh); done {
-					outcome = o
+					outcome, rep.Ready = o, fresh.Outcome == runstore.OutcomeReady
 				}
 				rep.Finished, rep.Outcome = true, outcome
 			}
@@ -2194,6 +2195,9 @@ func orchestratorOutcome(rec *runstore.Record) (bool, orchestrator.Outcome) {
 	case runstore.StatusPaused:
 		return false, ""
 	case runstore.StatusSucceeded:
+		if rec.Outcome == runstore.OutcomeReleasePending {
+			return true, orchestrator.OutcomeReleasePending
+		}
 		return true, orchestrator.OutcomeSucceeded
 	case runstore.StatusCancelled:
 		return true, orchestrator.OutcomeCancelled

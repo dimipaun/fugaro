@@ -383,7 +383,7 @@ func TestTickIsIdempotentOnRepeat(t *testing.T) {
 // and every cycle after it finds the question there and says nothing.
 func TestTickNotifiesOnceForADecision(t *testing.T) {
 	now := o6Now()
-	h := newHarness(t, tickState(t, now, nil, nil), now)
+	h := stuckHarness(t, now)
 	h.tick.Breaker = &orchestrator.Breaker{}
 
 	var outcomes []orchestrator.CycleOutcome
@@ -392,13 +392,13 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 	}
 	for i, o := range outcomes {
 		if o != orchestrator.CycleEmpty {
-			t.Fatalf("cycle %d of an idle node ended %q, and a cycle with nothing to do and nothing done is empty", i+1, o)
+			t.Fatalf("cycle %d of a stuck node ended %q, and a cycle with work and nothing done is empty", i+1, o)
 		}
 	}
 
 	got := h.state()
 	if len(got.Decisions) != 1 {
-		t.Fatalf("the node carries %d decisions after %d idle cycles", len(got.Decisions), orchestrator.BreakerThreshold)
+		t.Fatalf("the node carries %d decisions after %d stuck cycles", len(got.Decisions), orchestrator.BreakerThreshold)
 	}
 	d := got.Decisions[0]
 	if !strings.HasPrefix(d.ID, orchestrator.BreakerDecisionID+"-") || d.WaitingOn != orchestrator.OnPerson || d.Resolved() {
@@ -411,12 +411,12 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 		t.Errorf("the notification is %+v, and the question it is about is %s", n, d.ID)
 	}
 
-	// A fourth idle cycle: the question stands, and the daemon says nothing
+	// A fourth stuck cycle: the question stands, and the daemon says nothing
 	// about it a second time.
 	after := h.rev()
 	fourth := h.step()
 	if fourth.Outcome != orchestrator.CycleEmpty {
-		t.Errorf("the fourth idle cycle ended %q", fourth.Outcome)
+		t.Errorf("the fourth stuck cycle ended %q", fourth.Outcome)
 	}
 	if h.rev() != after || len(h.state().Decisions) != 1 {
 		t.Errorf("the fourth cycle wrote the node: a second question is the one thing a tripped breaker must not ask")
@@ -428,7 +428,7 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 	// A sink that refuses: the question is on the node, which is the record,
 	// and the cycle that could not tell anybody about it still did its work.
 	t.Run("a sink that will not take it does not fail the cycle", func(t *testing.T) {
-		h := newHarness(t, tickState(t, now, nil, nil), now)
+		h := stuckHarness(t, now)
 		h.tick.Breaker = &orchestrator.Breaker{}
 		h.sink.err = errors.New("no notification channel here")
 		var asked orchestrator.Report
@@ -445,6 +445,59 @@ func TestTickNotifiesOnceForADecision(t *testing.T) {
 			t.Errorf("the node carries %d questions, and the one the breaker asked is the record", len(got.Decisions))
 		}
 	})
+}
+
+// stuckHarness is a node with work the daemon should start and cannot: an
+// approved item under the kill switch, so every cycle over it is empty.
+func stuckHarness(t *testing.T, now time.Time) *harness {
+	t.Helper()
+	w := approvedItem(t, "wi-stuck", now, now.Add(-time.Hour))
+	w.Phase = orchestrator.PhaseQueued
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
+	h.tick.Caps.KillSwitch = true
+	return h
+}
+
+// TestTickIdleNodeNeverTrips is the drained queue: a node with nothing the
+// daemon could act on ends every cycle idle, and no number of them raises the
+// breaker's question, because a daemon with nothing to do is not one that spins.
+func TestTickIdleNodeNeverTrips(t *testing.T) {
+	now := o6Now()
+	approved := func(edit func(*orchestrator.WorkItem)) orchestrator.WorkItem {
+		w := approvedItem(t, "wi-1", now, now.Add(-time.Hour))
+		w.Phase = orchestrator.PhaseQueued
+		edit(&w)
+		return w
+	}
+	blocked := workItemOf("wi-1")
+	blocked.Phase = orchestrator.PhaseBlocked
+	for name, tc := range map[string]struct {
+		items []orchestrator.WorkItem
+		held  bool
+	}{
+		"no items":           {},
+		"an unapproved item": {items: []orchestrator.WorkItem{workItemOf("wi-1")}},
+		"a held item":        {items: []orchestrator.WorkItem{approved(func(*orchestrator.WorkItem) {})}, held: true},
+		"a drifted spec":     {items: []orchestrator.WorkItem{approved(func(w *orchestrator.WorkItem) { w.Brief += " Edited." })}},
+		"a blocked item":     {items: []orchestrator.WorkItem{blocked}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := tickState(t, now, tc.items, nil)
+			if tc.held {
+				s.Facts[orchestrator.HoldFactKey("wi-1")] = orchestrator.Fact{Value: "held", By: orchestrator.Session}
+			}
+			h := newHarness(t, s, now)
+			h.tick.Breaker = &orchestrator.Breaker{}
+			for i := range 3 * orchestrator.BreakerThreshold {
+				if o := h.step().Outcome; o != orchestrator.CycleIdle {
+					t.Fatalf("cycle %d of an idle node ended %q", i+1, o)
+				}
+			}
+			if d := h.state().Decisions; len(d) != 0 {
+				t.Fatalf("an idle node raised %+v", d)
+			}
+		})
+	}
 }
 
 // TestTickLeavesAPersonDecisionOpen is the class fence as the daemon meets it:
@@ -464,7 +517,7 @@ func TestTickLeavesAPersonDecisionOpen(t *testing.T) {
 	before := h.rev()
 	rep := h.step()
 
-	if rep.Outcome != orchestrator.CycleEmpty {
+	if rep.Outcome != orchestrator.CycleIdle {
 		t.Errorf("a cycle with one unanswered question and nothing to do ended %q", rep.Outcome)
 	}
 	if h.rev() != before {

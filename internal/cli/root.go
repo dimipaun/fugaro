@@ -195,6 +195,7 @@ var managedFencedCommands = map[string]string{
 	"managed apply":               "nothing was applied: a managed apply changes the project's own Terraform root",
 	"orchestrator compact":        "nothing was compacted: the state node it shrinks is the project's own",
 	"orchestrator import":         "nothing was loaded: the graph is written into the project's own orchestrator state",
+	"orchestrator answer":         "nothing was answered: the state node is the project's own",
 	"orchestrator patch":          "nothing was patched: the state node is the project's own",
 	"orchestrator run":            "no daemon was started: it takes a lease on the project and writes its state",
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",

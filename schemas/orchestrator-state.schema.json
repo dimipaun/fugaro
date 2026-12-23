@@ -375,7 +375,7 @@
           }
         },
         "outcome": {
-          "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned"],
+          "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "How the attempt ended, written by the fold that reads the run record. Absent while the attempt is in flight."
         }
       }
