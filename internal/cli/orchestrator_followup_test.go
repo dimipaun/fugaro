@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -169,5 +172,73 @@ func TestOrchestratorFollowUpRefusesEditedTicket(t *testing.T) {
 	}
 	if len(f.service.callsOf(creds.IssueActionGet)) != 1 {
 		t.Fatal("the ticket was not read")
+	}
+}
+
+func TestOrchestratorFollowUpBackfillKeepsPlanTask(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	ctx := context.Background()
+	if err := l.LaunchFollowUp(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	s := f.runStore(t, fuID)
+	launch, err := s.ReadLaunch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The crash between the backend start and launch.json.
+	if err := s.DeleteFile(ctx, "launch.json"); err != nil {
+		t.Fatal(err)
+	}
+	writeRecord(t, f.cloudFixture, fuID, &runstore.Record{Version: 1, RunID: fuID, Repo: "acme/app", Workflow: "web",
+		Execution: launch.Execution, Status: runstore.StatusRunning, Stage: "implement", StartedAt: time.Now()})
+	if err := l.LaunchFollowUp(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ReadLaunch(ctx); err != nil || got.PlanTask != req.Spec.PlanTask {
+		t.Fatalf("launch = %+v, %v", got, err)
+	}
+}
+
+// The branch lock is read only by resolvePR here: no task is stored yet.
+func TestOrchestratorFollowUpResolveFailureIsNotARefusal(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	holdBranch(t, f, wallRunIDAt(0, "000100", "bbbb"))
+	p := filepath.Join(f.dir, "runs", filepath.FromSlash(lock.Key(appSlug, "fugaro/"+rootID)))
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	err := l.LaunchFollowUp(context.Background(), req)
+	if err == nil || errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("err = %v, want a failed read", err)
+	}
+}
+
+// resolvePR leaves the run's own stored task out; with no exclude it would
+// report it as a run that never launched.
+func TestOrchestratorFollowUpExcludesItself(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	seedSpec(t, f.cloudFixture, followUpSpec(fuID, rootID, rootID, 7), false)
+	var warn strings.Builder
+	l.base.stderr = &warn
+	// The stored task differs from the built one, so the launch itself fails.
+	_ = l.LaunchFollowUp(context.Background(), req)
+	if strings.Contains(warn.String(), "never launched") {
+		t.Fatalf("warnings:\n%s", warn.String())
+	}
+}
+
+func TestOrchestratorFollowUpRefusesRecipeModes(t *testing.T) {
+	artifact := "version: 1\nname: sizzle\nmode: artifact\n"
+	for _, tc := range []struct{ name, want string }{{"sizzle", "mode: artifact"}, {"run-digest", "report"}} {
+		text, ok := recipe.CatalogText(tc.name)
+		if !ok {
+			text = []byte(artifact)
+		}
+		ts := &task.Spec{Recipe: &task.Recipe{Name: tc.name, YAML: string(text)}}
+		err := followUpFields(ts, orchestrator.Spec{PR: 7}, &prChain{})
+		if !errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v", tc.name, err)
+		}
 	}
 }

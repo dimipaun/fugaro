@@ -39,12 +39,13 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	}
 	// Asked before resolvePR, which would refuse a started run for the branch
 	// lock it holds itself.
-	if started, err := followUpStarted(ctx, l.env, s, slug, req.RunID, stored); err != nil || started {
+	if started, err := followUpStarted(ctx, l.env, s, slug, &task.Spec{RunID: req.RunID, PlanTask: req.Spec.PlanTask}, stored); err != nil || started {
 		return err
 	}
 	l.chain, err = resolvePR(ctx, l.env, req.Spec.Repo, slug, req.Spec.PR, req.RunID, false, l.stderr)
 	if err != nil {
-		if ExitCode(err) == ExitUserError {
+		var ee *ExitError
+		if errors.As(err, &ee) && ee.Code == ExitUserError {
 			return followUpRefused(err)
 		}
 		return err
@@ -58,10 +59,11 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	return err
 }
 
-// followUpStarted reports whether runID already launched, or holds the lock of
-// the branch its stored task names.
-func followUpStarted(ctx context.Context, env *cloudEnv, s *runstore.Store, slug, runID string, stored *task.Spec) (bool, error) {
-	prior, err := existingLaunch(ctx, env, s, &task.Spec{RunID: runID})
+// followUpStarted reports whether run already launched, or holds the lock of
+// the branch its stored task names. run carries what a backfilled launch.json
+// records.
+func followUpStarted(ctx context.Context, env *cloudEnv, s *runstore.Store, slug string, run *task.Spec, stored *task.Spec) (bool, error) {
+	prior, err := existingLaunch(ctx, env, s, run)
 	if err != nil || prior != nil || stored == nil {
 		return prior != nil, err
 	}
@@ -73,7 +75,7 @@ func followUpStarted(ctx context.Context, env *cloudEnv, s *runstore.Store, slug
 		return false, remote(err)
 	}
 	var h lock.Holder
-	return json.Unmarshal(data, &h) == nil && h.RunID == runID, nil
+	return json.Unmarshal(data, &h) == nil && h.RunID == run.RunID, nil
 }
 
 func followUpRefused(err error) error {
