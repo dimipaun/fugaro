@@ -1557,6 +1557,8 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 	// plans one — would otherwise report the previous root's deferral line in
 	// place of the reason it declined.
 	s.e.r.rootSkipped = false
+	s.e.r.extraCounts = infra.PlanCounts{}
+	defer s.addExtraCounts()
 	s.e.r.rootDeferred, s.e.r.rootDeferredLine = false, ""
 	if !s.isolate {
 		err := s.run(ctx)
@@ -1572,6 +1574,23 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 		res.Changes = prevChanges
 	}
 	return err
+}
+
+// addExtraCounts adds the stage's applies that res.Changes does not hold to
+// the stage's own copy of the counts.
+func (s *engineStage) addExtraCounts() {
+	x := s.e.r.extraCounts
+	if x == (infra.PlanCounts{}) {
+		return
+	}
+	if s.changes != nil {
+		x.Imports += s.changes.Imports
+		x.Creates += s.changes.Creates
+		x.Updates += s.changes.Updates
+		x.Deletes += s.changes.Deletes
+		x.Replaces += s.changes.Replaces
+	}
+	s.changes = &x
 }
 
 func (s *engineStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
@@ -3174,6 +3193,7 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, remote(err)
 	}
 	r.res.Applied = true
+	r.countExtra(infra.CountPlan(plan))
 	if haveBlock {
 		fmt.Fprintf(r.w, "the credentials service's audience is its own URL: %s\n", url)
 	}

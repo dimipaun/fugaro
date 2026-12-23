@@ -99,6 +99,27 @@ func TestResourcesTextAddsUp(t *testing.T) {
 	}
 }
 
+// A Firebase-root apply is counted on the summary and not in --json's changes.
+func TestFirebaseRootDeleteIsCounted(t *testing.T) {
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.Firebase,
+		run: func(context.Context) error {
+			r.res.Applied, r.res.Changes = true, &infra.PlanCounts{}
+			r.countExtra(infra.PlanCounts{Deletes: 1})
+			return nil
+		}}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 cloud resource changed"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
+	}
+	if *r.res.Changes != (infra.PlanCounts{}) {
+		t.Errorf("res.Changes = %+v, want it untouched", *r.res.Changes)
+	}
+}
+
 func TestCredentialsServiceSummary(t *testing.T) {
 	r := &initRun{o: &initOptions{}}
 	s := &engineStage{e: &initEngine{r: r}, name: initflow.CredentialsService,
