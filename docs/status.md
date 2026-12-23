@@ -130,7 +130,6 @@ As of 2026-12-23 (US Eastern), read from `main` at `bcddc1b47c` (release 0.47.0)
 | update-output | 19/19 | owner-run Checks 1410 and 1411, runnable on 0.44.0; P2b landed (the root is planned twice on a version change, D4443 amended) and is released in 0.45.0; docs/update-output |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
-| update-summary | 9/9 | owner-run Check 1575, after 0.47.0 and `fugaro update`; docs/update-summary |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
@@ -257,6 +256,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `bcddc1b47c` (release 0.47.0)
 | troubleshoot-issue | none |
 | update-executable-changes | none (1/1; T1 merged, #5890, ships in the release after 0.43.0; D4360–D4364 answered); docs/update-executable-changes |
 | update-from-anywhere | none (21/22 merged; Check 930 passed 2026-11-30; R-view-files only if raised, never raised; U11 is cancelled, not counted) |
+| update-summary | none (9/9; Check 1575 passed 2026-12-23) |
 | upgrade | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | voice | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | watch-queued | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

@@ -264,6 +264,33 @@ func TestASessionClosesAnyDecision(t *testing.T) {
 	}
 }
 
+// TestAnswerClosesADecisionWithNoRevision: answer is the line the breaker
+// notice prints, so it runs as printed — it takes no revision and no document.
+// Only a breaker question has a default answer.
+func TestAnswerClosesADecisionWithNoRevision(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOrchestratorState(t, f, personDecision("pick-a-repo"), personDecision("pick-a-branch"))
+
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo"); err == nil || !strings.Contains(err.Error(), "takes an answer") {
+		t.Fatalf("a person's question was answered with the breaker's default: %v", err)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo", "resume"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-branch", "main"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	after := storedOrchestratorState(t, f)
+	for id, want := range map[string]string{"pick-a-repo": "resume", "pick-a-branch": "main"} {
+		if d, ok := after.Decision(id); !ok || !d.Resolved() || d.Answer != want || d.By != orchestrator.Session {
+			t.Errorf("the decision %s is %+v, want answered %q by a session", id, d, want)
+		}
+	}
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "breaker-tripped-nope"); err == nil {
+		t.Error("answering a decision the node does not hold returned success")
+	}
+}
+
 // TestAnAgentSessionLandsTheSameOps (D1225 as amended 2026-11-29): a coding
 // agent's session is the case the fence existed for, and it is gone — the
 // marker in the environment changes nothing, because what keeps an approval
@@ -479,6 +506,20 @@ func TestPatchReadsTheDocumentStrictlyAndRefusesTheRest(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "-f") {
 		t.Errorf("the refusal does not name the flag the document comes from: %v", err)
+	}
+}
+
+// TestPatchRefusesATerminalStdin: -f - with nothing piped in would wait on the
+// terminal for a document nobody is typing, so it refuses at once instead.
+func TestPatchRefusesATerminalStdin(t *testing.T) {
+	newOrchestratorFixture(t)
+	pinStdinTerminal(t, true)
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", "-")
+	if err == nil {
+		t.Fatalf("a patch from a terminal stdin returned success:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "stdin is a terminal") {
+		t.Errorf("the refusal does not say why: %v", err)
 	}
 }
 

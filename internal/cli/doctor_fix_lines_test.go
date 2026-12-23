@@ -72,7 +72,7 @@ var doctorProseFixes = []string{
 	"fugaro update does not grant it: gcloud run jobs add-iam-policy-binding <job> --region us-east5 --member serviceAccount:orch@example.iam.gserviceaccount.com; then review the bindings above",
 	"run fugaro update, which moves the grant; if the row outlives it, remove it: gcloud iam service-accounts remove-iam-policy-binding signer@example.iam.gserviceaccount.com --member=user:a@example.com --role=roles/x",
 	"review before running: gcloud projects remove-iam-policy-binding proj-1234 --member=user:a@example.com --role=roles/admin",
-	"answer it: `fugaro orchestrator patch -f -`",
+	"answer it: `fugaro orchestrator answer q-1234`",
 }
 
 // TestEveryDoctorFixLineIsOneCommand: whatever a check's own Fix says, every
@@ -136,7 +136,7 @@ func TestDoctorOwnCommandIsTheOneCommand(t *testing.T) {
 		doctorProseFixes[1]: "",
 		doctorProseFixes[2]: "",
 		doctorProseFixes[3]: "",
-		doctorProseFixes[4]: "fugaro orchestrator patch -f -",
+		doctorProseFixes[4]: "fugaro orchestrator answer q-1234",
 		"/home/u/.local/state/fugaro/orchestrator.log is where the daemon writes what it says, and `fugaro orchestrator install` loads the unit again": "fugaro orchestrator install",
 		"the daily image check rebuilds it; to do it now, run `fugaro image build go`":                                                                 "fugaro image build go",
 		"fugaro image build go smokes the reference the entry names now":                                                                               "",
@@ -184,7 +184,7 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	checks := append(signers,
 		doctorCheck{ID: "token-signers-managed", Severity: "warning", Problem: "the managed deployer can sign here",
 			Fix: doctorProseFixes[0]},
-		doctorCheck{ID: "orchestrator-breaker", Severity: "warning", Problem: "a breaker question has held the orchestrator for 3 hours", Fix: breakerFix},
+		doctorCheck{ID: "orchestrator-breaker", Severity: "warning", Problem: "a breaker question has held the orchestrator for 3 hours", Fix: breakerFix("q-1234")},
 		doctorCheck{ID: "orchestrator-daemon", Severity: "warning", ownFix: true, Problem: "the login unit is loaded but its daemon is not running",
 			Fix: "/home/u/Library/Logs/fugaro/orchestrator.log is where the daemon writes what it says, and `fugaro orchestrator install` loads the unit again"},
 		doctorCheck{ID: "orchestrator-identity", Severity: "warning", Problem: "orch@proj-1234.iam.gserviceaccount.com does not hold the table",
@@ -199,13 +199,13 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	)
 	got := doctorDefaultOutput(t, checks)
 	for _, want := range []string{
-		"  fix: run `fugaro orchestrator patch -f -`\n",
+		"  fix: run `fugaro orchestrator answer q-1234`\n",
 		"  fix: run `fugaro orchestrator install`\n",
 		"  1 check ok; 2 findings in --all\n",
 		"To do\n" +
 			"  1. run `fugaro doctor --explain token-signers`\n" +
 			"  2. run `fugaro doctor --explain token-signers-managed`\n" +
-			"  3. run `fugaro orchestrator patch -f -`\n" +
+			"  3. run `fugaro orchestrator answer q-1234`\n" +
 			"  4. run `fugaro orchestrator install`\n" +
 			"  5. run `fugaro doctor --explain orchestrator-identity`\n" +
 			"  6. run `fugaro doctor --explain pools-legacy-open`\n" +
@@ -279,7 +279,7 @@ func TestDoctorOwnCommandsOfRealChecks(t *testing.T) {
 		reviewsMiss(t, warnRoot, "2026-11-02"),
 		reviewsMiss(t, infoRoot, "2026-10-30"),
 		doctorCheck{ID: runIndexIncompleteCheckID, Fix: runIndexFix},
-		doctorCheck{ID: "orchestrator-breaker", Fix: breakerFix},
+		doctorCheck{ID: "orchestrator-breaker", Fix: breakerFix("q-1234")},
 	)
 	extracted := 0
 	for _, c := range checks {

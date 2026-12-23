@@ -292,6 +292,20 @@ func TestARefusedResumeDoesNotHoldTheOthersBack(t *testing.T) {
 	}
 }
 
+// TestARefusedResumeIsNeverIdle: a node with nothing but pauses whose every
+// resume is refused is a daemon that cannot do what is due, so the breaker
+// counts it rather than reading the empty queue as idle.
+func TestARefusedResumeIsNeverIdle(t *testing.T) {
+	now := o6Now()
+	h, _, launcher := pauseHarnessOver(t, tickState(t, now, nil, nil), now, []orchestrator.PausedRun{
+		pauseOf(t, "acme/web", "20261107-090000-aaaa", dueNode(now), runstore.StatusPaused, ""),
+	}, "20261107-120500-beef")
+	launcher.refuse = errors.New("no room for another run")
+	if rep := h.step(); rep.ResumeErr == nil || rep.Outcome != orchestrator.CycleEmpty {
+		t.Errorf("a refused resume on an empty queue ended %q (resume error %v), want empty", rep.Outcome, rep.ResumeErr)
+	}
+}
+
 // TestANodeThisReleaseCannotReadIsNotResumed: the service's node is read by this
 // release, and a node carrying a member this release does not know is refused
 // rather than half-read (a pause spans a fugaro update, F36) — the pass carries

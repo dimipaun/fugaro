@@ -63,7 +63,7 @@ For each entry of `waits_on` (`repo`, `pr`, `publication`), the landing goes on 
 - `gh pr view <pr> --repo <repo> --json state` says it is merged;
 - some run of this pull request (`runs show` on each row of step 1) lists that publication's `name` under `bumped`, with `from` equal to the entry's `version`.
 
-When the upstream is merged but nothing bumped it because the run was launched by hand, give the person the line that bumps it, naming the released version: `fugaro run --pr N --repo <owner/name> "Replace the <publication> prerelease with the released <version>"`.
+When the upstream is merged but nothing bumped it because the run was launched by hand, give the person the line that bumps it: `fugaro run --pr N --repo <owner/name> --release-bump <publication>`.
 
 ## 2. Prepare the land
 
