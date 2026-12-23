@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,6 +145,7 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep}
+	neverChange := []string{"Naming the values a release behind left", layerRoutingStep, reviewSigningOrphansStep, "Checking the orchestrator state's size"}
 	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
 	if len(calls) != 16 {
 		t.Fatalf("%d tailStep calls, want 16", len(calls))
@@ -153,17 +155,18 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 		if !ok {
 			name = strings.Trim(c[1], `"`)
 		}
-		if tailSummaries[name] == "" {
-			t.Errorf("tail step %q has no summary", name)
+		silent := slices.Contains(neverChange, name)
+		if (tailSummaries[name] == "") != silent {
+			t.Errorf("tail step %q: summary %q, never changes %v", name, tailSummaries[name], silent)
 		}
-	}
-	if len(tailSummaries) != 16 {
-		t.Errorf("%d tail summaries, want 16", len(tailSummaries))
-	}
-	for name, sum := range tailSummaries {
 		if initflow.Group(name) == "" {
 			t.Errorf("tail step %q has no group", name)
 		}
+	}
+	if len(tailSummaries) != 12 {
+		t.Errorf("%d tail summaries, want 12", len(tailSummaries))
+	}
+	for name, sum := range tailSummaries {
 		if len(sum) > 60 {
 			t.Errorf("summary of %q is %d characters", name, len(sum))
 		}
