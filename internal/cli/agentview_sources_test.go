@@ -130,6 +130,10 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // is not a converge's read: converges reach the view through setProject, and
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
+	"init.go:flushShared":                                 "publishes the file as it is on disk, never the engine's view (R28)",
+	"project_destroy.go:runProjectDestroy":                "the owner's own command, never a converge: reads the project's own file alone",
+	"update_project_pins.go:pinBitbucketProjects":         "re-reads the file to move its generation record after pinning; steers nothing",
+	"update_project_pins.go:rewriteAtKeys":                "validates the file and the rewritten bytes before writing; steers nothing",
 	"projectcfg_publish.go:withMemoryChanges":             "reads the file only to tell which project keys the caller changed in memory; the publish source is the file's own bytes",
 	"models_use.go:craftEffortWrite":                      "validates the edited text before saving it; applies nothing",
 	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
@@ -214,6 +218,7 @@ var loaderReadAllow = map[string]string{
 // configWriteAllow is every writer of a marshalled Config outside writeLocalConfig.
 var configWriteAllow = map[string]string{
 	"init_orchestrator_stage.go:optProjectIn": "edits one personal key (orchestrator_daemon) of the file it reads",
+	"project_destroy.go:runProjectDestroy":    "turns the personal key orchestrator_daemon off in the project's own file, loaded without the view",
 	"restore.go:writeConfig":                  "restores a backup of the file the person chose",
 	"user.go:userSave":                        "writes the user's own edit of the file, key by key"}
 
@@ -250,6 +255,7 @@ func TestConfigReadsGoThroughTheSeam(t *testing.T) {
 // configRawAllow is every raw file call on a path named like a config path
 // outside the seam, with the file it really touches.
 var configRawAllow = map[string]string{
+	"update_grades_migrate.go:gradesRefusal":           "reads the raw file only to see whether the retired grades key can be cut; writes nothing",
 	"init.go:splitOneFile":                             "reads the file to split its local keys out and writes it back through the seam; steers nothing",
 	"init_layer_stage.go:writeEffort":                  "writes the local layer file, not the project config; the efforts go through writeCraftEfforts",
 	"update_grades_migrate.go:readFileGrades":          "reads the retired grades no type decodes any more, from the raw file",
