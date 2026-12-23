@@ -64,7 +64,7 @@ Build order: `waits-on` and `daemon-followup` side by side, then `release-bump`.
 
 | # | Question | Recommendation | Answer (2026-12-23) |
 | --- | --- | --- | --- |
-| D4920 | How the daemon starts the bump | The downstream item's own next attempt on its pull request, under its existing approval, as the stalled step does | As recommended. The spec's "queues (unapproved)" is dropped: an item cannot name a pull request to follow (F3). **Amended after review (F14):** `nextAttempt` starts no `review` item and would spend the approval's attempts, so the bump is its own action (`ActionBump`) on the item in `review`, under its standing approval and counted outside its attempts, as a ladder run is. The intent (the item's own follow-up, no new approval) is unchanged. |
+| D4920 | How the daemon starts the bump | The downstream item's own next attempt on its pull request, under its existing approval, as the stalled step does | As recommended. The spec's "queues (unapproved)" is dropped: an item cannot name a pull request to follow (F3). **Amended after review (F14):** `nextAttempt` starts no `review` item and would spend the approval's attempts, so the bump is its own action (`ActionBump`) on the item in `review`, under its standing approval and counted outside its attempts, as a ladder run is. The intent (the item's own follow-up, no new approval) is unchanged. Confirmed as amended by the owner 2026-12-23. |
 | D4921 | How long the bump waits for the release | `timeouts.release_wait` (30m), then halt to a person | **Halt fast, the daemon retries.** *Not the recommendation.* One short check; a release not out yet ends the try (status `succeeded`, outcome `release_pending`, not a halt) and the daemon launches it again later (D4924). |
 | D4922 | Where `waits_on` gets the upstream repo and PR | The launcher writes `repo` and `pr` into the publication input | As recommended. An older runner refuses the task (F10); the state moves 6 → 7. |
 | D4923 | Where "no landing while the upstream is open" is enforced | The `landing` skill now, and one shared predicate in the daemon's landing rules (stalled decision, triage gate, rung-3 gate) | As recommended. |
@@ -91,7 +91,7 @@ The owner's direction of 2026-12-23, before reconciling, settles the rest: `wait
 - **R12. Re-issue, refusal and a spent approval.** `Start` re-issues an intent that carries `PR` through `FollowUpLauncher`, never the item launcher, and the item launcher refuses a spec with `PR`. A typed refusal from `resolvePR` abandons the intent (`OutcomeAbandoned`), and its fold blocks the item with the refusal's reason, so a permanent refusal is not re-issued forever. A bump runs under the item's standing approval or, once spent, under `ladderCoveredAt`, as a ladder run does (D4920 amended).
 ## Open tensions and items
 
-- Confirm D4920 as amended after review (F14): the bump is its own action, `ActionBump`, rather than the item's next attempt through `nextAttempt`; the outcome the owner chose (no new approval, no attempt spent) is unchanged.
+None. D4920 as amended was confirmed by the owner on 2026-12-23.
 
 ## UNVERIFIED
 
