@@ -40,7 +40,9 @@
      "internal/config/prtitle.go",
      "internal/config/prtitle_test.go",
      "internal/config/validate.go",
-     "internal/config/layer.go"
+     "internal/config/layer.go",
+     "internal/config/config.go",
+     "internal/config/resolve.go"
     ]
    }
   },
@@ -82,7 +84,7 @@
   {
    "task": "T2",
    "needs": "T1",
-   "reason": "interface and one file: internal/config/layer.go; a contract would be T1"
+   "reason": "interface and two files: internal/config/layer.go, internal/config/config.go; a contract would be T1"
   },
   {
    "task": "T3",
