@@ -957,7 +957,7 @@ var tailSummaries = map[string]string{
 	"Publishing the project's admins":                  "published the project's admins",
 	"Checking the orchestrator state's size":           "checked the orchestrator state",
 	"Copying workflow secrets":                         "copied workflow secrets",
-	"Writing the installation's locations":             "locations",
+	"Writing the installation's locations":             "data locations recorded",
 	"Recording the credentials service's first deploy": "recorded the first service deploy",
 	"Backfilling run summaries":                        "backfilled run summaries",
 	"Folding the checkout's backlog":                   "folded the checkout's backlog",
@@ -1325,7 +1325,8 @@ func (r *initRun) writeRecordedLocations(record *localcfg.Locations, path string
 	if err != nil {
 		return false, err
 	}
-	if bytes.Equal(old, data) {
+	// old is the two halves joined, whose key order a fresh render does not have.
+	if sameConfig(path, old, data) {
 		return false, nil
 	}
 	if err := r.writeLocalConfig(&next, path, old, true); err != nil {
@@ -1618,6 +1619,12 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{Changed: true, Detail: s.did(), Summary: "set up this machine"}, nil
 	case !s.applied:
 		return initflow.Outcome{Detail: "No changes"}, nil
+	case s.name == initflow.CredentialsService:
+		detail := "applied"
+		if s.changes != nil {
+			detail += ": " + s.changes.String()
+		}
+		return initflow.Outcome{Changed: true, Detail: detail, Summary: "credentials service updated"}, nil
 	case s.changes != nil:
 		return initflow.Outcome{Changed: true, Detail: "applied: " + s.changes.String(), Summary: resourcesChanged(s.changes)}, nil
 	}
@@ -1625,16 +1632,20 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 }
 
 // resourcesChanged counts a replace once, though the plan counts it as a
-// create and a delete.
+// create and a delete. Only a plan of in-place updates reads "updated".
 func resourcesChanged(c *infra.PlanCounts) string {
-	return resourcesText(c.Imports + c.Creates + c.Updates + c.Deletes - c.Replaces)
+	return resourcesText(c.Imports+c.Creates+c.Updates+c.Deletes-c.Replaces, c.Imports+c.Creates+c.Deletes > 0)
 }
 
-func resourcesText(n int) string {
+func resourcesText(n int, changed bool) string {
+	noun, verb := "resources", "updated"
 	if n == 1 {
-		return "1 resource"
+		noun = "resource"
 	}
-	return fmt.Sprintf("%d resources", n)
+	if changed {
+		verb = "changed"
+	}
+	return fmt.Sprintf("%d cloud %s %s", n, noun, verb)
 }
 
 // ensureCredentialsService writes the installation's credentials service into
