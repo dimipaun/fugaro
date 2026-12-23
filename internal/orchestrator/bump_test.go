@@ -156,6 +156,9 @@ func TestBumpSkips(t *testing.T) {
 		"no launcher":    {tick: func(h *harness) { h.tick.FollowUp = nil }},
 		"kill switch":    {tick: func(h *harness) { h.tick.Caps.KillSwitch = true }},
 		"claimed":        {tick: func(h *harness) { h.tick.Claims = heldElsewhere{} }},
+		"paused": {state: func(s *orchestrator.State) {
+			s.Decisions = append(s.Decisions, orchestrator.Decision{ID: orchestrator.BreakerDecisionID + "-1", Question: "go on?", WaitingOn: orchestrator.OnPerson, At: bumpNow})
+		}},
 	} {
 		s := bumpState(t, bumpNow, 1)
 		if c.state != nil {
@@ -208,7 +211,9 @@ func TestBumpBusyBlocksAfter24h(t *testing.T) {
 	f.refuse = fmt.Errorf("%w: a pause stands", orchestrator.ErrFollowUpBusy)
 	h.step()
 	h.tick.Now = clockAt(bumpNow.Add(24*time.Hour - time.Second))
-	h.step()
+	if rep := h.step(); rep.Outcome != orchestrator.CycleInFlight {
+		t.Fatalf("a cycle waiting on a busy bump ended %q", rep.Outcome)
+	}
 	if w, _ := h.state().Item("wi-1"); w.Phase != orchestrator.PhaseReview {
 		t.Fatalf("blocked early: %+v", w)
 	}
@@ -216,7 +221,7 @@ func TestBumpBusyBlocksAfter24h(t *testing.T) {
 	h.step()
 	s := h.state()
 	w, _ := s.Item("wi-1")
-	if w.Phase != orchestrator.PhaseBlocked || !strings.Contains(w.Note, "24h") || !strings.Contains(w.Note, "a pause stands") || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+	if w.Phase != orchestrator.PhaseBlocked || !strings.Contains(w.Note, "24h") || strings.Contains(w.Note, "orchestrator:") || !strings.Contains(w.Note, "a pause stands") || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
 		t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
 	}
 }
@@ -238,7 +243,9 @@ func TestBumpWaitingIsNotRunning(t *testing.T) {
 	h, f = bumpHarness(t, s)
 	f.refuse = fmt.Errorf("%w: a pause stands", orchestrator.ErrFollowUpBusy)
 	h.tick.Caps.MaxRunning = 1
-	h.tick.Now = clockAt(bumpNow.Add(time.Minute))
+	h.mint.runs = []string{"20261107-120000-ffff"}
+	// Past ClaimTTL the bump's re-issue is planned first, and hands its slot on.
+	h.tick.Now = clockAt(bumpNow.Add(orchestrator.ClaimTTL))
 	h.step()
 	if len(h.launcher.asked) != 1 {
 		t.Fatalf("the waiting bump held the only slot: items %v", h.launcher.asked)
@@ -269,5 +276,67 @@ func TestBumpContextCap(t *testing.T) {
 	h.step()
 	if len(f.got) != 1 || len(f.got[0].Spec.Context) != 5 {
 		t.Fatalf("follow-ups %+v", f.got)
+	}
+}
+
+func TestBumpHeldWaitingIsNotAsked(t *testing.T) {
+	h, f := bumpHarness(t, bumpState(t, bumpNow, 1))
+	f.refuse = fmt.Errorf("%w: a pause stands", orchestrator.ErrFollowUpBusy)
+	h.step()
+	s := h.state()
+	s.Facts = map[string]orchestrator.Fact{orchestrator.HoldFactKey("wi-1"): {Value: "wait", By: orchestrator.Person}}
+	h, f = bumpHarness(t, s)
+	h.tick.Now = clockAt(bumpNow.Add(orchestrator.ClaimTTL))
+	h.step()
+	if len(f.got) != 0 {
+		t.Fatalf("a held item's bump was asked: %+v", f.got)
+	}
+}
+
+// busyFor is a launcher busy for one item's follow-ups.
+type busyFor struct {
+	followUps
+	item string
+}
+
+func (b *busyFor) LaunchFollowUp(ctx context.Context, req orchestrator.FollowUpRequest) error {
+	_ = b.followUps.LaunchFollowUp(ctx, req)
+	if req.Item.ID == b.item {
+		return orchestrator.ErrFollowUpBusy
+	}
+	return nil
+}
+
+// A busy bump plans the node again: the one re-issued beside it is not.
+func TestBumpReissuedOnceOverAReplan(t *testing.T) {
+	s := bumpState(t, bumpNow, 1)
+	other := s.WorkItems[0]
+	other.ID, other.Approved = "wi-2", nil
+	s.WorkItems = append(s.WorkItems, other)
+	s = mustApply(t, s, orchestrator.Person, "owner", bumpNow, approveOp("wi-2", orchestrator.SpecDigest(other)))
+	h, f := bumpHarness(t, s)
+	f.refuse = fmt.Errorf("%w: a pause stands", orchestrator.ErrFollowUpBusy)
+	h.step()
+	s = h.state()
+	h, _ = bumpHarness(t, s)
+	b := &busyFor{item: "wi-2"}
+	h.tick.FollowUp = b
+	h.tick.Now = clockAt(bumpNow.Add(orchestrator.ClaimTTL))
+	h.step()
+	if len(b.got) != 2 {
+		t.Fatalf("%d follow-ups asked, want each bump once", len(b.got))
+	}
+}
+
+// The inputs are what the pull request's own run was launched with.
+func TestBumpKeepsTheRunsPins(t *testing.T) {
+	for repo, want := range map[string]string{"owner/upstream": "1.0.0-old", "owner/elsewhere": "1.2.0-abc"} {
+		s := bumpState(t, bumpNow, 1)
+		s.Intents[0].PublicationInputs = []orchestrator.PublicationInput{{Name: "java-api", Version: "1.0.0-old", Run: "20261107-070000-dddd", Repo: repo, PR: 7}}
+		h, f := bumpHarness(t, s)
+		h.step()
+		if len(f.got) != 1 || f.got[0].Spec.PublicationInputs[0].Version != want {
+			t.Errorf("run's input from %s: %+v", repo, f.got)
+		}
 	}
 }

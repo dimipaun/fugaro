@@ -353,7 +353,7 @@ func planNode(s State, view RunView, caps Caps, now time.Time, counts Counts, pl
 			// exception: it was not counted as running, so it takes a slot.
 			if a, ok := recovery(s, view, w, it, now); ok {
 				if a.Kind == ActionReissue && it.isBump() {
-					if counts.Running+planned+1 > caps.MaxRunning {
+					if s.Holds(w.ID) || held[claimKey(s.AgentID, w)] || counts.Running+planned+1 > caps.MaxRunning {
 						continue
 					}
 					planned++
@@ -796,7 +796,7 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 	}
 	if errors.Is(err, ErrFollowUpBusy) {
 		if it, ok := openBump(s, spec.ItemID); ok && now.Sub(it.At) >= bumpBusyLimit {
-			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the bump could not start for 24h: " + safetext.OneLine(err.Error())}, now)
+			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the bump could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
 		}
 	}
 	return s, err

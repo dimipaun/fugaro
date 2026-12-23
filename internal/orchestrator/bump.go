@@ -130,6 +130,20 @@ func (d Starter) bumpSpec(ctx context.Context, s State, w WorkItem, pr int) (Spe
 	if err != nil {
 		return Spec{}, err
 	}
+	// What the item's own run was launched with is what its pull request pins,
+	// whatever the upstream published since.
+	for _, it := range s.Intents {
+		if it.RunID != w.RunID {
+			continue
+		}
+		for _, was := range it.PublicationInputs {
+			for i, in := range inputs {
+				if was.Name == in.Name && strings.EqualFold(was.Repo, in.Repo) {
+					inputs[i] = was
+				}
+			}
+		}
+	}
 	spec := SpecOf(w)
 	spec.PR, spec.PublicationInputs = pr, inputs
 	for _, in := range inputs {

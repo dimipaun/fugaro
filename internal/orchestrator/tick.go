@@ -1912,8 +1912,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 	if c.held == nil {
 		c.held = map[string]bool{}
 	}
-	// A busy follow-up is asked once a cycle, however often the node is planned.
-	busy := map[string]bool{}
+	// A follow-up is asked once a cycle, however often the node is planned.
+	asked := map[string]bool{}
 	for {
 		actions, planned := planNode(c.state, view, c.tick.Caps, c.now, c.counts, c.planned, c.paused, c.cross, c.held)
 		bumps, planned, err := c.bumps(ctx, starter, view, planned)
@@ -1930,10 +1930,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			// A bump holds a slot when it is planned, its re-issue included.
 			_, reissued := openBump(c.state, a.ItemID)
 			slot := a.Kind == ActionLaunch || a.Kind == ActionRetry || a.Kind == ActionBump || a.Kind == ActionReissue && reissued
-			if busy[a.ItemID] {
-				if slot {
-					c.planned--
-				}
+			if asked[a.ItemID] {
 				continue
 			}
 			if c.repoIsUnreadable(a) {
@@ -1986,10 +1983,16 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
 				c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
-				busy[a.ItemID] = true
+				// The slot goes to other work: the node is planned again
+				// without this one.
+				asked[a.ItemID] = true
+				if w, ok := c.state.Item(a.ItemID); ok {
+					c.held[claimKey(c.state.AgentID, w)] = true
+				}
 				if slot {
 					c.planned--
 				}
+				skipped = true
 				continue
 			}
 			if err != nil {
@@ -2013,6 +2016,12 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			}
 			c.state = next
 			c.rep.Carried++
+			if a.Kind == ActionReissue {
+				asked[a.ItemID] = true
+				if w, ok := c.state.Item(a.ItemID); ok && slot {
+					c.held[claimKey(c.state.AgentID, w)] = true
+				}
+			}
 		}
 		if !skipped {
 			return nil
