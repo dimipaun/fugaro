@@ -1071,3 +1071,83 @@ func TestTriageTriesTheOutcomesInTheFixedOrder(t *testing.T) {
 		t.Errorf("the table holds %d inputs that match more than one outcome, and the order is only tested by those", overlapping)
 	}
 }
+
+// upstreamCases are a downstream's upstream in each state R8 tells apart: held
+// is whether a landing must be refused.
+var upstreamCases = []struct {
+	name  string
+	phase orchestrator.Phase // "" is an upstream the state does not carry
+	bump  *orchestrator.BumpState
+	held  bool
+}{
+	{name: "open upstream", phase: orchestrator.PhaseReview, bump: &orchestrator.BumpState{Bumped: true}, held: true},
+	{name: "missing upstream", held: true},
+	{name: "unbumped, never tried", phase: orchestrator.PhaseDone, held: true},
+	{name: "unbumped, done as a draft", phase: orchestrator.PhaseDone, bump: &orchestrator.BumpState{Done: true}, held: true},
+	{name: "merged and bumped", phase: orchestrator.PhaseDone, bump: &orchestrator.BumpState{Done: true, Bumped: true}},
+}
+
+// downstreamState is a downstream taking a publication of "wi-up".
+func downstreamState(phase orchestrator.Phase, bump *orchestrator.BumpState) (orchestrator.State, orchestrator.WorkItem) {
+	w := workItemOf("wi-down")
+	w.PublicationsFrom, w.Bump = []string{"wi-up:lib"}, bump
+	var s orchestrator.State
+	if phase != "" {
+		up := workItemOf("wi-up")
+		up.Phase = phase
+		s.WorkItems = append(s.WorkItems, up)
+	}
+	s.WorkItems = append(s.WorkItems, w)
+	return s, w
+}
+
+func testTriageMergeUpstream(t *testing.T, match string) {
+	for _, tc := range upstreamCases {
+		if !strings.Contains(tc.name, match) {
+			continue
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			in := mergeable()
+			in.State, in.Item = downstreamState(tc.phase, tc.bump)
+			// A held run is only waiting: never restarted, even with a finding
+			// that loops.
+			for _, looping := range []bool{false, true} {
+				if looping {
+					in.Record.Triage = &runstore.TriageRecord{Rounds: []runstore.TriageRound{round(1, "k1"), round(2, "k1")}}
+					in.Findings = findingsOf(orchestrator.Finding{Severity: orchestrator.SeverityLow, Path: triageRoutine, Key: "k1"})
+				}
+				want := orchestrator.MergeAsIs
+				if tc.held {
+					want = orchestrator.RecommendOnly
+				}
+				if out := orchestrator.Triage(in); out.Kind != want {
+					t.Fatalf("looping=%v: the rule answered %+v, want %s", looping, out, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTriageMergeRefusesOpenUpstream(t *testing.T) { testTriageMergeUpstream(t, "") }
+
+func TestTriageMergeRefusesUnbumped(t *testing.T) { testTriageMergeUpstream(t, "unbumped") }
+
+// TestTickTriageMergeRefusesOpenUpstream: the cycle hands the rule its own
+// state, so a reader that says nothing of upstreams cannot merge past one.
+func TestTickTriageMergeRefusesOpenUpstream(t *testing.T) {
+	now := o6Now()
+	const run = "20261106-090000-aaaa"
+	down, intent := o6OpenItem("wi-down", run, now.Add(-30*time.Hour), now.Add(-20*time.Hour))
+	down.PublicationsFrom = []string{"wi-up:lib"}
+	up := workItemOf("wi-up")
+	up.Phase = orchestrator.PhaseReview
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, down}, []orchestrator.Intent{intent}), now)
+	h.reader.reports = []orchestrator.RunReport{{RunID: run, Started: true}}
+	stub := &triageStub{input: mergeable()}
+	h.tick.Triage = orchestrator.TriageSeams{Read: stub, Act: stub, Log: stub}
+
+	h.step()
+	if len(stub.targets) != 1 || len(stub.merged) != 0 {
+		t.Fatalf("triaged %d run(s) and merged %+v, want one and none", len(stub.targets), stub.merged)
+	}
+}

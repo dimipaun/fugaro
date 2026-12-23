@@ -16,11 +16,11 @@ import (
 
 const upstreamRun = "20261117-040000-aaaa"
 
-// publicationState is contextState with "b" taking a's "api".
 func taskInput(in orchestrator.PublicationInput) task.PublicationInput {
-	return task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run}
+	return task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run, Repo: in.Repo, PR: in.PR}
 }
 
+// publicationState is contextState with "b" taking a's "api".
 func publicationState(phase orchestrator.Phase) (orchestrator.State, orchestrator.Action) {
 	s, a := contextState(phase, "acme/lib@item:a")
 	b := &s.WorkItems[1]
@@ -32,12 +32,12 @@ func publicationState(phase orchestrator.Phase) (orchestrator.State, orchestrato
 
 func upstreamRecordWith(pubs ...runstore.Publication) orchestrator.UpstreamRead {
 	return func(context.Context, string, []string) (*runstore.Record, error) {
-		return &runstore.Record{RunID: upstreamRun, PushedHead: strings.Repeat("a", 40), Publications: pubs}, nil
+		return &runstore.Record{RunID: upstreamRun, PushedHead: strings.Repeat("a", 40), PR: &runstore.PRRef{Number: 7}, Publications: pubs}, nil
 	}
 }
 
 func TestLauncherPublicationsFrom(t *testing.T) {
-	want := []task.PublicationInput{{Name: "api", Version: "1.2.0", Run: upstreamRun}}
+	want := []task.PublicationInput{{Name: "api", Version: "1.2.0", Run: upstreamRun, Repo: "acme/lib", PR: 7}}
 	for name, phase := range map[string]orchestrator.Phase{"at review": orchestrator.PhaseReview, "merged": orchestrator.PhaseDone} {
 		t.Run(name, func(t *testing.T) {
 			f := newLauncherFixture(t)

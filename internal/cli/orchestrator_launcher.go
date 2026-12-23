@@ -440,7 +440,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 	}
 	var inputs []task.PublicationInput
 	for _, in := range spec.PublicationInputs {
-		inputs = append(inputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run})
+		inputs = append(inputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run, Repo: in.Repo, PR: in.PR})
 	}
 	if !slices.Equal(inputs, ts.PublicationInputs) {
 		return userErr("run %s/%s: the stored task and its item disagree about the publication inputs; nothing was started", slug, ts.RunID)
@@ -775,7 +775,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// Set before the gates, which judge a task's context repositories.
 	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
 	for _, in := range spec.PublicationInputs {
-		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run})
+		ts.PublicationInputs = append(ts.PublicationInputs, task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run, Repo: in.Repo, PR: in.PR})
 	}
 	if l.chain != nil {
 		if err := followUpFields(ts, spec, l.chain); err != nil {

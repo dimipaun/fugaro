@@ -210,14 +210,52 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	if !read.Read || read.PRNumber <= 0 {
 		return nil
 	}
-	switch d := stalled.Decide(stalled.PR{Runs: read.Runs, SecurityPath: read.SecurityPath}); d.Kind {
+	open, unbumped := upstreamHolds(c.state, w)
+	switch d := stalled.Decide(stalled.PR{Runs: read.Runs, SecurityPath: read.SecurityPath, UpstreamOpen: open, Unbumped: unbumped}); d.Kind {
 	case stalled.Launch:
 		return c.stalledFollowUp(ctx, w, read)
 	case stalled.Land:
 		return c.stalledLand(ctx, w, read)
 	default:
-		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
+		note, question := stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs)
+		if d.Reason == stalled.ReasonUpstream {
+			refs := " " + strings.Join(append(open, unbumped...), ", ")
+			note, question = note+refs, question+" Upstream:"+refs+"."
+		}
+		return c.stalledStop(ctx, w, note, question)
 	}
+}
+
+// upstreamHolds is what holds w's landing, read off the node alone and never
+// off w's own record (R8): its publications_from upstreams not done, and those
+// done while w is not bumped. An upstream the node does not carry is open.
+func upstreamHolds(s State, w WorkItem) (open, unbumped []string) {
+	for _, entry := range w.PublicationsFrom {
+		id, name, _ := strings.Cut(entry, ":")
+		up, ok := s.Item(id)
+		done := ok && up.Phase == PhaseDone
+		if done && w.Bump != nil && w.Bump.Bumped {
+			continue
+		}
+		ref := id
+		if ok {
+			ref = up.Repo
+		}
+		// The upstream's number is what an attempt of w's was launched with.
+		for _, it := range s.Intents {
+			for _, in := range it.PublicationInputs {
+				if IntentItem(it.ID) == w.ID && in.Name == name && in.PR > 0 {
+					ref = in.Repo + "#" + strconv.Itoa(in.PR)
+				}
+			}
+		}
+		if done {
+			unbumped = append(unbumped, ref)
+		} else {
+			open = append(open, ref)
+		}
+	}
+	return open, unbumped
 }
 
 // stalledFollowUp starts the follow-up the rule asked for: the item's next
@@ -430,6 +468,8 @@ func stalledStopReason(r stalled.Reason) string {
 		return "it is a security path, and only a person may land one"
 	case stalled.ReasonKeptDraft:
 		return "kept a draft on request (`--draft`); a person decides"
+	case stalled.ReasonUpstream:
+		return "an upstream is not merged, or its release is not yet taken"
 	default:
 		return "no run of ours is on it"
 	}
