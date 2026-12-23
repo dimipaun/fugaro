@@ -661,6 +661,9 @@ type run struct {
 	// only ever created if absent, never overwritten (design §4.7).
 	owned  bool
 	caches []cacheSlot // the cache entries restored, for writeback
+	// secretBuild is set once a build holds a publication secret: it may have
+	// written it under a cached path, which a later run's agent would restore.
+	secretBuild bool
 	// lazy holds the entries with shards, restored when a shard runs
 	// (cachelazy.go); lazyMu guards it and caches against the hook.
 	lazy      []cacheSlot

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"gocloud.dev/blob"
+
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -118,5 +120,29 @@ func TestPublishDraftPublishesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(built); err == nil || len(rec.Publications) != 0 {
 		t.Errorf("a draft run published: %+v", rec.Publications)
+	}
+}
+
+// TestPublishSecretBuildWritesNoCache: a build that held a secret may have put
+// it under a cached path, so the run writes no cache.
+func TestPublishSecretBuildWritesNoCache(t *testing.T) {
+	cfg := strings.Replace(cacheYAML, "    timeouts:", `    publications:
+      - names: [lib]
+        build: ['mkdir -p "$HOME/.fugaro-test-cache" && echo "$REGISTRY_DEPLOY" > "$HOME/.fugaro-test-cache/settings"']
+        version: ['echo 1.0.0']
+        secrets: [{name: registry-deploy, env: REGISTRY_DEPLOY}]
+    timeouts:`, 1)
+	h := newHarness(t, cfg, &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main",
+		Workflow: "app", Task: "Add a feature", Publish: []string{"lib"}})
+	h.deps.Env = append(h.deps.Env, "REGISTRY_DEPLOY="+publishSecretValue)
+	b := withBucket(h)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	mustReady(t, rec, err)
+	if len(rec.Publications) != 1 || rec.Publications[0].Status != runstore.PublicationPublished {
+		t.Fatalf("publications = %+v", rec.Publications)
+	}
+	it := b.List(&blob.ListOptions{Prefix: "cache/"})
+	if obj, err := it.Next(context.Background()); err == nil {
+		t.Fatalf("a run that built with a secret wrote a cache: %s", obj.Key)
 	}
 }

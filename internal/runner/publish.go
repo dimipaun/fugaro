@@ -75,6 +75,10 @@ func (r *run) publishUnfenced() string {
 }
 
 func (r *run) publishEntry(ctx context.Context, p config.Publication) {
+	if ctx.Err() != nil {
+		r.failPublication(p.Names, "", errors.New("not published: the finalize reserve ran out (timeouts.finalize_reserve)"))
+		return
+	}
 	sha := r.rec.PushedHead
 	version, err := r.publicationVersion(ctx, p)
 	if err != nil {
@@ -210,6 +214,7 @@ func (r *run) buildPublication(ctx context.Context, p config.Publication) error 
 		if len(value) < minSecretLen {
 			return fmt.Errorf("secret %s is shorter than %d bytes, so it cannot be redacted safely", s.Env, minSecretLen)
 		}
+		r.secretBuild = true
 		r.addSecret(value)
 		if s.File {
 			path, err := r.writeSecretFile(s.Env, value)

@@ -13,6 +13,7 @@ import (
 
 	"gocloud.dev/blob/memblob"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 	"github.com/dimipaun/fugaro/internal/procgroup"
@@ -92,6 +93,15 @@ func TestPublishUnfencedRefused(t *testing.T) {
 	r.d.Local = false
 	r.publish(context.Background())
 	if p := r.rec.Publications; len(p) != 1 || p[0].Status != runstore.PublicationFailed || !strings.Contains(p[0].Reason, "unfenced") || p[0].Version != "" {
+		t.Fatalf("publications = %+v", p)
+	}
+
+	// Through the gateway, but one stage ran on an account of its own.
+	mixed := publishRun(t)
+	mixed.d.Local, mixed.gwAgent = false, &agent.Gateway{}
+	mixed.mixedStages = map[string]string{"review": "team-a"}
+	mixed.publish(context.Background())
+	if p := mixed.rec.Publications; len(p) != 1 || p[0].Status != runstore.PublicationFailed || !strings.Contains(p[0].Reason, "account of its own") {
 		t.Fatalf("publications = %+v", p)
 	}
 }
