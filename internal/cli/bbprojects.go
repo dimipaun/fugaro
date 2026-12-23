@@ -79,6 +79,13 @@ func (b *bbProjects) Want(patterns []string, repos ...string) {
 	}
 }
 
+// seed records an answer the command already holds, so it is not asked for.
+func (b *bbProjects) seed(canonical string, p projectpolicy.RepoProject) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.got[canonical] = p
+}
+
 // isCanonical reports whether projectpolicy.Canonical returns repo unchanged.
 // Any other name is never asked for: the service refuses its whole batch.
 func isCanonical(repo string) bool {

@@ -99,13 +99,30 @@ func TestReposBulkDoesNotAskAboutEnrolled(t *testing.T) {
 }
 
 func TestReposBulkSharedLookupFails(t *testing.T) {
-	const entry = "bitbucket/ws/one/*" // the listing is the whole workspace
-	w := newBulkWorld(t, entry)
-	w.serve(t, nil, wsProjects, 0)
+	// Named, so no listing answers for them.
+	const one, two = "bitbucket/ws/app-one", "bitbucket/ws/app-two"
+	w := newBulkWorld(t, "bitbucket/ws/one/*")
 	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
-	out, errOut, _ := w.bulk(t, "bitbucket/ws/*")
-	if !strings.Contains(out, "bitbucket/ws/app-one: unread:") || w.openedOf("bitbucket/ws/app-one") != 0 {
+	out, errOut, _ := w.bulk(t, one, two)
+	if !strings.Contains(out, one+": unread:") || w.openedOf(one) != 0 {
 		t.Errorf("a failed lookup is not unread:\n%s%s", out, errOut)
+	}
+}
+
+// Listed repositories that cannot be enrolled cost no lookup, so they cannot
+// keep the others from being enrolled.
+func TestReposBulkListedWithoutFugaroYAMLAsksNothing(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/one/*", "bitbucket/ws/two/*")
+	w.noYAML["bitbucket/ws/app-one"] = true
+	w.serve(t, nil, wsProjects[1:], 0)
+	f := &fakeProjects{err: errors.New("boom")}
+	useFakeProjects(t, f)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil || !strings.Contains(out, "bitbucket/ws/app-one: skipped: no fugaro.yaml") || !strings.Contains(out, "bitbucket/ws/app-two: done: enrolled") {
+		t.Errorf("%v\n%s%s", err, out, errOut)
+	}
+	if len(f.asked) != 0 {
+		t.Errorf("asked for what the listing says: %v", f.asked)
 	}
 }
 
