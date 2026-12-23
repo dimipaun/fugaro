@@ -97,7 +97,7 @@ func seedPublishRoot(t *testing.T, f *cloudFixture) *task.Spec {
 	t.Helper()
 	root := firstRunSpec(rootID)
 	root.Publish = []string{"api"}
-	root.PublicationInputs = []task.PublicationInput{{Name: "lib", Version: "1.2.3", Run: "20261018-120000-abcd"}}
+	root.PublicationInputs = []task.PublicationInput{{Name: "lib", Version: "1.2.3", Run: wallRunIDAt(3, "120000", "abcd")}}
 	seedSpec(t, f, root, false)
 	rec := prRecord(rootID, "", 7, 1)
 	rec.StartedAt = time.Now().Add(-72 * time.Hour)
