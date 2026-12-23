@@ -267,6 +267,37 @@ func TestPoolShapesAreStable(t *testing.T) {
 			}
 		}
 
+		// A member the bundle read answered for carries in_bundle, and it is
+		// optional: a member nobody read the bundle for leaves the key out
+		// rather than writing a false about a bundle nobody read -- absent, not
+		// false, which is the "unknown" a reader draws (R2, D4153).
+		held := true
+		withBundle, err := json.Marshal(routing.PoolListDoc{
+			Project: "fugaro",
+			Pools: []routing.PoolEntry{{
+				Name:      "team",
+				Rule:      routing.RuleOrdered,
+				Principal: routing.Principal{Kind: routing.PrincipalProject, ID: "fugaro"},
+				Members:   []routing.PoolMember{{Name: "claude-work", State: "available", InBundle: &held}},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("a pool listing whose member carries in_bundle does not marshal: %v", err)
+		}
+		bundleMember := mustObject(t, mustObject(t, withBundle, "pools", 0), "members", 0)
+		assertMembers(t, "a pool member the bundle read answered for", bundleMember,
+			"name", "state", "next_reset", "usage", "headroom", "in_bundle")
+		if got := string(mustObject(t, bundleMember, "in_bundle")); got != "true" {
+			t.Errorf("a member the bundle holds writes in_bundle %s, and it is true", got)
+		}
+		var bareKeys map[string]json.RawMessage
+		if err := json.Unmarshal(bareMember, &bareKeys); err != nil {
+			t.Fatalf("reading a pool member as an object: %v", err)
+		}
+		if _, ok := bareKeys["in_bundle"]; ok {
+			t.Errorf("a member nobody read the bundle for writes in_bundle, and its absence is how a reader knows")
+		}
+
 		// A project with no pool says so with an empty list and never with a
 		// null: "there are none" is a fact a reader draws, and a null is a
 		// document that never said which it meant. The document is built by three
