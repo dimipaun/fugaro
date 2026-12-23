@@ -948,6 +948,12 @@ type initRun struct {
 	// (repositoryStage's did). "" on every other path, which is every path that
 	// applied a root.
 	enrolmentNote string
+	// localWrites, rootsRetired and repoEdits are what the repository stage
+	// reads to tell a change from a re-run: local config writes, repository
+	// roots retired, and each repository entry "added", "removed" or "updated".
+	localWrites  int
+	rootsRetired int
+	repoEdits    map[string]string
 	// licence is the licence renewal job as the installation root's last
 	// completion decided it (licenceJob): the block that root's plan is written
 	// from, and nil where this installation deploys no coordinator job. It is
@@ -6518,6 +6524,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
 	}
+	r.noteLocalWrite(old, data)
 	fmt.Fprintf(r.stageDetail(), "wrote %s\n", path)
 	for _, note := range migrationNotes {
 		fmt.Fprintf(r.stageDetail(), "note: %s\n", note)

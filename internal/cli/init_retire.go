@@ -901,6 +901,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// retirement never reaches — the hold returns above — which is what keeps
 	// the run in flight on one of those jobs admitted (rootRetireHolds).
 	r.forgetRetiredRepoJobAccounts(lc, spec.Name)
+	r.rootsRetired++
 	return nil
 }
 

@@ -630,10 +630,12 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 	if e.lc.Repos == nil {
 		e.lc.Repos = map[string]localcfg.Repo{}
 	}
-	e.lc.Repos[repoConfigKey(e.lc, tg.repo)] = localcfg.Repo{
+	key := repoConfigKey(e.lc, tg.repo)
+	e.lc.Repos[key] = localcfg.Repo{
 		Provider:  tg.cfg.Git.Provider,
 		Workflows: slices.Sorted(maps.Keys(tg.cfg.Workflows)),
 	}
+	e.repo.onboards = key
 }
 
 // recordCredentialsServiceReady makes the ONE repository entry whose root this
