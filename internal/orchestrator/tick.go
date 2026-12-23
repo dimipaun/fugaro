@@ -2068,7 +2068,7 @@ func (c *cycle) outcome() CycleOutcome {
 		return c.rep.DecideOutcome
 	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
-	case c.rep.ResumeErr == nil && !c.anyNode(hasActionableWork):
+	case c.rep.ResumeErr == nil && !c.anyNode(func(s State) bool { return hasActionableWork(s, c.cross) }):
 		return CycleIdle
 	}
 	return CycleEmpty
@@ -2076,21 +2076,27 @@ func (c *cycle) outcome() CycleOutcome {
 
 // hasActionableWork reports whether the node holds an item the daemon could
 // start or is waiting on: one a run is moving through, one the ladder still
-// carries, or one the plan would start (nextAttempt). A held item, a drifted
-// spec or a spent allowance waits on a person, not on the daemon.
-func hasActionableWork(s State) bool {
+// carries and has not handed to a person, or one the plan would start
+// (nextAttempt). A held item, a drifted spec, a spent allowance or an open
+// ladder question waits on a person, not on the daemon.
+func hasActionableWork(s State, other crossPhases) bool {
 	for _, w := range s.WorkItems {
 		switch {
 		case w.Phase == PhaseRunning, w.Phase == PhaseReview:
 			return true
-		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled && !s.Holds(w.ID):
+		case w.Escalation != nil && w.Phase != PhaseDone && w.Phase != PhaseCancelled && !s.Holds(w.ID) && !ladderAsked(s, w.ID):
 			return true
 		}
-		if _, ok := nextAttempt(s, nil, w); ok {
+		if _, ok := nextAttempt(s, other, w); ok {
 			return true
 		}
 	}
 	return false
+}
+
+func ladderAsked(s State, itemID string) bool {
+	d, ok := s.Decision(ladderQuestionID(itemID))
+	return ok && !d.Resolved()
 }
 
 // commit writes a state this cycle derived — to the node the cycle is working

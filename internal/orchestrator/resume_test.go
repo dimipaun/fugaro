@@ -287,11 +287,22 @@ func TestARefusedResumeDoesNotHoldTheOthersBack(t *testing.T) {
 	if rep.ResumeErr == nil {
 		t.Errorf("the launcher's refusal is not in the report: %+v", rep)
 	}
-	if rep.Outcome == orchestrator.CycleIdle {
-		t.Errorf("a cycle whose resume was refused ended idle, which the breaker never counts")
-	}
 	if len(launcher.asked) != 2 {
 		t.Errorf("the launcher was asked about %d pause(s), want both: one refusal must not hold the others back", len(launcher.asked))
+	}
+}
+
+// TestARefusedResumeIsNeverIdle: a node with nothing but pauses whose every
+// resume is refused is a daemon that cannot do what is due, so the breaker
+// counts it rather than reading the empty queue as idle.
+func TestARefusedResumeIsNeverIdle(t *testing.T) {
+	now := o6Now()
+	h, _, launcher := pauseHarnessOver(t, tickState(t, now, nil, nil), now, []orchestrator.PausedRun{
+		pauseOf(t, "acme/web", "20261107-090000-aaaa", dueNode(now), runstore.StatusPaused, ""),
+	}, "20261107-120500-beef")
+	launcher.refuse = errors.New("no room for another run")
+	if rep := h.step(); rep.ResumeErr == nil || rep.Outcome != orchestrator.CycleEmpty {
+		t.Errorf("a refused resume on an empty queue ended %q (resume error %v), want empty", rep.Outcome, rep.ResumeErr)
 	}
 }
 

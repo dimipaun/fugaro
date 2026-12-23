@@ -304,7 +304,7 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 			case len(args) == 2:
 				answer = args[1]
 			case !strings.HasPrefix(args[0], orchestrator.BreakerDecisionID+"-"):
-				return userErr("%s is not a breaker question, so it takes an answer: fugaro orchestrator answer %s \"<answer>\"", safetext.Field(args[0]), safetext.Field(args[0]))
+				return userErr("%s is not a breaker question, so it takes an answer: pass it after the id", safetext.Field(args[0]))
 			}
 			o.answer = true
 			return applyOrchestratorPatch(cmd, &o, orchestrator.Patch{Ops: []orchestrator.Op{{

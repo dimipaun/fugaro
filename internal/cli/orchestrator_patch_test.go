@@ -286,7 +286,7 @@ func TestAnswerClosesADecisionWithNoRevision(t *testing.T) {
 			t.Errorf("the decision %s is %+v, want answered %q by a session", id, d, want)
 		}
 	}
-	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "no-such-question"); err == nil {
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "breaker-tripped-nope"); err == nil {
 		t.Error("answering a decision the node does not hold returned success")
 	}
 }
