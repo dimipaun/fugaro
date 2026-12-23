@@ -47,6 +47,19 @@ func wantFollowUpRefused(t *testing.T, f *launcherFixture, l *orchestratorFollow
 	}
 }
 
+// A busy refusal passes by itself, so the item is not blocked for it.
+func wantFollowUpBusy(t *testing.T, f *launcherFixture, l *orchestratorFollowUpLauncher, req orchestrator.FollowUpRequest, want string) {
+	t.Helper()
+	n := len(f.run.Executions())
+	err := l.LaunchFollowUp(context.Background(), req)
+	if !errors.Is(err, orchestrator.ErrFollowUpBusy) || errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want busy with %q", err, want)
+	}
+	if len(f.run.Executions()) != n {
+		t.Fatal("a busy follow-up started a run")
+	}
+}
+
 func TestOrchestratorFollowUpTask(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	if err := l.LaunchFollowUp(context.Background(), req); err != nil {
@@ -76,14 +89,14 @@ func TestOrchestratorFollowUpRefusesRunning(t *testing.T) {
 	writeRecord(t, f.cloudFixture, active, &runstore.Record{Version: 1, RunID: active, Repo: "acme/app", Execution: exec,
 		Status: runstore.StatusRunning, Stage: "implement", Branch: "fugaro/" + rootID, PR: &runstore.PRRef{Number: 7},
 		StartedAt: time.Now(), FollowUp: &runstore.FollowUp{PR: 7, PreviousRun: rootID}})
-	wantFollowUpRefused(t, f, l, req, "still")
+	wantFollowUpBusy(t, f, l, req, "still")
 }
 
 func TestOrchestratorFollowUpRefusesPaused(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	paused := wallRunIDAt(0, "000100", "bbbb")
 	seedFollowUp(t, f.cloudFixture, paused, rootID, rootID, time.Now(), runstore.StatusPaused, true)
-	wantFollowUpRefused(t, f, l, req, "paused")
+	wantFollowUpBusy(t, f, l, req, "paused")
 }
 
 func TestOrchestratorFollowUpRefusesForeignBranch(t *testing.T) {
@@ -97,7 +110,7 @@ func TestOrchestratorFollowUpRefusesForeignBranch(t *testing.T) {
 func TestOrchestratorFollowUpRefusesHeldLock(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	holdBranch(t, f, wallRunIDAt(0, "000100", "bbbb"))
-	wantFollowUpRefused(t, f, l, req, "branch busy")
+	wantFollowUpBusy(t, f, l, req, "branch busy")
 }
 
 func holdBranch(t *testing.T, f *launcherFixture, runID string) {
@@ -116,8 +129,8 @@ func TestOrchestratorFollowUpFailedReadIsNotARefusal(t *testing.T) {
 	_, l, req := followUpFixture(t)
 	_ = l.base.env.bucket.Close()
 	err := l.LaunchFollowUp(context.Background(), req)
-	if err == nil || errors.Is(err, orchestrator.ErrFollowUpRefused) {
-		t.Fatalf("err = %v, want a plain failure", err)
+	if !errors.Is(err, orchestrator.ErrFollowUpBusy) || errors.Is(err, orchestrator.ErrFollowUpRefused) {
+		t.Fatalf("err = %v, want busy", err)
 	}
 }
 
@@ -209,7 +222,7 @@ func TestOrchestratorFollowUpResolveFailureIsNotARefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := l.LaunchFollowUp(context.Background(), req)
-	if err == nil || errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), "permission denied") {
+	if !errors.Is(err, orchestrator.ErrFollowUpBusy) || errors.Is(err, orchestrator.ErrFollowUpRefused) || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("err = %v, want a failed read", err)
 	}
 }
@@ -241,4 +254,11 @@ func TestOrchestratorFollowUpRefusesRecipeModes(t *testing.T) {
 			t.Errorf("%s: err = %v", tc.name, err)
 		}
 	}
+}
+
+// A lock only a person can clear is not one a later cycle gets past.
+func TestOrchestratorFollowUpRefusesOversizedLock(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	putBuildObject(t, f.cloudFixture, lock.Key(appSlug, "fugaro/"+rootID), make([]byte, 2<<20))
+	wantFollowUpRefused(t, f, l, req, "larger than fugaro reads")
 }

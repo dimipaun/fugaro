@@ -20,6 +20,11 @@ const abandonEditedSpec = "the attempt was abandoned: the item's spec is not the
 // says what actually closed the attempt — it is the sentence a person reads.
 const abandonReplacedApproval = "the attempt was abandoned: a person approved the item again since, so nothing was started under its run id and nothing will be"
 
+// abandonBumpReapproved closes a bump the item was approved again over before
+// it started. The pull request is open, so the item stays in review and is
+// bumped under the new approval.
+const abandonBumpReapproved = "the bump was abandoned: a person approved the item again since; it is bumped again under the new approval"
+
 // abandonFinishedItem is the other reason: the item is done or cancelled, and a
 // finished item never leaves its phase, so an attempt of it that never started
 // is closed rather than launched. A cancellation is a person stopping the work,
@@ -121,7 +126,7 @@ func dependenciesMet(s State, other crossPhases, w WorkItem) bool {
 func approvalAttempts(s State, itemID string, at time.Time) ([]Intent, Digest, bool) {
 	var attempts []Intent
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(at) && !it.isBump() {
 			attempts = append(attempts, it)
 		}
 	}
@@ -154,7 +159,7 @@ func approvalAts(s State, itemID string) []time.Time {
 func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest {
+		if IntentItem(it.ID) == w.ID && it.ApprovalAt.Equal(approval.At) && it.SpecDigest == approval.SpecDigest && !it.isBump() {
 			n++
 		}
 	}
@@ -169,7 +174,7 @@ func normalRunsUnder(s State, w WorkItem, approval Approval) int {
 func newestUnder(s State, itemID string, at time.Time, digest Digest) (Intent, bool) {
 	newest, found := Intent{}, false
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest {
+		if IntentItem(it.ID) != itemID || !it.ApprovalAt.Equal(at) || it.SpecDigest != digest || it.isBump() {
 			continue
 		}
 		if !found || IntentAttempt(it.ID) > IntentAttempt(newest.ID) {
@@ -300,6 +305,13 @@ func nextAttempt(s State, other crossPhases, w WorkItem) (Action, bool) {
 		// daemon cannot approve anything on their behalf.
 		return Action{}, false
 	}
+	// A bump under this approval means the pull request is open: a fresh run
+	// would sit beside it. Only a later approval starts the item again.
+	if slices.ContainsFunc(s.Intents, func(it Intent) bool {
+		return IntentItem(it.ID) == w.ID && it.isBump() && it.ApprovalAt.Equal(approval.At)
+	}) {
+		return Action{}, false
+	}
 	attempt := attemptsCommitted(s, w.ID) + 1
 	action := Action{
 		ItemID:     w.ID,
@@ -354,6 +366,11 @@ func recovery(s State, view RunView, w WorkItem, it Intent, now time.Time) (Acti
 		// somebody called the work off, and its phase is one it never leaves.
 		a.Kind = ActionAbandon
 		a.Reason = abandonFinishedItem
+		return a, true
+	}
+	if ap := w.Approved; it.isBump() && w.Phase == PhaseReview && ap != nil && !ap.At.Equal(it.ApprovalAt) && ap.SpecDigest == SpecDigest(w) {
+		a.Kind = ActionAbandon
+		a.Reason = abandonBumpReapproved
 		return a, true
 	}
 	if SpecDigest(w) != it.SpecDigest {

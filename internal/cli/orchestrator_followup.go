@@ -35,20 +35,23 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	case errors.Is(err, runstore.ErrNotFound):
 		stored = nil
 	case err != nil:
-		return remote(err)
+		return followUpBusy(remote(err))
 	}
 	// Asked before resolvePR, which would refuse a started run for the branch
 	// lock it holds itself.
-	if started, err := followUpStarted(ctx, l.env, s, slug, &task.Spec{RunID: req.RunID, PlanTask: req.Spec.PlanTask}, stored); err != nil || started {
-		return err
+	if started, err := followUpStarted(ctx, l.env, s, slug, &task.Spec{RunID: req.RunID, PlanTask: req.Spec.PlanTask}, stored); err != nil {
+		return followUpBusy(err)
+	} else if started {
+		return nil
 	}
 	l.chain, err = resolvePR(ctx, l.env, req.Spec.Repo, slug, req.Spec.PR, req.RunID, false, l.stderr)
 	if err != nil {
 		var ee *ExitError
-		if errors.As(err, &ee) && ee.Code == ExitUserError {
+		var busy busyFollowUp
+		if !errors.As(err, &busy) && errors.As(err, &ee) && ee.Code == ExitUserError {
 			return followUpRefused(err)
 		}
-		return err
+		return followUpBusy(err)
 	}
 	// createTask keeps the stored task, so one whose chain has moved would be
 	// refused as "a different task" on every re-issue.
@@ -80,6 +83,16 @@ func followUpStarted(ctx context.Context, env *cloudEnv, s *runstore.Store, slug
 
 func followUpRefused(err error) error {
 	return fmt.Errorf("%w: %w", orchestrator.ErrFollowUpRefused, err)
+}
+
+// busyFollowUp marks a refusal of resolvePR's that passes by itself, or that a
+// read could not settle. It reads and exits as the error it wraps.
+type busyFollowUp struct{ error }
+
+func (b busyFollowUp) Unwrap() error { return b.error }
+
+func followUpBusy(err error) error {
+	return fmt.Errorf("%w: %w", orchestrator.ErrFollowUpBusy, err)
 }
 
 // followUpFields puts the chain and the release bump into the item's task, with

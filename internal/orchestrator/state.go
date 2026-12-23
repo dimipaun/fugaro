@@ -512,6 +512,10 @@ type Intent struct {
 	ReleaseBump []ReleaseBump `json:"release_bump,omitempty"`
 }
 
+// isBump reports whether the intent is a bump, which spends none of an
+// approval's attempts and is never the item's own newest run.
+func (it Intent) isBump() bool { return len(it.ReleaseBump) > 0 }
+
 // PublicationInput is one upstream version handed to a run.
 type PublicationInput struct {
 	Name    string `json:"name"`
@@ -786,11 +790,11 @@ func attemptsCommitted(s State, itemID string) int {
 // under the approval made at approvalAt. It is the count G4 reads: the first
 // attempt and its retry carry the approval's own At, so a later approval
 // cannot inherit an earlier one's attempts, and the plan compares it against
-// Approval.Attempts rather than against a counter.
+// Approval.Attempts rather than against a counter. A bump is not one.
 func AttemptsUnder(s State, itemID string, approvalAt time.Time) int {
 	n := 0
 	for _, it := range s.Intents {
-		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) {
+		if IntentItem(it.ID) == itemID && it.ApprovalAt.Equal(approvalAt) && !it.isBump() {
 			n++
 		}
 	}
