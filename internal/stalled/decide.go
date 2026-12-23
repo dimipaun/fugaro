@@ -72,6 +72,9 @@ const (
 	// ReasonKeptDraft is a pull request the owner asked to keep a draft
 	// (`--draft`): the run ended as asked, so there is nothing to follow up.
 	ReasonKeptDraft Reason = "kept_draft"
+	// ReasonUpstream is a landing held because an upstream is still open, or
+	// merged and its prerelease not yet replaced (D4943).
+	ReasonUpstream Reason = "upstream_pending"
 )
 
 // MaxAttempts is how many runs one pull request is given: the run that left it
@@ -193,6 +196,10 @@ type PR struct {
 	// runs ever changed, and a last run that only touched tests would answer
 	// for a smaller change than the one the merge takes (D3624, spec point 6).
 	SecurityPath bool
+	// UpstreamOpen and Unbumped are the upstreams (`owner/name#N`) not yet
+	// merged, and merged with no release bump. Either one holds a landing.
+	UpstreamOpen []string
+	Unbumped     []string
 }
 
 // Run is one run of the pull request, as this rule reads it: the four facts a
@@ -246,6 +253,9 @@ func Decide(pr PR) Decision {
 		return stop(ReasonNeedsAPerson, last.Class, settingOf(last.Class))
 	}
 	if last.Verified && last.Verdict == runstore.VerdictShip {
+		if len(pr.UpstreamOpen)+len(pr.Unbumped) > 0 {
+			return stop(ReasonUpstream, "", "")
+		}
 		if pr.SecurityPath {
 			return stop(ReasonSecurityPath, "", "")
 		}
