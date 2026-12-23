@@ -1231,6 +1231,12 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 		}
 		ps = append(ps, validateProfile(p, l.Profiles[name])...)
 	}
+	// Across profiles too: one profile's publication secret must reach no agent.
+	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
+	for name, pr := range l.Profiles {
+		secrets[name], pubs[name] = pr.Secrets, pr.Publications
+	}
+	ps = append(ps, publicationSecretOverlaps("profiles", secrets, pubs)...)
 	for _, name := range sortedKeys(l.ClaudeModels) {
 		p := "claude_models." + showKey(name)
 		if !providerNameRE.MatchString(name) {
@@ -1325,8 +1331,6 @@ func validateProfile(p string, pr Profile) []Problem {
 	}
 	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validatePublications(p, pr.Publications)...)
-	key := strings.TrimPrefix(p, "profiles.")
-	ps = append(ps, publicationSecretOverlaps("profiles", map[string][]Secret{key: pr.Secrets}, map[string][]Publication{key: pr.Publications})...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {
