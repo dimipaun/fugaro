@@ -31,7 +31,7 @@ func doctorScreenCase() []doctorCheck {
 			Problem: "the installation has no Fugaro base image recorded, so every derived image build starts from whatever the repository's Dockerfile names",
 			Fix:     "fugaro image refresh (in your own terminal: it rebuilds the job images, which takes cloud calls)"},
 		{ID: "orchestrator-breaker", Severity: "warning",
-			Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix},
+			Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix("q-1234")},
 		{ID: "project-layer-copy", Severity: "warning",
 			Problem: "the repository's copy of the project layer is not the published one", Fix: "run `fugaro config publish` in this checkout"},
 		{ID: "reviews-due-old", Severity: "info",
@@ -180,7 +180,7 @@ func TestDoctorScreenBreakerComesFirst(t *testing.T) {
 	for _, severity := range []string{"info", "warning"} {
 		checks := []doctorCheck{
 			{ID: "fugaro-yaml", Problem: "this checkout's fugaro.yaml is not valid."},
-			{ID: "orchestrator-breaker", Severity: severity, Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix},
+			{ID: "orchestrator-breaker", Severity: severity, Problem: "q-1234 holds the daemon (2h)", Fix: breakerFix("q-1234")},
 			{ID: "project-layer-copy", Severity: "warning", Problem: "the repository's copy of the project layer is not the published one"},
 		}
 		got := doctorDefaultOutput(t, checks)
@@ -188,7 +188,7 @@ func TestDoctorScreenBreakerComesFirst(t *testing.T) {
 		if len(first) == 0 || !strings.Contains(first[0], "orchestrator-breaker") {
 			t.Errorf("the breaker question is not the first item of Needs you (%s):\n%s", severity, got)
 		}
-		if !strings.Contains(got, "  fix: run `fugaro orchestrator patch -f -`\n") {
+		if !strings.Contains(got, "  fix: run `fugaro orchestrator answer q-1234`\n") {
 			t.Errorf("the breaker's command is not printed in full under it (%s):\n%s", severity, got)
 		}
 	}

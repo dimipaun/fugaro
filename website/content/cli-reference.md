@@ -3312,6 +3312,9 @@ follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
 
+A craft's output limit inherits as its model does, and only the installation's
+own config sets it: fugaro settings set crafts.<craft>.max_output_tokens N.
+
 The read is offline: it reads this checkout's fugaro.yaml, the installation's
 own config and the project layer file the last cloud read cached, and reaches
 no bucket, no database and no host.
@@ -6430,6 +6433,7 @@ Flags:
 
 Subcommands:
 
+- `fugaro orchestrator answer` -- Answer one open decision, such as the breaker's question
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
@@ -6441,6 +6445,32 @@ Subcommands:
 - `fugaro orchestrator state` -- Print the orchestrator's state: the generated summary of its live node
 - `fugaro orchestrator status` -- Report the login unit that runs the daemon
 - `fugaro orchestrator uninstall` -- Remove the login unit that runs the daemon
+
+## `fugaro orchestrator answer`
+
+Answer one open decision, such as the breaker's question
+
+Close one decision on the orchestrator's state, as a decision_resolve patch
+built on the revision this run reads. The answer defaults to "resume".
+Answering a breaker-tripped-* question lets the daemon launch and resume again.
+
+Usage: `fugaro orchestrator answer <decision-id> [answer]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for answer |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro orchestrator compact`
 
@@ -9908,7 +9938,7 @@ reported as one that could not be read (limits_read false) rather than as a chai
 that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
-enforced, limits_read, limits[], halt}: status is the run as runs ls judges
+enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges
 it, outcome the record's ending (absent while the run is going) and pr the
 pull request the run is on (absent when there is none), each limit a
 {dimension, limit, used, remaining, source} whose amounts are in the

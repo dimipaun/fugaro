@@ -92,7 +92,7 @@ func TestDoctorNamesAnOpenBreaker(t *testing.T) {
 	if !strings.Contains(c.Problem, "(14 days)") {
 		t.Errorf("the check does not carry the question's age: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro orchestrator patch -f -") {
+	if !strings.Contains(c.Fix, "fugaro orchestrator answer "+d.ID) {
 		t.Errorf("the fix does not name the runnable command that answers it: %q", c.Fix)
 	}
 	if !doctorIsFinding(c) {
@@ -281,7 +281,7 @@ func TestRunsLsPrintsTheBreakerLineBesideAPausedRun(t *testing.T) {
 	if !strings.Contains(errOut, id+" holds the daemon (14 days)") {
 		t.Errorf("runs ls did not print the breaker line on stderr:\n%s", errOut)
 	}
-	if !strings.Contains(errOut, "fugaro orchestrator patch -f -") {
+	if !strings.Contains(errOut, "fugaro orchestrator answer "+id) {
 		t.Errorf("the line does not name the runnable command that answers it:\n%s", errOut)
 	}
 
@@ -295,7 +295,7 @@ func TestRunsLsPrintsTheBreakerLineBesideAPausedRun(t *testing.T) {
 	}
 	found := false
 	for _, w := range got.Warnings {
-		if strings.Contains(w, id) && strings.Contains(w, "patch -f -") {
+		if strings.Contains(w, id) && strings.Contains(w, "orchestrator answer") {
 			found = true
 		}
 	}

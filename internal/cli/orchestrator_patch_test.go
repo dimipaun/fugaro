@@ -264,6 +264,30 @@ func TestASessionClosesAnyDecision(t *testing.T) {
 	}
 }
 
+// TestAnswerClosesADecisionWithNoRevision: answer is the line the breaker
+// notice prints, so it runs as printed — it takes no revision and no document,
+// and the default answer lands when none is given.
+func TestAnswerClosesADecisionWithNoRevision(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	seedOrchestratorState(t, f, personDecision("pick-a-repo"), personDecision("pick-a-branch"))
+
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-repo"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "answer", "pick-a-branch", "main"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	after := storedOrchestratorState(t, f)
+	for id, want := range map[string]string{"pick-a-repo": "resume", "pick-a-branch": "main"} {
+		if d, ok := after.Decision(id); !ok || !d.Resolved() || d.Answer != want || d.By != orchestrator.Session {
+			t.Errorf("the decision %s is %+v, want answered %q by a session", id, d, want)
+		}
+	}
+	if _, _, err := runOrchestrator(t, "", "orchestrator", "answer", "no-such-question"); err == nil {
+		t.Error("answering a decision the node does not hold returned success")
+	}
+}
+
 // TestAnAgentSessionLandsTheSameOps (D1225 as amended 2026-11-29): a coding
 // agent's session is the case the fence existed for, and it is gone — the
 // marker in the environment changes nothing, because what keeps an approval

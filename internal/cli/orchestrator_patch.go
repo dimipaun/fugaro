@@ -175,7 +175,6 @@ func patchShardOf(id, name string) (orchestrator.Shard, string, error) {
 }
 
 func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error {
-	ctx := cmd.Context()
 	raw, err := readPatchDocument(cmd, o.file)
 	if err != nil {
 		return err
@@ -184,6 +183,14 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	if err != nil {
 		return userErr("the patch document is not one this release reads: %v", err)
 	}
+	return applyOrchestratorPatch(cmd, o, p, false)
+}
+
+// applyOrchestratorPatch lands p as a session. atLoaded builds it on the
+// revision this run reads, for a caller that has no revision of its own to
+// name; the save is still conditional on that read.
+func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p orchestrator.Patch, atLoaded bool) error {
+	ctx := cmd.Context()
 	lc, db, err := openBudget(ctx, o.cloudOptions)
 	if err != nil {
 		return err
@@ -220,6 +227,9 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	now, ok := db.ServerNow()
 	if !ok {
 		return userErr("the database answered without its own clock, and every stamp this patch writes comes from it (D1230)")
+	}
+	if atLoaded {
+		p.BaseRev = s.Rev
 	}
 	actor := orchestrator.Actor{Class: orchestrator.Session, Now: now}
 	approvals := approvalOps(p)
@@ -270,6 +280,31 @@ func runOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions) error
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)
 	return nil
+}
+
+func newOrchestratorAnswerCmd() *cobra.Command {
+	var o orchestratorPatchOptions
+	cmd := &cobra.Command{
+		Use:   "answer <decision-id> [answer]",
+		Short: "Answer one open decision, such as the breaker's question",
+		Long: "Close one decision on the orchestrator's state, as a decision_resolve patch\n" +
+			"built on the revision this run reads. The answer defaults to \"resume\".\n" +
+			"Answering a breaker-tripped-* question lets the daemon launch and resume again.",
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			answer := "resume"
+			if len(args) == 2 {
+				answer = args[1]
+			}
+			return applyOrchestratorPatch(cmd, &o, orchestrator.Patch{Ops: []orchestrator.Op{{
+				Op: orchestrator.OpDecisionResolve, Resolve: &orchestrator.ResolveOp{ID: args[0], Answer: answer},
+			}}}, true)
+		},
+	}
+	addOrchestratorNameFlag(cmd, &o.name)
+	cmd.Flags().BoolVar(&o.json, "json", false, "print machine-readable output")
+	addCloudFlags(cmd, &o.cloudOptions)
+	return cmd
 }
 
 // readPatchDocument reads the patch from -f's file, or from stdin for "-".
