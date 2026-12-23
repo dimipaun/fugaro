@@ -465,6 +465,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		what string
 	}{
 		{ts.OwnerRuled != "", "an owner ruling"},
+		{len(ts.ReleaseBump) > 0, "a release bump"},
 		// Before the follow-up entry below, which such a task always also
 		// trips: a resumed run's task is a follow-up's too (task.Spec.Resumes
 		// holds branch, pr and previous_run beside it), so the entry that
