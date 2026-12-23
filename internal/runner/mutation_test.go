@@ -619,6 +619,7 @@ func TestMutationDenyRulesBelongToTheReviewJob(t *testing.T) {
 				// the served arm is the one with a gateway (RA27, R1).
 				r.cfgRes = noAuthResolution()
 				r.gwAgent = &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: "gateway-token-for-tests"}
+				r.spec = &task.Spec{}
 				r.review = c.review
 				r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 				if c.job {
