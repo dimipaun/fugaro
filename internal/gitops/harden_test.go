@@ -367,10 +367,16 @@ func TestHardenedRebaseRunsNothingTheConfigNames(t *testing.T) {
 // plantStrategy puts git-merge-evil on PATH and returns the file it leaves.
 func plantStrategy(t *testing.T) string {
 	t.Helper()
+	return plantProgram(t, "git-merge-evil")
+}
+
+// plantProgram puts a failing name on PATH and returns the file it leaves.
+func plantProgram(t *testing.T, name string) string {
+	t.Helper()
 	dir := t.TempDir()
 	mark := filepath.Join(dir, "ran")
-	testutil.WriteFiles(t, dir, map[string]string{"git-merge-evil": "#!/bin/sh\ntouch '" + mark + "'\nexit 1\n"})
-	if err := os.Chmod(filepath.Join(dir, "git-merge-evil"), 0o755); err != nil {
+	testutil.WriteFiles(t, dir, map[string]string{name: "#!/bin/sh\ntouch '" + mark + "'\nexit 1\n"})
+	if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -388,6 +394,64 @@ func TestHardenedPushSendsNoFollowedTags(t *testing.T) {
 	}
 	if tags := testutil.Git(t, remote, "tag"); strings.TrimSpace(tags) != "" {
 		t.Errorf("pushed tags %q", tags)
+	}
+}
+
+// A signature check or a signing rebase would start gpg, which reads the
+// agent-writable ~/.gnupg.
+func TestHardenedGitVerifiesNoSignatureWithGPG(t *testing.T) {
+	repo, _ := setup(t)
+	mark := plantProgram(t, "gpg")
+	tree := strings.TrimSpace(testutil.Git(t, repo.Dir, "rev-parse", "HEAD^{tree}"))
+	commit := filepath.Join(t.TempDir(), "commit")
+	testutil.WriteFiles(t, filepath.Dir(commit), map[string]string{"commit": "tree " + tree +
+		"\nauthor a <a@b> 1 +0000\ncommitter a <a@b> 1 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nsigned\n"})
+	sha := strings.TrimSpace(testutil.Git(t, repo.Dir, "hash-object", "-t", "commit", "-w", commit))
+	testutil.Git(t, repo.Dir, "config", "log.showSignature", "true")
+	t.Cleanup(Harden())
+	if _, err := repo.git(ctx, "log", "-1", sha); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("gpg ran")
+	}
+}
+
+func TestHardenedRebaseContinueSignsNothingWithGPG(t *testing.T) {
+	repo, _ := setup(t)
+	mark := plantProgram(t, "gpg")
+	commit := func(content string) {
+		testutil.WriteFiles(t, repo.Dir, map[string]string{"c.txt": content})
+		testutil.Git(t, repo.Dir, "add", "-A")
+		testutil.Git(t, repo.Dir, "commit", "-qm", content)
+	}
+	commit("0")
+	testutil.Git(t, repo.Dir, "checkout", "-qb", "other")
+	commit("2")
+	testutil.Git(t, repo.Dir, "checkout", "-qb", "onto", "HEAD~1")
+	commit("1")
+	testutil.Git(t, repo.Dir, "checkout", "-q", "other")
+	rebase := exec.Command("git", "rebase", "onto")
+	rebase.Dir = repo.Dir
+	if out, err := rebase.CombinedOutput(); err == nil {
+		t.Fatalf("the rebase did not stop: %s", out)
+	}
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".git/rebase-merge/gpg_sign_opt": "-S\n", "c.txt": "3"})
+	t.Cleanup(Harden())
+	// Whether it fails or goes on unsigned, gpg is what must not start.
+	_ = repo.RebaseContinue(ctx)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("gpg ran")
+	}
+}
+
+// The remote takes no push options, so one sent fails the push.
+func TestHardenedPushSendsNoPushOption(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.Git(t, repo.Dir, "config", "push.pushOption", "ci.skip")
+	t.Cleanup(Harden())
+	if _, err := repo.git(ctx, "push", "--quiet", "origin", "HEAD:refs/heads/x"); err != nil {
+		t.Error(err)
 	}
 }
 

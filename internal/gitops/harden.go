@@ -113,6 +113,8 @@ func overrides(env []string) []string {
 		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
 		// Agent-set, they push its tags and write exec lines into a rebase's todo.
 		"push.followTags=false", "rebase.instructionFormat=%s",
+		// gpg reads ~/.gnupg, which the agent writes; an empty option clears the list.
+		"gpg.program=false", "gpg.ssh.program=false", "gpg.x509.program=false", "push.pushOption=",
 		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
 		"http.sslVerify=true",
 		"gc.auto=0", "maintenance.auto=false",
