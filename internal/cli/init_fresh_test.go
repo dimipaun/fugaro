@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +51,16 @@ func TestSetupResumesAnUnfinishedInstallWithNoLocalConfig(t *testing.T) {
 	check(infra.AdoptedLabelValue, true)
 	r.gcs.Put(spec.StateBucket, infra.StatePrefixInstallation+"/fingerprint.json", []byte("{}"))
 	check(infra.AdoptedLabelValue, false)
+
+	// A managed installation is past its first setup, fingerprint or not.
+	m := newInitRig(t)
+	m.stateBucket()
+	e = rigEngine(t, m, &initOptions{door: setupDoor.name})
+	if err := e.setupCloud(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.spec, e.old = spec, nil
+	check(infra.AdoptedLabelValue, false)
 }
 
 func TestSetupArmsThePendingMarkForAnAdoptedProject(t *testing.T) {
@@ -65,12 +77,35 @@ func TestSetupArmsThePendingMarkForAnAdoptedProject(t *testing.T) {
 func TestOneRunDeploysTheServicesTheFirstApplyCouldNotPin(t *testing.T) {
 	r := credentialsRig(t)
 	r.setPlanAt(t, "installation", installationCredentialsPlan("create", r.credentialsRef())...)
-	credentialsOutputs(t, r)
+	// The outputs name no service until the run has resolved its image.
+	const issuer = "fugaro-credentials@proj-1234.iam.gserviceaccount.com"
+	const grant = `module.firebase.google_service_account_iam_member.issuer_minter[0]`
+	isolateGateCredentials(t)
+	convergedState := runIndexAddresses()
+	r.firebaseState(t)
+	mayCreate(t, r.fbRig)
+	r.fbPlan(t, nil, nil, convergedState)
+	r.script["plan@firebase"] = map[string]any{"exit": 2, "stdout": planJSON(t, planChange{
+		"address": grant, "type": "google_service_account_iam_member",
+		"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{}}})}
+	r.save(t)
+	if got := localConfigOf(t, r).CredentialsService; got != nil {
+		t.Fatalf("the rig already records %+v", got)
+	}
 	resolve, failed := resolvePinnedBase, false
 	resolvePinnedBase = func(ctx context.Context, source, kind, version string) (string, error) {
 		if kind == credentialsKind && !failed {
 			failed = true
 			return "", errors.New("the remote repository cannot serve it: HTTP 403")
+		}
+		if kind == credentialsKind {
+			svc := credentialsServiceOutput()
+			svc["account"] = issuer
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+				"credentials_service": svc, "intake": intakeServiceOutput(),
+				"history_service_account": historyAccount, "history_job": nil,
+			})}
+			r.save(t)
 		}
 		return resolve(ctx, source, kind, version)
 	}
@@ -83,6 +118,19 @@ func TestOneRunDeploysTheServicesTheFirstApplyCouldNotPin(t *testing.T) {
 		t.Errorf("image = %v\n%s", got, out)
 	}
 	intakeEntry(t, r)
+	lc := localConfigOf(t, r)
+	if lc.CredentialsService == nil || lc.CredentialsService.URL != credentialsServiceURL || lc.Intake == nil || lc.Intake.URL != intakeServiceURL {
+		t.Errorf("the config records %+v and %+v\n%s", lc.CredentialsService, lc.Intake, out)
+	}
+	if !strings.Contains(out, "✔ credentials-copy") {
+		t.Errorf("credentials-copy did not run after the deploy:\n%s", out)
+	}
+	if !strings.Contains(out, "lacks the issuer_minter grant") || !slices.Contains(r.applies(t), "firebase") {
+		t.Errorf("the issuer's grant was not applied: %v\n%s", r.applies(t), out)
+	}
+	if got := r.fbVars(t)["issuer_account"]; got != issuer {
+		t.Errorf("issuer_account = %v", got)
+	}
 }
 
 func TestProjectRetryWaitsOutADisabledAPI(t *testing.T) {
@@ -123,13 +171,14 @@ func TestRetryAPIOff(t *testing.T) {
 // keeps the alert rather than planning its delete.
 func TestResumedSetupKeepsAnAlertWithNoCreationFact(t *testing.T) {
 	r := forgetRig(t)
-	r.gcs.Put(initStateBucket, infra.StatePrefixInstallation+"/default.tfstate", installationStateWithBudget(billingAcc))
+	r.gcs.Put(initStateBucket, infra.StatePrefixInstallation+"/default.tfstate",
+		[]byte(strings.Replace(string(installationStateWithBudget(billingAcc)), `"display_name"`, `"amount":[{"specified_amount":[{"currency_code":"EUR","units":"250"}]}],"display_name"`, 1)))
 	e := rigEngine(t, r, &initOptions{door: setupDoor.name, createProject: true})
 	if err := e.setupCloud(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	spec, err := e.r.carriedBudget(t.Context(), e.c, infra.InstallationSpec{Project: initProject, FugaroProject: initProjectName, StateBucket: initStateBucket})
-	if err != nil || spec.CarriedBudget == nil || spec.CarriedBudget.BillingAccount != billingAcc {
+	if err != nil || spec.CarriedBudget == nil || *spec.CarriedBudget != (infra.Budget{BillingAccount: billingAcc, Amount: 250, CurrencyCode: "EUR"}) {
 		t.Fatalf("carried %+v (%v)", spec.CarriedBudget, err)
 	}
 }

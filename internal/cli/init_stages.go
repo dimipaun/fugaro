@@ -3848,7 +3848,8 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				if e.credentialsErr != nil {
 					e.credentialsRead = false // the remote repository exists by now
 					if _, err := e.credentialsResolve(ctx); err != nil {
-						return nil // the first attempt already said why
+						e.r.warn(oneLineCLI("the credentials service is not deployed: " + err.Error()))
+						return nil
 					}
 				}
 				if err := e.ensureCredentialsService(ctx); err != nil {
@@ -3897,6 +3898,9 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if _, err := e.fillCredentialsAudience(ctx); err != nil {
 				return err
 			}
+			if err := e.finishServices(ctx); err != nil {
+				return err
+			}
 			if !moved {
 				return nil
 			}
@@ -3906,6 +3910,48 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
 	return st
+}
+
+// finishServices is what a run that just deployed the services still owes in
+// the same run: the local config's blocks, which credentials-copy and every
+// command read, and the issuer's grant on the token signer, which only the
+// Firebase root makes and which ran before there was a service to name.
+func (e *initEngine) finishServices(ctx context.Context) error {
+	r := e.r
+	if r.o.planOnly || r.declined != "" || agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		return nil
+	}
+	raw, err := e.t.Output(ctx)
+	if err != nil {
+		return remote(err)
+	}
+	outs, err := infra.DecodeOutputs(raw)
+	if err != nil {
+		return remote(err)
+	}
+	if (e.lc.CredentialsService == nil && credentialsServiceBlock(outs.CredentialsService) != nil) ||
+		(e.lc.Intake == nil && intakeBlock(outs.Intake) != nil) {
+		if err := r.writeConfig(ctx, e.lc, e.spec, outs, e.path, e.old, true); err != nil {
+			return err
+		}
+	}
+	cs := outs.CredentialsService
+	if cs == nil || cs.Account == "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
+		return nil
+	}
+	fp := cmp.Or(r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
+	// why is set on a wait only for the issuer's grant.
+	wait, why := r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, fp, e.lc, cs.Account)
+	if !wait || why == "" {
+		return nil
+	}
+	fmt.Fprintln(r.w, why)
+	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
+	if err != nil {
+		return initErr(err)
+	}
+	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: cs.Account})
+	return err
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this

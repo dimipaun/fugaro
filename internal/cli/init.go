@@ -4506,7 +4506,13 @@ func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infr
 		}
 		// A resumed first setup: the alert its failed apply made has no
 		// creation fact yet, and dropping it would plan its delete.
-		amount, currency := r.o.budgetFigures()
+		amount, currency, found, err := infra.InstallationBudgetFigures(ctx, c, spec.StateBucket)
+		if err != nil || !found {
+			if err != nil {
+				r.warn(fmt.Sprintf("the budget alert's amount could not be read from the installation's state, so this run carries no alert: %s", safetext.Field(err.Error())))
+			}
+			return spec, nil
+		}
 		budget = managed.Budget{Amount: amount, Currency: currency}
 	}
 	spec.CarriedBudget = &infra.Budget{BillingAccount: account, Amount: budget.Amount, CurrencyCode: budget.Currency}

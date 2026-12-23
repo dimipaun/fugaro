@@ -2574,6 +2574,50 @@ func budgetBillingAccountOf(state []byte) (account string, found bool, err error
 	return "", false, nil
 }
 
+// budgetFiguresOf is the alert's amount and currency in a state object that
+// budgetBillingAccountOf has a budget resource in.
+func budgetFiguresOf(state []byte) (amount int64, currency string, found bool, err error) {
+	var st struct {
+		Resources []struct {
+			Type      string `json:"type"`
+			Instances []struct {
+				Attributes json.RawMessage `json:"attributes"`
+			} `json:"instances"`
+		} `json:"resources"`
+	}
+	if _, found, err := budgetBillingAccountOf(state); err != nil || !found {
+		return 0, "", false, err
+	}
+	if err := json.Unmarshal(state, &st); err != nil {
+		return 0, "", false, fmt.Errorf("reading a Terraform state document: %w", err)
+	}
+	for _, r := range st.Resources {
+		if r.Type != budgetResourceType {
+			continue
+		}
+		for _, inst := range r.Instances {
+			var a struct {
+				Amount []struct {
+					Specified []struct {
+						Currency string      `json:"currency_code"`
+						Units    json.Number `json:"units"`
+					} `json:"specified_amount"`
+				} `json:"amount"`
+			}
+			if err := json.Unmarshal(inst.Attributes, &a); err != nil || len(a.Amount) != 1 || len(a.Amount[0].Specified) != 1 {
+				return 0, "", false, fmt.Errorf("the state's %s records no amount this build reads", budgetResourceType)
+			}
+			s := a.Amount[0].Specified[0]
+			n, err := s.Units.Int64()
+			if err != nil || n <= 0 || s.Currency == "" {
+				return 0, "", false, fmt.Errorf("the state's %s records no amount this build reads", budgetResourceType)
+			}
+			return n, s.Currency, true, nil
+		}
+	}
+	return 0, "", false, nil
+}
+
 // stringList is a decoded JSON array as the list of strings it holds, empty for
 // anything else: a member that is not a string is dropped rather than read as
 // one, because the block a caller asks about is a document this program either
