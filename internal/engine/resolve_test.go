@@ -182,7 +182,7 @@ func TestResolveMatchAreaNeedsPaths(t *testing.T) {
 // sets takes the craft it follows — review and the merge judge from the coder,
 // the security review from the senior review. It reads the resolver's own
 // output (Crafts.Of) and not Crafts.Inherited, which would re-apply the
-// inheritance and so stay green even if lineupOf stopped filling it.
+// inheritance and so stay green even if Lineup stopped filling it.
 func TestResolveExtendsOneLevel(t *testing.T) {
 	cfg := Config{Catalog: config.Engines{
 		"base": {Crafts: map[string]config.Craft{

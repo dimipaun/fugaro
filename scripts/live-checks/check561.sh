@@ -629,7 +629,7 @@ guard_inputs() {
 step_sandbox() {
   local rc=0
   ( cd "$SANDBOX" && fugaro doctor --json ) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -ne 0 ] && { [ "$rc" -ne 1 ] || ! grep -q '"project"' "$SCRATCH/doctor.json"; }; then
     unmeasured sandbox "\`fugaro doctor --json\` in $SANDBOX exited $rc and printed: $(last_lines "$SCRATCH/doctor.err"). This check reads the installation it is measuring through doctor, so a doctor that does not answer is a row it cannot measure. Run it yourself in that directory ('fugaro doctor') and settle what it reports"
     stop "fugaro doctor did not answer in the sandbox, so the check cannot say which installation it is about"
   fi

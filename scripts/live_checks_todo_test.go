@@ -203,8 +203,8 @@ func TestLiveChecksTodoNoRows(t *testing.T) {
 // record quotes the service's own `unverified_run_identity` refusal code, which
 // is a code and not a row left unverified — and so did 19 and 20, whose sections
 // carried no marker until it was written into them. 310 passed with a row still
-// NOT MEASURED and 740's run stopped INCOMPLETE with a row UNVERIFIED, so both
-// are owed; 311's command is its own pwsh one, not its bash test's.
+// NOT MEASURED, so it is owed; 740 and 1120 passed with the owner's waivers;
+// 311's command is its own pwsh one, not its bash test's.
 func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	path := filepath.Join(testutil.ModuleRoot(), "docs", "gcp-live-checklist.md")
 	out := runTodo(t, path, "--json")
@@ -216,14 +216,13 @@ func TestLiveChecksTodoRealChecklist(t *testing.T) {
 	for _, r := range rows {
 		byNum[r.Check] = r
 	}
-	for _, num := range []string{"195", "410", "411", "96", "19", "20"} {
+	for _, num := range []string{"195", "410", "411", "96", "19", "20", "740", "1120"} {
 		if r, ok := byNum[num]; ok {
 			t.Errorf("Check %s is listed as %s, but its section records a pass in full", num, r.Class)
 		}
 	}
 	for _, want := range []struct{ num, class, why string }{
 		{"310", "PARTIAL", "its pass still leaves a row NOT MEASURED"},
-		{"740", "PARTIAL", "its run is INCOMPLETE, with a row UNVERIFIED"},
 	} {
 		if byNum[want.num].Class != want.class {
 			t.Errorf("Check %s is %q, want %s: %s", want.num, byNum[want.num].Class, want.class, want.why)

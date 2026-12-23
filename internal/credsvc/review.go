@@ -146,7 +146,7 @@ func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]strin
 	return nil, fmt.Errorf("%w: the calling account is not one this service mints an installation token for", ErrUnverified)
 }
 
-// reviewAccountName is the account one review row's name stands for in the
+// ReviewAccountName is the account one review row's name stands for in the
 // published policy: the account axis spells a profile's no-account job
 // config.DefaultClaudeAccount (config.ReviewVariantAccount), and that name is
 // the project's default account — the policy's own default_claude_account where
@@ -161,7 +161,7 @@ func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]strin
 // account default_claude_account names and no account beside it. The axis's two
 // values that name no account at all — the project's own Anthropic key and the
 // provider key — are not the default account and are returned as they are.
-func reviewAccountName(shared *projectpolicy.Policy, account string) string {
+func ReviewAccountName(shared *projectpolicy.Policy, account string) string {
 	if shared == nil || account != config.DefaultClaudeAccount {
 		return account
 	}
@@ -175,7 +175,7 @@ func reviewAccountName(shared *projectpolicy.Policy, account string) string {
 
 // reviewSigningAccount is the account a review row's review-signing entry is
 // at: the row's own spelling read through the published policy
-// (reviewAccountName), which is the name the run is served as (candidatesFor)
+// (ReviewAccountName), which is the name the run is served as (candidatesFor)
 // and the name the run's task carries (internal/cli's reviewAccount). A key read
 // under the axis's own spelling instead would be an entry no fix round of that
 // run ever asks the verify route about, and every launch of one would be refused
@@ -191,7 +191,7 @@ func (s *Server) reviewSigningAccount(ctx context.Context, account string) strin
 	if err != nil || !found {
 		return account
 	}
-	return reviewAccountName(shared, account)
+	return ReviewAccountName(shared, account)
 }
 
 // pairProfileJob is the profile-job class's pairing: the one check the class's

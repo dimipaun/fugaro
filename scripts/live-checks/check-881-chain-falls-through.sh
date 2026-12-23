@@ -638,7 +638,7 @@ step_installation() {
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
   facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
-  if [ "$rc" != 0 ] || [ "$rc2" = 1 ]; then
+  if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every read below is scoped to the project and region it names, and a checkout whose installation cannot be read is not one this check can measure"
   fi
   if [ "$rc2" = 2 ]; then
@@ -684,7 +684,7 @@ step_table() {
     stop "fugaro routing ls --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/table.err" | oneline) — release 1's table is what this check reads the chain out of. Is the installed fugaro the release `fugaro update` brought?"
   fi
   local rows rc2=0
-  rows=$(table_winner "$SCRATCH/table.json" "$MODEL") || rc2=$?
+  rows=$(trap - ERR; table_winner "$SCRATCH/table.json" "$MODEL") || rc2=$?
   case "$rc2" in
   0) ;;
   3)

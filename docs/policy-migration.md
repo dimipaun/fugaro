@@ -72,6 +72,9 @@ deleting it:
    `settings set` makes decides what loosens, so a ceiling raised is judged the
    same way whichever of the two doors writes it.
 
+   A raised craft or engine effort (an unset one counts as `high`) loosens too:
+   with no terminal it is cut, by the effort publish as well.
+
 ## Who publishes the node
 
 `fugaro update`'s policy stage publishes the node the local config states where

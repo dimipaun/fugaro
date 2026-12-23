@@ -192,6 +192,10 @@ type MintResponse struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Repository string    `json:"repository"`
+	// AppSlug is the App's name, for a run that holds no key to ask GitHub
+	// for it: without it the run cannot know its own pull requests. Left out
+	// when GitHub would not name it.
+	AppSlug string `json:"app_slug,omitempty"`
 }
 
 // ContextTokenRequest is the body of a context mint call (C5b, D613): the
@@ -673,10 +677,11 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseMint(ctx, w, id, noAppIDRecorded(canonical))
 		return
 	}
-	token, expires, err := github.MintInstallationToken(ctx, github.Options{
+	opts := github.Options{
 		Owner: owner, Repo: repo, AppID: appID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
-	}, perms)
+	}
+	token, expires, err := github.MintInstallationToken(ctx, opts, perms)
 	if err != nil {
 		// The operator gets the class of the failure and, when GitHub
 		// answered, its status — and never a byte of GitHub's own text. Two
@@ -704,7 +709,15 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	// answerMint: an answer the service cannot build is a refusal that writes
 	// its own line and no issuance line at all, and an issuance whose line
 	// cannot be written is a refusal too (C1.13, D143).
-	s.answerMint(ctx, w, id, MintResponse{Token: token, ExpiresAt: expires, Repository: canonical})
+	// A name that cannot be read costs the run its identity, never its token.
+	// The deadline is well inside the run's own on this call.
+	slugCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	slug, err := github.AppSlug(slugCtx, opts)
+	if err != nil {
+		s.log.Warn("credsvc: the GitHub App's name could not be read", "repository", canonical, "run", id.Run)
+	}
+	s.answerMint(ctx, w, id, MintResponse{Token: token, ExpiresAt: expires, Repository: canonical, AppSlug: slug})
 }
 
 // admitMintRepository answers the canonical repository this call's installation

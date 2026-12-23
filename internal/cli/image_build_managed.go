@@ -282,6 +282,14 @@ func (p buildPlan) bytes() ([]byte, error) {
 // the verdict to decide is the record and the line the session reads, because
 // the build's confirmation is gone from every session (T4, D1540).
 func (m *buildManaged) admitEntry(ctx context.Context, cmd *cobra.Command, c initflow.Conditions, cat *config.Catalog, e config.Entry, p buildPlan) error {
+	return m.admitWith(ctx, cmd, c, e, p, func(p buildPlan, killRule string) ([]string, []string) {
+		return buildRules(m.lc, cat, e, p, killRule)
+	})
+}
+
+// admitWith is admitEntry under the caller's own rules: the Cloud Build row's,
+// or the one for an operator's own build (armRules).
+func (m *buildManaged) admitWith(ctx context.Context, cmd *cobra.Command, c initflow.Conditions, e config.Entry, p buildPlan, judge func(p buildPlan, killRule string) (rules, refused []string)) error {
 	if !m.standsIn(c) {
 		return nil
 	}
@@ -291,7 +299,7 @@ func (m *buildManaged) admitEntry(ctx context.Context, cmd *cobra.Command, c ini
 	if err != nil {
 		return err
 	}
-	rules, refused := buildRules(m.lc, cat, e, p, killRule)
+	rules, refused := judge(p, killRule)
 	conv := managedmode.ConvergeAdmitted(doc, rules)
 	if len(refused) > 0 {
 		conv = managedmode.ConvergeRefused(doc, refused)

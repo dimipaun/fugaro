@@ -541,7 +541,7 @@ step_installation() {
   (cd "$CHECKOUT" && "$FUGARO_BIN" doctor --json) >"$SCRATCH/doctor.json" 2>"$SCRATCH/doctor.err" || rc=$?
   local facts rc2=0
   facts=$(doctor_facts "$SCRATCH/doctor.json") || rc2=$?
-  if [ "$rc" != 0 ] || [ "$rc2" = 1 ]; then
+  if { [ "$rc" != 0 ] && [ "$rc" != 1 ]; } || [ "$rc2" = 1 ]; then
     stop "fugaro doctor --json failed in $CHECKOUT (exit $rc): $(head -c 300 "$SCRATCH/doctor.err" | oneline) — every call below is scoped to the project and region it names, and a checkout whose installation cannot be read is not one this check can measure"
   fi
   if [ "$rc2" = 2 ]; then

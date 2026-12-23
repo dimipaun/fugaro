@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1056,6 +1057,20 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 	// the flag puts back (restoreAsk).
 	ask := c.Ask && managed
 	if m.generations != nil {
+		// A re-seed's migration writes too: with no terminal, a loosening is cut
+		// from it like any other write's.
+		if !admitted && !stdinIsTerminal(cmd.InOrStdin()) && m.writesNode() && m.takesFromThisFile() {
+			fix := "run " + selfCommand() + " update at a terminal"
+			if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
+				return nil
+			}
+			if err := quietly(cmd, logTo, func() error {
+				return confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyMigrationWhat)
+			}); err != nil {
+				return err
+			}
+			return m.write(ctx)
+		}
 		return m.confirmReseed(ctx, cmd, restoreAsk(c, ask), managed, yes, w, admitted)
 	}
 	if !m.writesNode() {
@@ -1564,6 +1579,13 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 		out.path, out.importCloneURLs = "", nil
 	}
 	return out
+}
+
+// takesFromThisFile is whether the write holds more than the release's
+// migration of the published node.
+func (m *policyMigration) takesFromThisFile() bool {
+	next := m.withoutEdit()
+	return next == nil || !bytes.Equal(next.moved, m.moved)
 }
 
 // policyNodeNeedsDerived is whether a node, judged from the node alone, needs a

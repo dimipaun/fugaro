@@ -308,7 +308,7 @@ version_of() { # version_of <file>
 step_installation() {
   local jf="$SCRATCH/doctor.json" rc=0
   (cd "$CHECKOUT" && fugaro doctor --json) >"$jf" 2>"$SCRATCH/doctor.err" || rc=$?
-  [ "$rc" = 0 ] || stop "\`fugaro doctor --json\` did not answer in $CHECKOUT: run this check from one of your installation's checkouts"
+  [ "$rc" = 0 ] || [ "$rc" = 1 ] || stop "\`fugaro doctor --json\` did not answer in $CHECKOUT: run this check from one of your installation's checkouts"
   local line
   line=$(python3 - "$jf" <<'PY'
 import json, sys

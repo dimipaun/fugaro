@@ -2571,6 +2571,7 @@ func TestUpdateConvergesAWorkspaceFromThePreviousRelease(t *testing.T) {
 func TestUpdateDeploysTheWorkspaceServiceWithARunInFlight(t *testing.T) {
 	r := wsOwnerConvergeRig(t, wsOwnerTable+wsOwnerCap)
 	wsSeedRecorded(t, initProjectName, oldCredentialsRef(convergePrev), wsServiceURL)
+	seedRepoClaimDeploy(t, r.imagesRig)
 	// The block the release behind deployed carries its own audience, so this run
 	// moves the image and writes no url: four reads, the last finding nothing.
 	r.script["plan@workspace"] = wsPlanSeqConverged()

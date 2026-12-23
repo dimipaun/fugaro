@@ -376,6 +376,24 @@ func TestLaunchRecordNamesTheBackendTheLaunchRanOn(t *testing.T) {
 		t.Errorf("the backfilled launch records execution %q, want %q", l.Execution, ref.Name)
 	}
 
+	// A local run's backfill is Docker's, whatever this command selected.
+	const localID = "20260919-120000-beef"
+	ls := runstore.Open(bucket.Bucket, backendtest.Slug, localID)
+	local := backend.DockerLocalCodec().Format(backend.ExecID{GCPProject: "proj-1234", Region: rig.lc.Region, Job: "another-machine", Name: "c1"})
+	if err := ls.WriteRecord(ctx, &runstore.Record{
+		Version: 1, RunID: localID, Repo: backendtest.Repo, Workflow: backendtest.Workflow,
+		Execution: local, StartedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ll, err := existingLaunch(ctx, env, ls, &task.Spec{RunID: localID, Repo: backendtest.Repo, Workflow: backendtest.Workflow})
+	if err != nil {
+		t.Fatalf("existingLaunch of a local run: %v", err)
+	}
+	if ll.Backend != backend.DockerLocal {
+		t.Errorf("the backfilled local launch records backend %q, want %s", ll.Backend, backend.DockerLocal)
+	}
+
 	// The second half is the fresh launch, whose write site is inside the run
 	// command: the launcher names the backend it launched on. This asserts the
 	// seam-derived value both sites use, for both platforms, and the guard
@@ -414,7 +432,7 @@ func TestLaunchRecordsNeverNameAConstant(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := stripLineComments(string(data))
-	if n := strings.Count(code, "Backend: launchBackend(env.be)"); n != 2 {
+	if n := strings.Count(code, "Backend: launchBackend(be)"); n != 2 {
 		t.Errorf("run.go writes a launch record's backend %d times, want the two the plan names (the backfill and the fresh launch): a site that no longer reads the backend it ran on is a record naming the wrong platform", n)
 	}
 	for _, bad := range []string{"Backend: backend.CloudRun", "Backend: backend.CloudBatch", "Backend: backend.Local"} {
