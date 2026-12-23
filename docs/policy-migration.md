@@ -81,6 +81,8 @@ deleting it:
    cut, and `fugaro update` at a terminal publishes it. The project layer's
    publish is also cut with no terminal (`apply` and `--json` runs still
    publish). On an unmanaged project, `--ask` with no terminal writes.
+   A raised craft effort (an unset one counts as `high`) is cut the same way,
+   by the effort publish too.
 
 ## Who publishes the node
 
