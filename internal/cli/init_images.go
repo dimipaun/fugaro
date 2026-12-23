@@ -1094,10 +1094,17 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if !changed && len(base) == 0 {
+	// The pin the first apply recorded is this stage's change too.
+	replaced := s.e.baseReplaced
+	s.e.baseReplaced = nil
+	if len(replaced) > 0 {
+		moved, to = append(replaced, moved...), releaseVersion()
+	}
+	pinned := len(base) + len(replaced)
+	if !changed && pinned == 0 {
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
-	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, len(base)), Summary: applySummary(changed, moved, to)}, nil
+	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, pinned), Summary: applySummary(changed, moved, to)}, nil
 }
 
 // applySummary is the screen's words for what the stage did, at most 60
