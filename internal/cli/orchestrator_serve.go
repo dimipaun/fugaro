@@ -1165,7 +1165,7 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 	// the record travels with the launcher for the one call the carrying makes
 	// and nowhere else — the service holds no state a second tick of one
 	// instance could write, and nothing here outlives the pass.
-	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
+	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}, FollowUp: residentPass{launch: s.launch, state: state}, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
 	pass.Unreported, pass.Carried, pass.Left = out.Read, out.Carried, out.Left
 	for _, err := range out.Refused {
 		// One line per attempt a launcher refused, and it names the run: the

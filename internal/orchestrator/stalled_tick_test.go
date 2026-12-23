@@ -871,3 +871,23 @@ func TestStalledFactsFromState(t *testing.T) {
 		})
 	}
 }
+
+// A bump's draft question under its attempt's id is the stop's: no second one.
+func TestStalledTickAsksNoSecondQuestionBesideABumps(t *testing.T) {
+	now := o6Now()
+	w, it := o6FailedItem("wi-1", now.Add(-time.Hour), now.Add(-30*time.Minute))
+	s := tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it})
+	s.Decisions = append(s.Decisions, orchestrator.Decision{ID: "wi-1-1-stalled", Question: "read it?", WaitingOn: orchestrator.OnPerson, At: now})
+	// The plan still retries the failed item; only the second question is at issue.
+	h := newHarness(t, s, now, "20261107-100000-bbbb")
+	read := stalledShipped(42, false)
+	read.Runs[0].DraftOnRequest = true
+	seams := &stalledSeams{read: read}
+	h.tick.Stalled = seams.seams()
+
+	h.step()
+
+	if n := len(h.state().Decisions); n != 1 {
+		t.Fatalf("%d decisions, want the one", n)
+	}
+}

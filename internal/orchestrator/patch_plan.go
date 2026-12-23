@@ -114,6 +114,7 @@ func applyPlanApprove(s *State, op PlanApproveOp, a Actor) error {
 		// The spent marker belongs to the approval it was spent on, so a new
 		// one clears it — applyApprove's rule, for the same reason.
 		w.SpentApprovalAt = nil
+		reopenBump(w)
 	}
 	return nil
 }

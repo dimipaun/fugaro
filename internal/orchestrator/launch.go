@@ -528,7 +528,7 @@ func LadderLaunch(s State, w WorkItem, view RunView, caps Caps, now time.Time) (
 		// question and lifts with it.
 		return Action{}, false
 	}
-	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 {
+	if w.Escalation == nil || w.Escalation.Rung != escalation.R1 || (w.Bump != nil && !w.Bump.Bumped) {
 		return Action{}, false
 	}
 	if !startable(w.Phase) || !dependenciesDone(s, w) {
@@ -689,11 +689,25 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 }
 
 // pinsNothing reports whether spec lacks the pins the item's entries need. A
-// bump's context also carries its upstream, so it may hold more.
+// bump's context also carries its bumped upstreams, and no other repository.
 func pinsNothing(spec Spec, w WorkItem) bool {
 	context := len(spec.Context) == len(w.Context)
 	if spec.PR != 0 {
-		context = len(spec.Context) >= len(w.Context)
+		repo := func(entry string) string {
+			r, _, _ := strings.Cut(entry, "@")
+			return strings.ToLower(r)
+		}
+		allowed := map[string]bool{}
+		for _, e := range w.Context {
+			allowed[repo(e)] = true
+		}
+		for _, in := range spec.PublicationInputs {
+			if slices.ContainsFunc(spec.ReleaseBump, func(b ReleaseBump) bool { return b.Name == in.Name }) {
+				allowed[repo(in.Repo)] = true
+			}
+		}
+		context = len(spec.Context) >= len(w.Context) &&
+			!slices.ContainsFunc(spec.Context, func(e string) bool { return !allowed[repo(e)] })
 	}
 	return !context || len(spec.PublicationInputs) != len(w.PublicationsFrom)
 }
@@ -936,6 +950,16 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	if w, ok := s.Item(a.ItemID); ok && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
 		blocked := PhaseBlocked
 		op.Phase = &blocked
+	}
+	if it, ok := openBump(s, a.ItemID); ok && it.ID == a.IntentID {
+		// The mark a re-approval reads (reopenBump): it outlives the intent.
+		if w, ok := s.Item(a.ItemID); ok {
+			b := BumpState{}
+			if w.Bump != nil {
+				b = *w.Bump
+			}
+			op.Bump = &b
+		}
 	}
 	if a.Reason != "" {
 		note := a.Reason
