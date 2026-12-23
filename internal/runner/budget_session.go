@@ -678,6 +678,7 @@ func (r *run) finishBudget(ctx context.Context) {
 	}
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budgetFinishTimeout)
 	defer cancel()
+	outcomeWritten.Store(true)
 	sess.Finish(fctx, string(r.rec.Status))
 	if b := r.rec.Budget; b != nil {
 		b.GrantedMicros, b.ReleasedMicros = int64(sess.GrantedMicros()), int64(sess.ReleasedMicros())
