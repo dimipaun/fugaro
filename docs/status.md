@@ -54,7 +54,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20); D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
-| failure-classes | not counted | owner Check 350 |
+| failure-classes | not counted | owner Check 350 steps 5 and 6 (steps 1 to 4 passed 2026-12-23) |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -108,8 +108,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | retire-allow-data-to | 17/17 | owner Check 1230 (after `fugaro update` on 0.42.0); docs/retire-allow-data-to |
-| review-against-task | not counted | owner Check 750 |
-| review-job | not counted | owner Check 610; Check 611 rests on the removed review-only job and wants a rewrite or a waiver |
+| review-job | not counted | owner Check 611, which rests on the removed review-only job and wants a rewrite or a waiver (Check 610 passed 2026-12-23) |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
 | roles-scopes | not counted | owner live check that a viewer cannot launch or cancel |
@@ -244,6 +243,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 | repos-status-profile-jobs | none (1/1; T1 merged, #5632); docs/repos-status-profile-jobs |
 | retire-agent-auth | none (28/28; RA25 merged, #5168; RA11's review finding merged as a follow-up, #5082) |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| review-against-task | none (not counted; Check 750 passed 2026-12-23, its `unmet` row waived) |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |
 | roles | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | run-messages | none (11/11; Check 740 passed 2026-12-22, its two IAM rows waived) |
