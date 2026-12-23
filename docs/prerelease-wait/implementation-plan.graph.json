@@ -107,7 +107,7 @@
   },
   {
    "id": "W3",
-   "title": "runs show and the console's outcome",
+   "title": "runs show",
    "run": null,
    "version": null,
    "tier": "small",
@@ -116,9 +116,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/runs_show.go",
-     "internal/cli/runs_show_waits_on_test.go",
-     "console/src/renderer/screens/run.ts",
-     "console/test/unit/run.test.ts"
+     "internal/cli/runs_show_waits_on_test.go"
     ]
    }
   },
@@ -261,9 +259,23 @@
      "internal/stalled/decide.go",
      "internal/stalled/decide_test.go",
      "internal/orchestrator/stalled_tick.go",
-     "internal/cli/runs_prstate_release_test.go",
+     "internal/cli/runs_prstate_release_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B9",
+   "title": "release_pending in the pull-request vocabulary",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "CLAUDE.md",
-     "plugin/skills/working/SKILL.md"
+     "plugin/skills/working/SKILL.md",
+     "plugin/skills/parallelism/SKILL.md"
     ]
    }
   },
@@ -326,6 +338,8 @@
     "prediction": true,
     "paths": [
      "internal/orchestrator/runview.go",
+     "internal/orchestrator/state.go",
+     "schemas/orchestrator-state.schema.json",
      "internal/orchestrator/bump_fold_test.go",
      "internal/cli/orchestrator_run.go",
      "internal/cli/orchestrator_outcome_release_test.go"
@@ -461,6 +475,21 @@
    "task": "B7",
    "needs": "S1",
    "reason": "the intent's fields"
+  },
+  {
+   "task": "B7",
+   "needs": "F0",
+   "reason": "the launcher a re-issue goes through"
+  },
+  {
+   "task": "W4b",
+   "needs": "S1",
+   "reason": "the bump state its facts read"
+  },
+  {
+   "task": "W4c",
+   "needs": "S1",
+   "reason": "the bump state its facts read"
   },
   {
    "task": "B7",
