@@ -2,9 +2,11 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 )
 
@@ -94,6 +96,15 @@ func (r *run) agentFence(stage string) []string {
 	return r.childFence()
 }
 
+// unfencedRefusal refuses an agent stage with no fence on a local run: it
+// would reach the person's LAN and read the run's identity.
+func (r *run) unfencedRefusal(stage string) error {
+	if !r.isolated() || !dockerLocal(r.jobEnv) || r.agentFence(stage) != nil {
+		return nil
+	}
+	return fmt.Errorf("stage %s can't be isolated, so a local run refuses it: launch this run in the cloud", stage)
+}
+
 // warnAgentUnfenced says, once per run, that an agent stage runs unisolated
 // and why. Everything else the run executes is fenced either way.
 func (r *run) warnAgentUnfenced(stage string) {
@@ -159,7 +170,8 @@ func (r *run) startEgressListener(ctx context.Context) error {
 	}
 	r.egressList = allow
 	r.egressSock = filepath.Join(r.d.StateDir, egressSocketName)
-	e, err := startEgress(ctx, r.egressSock, allow)
+	// The launcher's variable is taken at its word: it only ever tightens.
+	e, err := startEgress(ctx, r.egressSock, allow, backend.DockerLocalCodec().On(r.jobEnv))
 	if err != nil {
 		return err
 	}

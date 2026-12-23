@@ -258,6 +258,7 @@ func (c *cycle) stalledFollowUp(ctx context.Context, w WorkItem, read StalledRea
 		Commit:   c.commit,
 		Mint:     c.tick.Mint,
 		Claims:   c.tick.Claims,
+		Upstream: c.tick.Upstream,
 	}
 	next, err := starter.Start(ctx, c.state, a, c.now)
 	if errors.Is(err, ErrItemClaimed) {

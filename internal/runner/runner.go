@@ -6988,6 +6988,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		r.fail("stage " + name + ": " + reason)
 		return agent.Result{}, false, errors.New(reason)
 	}
+	if err := r.unfencedRefusal(name); err != nil {
+		r.fail(err.Error())
+		return agent.Result{}, false, err
+	}
 	// With the gateway on, nothing the agent or the repository wrote since
 	// the last stage may send Claude Code around it.
 	if r.gatewayOn() {

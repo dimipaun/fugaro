@@ -337,3 +337,21 @@ func TestHeldNonesDropsStaleHold(t *testing.T) {
 		t.Error("a none decided before the change was held")
 	}
 }
+
+// A repository under a reused key is "none", while the pin question still says
+// which UUID the key names now, so that doctor can name the moved pin.
+func TestPersonProjectsMovedPin(t *testing.T) {
+	s := personProjectsSvc(t, newProjectsFake())
+	s.policy.shared = decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`, `+projectsPolicyDoc+
+		`, "bitbucket_project_pins": {"acme%2Fcore": "{gone}"}}`)
+	ans := s.personProjectsCall(t, creds.PersonProjectsRequest{
+		Repositories: []string{"bitbucket/acme/app"},
+		Pins:         []creds.PinQuestion{{Project: "acme/core", Repository: "bitbucket/acme/app"}},
+	})
+	if want := []creds.RepositoryProject{{Repository: "bitbucket/acme/app"}}; !reflect.DeepEqual(ans.Repositories, want) {
+		t.Errorf("repositories = %+v, want none", ans.Repositories)
+	}
+	if want := map[string]string{"acme/core": "{p1}"}; !reflect.DeepEqual(ans.Pins, want) {
+		t.Errorf("pins = %v, want %v", ans.Pins, want)
+	}
+}

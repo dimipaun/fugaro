@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
 // catalogRebuildAtOnce is how many catalog rebuilds this stage runs at a time:
@@ -931,6 +932,10 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 			}
 			continue
 		}
+		var throttled *catalogThrottledError
+		if errors.As(res.err, &throttled) {
+			return initflow.Outcome{}, userErr("%s: %w", pluginwire.Printable(eager[i].entry.Name), throttled)
+		}
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
 			// as the build had; the step's line is the one sentence.
@@ -974,9 +979,28 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
 	out = initflow.Outcome{Changed: changed, Detail: detail}
 	if n := len(built) + len(byOther); n > 0 {
-		out.Summary = fmt.Sprintf("%d catalog %s", n, plural(n, "image", "images"))
+		out.Summary = fmt.Sprintf("%d catalog %s rebuilt", n, plural(n, "image", "images"))
 	}
 	return out, nil
+}
+
+// catalogThrottledError is a rebuild whose source read met Bitbucket's rate
+// limit: nothing was submitted.
+type catalogThrottledError struct{ t repofiles.Throttled }
+
+func (e *catalogThrottledError) Error() string {
+	if e.t.Until.IsZero() {
+		return "the Bitbucket token is rate-limited; run " + selfCommand() + " update later"
+	}
+	return "the Bitbucket token is rate-limited until " + e.t.Until.Local().Format("15:04") + "; then " + selfCommand() + " update"
+}
+
+// throttledRebuild is err as a catalog rebuild reports it.
+func throttledRebuild(err error) error {
+	if t, ok := repofiles.ThrottleOf(err); ok {
+		return &catalogThrottledError{t}
+	}
+	return err
 }
 
 // catalogSkipLine is the one line for a stale entry this run did not rebuild,

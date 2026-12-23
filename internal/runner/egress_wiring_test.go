@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -433,5 +434,31 @@ func TestFencedUnlistedTargetRefused(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the runner did not log the refusal: %v", cap.messages())
+	}
+}
+
+// TestEgressDockerLocalWiring: the run's environment turns the local refusals
+// on, and a host that cannot be resolved stops the run rather than open it.
+func TestEgressDockerLocalWiring(t *testing.T) {
+	IsolationOff = false
+	defer func() { IsolationOff = true }()
+	old := egressHostResolve
+	defer func() { egressHostResolve = old }()
+	env := []string{backend.LocalExecutionEnv + "=x"}
+
+	egressHostResolve = fixedResolver("192.168.65.254")
+	r := egressTestRun(t, "api", []string{"nexus.test"}, env, jobTriple{Profile: "standard", Entry: "api"})
+	if err := r.startEgressListener(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.closeEgress)
+	if !r.egress.localRefused(net.ParseIP("192.168.1.10")) {
+		t.Error("a docker-local run does not refuse the LAN")
+	}
+
+	egressHostResolve = func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no such host") }
+	r = egressTestRun(t, "api", []string{"nexus.test"}, env, jobTriple{Profile: "standard", Entry: "api"})
+	if err := r.startEgressListener(context.Background()); err == nil || r.egress != nil {
+		t.Errorf("startEgressListener = %v with no host address, want a refusal", err)
 	}
 }

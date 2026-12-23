@@ -74,6 +74,22 @@
     "pause": {
       "$ref": "#/$defs/pause"
     },
+    "publications": {
+      "type": "array",
+      "description": "What the run published, one entry per name, as the run record states it (docs/upstream-handoff); strings are redacted. A name listed twice stays twice. Absent for a run that published nothing.",
+      "items": {
+        "type": "object",
+        "required": ["name", "status"],
+        "properties": {
+          "name": {"type": "string"},
+          "version": {"type": "string"},
+          "commit": {"type": "string"},
+          "published_at": {"type": "string", "format": "date-time"},
+          "status": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    },
     "stage_efforts": {
       "type": "object",
       "additionalProperties": {"type": "string"},

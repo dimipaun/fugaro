@@ -922,7 +922,13 @@ func Join(in Input, prices PriceBook, now time.Time) Row {
 	}
 	row.Settled = row.Terminal || row.Status == StatusUnlaunched
 	row.StaleDraft = staleDraft(&row, r, now)
-	row.Cost = cost(r, e, prices, now)
+	// A docker-local run's compute is the launching machine's own, so a known
+	// $0 (D4532); nobody else can inspect it, so say where it runs (D4530).
+	local, isLocal := backend.DockerLocalCodec().Parse(row.Execution)
+	if isLocal && e == nil && row.Status == string(runstore.StatusRunning) && row.Reason == "" {
+		row.Reason = "running on machine " + safetext.Field(local.Job)
+	}
+	row.Cost = cost(r, e, prices, isLocal, now)
 	if unstarted {
 		// Never launched: no compute at all, which is known, not unestimated.
 		row.Cost = runstore.NewCost(row.Cost.ModelUSD, 0, row.Cost.ModelBasis)
@@ -1046,7 +1052,7 @@ func executionEndedAt(e *backend.Execution) time.Time {
 // provider-price-catalog.md §7, P7) — because the row is a view of that
 // charge, not a second opinion on it; the compute estimate's own source line
 // is carried over with it.
-func cost(r *runstore.Record, e *backend.Execution, prices PriceBook, now time.Time) runstore.Cost {
+func cost(r *runstore.Record, e *backend.Execution, prices PriceBook, local bool, now time.Time) runstore.Cost {
 	basis, model := runstore.BasisAPIList, 0.0
 	var stored *runstore.Cost
 	if r != nil {
@@ -1057,6 +1063,8 @@ func cost(r *runstore.Record, e *backend.Execution, prices PriceBook, now time.T
 	}
 	var c runstore.Cost
 	switch {
+	case local:
+		c = runstore.NewCost(model, 0, basis)
 	case e != nil && (e.CPU > 0 || e.MemoryGiB > 0 || e.MachineType != ""):
 		// The window is the execution's own: a VM is billed from its boot
 		// window with a one-minute minimum, Cloud Run from its start

@@ -84,6 +84,8 @@ func (c *settingsConvergeRig) publishPolicy(t *testing.T) {
 // resolves against.
 func (c *settingsConvergeRig) publishRepos(t *testing.T) {
 	t.Helper()
+	// The layer is published with a person at the terminal (D4846).
+	fakeTerminal(t)
 	c.reload(t)
 	env := initflow.Env{Yes: true, Interactive: false}
 	if _, err := newLayerStage(c.engine()).Apply(context.Background(), env); err != nil {

@@ -185,12 +185,21 @@ func (s rtdbIssuanceStore) Claim(ctx context.Context, slug, run string, claim id
 				return cur, false, nil
 			}
 			return cur, false, identitywire.ErrClaimed
-		case !sameAccount(claim.Account, cur.ExpectedAccount):
+		case !sameAccount(claim.Account, claimantOf(cur)):
 			return cur, false, identitywire.ErrAnotherCaller
 		}
 		cur.Claimed = claim
 		return cur, true, nil
 	})
+}
+
+// claimantOf is the account a record's claim must come from: the job account
+// it names, or for a local run the person who asked for it (D4520).
+func claimantOf(rec identitywire.Record) string {
+	if rec.Placement == identitywire.PlacementLocal {
+		return rec.Caller
+	}
+	return rec.ExpectedAccount
 }
 
 // update is the one read-then-write of a record: it reads the node, hands what
