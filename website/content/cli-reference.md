@@ -3312,6 +3312,9 @@ follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
 
+A craft's output limit inherits as its model does, and only the installation's
+own config sets it: fugaro settings set crafts.<craft>.max_output_tokens N.
+
 The read is offline: it reads this checkout's fugaro.yaml, the installation's
 own config and the project layer file the last cloud read cached, and reaches
 no bucket, no database and no host.
@@ -9908,7 +9911,7 @@ reported as one that could not be read (limits_read false) rather than as a chai
 that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
-enforced, limits_read, limits[], halt}: status is the run as runs ls judges
+enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges
 it, outcome the record's ending (absent while the run is going) and pr the
 pull request the run is on (absent when there is none), each limit a
 {dimension, limit, used, remaining, source} whose amounts are in the
