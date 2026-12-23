@@ -28,6 +28,15 @@ func titled(title string, s step) step {
 	}
 }
 
+// untitled commits and verifies like implement, and writes no pr.md.
+func untitled(name string) step {
+	return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo "+name+" > "+name+".txt && git add -A && git commit -qm 'Add "+name+"'")
+		verifyTest(t, ctx, req)
+		return agent.Result{CostUSD: 1}, nil
+	}
+}
+
 // titleRun runs with an agent title under the given git.pr extras and returns
 // the sent title and whether the report and the status section carry the note.
 func titleRun(t *testing.T, prExtra, title string) (got string, report, section bool) {
@@ -76,7 +85,7 @@ func TestTitleRuleLastWriteWins(t *testing.T) {
 	spec := draftSpec()
 	spec.Draft, spec.Task = false, "Add a feature!"
 	h := newHarness(t, prCfg(t, 2, titleKeys), spec)
-	if _, err := h.run(t, implement("feature"), titled("[ACME-2] Add it", review("ship", 0))); err != nil {
+	if _, err := h.run(t, untitled("feature"), titled("[ACME-2] Add it", review("ship", 0))); err != nil {
 		t.Fatal(err)
 	}
 	pr := onlyPR(t, h.provider)
@@ -104,7 +113,7 @@ func TestTitleRulePrefixSurvivesTheClip(t *testing.T) {
 func TestTitleRuleFallbackTitles(t *testing.T) {
 	for _, extra := range []string{titleKeys, titleKeys + ", early_draft: false"} {
 		h := prHarness(t, prCfg(t, 2, extra))
-		if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		if _, err := h.run(t, untitled("feature"), review("ship", 0)); err != nil {
 			t.Fatal(err)
 		}
 		if got := onlyPR(t, h.provider).Title; !strings.HasPrefix(got, "[ACME-1] ") {
