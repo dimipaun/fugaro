@@ -2533,8 +2533,8 @@ func TestR3AWaitOnSomethingMovingIsACycleInFlight(t *testing.T) {
 	// Past the window the reading has stopped moving as far as the ladder is
 	// concerned, and what the wait became is the item's own question.
 	m.setClock(now.Add(7 * time.Hour))
-	if rep := step(); rep.Outcome != orchestrator.CycleEmpty {
-		t.Fatalf("the cycle past the bound reports %+v, and a refusal a person has to read is not work", rep)
+	if rep := step(); rep.Outcome != orchestrator.CycleIdle {
+		t.Fatalf("the cycle past the bound reports %+v: it handed the item to a person, so it is not work and the daemon has nothing left to do", rep)
 	}
 	if q := m.question("wi-1").Question; !strings.Contains(q, "wi-1") {
 		t.Fatalf("the question reads %q, and the person it goes to reads which item the daemon is stuck on", q)
@@ -2589,7 +2589,8 @@ func TestR3MergedPullRequestLeavesTheItemStopped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cycle %d ended as %v", i+1, err)
 		}
-		if rep.Escalated != 0 || rep.Outcome != orchestrator.CycleEmpty {
+		// The first cycle stops the item; the ones after it find nothing left to act on.
+		if rep.Escalated != 0 || (rep.Outcome != orchestrator.CycleEmpty && rep.Outcome != orchestrator.CycleIdle) {
 			t.Fatalf("cycle %d reports %+v, and a cycle that found the pull request merged moved nothing", i+1, rep)
 		}
 	}
