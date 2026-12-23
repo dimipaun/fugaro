@@ -64,22 +64,39 @@ func look(name, path string, own ownerFunc) (string, error) {
 	return name, nil
 }
 
-// trusted resolves path's symlinks and reports whether only root can change
-// what is there.
+// trusted follows path one component at a time and reports whether only root
+// can change where it leads: every directory passed through, the ones holding
+// each link included, and the file at the end. It returns the resolved path.
 func trusted(path string, own ownerFunc) (string, bool) {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	safe := func(p string) bool {
+		uid, mode, err := own(p)
+		return err == nil && uid == 0 && mode.Perm()&0o022 == 0
+	}
+	sep := string(filepath.Separator)
+	real, rest, hops := sep, strings.Split(path, sep), 0
+	if !safe(real) {
 		return "", false
 	}
-	for p := real; ; p = filepath.Dir(p) {
-		uid, mode, err := own(p)
-		if err != nil || uid != 0 || mode.Perm()&0o022 != 0 {
+	for len(rest) > 0 {
+		next := filepath.Join(real, rest[0]) // "", "." and ".." resolve here
+		rest = rest[1:]
+		if target, err := os.Readlink(next); err == nil {
+			if hops++; hops > 40 {
+				return "", false
+			}
+			// The link is as safe as the directory holding it, checked above.
+			if filepath.IsAbs(target) {
+				real = sep
+			}
+			rest = append(strings.Split(target, sep), rest...)
+			continue
+		}
+		if !safe(next) {
 			return "", false
 		}
-		if p == filepath.Dir(p) {
-			return real, true
-		}
+		real = next
 	}
+	return real, true
 }
 
 // Filter is the PATH list with only the directories Look would search, or the

@@ -126,3 +126,45 @@ func TestToolpathLookIsOffUntilTheImageSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func link(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A link in a directory the run's user can write picks which root-owned binary
+// runs, so every directory a link sits in is checked, not only the target's.
+func TestToolpathChecksEveryLinksDirectory(t *testing.T) {
+	root, owner := tree(t, map[string]fs.FileMode{"home": 0})
+	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+	tool(t, at("usr/bash"))
+	tool(t, at("usr/claude"))
+	// Planted: the user's own directory, naming a root-owned binary.
+	link(t, at("usr/bash"), at("home/claude"))
+	got, err := look("claude", pathOf(at("home"), at("usr")), owner)
+	if err != nil || got != at("usr/claude") {
+		t.Errorf("look = %q, %v; want the real claude, not the planted link's", got, err)
+	}
+	// A hop in the middle of a chain, and a relative one.
+	link(t, at("usr/bash"), at("home/hop"))
+	link(t, at("home/hop"), at("opt/unshare"))
+	link(t, "../home/hop", at("opt/mise"))
+	for _, name := range []string{"unshare", "mise"} {
+		if got, err := look(name, at("opt"), owner); err == nil {
+			t.Errorf("%s through a writable directory: look = %q, want a refusal", name, got)
+		}
+	}
+	// A PATH directory that is itself a link the run's user can repoint.
+	link(t, at("usr"), at("home/bin"))
+	if got := filter(pathOf(at("home/bin"), at("usr")), owner); got != at("usr") {
+		t.Errorf("filter = %q", got)
+	}
+	if got, err := look("claude", at("home/bin"), owner); err == nil {
+		t.Errorf("a linked PATH directory: look = %q, want a refusal", got)
+	}
+}
