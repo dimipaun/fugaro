@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/procgroup"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // Request is one agent invocation.
@@ -214,6 +215,10 @@ func (c Claude) Run(ctx context.Context, req Request) (Result, error) {
 	bin := c.Bin
 	if bin == "" {
 		bin = "claude"
+	}
+	bin, err := toolpath.Look(bin)
+	if err != nil {
+		return Result{}, fmt.Errorf("agent: %w", err)
 	}
 	pr, pw := io.Pipe()
 	type parsed struct {

@@ -247,7 +247,8 @@ RUN mkdir -p /etc/fugaro \
  && printf '{"debian":"trixie-slim@%s","mise":"%s","claude_code":"%s","gh":"%s","yq":"%s","gcloud":"%s","docker_cli":"%s","uv":"%s","graphify":"%s"}\n' \
       "$DEBIAN_DIGEST" "$MISE_VERSION" "$CLAUDE_CODE_VERSION" "$GH_VERSION" "$YQ_VERSION" "$GCLOUD_VERSION" "$DOCKER_CLI_VERSION" \
       "$UV_VERSION" "$GRAPHIFY_VERSION" > /etc/fugaro/base.json \
- && chmod 0644 /etc/fugaro/base.json
+ && chmod 0644 /etc/fugaro/base.json \
+ && : > /etc/fugaro/root-tools
 # Claude Code (native build, pinned): the verified binary itself (never
 # `claude install`, which fetches the current release). Fetched as root into
 # /usr/local/bin, so the run's user can neither replace it nor its directory.

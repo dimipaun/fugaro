@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 // ImageNameEnv is the job environment variable internal/infra sets to the
@@ -320,8 +321,12 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	env := provisionEnv(r.d.Env, r.provisionGitToken())
 	what := strings.Join(configs, " ")
 
+	mise, err := toolpath.Look("mise")
+	if err != nil {
+		return err
+	}
 	defer r.openProvisionNet()()
-	res := r.runMise(mctx, env)
+	res := r.runMise(mctx, mise, env)
 	if err := r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
 		// A transient failure — the registry, the network, a rate limit —
 		// would otherwise end the run in its first seconds, and mise's
@@ -333,12 +338,12 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 		}
 		r.d.Log.Warn("mise install failed, retrying once within the same bound",
 			"config", what, "err", r.redact(miseFailureLine(res.out)))
-		res = r.runMise(mctx, env)
+		res = r.runMise(mctx, mise, env)
 		if err = r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
 			return err
 		}
 	}
-	return r.miseComplete(ctx, bound, env, configs)
+	return r.miseComplete(ctx, bound, mise, env, configs)
 }
 
 // miseRes is one `mise install` run: its exit code, the error procgroup
@@ -360,12 +365,12 @@ type miseRes struct {
 var miseRun = procgroup.Run
 
 // runMise runs `mise install` once in the checkout.
-func (r *run) runMise(mctx context.Context, env []string) miseRes {
+func (r *run) runMise(mctx context.Context, mise string, env []string) miseRes {
 	// Two buffers, never one: procgroup copies each pipe in its own
 	// goroutine, so one writer shared by both would be a data race.
 	var stdout, stderr strings.Builder
 	code, runErr := miseRun(mctx, procgroup.Cmd{
-		Name:   "mise",
+		Name:   mise,
 		Args:   []string{"install"},
 		Fence:  r.miseFence(),
 		Dir:    r.d.WorkDir,
@@ -433,7 +438,7 @@ func (r *run) miseInstallFailure(ctx, mctx context.Context, bound time.Duration,
 // runs under miseFence with the install it checks: the same step, the same
 // config, and a version list mise still has to resolve when the config names
 // a range rather than a version.
-func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []string, configs []string) error {
+func (r *run) miseComplete(ctx context.Context, bound time.Duration, mise string, env []string, configs []string) error {
 	mctx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	var stdout, stderr strings.Builder
@@ -444,7 +449,7 @@ func (r *run) miseComplete(ctx context.Context, bound time.Duration, env []strin
 	// say) is a broken check, not a clean bill of health, and the derived
 	// image's own `missing="$(mise ls ...)" && ...` fails on exactly that.
 	code, runErr := miseRun(mctx, procgroup.Cmd{
-		Name:   "mise",
+		Name:   mise,
 		Args:   []string{"ls", "--current", "--missing"},
 		Fence:  r.miseFence(),
 		Dir:    r.d.WorkDir,

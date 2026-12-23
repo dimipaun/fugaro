@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/images"
 	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/toolpath"
 )
 
 func baseDockerfile(t *testing.T) string {
@@ -651,6 +652,10 @@ func TestBaseImageRunnerToolsAreRootOwned(t *testing.T) {
 		if !strings.Contains(root, install) {
 			t.Errorf("%s is not installed as root: the Dockerfile lacks %q before USER fugaro", tool, install)
 		}
+	}
+	// The mark the runner's check is keyed on (internal/toolpath.Mark).
+	if !strings.Contains(root, ": > "+toolpath.Mark) {
+		t.Errorf("the image does not write %s", toolpath.Mark)
 	}
 	// No second copy in fugaro's home, which the PATH searches first.
 	if strings.Contains(df, ".local/bin/claude") || strings.Contains(user, "fetch.sh") {
