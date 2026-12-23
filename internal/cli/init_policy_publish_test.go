@@ -4163,3 +4163,42 @@ func TestLocalRunsModeShownPerRepository(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalRunsModeAgentPublishRefused: an explicit publish is no way around
+// the session's refusal, a first publish included.
+func TestLocalRunsModeAgentPublishRefused(t *testing.T) {
+	const repo = "github/acme/app"
+	node := func(mode projectpolicy.LocalRunsMode, own projectpolicy.LocalRunsMode) *projectpolicy.Policy {
+		return localRunsNodeOf(mode, projectpolicy.LocalRunsRepos{repo: own})
+	}
+	for name, tc := range map[string]struct{ old, new *projectpolicy.Policy }{
+		"mode raised":   {localRunsNodeOf("", nil), localRunsNodeOf(projectpolicy.LocalRunsNoSecrets, nil)},
+		"entry lifted":  {node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff), node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsAll)},
+		"first publish": {nil, localRunsNodeOf(projectpolicy.LocalRunsAll, nil)},
+	} {
+		if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", tc.old, tc.new); err == nil {
+			t.Errorf("%s: not refused", name)
+		}
+		if err := refuseLocalRunsInAnAgentSession("", tc.old, tc.new); err != nil {
+			t.Errorf("%s: the owner was refused: %v", name, err)
+		}
+	}
+	if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", nil, localRunsNodeOf(projectpolicy.LocalRunsOff, nil)); err != nil {
+		t.Errorf("publishing off was refused: %v", err)
+	}
+	lines := policyLines(node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff))
+	if lines["local_runs.mode"] != "all" || lines["local_runs.repos."+repo] != "off" {
+		t.Errorf("the diff leaves local_runs out: %v", lines)
+	}
+}
+
+// TestLocalRunsModeExplicitPublishInAgentSession: the fence is on the command.
+func TestLocalRunsModeExplicitPublishInAgentSession(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: all\n")
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session's first publish of local_runs was not refused: %v", err)
+	}
+}
