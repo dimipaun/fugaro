@@ -217,6 +217,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/oauth2"
@@ -345,6 +346,8 @@ type orchestratorConfig struct {
 	// resume opens the tick's pause seams; nil resumes nothing.
 	resume residentResumeOpen
 	log    *slog.Logger
+	// upstream is the resident starter's Starter.Upstream.
+	upstream orchestrator.UpstreamRead
 }
 
 // orchestratorConsumer is the mailbox half of a tick as a deployment holds it:
@@ -616,6 +619,14 @@ func orchestratorServiceConfig(ctx context.Context, getenv func(string) string, 
 		open = orchestratorTest.open
 	}
 	launch := &residentLauncher{open: open}
+	upstream := func(ctx context.Context, repo string, runIDs []string) (*runstore.Record, error) {
+		env, err := open(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer env.Close()
+		return (&orchestratorRunView{bucket: env.bucket.Bucket, env: env, warn: errw}).upstreamRecord(withoutCheckout(ctx), repo, runIDs)
+	}
 	resume := residentResumeSeams(db, open, errw)
 	// No consumer, and it is the environment that says so rather than this
 	// line's taste: none of the six names is a pairing key, a Firebase web API
@@ -624,7 +635,7 @@ func orchestratorServiceConfig(ctx context.Context, getenv func(string) string, 
 	// left at its zero value and the tick reports it — a builder that filled it
 	// with a consumer reading a key nobody loaded would be the same deployment
 	// with a line that could not say why nothing was read.
-	return orchestratorConfig{id: id, db: db, launch: launch, resume: resume, log: runner.NewLogger(errw)}, nil
+	return orchestratorConfig{id: id, db: db, launch: launch, upstream: upstream, resume: resume, log: runner.NewLogger(errw)}, nil
 }
 
 // orchestratorProductionTokens is the one thing the builder needs that reaches
@@ -713,6 +724,7 @@ type residentOrchestrator struct {
 	// (orchestratorConfig says why that is a deployment and not a mistake).
 	consumer *orchestratorConsumer
 	resume   residentResumeOpen
+	upstream orchestrator.UpstreamRead
 	log      *slog.Logger
 }
 
@@ -744,7 +756,7 @@ func newResidentOrchestrator(cfg orchestratorConfig) (*residentOrchestrator, err
 	if cfg.consumer != nil && (cfg.consumer.reader == nil || cfg.consumer.holder == "") {
 		return nil, fmt.Errorf("a mailbox consumer with no holder or no reader: a deployment either has a consumer it can run or none at all")
 	}
-	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, resume: cfg.resume, log: cfg.log}, nil
+	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, resume: cfg.resume, upstream: cfg.upstream, log: cfg.log}, nil
 }
 
 // ServeHTTP is the whole of what this service answers.
@@ -1153,7 +1165,7 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 	// the record travels with the launcher for the one call the carrying makes
 	// and nowhere else — the service holds no state a second tick of one
 	// instance could write, and nothing here outlives the pass.
-	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}}, state, orchestrator.RunView{}, caps, now)
+	out := orchestrator.ResidentCarry(ctx, orchestrator.Starter{Launcher: residentPass{launch: s.launch, state: state}, Upstream: s.upstream}, state, orchestrator.RunView{}, caps, now)
 	pass.Unreported, pass.Carried, pass.Left = out.Read, out.Carried, out.Left
 	for _, err := range out.Refused {
 		// One line per attempt a launcher refused, and it names the run: the
