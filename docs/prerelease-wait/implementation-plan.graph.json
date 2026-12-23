@@ -33,8 +33,23 @@
     "paths": [
      "internal/orchestrator/state.go",
      "internal/orchestrator/validate.go",
+     "internal/orchestrator/launch.go",
      "schemas/orchestrator-state.schema.json",
      "internal/orchestrator/state_v7_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F0",
+   "title": "the follow-up launch interface (contract)",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/followup_launch.go"
     ]
    }
   },
@@ -51,7 +66,8 @@
      "internal/cli/publication_from.go",
      "internal/cli/publication_from_test.go",
      "internal/orchestrator/launch.go",
-     "internal/orchestrator/launch_test.go"
+     "internal/orchestrator/launch_test.go",
+     "internal/cli/orchestrator_launcher.go"
     ]
    }
   },
@@ -74,7 +90,7 @@
   },
   {
    "id": "W3",
-   "title": "runs show --json and the console",
+   "title": "runs show and the console's outcome",
    "run": null,
    "version": null,
    "tier": "small",
@@ -84,18 +100,18 @@
     "paths": [
      "internal/cli/runs_show.go",
      "internal/cli/runs_show_waits_on_test.go",
-     "console/src/shared/schema.ts",
-     "console/src/shared/schema.test.ts"
+     "console/src/renderer/screens/run.ts",
+     "console/src/renderer/screens/run.test.ts"
     ]
    }
   },
   {
    "id": "W4a",
-   "title": "the landing skill refuses an open upstream",
+   "title": "the landing skill refuses an open or unbumped upstream",
    "run": null,
    "version": null,
-   "tier": "small",
-   "size": 1,
+   "tier": "trivial",
+   "size": 0.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -105,7 +121,7 @@
   },
   {
    "id": "W4b",
-   "title": "the daemon's landing rules refuse an open upstream",
+   "title": "the daemon's landing rules refuse an open or unbumped upstream",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -126,8 +142,8 @@
    "title": "the prerelease gate, in the usage doc",
    "run": null,
    "version": null,
-   "tier": "small",
-   "size": 1,
+   "tier": "trivial",
+   "size": 0.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -146,8 +162,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/orchestrator_followup.go",
-     "internal/cli/orchestrator_followup_test.go",
-     "internal/cli/followup.go"
+     "internal/cli/orchestrator_followup_test.go"
     ]
    }
   },
@@ -211,11 +226,43 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/runs_prstate.go",
-     "internal/cli/runs_prstate_release_test.go",
      "internal/stalled/decide.go",
+     "internal/orchestrator/stalled_tick.go",
+     "internal/cli/runs_prstate_release_test.go",
      "CLAUDE.md",
      "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "B6",
+   "title": "a follow-up after a bump pins the released version",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/followup.go",
+     "internal/cli/followup_bumped_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B7",
+   "title": "the bump action",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/intent.go",
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/patch.go",
+     "internal/orchestrator/bump_action_test.go"
     ]
    }
   },
@@ -232,7 +279,7 @@
      "internal/orchestrator/bump.go",
      "internal/orchestrator/bump_test.go",
      "internal/orchestrator/tick.go",
-     "internal/orchestrator/launch.go"
+     "internal/orchestrator/runview.go"
     ]
    }
   },
@@ -274,7 +321,7 @@
   {
    "task": "W1",
    "needs": "S0",
-   "reason": "the PublicationInput fields"
+   "reason": "the PublicationInput fields and orchestrator_launcher.go"
   },
   {
    "task": "W1",
@@ -292,19 +339,29 @@
    "reason": "the WaitsOn and Bump types"
   },
   {
-   "task": "W4b",
-   "needs": "S0",
-   "reason": "the waits_on field"
+   "task": "F1",
+   "needs": "S1",
+   "reason": "the spec's follow-up fields"
   },
   {
-   "task": "F2",
-   "needs": "S0",
-   "reason": "orchestrator_launcher.go, one file"
+   "task": "F1",
+   "needs": "F0",
+   "reason": "the interface it implements"
   },
   {
    "task": "F2",
    "needs": "S1",
-   "reason": "Intent.PR"
+   "reason": "the intent's PR, Branch and PreviousRun"
+  },
+  {
+   "task": "F2",
+   "needs": "W1",
+   "reason": "orchestrator_launcher.go, one file"
+  },
+  {
+   "task": "B6",
+   "needs": "S0",
+   "reason": "the bumped field"
   },
   {
    "task": "B2",
@@ -329,22 +386,32 @@
   {
    "task": "B3",
    "needs": "W4b",
-   "reason": "decide.go, one file"
+   "reason": "decide.go and stalled_tick.go, one file each"
   },
   {
-   "task": "B4",
-   "needs": "S0",
-   "reason": "the ReleaseBump type"
+   "task": "B7",
+   "needs": "S1",
+   "reason": "the intent's follow-up fields"
+  },
+  {
+   "task": "B7",
+   "needs": "W1",
+   "reason": "launch.go, one file"
   },
   {
    "task": "B4",
    "needs": "S1",
-   "reason": "Intent.PR and the bump state"
+   "reason": "the bump state"
   },
   {
    "task": "B4",
-   "needs": "W1",
-   "reason": "launch.go, and the inputs' repo and pr"
+   "needs": "B7",
+   "reason": "the action it issues"
+  },
+  {
+   "task": "B4",
+   "needs": "F0",
+   "reason": "the interface it calls"
   },
   {
    "task": "B5",
