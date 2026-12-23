@@ -410,6 +410,69 @@ func TestCopyAccountTokenAgentSessionOneLine(t *testing.T) {
 	}
 }
 
+// TestCopyAccountTokenNotOwnerOneLine: a person who may write versions of the
+// bundle's container but not set its IAM policy is no project owner, and only a
+// project owner copies (D3006). The skip adds the one account line (R6) — never a
+// per-account list, which this run could not produce without reading the bundle
+// it may not write — and reads nothing.
+func TestCopyAccountTokenNotOwnerOneLine(t *testing.T) {
+	h := newCopyRig(t, copyBundleSeed(t), credsValue(t, "notowner-key"))
+	ac := accountCopyFor(t, "team-a")
+	withCopyAccountSources(t, ac)
+	h.sm.Seed(ac.container, nil, []byte(credsValue(t, "notowner-token")))
+	h.sm.SetHeldPermissions(h.bundle)
+
+	status, err := h.check(t)
+	if err != nil {
+		t.Fatalf("a person who is no project owner got a failure rather than a skip: %v", err)
+	}
+	if status.State != initflow.Skipped {
+		t.Errorf("the copy answers %v for a person who may not write the bundle's IAM policy, want a skip", status.State)
+	}
+	if !strings.Contains(status.Detail, copyAccountsNotChecked) {
+		t.Errorf("the skip does not say %q, and that one line is the whole of what a non-owner's update is told about the accounts (R6): %s", copyAccountsNotChecked, status.Detail)
+	}
+	if strings.Contains(status.Detail, "\n") {
+		t.Errorf("the account line is not one line: %q", status.Detail)
+	}
+	if got := h.sm.Accessed(); len(got) != 0 {
+		t.Errorf("the copy read %v for a person who is no project owner: the probe stands ahead of every value read (D3006)", got)
+	}
+}
+
+// TestCopyAccountTokenRepoScopedNeverCopied: a repository-scoped
+// claude-oauth-token is never copied (R1). The account's entry is shared by
+// design, so a copy that read a repository's own container would widen that
+// repository's token to every repository the account serves. The project-wide
+// container is the only home read, and it is the one whose value lands — even
+// when a repository's own container holds a different one.
+func TestCopyAccountTokenRepoScopedNeverCopied(t *testing.T) {
+	projectValue := credsValue(t, "acct-project")
+	repoValue := credsValue(t, "acct-repo")
+	h := newCopyRig(t, nil, credsValue(t, "repo-scoped-key"))
+	withCopySources(t)
+	ac := accountCopyFor(t, "team-a")
+	withCopyAccountSources(t, ac)
+	h.sm.Seed(ac.container, nil, []byte(projectValue))
+	repoScoped := copyRepoContainerID(mustSlug("github", "acme/app"), ac.entry)
+	h.sm.Seed(repoScoped, nil, []byte(repoValue))
+
+	oc, out, err := h.apply(t)
+	if err != nil {
+		t.Fatalf("the copy over a repository-scoped account container failed: %v", err)
+	}
+	assertNoValue(t, out, projectValue, repoValue)
+	if !oc.Changed {
+		t.Errorf("the copy added an account's token and reports no change: %+v", oc)
+	}
+	if got := h.readCount(repoScoped); got != 0 {
+		t.Errorf("the copy read the repository-scoped container %s %d time(s), want none: a repository-scoped claude-oauth-token is never copied (R1)", repoScoped, got)
+	}
+	if got, ok := bundleScalar(t, h.sm, h.bundle, ac.entry); !ok || got != projectValue {
+		t.Errorf("the bundle holds %q under %s (found=%v), want the project-wide container's token: a repository-scoped token would widen one repository's token to every repository the account serves (R1)", got, ac.entry, ok)
+	}
+}
+
 // TestCopySourcesExcludesAccounts: the account list is its own source (F3).
 // copySources answers provider keys and repository keys only, because
 // update_delete_keys.go retires the containers it names — an account's container
