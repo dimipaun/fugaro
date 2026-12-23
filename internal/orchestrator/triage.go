@@ -29,7 +29,6 @@ package orchestrator
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -409,9 +408,6 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 	if !readableRecord(in.Record) {
 		return TriageOutcome{}, false
 	}
-	if open, unbumped := upstreamHolds(in.State, in.Item); open || unbumped {
-		return TriageOutcome{}, false
-	}
 	if in.CI != gitprov.CIGreen {
 		return TriageOutcome{}, false
 	}
@@ -439,6 +435,11 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 	if blocksALanding(in.Findings.List) {
 		return TriageOutcome{}, false
 	}
+	// A held run is only waiting, so it answers here rather than falling
+	// through to a restart.
+	if open, unbumped := upstreamHolds(in.State, in.Item); len(open)+len(unbumped) > 0 {
+		return recommendOnly(ReasonMergeRefused, ""), true
+	}
 	return TriageOutcome{
 		Kind: MergeAsIs,
 		Reasons: []TriageReason{
@@ -447,22 +448,6 @@ func triageMergeAsIs(in TriageInput) (TriageOutcome, bool) {
 		},
 		WithoutAPerson: true,
 	}, true
-}
-
-// upstreamHolds is what keeps w from landing (R8): an upstream it takes a
-// publication from that is not done, or one that is while w's pin is not
-// bumped. An upstream the state does not carry is not done.
-func upstreamHolds(s State, w WorkItem) (open, unbumped bool) {
-	for _, entry := range w.PublicationsFrom {
-		id, _, _ := strings.Cut(entry, ":")
-		switch up, ok := s.Item(id); {
-		case !ok || up.Phase != PhaseDone:
-			open = true
-		case w.Bump == nil || !w.Bump.Bumped:
-			unbumped = true
-		}
-	}
-	return open, unbumped
 }
 
 // triageRestart answers a long run that produced nothing usable, one that is

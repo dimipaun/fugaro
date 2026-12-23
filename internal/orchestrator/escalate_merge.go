@@ -969,9 +969,9 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 	// read as this ladder's. A wait, since the bump moves it on by itself.
 	if out.Kind == MergeLand {
 		switch open, unbumped := upstreamHolds(st, item); {
-		case open:
+		case len(open) > 0:
 			out = retry(vetoed(in, GateUpstreamOpen))
-		case unbumped:
+		case len(unbumped) > 0:
 			out = retry(vetoed(in, GateUpstreamUnbumped))
 		}
 	}

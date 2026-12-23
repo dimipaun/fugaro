@@ -1109,8 +1109,20 @@ func testTriageMergeUpstream(t *testing.T, match string) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := mergeable()
 			in.State, in.Item = downstreamState(tc.phase, tc.bump)
-			if out, ok := orchestrator.MergeAsIsGate(in); ok == tc.held {
-				t.Fatalf("the gate answered %v (%+v), want held=%v", ok, out, tc.held)
+			// A held run is only waiting: never restarted, even with a finding
+			// that loops.
+			for _, looping := range []bool{false, true} {
+				if looping {
+					in.Record.Triage = &runstore.TriageRecord{Rounds: []runstore.TriageRound{round(1, "k1"), round(2, "k1")}}
+					in.Findings = findingsOf(orchestrator.Finding{Severity: orchestrator.SeverityLow, Path: triageRoutine, Key: "k1"})
+				}
+				want := orchestrator.MergeAsIs
+				if tc.held {
+					want = orchestrator.RecommendOnly
+				}
+				if out := orchestrator.Triage(in); out.Kind != want {
+					t.Fatalf("looping=%v: the rule answered %+v, want %s", looping, out, want)
+				}
 			}
 		})
 	}
