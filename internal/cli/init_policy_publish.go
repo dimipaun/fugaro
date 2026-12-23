@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -17,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -1105,8 +1102,10 @@ type policyCeiling struct {
 // orchestrator's guardrails (D1239, O4), which are caps of the same rule — what
 // bounds how much work a project's orchestrator sets going at once, which §4.1
 // rule 6 refuses in the words of its own body: "a command that would raise a cap
-// is refused, whichever command it is". Every other member a publish changes is
-// judged too, by its own classifier or by unknownWidening, which fails closed.
+// is refused, whichever command it is". A node's other members — base_branch,
+// routing, model_prices, the profiles, review_floor — decide where a run goes
+// and what it may do, and none of them is a ceiling a publish raises, so none of
+// them is what waits for a terminal here.
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
@@ -1581,48 +1580,6 @@ func policyCraftWidening(old, new *projectpolicy.Policy, lc *localcfg.Config) []
 		}
 		out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 	}
-	return append(out, effortWidening(old, new)...)
-}
-
-// effortWidening is the crafts and engine crafts whose effective effort new
-// raises over old. An unset effort counts as high, the model API's own default.
-func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
-	if old == nil || new == nil {
-		return nil
-	}
-	var out []policyCeiling
-	add := func(member, was, now string) {
-		rank := func(e string) int {
-			if e == "" {
-				e = "high"
-			}
-			return slices.Index(config.Efforts, e)
-		}
-		if rank(now) > rank(was) {
-			out = append(out, policyCeiling{Member: member, Was: cmp.Or(was, "(not set)"), Now: cmp.Or(now, "(not set)")})
-		}
-	}
-	var was, now config.Crafts
-	if old.Crafts != nil {
-		was = *old.Crafts
-	}
-	if new.Crafts != nil {
-		now = *new.Crafts
-	}
-	for _, craft := range config.CraftNames {
-		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
-	}
-	// A removed engine is unknownWidening's.
-	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
-		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
-		for _, craft := range config.CraftNames {
-			x, y := a.Of(craft).Effort, b.Of(craft).Effort
-			if x == "" && y == "" {
-				continue // the crafts' own line above says it
-			}
-			add("engines "+name+" "+craft+".effort", cmp.Or(x, was.Inherited(craft).Effort), cmp.Or(y, now.Inherited(craft).Effort))
-		}
-	}
 	return out
 }
 
@@ -1799,239 +1756,22 @@ func policyAccountValues(p *projectpolicy.Policy) map[string]string {
 // rather than admitted to the boundary every later run of the project is
 // admitted by.
 func (m *policyMigration) loosening() []policyCeiling {
-	if m.firstPublish && m.pub != nil {
-		return []policyCeiling{{Member: projectpolicy.PathShared()}}
-	}
-	if !m.writesNode() {
+	if m.pub == nil {
 		return nil
 	}
-	old, new, err := m.judged()
-	if err != nil {
-		// What cannot be judged is a loosening of the whole node.
+	if m.firstPublish {
 		return []policyCeiling{{Member: projectpolicy.PathShared()}}
 	}
-	return policyLooseningBetween(old, new, m.lc)
-}
-
-// judged is the two policies a write is judged between: the published node put
-// through the release's own migrations with nothing from the local config, and
-// what this run would write, derived members included (#5928).
-func (m *policyMigration) judged() (old, new *projectpolicy.Policy, err error) {
-	old = m.node
-	if m.raw != nil {
-		node, err := releaseConstants(m.raw)
-		if err != nil {
-			return nil, nil, err
-		}
-		if node, _, err = projectpolicy.Migrate(node); err != nil {
-			return nil, nil, err
-		}
-		patched, _, _, err := nodeGradeMigration(node, "", "")
-		if err != nil {
-			return nil, nil, err
-		}
-		if patched != nil {
-			node = patched
-		}
-		if retired, changed, err := projectpolicy.RetireRelease2(node); err != nil {
-			return nil, nil, err
-		} else if changed {
-			node = retired
-		}
-		if old, err = decodedNode(node); err != nil {
-			return nil, nil, err
-		}
-	}
-	switch {
-	case m.pub != nil && m.pub.body != nil:
-		new, err = decodedNode(m.pub.body)
-	case m.pub != nil:
-		new = m.pub.pol
-	default:
-		new, err = decodedNode(m.moved)
-	}
-	if err == nil && m.pub != nil && m.pub.pol != nil {
-		// Not part of the node: the pin comparison reads them off the publisher's.
-		new.SecretRuleRepos, new.SecretRulesUnread = m.pub.pol.SecretRuleRepos, m.pub.pol.SecretRulesUnread
-	}
-	return old, new, err
-}
-
-func decodedNode(raw []byte) (*projectpolicy.Policy, error) {
-	p, found, err := projectpolicy.Decode(raw)
-	if err == nil && (!found || p == nil) {
-		err = errors.New("the policy node is empty")
-	}
-	return p, err
-}
-
-// policyLooseningBetween is what a write of new over old loosens. The account
-// keys, follow-up trust and grants are not ceilings, so their own comparisons
-// are asked beside settingsLoosens (D2617).
-func policyLooseningBetween(old, new *projectpolicy.Policy, lc *localcfg.Config) []policyCeiling {
-	out := policyLoosening(old, new)
-	out = append(out, policyAccountWidening(old, new)...)
-	out = append(out, policyFollowupWidening(old, new)...)
-	out = append(out, policyCraftWidening(old, new, lc)...)
-	return append(out, unknownWidening(old, new)...)
-}
-
-// unknownWidening is one entry per top-level member that differs in a part no
-// classifier reads: it counts as a loosening, so a new member fails closed.
-func unknownWidening(old, new *projectpolicy.Policy) []policyCeiling {
-	if old == nil || new == nil {
-		return nil
-	}
-	new = withoutAdmittedReach(old, new)
-	a, b := unreadByClassifiers(old, new), unreadByClassifiers(new, old)
-	var out []policyCeiling
-	for _, key := range slices.Sorted(maps.Keys(projectpolicy.KnownTopLevelKeys)) {
-		if a[key] != b[key] {
-			out = append(out, policyCeiling{Member: key})
-		}
-	}
-	return out
-}
-
-// withoutAdmittedReach is new without the repositories the project's own
-// accounts and Bitbucket token gained that the published allow_repos already
-// admits: enrolment widened those, not this write (owner, 2026-12-22). Named
-// accounts, and an account or block the node does not carry, stay strict.
-func withoutAdmittedReach(old, new *projectpolicy.Policy) *projectpolicy.Policy {
-	kept := func(was, now []string) []string {
-		out := slices.DeleteFunc(slices.Clone(now), func(r string) bool {
-			return !slices.Contains(was, r) && widenedAllowList(old.AllowRepos, []string{r}) == ""
-		})
-		if slices.Equal(was, out) {
-			return was
-		}
-		return out
-	}
-	c := *new
-	c.Accounts = maps.Clone(new.Accounts)
-	for _, name := range []string{config.ProviderKeyAccount, config.AnthropicKeyAccount} {
-		was, had := old.Accounts[name]
-		now, has := new.Accounts[name]
-		if had && has {
-			now.AllowDataTo = kept(was.AllowDataTo, now.AllowDataTo)
-			c.Accounts[name] = now
-		}
-	}
-	if old.BitbucketToken != nil && new.BitbucketToken != nil {
-		token := *new.BitbucketToken
-		token.AllowRepos = kept(old.BitbucketToken.AllowRepos, token.AllowRepos)
-		c.BitbucketToken = &token
-	}
-	return &c
-}
-
-// withoutEfforts is the catalog with no effort, and no craft left empty by that.
-func withoutEfforts(cat config.Engines) config.Engines {
-	out := maps.Clone(cat)
-	for name, e := range out {
-		crafts := maps.Clone(e.Crafts)
-		for craft, c := range crafts {
-			c.Effort = ""
-			if c == (config.Craft{}) {
-				delete(crafts, craft)
-			} else {
-				crafts[craft] = c
-			}
-		}
-		if len(crafts) == 0 {
-			crafts = nil
-		}
-		e.Crafts = crafts
-		out[name] = e
-	}
-	return out
-}
-
-// unreadPools is the pools both sides name, without what the craft classifier
-// reads, in name order.
-func unreadPools(pools, other []config.Pool) []config.Pool {
-	var out []config.Pool
-	for _, pool := range pools {
-		if slices.ContainsFunc(other, func(q config.Pool) bool { return q.Name == pool.Name }) {
-			pool.Members, pool.Strategy, pool.Owner, pool.AllowedUsers, pool.LegacyOpen = nil, "", "", nil, false
-			out = append(out, pool)
-		}
-	}
-	slices.SortFunc(out, func(a, b config.Pool) int { return strings.Compare(a.Name, b.Name) })
-	return out
-}
-
-// unreadByClassifiers is p's members, normalised, with what a classifier reads
-// cleared. other is the side it is compared with: a pool only one side has is
-// the craft classifier's (added) or a narrowing (removed).
-func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
-	c := *p
-	c.Budget = projectpolicy.Budget{}
-	c.ImageEgress = nil
-	// Which repository an image is for moves on most updates (D4850).
-	c.ImageCatalog, c.ImageMap, c.RepoImages, c.WorkflowImages = nil, nil, nil, nil
-	c.DefaultClaudeAccount, c.ClaudeAccountStages = "", nil
-	c.Followup, c.CraftCredentials, c.BitbucketProjectPins, c.LocalRuns = nil, nil, nil, nil
-	if p.Orchestrator != nil {
-		o := *p.Orchestrator
-		o.MaxRunning, o.BatchSize, o.SpawnPerMinute, o.SpawnPerHour, o.SpawnPerDay = 0, 0, 0, 0, 0
-		o.DecisionModelPerClass = maps.Clone(o.DecisionModelPerClass)
-		for _, class := range policy.DecisionClasses {
-			delete(o.DecisionModelPerClass, class)
-		}
-		c.Orchestrator = &o
-	}
-	if p.Pause != nil {
-		pause := *p.Pause
-		pause.OnExhausted = slices.DeleteFunc(slices.Clone(pause.OnExhausted), func(step string) bool {
-			_, _, ok := projectpolicy.ContinueStep(step)
-			return ok
-		})
-		c.Pause = &pause
-	}
-	if p.Crafts != nil {
-		crafts := *p.Crafts
-		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {
-			craft.Access, craft.Effort = "", "" // effortWidening reads the efforts
-		}
-		c.Crafts = nil
-		if crafts != (config.Crafts{}) {
-			c.Crafts = &crafts
-		}
-	}
-	if p.Credentials != nil {
-		cred := *p.Credentials
-		cred.Backoff, cred.StopAfterExhaustionPerWindow, cred.ConcurrencyPerToken = nil, nil, nil
-		c.Credentials = nil
-		if jsonText(cred) != "" {
-			c.Credentials = &cred
-		}
-	}
-	c.Engines = withoutEfforts(p.Engines)
-	c.CraftPools = unreadPools(p.CraftPools, other.CraftPools)
-	if p.ModelRouting != nil {
-		routed := *p.ModelRouting
-		var theirs []config.Pool
-		if other.ModelRouting != nil {
-			theirs = other.ModelRouting.Pools
-		}
-		routed.Pools = unreadPools(routed.Pools, theirs)
-		c.ModelRouting = &routed
-	}
-	var doc map[string]json.RawMessage
-	b, err := json.Marshal(&c)
-	if err == nil {
-		err = json.Unmarshal(b, &doc)
-	}
-	out := map[string]string{}
-	if err != nil {
-		// Unequal on both sides of a comparison: fail closed.
-		out["version"] = fmt.Sprintf("unreadable %p", p)
-	}
-	for key, v := range doc {
-		out[key] = jsonText(v)
-	}
-	return out
+	// The account keys and the grants are not ceilings, so settingsLoosens has
+	// nothing to say about them and their own comparisons are asked beside it:
+	// setting one is the same class of decision — who is admitted, and on whose
+	// credential — that the gate refuses here, and a credential, a pool, a
+	// craft's access, a cascade member or a grade's access this publish adds is
+	// the grant itself (policyCraftWidening, D2617).
+	out := policyLoosening(m.node, m.pub.pol)
+	out = append(out, policyAccountWidening(m.node, m.pub.pol)...)
+	out = append(out, policyFollowupWidening(m.node, m.pub.pol)...)
+	return append(out, policyCraftWidening(m.node, m.pub.pol, m.lc)...)
 }
 
 // grantOnly is whether the whole of this publish's loosening is grants — the
@@ -2064,8 +1804,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	old, new, err := m.judged()
-	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyAccountWidening(old, new)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(effortWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
@@ -2112,8 +1851,7 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	old, new, err := m.judged()
-	return err == nil && len(policyLoosening(old, new)) == 0 && len(policyCraftWidening(old, new, m.lc)) == 0 && len(policyFollowupWidening(old, new)) == 0 && len(unknownWidening(old, new)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // looseningWhy is the line a publish that loosens the node prints at a
@@ -2131,10 +1869,6 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 	for i, c := range loosening {
 		if i > 0 {
 			b.WriteString("; ")
-		}
-		if c.Was == "" && c.Now == "" {
-			b.WriteString(c.Member + " changed")
-			continue
 		}
 		fmt.Fprintf(&b, "%s %s -> %s", c.Member, c.Was, c.Now)
 	}

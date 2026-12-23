@@ -49,7 +49,7 @@ const anchoredYAML = "version: 1\nproject: aurora\ngcp_project: " + initProject 
 // review job from `fugaro update` any more (every launch runs on a profile job,
 // J5d-a), and the run is left running with every later write landing.
 func TestUpdateAddsTheImplicitReviewJobAndLeavesARunInFlightRunning(t *testing.T) {
-	r := newConvergeRigYAML(t, managedV3Node("github/acme/app"), anchoredYAML)
+	r := newConvergeRigYAML(t, v3Node(nil), anchoredYAML)
 	// The credentials service an installation at the previous version holds:
 	// the block in the installation root's tfvars, on that release's image,
 	// with the outputs the module publishes beside it (the installation stage

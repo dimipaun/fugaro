@@ -2104,7 +2104,7 @@ func TestUpdateManagedPolicyStageUnderTheGate(t *testing.T) {
 	r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
 	// A node a release before this binary's, with the ceiling the local config
 	// states: the migration is the one write, and it loosens nothing.
-	db.Set(projectpolicy.PathShared(), managedV3Node())
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 
 	out, errOut, err := executeStdin(t, "", "update")
 	got := out + errOut
@@ -2417,7 +2417,7 @@ func TestUpdateManagedWorkspaceStageUnderTheGate(t *testing.T) {
 	// The policy node is a release behind, so that stage's own write is the
 	// migration it admits: this test is about the stage after it, and a first
 	// publish there is the one write a session is never admitted (D854).
-	db.Set(projectpolicy.PathShared(), managedV3Node("github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 	appendWorkspaceConfig(t, r, wsOwnerTable+wsOwnerCap)
 	// The node the table replaces: member-b as the table declares it (and no
 	// widening anywhere in it) plus a member this table does not declare, so
@@ -2490,7 +2490,7 @@ func TestUpdateManagedPublishesTheCredentialsNodeForAPublishedRecord(t *testing.
 	r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
 	// The policy node is a release behind, so that stage's own write is the
 	// migration it admits, and the stage after it is the one this test is about.
-	db.Set(projectpolicy.PathShared(), managedV3Node("github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 	appendWorkspaceConfig(t, r, wsOwnerTable+wsOwnerCap)
 	// The record this installation declares, already published and nothing else:
 	// the table's one member with its repositories sorted as the record builds
@@ -2662,7 +2662,7 @@ func TestUpdateManagedWorkspaceStageRefusesTheTypedWidening(t *testing.T) {
 	isolateGateCredentials(t)
 	updating(t, r)
 	r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
-	db.Set(projectpolicy.PathShared(), managedV3Node("github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 	// The local table declares a member the published node does not carry.
 	appendWorkspaceConfig(t, r, wsOwnerTwoMembers+wsOwnerCap)
 	db.Set(projectpolicy.PathWorkspace(initProjectName), map[string]any{
@@ -2724,7 +2724,7 @@ func TestUpdateManagedRefusesTheFirstWorkspacePublish(t *testing.T) {
 	isolateGateCredentials(t)
 	updating(t, r)
 	r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
-	db.Set(projectpolicy.PathShared(), managedV3Node("github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 	appendWorkspaceConfig(t, r, wsOwnerTable+wsOwnerCap)
 
 	got, err := updateRun(t, r, "update")

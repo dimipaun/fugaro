@@ -59,8 +59,6 @@ func TestGrantMembersAreLoosening(t *testing.T) {
 			name: "a member the publish removes is no grant",
 			old:  cascade(projectpolicy.Credentials{Fallback: projectpolicy.FallbackAuto, WaitThreshold: "45s"}),
 			new:  cascade(projectpolicy.Credentials{Fallback: projectpolicy.FallbackAuto}),
-			// A retired member no classifier reads fails closed (D4845).
-			want: []string{"credentials"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

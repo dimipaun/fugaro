@@ -523,7 +523,6 @@ func TestOwnerlessLocalPoolIsSkippedNotRefused(t *testing.T) {
 // leave a project whose node depends on which command the operator ran, which
 // is the state this release exists to remove (D2607).
 func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
-	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	extra := "credential_cascade: { backoff: { initial: 2s } }\n" +
 		"credentials:\n  - { name: acme-main, type: openrouter }\n" +
 		"pools:\n  - { name: node-pool, members: [acme-main], owner: owner@example.com }\n" +

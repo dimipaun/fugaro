@@ -931,7 +931,7 @@ func engineRawCrafts(cat config.Engines, name string) map[string]string {
 
 // engineModelOwner is the craft whose own entry in raw holds cn's model: cn
 // itself, or the craft it follows (config.CraftParent) where the engine left it
-// out — the chain Lineup's inheritance fills. It returns cn when the chain
+// out — the chain lineupOf's inheritance fills. It returns cn when the chain
 // holds nothing, which a non-empty lineup model rules out.
 func engineModelOwner(raw map[string]string, cn string) string {
 	for owner := cn; owner != ""; owner = config.CraftParent(owner) {

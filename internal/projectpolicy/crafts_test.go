@@ -131,8 +131,8 @@ func TestCraftMembersAreUnknownToAReaderThatPredatesThem(t *testing.T) {
 		t.Errorf("the node was not read whole: %+v %+v %+v", p.CraftCredentials, p.CraftPools, p.Crafts)
 	}
 
-	preKey := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		preKey[k] = v
 	}
 	for _, k := range []string{"crafts", "craft_credentials", "craft_pools"} {

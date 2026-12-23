@@ -39,30 +39,3 @@ func TestPublishedEnginesCarryEffort(t *testing.T) {
 		t.Errorf("engine coder effort = %q, want high", got)
 	}
 }
-
-func TestCraftWideningCountsARaisedEffort(t *testing.T) {
-	node := func(coder, deep string) *projectpolicy.Policy {
-		return &projectpolicy.Policy{
-			Crafts:  &config.Crafts{Coder: config.Craft{Model: "m", Effort: coder}},
-			Engines: config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftReview: {Effort: deep}}}},
-		}
-	}
-	// review and merge-judge follow the coder.
-	const all = "crafts coder.effort, crafts review.effort, crafts merge-judge.effort"
-	for _, tc := range []struct{ was, now, deepWas, deepNow, want string }{
-		{"low", "medium", "", "", all},
-		{"", "max", "", "", all},
-		{"low", "", "", "", all},
-		{"", "high", "", "", ""},
-		{"max", "low", "", "", ""},
-		{"", "", "low", "max", "engines deep review.effort"},
-		{"", "", "max", "low", ""},
-		{"", "", "low", "", "engines deep review.effort"},
-		{"", "", "", "low", ""},
-	} {
-		got := policyCeilingNames(policyLooseningBetween(node(tc.was, tc.deepWas), node(tc.now, tc.deepNow), nil))
-		if got != tc.want {
-			t.Errorf("%+v: loosening = %q", tc, got)
-		}
-	}
-}

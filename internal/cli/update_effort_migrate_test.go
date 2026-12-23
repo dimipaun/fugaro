@@ -3,7 +3,6 @@ package cli
 //fugaro:labels update
 
 import (
-	"fmt"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"os"
@@ -326,25 +325,5 @@ func TestEffortHeldUndecidedIsHeld(t *testing.T) {
 	lc.SetEffortHold("images move after")
 	if !effortHeld(&lc) {
 		t.Error("a decided hold with a reason must hold")
-	}
-}
-
-func TestEffortPublishRaiseWithNoTerminalIsCut(t *testing.T) {
-	rg := newEffortRig(t)
-	rg.e.lc.Crafts.Coder.Effort = "max"
-	res, err := initflow.Run(t.Context(), []initflow.Stage{newEffortPublishStage(rg.e)}, rg.e.options())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := rg.coderEffort(t); got != "" || rg.nodeWrites() != 0 {
-		t.Fatalf("coder effort = %q after %d writes, want the raise cut", got, rg.nodeWrites())
-	}
-	if said := fmt.Sprintf("%+v", res.Stages); !strings.Contains(said, "update at one") {
-		t.Errorf("the cut does not name fugaro update: %s", said)
-	}
-	// At a terminal the same raise publishes.
-	rg.run(t)
-	if got := rg.coderEffort(t); got != "max" {
-		t.Errorf("coder effort = %q at a terminal, want max", got)
 	}
 }

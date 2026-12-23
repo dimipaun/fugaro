@@ -168,7 +168,7 @@ func TestDecodeRefusesAMisspeltAccountChoiceMember(t *testing.T) {
 // them, and an older CLI is not bricked by a newer node.
 func TestDecodeToleratesTheAccountChoiceMembersUnderAnOlderReadersKeys(t *testing.T) {
 	older := map[string]bool{}
-	for k := range KnownTopLevelKeys {
+	for k := range knownTopLevelKeys {
 		if k != "default_claude_account" && k != "claude_account_stages" {
 			older[k] = true
 		}

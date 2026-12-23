@@ -95,7 +95,7 @@ func staleNodeFixture(t *testing.T) (*projectFixture, *migrationRig) {
 	t.Helper()
 	f := newProjectFixture(t, "")
 	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
-	f.db.Set(projectpolicy.PathShared(), derivedV3Node(map[string]any{
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
 		"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
 	}))
 	h := newMigrationRig(t, f, &initOptions{})

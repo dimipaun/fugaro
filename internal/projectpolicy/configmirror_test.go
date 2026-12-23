@@ -42,8 +42,8 @@ func TestConfigMirrorAbsentIsNothing(t *testing.T) {
 }
 
 func TestOlderReaderIgnoresConfigMirror(t *testing.T) {
-	pre := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	pre := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		pre[k] = v
 	}
 	delete(pre, "config_mirror")

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/settings"
 )
@@ -26,30 +25,10 @@ func policyHookRun(t *testing.T) (screen, log string, err error) {
 func plainPolicyWrite(t *testing.T) {
 	t.Helper()
 	_, db := afterWriteFixture(t)
-	db.Set(projectpolicy.PathShared(), rigDerived(v3Node(map[string]any{
+	db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
 		"budget":       map[string]any{"mode": "enforce", "per_run_usd": 5, "max_run_tokens": 100000},
 		"orchestrator": map[string]any{"max_running": 7},
-	})))
-}
-
-// rigDerived gives a node what a publish derives from afterWriteFixture's
-// config (one Bitbucket repository, no providers).
-func rigDerived(n map[string]any) map[string]any {
-	reach := map[string]any{"allow_repos": []string{"bitbucket/acme/sandbox"}}
-	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
-	n["bitbucket_token"] = map[string]any{"allow_repos": []string{"bitbucket/acme/sandbox"}, "proxy": true}
-	delete(n, "providers")
-	return n
-}
-
-// derivedV3Node is v3Node holding what a publish derives from the fixture's
-// config, so only the migration differs.
-func derivedV3Node(extra map[string]any) map[string]any {
-	n := v3Node(extra)
-	n["accounts"] = fixtureSentinelAccounts()
-	n["bitbucket_token"] = map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true}
-	n["providers"] = fixtureProviders()
-	return n
+	}))
 }
 
 const policyDiffHead = "config/policy/shared: published (version 3)"
@@ -104,7 +83,7 @@ func TestPolicyStageAfterAWriteShowsALoosening(t *testing.T) {
 
 func TestPolicyStageUnderUpdateIsUnchanged(t *testing.T) {
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
+	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
 	h := newMigrationRig(t, f, &initOptions{})
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
@@ -123,7 +102,7 @@ func TestPolicyStageUnderUpdateIsUnchanged(t *testing.T) {
 // the tail, which the hook (no terminal of its own) never reaches.
 func TestPolicyStageAfterAWriteLogsTheManagedNote(t *testing.T) {
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
+	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
 	h := newMigrationRig(t, f, &initOptions{})
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader(""))
@@ -153,7 +132,7 @@ func TestPolicyStageAfterAWriteLogsTheManagedNote(t *testing.T) {
 func TestPolicyStageAfterAWriteNamesThePoolTheNodeCannotCarry(t *testing.T) {
 	r, db := afterWriteFixture(t)
 	r.appendConfig(t, "pools:\n  - { name: acme-loose, members: [vertex] }\n")
-	db.Set(projectpolicy.PathShared(), rigDerived(staleBudgetNode()))
+	db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	screen, log, err := policyHookRun(t)
 	if err != nil {
 		t.Fatalf("the hook failed: %v\n%s", err, screen)
@@ -184,21 +163,4 @@ func TestPolicyStageAfterAWriteKeepsWhatTheMapMigrationDrops(t *testing.T) {
 			t.Errorf("the screen does not keep %q:\n%s", want, screen.String())
 		}
 	}
-}
-
-// managedV3Node is a version-3 node in step with updateBudgetRig's config, so
-// only the migration differs.
-func managedV3Node(more ...string) map[string]any {
-	return convergeDerived(v3Node(nil), more...)
-}
-
-// convergeDerived gives a node what a publish derives from updateBudgetRig's
-// config, plus more (the repositories a richer rig lists).
-func convergeDerived(n map[string]any, more ...string) map[string]any {
-	n = rigDerived(n)
-	reach := map[string]any{"allow_repos": append([]string{"bitbucket/acme/sandbox"}, more...)}
-	n["accounts"] = map[string]any{config.AnthropicKeyAccount: reach, config.ProviderKeyAccount: reach}
-	n["profiles"] = map[string]any{"standard": map[string]any{"cpu": 4, "memory": "8Gi"}}
-	n["verifier_accounts"] = []string{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
-	return n
 }

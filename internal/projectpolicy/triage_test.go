@@ -120,8 +120,8 @@ func TestInstallationAtThePreviousPolicyConverges(t *testing.T) {
 	// The reader of the release behind, met with a node that carries the
 	// member: the same decode, minus the key it does not know.
 	carrying := []byte(fmt.Sprintf(`{"version":%d,"budget":{"mode":"observe"},"triage":false}`, Version))
-	preKey := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "triage")

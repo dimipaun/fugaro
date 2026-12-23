@@ -289,7 +289,6 @@ func publishFixture(t *testing.T, extra string) *projectFixture {
 // The pool the migration writes for a project whose cascade does not serve is
 // the next test's.
 func TestUpdatePublishesThemToTheNode(t *testing.T) {
-	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := publishFixture(t, "routing: { claude: { via: cascade } }\n"+
 		"credentials:\n  - { name: ada, type: claude-oauth }\n"+
 		"pools:\n  - { name: cascade, members: [ada], cascade: true }\n")
@@ -329,7 +328,6 @@ func TestUpdatePublishesThemToTheNode(t *testing.T) {
 // as the ordinary legacy_open pool, with the table that names it. A table left
 // unpublished meant the service admitted no account for any repository.
 func TestUpdatePublishesTheTableAndItsSharedPool(t *testing.T) {
-	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := publishFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{yes: true})
