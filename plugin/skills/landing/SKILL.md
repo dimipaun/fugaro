@@ -61,7 +61,7 @@ fugaro runs show <run> --json
 
 For each entry of `waits_on` (`repo`, `pr`, `publication`), the landing goes on only when both hold, and stops on anything else, an upstream closed unmerged included, naming the upstream:
 - `gh pr view <pr> --repo <repo> --json state` says it is merged;
-- some run of this pull request (`runs show` on each row of step 1) lists that publication's `name` under `bumped`.
+- some run of this pull request (`runs show` on each row of step 1) lists that publication's `name` under `bumped`, with `from` equal to the entry's `version`.
 
 When the upstream is merged but nothing bumped it because the run was launched by hand, give the person the line that bumps it, naming the released version: `fugaro run --pr N --repo <owner/name> "Replace the <publication> prerelease with the released <version>"`.
 
