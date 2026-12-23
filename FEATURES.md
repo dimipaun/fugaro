@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.46.0
+as_of: v0.47.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -29,6 +29,10 @@ as_of: v0.46.0
 | Bring your own job image | A project keeps a small catalogue of named images, each built from a Dockerfile you already have or from a base image of your own, and a skill proposes and validates them. An image's own environment variables reach the run that uses it. | Available | ✓ | ✓ | ✓ |
 | Work with Bitbucket repositories | A Bitbucket repository is driven like a GitHub one: the agent pushes a branch and opens a pull request with credentials the installation holds. | Available | ✓ | ✓ | ✓ |
 | Connect Bitbucket with the token you have | A workspace, project or repository access token can be used to reach Bitbucket, and each token reaches only what it was granted. | Available | ✓ | ✓ | ✓ |
+| Run a task on your own machine | A run can execute in Docker on your own machine, with the cloud as overflow. It is off until the project and the machine both turn it on. | Available | ✓ | ✓ | ✓ |
+| Build on an unmerged change in another repository | A run publishes a prerelease of its work, and a downstream run builds against that version. | Available | ✓ | ✓ | ✓ |
+| Admit a whole Bitbucket project | One pattern admits the repositories of one Bitbucket project and no other. | Available | ✓ | ✓ | ✓ |
+| Pull request titles your way | Fugaro holds the titles of the pull requests it writes to the pattern a repository names. | Available | ✓ | ✓ | ✓ |
 | Commits credited to the person who asked | A commit the agent makes is authored by the person who launched the run, and carries trailers that tie it back to the run and the model that produced it. | Available | ✓ | ✓ | ✓ |
 | See which work a pull request belongs to | The pull requests Fugaro opens are labelled with the state of the run and the work it came from, so a list of pull requests says at a glance what each one is. | Available | ✓ | ✓ | ✓ |
 | Your credentials stay in your own cloud | Model and forge credentials are held by a service in your own project, and a workflow's own secret is stored once for the project and reaches only the runs allowed to use it. | Available | ✓ | ✓ | ✓ |
@@ -60,7 +64,7 @@ as_of: v0.46.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.46.0",
+  "as_of": "v0.47.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -264,6 +268,50 @@ as_of: v0.46.0
       "id": "bitbucket-tokens",
       "name": "Connect Bitbucket with the token you have",
       "explanation": "A workspace, project or repository access token can be used to reach Bitbucket, and each token reaches only what it was granted.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "runs-on-your-machine",
+      "name": "Run a task on your own machine",
+      "explanation": "A run can execute in Docker on your own machine, with the cloud as overflow. It is off until the project and the machine both turn it on.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "prerelease-hand-off",
+      "name": "Build on an unmerged change in another repository",
+      "explanation": "A run publishes a prerelease of its work, and a downstream run builds against that version.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "bitbucket-project-access",
+      "name": "Admit a whole Bitbucket project",
+      "explanation": "One pattern admits the repositories of one Bitbucket project and no other.",
+      "status": "available",
+      "plans": {
+        "community": true,
+        "team": true,
+        "enterprise": true
+      }
+    },
+    {
+      "id": "pull-request-title-pattern",
+      "name": "Pull request titles your way",
+      "explanation": "Fugaro holds the titles of the pull requests it writes to the pattern a repository names.",
       "status": "available",
       "plans": {
         "community": true,

@@ -168,6 +168,30 @@ features:
     specs:
       - bitbucket-token-types
       - bitbucket-workspace-token
+  - id: runs-on-your-machine
+    name: "Run a task on your own machine"
+    explanation: "A run can execute in Docker on your own machine, with the cloud as overflow. It is off until the project and the machine both turn it on."
+    plan: community
+    specs:
+      - local-runs
+  - id: prerelease-hand-off
+    name: "Build on an unmerged change in another repository"
+    explanation: "A run publishes a prerelease of its work, and a downstream run builds against that version."
+    plan: community
+    specs:
+      - upstream-handoff
+  - id: bitbucket-project-access
+    name: "Admit a whole Bitbucket project"
+    explanation: "One pattern admits the repositories of one Bitbucket project and no other."
+    plan: community
+    specs:
+      - bitbucket-project-patterns
+  - id: pull-request-title-pattern
+    name: "Pull request titles your way"
+    explanation: "Fugaro holds the titles of the pull requests it writes to the pattern a repository names."
+    plan: community
+    specs:
+      - pr-title-pattern
   - id: commit-authorship
     name: "Commits credited to the person who asked"
     explanation: "A commit the agent makes is authored by the person who launched the run, and carries trailers that tie it back to the run and the model that produced it."
@@ -596,8 +620,6 @@ excluded:
     reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
   - spec: grade-engines
     reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
-  - spec: local-runs
-    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
   - spec: update-output
     reason: "Changes how existing commands print their result, not a capability of their own."
   - spec: doctor-output
@@ -620,6 +642,10 @@ excluded:
     reason: "A batch of fixes after 0.45.1, not a capability of its own."
   - spec: more-fixes-after-0-45-1
     reason: "A batch of fixes after 0.45.1, not a capability of its own."
-  - spec: bitbucket-project-patterns
-    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: update-reliability
+    reason: "Fixes to fugaro update and setup, not a capability of their own."
+  - spec: update-summary
+    reason: "Changes how fugaro update prints its result, not a capability of its own."
+  - spec: issues-6115-6138-6154-5928
+    reason: "Not shipped whole: a batch of issues, one task still open."
 retired: []
