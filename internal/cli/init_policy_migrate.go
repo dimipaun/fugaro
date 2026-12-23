@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1058,7 +1059,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 	if m.generations != nil {
 		// A re-seed's migration writes too: with no terminal, a loosening is cut
 		// from it like any other write's.
-		if !admitted && !stdinIsTerminal(cmd.InOrStdin()) && m.writesNode() && len(m.loosening()) > 0 {
+		if !admitted && !stdinIsTerminal(cmd.InOrStdin()) && m.writesNode() && m.takesFromThisFile() {
 			fix := "run " + selfCommand() + " update at a terminal"
 			if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
 				return nil
@@ -1552,9 +1553,21 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	if m.moved == nil || m.raw == nil {
 		return nil
 	}
-	node, err := releaseConstants(m.raw)
-	if err != nil {
-		return nil
+	node := m.raw
+	for _, member := range []struct {
+		key string
+		v   any
+	}{
+		{mobileKey, projectpolicy.DefaultMobile()},
+		{projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)},
+	} {
+		if b, was, err := jsonMember(node, member.key); err == nil && was && !projectpolicy.IsNull(b) {
+			continue
+		}
+		var err error
+		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
+			return nil
+		}
 	}
 	moved, changes, err := projectpolicy.Migrate(node)
 	if err != nil || len(changes) == 0 || policyNodeNeedsDerived(moved, m.from) {
@@ -1568,25 +1581,11 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	return out
 }
 
-// releaseConstants is the published node with the members a release adds from no
-// config: the two mobile constants, where the node lacks them.
-func releaseConstants(node []byte) ([]byte, error) {
-	for _, member := range []struct {
-		key string
-		v   any
-	}{
-		{mobileKey, projectpolicy.DefaultMobile()},
-		{projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)},
-	} {
-		if b, was, err := jsonMember(node, member.key); err == nil && was && !projectpolicy.IsNull(b) {
-			continue
-		}
-		var err error
-		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
-			return nil, err
-		}
-	}
-	return node, nil
+// takesFromThisFile is whether the write holds more than the release's
+// migration of the published node.
+func (m *policyMigration) takesFromThisFile() bool {
+	next := m.withoutEdit()
+	return next == nil || !bytes.Equal(next.moved, m.moved)
 }
 
 // policyNodeNeedsDerived is whether a node, judged from the node alone, needs a

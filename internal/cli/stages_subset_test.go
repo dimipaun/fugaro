@@ -363,7 +363,7 @@ func TestEachStageKeepsItsAgentRefusalAndAuditRecord(t *testing.T) {
 		updating(t, r)
 		r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
 		db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+		db.Set(projectpolicy.PathShared(), v3Node(nil))
 		e := rigEngine(t, r, &initOptions{door: updateDoor.name})
 		out := &syncBuf{}
 		e.r.w = out
@@ -412,7 +412,7 @@ func TestEachStageKeepsItsAgentRefusalAndAuditRecord(t *testing.T) {
 		updating(t, r)
 		r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
 		db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+		db.Set(projectpolicy.PathShared(), v3Node(nil))
 		// The run's own read, in a project that is managed at that moment — the
 		// gate this run holds — and then the owner unflagging the project before
 		// the step's write, which is the interval D1024 narrows.
@@ -478,7 +478,7 @@ func TestEachStageKeepsItsAgentRefusalAndAuditRecord(t *testing.T) {
 		updating(t, r)
 		r.setPlan(t, change("module.installation.google_service_account.scheduler", "create"))
 		db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+		db.Set(projectpolicy.PathShared(), v3Node(nil))
 		e := rigEngine(t, r, &initOptions{door: updateDoor.name})
 		out := &syncBuf{}
 		e.r.w = out

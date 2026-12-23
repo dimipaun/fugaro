@@ -101,6 +101,7 @@ The four issues share no code and no consumer: each is its own module, and the p
 - R5. Destroy ends with the git credentials to revoke, by name (F19), and the GitHub App by ID.
 - R6. #5928's missing tests (F28), the banner (F29) and the `--ask` sentence (F30) have one answer each and are tasks, not decisions.
 - R7. Owner ruling, 2026-12-22 (amends D4845): reach added to `provider-key`, `anthropic-key` or `bitbucket_token.allow_repos` is no loosening when the published `allow_repos` already admits the repository, so an enrolment does not stall the next unattended update. Named accounts, and a block the node does not carry, stay strict.
+- R8. D4845 is out of 0.47.0 (#6475): with no terminal it also cut `models`, `accounts`, `binaries` and API-root commands, which it does not name. D4847 ships; #5928 stays open.
 
 - R7 (the owner's ruling of 2026-12-22, amending F8 and D4841). On the installed-into path destroy also deletes the secrets Fugaro created through the API, which no Terraform state holds: only those whose name and labels are what the creating code writes for this project. Any other that looks like Fugaro's is named as left in place. They go after the roots and before the state buckets; no value is read. On the created path the project's deletion takes them.
 

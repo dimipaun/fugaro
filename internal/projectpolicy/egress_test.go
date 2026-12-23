@@ -138,8 +138,8 @@ func TestImageEgressRoundTrip(t *testing.T) {
 // image_catalog decode, which the second half pins — the same fact written on
 // an entry is an error, so the top-level key is the only shape that holds.
 func TestImageEgressIsAnUnknownKeyToAnOlderReader(t *testing.T) {
-	preKey := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "image_egress")

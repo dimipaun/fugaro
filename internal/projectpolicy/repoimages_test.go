@@ -163,8 +163,8 @@ func TestValidRepoImagesRefusesABadShape(t *testing.T) {
 func TestPolicyDecodeToleratesRepoImagesForOldReader(t *testing.T) {
 	node := []byte(fmt.Sprintf(`{"version":%d,"budget":{"mode":"observe","per_run_usd":12},"base_branch":"main",`, Version) +
 		`"allow_repos":["github/acme/app"],"repo_images":{"github%2Facme%2Fapp":"go"}}`)
-	preKey := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "repo_images")

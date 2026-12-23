@@ -150,8 +150,8 @@ func TestTheReaderCarriesAnErrorAndAnAbsentProject(t *testing.T) {
 // republish, migration or fix by hand necessary.
 func TestAnOlderReaderDecodesPastTheSwitch(t *testing.T) {
 	carrying := []byte(fmt.Sprintf(`{"version":%d,"budget":{"mode":"observe","per_run_usd":12},"base_branch":"main","allow_repos":["github/acme/app"],"personal_workspace_tokens":true}`, Version))
-	preKey := make(map[string]bool, len(KnownTopLevelKeys))
-	for k, v := range KnownTopLevelKeys {
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "personal_workspace_tokens")

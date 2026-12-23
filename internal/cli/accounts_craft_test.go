@@ -141,7 +141,6 @@ func TestAccountsCraftRmRecordsTheRemoval(t *testing.T) {
 // craft the owner had just taken away. The other command of the pair wrote the
 // craft's access and is retired (MG4): the removal is the craft write left.
 func TestCraftWriteReachesTheNode(t *testing.T) {
-	typed(t) // the publish loosens, so it needs a terminal
 	r := newAddRigWith(t, addRigLocal+`
 credentials:
   - name: team-a

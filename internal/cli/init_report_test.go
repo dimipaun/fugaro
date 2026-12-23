@@ -897,7 +897,7 @@ func TestThePolicyStagesConfirmationIsNeverDrawnOver(t *testing.T) {
 	fakeTerminal(t)
 	writerAsTerminal(t)
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), derivedV3Node(nil))
+	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
 	h := newMigrationRig(t, f, &initOptions{})
 	run := h.s.e.r
 	run.rep = report.New(report.Options{Out: h.out, Getenv: os.Getenv, IsTerminal: writerIsTerminal})

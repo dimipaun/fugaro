@@ -73,7 +73,7 @@ func applyWorldUnmanaged(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	// cannot start from: a first publish is the owner's own step — left with
 	// no terminal and refused to a coding agent's session — so `fugaro apply`
 	// in these tests never makes one.
-	db.Set(projectpolicy.PathShared(), rigDerived(staleBudgetNode()))
+	db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	return r, db
 }
 

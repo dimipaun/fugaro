@@ -72,17 +72,8 @@ deleting it:
    `settings set` makes decides what loosens, so a ceiling raised is judged the
    same way whichever of the two doors writes it.
 
-   Every other member that differs from the published node, put through the
-   release's migrations alone, loosens too: a member with no comparison of its
-   own (`model_prices`, `routing`, `review_floor`, `verifier_accounts`, a new
-   one) fails closed, derived members included. The image members
-   (`image_catalog`, `image_map`, `repo_images`, `workflow_images`) are exempt.
-   So a scripted `fugaro settings set` of such a member with no terminal is
-   cut, and `fugaro update` at a terminal publishes it. The project layer's
-   publish is also cut with no terminal (`apply` and `--json` runs still
-   publish). On an unmanaged project, `--ask` with no terminal writes.
-   A raised craft effort (an unset one counts as `high`) is cut the same way,
-   by the effort publish too.
+   A raised craft or engine effort (an unset one counts as `high`) loosens too:
+   with no terminal it is cut, by the effort publish as well.
 
 ## Who publishes the node
 

@@ -98,7 +98,7 @@ func afterWriteUnmanagedFixture(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	r.removeManagedInstallation(t)
 	r.appendConfig(t, "orchestrator: { max_running: 7 }\n")
 	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+	db.Set(projectpolicy.PathShared(), v3Node(nil))
 	return r, db
 }
 
@@ -233,7 +233,7 @@ func TestAfterWriteUnderTheAgentMarkerPublishesNothing(t *testing.T) {
 		managedForTheHook(t, r)
 		r.appendConfig(t, "orchestrator: { max_running: 7 }\n")
 		db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+		db.Set(projectpolicy.PathShared(), v3Node(nil))
 		cmd, out := afterWriteCmd(t, "settings", "set")
 		change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
 		if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
@@ -268,7 +268,7 @@ func TestAfterWriteUnderTheAgentMarkerPublishesNothing(t *testing.T) {
 		// ceilings.
 		r.appendConfig(t, stageAccountAccountsYAML+"default_claude_account: acme-overflow\n")
 		db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-		db.Set(projectpolicy.PathShared(), rigDerived(v3Node(nil)))
+		db.Set(projectpolicy.PathShared(), v3Node(nil))
 		cmd, out := afterWriteCmd(t, "settings", "set")
 		change := afterWriteChange{Key: "default_claude_account", Store: settings.StoreLocal}
 		agentPublishedNothing(t, r, db, cmd, out, change)

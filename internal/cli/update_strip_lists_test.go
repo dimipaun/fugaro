@@ -84,7 +84,6 @@ func TestUpdateStripIsIdempotent(t *testing.T) {
 // reach its lists derive in the update's own run, and the tail then removes the
 // lists, so a second publish from the stripped file leaves the node as it is.
 func TestUpdateConvergesTheNodeInOneRun(t *testing.T) {
-	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := publishFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{yes: true})

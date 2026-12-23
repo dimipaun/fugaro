@@ -49,7 +49,7 @@ func TestPolicyImageDownloadsIsTopLevel(t *testing.T) {
 	}
 	// A reader one release behind lists the key and reads every other member.
 	old := map[string]bool{}
-	for k := range KnownTopLevelKeys {
+	for k := range knownTopLevelKeys {
 		if k != "image_downloads" {
 			old[k] = true
 		}
