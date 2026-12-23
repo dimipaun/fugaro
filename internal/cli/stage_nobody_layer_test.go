@@ -49,11 +49,11 @@ func TestLayerStageSeedsWithNobodyAtTheSession(t *testing.T) {
 // TestLayerPublishWithNobodyAtTheSessionIsCut: the published layer is every
 // repository's base, so it waits for a person, --yes or not.
 func TestLayerPublishWithNobodyAtTheSessionIsCut(t *testing.T) {
-	for name, yes := range map[string]bool{"bare": false, "yes": true} {
+	for name, tc := range map[string]struct{ yes, ask bool }{"bare": {}, "yes": {yes: true}, "ask": {ask: true}} {
 		t.Run(name, func(t *testing.T) {
 			nobody(t)
-			r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
-			if _, err := r.s.Apply(context.Background(), initflow.Env{Yes: yes}); err != nil {
+			r := newLayerStageRigFor(t, testProjectLayer, localEdit, "0", &initOptions{door: updateDoor.name, ask: tc.ask})
+			if _, err := r.s.Apply(context.Background(), initflow.Env{Yes: tc.yes}); err != nil {
 				t.Fatalf("apply: %v\n%s", err, r.out)
 			}
 			if got, _ := rigorObject(t, r); got != testProjectLayer {

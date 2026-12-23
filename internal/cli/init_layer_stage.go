@@ -920,9 +920,10 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// The run's writer keeps its own copy in the log: a second one would
 	// log every line of the publish twice.
 	w := s.e.r.w
-	// The layer is every repository's base, so it is published with a person
-	// there or not at all (D4846).
-	if initflow.NobodyIsAtTheSession(s.e.r.conditions()) {
+	// The layer is every repository's base, so a session nobody is at does not
+	// publish it (D4846). A nonInteractive or JSON run (`apply`, the publish
+	// after `settings set`) still does.
+	if initflow.NobodyIsAtTheSession(restoreAsk(s.e.r.conditions(), s.e.r.asksBack())) {
 		p.publish = false
 		fmt.Fprintf(w, "warning: the project layer is left unpublished: that needs a terminal; run %s update at a terminal\n", selfCommand())
 		return initflow.Outcome{Changed: p.rigor != nil || p.effort != nil, Detail: "left the project layer unpublished: it needs a terminal"}, nil
