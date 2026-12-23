@@ -853,3 +853,10 @@ func dropCredentialLine(script string) (string, error) {
 // files are written by a quoted heredoc, so what the step's shell puts in them
 // is what this package wrote and not a substitution of the request's.
 func cloudBuildEscape(s string) string { return strings.ReplaceAll(s, "$", "$$") }
+
+// CatalogCloneFiles are the Dockerfile and script of the clone step's build,
+// for a build of s made outside Cloud Build.
+func CatalogCloneFiles(s CatalogBuildSpec) (dockerfile, script string, err error) {
+	script, err = catalogCloneScript(s)
+	return catalogCloneDockerfile(s), script, err
+}

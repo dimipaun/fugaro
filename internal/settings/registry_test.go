@@ -329,6 +329,8 @@ func TestRegistryOwnerNamesACommand(t *testing.T) {
 		// this table's, and the read's own map is where it becomes the command's
 		// name (settingsOwnerCommands).
 		"config init",
+		// A key no command writes: the file is edited by hand.
+		"hand edit",
 		// The image map's own family (D1906): the key is the project's image
 		// policy per repository and `fugaro image map set` is what writes it, so
 		// the row names that command rather than `fugaro project`, which writes
@@ -763,9 +765,31 @@ func TestSettingsLevelEffortIgnored(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s: no meta", key)
 			}
-			if !strings.Contains(m.Description, "Ignored") {
+			craft := map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}[lvl]
+			if !strings.Contains(m.Description, "Ignored") || !strings.Contains(m.Description, "crafts."+craft+".effort") {
 				t.Errorf("%s: description %q", key, m.Description)
 			}
+			if m.Type != TypeEnum || !slices.Equal(m.Enum, config.Efforts) {
+				t.Errorf("%s: type %s %v, want the effort enum", key, m.Type, m.Enum)
+			}
 		}
+	}
+}
+
+// The local_runs rows (D4535, D4539): the mode and a repository's tightening
+// are published with the policy, the cap is this machine's alone.
+func TestLocalRunsModeRow(t *testing.T) {
+	for _, key := range []string{"local_runs.mode", "local_runs.repos.*"} {
+		r, ok := Lookup(key)
+		if !ok || r.Merge != Tighten || !slices.Equal(r.Layers, []string{LayerLocal, LayerPolicy}) {
+			t.Errorf("%s: %+v, %v", key, r, ok)
+		}
+	}
+}
+
+func TestLocalRunsMaxJobsRow(t *testing.T) {
+	r, ok := Lookup("local_runs.max_jobs")
+	if !ok || !slices.Equal(r.Layers, []string{LayerLocal}) || r.Owner != "settings set" {
+		t.Errorf("local_runs.max_jobs: %+v, %v", r, ok)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestStageSummariesEngine(t *testing.T) {
 		r.res.Applied = true
 		r.res.Changes = &infra.PlanCounts{Creates: 3, Updates: 1, Deletes: 1, Replaces: 1}
 	}, nil, nil)
-	if want := "4 resources"; out.Summary != want {
+	if want := "4 cloud resources changed"; out.Summary != want {
 		t.Errorf("Summary = %q, want %q", out.Summary, want)
 	}
 	out = applyEngine(t, func(r *initRun) { r.res.Applied = true }, nil, nil)
@@ -65,6 +66,77 @@ func TestStageSummariesEngineLeavesDetail(t *testing.T) {
 	}
 }
 
+func TestResourcesTextAddsUp(t *testing.T) {
+	for _, c := range []struct {
+		counts infra.PlanCounts
+		want   string
+	}{
+		{infra.PlanCounts{Updates: 5}, "5 cloud resources updated"},
+		{infra.PlanCounts{Updates: 1}, "1 cloud resource updated"},
+		{infra.PlanCounts{Creates: 1}, "1 cloud resource changed"},
+		{infra.PlanCounts{Creates: 1, Deletes: 1, Replaces: 1}, "1 cloud resource changed"},
+		{infra.PlanCounts{Updates: 1, Deletes: 1}, "2 cloud resources changed"},
+	} {
+		if got := resourcesChanged(&c.counts); got != c.want {
+			t.Errorf("resourcesChanged(%+v) = %q, want %q", c.counts, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		a, b bool
+		want string
+	}{
+		{false, false, "3 cloud resources updated"},
+		{true, false, "3 cloud resources changed"},
+		{false, true, "3 cloud resources changed"},
+	} {
+		e, out, _ := screenRun(t)
+		e.endScreen(&initflow.Result{Stages: []initflow.StageResult{
+			{Name: initflow.Installation, State: initflow.Changed, Summary: resourcesText(1, c.a)},
+			{Name: initflow.Compute, State: initflow.Changed, Summary: resourcesText(2, c.b)},
+		}})
+		if !strings.Contains(out.String(), "Infrastructure  "+c.want+"\n") {
+			t.Errorf("want %q in:\n%s", c.want, out)
+		}
+	}
+}
+
+// A Firebase-root apply is counted on the summary and not in --json's changes.
+func TestFirebaseRootDeleteIsCounted(t *testing.T) {
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.Firebase,
+		run: func(context.Context) error {
+			r.res.Applied, r.res.Changes = true, &infra.PlanCounts{}
+			r.countExtra(infra.PlanCounts{Deletes: 1})
+			return nil
+		}}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "1 cloud resource changed"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
+	}
+	if *r.res.Changes != (infra.PlanCounts{}) {
+		t.Errorf("res.Changes = %+v, want it untouched", *r.res.Changes)
+	}
+}
+
+func TestCredentialsServiceSummary(t *testing.T) {
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.CredentialsService,
+		run: func(context.Context) error {
+			r.res.Applied, r.res.Changes = true, &infra.PlanCounts{Updates: 3}
+			return nil
+		}}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "credentials service updated"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
+	}
+}
+
 func TestEveryTailStepHasAGroup(t *testing.T) {
 	// The real names, read from the calls that draw them, so a renamed step
 	// without a summary fails here.
@@ -73,6 +145,7 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep}
+	neverChange := []string{"Naming the values a release behind left", layerRoutingStep, reviewSigningOrphansStep, "Checking the orchestrator state's size"}
 	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
 	if len(calls) != 16 {
 		t.Fatalf("%d tailStep calls, want 16", len(calls))
@@ -82,17 +155,18 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 		if !ok {
 			name = strings.Trim(c[1], `"`)
 		}
-		if tailSummaries[name] == "" {
-			t.Errorf("tail step %q has no summary", name)
+		silent := slices.Contains(neverChange, name)
+		if (tailSummaries[name] == "") != silent {
+			t.Errorf("tail step %q: summary %q, never changes %v", name, tailSummaries[name], silent)
 		}
-	}
-	if len(tailSummaries) != 16 {
-		t.Errorf("%d tail summaries, want 16", len(tailSummaries))
-	}
-	for name, sum := range tailSummaries {
 		if initflow.Group(name) == "" {
 			t.Errorf("tail step %q has no group", name)
 		}
+	}
+	if len(tailSummaries) != 12 {
+		t.Errorf("%d tail summaries, want 12", len(tailSummaries))
+	}
+	for name, sum := range tailSummaries {
 		if len(sum) > 60 {
 			t.Errorf("summary of %q is %d characters", name, len(sum))
 		}

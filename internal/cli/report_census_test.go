@@ -632,7 +632,7 @@ func TestNoLogFlagsNameRealFlags(t *testing.T) {
 // TestNoLogSetIsExactlyTheClosedSet pins membership both ways: the set decides
 // which output reaches disk, so a new member or a dropped one is a decision.
 func TestNoLogSetIsExactlyTheClosedSet(t *testing.T) {
-	want := []string{"budget history", "credentials", "credentials serve", "exec", "image gate", "image git-credential", "image record", "image selftest", "init", "intake", "intake serve", "mailbox", "mailbox sweep", "orchestrator run", "orchestrator serve", "pair", "troubleshoot", "voice", "voice serve", "watch"}
+	want := []string{"budget history", "credentials", "credentials serve", "exec", "image gate", "image git-credential", "image record", "image selftest", "init", "intake", "intake serve", "local", "local relay", "mailbox", "mailbox sweep", "orchestrator run", "orchestrator serve", "pair", "troubleshoot", "voice", "voice serve", "watch"}
 	if got := slices.Sorted(maps.Keys(noLogCommands)); !slices.Equal(got, want) {
 		t.Errorf("noLogCommands = %v, want %v", got, want)
 	}

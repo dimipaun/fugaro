@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -12,13 +13,13 @@ func TestRunnerAccountRefusalNamesAllowRepos(t *testing.T) {
 	p := servingPolicy([]string{config.DefaultClaudeAccount}, map[string][]string{
 		config.DefaultClaudeAccount: {"github/other/repo"},
 	})
-	notAdmitted := reachRun(t, p).admitStageAccount(p, "review", config.DefaultClaudeAccount, "team-b")
+	notAdmitted := reachRun(t, p).admitStageAccount(context.Background(), p, "review", config.DefaultClaudeAccount, "team-b")
 	if notAdmitted == nil {
 		t.Fatal("admitStageAccount admitted a repository the account's reach omits")
 	}
 	unnamed := reachRun(t, p)
 	unnamed.spec.Repo = "acme/other" // its slug no longer names the run's repository
-	unnamedErr := unnamed.admitStageAccount(p, "review", config.DefaultClaudeAccount, "team-b")
+	unnamedErr := unnamed.admitStageAccount(context.Background(), p, "review", config.DefaultClaudeAccount, "team-b")
 	msgs := map[string]string{
 		"admitStageAccount":  notAdmitted.Error(),
 		"accountHeldRefusal": accountHeldRefusal("a", "b"),

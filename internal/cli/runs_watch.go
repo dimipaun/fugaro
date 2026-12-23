@@ -267,6 +267,10 @@ func watchRead(ctx context.Context, env *cloudEnv, o *runsWatchOptions, since ti
 		doc.Warnings = append(doc.Warnings, oneLine(fmt.Sprintf("note: %d of the runs read are of repositories this credential holds no role in, and are not printed here: the roles come from the credential (finding F21), and '%s user ls --repo <repo>' prints what it holds there", dropped, selfCommand())))
 	}
 
+	if note := gate.lookupNote(); note != "" {
+		doc.Warnings = append(doc.Warnings, oneLine(note))
+	}
+
 	warn := func(format string, args ...any) {
 		doc.Warnings = append(doc.Warnings, oneLine(fmt.Sprintf(format, args...)))
 	}

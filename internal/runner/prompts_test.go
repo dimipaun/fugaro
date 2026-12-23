@@ -683,3 +683,56 @@ func TestPromptsFollowTheLevelARoundRaises(t *testing.T) {
 		t.Errorf("the fix after the rise does not carry Critical's coder persona in its prompt:\n%s", f.Prompt)
 	}
 }
+
+const (
+	promptTitleLine = "title must match this regular expression"
+	promptRepoKeys  = "git: { pr: { title_pattern: '^ACME ', title_fallback_prefix: 'ACME ' } }\n"
+)
+
+// implementPrompt is the implement stage's system prompt for a repository
+// file and a project layer.
+func implementPrompt(t *testing.T, repo, layer string) string {
+	t.Helper()
+	h := newHarness(t, repo, layerSpec(layer))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	return h.agent.calls[0].AppendSystemPrompt
+}
+
+func layerWithPR(keys string) string {
+	return strings.Replace(runnerLayer, "git: { provider: github }", "git: { provider: github, pr: { "+keys+" } }", 1)
+}
+
+func TestTitlePatternFromTheRepoIsInThePrompt(t *testing.T) {
+	got := implementPrompt(t, layeredRepo+promptRepoKeys, runnerLayer)
+	for _, want := range []string{promptTitleLine + `: "^ACME ".`, `puts "ACME " in front`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("no %q in %q", want, got)
+		}
+	}
+}
+
+func TestTitlePatternFromTheLayerIsNotInThePrompt(t *testing.T) {
+	got := implementPrompt(t, layeredRepo, layerWithPR("title_pattern: '^LAYER ', title_fallback_prefix: 'LAYER '"))
+	if strings.Contains(got, promptTitleLine) || strings.Contains(got, "LAYER") {
+		t.Fatalf("layer text in %q", got)
+	}
+}
+
+func TestTitlePrefixFromTheLayerIsNotInThePrompt(t *testing.T) {
+	got := implementPrompt(t, layeredRepo+"git: { pr: { title_pattern: 'ACME' } }\n", layerWithPR("title_fallback_prefix: 'LAYER ACME '"))
+	if !strings.Contains(got, promptTitleLine) || strings.Contains(got, "LAYER") {
+		t.Fatalf("prompt %q", got)
+	}
+}
+
+func TestTitlePatternNotInAFollowUpPrompt(t *testing.T) {
+	h := followUpHarness(t, titleFollowYAML(t), nil)
+	h.followUp(t, followID, runID, "")
+	rec, err := h.run(t, implement("again"), review("ship", 0))
+	mustReady(t, rec, err)
+	if got := h.agent.calls[0].AppendSystemPrompt; strings.Contains(got, promptTitleLine) {
+		t.Fatalf("prompt %q", got)
+	}
+}

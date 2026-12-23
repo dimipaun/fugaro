@@ -86,6 +86,8 @@ type cloudEnv struct {
 	// the launcher's own token (D3142). It is read where the grant would be
 	// asked for (run_personal.go) and nowhere else.
 	noPersonalToken bool
+	// configFlag is --config as given, which a local run's relay is started with.
+	configFlag string
 	// runPool is --pool: the pool "the launcher's pool" resolves to for this
 	// launch's run (D3176 as amended, CS12), read where the run's grant is
 	// asked for (run.go's runSlipEnv). Empty is a launch that named none,
@@ -97,6 +99,13 @@ type cloudEnv struct {
 	// decision reads it again on the path where the local budget mode is off.
 	// One launch must not be admitted against two different policies.
 	policy policyReadOnce
+	// projects is this command's one Bitbucket project lookup (bbProjectsOf),
+	// projectsNoted says once that one failed, and launchWarn is where.
+	// Both are Onces: concurrent launches share the env.
+	projectsOnce  sync.Once
+	projects      *bbProjects
+	projectsNoted sync.Once
+	launchWarn    io.Writer
 	// stageAccountNote is whether this invocation has printed the note that a
 	// cascade run skips the project's stage accounts: claudeAccountFor is
 	// called once per stage the launch resolves (and twice more for the mix
@@ -273,7 +282,11 @@ func openCloud(ctx context.Context, o cloudOptions) (*cloudEnv, error) {
 	if err != nil {
 		return nil, err
 	}
-	return openCloudFor(ctx, lc)
+	env, err := openCloudFor(ctx, lc)
+	if env != nil {
+		env.configFlag = o.config
+	}
+	return env, err
 }
 
 // openCloudFor connects to the backend and the runs bucket of an already
@@ -823,6 +836,9 @@ func (o resolveRunOptions) pickRun(ref string, cands []runCandidate) (string, st
 // not parse in the configured region, and names the region it is in when that
 // is the mismatch. It reads nothing.
 func (e *cloudEnv) checkExecutionName(name string) error {
+	if _, ok := localMachine(e, name); ok {
+		return nil
+	}
 	// The name is parsed by the codec of the backend this command selected,
 	// never by Cloud Run's own: the two backends spell a run's identity
 	// differently (eight fields with an execution in them against six with
@@ -875,7 +891,11 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 		return nil, err
 	}
 	if x == nil {
-		got, err := e.be.Execution(ctx, name)
+		// Another machine's local run cannot be read, and nothing here acts by it.
+		if m, ok := localMachine(e, name); ok && m != localMachineName() {
+			return nil, nil
+		}
+		got, err := e.backendFor(name).Execution(ctx, name)
 		switch {
 		case errors.Is(err, backend.ErrNotFound):
 			return nil, nil

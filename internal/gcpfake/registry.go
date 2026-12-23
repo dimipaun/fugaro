@@ -1,6 +1,10 @@
 package gcpfake
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -9,7 +13,7 @@ import (
 	"testing"
 )
 
-// Registry is a fake of the OCI distribution API's manifest HEAD, which
+// Registry is a fake of the OCI distribution API's manifest reads, which
 // the image check reads digests with: HEAD /v2/<name>/manifests/<ref>
 // answers Docker-Content-Digest.
 //
@@ -26,6 +30,7 @@ type Registry struct {
 
 	mu        sync.Mutex
 	manifests map[string]string // <name>:<ref> → digest
+	indexes   map[string][]byte // index digest → body
 	deleted   []string
 	accepts   []string
 	tokens    int
@@ -39,7 +44,7 @@ var manifestPathRE = regexp.MustCompile(`^/v2/(.+)/manifests/([^/]+)$`)
 // NewRegistry starts a registry fake that lives until the test ends.
 func NewRegistry(t *testing.T) *Registry {
 	t.Helper()
-	f := &Registry{manifests: map[string]string{}}
+	f := &Registry{manifests: map[string]string{}, indexes: map[string][]byte{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -49,6 +54,22 @@ func (f *Registry) SetManifest(name, ref, digest string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.manifests[name+":"+ref] = digest
+}
+
+// SetIndex makes name:ref resolve to an index of the given "os/arch" →
+// digest children, and returns the index's digest.
+func (f *Registry) SetIndex(name, ref string, platforms map[string]string) string {
+	var children []map[string]any
+	for _, p := range slices.Sorted(maps.Keys(platforms)) {
+		os, arch, _ := strings.Cut(p, "/")
+		children = append(children, map[string]any{"digest": platforms[p], "platform": map[string]string{"os": os, "architecture": arch}})
+	}
+	body, _ := json.Marshal(map[string]any{"schemaVersion": 2, "manifests": children})
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.manifests[name+":"+ref], f.manifests[name+":"+digest], f.indexes[digest] = digest, digest, body
+	return digest
 }
 
 // DeleteManifest removes name:ref.
@@ -102,8 +123,16 @@ func (f *Registry) handle(w http.ResponseWriter, r *http.Request, _ []byte) {
 			return
 		}
 		w.Header().Set("Docker-Content-Digest", digest)
-		w.Header().Set("Content-Type", "application/vnd.oci.image.index.v1+json")
+		body, index := f.indexes[digest]
+		if index {
+			w.Header().Set("Content-Type", "application/vnd.oci.image.index.v1+json")
+		} else {
+			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+		}
 		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(body)
+		}
 	case r.Method == http.MethodDelete && m != nil:
 		auth := r.Header.Get("Authorization")
 		if f.Bearer != "" && auth != "Bearer "+f.Bearer {

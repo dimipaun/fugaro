@@ -883,10 +883,12 @@ type Config struct {
 	// machine's person, not the installation's fact, and a launcher who could
 	// write them into the runs bucket could choose whose name every teammate's
 	// commits carry.
-	CommitName  string    `yaml:"commit_name,omitempty"`
-	CommitEmail string    `yaml:"commit_email,omitempty"`
-	MaxParallel int       `yaml:"max_parallel"`
-	Endpoints   Endpoints `yaml:"endpoints,omitempty"`
+	CommitName  string `yaml:"commit_name,omitempty"`
+	CommitEmail string `yaml:"commit_email,omitempty"`
+	MaxParallel int    `yaml:"max_parallel"`
+	// LocalRuns is this machine's own, never published (D4524).
+	LocalRuns LocalRuns `yaml:"local_runs,omitempty"`
+	Endpoints Endpoints `yaml:"endpoints,omitempty"`
 	// BaseBranch is the project's default base branch: the one repositories
 	// of this installation run against when neither their own committed
 	// fugaro.yaml nor their repos.<r>.base_branch entry names one (the
@@ -1983,6 +1985,17 @@ type LongContext struct {
 	AboveInputTokens int64    `yaml:"above_input_tokens"`
 	InputPerM        *float64 `yaml:"input_per_m"`
 	OutputPerM       *float64 `yaml:"output_per_m"`
+}
+
+// LocalRuns is the local config's local_runs block.
+type LocalRuns struct {
+	// MaxJobs is how many runs this machine holds at once; 0, the default, is
+	// none, and every launch goes to the cloud.
+	MaxJobs int `yaml:"max_jobs,omitempty"`
+	// Mode and Repos are what a publish writes into the policy node (D4539);
+	// a file that states neither keeps the node's.
+	Mode  projectpolicy.LocalRunsMode            `yaml:"mode,omitempty"`
+	Repos map[string]projectpolicy.LocalRunsMode `yaml:"repos,omitempty"`
 }
 
 // UpdateCheckEnabled reports whether the daily update check and its stderr
@@ -3596,6 +3609,12 @@ func (c *Config) validate() error {
 	}
 	if c.MaxParallel < 1 {
 		bad("max_parallel must be at least 1")
+	}
+	if c.LocalRuns.MaxJobs < 0 {
+		bad("local_runs.max_jobs must not be negative")
+	}
+	if err := (projectpolicy.LocalRuns{Mode: c.LocalRuns.Mode, Repos: c.LocalRuns.Repos}).Valid(); err != nil {
+		bad("%v", err)
 	}
 	if c.Issues != nil {
 		// Zero is refused rather than read as unset: the block's fields are

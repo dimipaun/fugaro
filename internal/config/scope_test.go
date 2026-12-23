@@ -158,14 +158,16 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"gcp_project": InRepo,
 		"profile":     InRepo,
 
-		"git.provider":       InProject | InRepo,
-		"git.base_branch":    InRepo,
-		"git.author":         InRepo,
-		"git.pr.labels":      InProject | InRepo,
-		"git.pr.reviewers":   InRepo,
-		"git.pr.early_draft": InProject | InRepo,
-		"git.pr.checkpoints": InProject | InRepo,
-		"readonly_paths":     InRepo,
+		"git.provider":                 InProject | InRepo,
+		"git.base_branch":              InRepo,
+		"git.author":                   InRepo,
+		"git.pr.labels":                InProject | InRepo,
+		"git.pr.reviewers":             InRepo,
+		"git.pr.early_draft":           InProject | InRepo,
+		"git.pr.checkpoints":           InProject | InRepo,
+		"git.pr.title_pattern":         InProject | InRepo,
+		"git.pr.title_fallback_prefix": InProject | InRepo,
+		"readonly_paths":               InRepo,
 
 		"agent.auth": InProject | InRepo,
 		// D3237 lifted the model choice to the project, and release B took the
@@ -310,6 +312,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.commands.reports":          InProfile | InRepo,
 		"workflows.*.cache":                     InProfile | InRepo,
 		"workflows.*.secrets":                   InProfile | InRepo,
+		"workflows.*.publications":              InProfile | InRepo,
 		"workflows.*.resources.cpu":             InProfile | InRepo,
 		"workflows.*.resources.memory":          InProfile | InRepo,
 		"workflows.*.timeouts.total":            InProfile | InRepo | InOverride,
@@ -393,6 +396,7 @@ func TestExecutableKeys(t *testing.T) {
 		"workflows.*.image.skip_build_scripts",
 		"workflows.*.image.tools",
 		"workflows.*.cache.warm",
+		"workflows.*.publications",
 	}
 	got := append([]string(nil), ExecutableKeys...)
 	sort.Strings(got)

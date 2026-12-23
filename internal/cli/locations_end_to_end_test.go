@@ -447,3 +447,25 @@ func euGoldenPlan(t *testing.T, name string) *tf.Plan {
 	}
 	return &p
 }
+
+// TestUnchangedLocationsSayNothing: a config split in two files reads back in
+// another key order than a fresh render, and that is not a change.
+func TestUnchangedLocationsSayNothing(t *testing.T) {
+	r := generationRun(t)
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	lc := parseLocalConfig(t, strings.ReplaceAll(generationConfig, "project_config_generation: \"%s\"\n", ""))
+	if err := r.writeLocalConfig(lc, path, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	putLocalHalf(t, path)
+	record := &localcfg.Locations{Firestore: "nam5"}
+	for i, want := range []bool{true, false} {
+		changed, err := r.writeRecordedLocations(record, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed != want {
+			t.Errorf("write %d: changed = %v, want %v", i+1, changed, want)
+		}
+	}
+}

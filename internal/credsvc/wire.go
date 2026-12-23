@@ -9,12 +9,15 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -63,8 +66,8 @@ const (
 	// shared project job or a review job (C3.9) — is decided there too, from the
 	// account and never from this header.
 	HeaderRunJob = "X-Fugaro-Run-Job"
-	// HeaderPersonIdentity carries a person's own Google ID token to the GitHub
-	// read mint, beside the same token in Authorization. Cloud Run's front end
+	// HeaderPersonIdentity carries a person's own Google ID token, on a person's
+	// routes and on a local run's calls, beside the same token in Authorization. Cloud Run's front end
 	// consumes a valid ID token in Authorization for the invoker check and hands
 	// the service that header changed, so a person's token (gcloud's own
 	// audience, the only one a user account can mint) never arrives there as a
@@ -514,7 +517,65 @@ const (
 	// unavailable one, and the code is what makes a run at a newer release stop
 	// with a sentence about the flip rather than about a missing secret.
 	ErrorWorkflowSecretsOff = "workflow_secrets_off"
+	// ErrorMultiplePersonalPools is a slip grant to a person with two or more
+	// pools of their own and none designated (D4846); Pools names them.
+	ErrorMultiplePersonalPools = "multiple_personal_pools"
+	// ErrorRunEnded is a call of a run whose outcome is already written: the
+	// runner stops and exits (D4529).
+	ErrorRunEnded = "run_ended"
 )
+
+// LocalRunRoutes are the routes a local record may call (D4520): the relay
+// forwards these and no others. A path ending in "/" is a prefix.
+// WorkflowSecretsPath is admitted only under local_runs.mode "all".
+func LocalRunRoutes() []string {
+	return []string{
+		identitywire.ClaimPath,
+		StorageTokenPath,
+		MintPath,
+		ContextTokenPath,
+		SlipClaimPath,
+		MessagesPath,
+		CountTokensPath,
+		ProviderRoutePath,
+		ProviderCountTokensPath,
+		WorkspaceKeepWarmPath,
+		BitbucketProxyPrefix,
+		RunProjectsPath,
+		runstore.PausePath,
+		WorkflowSecretsPath,
+	}
+}
+
+// LocalRunRefusedHeaders are the headers the relay refuses a request for
+// carrying: each names a caller that is not this run (the Bitbucket proxy's
+// person and build halves). The relay also refuses an empty HeaderRunIdentity
+// on every route but identitywire.ClaimPath.
+func LocalRunRefusedHeaders() []string {
+	return []string{HeaderPersonProxy, HeaderPersonIdentity, HeaderBuild}
+}
+
+// LocalRunRoute reports whether a local record of a repository in this mode may
+// call path, which is the request's decoded URL path. Under a prefix a "." or
+// ".." segment is refused, so it cannot name a route off the list.
+func LocalRunRoute(path string, mode projectpolicy.LocalRunsMode) bool {
+	if path == WorkflowSecretsPath && mode != projectpolicy.LocalRunsAll {
+		return false
+	}
+	for _, route := range LocalRunRoutes() {
+		if !strings.HasSuffix(route, "/") {
+			if path == route {
+				return true
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(path, route); ok {
+			segments := strings.Split(rest, "/")
+			return !slices.Contains(segments, ".") && !slices.Contains(segments, "..")
+		}
+	}
+	return false
+}
 
 // The classes of a refusal: which of the causes the service can answer a
 // state_unavailable with produced it. They are written BESIDE the type and
@@ -808,6 +869,9 @@ type WireError struct {
 	// the action and under the same rule — written only for a caller that sent
 	// the stage header — so a gateway of a release behind never meets it either.
 	Why string `json:"why,omitempty"`
+	// Pools are the caller's own pool names, never credentials, written by the
+	// grant route alone (ErrorMultiplePersonalPools).
+	Pools []string `json:"pools,omitempty"`
 }
 
 // WriteWireError writes the refusal: its type in the body, its status on the
@@ -1437,8 +1501,9 @@ func SwitchHeader(h http.Header) (Switch, bool, error) {
 }
 
 // RequestFromHTTP extracts what a call presents from its HTTP request: the
-// caller's Google ID token from the Authorization header's bearer scheme, the
-// run's identity from HeaderRunIdentity, and the job the run reports from
+// caller's Google ID token from HeaderPersonIdentity when sent (a local run's
+// relay) and else from the Authorization header's bearer scheme, the run's
+// identity from HeaderRunIdentity, and the job the run reports from
 // HeaderRunJob (review finding m7). The contract owns this because the rules
 // it holds to are the contract's — one value per header, the bearer scheme
 // spelled as RFC 6750 spells it, and a job name that could be one — and
@@ -1457,7 +1522,9 @@ func SwitchHeader(h http.Header) (Switch, bool, error) {
 // It does not check the tokens themselves: that is Verify's, which is the only
 // place a presented token is trusted.
 func RequestFromHTTP(r *http.Request) (Request, error) {
-	bearer, err := bearerFromHTTP(r)
+	// A local run's relay is a person behind the front end, which rewrites
+	// their Authorization.
+	bearer, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		return Request{}, err
 	}
@@ -1475,7 +1542,7 @@ func RequestFromHTTP(r *http.Request) (Request, error) {
 	if !ValidJobName(job) {
 		return Request{}, fmt.Errorf("credsvc: the %s header is not a Cloud Run job name", HeaderRunJob)
 	}
-	return Request{RunIDToken: run, JobIDToken: bearer, Job: job}, nil
+	return Request{RunIDToken: run, JobIDToken: bearer, Job: job, Path: r.URL.Path}, nil
 }
 
 // optionalHeader returns the single value of a request header the call may

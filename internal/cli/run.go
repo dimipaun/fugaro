@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -526,6 +525,12 @@ type runOptions struct {
 	// before the cloud is opened.
 	envFlags []string
 	shardEnv map[string]string
+	// publish is --publish, repeatable: task.Spec.Publish (D4873).
+	publish []string
+	// publicationFrom is --publication-from, repeatable; publicationInputs
+	// is what it resolved to (D4877).
+	publicationFrom   []string
+	publicationInputs []task.PublicationInput
 }
 
 func newRunCmd() *cobra.Command {
@@ -637,6 +642,8 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
+	f.StringArrayVar(&o.publish, "publish", nil, "publish this publication of the workflow (fugaro.yaml publications) once the run is ready: repeatable. A follow-up keeps its pull request's list unless it names its own")
+	f.StringArrayVar(&o.publicationFrom, "publication-from", nil, "build against a version an earlier run published, as <run-id>:<name>: repeatable. The name must be published or reused in that run's record. A follow-up keeps its pull request's list unless it names its own")
 	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
 	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
@@ -657,7 +664,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "publish", "publication-from", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -719,6 +726,36 @@ func refuseShardEnvSecret(spec *task.Spec, co *config.Config) error {
 			if s.Env == name {
 				return userErr("--env %s is set by the workflow's secret %s in the job, so a shard's command would read the secret; rename the variable", name, oneLineCLI(s.Name))
 			}
+		}
+	}
+	return nil
+}
+
+// checkPublish refuses a publish request no run of spec could carry out (A5),
+// and a name the workflow declares no publication for. A workflow this launcher
+// could not read is left to the runner.
+func checkPublish(spec *task.Spec, co *config.Config) error {
+	if len(spec.Publish) == 0 {
+		return nil
+	}
+	switch {
+	case len(spec.ReviewPRs) > 0:
+		return userErr("--publish: a review run publishes nothing; drop the flag")
+	case spec.ChangeSet != nil:
+		return userErr("--publish: a change set publishes nothing; drop the flag")
+	case spec.Mode != "" && spec.Mode != recipe.ModeImplement:
+		return userErr("--publish: a %s run publishes nothing; drop the flag", spec.Mode)
+	}
+	if co == nil {
+		return nil
+	}
+	w, ok := co.Workflows[spec.Workflow]
+	if !ok {
+		return nil
+	}
+	for _, name := range spec.Publish {
+		if !slices.ContainsFunc(w.Publications, func(p config.Publication) bool { return slices.Contains(p.Names, name) }) {
+			return userErr("--publish %s: workflow %s declares no publication %s; add it under publications in fugaro.yaml or drop the flag", oneLineCLI(name), spec.Workflow, oneLineCLI(name))
 		}
 	}
 	return nil
@@ -1068,6 +1105,12 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				if err := refuseShardEnvOnReview(o, rr.Name); err != nil {
 					return err
 				}
+				if len(o.publish) > 0 {
+					return userErr("--publish: --recipe %s reviews a pull request and publishes nothing; drop the flag", rr.Name)
+				}
+				if len(o.publicationFrom) > 0 {
+					return userErr("--publication-from: a review run takes no publication; drop the flag")
+				}
 				if lo, hi, ok := recipe.ReviewPRRange(rr.Name); ok {
 					if n := len(o.pr); n < lo || n > hi {
 						if lo == hi {
@@ -1111,6 +1154,9 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		mode = recipe.ModeReview
 	}
 	if err := reviewSpecFlagsRefusal(o.codeOnly, o.specFile, mode); err != nil {
+		return err
+	}
+	if o.publicationInputs, err = publicationInputs(ctx, env, o.publicationFrom); err != nil {
 		return err
 	}
 	if attemptsSet {
@@ -2311,6 +2357,15 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := refuseShardEnvSecret(spec, co); err != nil {
 		return config.Inputs{}, err
 	}
+	// An inherited list is not judged by name: a renamed publication must not end
+	// the chain's follow-ups.
+	pubCo := co
+	if spec.IsFollowUp() && len(o.publish) == 0 {
+		pubCo = nil
+	}
+	if err := checkPublish(spec, pubCo); err != nil {
+		return config.Inputs{}, err
+	}
 	// --commit-reports, ahead of --attach: its pair refusal is the one that
 	// must fire when both flags are given, and it is the sentence that names
 	// both of them (commitReportsLaunch). It uploads nothing here either —
@@ -2472,7 +2527,7 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 	if rec.ImageDigest == "" {
 		return
 	}
-	live, err := checkRegistry().Digest(ctx, image+":latest")
+	live, err := checkRegistry().AMD64Digest(ctx, image+":latest")
 	switch {
 	// A launchers-only identity holds no artifactregistry read (the
 	// operator role has it): every launch would otherwise warn about a
@@ -2498,10 +2553,9 @@ func warnImageDigestDrift(ctx context.Context, env *cloudEnv, slug string, spec 
 
 // registryDenied reports whether err is the registry refusing the launcher's
 // identity rather than failing to answer: a 401 or 403 from the manifest read.
-// The launcher role is granted run.jobs, run.executions, run.operations.get
-// and secretmanager.list, and artifactregistry read goes to operators alone
-// (deploy/terraform/gcp/modules/repo/registry.tf), so a principal that may
-// launch and may not read the registry is the expected state rather than a
+// A launcher reads the shared image registry and no repository's own
+// (deploy/terraform/gcp/modules/installation/registry.tf), so a principal that
+// may launch and may not read this one is the expected state rather than a
 // fault. The check is textual because the error crosses the OCI client, which
 // reports the status in its message and wraps nothing a caller can match on.
 func registryDenied(err error) bool {
@@ -2824,6 +2878,7 @@ var changeSetExcludes = []struct{ name, why string }{
 	{"run-id", "a change set mints one run ID per member, the first of which is the set's own ID"},
 	{"continues", "each member begins a chain of its own, and --continues joins a chain that exists"},
 	{"json", "the several runs a change set launches have no single document"},
+	{"publish", "a change set publishes nothing"},
 }
 
 // noteRigorRequest says, once per launch, when --mode asks for the very mode
@@ -3016,7 +3071,8 @@ func buildAttemptSpec(plan *attemptPlan, o *runOptions, text string) (string, *t
 		PlanTask: o.planTask, RequestedBy: plan.me, Batch: o.batch, Recipe: plan.recipe, Mode: plan.mode,
 		Draft: o.draft,
 		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns,
-		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages, ShardEnv: o.shardEnv}
+		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages, ShardEnv: o.shardEnv,
+		Publish: o.publish, PublicationInputs: o.publicationInputs}
 	if plan.totalOverride != "" {
 		spec.Overrides.TotalTimeout = plan.totalOverride
 	}
@@ -3432,6 +3488,9 @@ func reviewTitle(prs []int) string {
 // there is no previous run's account to inherit, so a review-mode launch
 // is always resolved from the flag, else default, never silently ignored.
 func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedRecipe, text string, total time.Duration, warn io.Writer) (string, *task.Spec, error) {
+	if len(o.publicationFrom) > 0 {
+		return "", nil, userErr("--publication-from: a review run takes no publication; drop the flag")
+	}
 	repo := o.repo
 	var err error
 	if repo, err = repoArg(ctx, o.cloud, repo); err != nil {
@@ -3503,7 +3562,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 		title = reviewTitle(o.pr)
 	}
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: repo, Ref: ref, BaseBranch: base, Workflow: workflow, Task: text, Title: title, PlanTask: o.planTask,
-		RequestedBy: me, Batch: o.batch, Recipe: rr.taskRecipe(), ReviewPRs: append([]int(nil), o.pr...),
+		RequestedBy: me, Batch: o.batch, Recipe: rr.taskRecipe(), ReviewPRs: append([]int(nil), o.pr...), Publish: o.publish,
 		Rigor: rigor.Rigor(o.rigor), Paths: o.paths, Tier: tier.Tier(o.tier)}
 	// The task the pull request was written for, resolved here rather than by
 	// the job: the launcher is the only side that reads the runs bucket, and
@@ -5801,16 +5860,45 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := env.budgetJobBackend(ctx, slug, spec, job); err != nil {
 		return res, err
 	}
-	// The route starts the run and its ticket is the service's own, so a
-	// launch it serves asks for none here.
-	routed, err := env.launchRouteFor(ctx, slug, spec, job, deployedReview, now)
-	if err != nil {
-		return res, err
-	}
+	// Local first (D4524). The launch route starts cloud executions only, so a
+	// local placement asks its own ticket.
 	var ticket *launchTicket
-	if !routed {
-		if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+	placing := time.Now()
+	local := env.placeLocally(ctx, slug, spec, job, reviewJob)
+	release := func() {}
+	if local != nil {
+		release = local.release
+		defer release()
+	}
+	if env.lc.LocalRuns.MaxJobs > 0 {
+		// An image pull must not eat the claim's hold.
+		now = now.Add(time.Since(placing))
+	}
+	if local != nil {
+		ticket, err = env.launchTicketFor(withLocalPlacement(ctx), slug, spec, account, variant, job, deployedReview, now)
+		switch {
+		case refusedLocally(launchWarn, err):
+			release()
+			local = nil
+		case err != nil:
 			return res, err
+		default:
+			// The container runs as the person, and its slip must name who the
+			// service will see.
+			account = local.person
+		}
+	}
+	routed := false
+	if local == nil {
+		// The route starts the run and its ticket is the service's own, so a
+		// launch it serves asks for none here.
+		if routed, err = env.launchRouteFor(ctx, slug, spec, job, deployedReview, now); err != nil {
+			return res, err
+		}
+		if !routed {
+			if ticket, err = env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now); err != nil {
+				return res, err
+			}
 		}
 	}
 	hook(launchHooks.beforeClaim)
@@ -5981,6 +6069,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			slipEnv, err := runSlipEnv(hctx, env, spec, slug, account, url)
 			if err != nil {
 				cancel()
+				rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				releaseClaim(rctx, env, s, holder)
+				rcancel()
 				return res, err
 			}
 			lspec.Env = append(lspec.Env, slipEnv...)
@@ -6028,6 +6119,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// the defer at the head of this function reads this flag.
 	atBackend = true
 	var ref backend.ExecutionRef
+	be := env.be
+	if local != nil {
+		be = local.be
+	}
 	if routed {
 		cancel()
 		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
@@ -6052,6 +6147,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			}
 			return res, err
 		}
+	} else if local != nil {
+		ref, err = local.be.Launch(lctx, lspec)
+		release()
+		cancel()
 	} else {
 		ref, err = env.be.Launch(lctx, lspec)
 		cancel()
@@ -6115,7 +6214,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	}
 	// The backend the launch actually used, from the seam, as above: the
 	// launch succeeded on env.be, so env.be's codec is what names it.
-	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(env.be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
+	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
 		if rerr != nil {
@@ -6399,8 +6498,21 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
-// twoPoolsRefusal is the service's D4762 line, which says what to do.
-var twoPoolsRefusal = regexp.MustCompile(`you have \d+ pools of your own: choose one with fugaro accounts pool designate POOL`)
+// maxSlipRefusalBytes holds a whole refusal: the multiple-pool one lists every
+// pool name beside a message of up to 8 KiB, and a cut body does not decode.
+const maxSlipRefusalBytes = 1 << 20
+
+// multiplePoolsError refuses the launch of a person with several pools of their
+// own and none chosen. The service may list fewer names than they hold, or none.
+type multiplePoolsError struct{ pools []string }
+
+func (e *multiplePoolsError) Error() string {
+	have := "several pools of your own"
+	if len(e.pools) > 1 {
+		have = "pools " + oneLine(strings.Join(e.pools, ", "))
+	}
+	return "you have " + have + ": pass --pool NAME, or fugaro accounts pool designate NAME"
+}
 
 // slipGrantOverService is the grant call: it presents the launcher's own
 // identity token to the grant route and reads the slip's id out of the answer.
@@ -6452,11 +6564,10 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the installation's credentials service answered %d", orchestrator.ErrPauseAlreadyResumed, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		// Only the one refusal a person can act on is repeated, matched whole, so
-		// no other body text reaches a warning.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		if line := twoPoolsRefusal.Find(body); line != nil {
-			return credsvc.SlipGrantResponse{}, errors.New(string(line))
+		// Only the type is acted on, so no body text reaches a warning.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxSlipRefusalBytes))
+		if e, err := credsvc.ReadWireError(resp.StatusCode, body); err == nil && e.Error == credsvc.ErrorMultiplePersonalPools {
+			return credsvc.SlipGrantResponse{}, &multiplePoolsError{pools: e.Pools}
 		}
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
@@ -6593,8 +6704,12 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
 		// launcher started before the slip existed, and every way this call can
-		// go wrong is a warning that names its own cause.
+		// go wrong is a warning that names its own cause. The exception is a
+		// person who has to choose a pool first (D4762).
+		var pools *multiplePoolsError
 		switch {
+		case errors.As(err, &pools):
+			return nil, userErr("%w", pools)
 		case errors.Is(err, errSlipRouteAbsent):
 			return nil, nil
 		case err != nil:

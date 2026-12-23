@@ -96,6 +96,14 @@ func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
 	}
 }
 
+func TestRedactURLArgWithASpace(t *testing.T) {
+	for _, in := range []string{"fkuser:pa ss@host", "fkuser:pa ss:x@host"} {
+		if got := RedactURLArg(in); got != "host" {
+			t.Errorf("%q -> %q", in, got)
+		}
+	}
+}
+
 func TestRedactURLsInKeepsAPrincipalLabel(t *testing.T) {
 	for _, in := range []string{"you (user:admin@example.com) hold admin", "user:a.b@corp.example.org.", "by user:x@example.com, then"} {
 		if got := RedactURLsIn(in); got != in {

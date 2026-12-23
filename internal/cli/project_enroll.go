@@ -31,6 +31,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -178,7 +179,10 @@ func newProjectReposAddCmd() *cobra.Command {
 			"\n" +
 			"--allow-list-only writes the published allow-list entry and nothing else,\n" +
 			"as this command did before the enrolment converged: it is what * needs, and\n" +
-			"it is how a pattern such as owner/* is admitted.\n" +
+			"it is how a pattern such as owner/* is admitted, or\n" +
+			"bitbucket/<ws>/<KEY>/* for one Bitbucket project (without the flag a batch\n" +
+			"enrols the project's admitted repositories). doctor names a project entry\n" +
+			"not pinned to its UUID, or whose key now names another project.\n" +
 			"\n" +
 			"--no-apply writes the enrolment and stops there: the publish of the node\n" +
 			"and the deploy of the repository's own root are saved in this machine's\n" +
@@ -186,7 +190,8 @@ func newProjectReposAddCmd() *cobra.Command {
 			"\n" +
 			"Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,\n" +
 			"enrol in one batch: a pattern is listed through the credentials service,\n" +
-			"exclude_repos drops what it lists before anything is read, and each\n" +
+			"exclude_repos (bitbucket/<ws>/<KEY>/* excludes a project, key in lower case) drops\n" +
+			"what it lists before anything is read, and each\n" +
 			"repository is read from its remote. One plan, one write and one\n" +
 			"publish cover the batch, and the allow-list is never widened: a\n" +
 			"repository it does not admit is skipped. Each one read gets a line:\n" +
@@ -469,10 +474,13 @@ func providerOf(canonical string) string {
 // passed to the remedy as it stands. The refusal and the slug's meaning are
 // project_cmd.go's own sentences (notAdmittedSentence, slugIsAHash), so the
 // seen list and `project show` cannot word the same state differently.
-func seenNote(r seenRepo, admitted bool) string {
+func seenNote(r seenRepo, p reposViewRepoPublished) string {
 	parts := []string{"seen in " + strings.Join(r.Sources, " and ")}
 	switch {
-	case !admitted:
+	case p.State != "":
+		// A failed lookup decides nothing, so no remedy is offered.
+		parts = append(parts, reposLsPublishedCell(p))
+	case !p.Admitted:
 		// The sentence carries its own slug half when the name is one.
 		parts = append(parts, notAdmittedSentence(r.Name))
 	case r.Provider == "":
@@ -562,11 +570,13 @@ func runProjectReposEdit(cmd *cobra.Command, o *projectReposOptions, repo string
 		// list, and then the removal removes nothing and refuses nothing: saying
 		// only "nothing to remove" would read as if the repository had stopped
 		// running.
-		for _, pattern := range p.AllowRepos {
-			if projectpolicy.MatchRepo(pattern, canonical) {
-				return userErr("%s is not an entry of the allow-list of %s; the pattern %s admits it, so its runs keep running — remove that pattern to refuse them",
-					canonical, projectpolicy.PathShared(), pattern)
-			}
+		pattern, err := admittingEntry(ctx, newBBProjects(lc), p.AllowRepos, p.BitbucketProjectPins, canonical)
+		if err != nil {
+			return userErr("nothing was removed: %s is not an entry, and %v", canonical, err)
+		}
+		if pattern != "" {
+			return userErr("%s is not an entry of the allow-list of %s; the pattern %s admits it, so its runs keep running — remove that pattern to refuse them",
+				canonical, projectpolicy.PathShared(), pattern)
 		}
 		return userErr("%s is not on the allow-list of %s: nothing to remove", canonical, projectpolicy.PathShared())
 	}
@@ -576,10 +586,11 @@ func runProjectReposEdit(cmd *cobra.Command, o *projectReposOptions, repo string
 	}
 	if remove {
 		rest := entriesExcept(allow, canonical)
-		if err := refuseRemovalWhileLive(ctx, db, lc, before, rest, "", ""); err != nil {
+		projects := newBBProjects(lc)
+		if err := refuseRemovalWhileLive(ctx, db, lc, projects, p.BitbucketProjectPins, before, rest, "", ""); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, removalWarning(allow, canonical))
+		fmt.Fprintln(out, removalWarning(projects, p.BitbucketProjectPins, allow, canonical))
 		allow = rest
 	} else {
 		allow = append(allow, canonical)
@@ -649,7 +660,7 @@ func putAllowRepos(ctx context.Context, out io.Writer, configPath string, lc *lo
 // does not stop. Admission is the list's own matcher (projectpolicy.AdmitRepo,
 // which the runner and the launcher use), so the sentence is what the next run
 // will actually do.
-func removalWarning(allow []string, canonical string) string {
+func removalWarning(projects projectpolicy.ProjectResolver, pins map[string]string, allow []string, canonical string) string {
 	if canonical == wildcardEntry {
 		// The wildcard admits every repository, so what the removal refuses is
 		// a set — "every repository the rest of the list does not admit", the
@@ -668,7 +679,11 @@ func removalWarning(allow []string, canonical string) string {
 		}
 		return "this removes " + canonical + " from the allow-list: a repository is refused only if no other entry admits it, and " + strings.Join(rest, ", ") + " still admits " + owns + ""
 	}
-	if still, by := admittedBy(allow, canonical); still {
+	still, by, err := admittedBy(projects, pins, allow, canonical)
+	if err != nil {
+		return "this removes " + canonical + " from the allow-list; whether a project entry still admits it is unknown: " + oneLineCLI(err.Error())
+	}
+	if still {
 		return "this removes " + canonical + " from the allow-list, but " + by + " still admits it: its runs are not refused"
 	}
 	return "this removes " + canonical + " from the allow-list: its runs are refused from now on"
@@ -680,7 +695,7 @@ func removalWarning(allow []string, canonical string) string {
 // would fail. A run's repositories are owner/name, so each is tried under every
 // provider kind and every provider the list names. Runs under ownSlug count as
 // the removed repository's own (ownCanonical), whatever their entry says.
-func refuseRemovalWhileLive(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, before, after []string, ownSlug, ownCanonical string) error {
+func refuseRemovalWhileLive(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, projects projectpolicy.ProjectResolver, pins map[string]string, before, after []string, ownSlug, ownCanonical string) error {
 	agents, err := inFlightRegistry(ctx, db, lc)
 	if err != nil {
 		return err
@@ -691,8 +706,19 @@ func refuseRemovalWhileLive(ctx context.Context, db *rtdb.Client, lc *localcfg.C
 			providers = append(providers, p)
 		}
 	}
+	var lookup error
 	stops := func(canonical string) bool {
-		return projectpolicy.AdmitRepo(before, canonical) && !projectpolicy.AdmitRepo(after, canonical)
+		was, err := projectpolicy.AdmitRepoIn(ctx, projects, before, pins, canonical)
+		if err == nil && was {
+			var still bool
+			still, err = projectpolicy.AdmitRepoIn(ctx, projects, after, pins, canonical)
+			was = !still
+		}
+		if err != nil {
+			lookup = err
+			return false
+		}
+		return was
 	}
 	var stopped []string
 	for slug, runs := range agents {
@@ -713,6 +739,9 @@ func refuseRemovalWhileLive(ctx context.Context, db *rtdb.Client, lc *localcfg.C
 		}
 	}
 	if len(stopped) == 0 {
+		if lookup != nil {
+			return userErr("nothing was removed: %v", lookup)
+		}
 		return nil
 	}
 	return userErr("run(s) %s are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)",
@@ -792,13 +821,19 @@ func entriesExcept(allow []string, entry string) []string {
 // because ValidPattern accepts a concrete name too (a pattern with no "*"
 // matches exactly itself) — so github/acme/app removed while github/acme/* is on
 // the list reads "its runs are not refused", which is what the removal does.
-func admittedBy(allow []string, arg string) (bool, string) {
-	for _, p := range entriesExcept(allow, arg) {
-		if projectpolicy.MatchRepo(p, arg) {
-			return true, p
+func admittedBy(projects projectpolicy.ProjectResolver, pins map[string]string, allow []string, arg string) (bool, string, error) {
+	rest := entriesExcept(allow, arg)
+	// A project pattern names no repository: it is held by an entry that covers it.
+	if _, _, _, ok := projectpolicy.ProjectPattern(arg); ok {
+		for _, p := range rest {
+			if accesslib.PatternInside(arg, p) {
+				return true, p, nil
+			}
 		}
+		return false, "", nil
 	}
-	return false, ""
+	by, err := admittingEntry(context.Background(), projects, rest, pins, arg)
+	return by != "", by, err
 }
 
 // configRepo finds this machine's config entry for a bare owner/name, folding
@@ -936,7 +971,7 @@ func canonicalRepoArg(lc *localcfg.Config, arg string) (string, error) {
 		}
 		canonical = c
 	}
-	if err := projectpolicy.ValidPattern(canonical); err != nil {
+	if err := projectpolicy.ValidWritePattern(canonical); err != nil {
 		return "", userErr("%v", err)
 	}
 	return canonical, nil
@@ -1099,9 +1134,19 @@ func runProjectSync(cmd *cobra.Command, o *projectSyncOptions) error {
 	// out: a repository a pattern already admits runs today, so adding its
 	// concrete name would change nothing and read as an enrollment the
 	// operator still had to make.
+	projects := newBBProjects(lc)
+	projects.Want(p.AllowRepos, src.repos...)
 	missing := slices.DeleteFunc(slices.Clone(src.repos), func(name string) bool {
-		return projectpolicy.AdmitRepo(p.AllowRepos, name)
+		by, err := admittingEntry(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, name)
+		return by != "" || err != nil
 	})
+	if err := projects.failure(); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: %v; left out\n", err)
+	}
+	if len(missing) == 0 && projects.failure() != nil {
+		fmt.Fprintf(out, "%s %d repositories; nothing to add among those that could be checked\n", src.what, len(src.repos))
+		return nil
+	}
 	if len(missing) == 0 {
 		fmt.Fprintf(out, "%s %d repositories, and the allow-list of %s already admits every one of them; nothing to add\n", src.what, len(src.repos), projectpolicy.PathShared())
 		return nil

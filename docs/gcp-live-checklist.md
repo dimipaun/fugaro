@@ -30409,3 +30409,95 @@ fugaro runs show <run> --json
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/bitbucket-project-patterns/`](bitbucket-project-patterns/implementation-plan.md) task **D2**. **Owner-run**, after the release carrying it and `fugaro update`, and after the next nightly image rebuild. It settles **UV1**: a repository token reads its own repository's project. `<ws>` is the workspace, `<sandbox>` the sandbox project.
+
+```bash
+# === Check 1510: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1510 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1510 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1510 stopped: never belong" >&2; exit 1; }
+echo "Check 1510 ready"
+```
+
+1. `fugaro project policy show --project <sandbox>`. Remove any `bitbucket/<ws>/*` entry or named repository that would admit the two repositories (`fugaro project repos rm`), then `fugaro project repos add 'bitbucket/<ws>/core/*' --allow-list-only --project <sandbox>` and `fugaro update --project <sandbox>`. **FACT:** `fugaro doctor --all --project <sandbox>` names no unpinned project.
+2. In a checkout of a `core` repository already set up for Fugaro, `fugaro run --title "Check 1510 core" <brief file>`. **FACT:** the run opens its pull request.
+3. In a checkout of an `archive` repository, the same launch. **FACT:** it is refused with one line and no run starts.
+4. Store a repository access token for the `core` repository alone (`fugaro creds set bitbucket-token--check1510`, with no wider token covering it), run `fugaro update --project <sandbox>`, and repeat steps 2 and 3. **FACT:** the same two results.
+
+**Passes when** steps 1 to 4 hold. **Fails when** the `core` run is refused, the `archive` launch starts, or `core` stays unpinned.
+
+**Restore.** `fugaro project repos rm 'bitbucket/<ws>/core/*' --project <sandbox>`, put back what step 1 removed, `fugaro creds rm bitbucket-token--check1510`, and close the check's pull requests.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
+
+```bash
+# === Check 1590: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1590 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1590 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1590 ready"
+```
+
+1. `fugaro setup --create-project --gcp-project fugaro-check1590 --link-billing <acct> --name check1590`.
+2. Point the sandbox repository at it, enrol it and launch one run:
+
+   ```bash
+   cd /Users/dimi/git.lattica/fugarosandbox2 && git pull --ff-only
+   perl -pi -e 's/^project: sandbox$/project: check1590/; s/^gcp_project: fugaro-sandbox$/gcp_project: fugaro-check1590/' fugaro.yaml
+   git commit -m "check 1590" fugaro.yaml && git push
+   fugaro setup --repo --github-app-id 5180817
+   printf '# Task: check 1590\nAdd one line to README.md.\n' > /tmp/check1590.md
+   fugaro run --task-file /tmp/check1590.md --project check1590
+   fugaro runs ls --project check1590
+   ```
+
+   Run each `fugaro secrets set` line that setup prints, then `setup --repo` again. **FACT:** the run ends.
+3. `cp ~/.config/fugaro/projects/check1590.yaml /tmp/check1590.yaml` (step 5 needs it).
+4. `fugaro project destroy --project check1590`, typing `fugaro-check1590`. **FACT:** it says it deletes the whole project, then `GCP project fugaro-check1590 is pending deletion`; no `~/.config/fugaro/projects/check1590.*` is left; the last lines name the git credentials to revoke.
+5. Second run, against the pending project: `cp /tmp/check1590.yaml ~/.config/fugaro/projects/check1590.yaml`, then step 4 again. **FACT:** it finishes without reading the project's runs or resources, says pending deletion again, and removes the file.
+
+**Passes when** steps 4 and 5 hold. **Fails when** a lien or an error blocks either run, or a file is left.
+
+**Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 revert --no-edit HEAD && git -C /Users/dimi/git.lattica/fugarosandbox2 push`, close the run's pull request and `rm /tmp/check1590.yaml /tmp/check1590.md`. Leave the project pending deletion.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. Project `check1591` in GCP project `fugaro-check1591` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U2.
+
+```bash
+# === Check 1591: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1591 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1591 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1591 ready"
+```
+
+1. `gcloud projects create fugaro-check1591 && gcloud billing projects link fugaro-check1591 --billing-account <acct>`, then `fugaro setup --gcp-project fugaro-check1591 --name check1591`.
+2. `printf 'not-a-real-value' | fugaro secrets set anthropic-api-key --project check1591`, then `printf x | gcloud secrets create keep-me --data-file=- --project=fugaro-check1591`.
+3. `fugaro project destroy --project check1591`, typing `fugaro-check1591`. **FACT:** it says there is no restore, and ends naming what it left.
+4. `gcloud secrets list --project=fugaro-check1591`, `gcloud storage buckets list --project=fugaro-check1591`, `gcloud run jobs list --project=fugaro-check1591`. **FACT:** `keep-me` is there; Fugaro's secrets, buckets (state buckets included) and jobs are gone.
+5. In the Firebase console of `fugaro-check1591`. **FACT:** both databases are still there, without Fugaro's data.
+
+**Passes when** steps 3 to 5 hold. **Fails when** anything Fugaro made is left, or `keep-me` or a database is gone.
+
+**Restore.** `gcloud projects delete fugaro-check1591`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1422: an index in the shared registry runs on Cloud Run and Batch (`fugaro-sandbox`, `us-east5`; run by you; first half RUN 2026-12-22: PASS)
+
+[`docs/local-runs/`](local-runs/implementation-plan.md) task **M1**'s gate.
+
+**First half: PASS (2026-12-22).** In the shared images repository, with operator credentials, `docker buildx imagetools create` pushed an index (linux/amd64 and linux/arm64) (U3). `test "$(uname -m)" = x86_64` succeeded on a Cloud Run job and on a Batch job, both pulling `:latest` (U4). The image was a public alpine tagged `latest-amd64` and `latest-arm64`, not a catalog entry. The registry's cleanup pass was **not observed** (U6).
+
+**Second half: owed, after the release.** As an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.

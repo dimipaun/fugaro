@@ -749,10 +749,11 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 }
 
 // budgetBranch is the branch the run's identity may push (fb, G6): the branch
-// a first run creates, or the one a follow-up continues. A review run writes
+// a first run creates, or the one a follow-up continues. Only an implementing
+// run has one (an allow-list, so a new mode fails closed). A review run writes
 // only comments on its pull requests, an artifact run produces files and an
-// evaluate run works on objects the runs bucket already holds, so none of the
-// three pushes and none carries a branch — the proxy admits all three with no
+// evaluate run works on objects the runs bucket already holds: none of them
+// pushes — the proxy admits all three with no
 // fb and refuses every push of theirs (B1.4).
 //
 // The branch a follow-up continues is checked here rather than minted
@@ -764,7 +765,7 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 // refusal there halts the run. So the pairing is refused at the launch, where
 // nothing has been signed yet; see the arm below.
 func budgetBranch(spec *task.Spec) (string, error) {
-	if spec.ReviewPRs != nil || spec.Mode == recipe.ModeArtifact || spec.Mode == recipe.ModeEvaluate {
+	if spec.ReviewPRs != nil || (spec.Mode != "" && spec.Mode != recipe.ModeImplement) {
 		return "", nil
 	}
 	if spec.Branch == "" {

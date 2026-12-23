@@ -131,6 +131,7 @@ func TestServiceConstantsMirrorCredsvc(t *testing.T) {
 		{"the credential's header", gateway.HeaderCredential, credsvc.HeaderCredential},
 		{"the switch's header", gateway.HeaderSwitch, credsvc.HeaderSwitch},
 		{"the probe's header", gateway.HeaderProbe, credsvc.HeaderProbe},
+		{"the person identity's header", gateway.HeaderPersonIdentity, credsvc.HeaderPersonIdentity},
 		{"the slip's header", gateway.HeaderSlip, credsvc.HeaderSlip},
 		{"the claim secret's header", gateway.HeaderSlipClaim, credsvc.HeaderSlipClaim},
 		// The owner's header is a mirror like the rest, but the RULE it carries is not:

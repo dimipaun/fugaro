@@ -479,6 +479,20 @@ resource "google_artifact_registry_repository_iam_member" "base_writer" {
   member     = each.value
 }
 
+# An operator's `fugaro update` on an arm64 machine pushes the ARM half of each
+# catalog image, and moves its latest to an index of the two (local runs,
+# D4521). Writer and no more: it moves tags, and only the build identity's tag
+# mover deletes one.
+resource "google_artifact_registry_repository_iam_member" "shared_writer" {
+  for_each = toset(var.operators)
+
+  project    = var.project
+  location   = google_artifact_registry_repository.shared.location
+  repository = google_artifact_registry_repository.shared.repository_id
+  role       = "roles/artifactregistry.writer"
+  member     = each.value
+}
+
 # The remote repository is read, never written: it proxies the public
 # ghcr.io packages this installation's jobs and builds run (design §3.2,
 # §6). The operators' own credentials are what fugaro update uses to read

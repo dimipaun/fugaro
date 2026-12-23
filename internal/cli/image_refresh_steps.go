@@ -280,7 +280,12 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 	// disagree: the mark is the repository stage's, so this is the repository
 	// stage's read of it (M7, D2312 as amended).
 	node, found, err := repoPolicyRead(ctx, t.lc)
-	if infra.SharedRepo(repoPolicyInput(t.lc, node, found, err), t.cfg.Git.Provider, t.spec.Name) {
+	shared, lookup := infra.SharedRepoIn(ctx, r.bbProjects(t.lc), repoPolicyInput(t.lc, node, found, err), t.cfg.Git.Provider, t.spec.Name)
+	if lookup != nil {
+		fmt.Fprintf(w, "  %v; its images are not rebuilt here\n", lookup)
+		return nil
+	}
+	if shared {
 		fmt.Fprintf(w, "  %s runs on the project's shared jobs, so its workflows' images are the project's catalog entries: this run rebuilds none of them (M7, D2312)\n", oneLineCLI(t.spec.Name))
 		return nil
 	}

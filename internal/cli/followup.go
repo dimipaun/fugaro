@@ -111,6 +111,10 @@ type prChain struct {
 	// every follow-up (docs/test-shards/spec.md §2, R6). Nil — no previous
 	// task, or one that named no variable — imposes nothing.
 	ShardEnv map[string]string
+	// Publish and PublicationInputs are the previous run's: a follow-up keeps
+	// both (D4880), so a downstream fix round keeps its versions.
+	Publish           []string
+	PublicationInputs []task.PublicationInput
 	// Engine is the engine the previous run recorded (Record.Engine, B3): a
 	// follow-up keeps the engine its PR's runs ran under, as it keeps the
 	// recipe and the tier (docs/engines/reconciliation.md D4129), unless
@@ -250,6 +254,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	c.ChangeSet = prev.ChangeSet
 	c.VerifyRun, c.VerifyPackages = prev.VerifyRun, prev.VerifyPackages
 	c.ShardEnv = prev.ShardEnv
+	c.Publish, c.PublicationInputs = prev.Publish, prev.PublicationInputs
 	c.Title = chainTitle(prev)
 	c.PrevReport = len(prev.DigestRuns) > 0
 	// The previous run's record, read once for the two things only it knows:
@@ -515,7 +520,7 @@ func executionTerminal(ctx context.Context, env *cloudEnv, execution string) boo
 	if execution == "" {
 		return false
 	}
-	e, err := env.be.Execution(ctx, execution)
+	e, err := env.backendFor(execution).Execution(ctx, execution)
 	return err == nil && backend.SameExecution(e.Name, execution) && e.State.Terminal()
 }
 
@@ -742,6 +747,8 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.verifyRun != "" && have.VerifyRun != o.verifyRun) ||
 		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
 		(len(o.shardEnv) > 0 && !maps.Equal(have.ShardEnv, o.shardEnv)) ||
+		(len(o.publish) > 0 && !slices.Equal(have.Publish, o.publish)) ||
+		(len(o.publicationInputs) > 0 && !slices.Equal(have.PublicationInputs, o.publicationInputs)) ||
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
@@ -988,7 +995,8 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
 		Engine:    cmp.Or(o.engine, c.Engine),
 		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages),
-		ShardEnv: shardEnvOf(o, c)}
+		ShardEnv: shardEnvOf(o, c),
+		Publish:  publishOf(o, c), PublicationInputs: inputsOf(o, c)}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
 	}
@@ -999,6 +1007,22 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		return nil, userErr("%v", err)
 	}
 	return spec, nil
+}
+
+// publishOf is the launch's own --publish, else the chain's.
+func publishOf(o *runOptions, c *prChain) []string {
+	if len(o.publish) > 0 {
+		return o.publish
+	}
+	return c.Publish
+}
+
+// inputsOf is the launch's own --publication-from, else the chain's.
+func inputsOf(o *runOptions, c *prChain) []task.PublicationInput {
+	if len(o.publicationInputs) > 0 {
+		return o.publicationInputs
+	}
+	return c.PublicationInputs
 }
 
 // shardEnvOf is the variables a follow-up's task carries: the launch's own

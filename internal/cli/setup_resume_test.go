@@ -209,7 +209,7 @@ func TestSetupResumeAsksNoAnsweredQuestion(t *testing.T) {
 	if err := s.askBudget(); err != nil {
 		t.Fatal(err)
 	}
-	if r.o.rigor != "critical" || r.o.budget != 50 || r.o.budgetCurrency != "EUR" || len(s.a.asked) != 0 || out.Len() != 0 {
+	if r.o.rigor != "critical" || r.o.budget != 50 || r.o.budgetCurrency != "EUR" || len(s.a.asked) != 0 {
 		t.Errorf("rigor %q budget %d %s asked %v out %q: the paused answers were not taken as they are", r.o.rigor, r.o.budget, r.o.budgetCurrency, s.a.asked, out.String())
 	}
 }
@@ -291,5 +291,36 @@ func TestPauseCarriesTheAnswersAtBilling(t *testing.T) {
 	lc, err := localcfg.Load(e.path)
 	if err != nil || lc.SetupPending != "billing" || lc.RigorPending != "critical" || lc.BudgetPending == nil || lc.BudgetPending.Amount != 50 {
 		t.Fatalf("the billing pause's config (%v): %+v", err, lc)
+	}
+}
+
+func TestResumedSetupNamesTheSavedAnswers(t *testing.T) {
+	var out strings.Builder
+	r := &initRun{o: &initOptions{createProject: true}, w: &out, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	r.pending = &localcfg.Config{RigorPending: "critical", BudgetPending: &localcfg.BudgetPending{Amount: 50, Currency: "EUR"}}
+	s := &wizardStage{r: r}
+	if err := s.askRigor(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.askBudget(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "resuming setup with the saved rigor critical and budget 50 EUR\n"; got != want {
+		t.Errorf("out %q, want %q", got, want)
+	}
+}
+
+func TestBadSavedRigorNamesTheConfig(t *testing.T) {
+	r := &initRun{o: &initOptions{createProject: true}, w: &strings.Builder{}, cmd: NewRootCmd(), pending: &localcfg.Config{RigorPending: "bogus"}}
+	err := (&wizardStage{r: r}).askRigor()
+	if err == nil || !strings.Contains(err.Error(), "rigor_pending") || strings.Contains(err.Error(), "--rigor") {
+		t.Errorf("err = %v: want rigor_pending named, not --rigor", err)
+	}
+}
+
+func TestResumesFirstApplyNeedsTheCreatedLabel(t *testing.T) {
+	e := resumeEngine(t, forgetRig(t), setupDoor.name, "installation")
+	if ok, err := e.resumesFirstApply(t.Context()); err != nil || ok {
+		t.Errorf("a marked config on a project with no created label resumes: %v, %v", ok, err)
 	}
 }

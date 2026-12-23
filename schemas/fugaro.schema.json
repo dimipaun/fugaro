@@ -52,7 +52,9 @@
             "labels": { "type": "array", "items": { "type": "string" } },
             "reviewers": { "type": "array", "items": { "type": "string" } },
             "early_draft": { "type": "boolean", "description": "Open the draft pull request at the first checkpoint push, marked not verified (default true; with git.pr.checkpoints false, at finalize). False opens it only when the run finishes, for repositories whose host has no drafts. Labels and reviewers are applied only when the PR becomes ready." },
-            "checkpoints": { "type": "boolean", "description": "Push each commit a run makes to its branch within about a minute (after 5 s without a newer one, at most one push a minute, and at once at every stage boundary), fast-forward only, so a container that dies keeps its committed work (default true). With early_draft, the first checkpoint opens the draft pull request, marked not verified. False pushes only at finalize. Every push to a branch with an open pull request runs its CI: at worst 60 pushes an hour. Fugaro 0.5.1 or later." }
+            "checkpoints": { "type": "boolean", "description": "Push each commit a run makes to its branch within about a minute (after 5 s without a newer one, at most one push a minute, and at once at every stage boundary), fast-forward only, so a container that dies keeps its committed work (default true). With early_draft, the first checkpoint opens the draft pull request, marked not verified. False pushes only at finalize. Every push to a branch with an open pull request runs its CI: at worst 60 pushes an hour. Fugaro 0.5.1 or later." },
+            "title_pattern": { "type": "string", "description": "Regular expression (RE2 syntax: no lookaround or backreferences) a pull request title Fugaro writes should match, such as ^\\[(ACME-\\d+|NO TICKET)\\] . It is matched against the title and is not anchored unless it anchors itself." },
+            "title_fallback_prefix": { "type": "string", "description": "Prefix put in front of a title that does not match git.pr.title_pattern, such as [NO TICKET] followed by a space. Without a pattern it does nothing." }
           }
         }
       }
@@ -556,6 +558,21 @@
               "rollover": { "enum": ["week", "month", "none"], "description": "The period mixed into the key hash, so the cache is rebuilt on that schedule even when its key files have not changed: week (ISO week, UTC), month (calendar month, UTC) or none. Absent means month; none writes no period, so the entry grows until it is too large to write (docs/cache-fallback-warm, R2)." },
               "warm": { "type": ["string", "array"], "items": { "type": "string", "minLength": 1 }, "description": "One command run at the end of bootstrap (for an entry with shards, in the lazy step, only while the agent has changed nothing) on a key miss, in the checkout with the workflow's secrets and the job's network; a 0 exit saves the entry at once. A string at version 1, a list of lines at version 2, as a workflow's commands; the version rule refuses the other shape. Empty means unset (docs/cache-fallback-warm, R5)." },
               "shards": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "The shards that use this entry: it is restored just before the first of them runs, not at bootstrap (docs/cache-shards)." }
+            }
+          }
+        },
+        "publications": {
+          "type": "array",
+          "description": "What a run launched with --publish may build and publish (docs/upstream-handoff). A name is in one entry only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["names", "build", "version"],
+            "properties": {
+              "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } },
+              "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "secrets": { "$ref": "#/$defs/workflow/properties/secrets" }
             }
           }
         },

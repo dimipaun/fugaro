@@ -281,7 +281,7 @@ func TestFinishedRunRefusedUncached(t *testing.T) {
 		// which still says the slip is claimed and inside its runtime.
 		s.endTheRun()
 		resp, body = s.slipCall(t, sl, "after-the-outcome")
-		e := wantRefusal(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
+		e := wantRefusal(t, resp, body, StatusUnverified, ErrorRunEnded)
 		if !strings.Contains(e.Message, "the run has ended") {
 			t.Errorf("the refusal is answered %q, want the run's own end to be why: a cached slip body is not what decides a finished run (R4)", e.Message)
 		}
@@ -914,7 +914,7 @@ func TestAnEndedRunEndsOnlyItsOwnSlip(t *testing.T) {
 
 		resp, body := s.callTokens(t, callBody("naming-another-run"), s.runToken(), s.jobToken(), s.job,
 			withSlip(other.Slip, "a-claim-secret-this-call-does-not-have"))
-		e := wantRefusal(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
+		e := wantRefusal(t, resp, body, StatusUnverified, ErrorRunEnded)
 		if !strings.Contains(e.Message, "the run has ended") {
 			t.Errorf("the call of an ended run is refused %q, want the run's own end to be why", e.Message)
 		}
@@ -933,7 +933,7 @@ func TestAnEndedRunEndsOnlyItsOwnSlip(t *testing.T) {
 
 		resp, body := s.callTokens(t, callBody("naming-another-repository"), s.runToken(), s.jobToken(), s.job,
 			withSlip(other.Slip, "a-claim-secret-this-call-does-not-have"))
-		wantRefusal(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
+		wantRefusal(t, resp, body, StatusUnverified, ErrorRunEnded)
 		if !s.stillThere(t, other.Slip) {
 			t.Error("the ended run ended a slip granted for another repository: the record that decides is the ended run's own")
 		}
@@ -948,7 +948,7 @@ func TestAnEndedRunEndsOnlyItsOwnSlip(t *testing.T) {
 		// and this path reads nothing but the header, so a service that reached
 		// for an id it was not given would be reading its own index zero.
 		resp, body := s.callTokens(t, callBody("no-slip-at-all"), s.runToken(), s.jobToken(), s.job)
-		wantRefusal(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
+		wantRefusal(t, resp, body, StatusUnverified, ErrorRunEnded)
 		if !s.stillThere(t, sl.id) {
 			t.Error("a call that named no slip ended one: the deletion is decided from the id the call GIVES, not from any record of its run")
 		}
@@ -966,7 +966,7 @@ func TestAnEndedRunEndsOnlyItsOwnSlip(t *testing.T) {
 		resp, body := s.slipCall(t, sl, "two-slip-headers", func(r *http.Request) {
 			r.Header.Add(HeaderSlip, sl.id)
 		})
-		wantRefusal(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
+		wantRefusal(t, resp, body, StatusUnverified, ErrorRunEnded)
 		if !s.stillThere(t, sl.id) {
 			t.Error("a call whose slip header this service does not read ended a record anyway: the header is read once, or not at all")
 		}

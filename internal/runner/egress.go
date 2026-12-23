@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +61,10 @@ type egress struct {
 	resolve func(ctx context.Context, host string) ([]net.IP, error)
 	dial    func(ctx context.Context, network, address string) (net.Conn, error)
 
+	// localHost is what host.docker.internal resolves to on a docker-local
+	// run; non-nil also refuses the private ranges (F21).
+	localHost []net.IP
+
 	baseCtx     context.Context
 	readTimeout time.Duration
 	sem         chan struct{}
@@ -76,10 +81,16 @@ type egress struct {
 // an isolated run with a non-empty allow-list starts one (E6); a listed host
 // that resolves into a refused range is refused and reported by
 // refusedListedAddress (H1, D4065).
-func startEgress(ctx context.Context, socket string, allow []string) (*egress, error) {
+func startEgress(ctx context.Context, socket string, allow []string, dockerLocal bool) (*egress, error) {
 	e, err := newEgress(ctx, socket, allow)
 	if err != nil {
 		return nil, err
+	}
+	if dockerLocal {
+		if err := e.refuseLocal(ctx); err != nil {
+			_ = e.Close()
+			return nil, err
+		}
 	}
 	e.serve()
 	return e, nil
@@ -171,33 +182,36 @@ func (e *egress) handle(conn net.Conn) {
 		e.refuse(line, "not in the egress list")
 		return
 	}
-	ips, err := e.resolve(e.baseCtx, strings.ToLower(host))
-	if err != nil || len(ips) == 0 {
-		e.refuse(line, "cannot resolve")
-		return
-	}
-	for _, ip := range ips {
-		if egressAddressRefused(ip) {
-			e.markListedRefused()
-			e.refuse(line, "resolves to a blocked address")
-			return
-		}
-	}
-	// The address checked is the address dialled: the host is never resolved
-	// again, and every address tried here was checked (R2).
-	var up net.Conn
-	for _, ip := range ips {
-		up, err = e.dial(e.baseCtx, "tcp", net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			break
-		}
-	}
-	if up == nil {
-		e.refuse(line, "unreachable")
+	up, err := e.dialChecked(e.baseCtx, host, port)
+	if err != nil {
+		e.refuse(line, err.Error())
 		return
 	}
 	defer up.Close()
 	egressRelay(conn, up)
+}
+
+// dialChecked resolves host and dials it, unless any address it has is one
+// this run refuses. The error is the refusal's reason.
+func (e *egress) dialChecked(ctx context.Context, host, port string) (net.Conn, error) {
+	ips, err := e.resolve(ctx, strings.ToLower(host))
+	if err != nil || len(ips) == 0 {
+		return nil, errors.New("cannot resolve")
+	}
+	for _, ip := range ips {
+		if egressAddressRefused(ip) || e.localRefused(ip) {
+			e.markListedRefused()
+			return nil, errors.New("resolves to a blocked address")
+		}
+	}
+	// The address checked is the address dialled: the host is never resolved
+	// again, and every address tried here was checked (R2).
+	for _, ip := range ips {
+		if up, err := e.dial(ctx, "tcp", net.JoinHostPort(ip.String(), port)); err == nil {
+			return up, nil
+		}
+	}
+	return nil, errors.New("unreachable")
 }
 
 // readTarget reads the connection's first line: "host:port", at most
@@ -344,21 +358,60 @@ func egressDial(ctx context.Context, network, address string) (net.Conn, error) 
 	return d.DialContext(ctx, network, address)
 }
 
+// egressHostName is the name Docker Desktop gives the machine a container
+// runs on.
+const egressHostName = "host.docker.internal"
+
+// egressHostResolve is the test's seam for looking that name up.
+var egressHostResolve = egressResolve
+
+// refuseLocal makes e also refuse the LAN and the launching machine, which a
+// docker-local run can reach and a cloud run has nothing on (F21). It fails
+// where the host's address cannot be learned: that address need not be in a
+// private range.
+func (e *egress) refuseLocal(ctx context.Context) error {
+	ips, err := egressHostResolve(ctx, egressHostName)
+	if err == nil && len(ips) == 0 {
+		err = errors.New("no address")
+	}
+	if err != nil {
+		return fmt.Errorf("runner: egress: cannot resolve %s, so the host cannot be refused (local runs need Docker Desktop): %w", egressHostName, err)
+	}
+	e.localHost = ips
+	return nil
+}
+
+// localRefused reports whether ip is one only a docker-local run refuses.
+func (e *egress) localRefused(ip net.IP) bool {
+	if e.localHost == nil {
+		return false
+	}
+	return slices.ContainsFunc(e.localHost, ip.Equal) ||
+		slices.ContainsFunc(egressLocalNets, func(n net.IPNet) bool { return n.Contains(ip) })
+}
+
+// egressLocalNets are the private ranges: RFC 1918, carrier-grade NAT and
+// IPv6 unique local.
+// shortcut: a LAN host with a public IPv6 address is not covered; refuse the
+// host's on-link prefixes if the launcher ever passes them in.
+var egressLocalNets = parseNets("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
+
 // egressRefusedNets are the ranges a listed host may never resolve into
 // (R2, F10): loopback, link-local (IPv4 and IPv6), the whole 0.0.0.0/8,
 // multicast, and NAT64.
-var egressRefusedNets = func() []net.IPNet {
-	cidrs := []string{
-		"127.0.0.0/8",
-		"::1/128",
-		"169.254.0.0/16",
-		"fe80::/10",
-		"0.0.0.0/8",
-		"::/128",
-		"224.0.0.0/4",
-		"ff00::/8",
-		"64:ff9b::/96",
-	}
+var egressRefusedNets = parseNets(
+	"127.0.0.0/8",
+	"::1/128",
+	"169.254.0.0/16",
+	"fe80::/10",
+	"0.0.0.0/8",
+	"::/128",
+	"224.0.0.0/4",
+	"ff00::/8",
+	"64:ff9b::/96",
+)
+
+func parseNets(cidrs ...string) []net.IPNet {
 	nets := make([]net.IPNet, 0, len(cidrs))
 	for _, c := range cidrs {
 		_, n, err := net.ParseCIDR(c)
@@ -368,7 +421,7 @@ var egressRefusedNets = func() []net.IPNet {
 		nets = append(nets, *n)
 	}
 	return nets
-}()
+}
 
 // egressGCPMetadata6 is GCP's IPv6 metadata address, refused by name (R2).
 var egressGCPMetadata6 = net.ParseIP("fd20:ce::254")

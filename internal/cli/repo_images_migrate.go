@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -47,7 +48,10 @@ func repoImageKey(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 	if provider != "" {
 		return servedImageKey(provider, repo)
 	}
-	local, _, admits := imageKeySources(lc, node, repo)
+	local, _, admits, err := imageKeySources(ctx, newBBProjects(lc), lc, node, repo)
+	if err != nil {
+		return "", err
+	}
 	switch {
 	case local != "" && len(admits) > 0 && !slices.Contains(admits, local):
 		// This machine's config says one provider and the allow-list admits the
@@ -95,19 +99,30 @@ func repoImageKey(ctx context.Context, lc *localcfg.Config, node *projectpolicy.
 // never asks — `update` must not stop on a mapping question — so what it cannot
 // resolve it either keeps (every provider) or drops with its line.
 //
+// A failed Bitbucket project lookup is err and no map: the caller keeps the one
+// it has rather than dropping a key it could not judge.
+//
 // dropped holds those lines, ready to print: the wording is this function's,
 // because it is the only place that knows a name was dropped rather than moved.
-func migrateImageMap(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy) (images map[string]string, dropped []string) {
+func migrateImageMap(ctx context.Context, projects *bbProjects, lc *localcfg.Config, node *projectpolicy.Policy) (images map[string]string, dropped []string, err error) {
 	served, fromRepoImages := lc.RepoImagesEffective(node)
 	if fromRepoImages {
-		return maps.Clone(served), nil
+		return maps.Clone(served), nil, nil
 	}
 	if served == nil {
-		return nil, nil
+		return nil, nil, nil
+	}
+	if node != nil {
+		for repo := range served {
+			projects.Want(node.AllowRepos, gitprov.KindBitbucket+"/"+repo)
+		}
 	}
 	images = make(map[string]string, len(served))
 	for _, repo := range slices.Sorted(maps.Keys(served)) {
-		local, listed, admits := imageKeySources(lc, node, repo)
+		local, listed, admits, err := imageKeySources(ctx, projects, lc, node, repo)
+		if err != nil {
+			return nil, nil, err
+		}
 		providers := imageKeyUnion(local, admits)
 		if len(providers) == 0 {
 			if !listed {
@@ -141,7 +156,7 @@ func migrateImageMap(ctx context.Context, lc *localcfg.Config, node *projectpoli
 			images[key] = served[repo]
 		}
 	}
-	return images, dropped
+	return images, dropped, nil
 }
 
 // imageKeySources answers R1's first two sources for repo, a bare owner/name:
@@ -156,30 +171,50 @@ func migrateImageMap(ctx context.Context, lc *localcfg.Config, node *projectpoli
 // listed, which is what keeps its name from being dropped: the repository is one
 // of the project's, and the migration falls through to the checkout and then to
 // every provider (D3375) rather than writing the key the entry names.
-func imageKeySources(lc *localcfg.Config, node *projectpolicy.Policy, repo string) (local string, listed bool, admits []string) {
+func imageKeySources(ctx context.Context, projects *bbProjects, lc *localcfg.Config, node *projectpolicy.Policy, repo string) (local string, listed bool, admits []string, err error) {
 	if r, ok := lc.RepoFor(repo); ok {
 		local, listed = r.Provider, true
 	}
-	return local, listed, allowListProviders(node, repo)
+	admits, err = allowListProvidersIn(ctx, projects, node, repo)
+	// Only Bitbucket is looked up, and a local bitbucket entry names it already.
+	if local == gitprov.KindBitbucket {
+		err = nil
+	}
+	return local, listed, admits, err
 }
 
 // allowListProviders is the providers, in config.Providers' order, at which
 // the node's allow_repos admit ownerName, a bare owner/name; none for no node.
 func allowListProviders(node *projectpolicy.Policy, ownerName string) []string {
-	var allow, admits []string
+	admits, _ := allowListProvidersIn(context.Background(), nil, node, ownerName)
+	return admits
+}
+
+// allowListProvidersIn is allowListProviders with project patterns decided by
+// projects; nil admits by none. A failed lookup comes with the other providers.
+func allowListProvidersIn(ctx context.Context, projects *bbProjects, node *projectpolicy.Policy, ownerName string) (admits []string, unlooked error) {
+	var allow []string
+	var pins projectpolicy.ProjectPins
+	var r projectpolicy.ProjectResolver
 	if node != nil {
-		allow = node.AllowRepos
+		allow, pins = node.AllowRepos, node.BitbucketProjectPins
+	}
+	if projects != nil {
+		r = projects
 	}
 	for _, p := range config.Providers {
 		canonical, err := projectpolicy.Canonical(p, ownerName)
 		if err != nil {
 			continue
 		}
-		if projectpolicy.AdmitRepo(allow, canonical) {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, r, allow, pins, canonical)
+		if err != nil {
+			unlooked = err
+		} else if ok {
 			admits = append(admits, p)
 		}
 	}
-	return admits
+	return admits, unlooked
 }
 
 // imageKeyUnion is R1's union of the two sources, sorted and without repeats:

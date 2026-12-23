@@ -68,6 +68,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -162,7 +163,27 @@ type Request struct {
 	// m3) and recorded, and nothing is decided from it (which job called is
 	// JobAccount's, in Identity).
 	Job string
+	// Path is the decoded URL path the call asks for: a local record's call is
+	// held to credsvc.LocalRunRoute by it.
+	Path string
 }
+
+// IssuanceReader is the issuance record as Verify reads it; IssuanceStore is
+// one.
+type IssuanceReader interface {
+	Get(ctx context.Context, slug, run string) (identitywire.Record, bool, error)
+}
+
+// localRefusal is Verify's refusal of a local record's call once both
+// identities are verified, so that refuseIdentity can write its one line.
+type localRefusal struct {
+	id     Identity
+	reason string
+}
+
+func (e *localRefusal) Error() string { return fmt.Sprintf("%s: %s", ErrUnverified, e.reason) }
+
+func (e *localRefusal) Unwrap() error { return ErrUnverified }
 
 // Identity is a verified run: who is spending, on what, and until when.
 type Identity struct {
@@ -213,6 +234,9 @@ type Identity struct {
 	Job        string
 	JobAccount string
 	JobClass   JobClass
+	// Class is identitywire.ClassLocalRun on a local record's call, where
+	// JobAccount is the person at the door, and empty on every other.
+	Class identitywire.CallerClass
 	// Workflow, Purpose and ProfileJob are the run-scope claim set the
 	// launcher's ticket minted into this identity (C-RS, RS7: the fw, fpu and
 	// fpj claims). They are the ONLY place the service can read what a run is
@@ -403,6 +427,10 @@ type AuthConfig struct {
 	JobKeys KeySource
 	// Outcomes reads the write-once outcomes.
 	Outcomes OutcomeReader
+	// LocalRecords and Policy admit a local record's calls (D4520, D4539). A
+	// nil LocalRecords admits none, and a nil Policy reads as off.
+	LocalRecords IssuanceReader
+	Policy       PolicyReader
 	// VerifierAccounts are the identities that may ask the verify route
 	// whether a verdict's signature is this service's (C3.9f, D1068): the
 	// coordinator's own account, and the owner's for a manual check. A verifier
@@ -992,9 +1020,22 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 // partially verified identity.
 func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, error) {
 	now := a.now()
-	account, class, err := a.verifyJob(ctx, req.JobIDToken, now)
-	if err != nil {
-		return Identity{}, err
+	account, class, jobErr := a.verifyJob(ctx, req.JobIDToken, now)
+	// A local run has no job token: its relay puts the person's own at the
+	// door (D4533). Anything but that stays the job's refusal.
+	person := ""
+	if jobErr != nil {
+		if a.cfg.LocalRecords == nil || !errors.Is(jobErr, ErrUnverifiedJob) {
+			return Identity{}, jobErr
+		}
+		caller, err := a.VerifyLauncher(ctx, req.JobIDToken)
+		if errors.Is(err, ErrUnavailable) {
+			return Identity{}, err
+		}
+		if err != nil {
+			return Identity{}, jobErr
+		}
+		person = caller.Account
 	}
 	// The run's job is checked before the run identity: a run the service
 	// cannot place is one it may not admit.
@@ -1021,10 +1062,64 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 		return Identity{}, err
 	}
 	id.Job, id.JobAccount, id.JobClass = req.Job, account, class
+	if a.cfg.LocalRecords == nil {
+		return id, nil
+	}
+	// Read for a job's call too: a local record's run token is on a person's
+	// machine, and it is honoured through that person alone.
+	rec, found, err := a.cfg.LocalRecords.Get(ctx, id.Slug, id.Run)
+	if err != nil {
+		return Identity{}, fmt.Errorf("%w: the run's issuance record could not be read", ErrUnavailable)
+	}
+	if !found || rec.Placement != identitywire.PlacementLocal {
+		if person != "" {
+			return Identity{}, jobErr
+		}
+		return id, nil
+	}
+	if person != "" {
+		// The claim set is what bounds the call, as for a profile job.
+		id.JobAccount, id.JobClass, id.Class = person, ClassProfileJob, identitywire.ClassLocalRun
+	}
+	if err := a.admitLocal(ctx, id, person, rec, req.Path, now); err != nil {
+		return Identity{}, err
+	}
 	// The review claim rule (spec §3.3) is NOT asked here: a refusal from this
 	// function returns Identity{} and writes no audit line, while the area rule
 	// holds a refusal to exactly one line once both identities are verified.
 	return id, nil
+}
+
+// admitLocal holds a call of a local record to its person, its expiry, the
+// repository's mode as published now and the routes of a local run.
+func (a *Authenticator) admitLocal(ctx context.Context, id Identity, person string, rec identitywire.Record, path string, now time.Time) error {
+	refuse := func(reason string) error { return &localRefusal{id: id, reason: reason} }
+	switch {
+	case person == "":
+		return refuse("the run is a local run, and its calls come through its person's relay and no job")
+	case rec.Class != identitywire.ClassPerson || !sameAccount(person, rec.Caller):
+		return refuse("the run is another person's local run")
+	case !now.Before(rec.Claims.FX):
+		return refuse("the local run has expired")
+	}
+	mode := projectpolicy.LocalRunsOff
+	if a.cfg.Policy != nil && id.Repo != "" {
+		p, found, err := a.cfg.Policy.Shared(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: the project's policy could not be read", ErrUnavailable)
+		}
+		if found {
+			mode = p.LocalRunsFor(id.Repo)
+		}
+	}
+	// LocalRunRoute is not an off switch: it admits most routes under off.
+	if mode == projectpolicy.LocalRunsOff {
+		return refuse("local runs are off for the run's repository")
+	}
+	if !LocalRunRoute(path, mode) {
+		return refuse("a local run may not call this route")
+	}
+	return nil
 }
 
 // verifyJob checks the caller's Google ID token and returns the account that
@@ -1129,6 +1224,22 @@ func (a *Authenticator) callerClaims(ctx context.Context, tok string) (map[strin
 	// class over Google's ID-token keys alone and must run this check rather
 	// than a second spelling of it (launchers.go).
 	return callerClaimsFrom(ctx, a.cfg.JobKeys, tok)
+}
+
+// NameCaller is the verified address of a caller of any class, for a refusal's
+// audit line alone: it admits nobody.
+func (a *Authenticator) NameCaller(ctx context.Context, tok string) (string, error) {
+	claims, folded, err := a.callerClaims(ctx, tok)
+	if err != nil {
+		return "", err
+	}
+	if err := checkCallerAudience(claims, a.cfg.Audience, GcloudAudience, ADCAudience); err != nil {
+		return "", err
+	}
+	if err := checkCallerToken(claims, a.now()); err != nil {
+		return "", err
+	}
+	return folded, nil
 }
 
 // VerifyVerifier admits the caller of the verify route, or refuses it with

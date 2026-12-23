@@ -542,6 +542,28 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	}
 }
 
+// TestCatalogBuildPrintsTheContextProgress: the image build wires the
+// context read's line to its stderr.
+func TestCatalogBuildPrintsTheContextProgress(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildContextYAML)
+	const sha = "3f2b1c0d9e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
+	stubCatalogProviderState(t, fake.State{
+		Branches: map[string]map[string]string{"main": {".fugaro/base.Dockerfile": catalogBuildFetched}},
+		Commits:  map[string]string{"main": sha},
+		Trees:    map[string]map[string]string{sha: {".fugaro/base.Dockerfile": catalogBuildFetched, "ci/Dockerfile": "FROM example.invalid/base\n"}},
+	})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+
+	_, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if !strings.Contains(stderr, "reading context acme/app@3f2b1c0: 1/1 files") {
+		t.Errorf("stderr has no context progress: %q", stderr)
+	}
+}
+
 // catalogBuildSelftest is the smoke's spec as the request carries it: the
 // decoded _SELFTEST_B64 the build hands to `fugaro image selftest`.
 func catalogBuildSelftest(t *testing.T, fb *gcpfake.Build) []byte {

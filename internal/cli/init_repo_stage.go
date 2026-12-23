@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/report"
 )
 
 // The repository stage (stage 9, design §3.6): onboards the checkout's
@@ -40,6 +43,10 @@ type repositoryStage struct {
 	// line, unlike the stages before it, which take the same answer through
 	// the engine's declined set and report needs-you (gateEarly's declineRepo).
 	notOnboarding bool
+	// onboards is the repository whose entry this run made before the stage
+	// (makeOnboardingRepoEntry): the installation stage writes it, so the
+	// stage's own writes cannot show it was added.
+	onboards string
 }
 
 func newRepositoryStage(e *initEngine) *repositoryStage {
@@ -378,14 +385,91 @@ func (s *repositoryStage) Apply(ctx context.Context, env initflow.Env) (initflow
 	if err := s.authorize(ctx, env); err != nil {
 		return initflow.Outcome{}, err
 	}
+	r := s.e.r
+	writes, retired := r.localWrites, r.rootsRetired
+	r.repoEdits = nil
+	if s.onboards != "" {
+		r.repoEdits = map[string]string{s.onboards: "added"}
+	}
 	out, err := s.engineStage.Apply(ctx, env)
 	if err != nil {
 		return out, err
 	}
-	// Nothing applied means the Detail is the enrolment note (a repository
-	// left the config, a root retired): its own words, not "set up this machine".
-	if !s.applied {
-		out.Summary = ""
+	// The enrolment note and the apply's counts stay the Detail; neither says
+	// that this run changed anything (D4892).
+	moved := r.rootsRetired - retired
+	out.Changed = s.onboards != "" || r.localWrites != writes || moved > 0
+	out.Summary = ""
+	if out.Changed {
+		out.Summary = report.Short(repoStageSummary(r.repoEdits, moved))
 	}
 	return out, nil
+}
+
+// noteLocalWrite records a write of the local config and the repository entries
+// it moved, from the joined documents before and after.
+func (r *initRun) noteLocalWrite(old, data []byte) {
+	r.localWrites++
+	next, err := localcfg.ParseJoined(data)
+	if err != nil {
+		return
+	}
+	cur := &localcfg.Config{}
+	if old != nil {
+		if cur, err = localcfg.ParseJoined(old); err != nil {
+			return
+		}
+	}
+	note := func(repo, what string) {
+		if r.repoEdits == nil {
+			r.repoEdits = map[string]string{}
+		}
+		// An entry added in this stage stays "added" through later writes.
+		if r.repoEdits[repo] != "added" || what == "removed" {
+			r.repoEdits[repo] = what
+		}
+	}
+	for repo, e := range next.Repos {
+		if was, ok := cur.Repos[repo]; !ok {
+			note(repo, "added")
+		} else if !reflect.DeepEqual(was, e) {
+			note(repo, "updated")
+		}
+	}
+	for repo := range cur.Repos {
+		if _, ok := next.Repos[repo]; !ok {
+			note(repo, "removed")
+		}
+	}
+}
+
+// repoStageSummary names what the repository stage did: an entry added or
+// removed first, then roots retired, then settings.
+func repoStageSummary(edits map[string]string, moved int) string {
+	of := func(what string) (repos []string) {
+		for repo, w := range edits {
+			if w == what {
+				repos = append(repos, oneLineCLI(repo))
+			}
+		}
+		return repos
+	}
+	for _, what := range []string{"added", "removed"} {
+		switch repos := of(what); {
+		case len(repos) == 1:
+			return what + " " + repos[0]
+		case len(repos) > 1:
+			return fmt.Sprintf("%s %d repositories", what, len(repos))
+		}
+	}
+	if moved > 0 {
+		return fmt.Sprintf("%d %s moved to shared jobs", moved, plural(moved, "repository", "repositories"))
+	}
+	switch repos := of("updated"); {
+	case len(repos) == 1:
+		return "updated " + repos[0] + "'s settings"
+	case len(repos) > 1:
+		return fmt.Sprintf("updated %d repositories' settings", len(repos))
+	}
+	return "updated the local config"
 }

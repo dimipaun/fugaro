@@ -148,3 +148,16 @@ func TestPagePath(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusErrorKeepsRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "120")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	err := (&Client{BaseURL: srv.URL}).Do(context.Background(), "GET", "/x", nil, nil)
+	var se *StatusError
+	if !errors.As(err, &se) || se.RetryAfter != "120" {
+		t.Fatalf("err = %#v", err)
+	}
+}

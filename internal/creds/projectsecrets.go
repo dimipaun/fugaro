@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // ProjectSecrets is the record at creds/projectsecrets: which repositories may
@@ -207,6 +208,25 @@ func (rec ProjectSecrets) Allows(name, repo string) bool {
 		return true
 	}
 	return config.ProjectSecret{AllowDataTo: rule.Repos}.AllowsData(repo)
+}
+
+// NamesProject reports whether name's rule has a Bitbucket project entry
+// (<ws>/<key>/<repo>) of canonical's workspace, so the repository's project
+// decides what Allows did not.
+func (rec ProjectSecrets) NamesProject(name, canonical string) bool {
+	c := strings.Split(strings.ToLower(canonical), "/")
+	return len(c) == 3 && c[0] == "bitbucket" && slices.ContainsFunc(rec.Secrets[name].Repos, func(e string) bool {
+		ws, _, _, ok := projectpolicy.ProjectPattern("bitbucket/" + strings.ToLower(e))
+		return ok && ws == c[1]
+	})
+}
+
+// AllowsIn is Allows with project entries matched against the repository's
+// project and the published pins. canonical is bitbucket/<ws>/<slug>.
+func (rec ProjectSecrets) AllowsIn(name, canonical string, project projectpolicy.RepoProject, pins map[string]string) bool {
+	provider, repo, _ := strings.Cut(canonical, "/")
+	rule, ok := rec.Secrets[name]
+	return ok && (rule.AllRepos || config.ProjectSecret{AllowDataTo: rule.Repos}.AllowsDataIn(repo, provider, project, pins))
 }
 
 // normalizeProjectSecrets stamps the version this release writes, sorts and

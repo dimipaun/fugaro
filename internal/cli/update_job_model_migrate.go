@@ -138,14 +138,20 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	if keys == nil && p != nil {
 		keys = p.WorkflowImages
 	}
-	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, jobModelInput{
+	in := jobModelInput{
 		Catalog:        e.lc.ImageCatalogEffective(published),
 		RepoImages:     images,
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
 		NodeDefault:    p.DefaultEntry(),
 		Keys:           keys,
-	})
+	}
+	// An enrolment publishes this catalog in the same run, and must write no key
+	// the next one would drop.
+	if o.door == reposAddDoorName {
+		in.NodeDefault = jobModelDefaultEntry(in)
+	}
+	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, in)
 	e.dropRedundantMappings(baseKeys, p)
 	for _, s := range skips {
 		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))
@@ -307,16 +313,17 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 // D3614) needs the file's bytes, and a workflow's dockerfile: is known only
 // once its fugaro.yaml is parsed.
 //
-// It reads without the run's memo, and that is the point: the run's own read is
-// made later, by the stages, with the extra paths they ask for, and a step that
-// filled the memo first would answer them with a list missing theirs.
+// It reads without the run's list memo, so that the stages' list is built with
+// their own extra paths; what it fetches is shared with them (Reads).
 func (e *initEngine) jobModelViews(ctx context.Context) []repoView {
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
+	in := enrolledIn{LC: e.lc, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true}
+	views, _ := enrolledRepos(ctx, in)
 	paths := jobModelDockerfilePaths(views)
 	if len(paths) == 0 {
 		return views
 	}
-	withFiles, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: paths, InRun: true, PublishedLayer: true})
+	in.ExtraPaths = append(slices.Clone(updateExtraPaths), paths...)
+	withFiles, _ := enrolledRepos(ctx, in)
 	if len(withFiles) != len(views) {
 		return views
 	}

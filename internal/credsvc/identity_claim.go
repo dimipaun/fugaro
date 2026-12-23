@@ -176,6 +176,30 @@ func (s *Server) verifyClaimCaller(ctx context.Context, tok string) (string, err
 	return account, nil
 }
 
+const claimCallerRefusal = "this route admits a run's own job service account, verified by its own Google ID token: the claim must come from the account the launch named, so no other caller is served here. A person, a roster service account and the resident orchestrator claim nothing — the ticket route is the one that admits them"
+
+// verifyClaimPerson verifies the door's bearer as a roster person, answering
+// the token and the address, or an empty address for a caller who is none. An
+// error is the service's own failure and never a refusal of the caller.
+func (s *Server) verifyClaimPerson(ctx context.Context, r *http.Request) (string, string, error) {
+	classes, ok := s.cfg.Auth.(CallerClasses)
+	if !ok {
+		return "", "", nil
+	}
+	tok, err := PersonBearerFromHTTP(r)
+	if err != nil {
+		return "", "", nil
+	}
+	caller, err := classes.VerifyLauncher(ctx, tok)
+	switch {
+	case errors.Is(err, ErrUnverifiedJob):
+		return "", "", nil
+	case err != nil:
+		return "", "", err
+	}
+	return tok, caller.Account, nil
+}
+
 // identityClaim answers one claim (LM2, R2, R3): the run's first call, which
 // presents the job's own Google ID token on the Authorization bearer and the
 // ticket and nonce in its body, and is answered the custom token signed as the
@@ -197,15 +221,30 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseIdentityNotServed(w)
 		return
 	}
-	tok, err := bearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified.
 		s.refuse(w, StatusUnverified, identitywire.RefusalCallerNotAdmitted, err.Error())
 		return
 	}
 	account, err := s.verifyClaimCaller(ctx, tok)
+	jobErr := err
+	// A local run's claim comes through the person's relay, with the person's
+	// token at the door and no job token (D4520). A person is admitted by a
+	// local record alone: on any other ticket the refusal below is the one a
+	// caller who is no job account gets, with no audit line.
+	person := false
+	if errors.Is(err, ErrUnverifiedJob) {
+		ptok, pok, perr := s.verifyClaimPerson(ctx, r)
+		switch {
+		case perr != nil:
+			err = perr
+		case pok != "":
+			account, person, tok, err = pok, true, ptok, nil
+		}
+	}
 	if err != nil {
-		s.refuseIdentityCaller(w, "this route admits a run's own job service account, verified by its own Google ID token: the claim must come from the account the launch named, so no other caller is served here. A person, a roster service account and the resident orchestrator claim nothing — the ticket route is the one that admits them", err)
+		s.refuseIdentityCaller(w, claimCallerRefusal, err)
 		return
 	}
 	if s.cfg.Identity.Store == nil {
@@ -286,6 +325,9 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 		s.log.Error("credsvc: the issuance record could not be read", "error_class", errorClass(err))
 		s.refuseIdentityCall(ctx, w, "", "", StatusUnavailable, ErrorStateUnavailable, "the issuance record could not be read")
 		return
+	case !found && person:
+		s.refuseIdentityCaller(w, claimCallerRefusal, jobErr)
+		return
 	case !found:
 		// An unknown ticket, refused with one line and no run on it: the two
 		// names in the ticket are the caller's text until a record at that path
@@ -293,6 +335,16 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 		// account of this installation write run ids into the operator's audit.
 		s.refuseIdentityCall(ctx, w, "", "", StatusUnverified, identitywire.RefusalIdentityRefused,
 			"the ticket is not one this service issued for a run: no issuance record is at the path it names, so the run it belongs to was never launched here")
+		return
+	}
+	local := rec.Placement == identitywire.PlacementLocal
+	switch {
+	case !local && person:
+		s.refuseIdentityCaller(w, claimCallerRefusal, jobErr)
+		return
+	case local && (!person || rec.Class != identitywire.ClassPerson || !sameAccount(account, rec.Caller)):
+		s.refuseIdentityCall(ctx, w, run, slug, StatusUnverified, identitywire.RefusalCallerNotAdmitted,
+			"a local run is claimed through the relay of the person who asked for its ticket, and by no other caller")
 		return
 	}
 	// D3114's rule, asked on the record and before anything else of the
@@ -328,7 +380,7 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 			"the ticket is not this run's: a ticket is replaced when the same caller asks for the run again, and the one presented here is not the record's — the run must be launched again")
 		return
 	}
-	if !sameAccount(account, rec.ExpectedAccount) {
+	if !sameAccount(account, claimantOf(rec)) {
 		// The fold is the service's own spelling of an address and not a
 		// loosening: the account was verified by Google, and the record's is the
 		// one the launch named and this service checked against the repository's
@@ -411,7 +463,8 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 	// binding Claim to the ticket it was checked against would do, and that is
 	// C1's interface rather than this route's.
 	if claimed.TicketHash != identitywire.Digest(req.Ticket) ||
-		!sameAccount(account, claimed.ExpectedAccount) ||
+		!sameAccount(account, claimantOf(claimed)) ||
+		claimed.Placement != rec.Placement ||
 		!now.Before(ticketExpiry(claimed)) ||
 		claimed.Claims.Slug != slug || claimed.Claims.Run != run ||
 		claimed.Job != rec.Job || claimed.JobID != rec.JobID {

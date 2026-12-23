@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
@@ -22,7 +24,11 @@ const personOtherRepo = "acme/not-in-the-inventory"
 // personProxySvc is proxySvc with the person and the coordinator admitted.
 func personProxySvc(t *testing.T) (*svc, *proxyUpstream, string) {
 	t.Helper()
-	return proxySvc(t, func(s *svc, cfg *Config) {
+	return proxySvc(t, admitPersons(t))
+}
+
+func admitPersons(t *testing.T) func(*svc, *Config) {
+	return func(s *svc, cfg *Config) {
 		ac := s.auth.cfg
 		ac.PersonAccounts = []string{testPersonAccount}
 		ac.CoordinatorAccount = testCoordinatorAccount
@@ -31,7 +37,74 @@ func personProxySvc(t *testing.T) (*svc, *proxyUpstream, string) {
 			t.Fatalf("NewAuthenticator: %v", err)
 		}
 		cfg.Auth = a
-	})
+	}
+}
+
+// personThrottled answers one person's read whose every covering token is held
+// for hold; a zero hold marks none.
+func personThrottled(t *testing.T, hold time.Duration) (*svc, *proxyUpstream, *http.Response, []byte) {
+	t.Helper()
+	s, up, stub, _ := proxyReactSvc(t, admitPersons(t))
+	if hold > 0 {
+		stub.Marks = map[bbtokens.Name]bbtokens.Status{proxyNamedToken: {State: bbtokens.StateExhausted, Until: s.now.Add(hold)}}
+	}
+	stub.Err = &bbtokens.Refusal{Class: bbtokens.ClassThrottled, Repo: testCanonical(t, testBitbucketRepo)}
+	resp, body := s.personProxyCall(t, http.MethodGet, proxyRESTPath("/src/main/fugaro.yaml"), s.personToken(testPersonAccount))
+	return s, up, resp, body
+}
+
+func TestPersonProxyThrottleAnswers429WithReset(t *testing.T) {
+	s, up, resp, body := personThrottled(t, 10*time.Minute)
+	e := proxyRefused(t, resp, body, http.StatusTooManyRequests, ErrorExhaustedUntil, "throttled")
+	if got := resp.Header.Get("Retry-After"); got != "600" {
+		t.Errorf("Retry-After = %q, want 600", got)
+	}
+	if want := s.now.Add(10 * time.Minute).UnixMilli(); e.ResetAt != want {
+		t.Errorf("reset_at = %d, want %d", e.ResetAt, want)
+	}
+	if e.Class != "" {
+		t.Errorf("class = %q, want none: the type names what happened", e.Class)
+	}
+	if n := up.count(); n != 0 {
+		t.Errorf("the upstream saw %d calls, want none", n)
+	}
+}
+
+func TestPersonProxyThrottleWithNoHoldHasNoRetryAfter(t *testing.T) {
+	_, _, resp, body := personThrottled(t, 0)
+	e := proxyRefused(t, resp, body, http.StatusTooManyRequests, ErrorExhaustedUntil, "throttled")
+	if got := resp.Header.Get("Retry-After"); got != "" || e.ResetAt != 0 {
+		t.Errorf("Retry-After = %q, reset_at = %d, want neither", got, e.ResetAt)
+	}
+}
+
+func TestPersonProxyThrottleIsOneAuditLine(t *testing.T) {
+	s, _, _, body := personThrottled(t, time.Minute)
+	line := s.onlyAuditLine(t)
+	for k, want := range map[string]string{"caller": testPersonAccount, "status": ErrorExhaustedUntil, "credential": config.BitbucketSecret} {
+		if got := auditField(line, k); got != want {
+			t.Errorf("the audit line's %s = %q, want %q", k, got, want)
+		}
+	}
+	logs := s.logs.String()
+	if !strings.Contains(logs, "class="+string(bbtokens.ClassThrottled)) && !strings.Contains(logs, `"class":"`+string(bbtokens.ClassThrottled)+`"`) {
+		t.Errorf("the operator's line does not carry the class: %s", logs)
+	}
+	for _, out := range []string{logs, string(body)} {
+		if strings.Contains(out, string(proxyNamedToken)) {
+			t.Errorf("a token is named: %s", out)
+		}
+	}
+}
+
+func TestPersonProxyOtherRefusalsStay400(t *testing.T) {
+	s, _, stub, _ := proxyReactSvc(t, admitPersons(t))
+	stub.Err = &bbtokens.Refusal{Class: bbtokens.ClassNotCovered, Repo: testCanonical(t, testBitbucketRepo)}
+	resp, body := s.personProxyCall(t, http.MethodGet, proxyRESTPath("/src/main/fugaro.yaml"), s.personToken(testPersonAccount))
+	e := proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, string(bbtokens.ClassNotCovered))
+	if resp.Header.Get("Retry-After") != "" || e.ResetAt != 0 {
+		t.Errorf("a refusal that is no throttle names a wait: %s", body)
+	}
 }
 
 // personProxyCall sends one marked call of the proxy as tok's caller.

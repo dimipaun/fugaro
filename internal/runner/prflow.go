@@ -73,7 +73,9 @@ type prFlow struct {
 	gone       bool      // the PR is no longer open (a person closed or merged it)
 	noSection  bool      // a follow-up's PR has no status section: leave it be
 	truncWarn  bool
-	desc       string // the digest notePR records with a new PR (see descDigest)
+	// titleMissed: the last title sent does not match git.pr.title_pattern.
+	titleMissed bool
+	desc        string // the digest notePR records with a new PR (see descDigest)
 }
 
 // notePR records a first run's pull request, and saves the record at once.
@@ -266,6 +268,7 @@ func (r *run) openDraftPR(ctx context.Context, stage string, during bool) {
 	section := r.redact(r.runningSection(stage, during))
 	body, trunc := gitprov.ReplaceStatusWith(desc, section, r.statusOptions())
 	r.warnTruncated(trunc)
+	r.noteTitle(title)
 	// A draft carries no reviewers and no labels: they come at ready.
 	r.pr.desc = descDigest(title, desc)
 	// ensurePR records the number (notePR) the moment the PR exists, before
@@ -421,6 +424,7 @@ func (r *run) earlyPRText() (string, string) {
 	if title == "" {
 		title = "Fugaro run " + inlineText(task.ShortRun(r.rec.RunID)) // the agent title was only markers
 	}
+	title = r.applyTitleRule(title)
 	body = scrubDescription(body)
 	if runes := []rune(title); len(runes) > maxTitleRunes {
 		title = string(runes[:maxTitleRunes-1]) + "…"
@@ -1346,7 +1350,7 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	case r.rec.Status == runstore.StatusCancelled:
 		head = "**Cancelled**"
 	}
-	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.updated("finished"))
+	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.titlePart(), r.updated("finished"))
 }
 
 // ---- finalize ----
@@ -1357,6 +1361,11 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 // description. Best effort: a failure warns and the run goes on. A PR that
 // is no longer open is reported by the error.
 func (r *run) settleText(ctx context.Context, n int, section string) error {
+	return r.settleWith(ctx, n, func() string { return section })
+}
+
+// settleWith is settleText with a section built after the title is settled.
+func (r *run) settleWith(ctx context.Context, n int, build func() string) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), giveUpCommentTimeout)
 	defer cancel()
 	info, err := r.provider.PullRequest(cctx, n)
@@ -1366,7 +1375,6 @@ func (r *run) settleText(ctx context.Context, n int, section string) error {
 	if info.State != gitprov.PROpen {
 		return fmt.Errorf("PR #%d is %s: %w", n, info.State, gitprov.ErrPRNotOpen)
 	}
-	section = r.redact(section)
 	body := info.Body
 	var u gitprov.PRUpdate
 	if r.follow != nil {
@@ -1377,12 +1385,13 @@ func (r *run) settleText(ctx context.Context, n int, section string) error {
 		// Still what the runner wrote at the start: the agent's final
 		// pr.md replaces the placeholder.
 		title, desc := r.earlyPRText()
+		r.noteTitle(title)
 		body = desc
 		if gitprov.DraftTitle(info.Title, false) != title {
 			u.Title = &title
 		}
 	}
-	newBody, trunc := gitprov.ReplaceStatusWith(body, section, r.statusOptions())
+	newBody, trunc := gitprov.ReplaceStatusWith(body, r.redact(build()), r.statusOptions())
 	r.warnTruncated(trunc)
 	if newBody != info.Body {
 		u.Body = &newBody

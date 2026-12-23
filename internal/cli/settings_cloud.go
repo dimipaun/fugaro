@@ -154,6 +154,7 @@ func (r *settingsRead) readPolicyLayer(ctx context.Context) {
 	}
 	r.policy = cloudLayer{status: stateOK, ms: ms, note: projectpolicy.PathShared(), values: policyValues(p)}
 	r.drift = policyDriftSet(r.local, p)
+	r.node = p
 }
 
 // policyValues is the members of the published node the registry has keys for,
@@ -192,6 +193,9 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 	// does not have to carry the word to be honest about it.
 	if m := p.Budget.Mode; m != "" {
 		out["budget.mode"] = policy.Mode(m).Effective()
+	}
+	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
+		out["local_runs.mode"] = string(p.LocalRuns.Mode)
 	}
 	if p.Budget.PerRunUSD > 0 {
 		out["budget.per_run_usd"] = strconv.FormatFloat(p.Budget.PerRunUSD, 'f', -1, 64)
@@ -277,6 +281,9 @@ func policyDriftSet(lc *localcfg.Config, p *projectpolicy.Policy) map[string]boo
 	out := map[string]bool{}
 	for _, d := range policyConfigDrift(lc, p, nil) {
 		out[d.Member] = true
+	}
+	if out["local_runs"] && lc.LocalRuns.Mode != "" && (p.LocalRuns == nil || p.LocalRuns.Mode != lc.LocalRuns.Mode) {
+		out["local_runs.mode"] = true
 	}
 	for key := range followupDrift(lc, p) {
 		out[key] = true

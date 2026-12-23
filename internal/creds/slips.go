@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -506,7 +507,7 @@ func (s *RTDBStore) Claim(ctx context.Context, id string, run Run, account strin
 		switch {
 		case !found:
 			return Slip{}, fmt.Errorf("creds: claiming the slip %q: %w", id, ErrNoSlip)
-		case prev.Slug != run.Slug || prev.Run != run.ID || prev.ExpectedAccount != account:
+		case prev.Slug != run.Slug || prev.Run != run.ID || !strings.EqualFold(prev.ExpectedAccount, account):
 			return Slip{}, fmt.Errorf("creds: claiming the slip %q: %w", id, ErrSlipIdentity)
 		case !prev.Claimed.At.IsZero() && !prev.Live(now):
 			return Slip{}, fmt.Errorf("creds: claiming the slip %q: %w", id, ErrSlipExpired)

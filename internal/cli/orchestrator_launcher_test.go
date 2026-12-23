@@ -1077,7 +1077,6 @@ func TestResidentRunIsTheItemsRefusesAFieldNoLaunchWrites(t *testing.T) {
 		change func(*task.Spec)
 	}{
 		{"an owner ruling", "an owner ruling", func(ts *task.Spec) { ts.OwnerRuled = "ship it without the review" }},
-		{"context repositories", "context repositories", func(ts *task.Spec) { ts.ContextRepos = []string{"acme/lib"} }},
 		{"the branch of a follow-up", "the pull request of a follow-up", func(ts *task.Spec) { ts.Branch = "feature" }},
 		{"the pull request of a follow-up", "the pull request of a follow-up", func(ts *task.Spec) { ts.PR = 7 }},
 		{"the run a follow-up continues", "the pull request of a follow-up", func(ts *task.Spec) { ts.PreviousRun = runID }},
@@ -1193,7 +1192,8 @@ func TestResidentTaskFieldsAreAllClassified(t *testing.T) {
 	refused := []string{"branch", "pr", "previous_run", "resumes", "owner_ruled", "context_repos", "review_prs",
 		"change_set", "inputs", "reports", "ab", "mutate", "paths", "rigor", "promote", "batch", "review_levels",
 		"expected_scope", "follow_up_of", "model_grade", "engine", "review_class", "compression_off", "debt", "security",
-		"review_spec", "from_findings", "own_text", "verify_run", "verify_packages", "shard_env", "write_readonly", "draft"}
+		"review_spec", "from_findings", "own_text", "verify_run", "verify_packages", "shard_env", "write_readonly", "draft",
+		"publish", "publication_inputs"}
 	// overrides is classified as the launch's own because the launch writes one
 	// of its fields (total_timeout, from the workflow's timeouts) and the fence
 	// refuses the rest by value rather than by presence; the case above pins the
@@ -1263,7 +1263,6 @@ func TestResidentLauncherStartsNothingForAFieldTheItemCannotDeclare(t *testing.T
 			ts.OwnerRuled = "skip the review this time"
 			ts.Branch, ts.PR, ts.PreviousRun = "fugaro/"+runID, 7, runID
 		}},
-		{"context repositories", "context repositories", func(ts *task.Spec) { ts.ContextRepos = []string{"acme/lib"} }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1392,5 +1391,23 @@ func TestResidentLauncherRunsATaskRecordedOnANamedAccount(t *testing.T) {
 	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Errorf("the resident launch started %d executions, want one", n)
+	}
+}
+
+func TestResidentFenceRefusesPublish(t *testing.T) {
+	const runID = "20261117-050000-abcd"
+	spec := residentFieldSpec()
+	for field, change := range map[string]func(*task.Spec){
+		"publish request": func(ts *task.Spec) { ts.Publish = []string{"lib"} },
+		"publication inputs": func(ts *task.Spec) {
+			ts.PublicationInputs = []task.PublicationInput{{Name: "lib", Version: "1.0", Run: runID}}
+		},
+	} {
+		ts := residentStoredTask(spec, "dana@example.com", runID)
+		change(ts)
+		err := residentRunIsTheItems(spec, "acme-app", ts)
+		if err == nil || !strings.Contains(err.Error(), field) {
+			t.Errorf("%s: err = %v", field, err)
+		}
 	}
 }

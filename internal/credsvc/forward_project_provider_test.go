@@ -16,6 +16,7 @@ package credsvc
 // (Convention 2): no test here holds a credential- or slug-shaped literal.
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -211,7 +212,10 @@ func TestAnOpenProviderServesTheAdmittedRepository(t *testing.T) {
 		t.Fatalf("ParseBundle of the project entry: %v", err)
 	}
 	name := projectEntryKeyFor(t, routedProvider)
-	offered := ownNamedEntries(nil, s.policy.shared, b, s.slug, testRepo)
+	offered, err := s.server.ownNamedEntries(context.Background(), nil, s.policy.shared, b, s.slug, testRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !slices.ContainsFunc(offered, func(c creds.Credential) bool { return c.Name == name }) {
 		t.Fatalf("the offering holds %v for a repository the open provider serves, want the project entry %s", offered, name)
 	}

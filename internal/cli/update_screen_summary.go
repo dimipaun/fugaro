@@ -74,6 +74,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	kinds := map[string]report.Kind{}
 	steps := map[string][]string{}
 	resAt, resN := map[string]int{}, map[string]int{}
+	resChanged := map[string]bool{}
 	other := 0
 	var todo []string
 	for _, it := range items {
@@ -102,11 +103,12 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
 			kinds[g] = kind
 		}
-		// Two Terraform stages in one group read as one total, not "1 resource, 1 resource".
-		if n, ok := resourcesCount(text); ok {
+		// Two Terraform stages in one group read as one total, not "1 cloud resource updated" twice.
+		if n, changed, ok := resourcesCount(text); ok {
+			resChanged[g] = resChanged[g] || changed
 			if i, seen := resAt[g]; seen {
 				resN[g] += n
-				steps[g][i] = resourcesText(resN[g])
+				steps[g][i] = resourcesText(resN[g], resChanged[g])
 				continue
 			}
 			resAt[g], resN[g] = len(steps[g]), n
@@ -134,20 +136,27 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		b.Log = r.repLog.Path()
 	}
 	b.Rerun = r.rep.RerunLine()
+	if r.sharedOutcome != "" {
+		b.Note = "Shared config: " + r.sharedOutcome
+	}
 	return b
 }
 
 // resourcesCount reads back the count resourcesText wrote.
-func resourcesCount(s string) (int, bool) {
-	num, ok := strings.CutSuffix(s, " resources")
+func resourcesCount(s string) (n int, changed, ok bool) {
+	num, rest, ok := strings.Cut(s, " cloud resource")
 	if !ok {
-		num, ok = strings.CutSuffix(s, " resource")
+		return 0, false, false
 	}
-	if !ok {
-		return 0, false
+	switch strings.TrimPrefix(rest, "s") {
+	case " updated":
+	case " changed":
+		changed = true
+	default:
+		return 0, false, false
 	}
 	n, err := strconv.Atoi(num)
-	return n, err == nil
+	return n, changed, err == nil
 }
 
 // summaryHeader is `fugaro update <release> · <project> (<GCP project>) ·
@@ -178,6 +187,8 @@ func (e *initEngine) summaryHeader(o report.Outcome) string {
 func (e *initEngine) flushWarnRepeats() {
 	r := e.r
 	r.warnMu.Lock()
+	notes := r.repoNotes
+	r.repoNotes = nil
 	var lines []string
 	for msg, n := range r.warnRepeats {
 		if d := n - e.repeatsShown[msg]; d > 1 {
@@ -189,6 +200,20 @@ func (e *initEngine) flushWarnRepeats() {
 		e.repeatsShown[msg] = n
 	}
 	r.warnMu.Unlock()
+	for _, n := range notes {
+		if len(n.repos) == 1 {
+			fmt.Fprintln(r.screen(), r.qs.Warning(n.first))
+			continue
+		}
+		for _, l := range n.lines {
+			fmt.Fprintln(r.progress(), l)
+		}
+		names := strings.Join(n.repos[:min(len(n.repos), 3)], ", ")
+		if len(n.repos) > 3 {
+			names += ", …"
+		}
+		fmt.Fprintln(r.screen(), r.qs.Warning(fmt.Sprintf("%s (%d repositories: %s)", n.key, len(n.repos), names)))
+	}
 	slices.Sort(lines)
 	for _, l := range lines {
 		fmt.Fprintln(r.screen(), r.qs.Warning(l))

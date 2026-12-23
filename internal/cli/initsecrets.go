@@ -261,7 +261,10 @@ func newSecretsStage(e *initEngine) *secretsStage {
 type secretTarget struct {
 	repo, slug, label, provider string
 	wanted                      []string // every secret its jobs mount, in order
-	noConfig                    bool     // no fugaro.yaml here: only the git credential is known
+	// project is the repository's Bitbucket project, zero unless a list names
+	// its workspace by project.
+	project  projectpolicy.RepoProject
+	noConfig bool // no fugaro.yaml here: only the git credential is known
 
 	// The update door's per-repository state (U3a). They are empty for the
 	// checkout target, whose state the stage's own fields carry.
@@ -442,7 +445,7 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 	p, found, err := s.e.r.policyMemo().read(ctx, lc)
 	s.node = repoPolicyInput(lc, p, found, err)
 	for _, v := range views {
-		s.list = append(s.list, s.targetOf(v))
+		s.list = append(s.list, s.targetOf(ctx, v))
 	}
 	if slices.ContainsFunc(s.list, func(t *secretTarget) bool { return t.unread != "" }) {
 		s.e.afterServiceMoves(initflow.Secrets, s.recheck)
@@ -457,7 +460,7 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 
 // targetOf is the target for one repository the reader answered, as resolveList
 // and the re-check build it.
-func (s *secretsStage) targetOf(v repoView) *secretTarget {
+func (s *secretsStage) targetOf(ctx context.Context, v repoView) *secretTarget {
 	lc := s.e.lc
 	tg := &secretTarget{repo: v.Repo, provider: v.Provider}
 	switch {
@@ -468,11 +471,20 @@ func (s *secretsStage) targetOf(v repoView) *secretTarget {
 	default:
 		local, _ := localRepo(lc, v.Repo)
 		tg.skip = s.fillTarget(tg, v.Repo, local, v.Cfg)
+		if tg.skip != "" {
+			break
+		}
+		enrolled, err := s.enrolledRepo(ctx, tg)
 		switch {
-		case tg.skip != "":
-		case !s.enrolledRepo(tg):
+		case err != nil:
+			tg.skip = oneLineCLI(err.Error())
+		case !enrolled:
 			tg.enrol = true
 		default:
+			if err := s.askProject(ctx, tg); err != nil {
+				tg.skip = oneLineCLI(err.Error())
+				break
+			}
 			// The two names the stage does not take are dropped once the
 			// node is in hand, as they are for the checkout: D2313's
 			// repository-level names and a configured provider's own key.
@@ -524,7 +536,18 @@ func (s *secretsStage) resolveCheckout(ctx context.Context) {
 	// stage stops the run on the same error.
 	p, found, err := s.e.r.policyMemo().read(ctx, lc)
 	s.node = repoPolicyInput(lc, p, found, err)
+	if err := s.askProject(ctx, s.tg); err != nil {
+		s.tg, s.skip = nil, oneLineCLI(err.Error())
+		return
+	}
 	s.scopeTarget(s.tg)
+}
+
+// askProject fills tg.project. A failed lookup is an error: judged without the
+// project, a name stored project-wide would read as missing.
+func (s *secretsStage) askProject(ctx context.Context, tg *secretTarget) (err error) {
+	tg.project, err = infra.RepoProjectFor(ctx, s.e.r.bbProjects(s.e.lc), s.e.lc, s.node, tg.provider, tg.repo)
+	return err
 }
 
 // localRepo is this machine's local-config entry for a repository, and whether
@@ -637,12 +660,19 @@ func (s *secretsStage) fillTarget(tg *secretTarget, repo string, local localcfg.
 // checkout, which C1's stand-in still answers the UPDATE door with, from one
 // the project has: the door re-converges what is enrolled (D5) and enrols
 // none, so such a repository is left for the user with the command that does.
-func (s *secretsStage) enrolledRepo(tg *secretTarget) bool {
+func (s *secretsStage) enrolledRepo(ctx context.Context, tg *secretTarget) (bool, error) {
 	o := originOf(tg)
 	if a, err := s.e.authState(o); err == nil && a == authOK {
-		return true
+		return true, nil
 	}
-	return s.node != nil && projectpolicy.AdmitRepo(s.node.AllowRepos, repoSortKey(tg.repo))
+	if s.node == nil {
+		return false, nil
+	}
+	canonical, err := projectpolicy.Canonical(tg.provider, tg.repo)
+	if err != nil {
+		return false, nil
+	}
+	return projectpolicy.AdmitRepoIn(ctx, s.e.r.bbProjects(s.e.lc), s.node.AllowRepos, s.node.BitbucketProjectPins, canonical)
 }
 
 // originOf is the origin a list-door target's repository stands for: the
@@ -769,7 +799,7 @@ func (s *secretsStage) projectCandidate(name string) (string, bool) {
 // the update door asks it once per repository, so a name the node admits for
 // one of them and not another is answered for the repository in hand.
 func (s *secretsStage) candidateIn(tg *secretTarget, name string) (string, bool) {
-	return infra.ProjectSecretCandidateFromNode(s.e.lc, name, tg.repo, tg.provider, s.node)
+	return infra.ProjectSecretCandidateIn(s.e.lc, name, tg.repo, tg.provider, s.node, tg.project)
 }
 
 // projectScope is where this stage stores name: the project's own container
@@ -818,7 +848,12 @@ func (s *secretsStage) projectScopeLocal(name string) bool {
 
 // scopeLocalIn is projectScopeLocal for one repository of the run's own list.
 func (s *secretsStage) scopeLocalIn(tg *secretTarget, name string) bool {
-	_, ok := infra.ProjectSecretCandidate(s.e.lc, name, tg.repo)
+	// The pins alone: no token block, so this is the local config's answer.
+	var local projectpolicy.Policy
+	if s.node != nil {
+		local.BitbucketProjectPins = s.node.BitbucketProjectPins
+	}
+	_, ok := infra.ProjectSecretCandidateIn(s.e.lc, name, tg.repo, tg.provider, &local, tg.project)
 	return ok
 }
 
@@ -1198,7 +1233,7 @@ func (s *secretsStage) recheck(ctx context.Context, fresh []repoView) error {
 		if i < 0 {
 			continue
 		}
-		tg := s.targetOf(v)
+		tg := s.targetOf(ctx, v)
 		if _, _, ok := s.checkTarget(ctx, tg, &l); !ok {
 			continue
 		}
@@ -1384,6 +1419,11 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			continue
 		}
 		set := selfCommand() + " secrets set " + quoteWord(name)
+		if s.scopeLocalIn(tg, name) && !projectScopeName(s.e.lc, name, tg.repo) {
+			// Only the repository's project admits it, which the bare command
+			// does not look up.
+			set += " --project-wide"
+		}
 		if !s.scopeLocalIn(tg, name) {
 			// The line is a repository-scope store, and a name D2313 disables
 			// never reaches it: no shared job mounts a repository-level secret,

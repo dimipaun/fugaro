@@ -236,6 +236,8 @@ type reposViewRepoPublished struct {
 	// otherwise (github/acme/* admits github/acme/app). "" when nothing
 	// admits it.
 	Pattern string `json:"pattern"`
+	// State is why a project lookup failed: not Admitted is then unknown.
+	State string `json:"state,omitempty"`
 }
 
 // reposViewRepoLocal is this machine's config's half of a row (D2409).
@@ -259,6 +261,8 @@ type reposViewAllow struct {
 	// policy is the decoded node the read answered with, kept for the one row
 	// that judges workflows against it so the node is read once per command.
 	policy *projectpolicy.Policy
+	// projects answers which Bitbucket project a project entry is judged by.
+	projects *bbProjects
 	// State is the sentence for a read that did not answer — no node
 	// published, a database that refused — and "" for one that did. Entries is
 	// empty in that case, and this member is the only thing that tells it apart
@@ -455,6 +459,8 @@ func newReposView(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, can
 		// it" a claim this answer cannot make.
 		if !found && (allow.State != "" || local.State != "") {
 			v.Named.State = "whether " + want + " is enrolled could not be decided: the repository is in none of the halves that were read, and a half that would have named it did not answer"
+		} else if why := reposViewPublishedOf(allow, want).State; !found && why != "" {
+			v.Named.State = "whether " + want + " is enrolled could not be decided: " + why
 		}
 		if found {
 			v.Repos[row].Credentials = reposViewCredentialsOf(ctx, lc, v.Repos[row].Provider, reposViewLocalNameOf(want, v.Repos[row].Local.Key))
@@ -544,7 +550,7 @@ func reposViewAllowOf(ctx context.Context, lc *localcfg.Config, db *rtdb.Client)
 	if projectBase == "" {
 		projectBase = p.BaseBranch
 	}
-	return reposViewAllow{Entries: nonNil(p.AllowRepos), Generation: etag, policy: p},
+	return reposViewAllow{Entries: nonNil(p.AllowRepos), Generation: etag, policy: p, projects: newBBProjects(lc)},
 		lc.ImageCatalogEffective(p.ImageCatalog), configImageMap(lc, p), projectBase, nil
 }
 
@@ -592,14 +598,18 @@ func reposViewLocalOf(lc *localcfg.Config) (reposViewLocal, map[string]string) {
 // machine's config does not: the row exists, and its local half is absent.
 func reposViewRowNames(allow reposViewAllow, keys map[string]string) []string {
 	for _, e := range allow.Entries {
-		if strings.Contains(e, "*") {
+		if _, _, _, project := projectpolicy.ProjectPattern(e); project || strings.Contains(e, "*") {
 			continue
 		}
 		if _, ok := keys[e]; !ok {
 			keys[e] = ""
 		}
 	}
-	return slices.Sorted(maps.Keys(keys))
+	names := slices.Sorted(maps.Keys(keys))
+	if allow.projects != nil {
+		allow.projects.Want(allow.Entries, names...) // one lookup for every row
+	}
+	return names
 }
 
 // reposViewRowOf builds one row.
@@ -766,12 +776,20 @@ func reposViewPublishedOf(allow reposViewAllow, canonical string) reposViewRepoP
 	if slices.Contains(allow.Entries, canonical) {
 		return reposViewRepoPublished{Admitted: true, Pattern: canonical}
 	}
-	for _, e := range allow.Entries {
-		if projectpolicy.MatchRepo(e, canonical) {
-			return reposViewRepoPublished{Admitted: true, Pattern: e}
-		}
+	var projects projectpolicy.ProjectResolver
+	if allow.projects != nil {
+		projects = allow.projects
 	}
-	return reposViewRepoPublished{}
+	var pins map[string]string
+	if allow.policy != nil {
+		pins = allow.policy.BitbucketProjectPins
+	}
+	e, err := admittingEntry(context.Background(), projects, allow.Entries, pins, canonical)
+	p := reposViewRepoPublished{Admitted: e != "", Pattern: e}
+	if err != nil {
+		p.State = oneLineCLI(err.Error())
+	}
+	return p
 }
 
 // reposViewLocalNameOf is the owner/name a canonical name carries, for the

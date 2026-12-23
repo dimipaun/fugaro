@@ -86,6 +86,10 @@ type GCS struct {
 	// failWrites is how many more writes of an object ("<bucket>/<name>") are
 	// refused without storing it (FailObjectWrites).
 	failWrites map[string]int
+	// writes counts the stores of each object (ObjectWrites).
+	writes map[string]int
+	// limitWrites is failWrites answering 429 (RateLimitObjectWrites).
+	limitWrites map[string]int
 	// failObject maps an object ("<bucket>/<name>") to the first read of it
 	// that answers 403 (FailObjectGetsAfter); reads is how many reads of
 	// each object the fake has served, successful or failed.
@@ -163,7 +167,7 @@ func NewGCS(t *testing.T) *GCS {
 	g := &GCS{gen: 1_700_000_000_000_000, buckets: map[string]map[string]*object{}, meta: map[string]*bucketMeta{},
 		uploads: map[string]*upload{}, projects: map[string]uint64{}, denied: map[string][]string{},
 		refusedPolicy: map[string]bool{}, failedPolicy: map[string]bool{}, held: map[string][]string{},
-		failWrites: map[string]int{}, failObject: map[string]int{}, reads: map[string]int{}, failList: map[string]bool{}, noList: map[string][]string{},
+		failWrites: map[string]int{}, writes: map[string]int{}, limitWrites: map[string]int{}, failObject: map[string]int{}, reads: map[string]int{}, failList: map[string]bool{}, noList: map[string][]string{},
 		versions: map[string][]*object{}, clock: time.Now}
 	g.Server = newServer(t, g.handle)
 	return g
@@ -273,6 +277,21 @@ func (g *GCS) FailObjectWrites(bucket, name string, n int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.failWrites[bucket+"/"+name] = n
+}
+
+// RateLimitObjectWrites makes the next n writes of the object answer 429 without
+// storing it, GCS's per-object mutation limit.
+func (g *GCS) RateLimitObjectWrites(bucket, name string, n int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.limitWrites[bucket+"/"+name] = n
+}
+
+// ObjectWrites is how many times the object has been stored.
+func (g *GCS) ObjectWrites(bucket, name string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.writes[bucket+"/"+name]
 }
 
 // FailListings makes every object listing of bucket answer 403
@@ -545,6 +564,10 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		bucket, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, objPrefix), "/")
 		if rest == "iam/testPermissions" && r.Method == http.MethodGet {
 			g.testPermissions(w, bucket, q["permissions"])
+			return
+		}
+		if rest == "" && r.Method == http.MethodDelete {
+			g.bucketDelete(w, bucket)
 			return
 		}
 		if (rest == "" || rest == "iam") && r.Method == http.MethodGet {
@@ -846,6 +869,11 @@ func (g *GCS) store(w http.ResponseWriter, bucket, name, ct string, cond *int64,
 		writeError(w, http.StatusForbidden, "PERMISSION_DENIED", "the write of this object was refused and stored nothing")
 		return
 	}
+	if key := bucket + "/" + name; g.limitWrites[key] > 0 {
+		g.limitWrites[key]--
+		writeError(w, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", "rateLimitExceeded")
+		return
+	}
 	objs := g.buckets[bucket]
 	if objs == nil {
 		objs = map[string]*object{}
@@ -855,6 +883,10 @@ func (g *GCS) store(w http.ResponseWriter, bucket, name, ct string, cond *int64,
 		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", "At least one of the pre-conditions you specified did not hold.")
 		return
 	}
+	if g.writes == nil {
+		g.writes = map[string]int{}
+	}
+	g.writes[bucket+"/"+name]++
 	g.gen++
 	o := &object{data: append([]byte(nil), data...), gen: g.gen, metagen: 1, ct: ct, updated: g.now(), metadata: metadata}
 	g.archive(bucket, name, objs[name])
@@ -1004,6 +1036,28 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
+	// A delete that names a generation removes that version for good.
+	if s := r.URL.Query().Get("generation"); s != "" {
+		gen, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		if g.objectAt(bucket, name, gen) == nil {
+			g.notFound(w, bucket, name)
+			return
+		}
+		if cur := g.buckets[bucket][name]; cur != nil && cur.gen == gen {
+			delete(g.buckets[bucket], name)
+		}
+		k := bucket + "/" + name
+		g.versions[k] = slices.DeleteFunc(g.versions[k], func(o *object) bool { return o.gen == gen })
+		if len(g.versions[k]) == 0 {
+			delete(g.versions, k)
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	o := g.buckets[bucket][name]
 	if o == nil {
 		g.notFound(w, bucket, name)
@@ -1015,6 +1069,26 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 	}
 	g.archive(bucket, name, o)
 	delete(g.buckets[bucket], name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// bucketDelete deletes an empty bucket; one holding any version is refused, as
+// GCS refuses it.
+func (g *GCS) bucketDelete(w http.ResponseWriter, bucket string) {
+	if g.meta[bucket] == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "The specified bucket does not exist.")
+		return
+	}
+	full := len(g.buckets[bucket]) > 0
+	for k := range g.versions {
+		full = full || strings.HasPrefix(k, bucket+"/")
+	}
+	if full {
+		writeError(w, http.StatusConflict, "CONFLICT", "The bucket you tried to delete is not empty.")
+		return
+	}
+	delete(g.meta, bucket)
+	delete(g.buckets, bucket)
 	w.WriteHeader(http.StatusNoContent)
 }
 

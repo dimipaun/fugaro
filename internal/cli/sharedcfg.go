@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -133,7 +134,7 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		return false, "", err
 	}
 	defer b.Close()
-	published, refused, err := readShared(ctx, b, anchor)
+	published, held, refused, err := readSharedHeld(ctx, b, anchor)
 	if err != nil {
 		return false, "", err
 	}
@@ -166,7 +167,13 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		warn("not publishing the shared config: " + err.Error())
 		return false, "", nil
 	}
-	if err := b.Put(ctx, infra.SharedConfigObject, data, "application/yaml"); err != nil {
+	// A write of the bytes already there is one GCS rate limit for nothing: the
+	// object still holds what this publish would leave, so it counts as written.
+	if bytes.Equal(held, data) {
+		if p, ok := ctx.Value(sharedUnchangedKey{}).(*bool); ok {
+			*p = true
+		}
+	} else if err := putShared(ctx, b, data); err != nil {
 		return false, "", operatorWriteErr(lc.BucketURL(), infra.SharedConfigObject, err)
 	}
 	// Read off the config that was written rather than off the value argument:
@@ -183,19 +190,54 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 // is nil too, with refused saying why, so the caller can say it replaces
 // it. A read that fails otherwise is an error.
 func readShared(ctx context.Context, b *blobx.Bucket, anchor SharedAnchor) (c *localcfg.Config, refused string, err error) {
-	data, _, err := b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
+	c, _, refused, err = readSharedHeld(ctx, b, anchor)
+	return c, refused, err
+}
+
+// readSharedHeld is readShared with the object's own bytes (nil when absent or unreadable).
+func readSharedHeld(ctx context.Context, b *blobx.Bucket, anchor SharedAnchor) (c *localcfg.Config, data []byte, refused string, err error) {
+	data, _, err = b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, "", nil
+		return nil, nil, "", nil
 	case errors.Is(err, blobx.ErrTooLarge):
-		return nil, "it is over the 64 KiB limit", nil
+		return nil, nil, "it is over the 64 KiB limit", nil
 	case err != nil:
-		return nil, "", bucketErr("gs://"+anchor.Bucket, "reading "+infra.SharedConfigObject, err)
+		return nil, nil, "", bucketErr("gs://"+anchor.Bucket, "reading "+infra.SharedConfigObject, err)
 	}
 	if c, err = ParseShared(data, anchor); err != nil {
-		return nil, err.Error(), nil
+		return nil, data, err.Error(), nil
 	}
-	return c, "", nil
+	return c, data, "", nil
+}
+
+// sharedUnchangedKey carries a *bool a publish sets when it skipped the write.
+type sharedUnchangedKey struct{}
+
+// sharedPutSleep is a test seam.
+var sharedPutSleep = func(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+// putShared writes the shared config, waiting out GCS's per-object rate limit:
+// the storage client retries no unconditional write itself.
+func putShared(ctx context.Context, b *blobx.Bucket, data []byte) error {
+	wait := 2 * time.Second
+	for try := 0; ; try++ {
+		err := b.Put(ctx, infra.SharedConfigObject, data, "application/yaml")
+		if try == 4 || gcerrors.Code(err) != gcerrors.ResourceExhausted {
+			return err
+		}
+		if serr := sharedPutSleep(ctx, wait+rand.N(wait/4)); serr != nil {
+			return err
+		}
+		wait *= 2
+	}
 }
 
 // skipGSOnFakeEndpoints is true in production; this package's tests, which
@@ -471,7 +513,7 @@ type SharedAnchor struct {
 // could name a host of its own and collect the token, which is replayable at
 // the real intake for about an hour (SECURITY.md, F7). It is never published
 // from its first release, and localcfg.Config.Shared nils it.
-var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry", "providers", "routing", "claude_accounts", "project_secrets", "workflow_secrets", "bitbucket_api_roots", "bitbucket_tokens", "clone_urls", "update_check", "issues", "escalation", "mobile_allow", "exclude_repos", "exclude_project_uuids", "secret_rotation_days", "secret_expires", "review_floor", "verifier_accounts", "image_catalog", "image_map", "repo_images", "bake_repos", "triage", "review_against_task", "personal_workspace_tokens", "rigor_pending", "budget_pending", "orchestrator", "orchestrator_daemon", "default_claude_account", "stages", "claude_account_auto", "claude_account_aliases", "credentials", "pools", "subscription_spread", "crafts", "engines", "engine", "followup", "workspace", "workspace_pin", "workspace_members", "workspace_cap", "workspace_shared", "binaries", "reports_commit", "config_mirror", "credential_cascade", "model_grades", "node_removals", "locations", "model_routing", "pause", "intake"}
+var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry", "providers", "routing", "claude_accounts", "project_secrets", "workflow_secrets", "bitbucket_api_roots", "bitbucket_tokens", "clone_urls", "update_check", "issues", "escalation", "mobile_allow", "exclude_repos", "exclude_project_uuids", "secret_rotation_days", "secret_expires", "review_floor", "verifier_accounts", "image_catalog", "image_map", "repo_images", "bake_repos", "triage", "review_against_task", "personal_workspace_tokens", "rigor_pending", "budget_pending", "orchestrator", "orchestrator_daemon", "default_claude_account", "stages", "claude_account_auto", "claude_account_aliases", "credentials", "pools", "subscription_spread", "crafts", "engines", "engine", "followup", "workspace", "workspace_pin", "workspace_members", "workspace_cap", "workspace_shared", "binaries", "reports_commit", "config_mirror", "credential_cascade", "model_grades", "node_removals", "locations", "model_routing", "pause", "intake", "local_runs"}
 
 // ParseShared validates a published shared config against its anchor and
 // returns it (docs/shared-config/spec.md §5). Anyone holding objectAdmin
@@ -743,7 +785,7 @@ func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config
 // arrived some other way (a merge, a decoder that mapped a key onto a field of
 // its own), and the check a test can hold each field of without a file.
 func sharedNeverPublished(c *localcfg.Config) bool {
-	return c.Locations != nil || c.BackendName != "" || c.User != "" || c.CommitName != "" || c.CommitEmail != "" || c.Bucket != "" || c.Registry != "" || c.Endpoints != (localcfg.Endpoints{}) || !reflect.ValueOf(c.Terraform).IsZero() || c.Providers != nil || c.Routing != nil || c.ClaudeAccounts != nil || c.ProjectSecrets != nil || c.WorkflowSecrets != nil || c.BitbucketAPIRoots != nil || c.BitbucketTokens != nil || c.CloneURLs != nil || c.UpdateCheck != nil || c.Issues != nil || c.SecretRotationDays != 0 || c.SecretExpires != nil || c.ReviewFloor != nil || c.Followup != nil || c.ImageCatalog != nil || c.ImageMap != nil || c.RepoImages != nil || c.BakeRepos != nil || c.Triage != nil || c.ReviewAgainstTask != nil || c.PersonalWorkspaceTokens != nil || c.RigorPending != "" || c.BudgetPending != nil || c.OrchestratorDaemon || c.DefaultClaudeAccount != "" || c.ClaudeAccountStages != nil || c.ClaudeAccountAuto || c.ClaudeAccountAliases != nil || c.Credentials != nil || c.Pools != nil || c.SubscriptionSpread != nil || !reflect.ValueOf(c.Crafts).IsZero() || c.Engines != nil || !reflect.ValueOf(c.Engine).IsZero() || c.Workspace != "" || !reflect.ValueOf(c.WorkspacePin).IsZero() || c.WorkspaceMembers != nil || c.WorkspaceCap != nil || c.WorkspaceShared != nil || c.Binaries != nil || c.ReportsCommit != nil || c.ConfigMirror != nil || c.CredentialCascade != nil || c.NodeRemovals != nil || c.ModelRouting != nil || c.Pause != nil || c.Intake != nil
+	return c.Locations != nil || c.BackendName != "" || c.User != "" || c.CommitName != "" || c.CommitEmail != "" || c.Bucket != "" || c.Registry != "" || c.Endpoints != (localcfg.Endpoints{}) || !reflect.ValueOf(c.Terraform).IsZero() || c.Providers != nil || c.Routing != nil || c.ClaudeAccounts != nil || c.ProjectSecrets != nil || c.WorkflowSecrets != nil || c.BitbucketAPIRoots != nil || c.BitbucketTokens != nil || c.CloneURLs != nil || c.UpdateCheck != nil || c.Issues != nil || c.SecretRotationDays != 0 || c.SecretExpires != nil || c.ReviewFloor != nil || c.Followup != nil || c.ImageCatalog != nil || c.ImageMap != nil || c.RepoImages != nil || c.BakeRepos != nil || c.Triage != nil || c.ReviewAgainstTask != nil || c.PersonalWorkspaceTokens != nil || c.RigorPending != "" || c.BudgetPending != nil || c.OrchestratorDaemon || c.DefaultClaudeAccount != "" || c.ClaudeAccountStages != nil || c.ClaudeAccountAuto || c.ClaudeAccountAliases != nil || c.Credentials != nil || c.Pools != nil || c.SubscriptionSpread != nil || !reflect.ValueOf(c.Crafts).IsZero() || c.Engines != nil || !reflect.ValueOf(c.Engine).IsZero() || c.Workspace != "" || !reflect.ValueOf(c.WorkspacePin).IsZero() || c.WorkspaceMembers != nil || c.WorkspaceCap != nil || c.WorkspaceShared != nil || c.Binaries != nil || c.ReportsCommit != nil || c.ConfigMirror != nil || c.CredentialCascade != nil || c.NodeRemovals != nil || c.ModelRouting != nil || c.Pause != nil || c.Intake != nil || !reflect.ValueOf(c.LocalRuns).IsZero()
 }
 
 // dropLegacyBaseImages removes a base_images entry of exactly a kind

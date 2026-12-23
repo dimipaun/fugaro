@@ -252,7 +252,7 @@ func (r *run) resolveMixedStages(ctx context.Context) (map[string]string, error)
 		// only one that mounts its token — and would write an account into the
 		// record that did not answer it.
 		if own := r.launchAccount(); own != "" && name != own {
-			if err := r.admitStageAccount(p, stage, own, name); err != nil {
+			if err := r.admitStageAccount(ctx, p, stage, own, name); err != nil {
 				return nil, err
 			}
 			r.d.Log.Info("the stage keeps the account this run was launched with",
@@ -315,7 +315,7 @@ func (r *run) launchAccount() string {
 // project job's provider is the one its own name pins, a profile job's and a
 // per-repository run's the kind the slug derives. A run admitted to a project
 // job is therefore judged by that kind and not by its slug.
-func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string) error {
+func (r *run) admitStageAccount(ctx context.Context, p *projectpolicy.Policy, stage, own, node string) error {
 	acct, ok := p.Accounts[own]
 	if !ok {
 		return nil
@@ -331,7 +331,11 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 	if canonical == "" {
 		return fmt.Errorf("stage %s keeps account %q, but %s cannot be named for the project's allow_repos; the run stops", stage, own, r.spec.Repo)
 	}
-	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
+	admits, err := projectpolicy.AdmitRepoIn(ctx, r.projects, acct.Reach(), p.BitbucketProjectPins, canonical)
+	if err != nil {
+		return fmt.Errorf("stage %s keeps account %q: %w", stage, own, err)
+	}
+	if admits {
 		return nil
 	}
 	return fmt.Errorf("stage %s keeps account %q, but the project's allow_repos does not admit %s; the run stops", stage, own, canonical)
@@ -613,8 +617,9 @@ func (r *run) modelTakesImages(model string) bool {
 // stage, and the image reads for a stage that cannot send one (denyBinaryReads),
 // which would otherwise be free to Read a PNG and have the gateway refuse the
 // image block that puts in the next request (agent.imageReadExtensions). It
-// does nothing without the gateway: a budget-off run writes no file, and so
-// carries no deny rule at all. A failure is an error, since the settings are
+// stage with no gateway writes no deny rule. A job's stage that has a node
+// effort writes that pin with no gateway or on the stage account too, since a
+// checkout's settings env outranks the process env. A failure is an error, since the settings are
 // what keep a repository's own settings from rerouting the agent.
 //
 // A review-mode run is the one exception, and it is not about the gateway at
@@ -635,17 +640,32 @@ func (r *run) modelTakesImages(model string) bool {
 // A stage the run's stage account serves writes none of the gateway's
 // variables and none of the pins, for the reason its own environment carries
 // none (stageAgentEnv, stagePins): its calls go straight to Anthropic on that
-// account. The file is still written, and that is the point of writing it —
+// account; a job's effort pin is the one exception. The file is still written, and that is the point of writing it —
 // the managed settings outrank the agent's environment, so the previous
 // stage's copy would otherwise route this one at the gateway whatever its
 // environment said (P5, the sidecar's own rule).
 func (r *run) writeManagedSettings(stage string, pins map[string]string) error {
 	gw := r.gateway()
 	account := r.stageAccount(stage)
-	if gw == nil && !r.review && account == "" {
+	var effort map[string]string
+	if !r.d.Local {
+		var err error
+		if _, effort, err = r.stageEffort(stage); err != nil {
+			return fmt.Errorf("writing Claude Code's managed settings: %w", err)
+		}
+	}
+	r.mu.Lock()
+	wrote := r.wroteManaged
+	r.mu.Unlock()
+	// Once written, the file is rewritten for every stage, or a stage would
+	// inherit the previous one's pin.
+	if gw == nil && !r.review && account == "" && len(effort) == 0 && !wrote {
 		return nil
 	}
 	vars := map[string]string{}
+	if gw == nil || account != "" {
+		maps.Copy(vars, effort)
+	}
 	if gw != nil && account == "" {
 		gwVars, err := agent.GatewayVars(r.servedAuth(), *gw, r.parentEnv())
 		if err != nil {
@@ -663,6 +683,9 @@ func (r *run) writeManagedSettings(stage string, pins map[string]string) error {
 		}
 	}
 	write, deny := agent.WriteManagedSettings, agent.DenyRules(true, r.denyBinaryReads(stage))
+	if gw == nil && account == "" {
+		deny = nil
+	}
 	// The posture a stage that reads a head the run does not trust is launched
 	// under (D894(a)), read once here because the tolerated write below asks
 	// the same question.
@@ -706,9 +729,6 @@ func (r *run) writeManagedSettings(stage string, pins map[string]string) error {
 		// while replacing it would take the machine's own settings away (the
 		// run removes the file it wrote at its end). A file this run wrote
 		// itself, in an earlier stage, is written again as before.
-		r.mu.Lock()
-		wrote := r.wroteManaged
-		r.mu.Unlock()
 		if !wrote {
 			if _, lerr := os.Lstat(r.managedPath()); !os.IsNotExist(lerr) {
 				return fmt.Errorf("writing Claude Code's managed settings: %s is already there and this run did not write it; Claude Code reads it in place of the environment this run hands the stage, so the stage's calls would not reach the gateway", r.managedPath())

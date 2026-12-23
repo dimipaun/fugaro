@@ -101,15 +101,20 @@ type labelHost struct {
 // phase-1 fallback and is gone, so every name is unknown. The policy is read
 // once, so an unreadable policy is answered as unavailable (R3, ScopeFault)
 // rather than as a refusal of the caller's name.
-func labelHostOf(ctx context.Context, policy PolicyReader, repo string) (labelHost, error) {
-	allow, published, err := bodyRepoPolicy(ctx, policy)
+func (s *Server) labelHostOf(ctx context.Context, policy PolicyReader, repo string) (labelHost, error) {
+	p, err := bodyRepoPolicy(ctx, policy)
 	if err != nil {
 		return labelHost{}, err
 	}
 	gh, ghOK := bodyRepoOf(gitprov.KindGitHub, repo)
 	bb, bbOK := bodyRepoOf(gitprov.KindBitbucket, repo)
-	ghAdmitted := ghOK && bodyRepoAdmitted(allow, published, gh)
-	bbAdmitted := bbOK && bodyRepoAdmitted(allow, published, bb)
+	ghAdmitted := ghOK && p != nil && bodyRepoAdmitted(p.AllowRepos, true, gh)
+	bbAdmitted := false
+	if bbOK && p != nil {
+		if bbAdmitted, err = s.admits(ctx, p, p.AllowRepos, bb.canonical); err != nil {
+			return labelHost{}, &ScopeFault{What: unreadProject, Err: err}
+		}
+	}
 	switch {
 	case ghAdmitted && bbAdmitted:
 		return labelHost{}, ErrLabelAmbiguousRepository

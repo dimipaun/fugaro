@@ -108,7 +108,7 @@ func settingsAccessGate(ctx context.Context, lc *localcfg.Config, what string) e
 	if err != nil || !roles {
 		return err
 	}
-	return settingsAccessJudge(ctx, in, accesslib.ActionManageProject, what, settingsAccessNoRepo)
+	return settingsAccessJudge(ctx, in, nil, accesslib.ActionManageProject, what, settingsAccessNoRepo)
 }
 
 // settingsAccessWrite is settingsAccessGate for `settings set` and
@@ -136,8 +136,26 @@ func settingsAccessWrite(ctx context.Context, lc *localcfg.Config, o settingsWri
 	if err != nil || !roles {
 		return err
 	}
-	return settingsAccessJudge(ctx, in, accesslib.ActionManageRepo, what, func() (string, error) {
+	// A grant scoped to a Bitbucket project is judged under the published pins.
+	if slices.ContainsFunc(in.Grants, settingsAccessProjectGrant) {
+		p, found, err := projectPolicyRead(ctx, lc)
+		if err != nil {
+			return policyReadErr(err)
+		}
+		if found {
+			in.ProjectPins = p.BitbucketProjectPins
+		}
+	}
+	return settingsAccessJudge(ctx, in, newBBProjects(lc), accesslib.ActionManageRepo, what, func() (string, error) {
 		return settingsAccessRepo(ctx, lc, o)
+	})
+}
+
+// settingsAccessProjectGrant reports whether g's scope names a Bitbucket project.
+func settingsAccessProjectGrant(g accesslib.Grant) bool {
+	return slices.ContainsFunc(g.Scope.Repos, func(r string) bool {
+		_, _, _, ok := projectpolicy.ProjectPattern(r)
+		return ok
 	})
 }
 
@@ -157,7 +175,7 @@ func settingsAccessNoRepo() (string, error) { return "", nil }
 // and every other failure to read the caller refuses the write rather than
 // letting it through, because a caller that admits whenever it cannot read a
 // credential is one that stops checking as soon as the credential breaks.
-func settingsAccessJudge(ctx context.Context, in accesslib.Input, action accesslib.Action, what string, repoOf func() (string, error)) error {
+func settingsAccessJudge(ctx context.Context, in accesslib.Input, projects projectpolicy.ProjectResolver, action accesslib.Action, what string, repoOf func() (string, error)) error {
 	caller, err := userCallerLookup(ctx)
 	switch {
 	case errors.Is(err, accesslib.ErrServiceAccount):
@@ -174,7 +192,11 @@ func settingsAccessJudge(ctx context.Context, in accesslib.Input, action accessl
 			return err
 		}
 	}
-	if accesslib.Allowed(in, caller, action, repo) {
+	ok, err := accesslib.AllowedIn(ctx, projects, in, caller, action, repo)
+	if err != nil {
+		return userErr("nothing was written: %w", err)
+	}
+	if ok {
 		return nil
 	}
 	return settingsAccessRefused(action, repo, what, userHeldText(userGrantsOf(in.Grants, caller)))

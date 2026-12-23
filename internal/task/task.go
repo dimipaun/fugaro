@@ -818,7 +818,35 @@ type Spec struct {
 	// (fugaro run --write-readonly, R6): a refresh run may change them. A
 	// conflict guard, not a security fence. False for every other launch.
 	WriteReadonly bool `json:"write_readonly,omitempty"`
+	// Publish names the publications the run publishes once it is ready
+	// (fugaro run --publish, D4870, D4873). A runner older than this field
+	// and the next refuses the task, which is the intended failure.
+	Publish []string `json:"publish,omitempty"`
+	// PublicationInputs are versions an upstream run published that this run
+	// builds against.
+	PublicationInputs []PublicationInput `json:"publication_inputs,omitempty"`
 }
+
+// PublicationInput is one upstream publication a run takes: its name, the
+// version published and the run that recorded it.
+type PublicationInput struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Run     string `json:"run"`
+}
+
+var (
+	publicationNameRE    = regexp.MustCompile(`^[a-z0-9-]+$`)
+	publicationVersionRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$`)
+)
+
+// ValidPublicationName reports whether name may name a publication. The
+// alphabet has no '_', so no two names share an environment variable.
+func ValidPublicationName(name string) bool { return publicationNameRE.MatchString(name) }
+
+// ValidPublicationVersion reports whether v is a version a publication may
+// record: it reaches environment variables and a prompt.
+func ValidPublicationVersion(v string) bool { return publicationVersionRE.MatchString(v) }
 
 // FollowUpOf is the parent a triage follow-up came from: the run whose
 // review deferred findings this task settles, and the keys of the deferred
@@ -1982,6 +2010,26 @@ func (s *Spec) Validate() error {
 				}
 				seen[c] = true
 			}
+		}
+	}
+	published := map[string]bool{}
+	for _, name := range s.Publish {
+		if !ValidPublicationName(name) || published[name] {
+			bad("task spec: publish name %q must be [a-z0-9-] and listed once", name)
+		}
+		published[name] = true
+	}
+	taken := map[string]bool{}
+	for _, in := range s.PublicationInputs {
+		if !ValidPublicationName(in.Name) || taken[in.Name] {
+			bad("task spec: publication_inputs name %q must be [a-z0-9-] and listed once", in.Name)
+		}
+		taken[in.Name] = true
+		if !ValidPublicationVersion(in.Version) {
+			bad("task spec: publication_inputs version %q is not a version", in.Version)
+		}
+		if !ValidRunID(in.Run) {
+			bad("task spec: publication_inputs run %q must look like 20260926-221530-a1b2", in.Run)
 		}
 	}
 	// The change set (Spec.ChangeSet, fugaro run --change-set): an ID that is
