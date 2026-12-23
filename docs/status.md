@@ -148,6 +148,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `30813539fa`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| pr-title-pattern | 0/4 | approved 2026-12-22, for 0.47.0: T1 in a run, then T2, T3, T4; owner-run Check 1580; docs/pr-title-pattern |
 
 ## To do or parked
 
