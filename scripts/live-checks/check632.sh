@@ -539,7 +539,8 @@ step_preflight() {
     say "preflight: reading whether the installation is behind this CLI: fugaro doctor --project ${PROJECT_ARG} --json, in ${SANDBOX}"
     run_fresh "$DOCTOR_TIMEOUT" pf-doctorjson "$SANDBOX" "$FUGARO_BIN" doctor --project "$PROJECT_ARG" --json
     if [ "$BOUNDED_TIMED_OUT" = yes ] || { [ "$BOUNDED_STATUS" != 0 ] && [ "$BOUNDED_STATUS" != 1 ]; } ||
-      ! read_json doctorjson "$SCRATCH/pf-doctorjson.out" "$SCRATCH/pf-doctorjson.txt"; then
+      ! read_json doctorjson "$SCRATCH/pf-doctorjson.out" "$SCRATCH/pf-doctorjson.txt" ||
+      [ -n "$(field "$SCRATCH/pf-doctorjson.txt" error)" ]; then
       preflight_block version-before \
         "fugaro doctor --json does not answer in ${SANDBOX} (exit ${BOUNDED_STATUS}), and the check whose fix names 'fugaro update' is the acceptance's premise" \
         "cd $SANDBOX && fugaro doctor --project $PROJECT_ARG --json"

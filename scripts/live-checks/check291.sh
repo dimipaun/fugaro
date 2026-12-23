@@ -1273,7 +1273,7 @@ restore_run() {
     local dgot vgot
     dgot=$(doctor_all "$SCRATCH/restore.doctor")
     vgot=$(capture "$SCRATCH/restore.vocab" python3 "$SCRATCH/reader.py" imageenv "$SCRATCH/restore.doctor" "$ENTRY")
-    if { [ "$dgot" = 0 ] || [ "$dgot" = 1 ]; } && [ "$vgot" = 0 ]; then
+    if { [ "$dgot" = 0 ] || [ "$dgot" = 1 ]; } && [ "$vgot" = 0 ] && ! grep -qx 'line=none' "$SCRATCH/restore.vocab"; then
       local job entry drops still=""
       for job in $(sed -n 's/^line=//p' "$SCRATCH/restore.vocab"); do
         entry=$(jfield entry "$job" "$SCRATCH/restore.vocab")

@@ -717,6 +717,10 @@ step_two_repos() {
   answer2=$(reader doctor <"$SCRATCH/doctor2.json") || stop "the answer to fugaro doctor --json in $CHECKOUT2 is not the document this check reads"
   local project2
   project2=$(field_of project "$answer2")
+  if [ -z "$project2" ]; then
+    unmeasured second-repo "fugaro doctor --json named no project in $CHECKOUT2, so the two checkouts cannot be held to the same project"
+    return 0
+  fi
   if [ "$project2" != "$PROJECT" ]; then
     fact second-repo FAIL "$CHECKOUT2 belongs to the $project2 installation and $SANDBOX to $PROJECT: step 6 is ONE project whose two repositories differ, and two installations are two projects"
     return 1
