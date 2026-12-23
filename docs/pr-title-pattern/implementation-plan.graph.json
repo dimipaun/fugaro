@@ -9,7 +9,7 @@
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1,
+   "size": 1.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -18,7 +18,12 @@
      "internal/config/scope.go",
      "internal/config/resolve_test.go",
      "schemas/fugaro.schema.json",
-     "docs/repo-settings.md"
+     "docs/repo-settings.md",
+     "schemas/settings.schema.json",
+     "schemas/project-repos.schema.json",
+     "internal/settings/meta_git.go",
+     "internal/settings/meta_layer.go",
+     "internal/settings/registry.go"
     ]
    }
   },
