@@ -221,7 +221,7 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseIdentityNotServed(w)
 		return
 	}
-	tok, err := bearerFromHTTP(r)
+	tok, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		// No line: the call is refused before its caller was verified.
 		s.refuse(w, StatusUnverified, identitywire.RefusalCallerNotAdmitted, err.Error())

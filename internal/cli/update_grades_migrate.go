@@ -287,7 +287,7 @@ func gradesRefusal(lc *localcfg.Config, configPath, layerPath string, node json.
 			return userErr("delete %s from %s by hand; nothing was published", strings.Join(f.key, "."), f.path)
 		}
 	}
-	return userErr("model_grades remain in %s: run `fugaro update` to turn them into engines; nothing was published", where)
+	return userErr("model_grades remain in %s: `fugaro update` turns them into engines; nothing was published", where)
 }
 
 // nodeGradeMigration is the grade migration of a run whose file states

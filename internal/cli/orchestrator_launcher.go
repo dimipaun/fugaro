@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -338,14 +339,12 @@ func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, r
 // configuration and passes no flag at all (orchestratorLauncher, buildAttemptSpec)
 // — writes none of them. Every one of them is a field a launch writes only when
 // it was asked to with a flag or by the command that made it (--owner-ruled,
-// --context, --pr, --change-set, --attach, --review-levels, --security, --path,
+// --pr, --change-set, --attach, --review-levels, --security, --path,
 // --mode, --engine, --max-*, and the follow-up and review marks beside them), so a stored
 // task carrying one is a task that launch did not write whatever the compared
 // fields say, and the fence refuses it rather than start it unexamined. What such
 // a field would buy is what makes the rule worth having: an owner's ruling is
-// text the runner appends to the brief and to the review prompt, context
-// repositories are cloned and read beside the work tree (the allow_repos read the
-// skipped gate block is where the repository's admission of them is asked),
+// text the runner appends to the brief and to the review prompt,
 // attached inputs and reports are files the run reads, and the marks and the
 // limits decide the job variant, the model and the clock the launch had chosen.
 // It is a refusal and not a comparison because the item carries no counterpart to
@@ -439,6 +438,17 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 			return userErr("the item of run %s/%s and the task the runs bucket holds for it disagree about the %s: a resident pass starts the attempt the item was approved as, and that task is the run's own to write, so a task that no longer says what the item says is one no launch gated — nothing was started", slug, ts.RunID, f.what)
 		}
 	}
+	for _, f := range []struct {
+		item, stored []string
+		what         string
+	}{
+		{spec.Context, ts.ContextRepos, "context repositories"},
+		{spec.Publish, ts.Publish, "publish request"},
+	} {
+		if !slices.Equal(f.item, f.stored) {
+			return userErr("the item of run %s/%s and the task the runs bucket holds for it disagree about the %s: a resident pass starts the attempt the item was approved as, and that task is the run's own to write, so a task that no longer says what the item says is one no launch gated — nothing was started", slug, ts.RunID, f.what)
+		}
+	}
 	// And the fields no launch of an item writes, refused by their presence
 	// (the paragraph above the function is why): the item cannot express one, so
 	// there is nothing to hold it to, and the only launch whose task this pass
@@ -448,7 +458,6 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		what string
 	}{
 		{ts.OwnerRuled != "", "an owner ruling"},
-		{len(ts.ContextRepos) > 0, "context repositories"},
 		// Before the follow-up entry below, which such a task always also
 		// trips: a resumed run's task is a follow-up's too (task.Spec.Resumes
 		// holds branch, pr and previous_run beside it), so the entry that
@@ -474,8 +483,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{len(ts.ShardEnv) > 0, "test shard variables"},
 		{ts.WriteReadonly, "a read-only paths exemption"},
-		// Refused by presence until a work item can declare them (IC3, H3).
-		{len(ts.Publish) > 0, "a publish request"},
+		// Refused by presence until a work item can declare them (H3).
 		{len(ts.PublicationInputs) > 0, "publication inputs"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
@@ -610,6 +618,19 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	return res.RunID, nil
 }
 
+// PinRef is orchestrator.RefPinner: `run --context`'s own resolution.
+func (l *orchestratorLauncher) PinRef(ctx context.Context, itemRepo, repo, ref string) (string, error) {
+	ctx = withoutCheckout(ctx)
+	if p := contextRefProblem(ctx, ref); p != "" {
+		return "", userErr("the ref %q of %s %s", ref, repo, p)
+	}
+	slug, err := l.env.repoSlug(itemRepo, checkoutOf(ctx, itemRepo))
+	if err != nil {
+		return "", err
+	}
+	return contextRefResolve(ctx, contextKind(slug, itemRepo), repo, ref, contextReadOf(l.env.lc))
+}
+
 // repoLaunchRefusal is a launch failure a daemon's cycle skips rather than
 // fails on: one repository's own fugaro.yaml at the ref could not be read
 // (repoReadRefused, project_job.go), so the job this item's run would land on
@@ -738,6 +759,8 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// records `plan status` joins a daemon's run to its node by, and the ones
 	// the --plan-task duplicate refusal reads (F38, B7).
 	ts.External = spec.External
+	// Set before the gates, which judge a task's context repositories.
+	ts.ContextRepos, ts.Publish = spec.Context, spec.Publish
 	// The project layer goes into the task's own copy, the way `fugaro run`
 	// puts it there: the runner resolves the run's configuration from the
 	// task and nowhere else, so a launch that skipped this would start a run

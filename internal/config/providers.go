@@ -955,8 +955,8 @@ func conventionUsable(name string) bool {
 	return !reservedSecretName(c) && !HarnessOAuthSecret(c)
 }
 
-// CheckWorkflowProviderSecrets refuses a workflow secret whose name belongs to
-// a configured provider's key. It is both halves of what
+// CheckWorkflowProviderSecrets refuses a workflow or publication secret whose
+// name belongs to a configured provider's key. It is both halves of what
 // infra.SecretMounts refuses when a job is built, in the same order, because
 // the two names are two different collisions — and the second is the one
 // docs/project-secrets/spec.md §3 names as needing exactly this pair of
@@ -1010,8 +1010,20 @@ func CheckWorkflowProviderSecrets(c *Config, providers map[string]ModelProvider)
 		return nil
 	}
 	for _, name := range sortedKeys(c.Workflows) {
-		for i, s := range c.Workflows[name].Secrets {
-			path := fmt.Sprintf("workflows.%s.secrets[%d].name", showKey(name), i)
+		w := c.Workflows[name]
+		secrets := slices.Clone(w.Secrets)
+		var at []string
+		for i := range w.Secrets {
+			at = append(at, fmt.Sprintf("workflows.%s.secrets[%d].name", showKey(name), i))
+		}
+		for i, pub := range w.Publications {
+			for j, s := range pub.Secrets {
+				at = append(at, fmt.Sprintf("workflows.%s.publications[%d].secrets[%d].name", showKey(name), i, j))
+				secrets = append(secrets, s)
+			}
+		}
+		for i, s := range secrets {
+			path := at[i]
 			if p, ok := ProviderBySecret(providers, s.Name); ok {
 				ps = append(ps, Problem{
 					Path: path,

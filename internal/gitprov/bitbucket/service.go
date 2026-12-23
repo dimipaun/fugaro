@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend"
 )
 
 // serviceReadTimeout bounds one read mint call. A mint is a short call: one
@@ -68,7 +70,7 @@ func checkServiceURL(raw string) error {
 	if u.Scheme == "https" {
 		return nil
 	}
-	if u.Scheme == "http" && (u.Hostname() == "localhost" || isLoopback(u.Hostname())) {
+	if u.Scheme == "http" && (u.Hostname() == "localhost" || isLoopback(u.Hostname()) || backend.RelayHost(u.Hostname())) {
 		return nil
 	}
 	return fmt.Errorf("%w: the credentials service URL must be https, or http on a loopback address", ErrServiceRead)

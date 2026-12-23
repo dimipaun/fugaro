@@ -2,6 +2,7 @@ package backend
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -14,6 +15,13 @@ const DockerLocal = "docker-local"
 // container. Docker injects no signal of its own, so unlike the other codecs'
 // this one is the launcher's word.
 const LocalExecutionEnv = "FUGARO_LOCAL_EXECUTION"
+
+// RelayHost reports whether host is the launching machine as a docker-local
+// run's container sees it, where the person's relay listens: the one cleartext
+// host, beside loopback, such a run sends its identity to.
+func RelayHost(host string) bool {
+	return host == "host.docker.internal" && DetectPlatform(os.Getenv).Backend() == DockerLocal
+}
 
 // DockerLocalCodec names a run
 // projects/<p>/locations/<r>/machines/<machine>/containers/<container>:

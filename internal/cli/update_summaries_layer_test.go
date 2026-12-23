@@ -15,6 +15,7 @@ import (
 )
 
 func TestStageSummariesLayer(t *testing.T) {
+	fakeTerminal(t)
 	cases := []struct {
 		name                        string
 		published, local, gen, want string
@@ -89,7 +90,7 @@ func TestStageSummariesStamp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got := res.Stages[0].Summary; got != "CLI 0.2.0" {
+	if got := res.Stages[0].Summary; got != "required CLI 0.2.0" {
 		t.Errorf("Summary = %q", got)
 	}
 	// Current: nothing moved, the line stays.
@@ -99,6 +100,16 @@ func TestStageSummariesStamp(t *testing.T) {
 	}
 	if st := res.Stages[0]; st.Summary != "" || st.Detail != stampCurrentLine {
 		t.Errorf("current stage = %+v", st)
+	}
+	// A raise names both releases.
+	r, db := stampRig(t)
+	seedUpdateStamp(t, db, "0.1.0")
+	res, out, err = runStampStage(t, r, &initOptions{door: updateDoor.name, yes: true})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := res.Stages[0].Summary; got != "required CLI 0.1.0 → 0.2.0" {
+		t.Errorf("Summary = %q", got)
 	}
 }
 
