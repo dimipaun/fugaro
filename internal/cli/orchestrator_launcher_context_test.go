@@ -106,7 +106,7 @@ func TestResidentFenceAdmitsItemContext(t *testing.T) {
 	}
 	ts := residentStoredTask(launched.spec, "dana@example.com", runID)
 	ts.ContextRepos, ts.Publish = []string{pin}, []string{"api"}
-	if err := residentRunIsTheItems(launched.spec, "acme-app", ts); err != nil {
+	if err := residentRunIsTheItems(launched.spec, "acme-app", ts, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -130,7 +130,7 @@ func TestResidentFenceRefusesForeignContext(t *testing.T) {
 	} {
 		ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 		ts.ContextRepos = repos
-		if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "context repositories") {
+		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "context repositories") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -146,7 +146,7 @@ func TestResidentFenceRefusesForeignPublish(t *testing.T) {
 	} {
 		ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 		change(ts)
-		if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "publish request") {
+		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "publish request") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestResidentFenceRefusesContextTheItemDoesNotDeclare(t *testing.T) {
 	spec := residentFieldSpec()
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 	ts.ContextRepos = []string{"acme/lib"}
-	if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "context repositories") {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "context repositories") {
 		t.Fatal(err)
 	}
 }
