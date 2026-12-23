@@ -325,7 +325,7 @@ func TestHistoryJobAppliedAfterMirror(t *testing.T) {
 			t.Errorf("%s: %q, want the %q line (%q)", stage, l, want, out)
 		}
 	}
-	if l := stepLineOf(account, "images"); !strings.Contains(l, applySummary(true, 0)) {
+	if l := stepLineOf(account, "images"); !strings.Contains(l, applySummary(true, nil, "")) {
 		t.Errorf("the images stage does not account for the copy it made: %q", l)
 	}
 	if got := strings.Join(r.applies(t), ","); got != "installation,firebase,installation" {
@@ -405,6 +405,35 @@ func TestInitBasePinsTheRemoteRepositoryAtTheVerifiedDigest(t *testing.T) {
 	}
 	if !strings.Contains(out, "sha256:") || !strings.Contains(out, "nothing is copied") {
 		t.Errorf("the confirmation does not show the digest or say nothing is copied:\n%s", out)
+	}
+}
+
+func TestBasePinSummaryNamesBothVersions(t *testing.T) {
+	r := newImagesRig(t, "1.2.3")
+	fakeTerminal(t)
+	r.appendConfig(t, "image_source: ghcr.io/dimipaun\nbase_images: { base: \""+r.pinnedBase("base", "1.2.2")+"\" }\n")
+	out, _, err := executeStdin(t, "", "setup", "--base", "base")
+	if err != nil || !strings.Contains(out, "base 1.2.2 → 1.2.3") {
+		t.Fatalf("no \"base 1.2.2 → 1.2.3\" (%v):\n%s", err, out)
+	}
+	for want, got := range map[string]string{
+		"3 base images → 0.46.0":                      applySummary(false, []string{"0.45.1", "", "0.45.1"}, "0.46.0"),
+		"base 0.45.1 → 0.46.0, release images copied": applySummary(true, []string{"0.45.1"}, "0.46.0"),
+		"base 0.46.0":           applySummary(false, []string{"0.46.0"}, "0.46.0"),
+		"release images copied": applySummary(true, nil, ""),
+	} {
+		if got != want {
+			t.Errorf("summary %q, want %q", got, want)
+		}
+	}
+}
+
+func TestFirstBasePinSummary(t *testing.T) {
+	newImagesRig(t, "1.2.3")
+	fakeTerminal(t)
+	out, _, err := executeStdin(t, "", "setup", "--base", "base")
+	if err != nil || !strings.Contains(out, "base 1.2.3") || strings.Contains(out, "→ 1.2.3") {
+		t.Fatalf("a first pin does not read \"base 1.2.3\" (%v):\n%s", err, out)
 	}
 }
 
@@ -555,7 +584,7 @@ func TestManifestOnlyCopyIsAChange(t *testing.T) {
 	}
 	// --json confirms no step any more (T11), so the stage's own line, not a
 	// document, is where the change is read.
-	if l := stepLineOf(reportLines(out), "images"); !strings.Contains(l, applySummary(true, 0)) {
+	if l := stepLineOf(reportLines(out), "images"); !strings.Contains(l, applySummary(true, nil, "")) {
 		t.Fatalf("the images stage does not report the change: %q\n%s", l, out)
 	}
 	if r.dst.tags[initProject+"/fugaro-base/history:latest"] == "" {
@@ -1390,7 +1419,7 @@ func engineWithNoImageSource(t *testing.T, o *initOptions) *initEngine {
 func TestImagesStageRecordsImageSourceWithNoBaseChange(t *testing.T) {
 	e := engineWithNoImageSource(t, &initOptions{yes: true})
 	e.lc.ImageSource = mirror.DefaultSources[0] // what setup fills
-	if err := e.images.record(t.Context(), nil); err != nil {
+	if _, _, err := e.images.record(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := recordedImageSource(t); got != mirror.DefaultSources[0] {

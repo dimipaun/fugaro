@@ -38,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
@@ -479,6 +480,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 		Messages: messagesOf(rec, red), Verify: verifyOf(rec, red)}
 	if rec != nil {
 		doc.StageEfforts = rec.StageEfforts
+		doc.Publications = publicationsOf(rec, red)
 	}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
@@ -566,6 +568,9 @@ type runsShowDoc struct {
 	Verify []verify.Record `json:"verify,omitempty"`
 	// StageEfforts is the record's own, absent when no stage had one.
 	StageEfforts map[string]string `json:"stage_efforts,omitempty"`
+	// Publications is what the run published, as its record states it, every
+	// string redacted like Verify's. Absent for a run that published nothing.
+	Publications []runstore.Publication `json:"publications,omitempty"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service
@@ -724,7 +729,25 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 	if err := writeVerify(w, doc.Verify); err != nil {
 		return err
 	}
+	if len(doc.Publications) > 0 {
+		fmt.Fprintf(w, "\nPublications\n")
+		for _, line := range runner.PublicationLines(doc.Publications, safetext.Field) {
+			fmt.Fprintf(w, "  %s\n", line)
+		}
+	}
 	return writeMessages(w, doc.Messages)
+}
+
+// publicationsOf is rec's publications, redacted: the record is a file the
+// run's job wrote.
+func publicationsOf(rec *runstore.Record, red func(string) string) []runstore.Publication {
+	out := slices.Clone(rec.Publications)
+	for i := range out {
+		p := &out[i]
+		p.Name, p.Version, p.Commit, p.Reason = red(p.Name), red(p.Version), red(p.Commit), red(p.Reason)
+		p.Status = runstore.PublicationStatus(red(string(p.Status)))
+	}
+	return out
 }
 
 // verifyOf is rec's verify records for the document: a copy with the strings

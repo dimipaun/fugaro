@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"gocloud.dev/blob"
 
@@ -147,6 +148,14 @@ type liftPlan struct {
 	url   string // the runs bucket, as this machine reads it
 	lines []string
 
+	// unread is whether a repository could not be read, which a moved
+	// credentials service may now serve.
+	unread bool
+
+	// throttled is the retry time of each repository the rate limit left
+	// unread, which the run says in one line (sayThrottle).
+	throttled []time.Time
+
 	// named is the repositories this run found still writing something this
 	// release refuses, which is what the stage's own sentence counts.
 	named int
@@ -229,7 +238,11 @@ func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held [
 	}
 	p.nameUnlisted(patterns, repos)
 	for _, r := range repos {
+		if r.Throttled != nil {
+			p.throttled = append(p.throttled, *r.Throttled)
+		}
 		if r.Unreadable != "" {
+			p.unread = true
 			continue
 		}
 		if slices.Contains(held, r.Repo) {
@@ -345,7 +358,7 @@ func (p *liftPlan) nameUnlisted(patterns []string, repos []lift.Repo) {
 		p.lines = append(p.lines, fmt.Sprintf("lift: %s admits repositories by pattern and is not a repository this run can read: list them by name in your project to have this run name what they still write", pluginwire.Printable(pat)))
 	}
 	for _, r := range repos {
-		if r.Unreadable == "" {
+		if r.Unreadable == "" || r.Throttled != nil {
 			continue
 		}
 		p.lines = append(p.lines, fmt.Sprintf("lift: %s could not be read (%s), so this run cannot name what its default branch still writes", pluginwire.Printable(r.Repo), oneLineCLI(r.Unreadable)))
@@ -419,19 +432,49 @@ func liftProjectAdmits(ctx context.Context, e *initEngine, lc *localcfg.Config, 
 // (D3306, R12). A read that failed is the repository's own one-line reason and
 // never the caller's error, so a project with one unreachable repository still
 // names what the others write.
+//
+// The read is the run's own (readOnce), except in a coding agent's session,
+// where that one is refused and lift keeps reading as its own opener does.
 func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Config, admits []string) ([]lift.Repo, []string, error) {
 	in := repofiles.Input{Admits: admits}
 	for name, r := range lc.Repos {
 		in.Repos = append(in.Repos, repofiles.Listed{Repo: name, Provider: r.Provider})
 	}
+	read, open := repofiles.Read, liftOpener(ctx, e, lc)
+	if refuseKeyReadInAgent(os.Getenv, enrolledReadCommand, enrolledReadWhat) == nil {
+		// The memo is keyed by the name the enrolled read uses, and its entry
+		// answers every later step, so it is read with their extra paths.
+		for i := range in.Repos {
+			in.Repos[i].Repo = enrolledRepoName(in.Repos[i].Repo)
+		}
+		in.ExtraPaths = enrolledExtraPathsFor(updateExtraPaths)
+		read, open = e.reposState.readOnce, enrolledReadOpener(&cloudEnv{lc: lc, enrolledInRun: true})
+	}
 	slices.SortFunc(in.Repos, func(a, b repofiles.Listed) int { return strings.Compare(a.Repo, b.Repo) })
-	read, patterns, err := repofiles.Read(ctx, in, liftOpener(ctx, e, lc))
+	// With no opener Read answers the list it would read.
+	list, patterns, err := repofiles.Read(ctx, repofiles.Input{Repos: in.Repos, Admits: in.Admits}, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	out := make([]lift.Repo, 0, len(read))
-	for _, r := range read {
+	out := make([]lift.Repo, 0, len(list))
+	// Lift is advisory: after the first throttle it fetches nothing more, and
+	// only names what the run already holds.
+	var throttled *time.Time
+	for _, l := range list {
+		if throttled != nil && !e.reposState.holds(l.Repo) {
+			out = append(out, lift.Repo{Repo: l.Repo, Provider: l.Provider, Unreadable: "not read: rate limit", Throttled: throttled})
+			continue
+		}
+		one, _, err := read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: l.Repo, Provider: l.Provider}}, ExtraPaths: in.ExtraPaths}, open)
+		if err != nil {
+			return nil, nil, err
+		}
+		r := one[0]
 		lr := lift.Repo{Repo: r.Repo, Provider: r.Provider, Config: r.YAML, Branch: r.Branch, Unreadable: r.Unread}
+		if r.Throttle != nil {
+			throttled = &r.Throttle.Until
+			lr.Throttled = throttled
+		}
 		for _, f := range r.Recipes {
 			lr.Recipes = append(lr.Recipes, lift.RecipeFile{Path: f.Path, Data: f.Data})
 		}
@@ -479,6 +522,7 @@ func (s *liftStage) say(p *liftPlan) {
 	}
 	s.said = true
 	p.applyAuthEdits()
+	s.e.sayThrottle(p.throttled)
 	// Each line is the person's to act on in a repository, so the update
 	// screen keeps it rather than the log alone (D4444).
 	for _, ln := range p.lines {

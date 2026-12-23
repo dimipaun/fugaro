@@ -204,7 +204,7 @@ func (c *checkTarget) evaluate(ctx context.Context, name string) (evaluation, er
 		Now: c.now, Rebuild: c.cfg.Workflows[name].Rebuild.Defaults(), Force: c.force,
 	}
 	image := gcp.ImageName(c.rs.RegistryPath, c.slug, name)
-	switch d, err := c.registry.Digest(ctx, image+":latest"); {
+	switch d, err := c.registry.AMD64Digest(ctx, image+":latest"); {
 	case errors.Is(err, imagecheck.ErrManifestUnknown):
 		in.LatestMissing = true
 	case err != nil:

@@ -1,6 +1,10 @@
 package settings
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
 
 // This file is the metadata (meta.go, D2908) of the project layer's own keys:
 // the file header's default_profile, the defaults: overlay, the profiles, the
@@ -133,6 +137,19 @@ func registerLayerMeta() {
 		Description: "Whether a first run pushes its new commits to its branch while a stage runs and at every stage boundary, so a container that dies keeps its committed work.",
 		Group:       GroupProfiles,
 		Type:        TypeBool,
+	})
+
+	each("layer.defaults.git.pr.title_pattern", Meta{
+		Label:       "Pull request title pattern",
+		Description: "The RE2 pattern every pull request title of the project should match.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
+	each("layer.defaults.git.pr.title_fallback_prefix", Meta{
+		Label:       "Title fallback prefix",
+		Description: "What goes in front of a title that does not match the title pattern.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
 	})
 
 	// defaults.agent: the project-wide model and review overlay.
@@ -305,9 +322,10 @@ func registerLayerMeta() {
 		})
 		each("layer.defaults.agent.levels."+level+".effort", Meta{
 			Label:       "Level " + n + " effort",
-			Description: "Ignored: the review craft's effort decides.",
+			Description: "Ignored: crafts." + map[string]string{"l1": "review", "l2": "senior-review", "l3": "security-review"}[level] + ".effort decides.",
 			Group:       GroupProfiles,
-			Type:        TypeString,
+			Type:        TypeEnum,
+			Enum:        config.Efforts,
 		})
 		each("layer.defaults.agent.levels."+level+".none", Meta{
 			Label:       "Disable level " + n,

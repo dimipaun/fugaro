@@ -11,15 +11,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
 // update_catalog_guard_test.go is the config guard of `fugaro update`
@@ -109,7 +113,7 @@ func (p guardRepository) Commit(ctx context.Context, ref string) (string, error)
 	if _, ok := p.State.Commits[ref]; ok {
 		return p.Provider.Commit(ctx, ref)
 	}
-	return "", fmt.Errorf("fake repository %s has no branch %q", p.Repo, ref)
+	return "", fmt.Errorf("%w: fake repository %s has no branch %q", github.ErrRefNotFound, p.Repo, ref)
 }
 
 // stubGuardRepository is stubCatalogProviderState with the repository above: a
@@ -422,6 +426,51 @@ func TestCatalogGuardTransportWording(t *testing.T) {
 	lines := guardLines(h.out.String())
 	if len(lines) != 1 || !strings.Contains(lines[0], "plain not checked: ") || strings.Contains(lines[0], "edit ") {
 		t.Fatalf("a network failure is not an edit to the entry:\n%s", h.out.String())
+	}
+}
+
+// guardUnreadable fails every read of a named branch with err, and reads the
+// default branch.
+type guardUnreadable struct {
+	guardRepository
+	err error
+}
+
+func (g guardUnreadable) Commit(ctx context.Context, ref string) (string, error) {
+	if ref != "" {
+		return "", g.err
+	}
+	return guardSHA, nil
+}
+
+// A failed read is not a branch that is gone: the pin stays.
+func TestCatalogGuardKeepsThePinOnAFailedRead(t *testing.T) {
+	until := time.Date(2026, 12, 22, 14, 5, 0, 0, time.Local)
+	for _, tc := range []struct {
+		name, want string
+		err        error
+	}{
+		{"server error", "", &httpjson.StatusError{Method: "GET", URL: "/x", Status: 503}},
+		{"a hidden repository", "", &httpjson.StatusError{Method: "GET", URL: "/x", Status: 404}},
+		{"throttle", "image catalog: agent not checked: Bitbucket rate limit reached; retry after 14:05", repofiles.Throttled{Until: until}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, before := newGuardRig(t, guardPinnedYAML, guardState())
+			stubGuardProvider(t, guardUnreadable{guardRepository{Provider: &fake.Provider{Repo: "acme/app", State: guardState()}}, tc.err})
+			h.s.e.guardCatalogEntries(context.Background())
+
+			after, err := os.ReadFile(h.s.e.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("the config was rewritten:\n%s", after)
+			}
+			lines := guardLines(h.out.String())
+			if len(lines) != 1 || !strings.HasSuffix(lines[0], tc.want) {
+				t.Errorf("want one line ending %q, got:\n%s", tc.want, h.out.String())
+			}
+		})
 	}
 }
 

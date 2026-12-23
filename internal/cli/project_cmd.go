@@ -71,7 +71,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd(), newProjectOrchestratorCmd(), newProjectUseCmd(), newProjectDestroyCmd())
 	return cmd
 }
 
@@ -276,8 +276,8 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			return gate.recorded(ctx)
 		}
 		layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
-		if where := gradesRemain(lc, configPath, layerPath, raw, exists); where != "" {
-			return userErr("model_grades remain in %s: run `fugaro update` to turn them into engines; nothing was published", where)
+		if err := gradesRefusal(lc, configPath, layerPath, raw, exists); err != nil {
+			return err
 		}
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {
@@ -362,6 +362,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := refuseContinueInAnAgentSession(agent, old, pol); err != nil {
 			return err
 		}
+		if err := refuseLocalRunsInAnAgentSession(agent, old, pol); err != nil {
+			return err
+		}
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -423,7 +426,8 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			if err := recordPublishedGeneration(ctx, out, db, lc, configPath, body, pol); err != nil {
 				return err
 			}
-			return nil
+			_, err := pinBitbucketProjects(ctx, out, db, lc, configPath)
+			return err
 		case errors.Is(err, rtdb.ErrPrecondition):
 			fmt.Fprintln(out, "changed by someone else meanwhile; reading it again")
 			continue
@@ -512,6 +516,24 @@ func refuseContinueInAnAgentSession(agent string, old, new *projectpolicy.Policy
 		return nil
 	}
 	return userErr("nothing was published: this publish adds extra-usage spend (%s), which is the owner's own step: %s",
+		policyCeilingNames(widening), initflow.AgentRefusal(agent))
+}
+
+// refuseLocalRunsInAnAgentSession keeps what a laptop may hold the owner's to
+// widen (D4539), managed project or not. No node is off, so a first publish
+// that states a mode widens too.
+func refuseLocalRunsInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	if old == nil {
+		old = &projectpolicy.Policy{}
+	}
+	widening := slices.DeleteFunc(policyLoosening(old, new), func(c policyCeiling) bool { return !settingsLocalRunsModeKey(c.Member) })
+	if len(widening) == 0 {
+		return nil
+	}
+	return userErr("nothing was published: this publish widens what a laptop may hold (%s), which is the owner's own step: %s",
 		policyCeilingNames(widening), initflow.AgentRefusal(agent))
 }
 
@@ -1399,6 +1421,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedPersonalTokens = old.PersonalWorkspaceTokens
 	}
 	personalTokens := lc.PersonalWorkspaceTokensEffective(publishedPersonalTokens)
+	var publishedLocalRuns *projectpolicy.LocalRuns
+	if old != nil {
+		publishedLocalRuns = old.LocalRuns
+	}
 	// The pools' subscription switch is kept by the triage switch's rule (F22,
 	// D1636), and the cost of the other reading is that switch's: the member is
 	// what makes a pool of two or more subscriptions serve anything at all
@@ -1506,6 +1532,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		BakeRepos:               bakeRepos,
 		Triage:                  triage,
 		ReviewAgainstTask:       reviewAgainstTask,
+		LocalRuns:               localRunsForPublish(lc, publishedLocalRuns),
 		PersonalWorkspaceTokens: personalTokens,
 		Orchestrator:            orchestrator,
 		SubscriptionSpread:      spread,
@@ -1535,6 +1562,8 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		oldCloneURLs = old.CloneURLs
 	}
 	pol.CloneURLs = lc.CloneURLsEffective(oldCloneURLs)
+	// Derived from no config key, so kept from the node or lost.
+	pol.BitbucketProjectPins = keptPins(old, pol, lc)
 	// The binaries block is the owner's grant of the paths a run may add a
 	// binary at and of the cap one is held to, and the local config is its
 	// carrier from this release on (AR1): `fugaro.yaml` still has no such key
@@ -3656,6 +3685,14 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),
 	}
+	if l := p.LocalRuns; l != nil {
+		if l.Mode != "" {
+			out["local_runs.mode"] = string(l.Mode)
+		}
+		for repo, mode := range l.Repos {
+			out["local_runs.repos."+repo] = string(mode)
+		}
+	}
 	// The mobile block is the one member whose source is neither this machine's
 	// config nor the node it replaces: a publish writes the node's own block
 	// when there is one and O9's defaults when there is not (MobileForPublish),
@@ -4072,17 +4109,22 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 	for _, r := range doc.AllowRepos {
 		doc.Enrolled[r] = sources[r]
 	}
+	projects := newBBProjects(lc)
+	if found {
+		projects.Want(p.AllowRepos, running...)
+	}
 	for _, r := range running {
 		if !found {
 			continue
 		}
-		if !projectpolicy.AdmitRepo(p.AllowRepos, r) {
+		// A failed lookup marks nothing: it is never "not admitted".
+		if ok, err := projectpolicy.AdmitRepoIn(ctx, projects, p.AllowRepos, p.BitbucketProjectPins, r); err == nil && !ok {
 			notAdmitted[r] = true
 			doc.RunningNotEnrolled = append(doc.RunningNotEnrolled, printableName(r))
 		}
 	}
 	for _, r := range doc.AllowRepos {
-		if entryHasARun(r, running) {
+		if entryHasARun(ctx, projects, doc.Policy, r, running) {
 			continue
 		}
 		doc.EnrolledNotRunning = append(doc.EnrolledNotRunning, r)
@@ -4139,9 +4181,14 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 // The question is admission — MatchRepo, which is what the runner's admission
 // check and the launcher's advisory check ask (projectpolicy.AdmitRepo is the
 // same matcher over a whole list, and this is one entry of a list).
-func entryHasARun(entry string, running []string) bool {
+// A failed project lookup counts as a run: it is never reported as none.
+func entryHasARun(ctx context.Context, projects projectpolicy.ProjectResolver, p *showPolicy, entry string, running []string) bool {
+	var pins projectpolicy.ProjectPins
+	if p != nil && p.Policy != nil {
+		pins = p.BitbucketProjectPins
+	}
 	for _, r := range running {
-		if projectpolicy.MatchRepo(entry, r) {
+		if ok, err := projectpolicy.AdmitRepoIn(ctx, projects, []string{entry}, pins, r); ok || err != nil {
 			return true
 		}
 	}

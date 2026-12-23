@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"testing"
 	"time"
 
@@ -498,6 +499,16 @@ func SetWarmRun(t *testing.T, f func(context.Context, procgroup.Cmd) (int, error
 	t.Cleanup(func() { warmRun = prev })
 }
 
+// SetProvisionUnstartable gives the rest of t a fence that probes clean and a
+// launching machine with no address, which the provisioning proxy refuses.
+func SetProvisionUnstartable(t *testing.T) {
+	probe, resolve := fenceProbe, egressHostResolve
+	IsolationOff = false
+	fenceProbe = func(context.Context) error { return nil }
+	egressHostResolve = func(context.Context, string) ([]net.IP, error) { return nil, nil }
+	t.Cleanup(func() { IsolationOff, fenceProbe, egressHostResolve = true, probe, resolve })
+}
+
 // SetSlowSave makes every cache save for the rest of t wait d (or its context)
 // before running as usual.
 func SetSlowSave(t *testing.T, d time.Duration) {
@@ -534,3 +545,6 @@ func CountSaveCalls(t *testing.T) *int {
 
 // GatewayHalt exposes gatewayHalt to the runner_test package.
 var GatewayHalt = gatewayHalt
+
+// TestLocalExecution is a docker-local execution name.
+const TestLocalExecution = localExecution

@@ -125,6 +125,25 @@ func (r *run) fetchWorkflowSecrets(ctx context.Context, wf config.Workflow) erro
 // fetchMissingWorkflowSecrets fetches the declared secrets the job does not
 // carry, one call each.
 func (r *run) fetchMissingWorkflowSecrets(ctx context.Context, missing []config.Secret) error {
+	svc, url, err := r.workflowSecretsService()
+	if err != nil || svc == nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, workflowSecretsBudget)
+	defer cancel()
+	for _, s := range missing {
+		value, err := r.workflowSecretValue(cctx, svc, url, s)
+		if err != nil {
+			return err
+		}
+		r.keepWorkflowSecret(s.Env, value)
+	}
+	return nil
+}
+
+// workflowSecretsService is the way to this run's credentials service, and a
+// nil service with no error where the run has none to ask.
+func (r *run) workflowSecretsService() (*gateway.Service, string, error) {
 	// A local run never fetches (D149): `fugaro exec` runs on the developer's
 	// own credentials, holds no installation identity and reaches no private
 	// service, so a value its environment lacks is the "secret %s is not set"
@@ -137,17 +156,17 @@ func (r *run) fetchMissingWorkflowSecrets(ctx context.Context, missing []config.
 		// service for it (D147) or has not switched this repository onto it:
 		// there is nothing to ask, and the mounted value -- or BuildEnv's own
 		// refusal -- is the whole answer, exactly as before this fetch existed.
-		return nil
+		return nil, "", nil
 	}
 	job, err := r.jobName()
 	if err != nil {
-		return fmt.Errorf("fetching the workflow's secrets: %w", errors.New(r.redact(err.Error())))
+		return nil, "", fmt.Errorf("fetching the workflow's secrets: %w", errors.New(r.redact(err.Error())))
 	}
 	if job == "" {
 		// jobName's contract means this cannot fire for a non-local run (the
 		// only run it answers "" for is a local one, returned above), and the
 		// service refuses a call that cannot report the job it is in.
-		return errors.New("fetching the workflow's secrets: this run has no Cloud Run job name to report, and a call that cannot report the job it is in is not one the credentials service reads")
+		return nil, "", errors.New("fetching the workflow's secrets: this run has no Cloud Run job name to report, and a call that cannot report the job it is in is not one the credentials service reads")
 	}
 	r.mu.Lock()
 	sess := r.sess
@@ -157,39 +176,26 @@ func (r *run) fetchMissingWorkflowSecrets(ctx context.Context, missing []config.
 		// and a run on this path is always one the budget backend admitted
 		// (C1.19), so this is a fact about how the run was started rather than
 		// about the service.
-		return errors.New("fetching the workflow's secrets: this run has no run identity, which is what the credentials service verifies a call by, so no workflow secret can be fetched for it")
+		return nil, "", errors.New("fetching the workflow's secrets: this run has no run identity, which is what the credentials service verifies a call by, so no workflow secret can be fetched for it")
 	}
-	svc := r.serviceIdentities(url, job, sess.IDToken())
-	cctx, cancel := context.WithTimeout(ctx, workflowSecretsBudget)
-	defer cancel()
-	for _, s := range missing {
-		if err := r.fetchWorkflowSecret(cctx, svc, url, s); err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.serviceIdentities(url, job, sess.IDToken()), url, nil
 }
 
-// fetchWorkflowSecret fetches one declared secret's value and puts it where a
-// mount would have put it: the runner's environment, and the redactor.
+// workflowSecretValue fetches one declared secret's value. It keeps it nowhere:
+// the caller says where it goes.
 //
 // Version 2 is the call, unless the door D2313 keeps is open (G9, F24); one
-// answer falls back to version 1 (the file's header). The value is registered
-// with the redactor BEFORE it is written to the environment, and nothing
-// between the answer and that registration can print anything: from the moment
-// the answer is read, every reason this run publishes is redacted of it
-// (runner.go's addSecret).
-func (r *run) fetchWorkflowSecret(ctx context.Context, svc *gateway.Service, url string, s config.Secret) error {
+// answer falls back to version 1 (the file's header).
+func (r *run) workflowSecretValue(ctx context.Context, svc *gateway.Service, url string, s config.Secret) (string, error) {
 	if config.RepoSecretsOff {
 		a, err := r.askWorkflowSecret(ctx, svc, url, credsvc.WorkflowSecretsRequest{
 			Name: s.Name, Version: credsvc.WorkflowSecretsVersion2, AppID: r.githubAppID()}, s.Env)
 		if err != nil {
-			return err
+			return "", err
 		}
 		switch a.code {
 		case "":
-			r.keepWorkflowSecret(s.Env, a.value)
-			return nil
+			return a.value, nil
 		case credsvc.ErrorWorkflowSecretNotAllowed:
 			// The record's answer for a name no repository is allowed is the
 			// same one it gives a name it does not hold yet, and the second is
@@ -197,23 +203,22 @@ func (r *run) fetchWorkflowSecret(ctx context.Context, svc *gateway.Service, url
 			// copies its names (D3325, D3328): the question is asked again in
 			// the vocabulary that record is written in.
 		default:
-			return refusedWorkflowSecret(s.Env, a.status, a.code)
+			return "", refusedWorkflowSecret(s.Env, a.status, a.code)
 		}
 	}
 	a, err := r.askWorkflowSecret(ctx, svc, url, credsvc.WorkflowSecretsRequest{Env: s.Env, AppID: r.githubAppID()}, s.Env)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if a.code != "" {
-		return refusedWorkflowSecret(s.Env, a.status, a.code)
+		return "", refusedWorkflowSecret(s.Env, a.status, a.code)
 	}
-	r.keepWorkflowSecret(s.Env, a.value)
-	return nil
+	return a.value, nil
 }
 
 // workflowSecretAnswer is what one call came back with: the value, or the
 // contract's refusal code and the status that carried it. A refused answer is
-// not an error here -- one of them is what fetchWorkflowSecret falls back on --
+// not an error here -- one of them is what workflowSecretValue falls back on --
 // while everything that stops the run before an answer can be read is.
 type workflowSecretAnswer struct {
 	value  string

@@ -453,8 +453,8 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 		t.Errorf("found %d google_artifact_registry_repository.shared blocks in %s, want exactly 1", found, path)
 	}
 
-	// The installation module grants exactly ONE principal on it, and that is
-	// B6's move: the project's build identity, which a catalog build runs as
+	// The installation module grants two principals on it: the launchers, who
+	// read it alone (a local run pulls its image), and B6's move: the project's build identity, which a catalog build runs as
 	// and which no repository's root creates (it outlives them all, D2301).
 	// Two grants and no third, and the member of both is that account.
 	//
@@ -473,7 +473,21 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 			if !strings.Contains(blk.body, "repository.shared") && !strings.Contains(blk.body, gcp.SharedRegistryRepoID()) {
 				continue
 			}
+			if blk.name == "google_artifact_registry_repository_iam_member.shared_launchers" {
+				if !hasAttr(blk.body, "role", `"roles/artifactregistry.reader"`) || !hasAttr(blk.body, "for_each", "toset(var.launchers)") {
+					t.Errorf("%s: %s must grant the launchers the reader and nothing else", p, blk.name)
+				}
+				continue
+			}
 			installGrants++
+			// The operators' writer: an ARM operator's update pushes the ARM
+			// half of a catalog image (D4521).
+			if blk.name == "google_artifact_registry_repository_iam_member.shared_writer" {
+				if !strings.Contains(blk.body, "toset(var.operators)") || !hasAttr(blk.body, "member", "each.value") || !hasAttr(blk.body, "role", `"roles/artifactregistry.writer"`) {
+					t.Errorf("%s: %s must grant the listed operators the writer role and nothing else", p, blk.name)
+				}
+				continue
+			}
 			if !hasAttr(blk.body, "member", "google_service_account.build_identity[0].member") {
 				t.Errorf("%s: %s grants a member on the shared registry that is not the project's build identity: no per-repository account is granted there at all, and a grant to one of them here would reach every repository's shared images at once", p, blk.name)
 			}
@@ -482,8 +496,8 @@ func TestSharedRegistryRepoIDMatchesTheModule(t *testing.T) {
 			}
 		}
 	})
-	if installGrants != 2 {
-		t.Errorf("found %d grants on the shared registry in the installation module, want 2 (the project's build identity's writer and tag mover, B6): a third is a reach nobody classified", installGrants)
+	if installGrants != 3 {
+		t.Errorf("found %d writing grants on the shared registry in the installation module, want 3 (the build identity's writer and tag mover, B6, and the operators' writer): a fourth is a reach nobody classified", installGrants)
 	}
 }
 

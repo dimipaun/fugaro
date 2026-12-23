@@ -515,7 +515,10 @@ func (k workspaceKills) Stop(ctx context.Context, slug string) (bool, string, er
 // installation: the job's own token, the run's, and a state the check could not
 // be made against (which is the service's failure and not the caller's).
 func workspaceRefusalOf(err error) (int, string) {
+	var ended *RunEnded
 	switch {
+	case errors.As(err, &ended):
+		return StatusUnverified, ErrorRunEnded
 	case errors.Is(err, ErrUnverifiedJob):
 		return StatusUnverified, ErrorUnverifiedJobIdentity
 	case errors.Is(err, ErrUnverified):
@@ -741,10 +744,13 @@ type workspaceOffering struct {
 	w    *Workspace
 	call MemberCall
 	node *projectpolicy.WorkspaceCredentials
+	// projects is the server's resolver (offeringOf); nil admits by no
+	// project pattern.
+	projects func(*projectpolicy.Policy) projectpolicy.ProjectResolver
 }
 
 func (o workspaceOffering) Offering(ctx context.Context, b *Bundle) ([]creds.Credential, error) {
-	return o.w.Shared(ctx, o.call, WorkspaceShared(b, o.node))
+	return o.w.sharedIn(ctx, o.projects, o.call, WorkspaceShared(b, o.node))
 }
 
 // workspaceForge is the coverage this call's forge traffic is admitted by, and

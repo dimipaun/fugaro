@@ -211,7 +211,7 @@ project admits (allow_repos), through the credentials service.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
-(fugaro accounts pool add). claude-oauth is the type this command's token step
+(fugaro accounts pool add --shared NAME MEMBER...). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
 and served by the credentials service. An openrouter key is served by the credentials
@@ -7285,6 +7285,7 @@ Subcommands:
 
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
+- `fugaro project destroy` -- Delete a project: what Fugaro made in the cloud, and this machine's files
 - `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project orchestrator` -- Turn the project's orchestrator off or on
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
@@ -7495,6 +7496,30 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project destroy`
+
+Delete a project: what Fugaro made in the cloud, and this machine's files
+
+Delete a project for good: what Fugaro made in the cloud, then this machine's
+files for it. What setup adopted is left and named.
+
+Only the owner runs it, at a terminal, on the machine that holds the project's
+config file, typing the Firebase project's ID. It refuses a coding agent's
+session, a workspace owner or member, and runs in flight.
+
+Usage: `fugaro project destroy --project NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for destroy |
+| `--project` | string | "" | no | the project to delete (required) |
 
 Subcommands:
 
@@ -7955,7 +7980,10 @@ that stores one.
 
 --allow-list-only writes the published allow-list entry and nothing else,
 as this command did before the enrolment converged: it is what * needs, and
-it is how a pattern such as owner/* is admitted.
+it is how a pattern such as owner/* is admitted, or
+bitbucket/<ws>/<KEY>/* for one Bitbucket project (without the flag a batch
+enrols the project's admitted repositories). doctor names a project entry
+not pinned to its UUID, or whose key now names another project.
 
 --no-apply writes the enrolment and stops there: the publish of the node
 and the deploy of the repository's own root are saved in this machine's
@@ -7963,7 +7991,8 @@ record, and `fugaro apply` runs them later.
 
 Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,
 enrol in one batch: a pattern is listed through the credentials service,
-exclude_repos drops what it lists before anything is read, and each
+exclude_repos (bitbucket/<ws>/<KEY>/* excludes a project, key in lower case) drops
+what it lists before anything is read, and each
 repository is read from its remote. One plan, one write and one
 publish cover the batch, and the allow-list is never widened: a
 repository it does not admit is skipped. Each one read gets a line:
@@ -9454,6 +9483,8 @@ Flags:
 | `--pr` | intSlice | `[]` | no | continue Fugaro PR N: act on its trusted review comments (TEXT adds instructions); with a mode: review --recipe, review PR N instead (repeatable, 1 to 4, any open PR) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--promote` | bool | `false` | no | raise the area named as this launch's one argument to the mode given with --mode, instead of running a task of your own: the run reads that area's backlog items and its code, works at the mode asked for, and closes the items it pays down (the ones whose code its own diff changes, and no others). The area is a rule this repository's own fugaro.yaml declares (rigor.areas), and its paths are the launch's declared paths, so --path is refused with it; a mode below the level the area already resolves to is refused, and equal is allowed; hotfix is never a target. Needs --mode and a checkout of the repository in the working directory |
+| `--publication-from` | stringArray | `[]` | no | build against a version an earlier run published, as <run-id>:<name>: repeatable. The name must be published or reused in that run's record. A follow-up keeps its pull request's list unless it names its own |
+| `--publish` | stringArray | `[]` | no | publish this publication of the workflow (fugaro.yaml publications) once the run is ready: repeatable. A follow-up keeps its pull request's list unless it names its own |
 | `--recipe` | string | "" | no | the recipe (task loop) to run: .fugaro/recipes/NAME.yaml, the project's, or the catalog's (ab-judge, commit-reports, default, escalate, lint-fix, merge-judge, pick, premium, rebase, review-only, run-digest, solo, standard, test-and-fix, troubleshoot); default: agent.recipe in fugaro.yaml, else default; a follow-up (--pr) keeps its previous run's |
 | `--ref` | string | "" | no | base branch or ref the run is cut from (default: the branch this checkout is on, when origin has it and it is not the base branch; else the base branch (fugaro.yaml git.base_branch, then the local config's, then the project's base_branch, then main)) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |

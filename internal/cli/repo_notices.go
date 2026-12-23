@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -117,7 +118,7 @@ func noticeRepoLines(views []repoView) []initflow.RepoLine {
 // reader could not read earns no line here, because the reader's own unread
 // line is where that is said.
 func (e *initEngine) noticeRepoValues(ctx context.Context) {
-	r, o := e.r, e.r.o
+	o := e.r.o
 	if o.doorName() != updateDoor.name {
 		return
 	}
@@ -140,7 +141,36 @@ func (e *initEngine) noticeRepoValues(ctx context.Context) {
 		return
 	}
 	e.reportRepos(repoNoticesStep, lines)
+	e.oweRepoLines(lines)
+}
+
+// oweRepoLines records work left to a repository's owner: the full lines go to
+// the log and each distinct edit is one Next item. A run that draws no summary
+// prints the lines and owes nothing.
+func (e *initEngine) oweRepoLines(lines []initflow.RepoLine) {
+	w := e.r.w
+	draws := e.drawsSummary()
+	if draws {
+		w = e.r.stageDetail()
+	}
+	var edits []string
+	repos := map[string][]string{}
 	for _, l := range lines {
-		fmt.Fprintf(r.w, "%s: %s: %s\n", l.Repo, l.State, l.Detail)
+		fmt.Fprintf(w, "%s: %s: %s\n", l.Repo, l.State, l.Detail)
+		if _, seen := repos[l.Detail]; !seen {
+			edits = append(edits, l.Detail)
+		}
+		repos[l.Detail] = append(repos[l.Detail], l.Repo)
+	}
+	if !draws {
+		return
+	}
+	for _, edit := range edits {
+		names := repos[edit]
+		who := strings.Join(names[:min(len(names), 3)], ", ")
+		if n := len(names) - 3; n > 0 {
+			who += fmt.Sprintf(" and %d more", n)
+		}
+		e.r.owe(who + ": " + edit)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -569,5 +570,31 @@ func TestNoRealGCSFromTests(t *testing.T) {
 	// the bucket doesn't exist, and nothing real may answer.
 	if _, err := b.Exists(ctx, "x"); err == nil {
 		t.Fatal("a gs:// read of a bucket nobody made succeeded: a test can reach real Google")
+	}
+}
+
+// trustServer makes http.DefaultTransport trust srv's certificate, keeping
+// TestMain's dead proxy: srv.Client().Transport alone has none, so every other
+// https request of the test would reach the real host.
+func trustServer(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	tr := srv.Client().Transport.(*http.Transport).Clone()
+	tr.Proxy = http.ProxyFromEnvironment
+	prev := http.DefaultTransport
+	http.DefaultTransport = tr
+	t.Cleanup(func() { http.DefaultTransport = prev })
+}
+
+func TestTrustServerKeepsRealHostsOutOfReach(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	trustServer(t, srv)
+	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := http.DefaultTransport.(*http.Transport).Proxy(req)
+	if err != nil || proxy == nil || proxy.Host != "127.0.0.1:1" {
+		t.Fatalf("api.github.com goes through %v (%v), want TestMain's dead proxy", proxy, err)
 	}
 }

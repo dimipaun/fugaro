@@ -492,7 +492,7 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 	var two *errTwoPersonalPools
 	switch {
 	case errors.As(err, &two):
-		s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorRequestRefused, two.Error())
+		s.refuseGrantPools(ctx, w, caller.Account, two)
 		return
 	case err != nil:
 		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
@@ -696,7 +696,7 @@ const slipNotThisRuns = "the slip is not this run's, or not this account's, or i
 // compare-and-set, repeated here because the reading form does not write and
 // therefore has no cas to make it.
 func slipIsThisRuns(sl creds.Slip, id Identity) bool {
-	return sl.Slug == id.Slug && sl.Run == id.Run && sl.ExpectedAccount == id.JobAccount
+	return sl.Slug == id.Slug && sl.Run == id.Run && strings.EqualFold(sl.ExpectedAccount, id.JobAccount)
 }
 
 // checkGrantSources holds the sources a grant covers to the table's own
@@ -1327,6 +1327,17 @@ func (s *Server) refuseGrant(ctx context.Context, w http.ResponseWriter, caller 
 		s.log.Error("credsvc: a refused slip grant could not be audited", "error", err)
 	}
 	s.refuse(w, status, typ, message)
+}
+
+// refuseGrantPools is refuseGrant for the one refusal fugaro run acts on: its
+// own type, and the caller's pool names beside the sentence.
+func (s *Server) refuseGrantPools(ctx context.Context, w http.ResponseWriter, caller string, two *errTwoPersonalPools) {
+	if err := s.auditGrant(ctx, caller, ErrorMultiplePersonalPools); err != nil {
+		s.log.Error("credsvc: a refused slip grant could not be audited", "error", err)
+	}
+	WriteWireError(w, StatusRequestRefused, WireError{
+		Error: ErrorMultiplePersonalPools, Message: clipRefusalMessage(two.Error()), Pools: two.names,
+	})
 }
 
 // refuseLauncher answers a refusal of the grant route's CALLER, which is that

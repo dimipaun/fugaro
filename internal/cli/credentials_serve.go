@@ -803,6 +803,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		Keys:                 credsvc.NewGoogleKeys(),
 		JobKeys:              credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
 		Outcomes:             credsvc.RTDBOutcomes{DB: db},
+		// A local record's calls (D4520): without these none is admitted.
+		LocalRecords: credsvc.NewIssuanceStore(db),
+		Policy:       credsvc.RTDBPolicy{DB: db},
 	})
 	if err != nil {
 		return credsvc.Config{}, userErr("the credentials service cannot verify its callers, so it will not start: %v", err)

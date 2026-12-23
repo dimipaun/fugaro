@@ -678,6 +678,7 @@ func (r *run) finishBudget(ctx context.Context) {
 	}
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), budgetFinishTimeout)
 	defer cancel()
+	outcomeWritten.Store(true)
 	sess.Finish(fctx, string(r.rec.Status))
 	if b := r.rec.Budget; b != nil {
 		b.GrantedMicros, b.ReleasedMicros = int64(sess.GrantedMicros()), int64(sess.ReleasedMicros())
@@ -945,7 +946,7 @@ func checkSlipServiceURL(raw string) error {
 	case "https":
 		return nil
 	case "http":
-		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" || backend.RelayHost(u.Hostname()) {
 			return nil
 		}
 	}

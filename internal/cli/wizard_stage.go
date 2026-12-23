@@ -75,6 +75,9 @@ type wizardStage struct {
 	name, fromCheckout string
 	creating           bool
 	missing            []string
+
+	// The answers a resumed run took from the paused one, for sayResumed.
+	took []string
 }
 
 // newWizardStage is the phase's stage for one run.

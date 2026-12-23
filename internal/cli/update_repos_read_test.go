@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -607,7 +608,9 @@ func TestEnrolledReposNamePatterns(t *testing.T) {
 type enrolledForge struct {
 	mu    sync.Mutex
 	auths []string
-	files map[string]map[string]string
+	// repoReads counts the reads of each repository object.
+	repoReads map[string]int
+	files     map[string]map[string]string
 }
 
 func startEnrolledForge(t *testing.T, files map[string]string) *enrolledForge {
@@ -631,8 +634,14 @@ func startEnrolledForgePaths(t *testing.T, files map[string]map[string]string) *
 		f.mu.Lock()
 		f.auths = append(f.auths, r.Header.Get("Authorization"))
 		files := f.files
-		f.mu.Unlock()
 		rest, repo := splitRepoPath(r.URL.Path)
+		if rest == "" {
+			if f.repoReads == nil {
+				f.repoReads = map[string]int{}
+			}
+			f.repoReads[repo]++
+		}
+		f.mu.Unlock()
 		at, ok := files[repo]
 		path := strings.TrimPrefix(rest, "/contents/")
 		data, holds := at[path]
@@ -673,6 +682,12 @@ func splitRepoPath(path string) (rest, repo string) {
 		rest = "/" + parts[2]
 	}
 	return rest, repo
+}
+
+func (f *enrolledForge) reads() map[string]int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.repoReads)
 }
 
 func (f *enrolledForge) auth() []string {

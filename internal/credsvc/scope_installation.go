@@ -164,8 +164,12 @@ func aheadOfTheSharedParse(r *http.Request) bool {
 		// other run call (B1.6).
 		return r.Header.Get(HeaderBuild) != "" || r.Header.Get(HeaderPersonProxy) != ""
 	}
+	if r.URL.Path == RunProjectsPath {
+		// A caller of another class is refused by name (repoprojectroute.go).
+		return r.Header.Get(HeaderRunIdentity) == ""
+	}
 	switch r.URL.Path {
-	case VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PauseCancelPath, PauseResumePath, PauseRequestPath:
+	case VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, PauseCancelPath, PauseResumePath, PauseRequestPath, PersonProjectsPath:
 		return true
 	}
 	if _, isIdentity := identitywire.RouteFor(r.URL.Path); isIdentity {

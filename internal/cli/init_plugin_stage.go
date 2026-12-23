@@ -475,7 +475,7 @@ func (s *pluginStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if inst.state == stepDone {
 		out := initflow.Outcome{Changed: true, Detail: inst.reason, Todo: []string{"run /reload-plugins in open Claude Code sessions"}}
 		if strings.HasPrefix(inst.reason, installed) {
-			out.Summary = "installed " + releaseVersion()
+			out.Summary = "plugin " + releaseVersion()
 		}
 		return out, nil
 	}

@@ -137,6 +137,46 @@
       }
     },
     {
+      "id": "T6",
+      "title": "a local run's mise and warm go through a checked proxy",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/egress.go",
+          "internal/fence/proxy_test.go",
+          "internal/runner/provisionproxy.go",
+          "internal/runner/provisionproxy_internal_test.go",
+          "internal/runner/egress.go",
+          "internal/runner/egress_wiring_test.go",
+          "internal/runner/isolation.go",
+          "internal/runner/runner.go",
+          "internal/runner/provision.go",
+          "internal/runner/cachewarm.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Maven, Gradle and Node use the proxy",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/egress.go",
+          "internal/fence/proxy_test.go",
+          "docs/repo-settings.md"
+        ]
+      }
+    },
+    {
       "id": "L1",
       "title": "the host relay",
       "run": null,
@@ -407,6 +447,21 @@
       "reason": "the capacity interface and the key"
     },
     {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "its address check"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "one file, internal/runner/runner.go"
+    },
+    {
+      "task": "T7",
+      "needs": "T6",
+      "reason": "it extends its relay"
+    },
+    {
       "task": "T4",
       "needs": "T3",
       "reason": "one file, internal/runner/runner.go"
@@ -444,6 +499,16 @@
     {
       "task": "I1",
       "needs": "T5",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T6",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
       "reason": "it wires this side"
     },
     {

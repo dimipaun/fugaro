@@ -311,7 +311,8 @@ func (r *run) miseTimeout() time.Duration {
 // and must never see either — and with GITHUB_TOKEN set only when
 // provisionGitToken allows it. Both its runs go through miseFence rather than
 // the fence the rest of the run uses: mise downloads what it installs, and a
-// fence's own network namespace reaches no resolver (isolation.go).
+// fence's own network namespace reaches no resolver; a local run's go through
+// the provisioning proxy instead (isolation.go, provisionproxy.go).
 func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	bound := r.miseTimeout()
 	mctx, cancel := context.WithTimeout(ctx, bound)
@@ -319,6 +320,7 @@ func (r *run) miseInstall(ctx context.Context, configs []string) error {
 	env := provisionEnv(r.d.Env, r.provisionGitToken())
 	what := strings.Join(configs, " ")
 
+	defer r.openProvisionNet()()
 	res := r.runMise(mctx, env)
 	if err := r.miseInstallFailure(ctx, mctx, bound, what, res); err != nil {
 		// A transient failure — the registry, the network, a rate limit —

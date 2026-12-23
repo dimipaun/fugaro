@@ -662,6 +662,26 @@ type projectSecretRefusal struct {
 	cause   error
 }
 
+// projectSecretAllows is the record's answer for a run's repository; its
+// project is read only when the record names one of its workspace's.
+func (s *Server) projectSecretAllows(ctx context.Context, rec creds.ProjectSecrets, name, repo string) (bool, error) {
+	if rec.Allows(name, ownerName(repo)) {
+		return true, nil
+	}
+	if !rec.NamesProject(name, repo) {
+		return false, nil
+	}
+	shared, err := s.sharedForProjects(ctx)
+	if err != nil {
+		return false, err
+	}
+	project, err := serviceProjects{s, shared}.RepoProject(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	return rec.AllowsIn(name, repo, project, shared.BitbucketProjectPins), nil
+}
+
 // projectSecretReadable is the fence a `fugaro_p_<name>` container is served
 // through, on BOTH routes that can read one (F13, D3328, D3333, G2).
 //
@@ -694,7 +714,13 @@ func (s *Server) projectSecretReadable(ctx context.Context, name, container, rep
 	if err != nil {
 		return nil, &projectSecretRefusal{StatusUnavailable, ErrorStateUnavailable, workflowSecretProjectUnreadable, labelRead(readProjectSecrets, err)}
 	}
-	if !found || !rec.Allows(name, ownerName(repo)) {
+	allowed := false
+	if found {
+		if allowed, err = s.projectSecretAllows(ctx, rec, name, repo); err != nil {
+			return nil, &projectSecretRefusal{StatusUnavailable, ErrorStateUnavailable, unreadProject, err}
+		}
+	}
+	if !allowed {
 		// Not found is the same refusal as not admitted: a record that is not
 		// there admits nobody, and telling the two apart would tell a caller
 		// which of the two states the installation is in (G18).

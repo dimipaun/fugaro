@@ -697,11 +697,12 @@ var sanctionedSites = map[string]string{
 	// therefore share the body rather than the sentence (T1: extended, not
 	// duplicated). Both are the flag's own read, so the exemption is still one
 	// site: the owner's single sanctioned confirmation (D1544, T1, D1720).
-	"managed_ask.go:askAtTerminal":    "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
-	"valueentry.go:readValueIn":       "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
-	"restore.go:readConfirmLine":      "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
-	"secrets_hidden.go:readHiddenRaw": "the raw read under both hidden prompts, readValue to readHidden to readHiddenLine and readHiddenPEM (D1540: value entry, not a confirmation)",
-	"cloud.go:pickRun":                "which of several runs an ending names, at a person's terminal and only for a reading that acts on nothing (docs/short-run-ids D1700, D1710): not a value and not a confirmation of a write",
+	"managed_ask.go:askAtTerminal":          "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
+	"valueentry.go:readValueIn":             "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
+	"restore.go:readConfirmLine":            "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
+	"secrets_hidden.go:readHiddenRaw":       "the raw read under both hidden prompts, readValue to readHidden to readHiddenLine and readHiddenPEM (D1540: value entry, not a confirmation)",
+	"cloud.go:pickRun":                      "which of several runs an ending names, at a person's terminal and only for a reading that acts on nothing (docs/short-run-ids D1700, D1710): not a value and not a confirmation of a write",
+	"project_destroy.go:readDestroyConsent": "project destroy's typed Firebase project ID, the owner's one other exception (D4843): refused with no terminal, in an agent's session and under --json before anything is read",
 }
 
 // dataReadSites is neither a confirmation nor a value: a read that fails on

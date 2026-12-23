@@ -791,6 +791,9 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 // initRun is one run of the converge, whichever front door it is (task
 // W2.1: the verb it used to name was `init`, which is a tombstone now).
 type initRun struct {
+	// projects is this run's one Bitbucket project lookup (bbProjects).
+	projects *bbProjects
+
 	cmd *cobra.Command
 	o   *initOptions
 	w   io.Writer // the human-readable account: stdout, or stderr with --json
@@ -807,6 +810,9 @@ type initRun struct {
 	// warnRepeats counts each warning text the run has said, so warn prints a
 	// text once and a step's end can show how often it came.
 	warnRepeats map[string]int
+	// repoNotes are the per-repository notes the update screen has yet to print,
+	// grouped by their text with the name taken out (warnRepo).
+	repoNotes []repoNote
 	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
 	// warns from one goroutine per entry.
 	warnMu sync.Mutex
@@ -890,6 +896,13 @@ type initRun struct {
 	// asks about the job a plan removes (D3450).
 	gcpProject, projectName, region string
 	res                             initResult
+	// deferShared holds every publish of the shared config for flushShared (an
+	// update); sharedOwed is that one is due, sharedPath the config file to
+	// publish when the run wrote none, sharedOutcome how it ended.
+	deferShared, sharedOwed   bool
+	sharedPath, sharedOutcome string
+	// sharedAsked is that a step asked for that publish.
+	sharedAsked bool
 
 	// update --firebase-project: the Firebase root's outputs once known (the history
 	// job's environment), a change to the local config the run makes, the
@@ -935,6 +948,12 @@ type initRun struct {
 	// (repositoryStage's did). "" on every other path, which is every path that
 	// applied a root.
 	enrolmentNote string
+	// localWrites, rootsRetired and repoEdits are what the repository stage
+	// reads to tell a change from a re-run: local config writes, repository
+	// roots retired, and each repository entry "added", "removed" or "updated".
+	localWrites  int
+	rootsRetired int
+	repoEdits    map[string]string
 	// licence is the licence renewal job as the installation root's last
 	// completion decided it (licenceJob): the block that root's plan is written
 	// from, and nil where this installation deploys no coordinator job. It is
@@ -1196,6 +1215,9 @@ type initRun struct {
 	// call's own outcome beside the pair above, and what the stage says
 	// "unchanged" for.
 	rootSkipped bool
+	// extraCounts is what a stage's applies changed outside res.Changes, which
+	// is --json's and stays the installation root's: the summary adds the two.
+	extraCounts infra.PlanCounts
 	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
 	// taken down (D3450, D3456), or a plan the guard left because a run is
@@ -2111,6 +2133,11 @@ func runInit(r *initRun) error {
 		return err
 	}
 
+	if o.doorName() == updateDoor.name && !o.planOnly {
+		r.deferShared, r.sharedPath = true, path
+		// Deferred after the lease's unlock, so it runs before it.
+		defer r.flushShared(cmd.Context())
+	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
 	// The lines the steps after the stage loop report are the engine's memo's
 	// (update_repos.go), and the result reads them where it is printed
@@ -2194,6 +2221,7 @@ func runInit(r *initRun) error {
 	if err != nil {
 		return err
 	}
+	r.flushShared(ctx)
 	return r.printResult()
 }
 
@@ -3622,6 +3650,38 @@ func (r *initRun) warn(msg string) {
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
 }
 
+// repoNote is one group of warnRepo's notes: the first one whole, the shared
+// text, and every repository's name and line.
+type repoNote struct {
+	key, first   string
+	repos, lines []string
+}
+
+// warnRepo is warn for a note about one repository. The update screen holds it
+// until the step ends (flushWarnRepeats), so a cause every repository shares is
+// one line there; the result keeps each repository's own.
+func (r *initRun) warnRepo(repo, msg string) {
+	if r.repLog == nil || r.repoDoor || r.o.planOnly || r.o.doorName() != updateDoor.name {
+		r.warn(msg) // nothing would flush a held line, or no log would keep the names
+		return
+	}
+	name := oneLineCLI(repo)
+	key := strings.ReplaceAll(msg, "repos."+name+".", "repos.<name>.")
+	key = strings.ReplaceAll(key, name, "each repository")
+	r.warnMu.Lock()
+	defer r.warnMu.Unlock()
+	r.res.Warnings = append(r.res.Warnings, msg)
+	for i := range r.repoNotes {
+		if n := &r.repoNotes[i]; n.key == key {
+			if !slices.Contains(n.repos, name) {
+				n.repos, n.lines = append(n.repos, name), append(n.lines, msg)
+			}
+			return
+		}
+	}
+	r.repoNotes = append(r.repoNotes, repoNote{key: key, first: msg, repos: []string{name}, lines: []string{msg}})
+}
+
 // detailOnly is warn's other half: a fact the run found and can do nothing about.
 // It is in the result's warnings, which is what --json carries, and in the
 // run's log, and it is deliberately not printed at the terminal: the operator
@@ -3948,8 +4008,9 @@ func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Condi
 	return nil
 }
 
-// confirmOwnWrite is confirmStageWrite for a write from the owner's own local
-// config that widens nothing, as the caller's own classifier reads it. With
+// confirmOwnWrite is confirmStageWrite for a write that widens nothing: one
+// from the owner's own local config, as the caller's classifier reads it, or one
+// of update's own stages that admits nobody (D4846). With
 // nobody at the session (cron, a pipe: no terminal, no coding agent's marker)
 // it is written with one line instead of refused (the owner's ruling of
 // 2026-12-18); a coding agent's session and a terminal keep confirmStageWrite.
@@ -5943,6 +6004,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		return userErr("the installation's project name is %s, but the project config names %s; it isn't rewritten (renaming isn't supported, design §2.5)", outs.ProjectName, lc.Name)
 	}
 	r.res.Outputs = &outs
+	r.projects.retry()
 	// An earlier step of this run (the catalog guard, the default profile) may
 	// have rewritten the file since it was read: build on its bytes, or the
 	// write would drop that edit and the stale-write check would refuse it.
@@ -6169,26 +6231,82 @@ func intakeBlock(s *infra.IntakeService) *localcfg.IntakeService {
 }
 
 // publishSharedConfig publishes the shared config after the local config is
-// written. A failure only warns: the installation works without it.
+// written. A failure only warns: the installation works without it. During
+// `fugaro update` it only notes that one is owed: flushShared publishes once.
 func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) {
-	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
-		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
+	if r.deferShared {
+		r.sharedOwed, r.sharedAsked = true, true
 		return
 	}
-	written, publishedOptIn, err := publishSharedWarn(withConfigPin(ctx, r.pin), lc, r.warn)
+	r.publishSharedNow(ctx, lc)
+}
+
+// flushShared is the one publish of an update, of the local config as the file
+// holds it: never the engine's in-memory copy, which can carry views no stage
+// wrote. It runs for a failed or cancelled update too.
+func (r *initRun) flushShared(ctx context.Context) {
+	if !r.sharedOwed {
+		return
+	}
+	r.sharedOwed, r.deferShared = false, false
+	// A run answered "no" publishes only what a step it did take asked for.
+	if !r.sharedAsked && r.cmd != nil && r.cmd.Annotations[answeredNo] != "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if lost := r.leaseHeld(ctx); lost != nil {
+		r.sharedOutcome = "not published: another update took over"
+		return
+	}
+	path := cmp.Or(r.res.Config, r.sharedPath)
+	if path == "" {
+		return
+	}
+	lc, err := localcfg.Load(path)
+	switch {
+	case errors.Is(err, localcfg.ErrMissing):
+	case err != nil:
+		r.warn("could not publish the shared config: " + err.Error())
+		r.sharedOutcome = "not published: " + report.Short(oneLineCLI(err.Error()))
+	default:
+		r.res.Config = path
+		r.sharedOutcome = r.publishSharedNow(ctx, lc)
+	}
+}
+
+// publishSharedNow publishes lc and says how it ended: published, unchanged or
+// not published with why.
+func (r *initRun) publishSharedNow(ctx context.Context, lc *localcfg.Config) string {
+	if m := agentMarker(os.Getenv, r.stdinTerminal()); m != "" {
+		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
+		return "not published: a coding agent's session"
+	}
+	unchanged, why := false, "skipped"
+	ctx = context.WithValue(withConfigPin(ctx, r.pin), sharedUnchangedKey{}, &unchanged)
+	written, publishedOptIn, err := publishSharedWarn(ctx, lc, func(m string) { why = m; r.warn(m) })
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
-		return
+		return "not published: " + report.Short(oneLineCLI(err.Error()))
 	}
 	if r.lc != nil && lc != r.lc && lc.ProjectConfigGeneration != "" {
 		r.lc.ProjectConfigGeneration = lc.ProjectConfigGeneration
 	}
 	if written {
-		fmt.Fprintf(r.stageDetail(), "published the shared config to %s/%s\n", lc.BucketURL(), infra.SharedConfigObject)
+		if !unchanged {
+			fmt.Fprintf(r.stageDetail(), "published the shared config to %s/%s\n", lc.BucketURL(), infra.SharedConfigObject)
+		}
 		// r.res.Config is the file writeLocalConfig wrote immediately before this
 		// publish, which is the file whose copy of the fact follows it (R15).
 		r.refreshLocalOptIn(r.res.Config, publishedOptIn)
 	}
+	switch {
+	case !written:
+		return "not published: " + report.Short(strings.TrimPrefix(why, "not publishing the shared config: "))
+	case unchanged:
+		return "unchanged"
+	}
+	return "published"
 }
 
 // refreshLocalOptIn rewrites this machine's own copy of the batch block's opt-in
@@ -6422,6 +6540,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
 	}
+	r.noteLocalWrite(old, data)
 	fmt.Fprintf(r.stageDetail(), "wrote %s\n", path)
 	for _, note := range migrationNotes {
 		fmt.Fprintf(r.stageDetail(), "note: %s\n", note)
@@ -7366,7 +7485,11 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	in.Policy = repoPolicyInput(lc, p, found, err)
 	policyHoldCause := repoPolicyHoldCause(lc, err)
 	if o.forget {
-		if infra.SharedRepo(in.Policy, cfg.Git.Provider, repo) {
+		shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), in.Policy, cfg.Git.Provider, repo)
+		if err != nil {
+			return userErr("%v; nothing was forgotten", err)
+		}
+		if shared {
 			// M7, D2312 as amended: a repository a deployed profile admits has
 			// no root of its own for this door to have applied, so removing it
 			// is the config change alone.
@@ -7451,7 +7574,14 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// decided by; a read that could not be made names nothing, so nothing is
 	// dropped — the direction both halves fail in.
 	in.CopiedWorkflowSecrets = r.workflowSecretsCopiedForPlan(ctx, lc)
+	in.Projects = r.bbProjects(lc)
 	if spec, err = infra.Repo(in); err != nil {
+		// A failed project lookup skips this repository, never the update.
+		var lookup *bbLookupError
+		if errors.As(err, &lookup) {
+			r.warn(lookup.Error() + "; its entry is left as it was")
+			return finish()
+		}
 		return initErr(err)
 	}
 	printWorkflowWarnings(r, spec)
@@ -8209,8 +8339,12 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	// converge's secrets stage says it for the names it therefore does not
 	// take; this is the door's own line, where `fugaro update` has no
 	// stage before it to say it.
-	for _, p := range config.RepoSecretsWarnings(cfg, workflowSecretAdmitted(lc, spec.Name)) {
+	var lookupNote []config.Problem
+	for _, p := range config.RepoSecretsWarnings(cfg, workflowSecretAdmitted(ctx, lc, spec.Provider, spec.Name, false, &lookupNote)) {
 		r.warn(p.Path + ": " + p.Message)
+	}
+	for _, p := range lookupNote {
+		r.warn(p.Message)
 	}
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))
 	if r.o.planOnly {

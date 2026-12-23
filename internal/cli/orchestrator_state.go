@@ -158,15 +158,30 @@ type orchestratorStateItem struct {
 	// line, and this is the same fact for a consumer that reads the items and
 	// not the prose. Absent for an item no one has paused.
 	Held bool `json:"held,omitempty"`
+	// Context is the item's own entries, and Pins what each attempt's launch
+	// pinned them to.
+	Context []string               `json:"context,omitempty"`
+	Pins    []orchestratorStatePin `json:"pins,omitempty"`
+}
+
+type orchestratorStatePin struct {
+	Intent  string   `json:"intent"`
+	Context []string `json:"context"`
 }
 
 func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 	items := make([]orchestratorStateItem, 0, len(s.WorkItems))
 	for _, w := range s.WorkItems {
+		var pins []orchestratorStatePin
+		for _, it := range s.Intents {
+			if orchestrator.IntentItem(it.ID) == w.ID && len(it.Context) > 0 {
+				pins = append(pins, orchestratorStatePin{Intent: it.ID, Context: it.Context})
+			}
+		}
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
 			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
-			Held: s.Holds(w.ID),
+			Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
 		})
 	}
 	return items

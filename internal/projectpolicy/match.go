@@ -59,6 +59,9 @@ func RepoName(canonical string) string {
 // "github/acme/*" admits github/acme/app and not github/acme/a/b, and
 // "*/acme/*" is legal while a bare "acme/*" (which could not name a provider)
 // is not. Within a segment "*" is a wildcard that never crosses a "/".
+//
+// A project pattern (isProjectShape) never matches here: a name does not say
+// its project (MatchProjectPattern), so a caller that cannot ask refuses.
 func MatchRepo(pattern, canonical string) bool {
 	if pattern == "" || canonical == "" {
 		return false
@@ -67,7 +70,7 @@ func MatchRepo(pattern, canonical string) bool {
 		return true
 	}
 	ps, cs := strings.Split(pattern, "/"), strings.Split(canonical, "/")
-	if len(ps) != len(cs) {
+	if len(ps) != len(cs) || isProjectShape(ps) {
 		return false
 	}
 	for i := range ps {
@@ -162,8 +165,8 @@ func ValidPattern(pattern string) error {
 	// There is deliberately no cap on the segment count above that floor: a
 	// repository path may nest (task.CanonicalRepo admits "acme/group/app", and
 	// this package's TestCanonical pins Canonical("bitbucket", "acme/group/app")
-	// as valid), and MatchRepo compares segment against segment, so
-	// "bitbucket/acme/group/app" admits exactly that repository. A cap of three
+	// as valid), and MatchRepo compares segment against segment (four Bitbucket
+	// segments are a project pattern, which must still decode). A cap of three
 	// refused an entry that does admit one, and Decode applies this function to
 	// a node the run reads: a published entry of that shape would have become
 	// unreadable and halted every run of the project (the review finding on

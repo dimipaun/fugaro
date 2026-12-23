@@ -56,12 +56,15 @@ const botSuffix = "[bot]"
 // remembered rather than retried.
 var errNoIdentity = errors.New("the answer names no identity")
 
-// errNoAppKey is the identity read this process has no route for: the App's
-// key is the credentials service's, so there is no JWT to sign, and no
-// endpoint an installation access token may call names the App (see
-// readAppSlug). Like errNoIdentity it is definite -- p.app never changes --
+// errNoAppKey is the identity read this process has no route for: there is no
+// JWT to sign, no credentials service naming the App, and no endpoint an
+// installation access token may call that does (see readAppSlug). Like errNoIdentity it is definite -- p.app never changes --
 // so it is remembered rather than retried.
 var errNoAppKey = errors.New("no endpoint an installation access token may call names the App")
+
+// appSlugSource is a token source that also knows the App's name
+// (ServiceTokens).
+type appSlugSource interface{ AppSlug() string }
 
 // appSlug returns the App's slug, the name Fugaro's own identity is spelled
 // with (REST: <slug>[bot], GraphQL: the bare slug). ok is false when that
@@ -71,9 +74,9 @@ var errNoAppKey = errors.New("no endpoint an installation access token may call 
 // asks again. A failure is warned about once.
 //
 // The one read that names the App is GET /app, and only the App's own JWT
-// can make it. With the key in the credentials service (C2.2) this process
-// has no JWT and no other route to the App, so there is no read to make at
-// all: the identity stays unknown and every caller that needs it fails
+// can make it. With the key in the credentials service (C2.2) the service
+// makes that read and names the App in its mint's answer. Where it names none
+// the identity stays unknown and every caller that needs it fails
 // closed -- Self stays false (reviewmode.go's trusted gate then wants a
 // collaborator) and a follow-up's comments are not read as Fugaro's.
 func (p *Provider) appSlug(ctx context.Context) (slug string, ok bool) {
@@ -124,6 +127,8 @@ func (p *Provider) AppIdentity(ctx context.Context) (string, error) {
 // take. It returns the slug, the read's name (for the warning), and an error
 // that is nil only when there is a slug to return.
 //
+// Without the key the name is the credentials service's (appSlugSource).
+//
 // An installation token is not a second route. GitHub refuses it GET /user
 // ("Resource not accessible by integration"), which is the read the adapter
 // made here before, and GitHub's list of the endpoints an installation
@@ -139,7 +144,18 @@ func (p *Provider) AppIdentity(ctx context.Context) (string, error) {
 // rather than used.
 func (p *Provider) readAppSlug(ctx context.Context) (slug, what string, err error) {
 	if p.app == nil {
-		return "", "no App key in this process", errNoAppKey
+		src, ok := p.tokens.(appSlugSource)
+		if !ok {
+			return "", "no App key in this process", errNoAppKey
+		}
+		// The name rides on the mint, so there has to have been one.
+		if _, _, err := p.tokens.Token(ctx, apiMinValid); err != nil {
+			return "", "the credentials service's mint", err
+		}
+		if slug = src.AppSlug(); slug == "" {
+			return "", "the credentials service's mint", errNoAppKey
+		}
+		return slug, "the credentials service's mint", nil
 	}
 	var app struct {
 		Slug string `json:"slug"`

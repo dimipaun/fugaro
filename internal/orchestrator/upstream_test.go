@@ -1,0 +1,233 @@
+package orchestrator_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
+)
+
+const upRun = "20261107-080000-aaaa"
+
+// upHarness is a tick over upstream "a" in phase and an approved, queued "b"
+// that edit made name it; rec is what upstreamRecord answers for a.
+func upHarness(t *testing.T, phase orchestrator.Phase, rec *runstore.Record, edit func(*orchestrator.WorkItem)) *harness {
+	t.Helper()
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.RunID = phase, upRun
+	b := workItemOf("b")
+	edit(&b)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, o6ApprovedBy(b, now)}, nil), now, "20261107-120000-bbbb")
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) { return rec, nil }
+	return h
+}
+
+func byContext(w *orchestrator.WorkItem)     { w.Context = []string{"owner/repo@item:a"} }
+func byPublication(w *orchestrator.WorkItem) { w.PublicationsFrom = []string{"a:lib"} }
+
+func upRecord(pubs ...runstore.Publication) *runstore.Record {
+	return &runstore.Record{RunID: upRun, PushedHead: strings.Repeat("a", 40), Publications: pubs}
+}
+
+func itemPhase(t *testing.T, s orchestrator.State, id string) orchestrator.Phase {
+	t.Helper()
+	w, ok := s.Item(id)
+	if !ok {
+		t.Fatalf("no item %s", id)
+	}
+	return w.Phase
+}
+
+func TestReadyUnlock(t *testing.T) {
+	published := upRecord(runstore.Publication{Name: "lib", Version: "1.0.0", Status: runstore.PublicationReused})
+	for name, tc := range map[string]struct {
+		phase    orchestrator.Phase
+		rec      *runstore.Record
+		edit     func(*orchestrator.WorkItem)
+		launches int
+	}{
+		"@item at review":           {orchestrator.PhaseReview, upRecord(), byContext, 1},
+		"@item at done":             {orchestrator.PhaseDone, nil, byContext, 1},
+		"@item with no ready run":   {orchestrator.PhaseReview, nil, byContext, 0},
+		"@item still queued":        {orchestrator.PhaseQueued, upRecord(), byContext, 0},
+		"publication taken":         {orchestrator.PhaseReview, published, byPublication, 1},
+		"publication of a new kind": {orchestrator.PhaseReview, upRecord(runstore.Publication{Name: "lib", Status: "later"}), byPublication, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := upHarness(t, tc.phase, tc.rec, tc.edit)
+			h.step()
+			got := h.state()
+			n := 0
+			for _, it := range got.Intents {
+				if orchestrator.IntentItem(it.ID) == "b" {
+					n++
+				}
+			}
+			if n != tc.launches || len(got.Decisions) != 0 {
+				t.Fatalf("b was launched %d times (want %d), decisions %+v", n, tc.launches, got.Decisions)
+			}
+		})
+	}
+}
+
+func TestPlainDependsStillWaitsForMerge(t *testing.T) {
+	h := upHarness(t, orchestrator.PhaseReview, upRecord(), func(w *orchestrator.WorkItem) { w.DependsOn = []string{"a"} })
+	h.step()
+	if got := h.state(); len(got.Intents) != 0 {
+		t.Fatalf("a plain dependency started at review: %+v", got.Intents)
+	}
+}
+
+func TestDeadUpstreamBlocks(t *testing.T) {
+	failed := runstore.Publication{Name: "lib", Status: runstore.PublicationFailed}
+	ok := runstore.Publication{Name: "lib", Status: runstore.PublicationPublished}
+	for name, tc := range map[string]struct {
+		phase orchestrator.Phase
+		rec   *runstore.Record
+		edit  func(*orchestrator.WorkItem)
+	}{
+		"cancelled":           {orchestrator.PhaseCancelled, nil, byContext},
+		"failed, no attempt":  {orchestrator.PhaseFailed, nil, byContext},
+		"publication failed":  {orchestrator.PhaseReview, upRecord(failed), byPublication},
+		"publication missing": {orchestrator.PhaseDone, nil, byPublication},
+		"publication twice":   {orchestrator.PhaseReview, upRecord(ok, ok), byPublication},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := upHarness(t, tc.phase, tc.rec, tc.edit)
+			h.step()
+			got := h.state()
+			if p := itemPhase(t, got, "b"); p != orchestrator.PhaseBlocked {
+				t.Fatalf("b is %s, not blocked", p)
+			}
+			w, _ := got.Item("b")
+			if len(got.Decisions) != 1 || !strings.HasPrefix(w.Note, "upstream a ") || len(got.Intents) != 0 {
+				t.Fatalf("decisions %+v, note %q, intents %+v", got.Decisions, w.Note, got.Intents)
+			}
+			rev := h.rev()
+			h.step()
+			if h.rev() != rev {
+				t.Fatalf("a second tick wrote again: %+v", h.state().Decisions)
+			}
+		})
+	}
+}
+
+func TestDeadUpstreamBlocksNotALaunchedItem(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase = orchestrator.PhaseCancelled
+	b, it := o6OpenItem("b", upRun, now, now)
+	byContext(&b)
+	b = o6ApprovedBy(b, now)
+	it.SpecDigest = orchestrator.SpecDigest(b)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{it}), now)
+	h.reader.reports = []orchestrator.RunReport{{RunID: upRun, Started: true}}
+	h.step()
+	got := h.state()
+	if p := itemPhase(t, got, "b"); p != orchestrator.PhaseRunning || len(got.Decisions) != 1 {
+		t.Fatalf("b is %s with decisions %+v", p, got.Decisions)
+	}
+}
+
+func TestDeadUpstreamBlocksNothingWhileARetryIsPending(t *testing.T) {
+	now := o6Now()
+	a, it := o6OpenItem("a", upRun, now.Add(-2), now.Add(-1))
+	a.Phase, it.Outcome = orchestrator.PhaseFailed, orchestrator.OutcomeFailed
+	b := workItemOf("b")
+	byContext(&b)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{it}), now, "20261107-120000-bbbb")
+	h.step()
+	got := h.state()
+	if p := itemPhase(t, got, "b"); p != orchestrator.PhaseQueued || len(got.Decisions) != 0 {
+		t.Fatalf("b is %s with decisions %+v while a's retry stands", p, got.Decisions)
+	}
+}
+
+// An upstream named only by context or publications_from is kept, as one named
+// by depends_on is.
+func TestRetentionKeepsAnUpstream(t *testing.T) {
+	now := o6Now()
+	for name, edit := range map[string]func(*orchestrator.WorkItem){"context": byContext, "publications_from": byPublication} {
+		t.Run(name, func(t *testing.T) {
+			a := workItemOf("a")
+			a.Phase = orchestrator.PhaseDone
+			b := workItemOf("b")
+			edit(&b)
+			s := tickState(t, now, []orchestrator.WorkItem{a, b}, nil)
+			_, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{
+				{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: "a", Outcome: "done"}},
+			}}, orchestrator.Actor{Class: orchestrator.Session, Name: "owner", Now: now})
+			if err == nil || !strings.Contains(err.Error(), "named by") {
+				t.Errorf("archiving a named upstream: %v", err)
+			}
+			// Enough aged, abandoned items that the compaction takes what it may.
+			big := agedItemsState(t, now, 30)
+			b = workItemOf("b")
+			edit(&b)
+			// The same field, naming one of the abandoned items.
+			for k, e := range b.Context {
+				b.Context[k] = strings.Replace(e, "item:a", "item:wi-old-ab", 1)
+			}
+			for k, e := range b.PublicationsFrom {
+				b.PublicationsFrom[k] = strings.Replace(e, "a:", "wi-old-ab:", 1)
+			}
+			big.WorkItems = append(big.WorkItems, b)
+			got, rep := orchestrator.Compact(big, now)
+			if _, ok := got.Item("wi-old-ab"); !ok || len(rep.Aged) == 0 {
+				t.Errorf("the compaction aged %d items and kept the named one: %v", len(rep.Aged), ok)
+			}
+		})
+	}
+}
+
+// Forty dead dependents are more than one patch takes: the ones left for the
+// next cycle must not launch meanwhile.
+func TestDeadUpstreamPastOnePatchLaunchesNone(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.RunID = orchestrator.PhaseReview, upRun
+	items := []orchestrator.WorkItem{a}
+	for i := range 40 {
+		w := workItemOf(fmt.Sprintf("b%02d", i))
+		byPublication(&w)
+		items = append(items, o6ApprovedBy(w, now))
+	}
+	h := newHarness(t, tickState(t, now, items, nil), now, "20261107-120000-bbbb")
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+		return upRecord(runstore.Publication{Name: "lib", Status: runstore.PublicationFailed}), nil
+	}
+	h.step()
+	h.step()
+	got := h.state()
+	if len(got.Intents) != 0 {
+		t.Fatalf("%d dependents of a failed publication launched", len(got.Intents))
+	}
+	for _, w := range got.WorkItems[1:] {
+		if w.Phase != orchestrator.PhaseBlocked {
+			t.Fatalf("%s is %s, not blocked", w.ID, w.Phase)
+		}
+	}
+}
+
+func TestUpstreamReadErrorHoldsOnlyItsDependents(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.RunID = orchestrator.PhaseReview, upRun
+	b := workItemOf("b")
+	byPublication(&b)
+	items := []orchestrator.WorkItem{a, o6ApprovedBy(b, now), o6ApprovedBy(workItemOf("c"), now)}
+	h := newHarness(t, tickState(t, now, items, nil), now, "20261107-120000-bbbb")
+	h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) {
+		return nil, errors.New("bucket unavailable")
+	}
+	h.step()
+	got := h.state()
+	if len(got.Intents) != 1 || orchestrator.IntentItem(got.Intents[0].ID) != "c" || len(got.Decisions) != 0 {
+		t.Fatalf("intents %+v, decisions %+v, want c alone launched", got.Intents, got.Decisions)
+	}
+}

@@ -1218,6 +1218,9 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 	}
 	rows, dropped := gate.listed(rows)
 	noteDropped(f.warn, dropped)
+	if note := gate.lookupNote(); note != "" {
+		fmt.Fprintln(f.warn, note)
+	}
 	page, err := pageRows(rows, o.after, o.limit)
 	if err != nil {
 		return lsRead{}, err
@@ -1272,6 +1275,9 @@ func gateRead(gate accessRowGate, read lsRead, warn io.Writer) lsRead {
 		read.tot = runview.Sum(read.rows)
 	}
 	noteDropped(warn, dropped)
+	if note := gate.lookupNote(); note != "" {
+		fmt.Fprintln(warn, note)
+	}
 	return read
 }
 
@@ -1972,6 +1978,11 @@ func followExecution(ctx context.Context, env *cloudEnv, r *runObjects, execs ma
 	// own. A read that fails is this run's own row, not the
 	// listing's: one run's execution failing to read must not hide the other
 	// runs' rows, as a corrupt object of one run does not.
+	// A docker-local run is inspectable only on its own machine (D4530): the
+	// row is the run's record, with no execution.
+	if _, ok := localMachine(env, name); ok {
+		return nil
+	}
 	eid, _ := backend.ParseExecution(name)
 	var hint *backend.Execution
 	if e, ok := execs[eid.Key()]; ok {

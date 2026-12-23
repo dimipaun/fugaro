@@ -83,6 +83,10 @@ const (
 // carry.
 func routeAct(path string) (purpose, credential string) {
 	switch path {
+	case RunProjectsPath:
+		return PurposeRunProjects, config.BitbucketSecret
+	case PersonProjectsPath:
+		return PurposePersonProjects, config.BitbucketSecret
 	case MintPath:
 		return PurposeMint, config.GitHubAppKeySecret
 	case ContextTokenPath:
@@ -306,7 +310,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath:
+	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath, RunProjectsPath, PersonProjectsPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -699,6 +703,10 @@ func (k RTDBKills) Stop(ctx context.Context, slug string) (bool, string, error) 
 
 // Server is the credentials service: one http.Handler.
 type Server struct {
+	// projects holds admission's project answers for a scope whose token store
+	// keeps none (admit.go).
+	projects bitbucketTokens
+
 	cfg   Config
 	log   *slog.Logger
 	now   func() time.Time
@@ -728,6 +736,10 @@ type Server struct {
 	personChecks *personCheckRate
 	// bitbucketLists is the workspace listing's own limit (repos-add-bulk R4).
 	bitbucketLists *personCheckRate
+	// projectReads is the person project route's budget (D4749).
+	projectReads *personCheckRate
+	// personNones holds that route's "none" answers.
+	personNones heldNones
 	// settleMints is the settle mint's per-repository limit, in memory as mergeMints is (G10b).
 	settleMints *mergeMintRate
 	// labels is the label route's own state (F22, D2439): the installation
@@ -893,7 +905,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, projectReads: &personCheckRate{now: cfg.Now, max: personProjectReadsPerHour}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now), projects: bitbucketTokens{client: upstreamClient(cfg.Client)}}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the
@@ -997,7 +1009,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+PersonActPath+", "+PersonCheckPath+", "+SettleMintPath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+PersonalPoolListPath+", "+PersonalPoolRmPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+RunProjectsPath+", "+PersonProjectsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+", "+identitywire.JobPath+" and "+identitywire.LaunchPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1112,6 +1124,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// A person's check, answered ahead of the shared parse: its caller holds
 		// no run identity (G3, D3902).
 		s.personCheck(ctx, w, r)
+		return
+	}
+	if r.URL.Path == PersonProjectsPath {
+		// A person's question, answered ahead of the shared parse (R12).
+		s.personProjects(ctx, w, r)
+		return
+	}
+	if r.URL.Path == RunProjectsPath && r.Header.Get(HeaderRunIdentity) == "" {
+		s.refuseOutsider(ctx, w, r, PurposeRunProjects, ErrorUnverifiedRunIdentity, runProjectsCallers)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderPersonProxy) != "" {
@@ -1420,6 +1441,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.slipClaim(ctx, w, r, id, req)
+		return
+	}
+	if r.URL.Path == RunProjectsPath {
+		// The run's projects (D4744): review runs are run identities too.
+		s.runProjects(ctx, w, id, canonical)
 		return
 	}
 	if r.URL.Path == MintPath {
@@ -1941,11 +1967,16 @@ func (s *Server) verifySlipOfCall(ctx context.Context, r *http.Request, id Ident
 // learns it.
 func (s *Server) refuseIdentity(ctx context.Context, w http.ResponseWriter, r *http.Request, err error) {
 	var ended *RunEnded
+	var local *localRefusal
 	switch {
+	case errors.As(err, &local):
+		// Both identities are verified, so the refusal is audited.
+		purpose, credential := routeAct(r.URL.Path)
+		s.refuseCall(ctx, w, local.id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
 	case errors.As(err, &ended):
 		s.forgetRun(ctx, ended.Slug, ended.Run)
 		s.endEndedRunsSlip(ctx, r, ended)
-		s.refuse(w, StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+		s.refuse(w, StatusUnverified, ErrorRunEnded, err.Error())
 	case errors.Is(err, ErrUnverifiedJob):
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
 	case errors.Is(err, ErrUnverified):

@@ -915,7 +915,15 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// and not instead of this one; an error above is the policy read's, and a
 	// fault here would be the same read, so nothing unreadable reaches this
 	// point.
-	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) || !projectpolicy.AdmitRepo(shared.AllowRepos, served) {
+	admitted, err := s.admits(ctx, shared, shared.AllowRepos, canonical)
+	if admitted {
+		admitted, err = s.admits(ctx, shared, shared.AllowRepos, served)
+	}
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+		return
+	}
+	if !admitted {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
@@ -961,7 +969,12 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// account: what this route forwards reaches the whole workspace, so the
 	// repository a call is served for is fixed before the rules see it and is
 	// never widened by anything the request names.
-	if verdict := gitproxy.Decide(req, pid, canonical, shared.BitbucketToken); !verdict.Allow {
+	verdict, err := gitproxy.DecideIn(ctx, serviceProjects{s, shared}, shared.BitbucketProjectPins, req, pid, canonical, shared.BitbucketToken)
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, unreadProject)
+		return
+	}
+	if !verdict.Allow {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
 		return
 	}
@@ -1616,7 +1629,7 @@ func (s *Server) countBitbucketRequest(ctx context.Context, name bbtokens.Name) 
 // refuseThrottled answers a request no covering token can serve because every
 // one of them is held (R14): HTTP 429 and Retry-After, which is the one refusal
 // of this route that tells the caller to come back rather than that something is
-// wrong with what it sent.
+// wrong with what it sent. The body carries the same instant as reset_at.
 //
 // The wait is the store's own answer about the tokens this installation holds:
 // the EARLIEST end among the holds that have one, which is the reading the model
@@ -1634,10 +1647,17 @@ func (s *Server) countBitbucketRequest(ctx context.Context, name bbtokens.Name) 
 // about when bitbucket.org will serve the token again, and a number nothing
 // supports would be a promise made on the upstream's behalf.
 func (s *Server) refuseThrottled(ctx context.Context, w http.ResponseWriter, id Identity, purpose, credential string, snap bbtokens.Snapshot, refusal *bbtokens.Refusal) {
+	body := WireError{Error: ErrorExhaustedUntil, Message: refusal.Error()}
 	if hold, ok := s.throttledHold(ctx, snap); ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(hold.Seconds()))))
+		body.ResetAt = s.now().Add(hold).UnixMilli()
 	}
-	s.refuseCall(ctx, w, id, purpose, credential, "", http.StatusTooManyRequests, ErrorExhaustedUntil, refusal.Error())
+	// refuseCall's record, with a body that carries the reset.
+	if err := s.auditCall(ctx, id, purpose, credential, "", ErrorExhaustedUntil); err != nil {
+		s.log.Error("credsvc: a refused call could not be audited", "error", err)
+	}
+	s.logRefusal(ctx, id, ErrorExhaustedUntil, http.StatusTooManyRequests, body.Message, nil, nil)
+	WriteWireError(w, http.StatusTooManyRequests, body)
 }
 
 // throttledHold is how long the tokens this installation holds are held for:

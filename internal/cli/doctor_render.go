@@ -749,7 +749,7 @@ func doctorLogPath() string {
 // doctorSummary ends a screen that lists something: what needed nothing, the
 // steps to take in the order the blocks list them, and doctor's own log.
 func doctorSummary(checks, shown []doctorCheck) report.SummaryBlock {
-	b := report.SummaryBlock{Header: "Summary", OtherNoun: "checks", OtherVerb: "ok", Log: doctorLogPath()}
+	b := report.SummaryBlock{OtherNoun: "checks", OtherVerb: "ok", Log: doctorLogPath()}
 	for _, c := range checks {
 		if cl := doctorClassOf(c); !c.Skipped && (cl == "" || cl == doctorClassMeasure) {
 			b.Other++

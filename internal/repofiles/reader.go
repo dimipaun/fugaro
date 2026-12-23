@@ -37,6 +37,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -157,6 +158,8 @@ type Repo struct {
 	// it could. It carries no prompt and no repository name: the caller names
 	// the repository in its own line.
 	Unread string
+	// Throttle is set beside Unread when Bitbucket's rate limit is why.
+	Throttle *Throttled
 }
 
 // Read lists the repositories of in and reads each one's default branch
@@ -399,6 +402,9 @@ func failed(ctx context.Context, r Repo, what string, err error) (Repo, error) {
 	r.Branch, r.Head = "", ""
 	r.YAML, r.Recipes, r.Extra = nil, nil, nil
 	r.Unread = what + ": " + safetext.OneLine(reason(err))
+	if t, ok := ThrottleOf(err); ok {
+		r.Throttle = &t
+	}
 	return r, nil
 }
 
@@ -407,11 +413,58 @@ func failed(ctx context.Context, r Repo, what string, err error) (Repo, error) {
 // line's own 200 characters would otherwise go on; any other error is its text.
 // An error that merely wraps a status with a sentence of its own keeps it.
 func reason(err error) string {
+	if t, ok := ThrottleOf(err); ok {
+		return t.Error()
+	}
 	var se *httpjson.StatusError
 	if !errors.As(err, &se) || !strings.HasSuffix(err.Error(), se.Error()) {
 		return err.Error()
 	}
 	return "HTTP " + strconv.Itoa(se.Status) + ": " + statusMessage(se.Body)
+}
+
+// Throttled is a read the credentials service refused because Bitbucket's rate
+// limit holds its tokens.
+type Throttled struct {
+	// Until is when to try again, zero when the answer named no wait.
+	Until time.Time
+}
+
+func (t Throttled) Error() string {
+	const head = "Bitbucket rate limit reached; retry "
+	if t.Until.IsZero() {
+		return head + "later"
+	}
+	return head + "after " + t.Until.Local().Format("15:04")
+}
+
+// ThrottleOf reports whether err is a throttle: a Throttled, or the service's
+// 429 exhausted_until answer. A bare 429 from anyone else is not one.
+func ThrottleOf(err error) (Throttled, bool) {
+	var t Throttled
+	if errors.As(err, &t) {
+		return t, true
+	}
+	var se *httpjson.StatusError
+	if !errors.As(err, &se) || se.Status != http.StatusTooManyRequests {
+		return Throttled{}, false
+	}
+	var b struct {
+		Error   string `json:"error"`
+		ResetAt int64  `json:"reset_at"` // unix milliseconds
+	}
+	// "exhausted_until" is credsvc.ErrorExhaustedUntil: that package is the
+	// service's and is not linked into a reader of its wire.
+	if json.Unmarshal([]byte(se.Body), &b) != nil || b.Error != "exhausted_until" {
+		return Throttled{}, false
+	}
+	if b.ResetAt > 0 {
+		return Throttled{Until: time.UnixMilli(b.ResetAt)}, true
+	}
+	if secs, err := strconv.Atoi(se.RetryAfter); err == nil && secs > 0 {
+		return Throttled{Until: time.Now().Add(time.Duration(secs) * time.Second)}, true
+	}
+	return Throttled{}, true
 }
 
 // statusMessage is Bitbucket's error.message for its JSON error, and the class

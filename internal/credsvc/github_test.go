@@ -142,7 +142,12 @@ type ghFake struct {
 	token string
 	// expires is the instant the token call says the token expires.
 	expires time.Time
+	// appReads is the JWT of each GET /app. It is kept apart from seen: the
+	// read names the App and is no part of what a mint is scoped by.
+	appReads []string
 }
+
+const ghAppSlug = "fugaro-test-app"
 
 func newGHFake(t *testing.T) *ghFake {
 	t.Helper()
@@ -156,6 +161,13 @@ func (f *ghFake) serve(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		f.t.Errorf("reading the request body: %v", err)
+	}
+	if r.Method == http.MethodGet && r.URL.Path == "/app" {
+		f.mu.Lock()
+		f.appReads = append(f.appReads, r.Header.Get("Authorization"))
+		f.mu.Unlock()
+		f.write(w, http.StatusOK, map[string]any{"slug": ghAppSlug})
+		return
 	}
 	f.mu.Lock()
 	f.seen = append(f.seen, ghSeen{method: r.Method, path: r.URL.Path, body: string(body), auth: r.Header.Get("Authorization")})
@@ -354,6 +366,11 @@ func TestMintForOwnRepositoryOnly(t *testing.T) {
 		}
 		if ans.Repository != testRepo {
 			t.Errorf("the answer's repository is %q, want %q", ans.Repository, testRepo)
+		}
+		// A run holds no App key, so the answer is where it learns which pull
+		// requests are its own.
+		if ans.AppSlug != ghAppSlug || len(gh.appReads) != 1 {
+			t.Errorf("the answer names the App %q after %d reads of GET /app, want %q after one", ans.AppSlug, len(gh.appReads), ghAppSlug)
 		}
 		lookup, mint := gh.both(t)
 		if want := "/repos/" + testRepoPath + "/installation"; lookup.path != want {
@@ -615,8 +632,8 @@ func TestMintRefusesEndedRun(t *testing.T) {
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: the run has ended", resp.StatusCode, StatusUnverified)
 	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
 	}
 	if n := gh.count(); n != 0 {
 		t.Errorf("GitHub saw %d requests for an ended run, want none", n)

@@ -278,7 +278,6 @@ func claudeGateProblem(lines []claudeGateLine) string {
 // repository the reader could not read earns no line, because the reader's own
 // unread line is where that is said.
 func (e *initEngine) noticeClaudeGate(views []repoView) {
-	r := e.r
 	var lines []initflow.RepoLine
 	for _, l := range claudeGateLines(e.lc, views) {
 		lines = append(lines, newRepoLine(l.Repo, initflow.RepoNeedsYou, l.Detail))
@@ -287,9 +286,7 @@ func (e *initEngine) noticeClaudeGate(views []repoView) {
 		return
 	}
 	e.reportRepos(claudeGateStep, lines)
-	for _, l := range lines {
-		fmt.Fprintf(r.w, "%s: %s: %s\n", l.Repo, l.State, l.Detail)
-	}
+	e.oweRepoLines(lines)
 }
 
 // doctorClaudeGateChecks is the same finding as doctor's row: one warning

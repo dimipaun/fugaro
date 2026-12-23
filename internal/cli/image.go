@@ -113,6 +113,8 @@ type imageBuildOptions struct {
 type catalogHead struct {
 	Commit     string
 	Generation int64
+	// err stops the rebuild before anything is submitted.
+	err error
 }
 
 // repoImagesRemovedRefusal is what every command that would build, refresh or

@@ -372,6 +372,8 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `git.pr.reviewers` | repo | reviewers are people of one repository; the owner kept it settable in a repository |
 | `git.pr.early_draft` | project, repo | the owner kept it settable in a repository |
 | `git.pr.checkpoints` | project, repo | the owner kept it settable in a repository |
+| `git.pr.title_pattern` | project, repo |  |
+| `git.pr.title_fallback_prefix` | project, repo |  |
 | `readonly_paths` | repo | the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it |
 | `agent.auth` | project, repo |  |
 | `agent.model` | project, override |  |
@@ -402,15 +404,15 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `agent.first_line_review` | project, repo | the owner kept it settable in a repository |
 | `agent.first_line_rounds` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l1.model` | project |  |
-| `agent.levels.l1.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
+| `agent.levels.l1.effort` | project, repo | it is ignored: set crafts.<craft>.effort instead |
 | `agent.levels.l1.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l1.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l2.model` | project |  |
-| `agent.levels.l2.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
+| `agent.levels.l2.effort` | project, repo | it is ignored: set crafts.<craft>.effort instead |
 | `agent.levels.l2.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l2.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l3.model` | project |  |
-| `agent.levels.l3.effort` | project, repo | it is ignored: a review craft's effort decides; the owner kept it settable in a repository |
+| `agent.levels.l3.effort` | project, repo | it is ignored: set crafts.<craft>.effort instead |
 | `agent.levels.l3.none` | project, repo | the owner kept it settable in a repository |
 | `agent.levels.l3.focus` | project, repo | the owner kept it settable in a repository |
 | `agent.adversarial_rounds` | project, repo | the owner kept it settable in a repository |
@@ -453,8 +455,9 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.commands.probe` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.rerun_failed` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.reports` | profile, repo | the owner kept it settable in a repository |
-| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. An entry may also set `shards` (the test shards that use it): it is restored just before the first of them runs, in test verifies only, and its `warm` runs then too, only while the agent has changed nothing. Run `fugaro update` before a profile uses `rollover`, `warm` or `shards` |
+| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. An entry may also set `shards` (the test shards that use it): it is restored just before the first of them runs, in test verifies only, and its `warm` runs then too, only while the agent has changed nothing. On a local run, `warm` and `mise install` reach the network only through an HTTP proxy: SSH does not work there. Run `fugaro update` before a profile uses `rollover`, `warm` or `shards` |
 | `workflows.*.secrets` | profile, repo | a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value |
+| `workflows.*.publications` | profile, repo |  |
 | `workflows.*.resources.cpu` | profile, repo |  |
 | `workflows.*.resources.memory` | profile, repo |  |
 | `workflows.*.timeouts.total` | profile, repo, override |  |
@@ -483,6 +486,8 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `planning.decoupling` | project, repo | the owner kept it settable in a repository |
 | `security.patterns` | project, repo | it is a guardrail: the repo settings states the rows every repository of the project treats as security-sensitive and a repository can only add to them — the list in force is Fugaro's floor, then the project's rows, then the repository's, unioned by row name (D1506) — so neither layer can drop what another said, and `**` is refused in both because that is the layer's `always_level_3`. 0.22.0 decodes and validates both halves, and the readers resolve them: what a run matches a change against, what `fugaro security paths` prints and what `fugaro doctor` counts are that one resolution of the floor, the project's rows and the repository's, each row carrying the layer it came from (SC9). SC10 landed the other half: `always_level_3`, and the per-run request that goes with it, `fugaro run --security` — the task's own `security: true` — turn review level 3 on when the run resolves its levels; the owner kept it settable in a repository |
 <!-- scope-table:end -->
+
+`git.pr.title_pattern` is a regular expression a pull request title should match, in RE2 syntax (Go's): no lookaround, no backreferences. `git.pr.title_fallback_prefix` goes in front of a title that does not match it. A repository's value replaces the project's.
 
 `defaults.engines` is the project's catalog of engines (a name, an optional `extends`, one model per craft) and `defaults.engine` picks from it: `default`, `repos` and `areas`. Order, lowest to highest: the project default, a path rule, the repository's own entry, a rule that names the repository, then `--engine`. Write both with `fugaro engines set` and `use`; [multi-model.md](multi-model.md#engines) has the commands.
 
@@ -628,6 +633,7 @@ One exception: a **managed** project, whose gate exists so that the same session
 - `workflows.*.image.tools`
 - `workflows.*.image.skip_build_scripts`
 - `workflows.*.cache.warm`
+- `workflows.*.publications`
 <!-- executable-keys:end -->
 
 — values that run as shell, or (`image.skip_build_scripts`) control whether shell a profile already describes runs, in the job or in the image build. `commands.render` and `commands.probe` are gated like `commands.build`: an artifact recipe's render and probe steps run the workflow's own text as shell in the job. `commands.reports` is not gated: it only lists paths to collect, and runs nothing. `inputs.*` is not gated either: the caps are numbers, and they bound what a launcher may attach, not anything a profile runs. `config publish` refuses a change to any of these keys, in either direction (`image.skip_build_scripts` going from `false` to `true` is reported too, not only the unsafe direction), unless `--executable-changes` is given, printing each one's before and after under an `EXECUTABLE CHANGES` banner first; changing `default_profile` itself is gated the same way, whenever either the old or the new default profile sets one of these keys.

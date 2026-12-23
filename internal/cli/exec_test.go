@@ -914,3 +914,13 @@ func TestExecPassesModelProviders(t *testing.T) {
 		t.Fatalf("malformed: record = %+v, %v", rec, rerr)
 	}
 }
+
+func TestExecPricesDockerLocalZero(t *testing.T) {
+	p := backend.DetectPlatform(func(k string) string {
+		return map[string]string{backend.LocalExecutionEnv: "x"}[k]
+	})
+	got := execPrices(p, func(string) string { return "0.00001,0.000001" }, func(string) {})
+	if got == nil || *got != (backend.Prices{}) {
+		t.Fatalf("prices = %+v", got)
+	}
+}

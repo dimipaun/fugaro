@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -890,6 +891,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// was and rebuilds after it.
 		Nodes:    d.nodes,
 		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn},
+		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
 		Launcher: d.launcher,
 		// The project's claims (D3209): the daemon takes the claim of a plan
 		// task or a backlog item before it starts the run for it and settles it
@@ -1572,6 +1574,9 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
 	}
+	if rep.PinErr != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: an item was not started: %s\n", safetext.Field(d.id), safetext.OneLine(rep.PinErr.Error()))
+	}
 	for _, r := range rep.UnreadableRepos {
 		// One line per repository, named with the cause in a few words: the
 		// read that decides its job's items could not be made, so this cycle
@@ -1963,6 +1968,90 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 		reports = append(reports, rep)
 	}
 	return reports, nil
+}
+
+// upstreamRecord is orchestrator.UpstreamRead over the runs bucket (F21). The
+// pull request is the one the newest of the item's runs that names one names;
+// the pull-request index adds the runs on it the state never recorded, and each
+// is believed only as far as its own record agrees (D2963).
+//
+// shortcut: a run whose index entry is gone is not seen (D2964); scan the
+// recent runs beside the index if that ever picks a stale record.
+func (v *orchestratorRunView) upstreamRecord(ctx context.Context, repo string, runIDs []string) (_ *runstore.Record, err error) {
+	defer func() {
+		if err != nil {
+			fmt.Fprintf(v.warn, "cannot read the upstream runs of %s, so its dependents wait: %s\n", safetext.Field(repo), safetext.OneLine(err.Error()))
+		}
+	}()
+	want, err := task.CanonicalRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	// The slug carries the provider, which owner/name alone does not.
+	wantSlug, err := v.env.repoSlug(repo, checkoutOf(withoutCheckout(ctx), repo))
+	if err != nil {
+		return nil, err
+	}
+	// A run id starts with its mint time, so the newest sorts first.
+	ids := slices.Clone(runIDs)
+	slices.Sort(ids)
+	slices.Reverse(ids)
+	record := func(slug, id string) (*runstore.Record, error) {
+		rec, err := runstore.Open(v.bucket, slug, id).ReadRecord(ctx)
+		if errors.Is(err, runstore.ErrNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if got, err := task.CanonicalRepo(rec.Repo); err != nil || got != want || rec.PR == nil || rec.PR.Number <= 0 {
+			return nil, nil
+		}
+		rec.RunID = id
+		return rec, nil
+	}
+	slug, pr := "", 0
+	for _, id := range ids {
+		s, run, err := runstore.Locate(ctx, v.bucket, id)
+		if errors.Is(err, runstore.ErrNotFound) || err == nil && s != wantSlug {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		rec, err := record(s, run)
+		if err != nil {
+			return nil, err
+		}
+		if rec != nil {
+			slug, pr = s, rec.PR.Number
+			break
+		}
+	}
+	if pr == 0 {
+		return nil, nil
+	}
+	entries, err := runstore.ListPRIndex(ctx, v.bucket, slug, pr, func(format string, a ...any) {
+		fmt.Fprintf(v.warn, format+"\n", a...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		ids = append(ids, e.RunID)
+	}
+	slices.Sort(ids)
+	slices.Reverse(ids)
+	for _, id := range slices.Compact(ids) {
+		rec, err := record(slug, id)
+		if err != nil {
+			return nil, err
+		}
+		if rec != nil && rec.PR.Number == pr && rec.Status == runstore.StatusSucceeded && rec.Outcome == runstore.OutcomeReady {
+			return rec, nil
+		}
+	}
+	return nil, nil
 }
 
 // pauseNode reads the node the credentials service recorded for a run that

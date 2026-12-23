@@ -1319,3 +1319,99 @@ func TestProbeSignsAndDiscards(t *testing.T) {
 		}
 	})
 }
+
+// localRecord is the record a person's local ask leaves: the mark, the person
+// and no job account.
+func localRecord(rec *identitywire.Record) {
+	rec.Placement, rec.ExpectedAccount = identitywire.PlacementLocal, ""
+}
+
+func (f *claimFixture) doorBearer(header string) func(*http.Request) {
+	tok := f.launcherToken()
+	return func(r *http.Request) {
+		if header == HeaderPersonIdentity {
+			// What Cloud Run leaves in Authorization is not verifiable.
+			r.Header.Set("Authorization", "not-a-bearer")
+			r.Header.Set(header, tok)
+			return
+		}
+		r.Header.Set(header, "Bearer "+tok)
+	}
+}
+
+func TestLocalClaimSamePerson(t *testing.T) {
+	for _, header := range []string{"Authorization", HeaderPersonIdentity} {
+		f := newClaimFixture(t)
+		ticket, _ := f.issued(t, localRecord)
+		for range 2 { // the claim, and its retry
+			if resp, body := f.claimCall(t, identityClaimBody(t, ticket, testNonce), f.doorBearer(header)); resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s: the claim is answered %d: %s", header, resp.StatusCode, body)
+			}
+		}
+		if got := f.issuance.record(t, f.slug, f.run).Claimed.Account; got != testLauncherAccount {
+			t.Errorf("claimed by %q", got)
+		}
+		resp, _ := f.claimCall(t, identityClaimBody(t, ticket, "another-nonce"), f.doorBearer(header))
+		if resp.StatusCode != StatusUnverified {
+			t.Errorf("a second claim is answered %d", resp.StatusCode)
+		}
+	}
+	// The real store holds a local record's claim to the same person.
+	_, _, store := ticketStore(t)
+	rec := ticketRecord(testLauncherAccount)
+	localRecord(&rec)
+	ctx := context.Background()
+	if err := store.Put(ctx, "slug", "run", rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Claim(ctx, "slug", "run", identitywire.Claim{Account: testOtherLauncher}); !errors.Is(err, identitywire.ErrAnotherCaller) {
+		t.Errorf("another person's claim: %v", err)
+	}
+	if _, err := store.Claim(ctx, "slug", "run", identitywire.Claim{Account: testLauncherAccount}); err != nil {
+		t.Errorf("the person's claim: %v", err)
+	}
+}
+
+func TestLocalClaimOtherPersonRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*identitywire.Record)
+		bearer bool
+	}{
+		"another person's record": {mutate: func(r *identitywire.Record) { r.Caller = testOtherLauncher }, bearer: true},
+		"a job account":           {mutate: func(*identitywire.Record) {}},
+		"a non-person's record":   {mutate: func(r *identitywire.Record) { r.Class = identitywire.ClassServiceAccount }, bearer: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newClaimFixture(t)
+			ticket, _ := f.issued(t, localRecord, tc.mutate)
+			var mutate []func(*http.Request)
+			if tc.bearer {
+				mutate = append(mutate, f.doorBearer("Authorization"))
+			}
+			resp, body := f.claimCall(t, identityClaimBody(t, ticket, testNonce), mutate...)
+			if resp.StatusCode != StatusUnverified || !strings.Contains(string(body), identitywire.RefusalCallerNotAdmitted) {
+				t.Fatalf("answered %d: %s", resp.StatusCode, body)
+			}
+			if n := len(f.identityLines(t)); n != 1 {
+				t.Errorf("%d audit lines, want 1", n)
+			}
+			f.wantNothingSigned(t)
+			f.wantUnclaimed(t)
+		})
+	}
+}
+
+func TestCloudClaimStillNeedsJobToken(t *testing.T) {
+	f := newClaimFixture(t)
+	// Even the person who asked, on a cloud record.
+	ticket, _ := f.issued(t)
+	resp, body := f.claimCall(t, identityClaimBody(t, ticket, testNonce), f.doorBearer("Authorization"))
+	if resp.StatusCode != StatusUnverified || !strings.Contains(string(body), identitywire.RefusalCallerNotAdmitted) {
+		t.Fatalf("answered %d: %s", resp.StatusCode, body)
+	}
+	if f.audit.Len() != 0 {
+		t.Errorf("an audit line was written, and a person is no caller of a cloud record: %s", f.audit)
+	}
+	f.wantNothingSigned(t)
+	f.wantUnclaimed(t)
+}

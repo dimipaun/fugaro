@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
@@ -302,6 +303,17 @@ func MintInstallationToken(ctx context.Context, o Options, perms map[string]stri
 	app, o := appClient(o)
 	src := &tokenSource{app: app, owner: o.Owner, repo: o.Repo, now: o.Now, permissions: maps.Clone(perms)}
 	return src.Token(ctx, buildTokenMinValid)
+}
+
+// AppSlug reads the App's name with the App's own key (GET /app): what the
+// credentials service tells a run that holds no key.
+func AppSlug(ctx context.Context, o Options) (string, error) {
+	if o.AppID == "" || o.PrivateKey == nil {
+		return "", errors.New("github: an App ID and private key are required")
+	}
+	app, o := appClient(o)
+	slug, _, err := (&Provider{app: app}).readAppSlug(ctx)
+	return slug, err
 }
 
 // MintRepositoriesToken mints ONE installation token covering several of o's
@@ -726,7 +738,12 @@ type serviceMintRequest struct {
 type serviceMintAnswer struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+	AppSlug   string    `json:"app_slug"`
 }
+
+// appSlugRE bounds the App's name as the service answers it: it goes into a
+// request path, a commit identity and a login comparison.
+var appSlugRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
 
 // serviceContextTokenRequest is a context mint call's body and
 // serviceContextTokenAnswer its answer (credsvc.ContextTokenRequest and
@@ -821,12 +838,23 @@ type ServiceTokens struct {
 	// allowed here and refused by the service: this is a claim the service
 	// holds to its own rule and decides nothing from.
 	Job string
+	// RunEnded, when set, is told the service refused a call as run_ended.
+	RunEnded func()
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
 	mu      sync.Mutex
 	token   string
 	expires time.Time
+	slug    string
+}
+
+// AppSlug is the App's name as the last mint answered it, "" where it named
+// none (a service of an earlier release). Only the service's answer sets it.
+func (s *ServiceTokens) AppSlug() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slug
 }
 
 // ServiceTokens is the TokenSource a provider installs (gitprov.TokenSource)
@@ -893,6 +921,9 @@ func (s *ServiceTokens) mint(ctx context.Context, minValid time.Duration) (strin
 		// it reaches nobody, and it is never printed, so the caller gets the
 		// refusal instead of a credential it could not honor.
 		return "", time.Time{}, fmt.Errorf("%w: the token the service minted expires too soon to satisfy the requested %s validity", ErrServiceTokens, minValid)
+	}
+	if appSlugRE.MatchString(ans.AppSlug) {
+		s.slug = ans.AppSlug // under Token's lock
 	}
 	return ans.Token, ans.ExpiresAt, nil
 }
@@ -972,7 +1003,11 @@ func (s *ServiceTokens) call(ctx context.Context, path string, body []byte) ([]b
 		return nil, fmt.Errorf("%w: the service's answer is larger than this contract's", ErrServiceTokens)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: the service answered %d%s", ErrServiceTokens, resp.StatusCode, refusalCode(data))
+		code := refusalCode(data)
+		if code == ", refused: run_ended" && s.RunEnded != nil {
+			s.RunEnded()
+		}
+		return nil, fmt.Errorf("%w: the service answered %d%s", ErrServiceTokens, resp.StatusCode, code)
 	}
 	return data, nil
 }
@@ -1049,7 +1084,7 @@ func checkServiceURL(raw string) error {
 	case "https":
 		return nil
 	case "http":
-		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" || backend.RelayHost(u.Hostname()) {
 			return nil
 		}
 	}

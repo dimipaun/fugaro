@@ -323,9 +323,10 @@ func TestSetupRigorAnswerLeavesNoSecondCommandWhenDeclined(t *testing.T) {
 	r := newRigorStageRig(t, "", "", "", string(rigor.Critical))
 	ctx := t.Context()
 
-	// No confirmation: no terminal on the run's input, and no --yes.
-	if _, err := r.s.Apply(ctx, initflow.Env{}); err == nil {
-		t.Fatalf("the publish was made without a confirmation:\n%s", r.out)
+	// Nobody at the session: the publish is cut (D4846).
+	nobody(t)
+	if _, err := r.s.Apply(ctx, initflow.Env{}); err != nil {
+		t.Fatalf("apply: %v\n%s", err, r.out)
 	}
 	if got := readFileString(t, localLayerPath(t)); !strings.Contains(got, "default: critical") {
 		t.Errorf("the answer was not written before the confirmation:\n%s", got)
