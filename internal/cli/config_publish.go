@@ -854,8 +854,8 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["commands.rerun_failed.command"] = strconv.Quote(cmd)
 		out["commands.rerun_failed.each"] = strconv.Quote(each)
 	case "workflows.*.publications":
-		// The whole list: build and version run as shell, and names and
-		// secrets decide which of them gets which value.
+		// The whole list: build, version and released run as shell, and
+		// names and secrets decide which of them gets which value.
 		var text []byte
 		if len(p.Publications) > 0 {
 			var err error

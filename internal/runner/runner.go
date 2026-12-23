@@ -887,6 +887,9 @@ type run struct {
 	// writes any pull-request state of its own (governanceHalt, halt.go;
 	// stopStageCheckpointer, checkpoint.go), so exactly one writer is left.
 	stageCkptStop func()
+	// released holds the versions a bump read, by publication name; nil unless
+	// the task names a release_bump (release.go).
+	released map[string]string
 	// skipPR is set when the check gate already ended the run (clean, or an
 	// infra error of its own, gate.go): finalize, which still runs after,
 	// does nothing more. A review run, an artifact run and an evaluate run
@@ -1510,6 +1513,7 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		saveSession()
 		return nil, fmt.Errorf("finalize: %w", finErr)
 	}
+	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
 }
@@ -4967,7 +4971,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// either. Before the record is saved below, because a run whose context is
 	// not in place has not bootstrapped, and the record is what the next
 	// execution and the follow-up read.
-	if err := r.cloneContextRepos(ctx); err != nil {
+	if err := cloneContextsAtBootstrap(r, ctx); err != nil {
 		return err
 	}
 	// The pinned skill set, after every refusal for the same reason as the
@@ -5302,7 +5306,8 @@ func (r *run) systemPromptData() PromptData {
 		// answer is the coder's own model, never a review stage's, which is
 		// why denyBinaryReads' review half cannot reach it (D2014).
 		NoImageReads:      r.denyBinaryReads("implement"),
-		PublicationInputs: r.spec.PublicationInputs}
+		PublicationInputs: r.spec.PublicationInputs,
+		ReleaseBump:       r.spec.ReleaseBump, Released: r.released}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}
@@ -5360,6 +5365,9 @@ func againstRecord(s reviewSpecFound) *runstore.Against {
 }
 
 func (r *run) agentLoop(ctx context.Context) {
+	if len(r.spec.ReleaseBump) > 0 && !r.releaseBump(ctx) {
+		return
+	}
 	// A rebase run's whole work is one step, and it is not a step of this
 	// loop: no implement stage, no review level, no plan walk (rebase.go,
 	// E5). It ends the run itself, either way it goes.

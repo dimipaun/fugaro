@@ -89,6 +89,10 @@ func (r *run) contextEntries() ([]contextEntry, error) {
 	return out, nil
 }
 
+// cloneContextsAtBootstrap is bootstrap's call, a var so a test can lay the
+// checkouts out without a credentials service.
+var cloneContextsAtBootstrap = (*run).cloneContextRepos
+
 // cloneContextRepos clones the read-only context repositories this run's task
 // names (D613, plan task C5c).
 //

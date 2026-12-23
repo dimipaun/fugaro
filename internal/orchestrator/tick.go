@@ -303,7 +303,8 @@ type Report struct {
 	// Waited is how many waits the cycle retried: a rung 3 hook that read a
 	// reading still moving and left the item where it stands for the next cycle
 	// to read again (LadderWaiting, MergeOutcome.Retry), or one that found the
-	// item held and waits on the person's own release. It is not a move and
+	// item held and waits on the person's own release, or a stalled step that
+	// found the item waiting on an upstream. It is not a move and
 	// it is not a question — nothing was launched, landed or asked — and it is
 	// what keeps such a cycle from being read as one that did nothing: the
 	// daemon is waiting on something the reading says is going, and three of
@@ -561,14 +562,17 @@ type cycle struct {
 	// find no pause and start work into the refusal the pause was raised for
 	// (O19, D2022 (a)).
 	paused bool
-	// held is the claim of every item another orchestrator holds, by claim path
-	// (claimKey), as this cycle has found it out: an action the starter refused
-	// for ErrItemClaimed (D3209). The plan leaves those items out, so a skip
+	// held is the claim of every item the plan leaves out this cycle, by claim
+	// path (claimKey): one another orchestrator holds (ErrItemClaimed, D3209),
+	// one whose context pin failed, or one waiting on an upstream. So a skip
 	// spends no room and the node is planned again for the room it leaves
 	// (carry). It is one cycle's own reading and nothing is kept from it, so an
 	// item whose claim was settled between two cycles is that cycle's work
 	// again.
 	held map[string]bool
+	// waiting is the items the stalled step found waiting on an upstream, by
+	// claim path: the ladder starts nothing for them.
+	waiting map[string]bool
 	// unreadable is every repository this cycle has found its own configuration
 	// unreadable for, by repository: the repositories whose items the plan now
 	// leaves out, kept so that one repository's read failure adds one line to
