@@ -302,9 +302,7 @@ func TestFanOutContextRefBitbucketUsesTheProxy(t *testing.T) {
 	t.Cleanup(srv.Close)
 	// The config takes only an https service URL, and the read's client clones
 	// the default transport: trust the test server's certificate through it.
-	transport := http.DefaultTransport
-	http.DefaultTransport = srv.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = transport })
+	trustServer(t, srv)
 	old := serviceReadIdentity
 	serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
 		return personMint{Token: identityTokenFixture}, nil
