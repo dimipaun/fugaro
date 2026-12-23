@@ -53,7 +53,7 @@ note() {
 trivy_image=aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
 trivy() {
   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$cache:/root/.cache/trivy" \
-    -v "$here/trivy-secret.yaml:/trivy-secret.yaml:ro" "$trivy_image" image "$@" "$image"
+    -v "$here/trivy-secret.yaml:/trivy-secret.yaml:ro" "$trivy_image" image --timeout 20m "$@" "$image"
 }
 # env_credential_names matches a variable *named* like a credential. Trivy
 # reads the image config's environment itself, but only with its built-in
@@ -192,14 +192,23 @@ leaks() {
   # one diff ID, so an image of 20 layers can hold 19 distinct ones. What is
   # held to the read is therefore the number of distinct diff IDs -- a layer
   # whose content was read once is read for every step that shares it.
+  #
+  # The save is unpacked once and each member read from disk: reading one
+  # member out of the archive scans it from the start, so a member at a time is
+  # quadratic in the image's size, and a large image outlived the build. Only
+  # regular members are read, as the read out of the archive read them: a
+  # symlink or hard link to a blob held no data there, and unpacked it would be
+  # the blob read a second time.
   docker save -o "$work/image.tar" "$image"
   layers=$(docker inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image" | sed '/^$/d' | sort -u | wc -l | LC_ALL=C tr -d ' ')
-  tar -tf "$work/image.tar" > "$work/outer"
+  tar -tvf "$work/image.tar" | awk '$1 ~ /^-/ && $0 !~ / link to / { print $NF }' > "$work/outer"
+  mkdir "$work/save"
+  tar -xf "$work/image.tar" -C "$work/save"
+  rm -f "$work/image.tar"
   read_layers=0
   while IFS= read -r entry; do
-    case "$entry" in */) continue ;; esac
-    tar -xOf "$work/image.tar" "$entry" > "$work/layer" 2>/dev/null || continue
-    if ! tar -tf "$work/layer" > "$work/members" 2>/dev/null; then
+    layer="$work/save/$entry"
+    if ! tar -tf "$layer" > "$work/members" 2>/dev/null; then
       # Not a tar: a manifest or the image's config, which a save carries
       # beside its layers and which this is not the fence for. Anything else
       # is a layer in a codec this worker cannot decode, and the distinct count
@@ -208,7 +217,7 @@ leaks() {
         blobs/*|layer.tar|*/layer.tar) ;;
         *) continue ;;
       esac
-      first=$(head -c 512 "$work/layer" | LC_ALL=C tr -d ' \t\r\n' | head -c 1)
+      first=$(head -c 512 "$layer" | LC_ALL=C tr -d ' \t\r\n' | head -c 1)
       case "$first" in
         '{'|'['|'') continue ;;
       esac
@@ -220,7 +229,7 @@ leaks() {
     grep -E "$git_config_path" "$work/members" > "$work/configs" || true
     while IFS= read -r member; do
       [ -n "$member" ] || continue
-      tar -xOf "$work/layer" "$member" 2>/dev/null > "$work/config" || {
+      tar -xOf "$layer" "$member" 2>/dev/null > "$work/config" || {
         note fugaro-unreadable-git-config "/$member" CRITICAL
         echo "scan.sh: $image holds a git config this cannot read: $member" >&2
         exit 1
