@@ -41,7 +41,6 @@ func TestHardenedGitRunsNothingThePlantedConfigNames(t *testing.T) {
 	config(repo.Dir, "include.path", included)
 	config(repo.Dir, "diff.external", plant("diff"))
 	config(repo.Dir, "trailer.x.command", plant("trailer"))
-	config(repo.Dir, "merge.m.driver", plant("merge"))
 	// git 2.54's configured hooks, which core.hooksPath does not reach.
 	config(repo.Dir, "hook.x.command", plant("config-hook"))
 	for _, e := range []string{"pre-commit", "reference-transaction", "post-index-change"} {
@@ -165,6 +164,33 @@ func TestHardenedGitRefusesAForeignFilter(t *testing.T) {
 	t.Cleanup(Harden())
 	if _, err := repo.git(ctx, "status", "--porcelain"); err != nil {
 		t.Fatalf("git-lfs's own filter refused: %v", err)
+	}
+}
+
+// A merge driver or textconv command written after the run began refuses the
+// next git call, by name; one in a global file the commands will not read too.
+func TestHardenedGitRefusesALateMergeDriver(t *testing.T) {
+	for _, key := range []string{"merge.m.driver", "diff.d.textconv"} {
+		for _, global := range []bool{false, true} {
+			repo, _ := setup(t)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("GIT_CONFIG_GLOBAL", "")
+			os.Unsetenv("GIT_CONFIG_GLOBAL")
+			restore := Harden()
+			if _, err := repo.git(ctx, "status", "--porcelain"); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"config", key, "true"}
+			if global {
+				args = []string{"config", "--file", filepath.Join(home, ".gitconfig"), key, "true"}
+			}
+			testutil.Git(t, repo.Dir, args...)
+			if _, err := repo.git(ctx, "status", "--porcelain"); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s, global %v: err = %v, want a refusal naming the key", key, global, err)
+			}
+			restore()
+		}
 	}
 }
 

@@ -7,12 +7,13 @@ package gitops
 //     the process was started with GIT_CONFIG_GLOBAL naming one;
 //   - keys with a fixed name are overridden on the command line, and every
 //     credential helper but the runner's own is reset there;
-//   - keys the agent names (filter.<x>.clean, merge.<x>.driver, ...) cannot be
+//   - keys the agent names (trailer.<x>.command, hook.<x>.command, ...) cannot be
 //     overridden that way, so they are removed from the checkout's and its
 //     gitlinks' configuration before each call, and the call is refused if one
 //     stays;
-//   - a filter other than git-lfs's is never dropped, as its file would be
-//     committed unfiltered: the call is refused, naming the key;
+//   - a filter other than git-lfs's, a merge driver or a textconv command is
+//     never dropped, as git would silently do something else without it: the
+//     call is refused, naming the key;
 //   - transport and TLS keys of the checkout (http.*, url.*, a remote's proxy)
 //     are removed the same way: they would send the token to another host.
 //     The system's, an environment-named global's and the environment's own
@@ -45,6 +46,19 @@ func Hardened() bool { return hardened.Load() }
 func Harden() (restore func()) {
 	was := hardened.Swap(true)
 	return func() { hardened.Store(was) }
+}
+
+// ConfigKeyError refuses a git call over a key Fugaro will neither run nor drop.
+type ConfigKeyError struct{ Key string }
+
+func (e *ConfigKeyError) Error() string {
+	return "git config sets " + e.Key + ", which Fugaro does not run: remove it"
+}
+
+// CheckConfig refuses what a git call in r would refuse now, without one.
+func (r *Repo) CheckConfig(ctx context.Context) error {
+	_, err := r.Command(ctx, r.processEnv())
+	return err
 }
 
 // Command returns git with args in r, under env. Every git the runner runs on a
@@ -174,11 +188,9 @@ func runsACommand(key, value string) bool {
 	case "gc":
 		return name == "recentobjectshook"
 	case "diff":
-		return name == "external" || name == "command" || name == "textconv"
+		return name == "external" || name == "command"
 	case "difftool", "mergetool":
 		return name == "cmd" || name == "path"
-	case "merge":
-		return name == "driver"
 	case "gpg":
 		return name == "program" || name == "defaultkeycommand"
 	case "trailer":
@@ -221,6 +233,13 @@ func isForeignFilter(key, value string) bool {
 	return strings.Join(parts[1:len(parts)-1], ".") != "lfs" || !slices.Contains([]string{"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}, value)
 }
 
+// isDriver reports whether key is a merge driver or a textconv command.
+func isDriver(key string) bool {
+	parts := strings.Split(key, ".")
+	section, name := strings.ToLower(parts[0]), strings.ToLower(parts[len(parts)-1])
+	return len(parts) > 2 && (section == "merge" && name == "driver" || section == "diff" && name == "textconv")
+}
+
 // sanitize removes the command-running and transport keys from dir's repository
 // configuration, and from that of each gitlink checked out below it: git
 // status and diff run a git of their own in those.
@@ -233,6 +252,8 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 		return err
 	}
 	seen[real] = true
+	// A global file the commands do not read drops its drivers too.
+	noGlobal := slices.Contains(env, "GIT_CONFIG_GLOBAL="+os.DevNull)
 	read := func(env []string, args ...string) ([]byte, error) {
 		var out, stderr bytes.Buffer
 		cmd := rawGit(ctx, dir, env, args...)
@@ -253,8 +274,9 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 		f := strings.Split(string(list), "\x00")
 		for i := 0; i+1 < len(f); i += 2 {
 			key, value, _ := strings.Cut(f[i+1], "\n")
-			if f[i] != "command" && isForeignFilter(key, value) {
-				return fmt.Errorf("%s configures %s, and Fugaro runs no filter but git-lfs's", dir, key)
+			dropped := f[i] == "local" || f[i] == "worktree" || f[i] == "global" && noGlobal
+			if f[i] != "command" && isForeignFilter(key, value) || dropped && isDriver(key) {
+				return &ConfigKeyError{key}
 			}
 			if (f[i] == "local" || f[i] == "worktree") && (runsACommand(key, value) || setsTransport(key)) {
 				bad = append(bad, [2]string{"--" + f[i], key})

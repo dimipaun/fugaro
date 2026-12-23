@@ -3247,6 +3247,11 @@ func (e endClass) Unwrap() error { return e.err }
 // far enough to name anything else, which is what the fallback wrote for all
 // of them before this existed (design §3).
 func endClassOf(err error) failure.Class {
+	// Any git call can meet the key, so no one site names this class.
+	var key *gitops.ConfigKeyError
+	if errors.As(err, &key) {
+		return failure.ConfigInvalid
+	}
 	var ec endClass
 	if errors.As(err, &ec) {
 		return ec.class
@@ -4959,6 +4964,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	r.warmCaches(ctx)
+	// The last step before the first agent stage: the tool install, the warm
+	// step and the cache restore can each have written the config.
+	if err := r.repo.CheckConfig(ctx); err != nil {
+		return err
+	}
 	r.save(ctx)
 	return nil
 }
