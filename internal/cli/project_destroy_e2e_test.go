@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/runindex"
 )
 
@@ -192,7 +193,7 @@ func TestProjectDestroyInstalledEndToEnd(t *testing.T) {
 		{gcp.ProjectSecretID("aurora", "token"), map[string]string{"fugaro": "managed", "fugaro_project": "aurora", "fugaro_secret": "token"}},
 		{"fugaro_u_123_claude-oauth-token", map[string]string{"fugaro_scope": "user", "fugaro_owner_sub": "123"}},
 	} {
-		r.sm.Seed(s.id, s.labels, []byte("x"))
+		r.sm.SeedShape(s.id, s.labels, map[string]string{intake.AnnotationCreatedBy: "a@example.com"}, []byte("x"))
 		mine = append(mine, s.id)
 	}
 	theirs := gcp.ProjectSecretID("borealis", "token")
@@ -340,5 +341,25 @@ func TestProjectDestroyCreatedWithSeparateFirebaseEndToEnd(t *testing.T) {
 	db, fs := r.data(t)
 	if db || fs || r.applies(t) != 1 || len(r.buckets(t)) != 2 {
 		t.Errorf("data %v %v, applies %d, buckets %v", db, fs, r.applies(t), r.buckets(t))
+	}
+}
+
+// A lease lost while the secrets go leaves the state bucket.
+func TestProjectDestroyChecksTheLeaseBeforeTheStateBuckets(t *testing.T) {
+	r := newDestroyE2E(t)
+	id := gcp.ProjectSecretID("aurora", "token")
+	r.sm.Seed(id, map[string]string{"fugaro": "managed", "fugaro_project": "aurora", "fugaro_secret": "token"}, []byte("x"))
+	r.sm.OnDelete = func(string) {
+		r.gcs.Put(e2eStateTFB, infra.UpdateLeaseObject, []byte(`{"holder":{"command":"fugaro update"}}`))
+	}
+	out, err := r.run(t, "proj-1234\n")
+	if err == nil || !strings.Contains(err.Error(), "update lease") || !slices.Equal(r.sm.Deleted(), []string{id}) {
+		t.Fatalf("deleted %v, err = %v\n%s", r.sm.Deleted(), err, out)
+	}
+	if got := r.buckets(t); len(got) != 2 {
+		t.Errorf("buckets %v", got)
+	}
+	if _, err := os.Stat(r.path); err != nil {
+		t.Error(err)
 	}
 }

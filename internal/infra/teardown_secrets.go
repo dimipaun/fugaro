@@ -13,15 +13,19 @@ import (
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
-// fugaroSecret reports whether a secret's ID and labels are exactly what
+// fugaroSecret reports whether a secret's ID and marks are exactly what
 // Fugaro's creating code writes for project. Anything short of that is not.
-func fugaroSecret(project, id string, labels map[string]string) bool {
+func fugaroSecret(project, id string, labels, annotations map[string]string) bool {
 	if owner, ok := labels[gcp.LabelProject]; ok && owner != project {
 		return false
 	}
 	// The intake's two families, which carry no project label: the GCP project
 	// holds one installation.
 	if n, err := secretname.Parse(id); err == nil {
+		// Both creators always say who created it.
+		if annotations[intake.AnnotationCreatedBy] == "" {
+			return false
+		}
 		if n.Shared() {
 			return labels[intake.LabelScope] == string(intake.ScopeShared)
 		}
@@ -55,7 +59,7 @@ func planSecrets(ctx context.Context, c *Clients, project, gcpProject string, he
 			}
 			switch {
 			case held[id]:
-			case fugaroSecret(project, id, s.Labels):
+			case fugaroSecret(project, id, s.Labels, s.Annotations):
 				ours = append(ours, id)
 			case looks:
 				other = append(other, id)
@@ -83,7 +87,7 @@ func deleteSecrets(ctx context.Context, c *Clients, project, gcpProject string, 
 		if err != nil {
 			return fmt.Errorf("reading the secret %s: %w", id, err)
 		}
-		if !fugaroSecret(project, id, s.Labels) {
+		if !fugaroSecret(project, id, s.Labels, s.Annotations) {
 			return userErr("the secret %s changed since it was read, so it is not deleted; run this again", id)
 		}
 		if _, err := c.Secrets.Projects.Secrets.Delete(name).Context(ctx).Do(); err != nil && !notFound(err) {
