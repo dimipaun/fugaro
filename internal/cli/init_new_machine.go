@@ -42,10 +42,11 @@ func (r *initRun) installationExists(ctx context.Context, c *infra.Clients, spec
 }
 
 // resumesFirstApply is whether the installation that exists is one this setup's
-// own first apply left unfinished, to be applied as a first run: the config
-// carries setup_pending and the project carries this setup's created label. The
-// label is forgeable, so the local mark, no managed marker and the caller's own
-// IAM are what the resume also needs. A stale mark on a managed project is
+// own first apply left unfinished, to be applied as a first run: with no local
+// config, unfinishedInstall's answer; else the config carries setup_pending and
+// the project this setup's created label. The label is forgeable, so the local
+// mark, no managed marker and the caller's own IAM are what the resume also
+// needs. A stale mark on a managed project is
 // dropped (only a hand edit holds both) and the run converges as an update.
 func (e *initEngine) resumesFirstApply(ctx context.Context) (bool, error) {
 	if e.old == nil {

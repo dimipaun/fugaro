@@ -373,7 +373,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		r.warn(fmt.Sprintf("the Firebase project is the installation's own project, and its default service account(s) hold a primitive role: %s. Anything that runs as one of them (a Cloud Build build submitted without a serviceAccount, a job or function deployed without one) can reach the database, Firestore and Identity Toolkit, which nothing else in the project should reach. Remove the role (gcloud projects remove-iam-policy-binding %s --member=serviceAccount:<account> --role=roles/editor) and set the organization policy iam.automaticIamGrantsForDefaultServiceAccounts. The converge changes nothing here", strings.Join(risks, ", "), lc.GCPProject))
 	}
 	if len(admins) == 0 && len(r.budgetAdmins(lc)) == 0 {
-		return userErr("project %s has no user or group with roles/owner or roles/editor, and no --budget-admin: nobody could change a cap or a kill switch", lc.GCPProject)
+		return noBudgetAdmins(lc.GCPProject)
 	}
 	// Refused here, before the first apply, whatever the installation module
 	// accepts.
@@ -534,6 +534,10 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	// and creates it there with nothing asked, in every session this stage may
 	// run in (D3090).
 	return retryAPIOff(ctx, r.w, "the Firestore database", func() error { return r.deployFirestore(ctx, fsStep) })
+}
+
+func noBudgetAdmins(project string) error {
+	return userErr("project %s has no user or group with roles/owner or roles/editor, and no --budget-admin: nobody could change a cap or a kill switch", project)
 }
 
 // firebaseRootInputs is what the Firebase root's apply needs that its own

@@ -3929,29 +3929,71 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 	if err != nil {
 		return remote(err)
 	}
-	if (e.lc.CredentialsService == nil && credentialsServiceBlock(outs.CredentialsService) != nil) ||
-		(e.lc.Intake == nil && intakeBlock(outs.Intake) != nil) {
-		if err := r.writeConfig(ctx, e.lc, e.spec, outs, e.path, e.old, true); err != nil {
-			return err
-		}
+	if err := e.recordServices(ctx, outs); err != nil {
+		return err
 	}
 	cs := outs.CredentialsService
 	if cs == nil || cs.Account == "" || e.lc.Budget == nil || e.lc.Budget.RTDBURL == "" {
 		return nil
 	}
 	fp := cmp.Or(r.o.firebaseProject(), e.lc.Budget.FirebaseProject, e.lc.GCPProject)
-	// why is set on a wait only for the issuer's grant.
-	wait, why := r.firebaseRootWait(ctx, e.c, e.bin, e.spec.StateBucket, fp, e.lc, cs.Account)
-	if !wait || why == "" {
+	managed, ok := r.firebaseIndexesInState(ctx, e.c, e.bin, e.spec.StateBucket, fp)
+	if !ok {
+		r.warn("the token signer's issuer_minter grant was not checked: the Firebase root's state could not be read")
 		return nil
 	}
-	fmt.Fprintln(r.w, why)
+	for a := range managed {
+		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
+			return nil
+		}
+	}
+	if may, err := infra.CanMakeIAMChanges(ctx, e.c, fp); err != nil {
+		r.warn(oneLineCLI("the token signer's issuer_minter grant is missing and your IAM rights could not be read: " + err.Error()))
+		return nil
+	} else if !may {
+		r.warn("the token signer's issuer_minter grant is missing: it takes an account that may change the IAM of project " + fp)
+		return nil
+	}
+	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
 	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
 	if err != nil {
 		return initErr(err)
 	}
+	if len(admins) == 0 && len(r.budgetAdmins(e.lc)) == 0 {
+		return noBudgetAdmins(e.lc.GCPProject)
+	}
 	_, _, err = r.applyFirebaseRoot(ctx, e.c, e.bin, e.lc, e.spec, firebaseRootInputs{fp: fp, admins: admins, outs: outs, issuer: cs.Account})
 	return err
+}
+
+// recordServices adds the services' addresses to the local config. It edits the
+// file as it is, never the engine's copy: a fresh setup's copy lacks what the
+// stages before this one wrote.
+func (e *initEngine) recordServices(ctx context.Context, outs infra.InstallationOutputs) error {
+	service, intake := credentialsServiceBlock(outs.CredentialsService), intakeBlock(outs.Intake)
+	if !(e.lc.CredentialsService == nil && service != nil) && !(e.lc.Intake == nil && intake != nil) {
+		return nil
+	}
+	old, err := localcfg.ReadConfigFile(e.path)
+	if err != nil {
+		return userErr("recording the services: %v", err)
+	}
+	next, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return userErr("recording the services: %v", err)
+	}
+	if next.CredentialsService == nil {
+		next.CredentialsService = service
+	}
+	if next.Intake == nil {
+		next.Intake = intake
+	}
+	if err := e.r.writeLocalConfig(next, e.path, old, true); err != nil {
+		return err
+	}
+	e.lc.CredentialsService, e.lc.Intake = next.CredentialsService, next.Intake
+	e.r.publishSharedConfig(ctx, next)
+	return nil
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this

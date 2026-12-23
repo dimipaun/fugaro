@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // The adopted project's APIs are off until the stage enables them, so the
@@ -180,5 +181,35 @@ func TestResumedSetupKeepsAnAlertWithNoCreationFact(t *testing.T) {
 	spec, err := e.r.carriedBudget(t.Context(), e.c, infra.InstallationSpec{Project: initProject, FugaroProject: initProjectName, StateBucket: initStateBucket})
 	if err != nil || spec.CarriedBudget == nil || *spec.CarriedBudget != (infra.Budget{BillingAccount: billingAcc, Amount: 250, CurrencyCode: "EUR"}) {
 		t.Fatalf("carried %+v (%v)", spec.CarriedBudget, err)
+	}
+}
+
+// A fresh setup has no bytes of the file in hand: the services are added to
+// what the file holds, never written over it from the engine's copy.
+func TestRecordServicesKeepsWhatTheFileHolds(t *testing.T) {
+	r := newInitRig(t)
+	e := rigEngine(t, r, &initOptions{door: setupDoor.name})
+	stale := *e.lc
+	r.appendConfig(t, "policy_generation: \"7\"\nrepositories:\n  acme/app: { base_branch: trunk, github_app_id: 12345 }\n")
+	e.lc, e.old = &stale, nil
+	outs := infra.InstallationOutputs{
+		CredentialsService: &infra.CredentialsService{URL: credentialsServiceURL},
+		Intake:             &infra.IntakeService{URL: intakeServiceURL},
+	}
+	if err := e.recordServices(t.Context(), outs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CredentialsService == nil || got.Intake == nil || e.lc.CredentialsService == nil || e.lc.Intake == nil {
+		t.Fatalf("not recorded: %+v", got)
+	}
+	data, _ := localcfg.ReadConfigFile(r.cfg) // joined with the local half
+	for _, want := range []string{"policy_generation", "trunk", "12345"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s was lost:\n%s", want, data)
+		}
 	}
 }
