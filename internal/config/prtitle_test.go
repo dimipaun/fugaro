@@ -62,7 +62,7 @@ func TestTitleRuleLimits(t *testing.T) {
 		{"pattern break", "a\nb", "", "title_pattern", "line break"},
 		{"prefix control", "", "a\tb", "title_fallback_prefix", "control character"},
 		{"draft", "", "[DRAFT] ", "title_fallback_prefix", "[DRAFT]"},
-		{"marker", "", "fugaro:status ", "title_fallback_prefix", "marker"},
+		{"marker", "", "fugaro:" + "status ", "title_fallback_prefix", "marker"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantTitleProblem(t, titleRuleProblems("git.pr", tc.pattern, tc.prefix), "git.pr."+tc.key, tc.part)
