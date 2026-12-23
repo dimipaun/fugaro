@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,32 +175,36 @@ func TestCheckoutNamesOnlySkips(t *testing.T) {
 		{"one", "1 repository skipped", []string{"acme/app"}},
 		{"all", "2 repositories skipped", []string{"acme/app", "acme/web"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, app := upgradeRig(t)
-			web := repoCheckout(t, "https://github.com/acme/web.git", refreshYAML)
-			stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
-				return []repoView{viewFrom(t, app, "acme/app"), viewFrom(t, web, "acme/web")}, nil
-			})
-			t.Chdir(t.TempDir())
-			// web is at its pin, so only the skip is left to say.
-			r.appendConfig(t, "image_source: ghcr.io/dimipaun\nbase_images: {base: "+pinnedRef("base", "0.5.1")+"}\n")
-			fakeSteps(t, "", nil)
+		// behind is an upgrade run, whose stage applies; without it Check answers.
+		for _, behind := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/behind=%v", tc.name, behind), func(t *testing.T) {
+				r, app := upgradeRig(t)
+				web := repoCheckout(t, "https://github.com/acme/web.git", refreshYAML)
+				stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+					return []repoView{viewFrom(t, app, "acme/app"), viewFrom(t, web, "acme/web")}, nil
+				})
+				t.Chdir(t.TempDir())
+				// web is at its pin, so only the skip is left to say.
+				r.appendConfig(t, "image_source: ghcr.io/dimipaun\nbase_images: {base: "+pinnedRef("base", "0.5.1")+"}\n")
+				fakeSteps(t, "", nil)
 
-			e, out := checkoutEngine(t, &initOptions{yes: true})
-			e.lc, e.path, e.old = rigConfig(t, r, "acme/app", "acme/web")
-			res, err := initflow.Run(t.Context(), []initflow.Stage{&heldBefore{held: tc.held}, checkoutStageOf(t, e)}, e.options())
-			if err != nil || res.Failed != nil {
-				t.Fatalf("the loop: %v %+v\n%s", err, res.Failed, out)
-			}
-			co := stageResultOf(t, res, checkoutStageName)
-			if co.State == initflow.Changed || !co.Warned || co.Summary != tc.want {
-				t.Errorf("checkout = %+v, want unchanged, warned, %q\n%s", co, tc.want, out)
-			}
-			b := e.summaryBlock(res, report.Outcome{})
-			if len(b.Groups) != 1 || !slices.Contains(b.Groups[0].Steps, tc.want) {
-				t.Errorf("summary groups = %+v", b.Groups)
-			}
-		})
+				e, out := checkoutEngine(t, &initOptions{yes: true})
+				e.lc, e.path, e.old = rigConfig(t, r, "acme/app", "acme/web")
+				e.checkoutBehind = behind
+				res, err := initflow.Run(t.Context(), []initflow.Stage{&heldBefore{held: tc.held}, checkoutStageOf(t, e)}, e.options())
+				if err != nil || res.Failed != nil {
+					t.Fatalf("the loop: %v %+v\n%s", err, res.Failed, out)
+				}
+				co := stageResultOf(t, res, checkoutStageName)
+				if co.State == initflow.Changed || !co.Warned || co.Summary != tc.want {
+					t.Errorf("checkout = %+v, want unchanged, warned, %q\n%s", co, tc.want, out)
+				}
+				b := e.summaryBlock(res, report.Outcome{})
+				if len(b.Groups) != 1 || !slices.Contains(b.Groups[0].Steps, tc.want) {
+					t.Errorf("summary groups = %+v", b.Groups)
+				}
+			})
+		}
 	}
 }
 
