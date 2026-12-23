@@ -16,9 +16,11 @@
      "internal/config/craft.go",
      "internal/settings/registry.go",
      "internal/settings/meta_layer.go",
+     "internal/settings/registry_new_rows_test.go",
      "schemas/settings.schema.json",
      "internal/cli/project_cmd.go",
-     "internal/config/craft_max_output_test.go"
+     "internal/config/craft_max_output_test.go",
+     "internal/cli/craft_max_output_fence_test.go"
     ]
    }
   },
@@ -117,6 +119,7 @@
     "paths": [
      "internal/runner/agentenv.go",
      "internal/runner/poolchoice.go",
+     "internal/runner/recipe.go",
      "internal/runner/runner.go",
      "internal/runner/stage_max_output_test.go"
     ]
@@ -153,7 +156,8 @@
      "docs/multi-model.md",
      "internal/cli/validate.go",
      "internal/cli/validate_test.go",
-     "docs/releases/vX.Y.Z.md"
+     "docs/releases/vX.Y.Z.md",
+     "internal/config/example.yaml"
     ]
    }
   },
@@ -248,6 +252,21 @@
      "internal/gitops/harden.go",
      "internal/gitops/harden_test.go",
      "internal/runner/harden_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G6a",
+   "title": "the base image installs the runner's tools in root-owned directories",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "images/base/Dockerfile",
+     "images/base_test.go"
     ]
    }
   },
@@ -407,6 +426,16 @@
    "task": "G7",
    "needs": "G9",
    "reason": "one branch"
+  },
+  {
+   "task": "K2",
+   "needs": "K7",
+   "reason": "the hold lifts only once a raise is judged"
+  },
+  {
+   "task": "G6",
+   "needs": "G6a",
+   "reason": "the image moves the tools before the runner refuses them"
   }
  ],
  "decoupling": [],

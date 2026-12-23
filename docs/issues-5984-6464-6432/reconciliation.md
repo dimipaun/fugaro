@@ -44,6 +44,8 @@ The modules share no code or data, so the plan has no edge between them (D4920).
 - F18 (Wrong, in this document's first draft). The node's `crafts` block is decoded strictly (`DisallowUnknownFields`, `internal/projectpolicy/policy.go`), so a runner or credentials service from before this change refuses the whole node once it carries the new member. Effort met the same fact (docs/craft-effort, D4644) and is held from the publish until no job image predates the release and the credentials service runs it (`effortHeld`, `publishedCrafts` in `internal/cli/project_cmd.go`, `decideEffortHold` and `statesEffort` in `internal/cli/update_effort_publish_stage.go`). `publishedCrafts` copies a local craft whole, so the new member would be published unheld unless the hold covers it.
 - F19 (Gap). Effort is project-only through four drops, and the new key needs the same four. `craftLayers` (`internal/runner/poolchoice.go`) clears the repository's and the layer's effort before `craft.Resolve`. `craftNoEffort` (`internal/cli/craft.go`) does the same for `craft ls`. `clearEffort` and `dropEngineEffort` (`internal/config/layer.go`) drop the project layer's, its engines' included. `internal/config/retired.go` drops a repository file's effort with an ignored-key note. Without the first, a repository's `agent.crafts.<craft>.max_output_tokens` reaches `craft.Resolve` and sets its own limit.
 - F20 (Gap). `config.Craft` is also an engine's craft, so the field would exist as `engines.<engine>.crafts.<craft>.max_output_tokens` (D4928). The publish copies the local engines (`withoutEngineEffort`, `internal/cli/project_cmd.go`, is effort's strip there).
+- F22 (Gap, review round 3). `craft.Resolve` resolves each field by layer, so with engine limits dropped (D4928) an engine that picks a small-output model still gets the project craft's limit, and the gateway refuses it. The runner holds the price table (`(*run).priceTable`, `internal/runner/spend.go`) that gives the model's maximum.
+- F23 (Gap, review round 3). R3 accepts a tool only from root-owned paths, so the base image (`images/base/Dockerfile`) must install every runner tool there before R3 ships; `update` rebuilds the job images eagerly when the base image changes.
 - F21 (Wrong, in R8's first wording). The node carries no role output limit: the role keys come only from fugaro.yaml layers (`config.PolicyOf`, `internal/runner/policy.go`). So the publish cannot see a repository's tightening, and under D4924 a craft limit set for the first time can lift it.
 
 ## git-fence (#6464)
@@ -84,26 +86,29 @@ Out of this plan (D4927). This is what the reconciliation found, so the later di
 | D4927 | #6432 | (asked about the red `main` case) | Out of this spec: "a larger discussion" |
 | D4928 | An engine's craft limit (F20)? | Drop it for engines | As recommended (after review round 1): dropped on read with one note; only the local config's crafts set it |
 | D4929 | Does anything tell a repository its role tightening was overridden (D4924)? | One `fugaro validate` note | As recommended (after review round 1) |
+| D4930 | An engine picks a craft's model smaller than the craft's limit (F22)? | Cap the stage's limit at the model's maximum from the price table | As recommended (after review round 3) |
+| D4931 | A custom image keeps a runner tool only where the run's user can write (F23)? | Refuse, naming the tool | As recommended (after review round 3) |
 
 ## Resolutions
 
 - R1 (F14, the owner's ruling of 2026-12-23). A filter, merge driver or textconv command in the checkout's config that the runner would drop refuses the run immediately before its first agent stage (after the tool install, the warm step and the cache restore), as `failure.ConfigInvalid` naming the key. A key the agent writes later refuses the git call that meets it, naming the key.
-- R2 (F16). Hardening is keyed on the run being a cloud run (not local), as well as on the image's mark.
-- R3 (F15, A3). At start the runner resolves `git`, `unshare`, `mise` and `claude` only from PATH directories owned by root and writable by no group or other user. The PATH the runner's git runs with is the same, because git starts other programs itself. A tool that is missing there refuses the run, naming the tool.
+- R2 (F16). Hardening is on for a cloud run (not local), or wherever the image's mark exists.
+- R3 (F15, A3). At start the runner resolves `git`, `unshare`, `mise` and `claude` only where the file (after symlinks), its directory and every ancestor are owned by root and writable by no group or other user. The PATH the runner's git runs with is the same, because git starts other programs itself. A tool found nowhere else refuses the run with one line naming it, and so does a custom image that keeps it only where the run's user can write (D4931). The base image installs the tools in root-owned directories first (F23).
 - R4 (F13). The runner's network git sets every transport and TLS key itself: verification on, no proxy, no CA from the checkout, the per-URL and per-remote forms included (G4's brief lists them). Any of these keys in the checkout is ignored.
 - R5 (F11). The release note moves from `docs/releases/v0.47.0.md` to the next release's notes, and the SECURITY.md sentence changes once the fence holds (F17).
 - R6 (F2, F6, D4922, D4924). A stage's limit is its craft's value, else its parent craft's (`config.CraftParent`), else its role's. Both readers take it from `stageMaxOutput`; the evaluate step keeps the role's. The recipe caps (run-digest, troubleshoot) and the checkpoint stage's own limit still win where they are lower. Recipe aliasing rewrites role values only.
 - R7 (F7). The run record gains `stage_max_output`, each stage's applied limit, beside `stage_efforts`. Adding a field changes no meaning.
 - R8 (F9, F21; amended after review round 2). The node's publish classifies a craft limit against the old node's value for that craft, inherited from the parent. Setting a value where none was set is a loosening, because it can lift a repository's tightening the publish cannot see (D4924). A raise is a loosening, and so is a removal. Only a cut of a value already set is not. `grantOnly` counts it, as it counts `effortWidening`.
 - R9 (amended after review round 1, F18). The member is held from the publish exactly as effort is: no version bump, only the order D4644 set, because an older reader refuses the node loudly. The first draft said an older runner ignores the member; the strict decode says otherwise.
-- R10 (F19, D4923). The repository's and the layer's copy of the key is dropped in the three places effort's is, with the same ignored-key note.
+- R10 (F19, D4923). The repository's and the layer's copy of the key is dropped in the four places effort's is, with the same ignored-key note.
+- R12 (F22, D4930). A stage's limit is capped at its model's maximum output from the price table when that is lower. A model the table does not know keeps today's behaviour.
 - R11 (D4929). `fugaro validate` prints one line when a repository's role limit is overridden by a craft's, naming the craft. It reads the craft values from the local config on that machine; with none there, it prints nothing.
 
 ## Open tensions and items
 
-None. D4928 and D4929 were asked after review round 1 and answered.
+None. D4928 and D4929 were asked after review round 1, D4930 and D4931 after round 3, and all were answered.
 
 ## UNVERIFIED
 
-- U1. Where the release's `claude` binary sits in the job image, and whether R3's PATH keeps it. G5's first step is to read this from a built image. Settled by: that task.
+- U1 (settled in review round 3, F23): G6a places the tools before G6 ships.
 - U2. Whether the shipped GitHub App can read checks today. This is #6432's, recorded only.
