@@ -32,6 +32,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"golang.org/x/oauth2"
 )
 
@@ -494,10 +495,46 @@ func TestOrchestratorServiceConfigBuildsALauncher(t *testing.T) {
 	if _, ok := cfg.launch.(*residentLauncher); !ok {
 		t.Fatalf("the configuration carries %T, and the launcher this service builds is the resident one — the resident binding of the command's own launch path, not the daemon's", cfg.launch)
 	}
+	if cfg.upstream == nil {
+		t.Fatal("the configuration carries no upstream reader, so an item with a context is never re-issued")
+	}
 	if _, err := newResidentOrchestrator(cfg); err != nil {
 		t.Fatalf("the configuration does not build the service: %v", err)
 	}
 	if _, err := newResidentOrchestrator(orchestratorConfig{id: "aurora", db: cfg.db, log: cfg.log}); err == nil {
 		t.Fatal("a service with no launcher was built: it would read a node and refuse every re-issue it found, which is a fault nobody would see in the log")
+	}
+}
+
+// The resident pass's starter refuses an item with a context unless it is
+// handed the service's upstream reader.
+func TestOrchestratorTickStarterUpstreamIsWired(t *testing.T) {
+	at := time.Date(2026, 11, 17, 5, 0, 0, 0, time.UTC)
+	var s orchestrator.State
+	if err := json.Unmarshal([]byte(residentNodeDoc(t, at)), &s); err != nil {
+		t.Fatal(err)
+	}
+	w := &s.WorkItems[0]
+	w.Context = []string{"example/lib"}
+	w.Approved.SpecDigest = orchestrator.SpecDigest(*w)
+	s.Intents[0].SpecDigest = w.Approved.SpecDigest
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath, err := orchestrator.PathState("aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := &fakeResidentLauncher{}
+	srv, err := newResidentOrchestrator(orchestratorConfig{id: "aurora", db: &fakeOrchestratorStore{docs: map[string]string{statePath: string(raw)}, at: at},
+		launch: launch, log: runner.NewLogger(io.Discard),
+		upstream: func(context.Context, string, []string) (*runstore.Record, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, orchestratorTickPath, nil))
+	if len(launch.starts) != 1 {
+		t.Fatalf("the tick started %v", launch.starts)
 	}
 }

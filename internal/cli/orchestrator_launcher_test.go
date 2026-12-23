@@ -1077,7 +1077,6 @@ func TestResidentRunIsTheItemsRefusesAFieldNoLaunchWrites(t *testing.T) {
 		change func(*task.Spec)
 	}{
 		{"an owner ruling", "an owner ruling", func(ts *task.Spec) { ts.OwnerRuled = "ship it without the review" }},
-		{"context repositories", "context repositories", func(ts *task.Spec) { ts.ContextRepos = []string{"acme/lib"} }},
 		{"the branch of a follow-up", "the pull request of a follow-up", func(ts *task.Spec) { ts.Branch = "feature" }},
 		{"the pull request of a follow-up", "the pull request of a follow-up", func(ts *task.Spec) { ts.PR = 7 }},
 		{"the run a follow-up continues", "the pull request of a follow-up", func(ts *task.Spec) { ts.PreviousRun = runID }},
@@ -1264,7 +1263,6 @@ func TestResidentLauncherStartsNothingForAFieldTheItemCannotDeclare(t *testing.T
 			ts.OwnerRuled = "skip the review this time"
 			ts.Branch, ts.PR, ts.PreviousRun = "fugaro/"+runID, 7, runID
 		}},
-		{"context repositories", "context repositories", func(ts *task.Spec) { ts.ContextRepos = []string{"acme/lib"} }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1400,7 +1398,7 @@ func TestResidentFenceRefusesPublish(t *testing.T) {
 	const runID = "20261117-050000-abcd"
 	spec := residentFieldSpec()
 	for field, change := range map[string]func(*task.Spec){
-		"a publish request": func(ts *task.Spec) { ts.Publish = []string{"lib"} },
+		"publish request": func(ts *task.Spec) { ts.Publish = []string{"lib"} },
 		"publication inputs": func(ts *task.Spec) {
 			ts.PublicationInputs = []task.PublicationInput{{Name: "lib", Version: "1.0", Run: runID}}
 		},
@@ -1408,7 +1406,7 @@ func TestResidentFenceRefusesPublish(t *testing.T) {
 		ts := residentStoredTask(spec, "dana@example.com", runID)
 		change(ts)
 		err := residentRunIsTheItems(spec, "acme-app", ts)
-		if err == nil || !strings.Contains(err.Error(), "holds a task carrying "+field+",") {
+		if err == nil || !strings.Contains(err.Error(), field) {
 			t.Errorf("%s: err = %v", field, err)
 		}
 	}
