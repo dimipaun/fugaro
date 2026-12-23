@@ -1356,6 +1356,7 @@ flag	run	value		--publish
 flag	run	value		--recipe
 flag	run	value		--ref
 flag	run	value		--region
+flag	run	value		--release-bump
 flag	run	value		--repo
 flag	run	value		--repo-glob
 flag	run	value		--retry

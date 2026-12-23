@@ -292,7 +292,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Files: `internal/cli/run.go`, `internal/cli/followup.go`, `internal/cli/release_bump_flag_test.go` (new), `plugin/skills/landing/SKILL.md`, `website/content/cli-reference.md` (generated).
 - Interfaces: consumes S0, W1, B2.
 - Tests: `TestReleaseBumpFlagTask` (`release_bump`, the context entry once, the chain's inputs and title), `TestReleaseBumpFlagRefusals`, `TestReleaseBumpFlagRepeat`; the plugin's skill tests.
-- Command: `go run ./internal/clidoc && go test ./internal/clidoc -count=1 && go test ./internal/cli/ -run 'ReleaseBumpFlag|Docs' -count=1 && go test ./plugin/... -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
+- Command: `go run ./ee/clidoc && go test ./internal/clidoc ./ee/clidoc -count=1 && go test ./internal/cli/ -run 'ReleaseBumpFlag|Docs' -count=1 && go test ./plugin/... -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: `--release-bump` is an unknown flag.
 - Depends on: S0 (the task field), W1 (the input's `repo` and `pr`), B2 (the runner that does the try; without it the field is ignored), B6 (`followup.go`, and a bumped input drops its `pr`).
 - Commit: `feat(cli): run --pr --release-bump records a hand bump (D4947)`.

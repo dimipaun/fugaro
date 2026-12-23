@@ -85,7 +85,7 @@ func TestReleaseBumpFlagRefusals(t *testing.T) {
 }
 
 func TestReleaseBumpFlagRepeat(t *testing.T) {
-	releaseBumpFixture(t, []task.PublicationInput{pinnedInput, secondInput})
+	f := releaseBumpFixture(t, []task.PublicationInput{pinnedInput, secondInput})
 	args := bumpArgs("--release-bump", "lib", "--context", "acme/other")
 	for range 2 {
 		if _, _, err := execute(t, args...); err != nil {
@@ -95,7 +95,16 @@ func TestReleaseBumpFlagRepeat(t *testing.T) {
 	if _, _, err := execute(t, bumpArgs("--release-bump", "lib")...); err != nil {
 		t.Fatal(err)
 	}
+	if got := readSpec(t, f.cloudFixture, fuID).ContextRepos; !slices.Equal(got, []string{"acme/other", "acme/lib"}) {
+		t.Fatalf("context = %v", got)
+	}
 	if _, _, err := execute(t, bumpArgs("--release-bump", "lib-extra")...); err == nil || !strings.Contains(err.Error(), "different task") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestReleaseBumpFlagUpstreamNotAdmitted(t *testing.T) {
+	f := releaseBumpFixture(t, []task.PublicationInput{pinnedInput})
+	publishAllowOnly(t, f, "github/acme/app")
+	wantRefused(t, f.cloudFixture, "project repos add github/acme/lib", bumpArgs("--release-bump", "lib")...)
 }
