@@ -1869,3 +1869,46 @@ func TestValidateNoBuildNote(t *testing.T) {
 		t.Errorf("a workflow with a build is noted: %q", errOut)
 	}
 }
+
+// The review job runs the review stage, so its craft's limit (senior-review)
+// is what clips the artifact, not the role's.
+func TestReviewJobNotesUsesTheCraftLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, craft, role, want string
+	}{
+		{"craft below", "8192", "64000", "note: crafts.senior-review.max_output_tokens: is 8192"},
+		{"craft above a low role", "64000", "8192", ""},
+	} {
+		path := reviewInstallation(t, true, "crafts:\n  senior-review:\n    max_output_tokens: "+tc.craft+"\n",
+			"  max_output_tokens: { reviewer: "+tc.role+" }", "")
+		_, errOut, err := execute(t, "validate", path)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, errOut)
+		}
+		if strings.Contains(errOut, "verdict") != (tc.want != "") || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: stderr = %q, want %q", tc.name, errOut, tc.want)
+		}
+	}
+}
+
+func TestValidateNotesAnOverriddenRoleLimit(t *testing.T) {
+	const crafts = "crafts:\n  coder:\n    max_output_tokens: 50000\n"
+	for _, tc := range []struct {
+		name, local, agent, want string
+	}{
+		{"overridden", crafts, "  max_output_tokens: { coder: 4096 }",
+			"note: agent.max_output_tokens.coder: is overridden by the local config's craft limit: coder 50000, review 50000, merge-judge 50000"},
+		{"same figure", crafts, "  max_output_tokens: { coder: 50000 }", ""},
+		{"no role limit", crafts, "", ""},
+		{"no craft limit", "", "  max_output_tokens: { coder: 4096 }", ""},
+	} {
+		path := reviewInstallation(t, false, tc.local, tc.agent, "")
+		_, errOut, err := execute(t, "validate", path)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, errOut)
+		}
+		if strings.Contains(errOut, "is overridden by") != (tc.want != "") || !strings.Contains(errOut, tc.want) {
+			t.Errorf("%s: stderr = %q, want %q", tc.name, errOut, tc.want)
+		}
+	}
+}

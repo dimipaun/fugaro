@@ -1,12 +1,14 @@
 package runner_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -81,4 +83,27 @@ func reviewerBound(t *testing.T, written int64) string {
 	}
 	t.Fatal("the fixture has no reviewer output bound to write")
 	return ""
+}
+
+// Bootstrap keeps the recipe's cap apart from the role slots, so the node's
+// larger craft limit cannot lift it.
+func TestDigestCapBoundsACraftLimitAtTheGateway(t *testing.T) {
+	const own = "20261020-101500-aaaa"
+	g := newGW(t, reviewerBound(t, 0), "observe", "", anthropicfake.MessageOK(sonnet, pricing.Usage{Output: 10}))
+	g.setSpec(t, digestSpec(own))
+	clk := digestClock(g.harness)
+	digestRecord(t, g.bucket, repoSlug, own, clk.Now().AddDate(0, 0, -1), 1.5, nil)
+	publishPolicy(t, g, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"crafts":{"senior-review":{"max_output_tokens":100000}},"budget":{"mode":"enforce","per_run_usd":20}}`, projectpolicy.Version))
+
+	var st []int
+	rec, err := g.run(t, calling(&st, review("ship", 0), call{sonnet, 32001}, call{sonnet, 32000}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st) != 2 || st[0] == 200 || st[1] != 200 {
+		t.Fatalf("statuses = %v, want 32001 refused and 32000 admitted; reason %q", st, rec.Reason)
+	}
+	if got := envValue(g.agent.calls[0].Env, "CLAUDE_CODE_MAX_OUTPUT_TOKENS"); got != "32000" {
+		t.Errorf("the review's output pin = %q, want 32000", got)
+	}
 }
