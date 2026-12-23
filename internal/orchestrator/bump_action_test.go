@@ -233,7 +233,8 @@ func TestBumpActionPatchFields(t *testing.T) {
 }
 
 // A re-approval in review followed by a refused bump must not start the whole
-// item again beside its open pull request; a later approval still does.
+// item again beside its open pull request, and neither does a later approval,
+// which returns it to review (D4955).
 func TestBumpActionRefusedUnderNewApproval(t *testing.T) {
 	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
 	s := bumpState(t, now, 1)
@@ -252,8 +253,8 @@ func TestBumpActionRefusedUnderNewApproval(t *testing.T) {
 	}
 	later := now.Add(time.Hour)
 	s = mustApply(t, s, orchestrator.Person, "owner", later, approveOp("wi-1", digest))
-	if a := onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, caps, later)); a.Kind != orchestrator.ActionLaunch {
-		t.Fatalf("a later approval planned %s", a.Kind)
+	if got := orchestrator.Plan(s, orchestrator.RunView{}, caps, later); len(got) != 0 || s.WorkItems[0].Phase != orchestrator.PhaseReview {
+		t.Fatalf("a later approval: %s, planned %+v", s.WorkItems[0].Phase, got)
 	}
 }
 

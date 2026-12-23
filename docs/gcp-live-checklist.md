@@ -30269,6 +30269,15 @@ echo "Check 1510 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
+## Check 1575: the update summary names what changed, and nothing on a second run (the sandbox installation, never `belong`; run by you; RAN 2026-12-23)
+
+**RUN 2026-12-23: PASS**, by the owner, fugaro 0.47.0, installation `sandbox`, from `dimipaun/fugarosandbox2`.
+[`docs/update-summary/`](update-summary/implementation-plan.md), "Checks the plan takes". PASS: the first
+summary named base 0.46.0 → 0.47.0, policy version 15, required CLI 0.45.1 → 0.47.0 and 8 cloud resources,
+with none of the four retired phrases; its To do named `dimipaun/fugaro-rehearsal`'s version-1 `fugaro.yaml`
+and the edit; the second run read "43 steps unchanged" (the rehearsal item gone, its file moved to version 2
+in between); `fugaro doctor --project sandbox --all` had no `cli-below-required`.
+
 ## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
 
 **NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
@@ -30305,9 +30314,19 @@ echo "Check 1590 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; NOT RUN)
+## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; RUN 2026-12-23: PASS, step 1 not as written)
 
-**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. Project `check1591` in GCP project `fugaro-check1591` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U2.
+**RUN 2026-12-23: PASS** (steps 3 to 5), by the owner, fugaro 0.47.0, `fugaro-check1591`. `destroy` removed 71 resources and left both databases and the owner's IAM grants (D4841; the custom roles three of them name are deleted). Only `keep-me` remained, with no buckets, Run jobs or local config; both databases were empty.
+
+**Step 1 did not work as written** on a project fresh from `gcloud projects create`:
+- `setup` needed `gcloud services enable cloudresourcemanager.googleapis.com` by hand.
+- Its apply failed while the IAM API was still propagating.
+- The rerun did not resume: it wrote a local config and applied nothing.
+- `fugaro update --firebase-project` then took two runs (Firestore API propagation), and the first removed the `billingbudgets` API.
+
+A fix is being built. Check 1590 waits for that release.
+
+[`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. Project `check1591` in GCP project `fugaro-check1591` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U2.
 
 ```bash
 # === Check 1591: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30327,7 +30346,7 @@ echo "Check 1591 ready"
 
 **Restore.** `gcloud projects delete fugaro-check1591`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1422: an index in the shared registry runs on Cloud Run and Batch (`fugaro-sandbox`, `us-east5`; run by you; first half RUN 2026-12-22: PASS)
 

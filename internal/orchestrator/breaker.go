@@ -81,8 +81,13 @@ const (
 	// CycleFailed is a cycle that tried and did not get there: a start the
 	// platform refused, a report it could not read.
 	CycleFailed CycleOutcome = "failed"
-	// CycleEmpty is a cycle with nothing to do and nothing done.
+	// CycleEmpty is a cycle with work the daemon could act on and nothing done.
 	CycleEmpty CycleOutcome = "empty"
+	// CycleIdle is a cycle with no work the daemon could act on: nothing
+	// approved to start, nothing running, nothing in review. It neither counts
+	// nor clears, because a drained queue is not a daemon that spins, and
+	// counting it tripped every idle orchestrator 90 seconds after it started.
+	CycleIdle CycleOutcome = "idle"
 	// CycleInFlight is a cycle whose only news is work still going: a run this
 	// daemon started that has not reported, a wait a hook retried, or an item
 	// another orchestrator of the project holds the claim on (Skipped).
@@ -128,6 +133,7 @@ func (b *Breaker) Observe(o CycleOutcome) bool {
 	case CycleFailed, CycleEmpty:
 		b.consecutive++
 		return b.consecutive == BreakerThreshold
+	case CycleIdle:
 	case CycleProgress, CycleInFlight:
 		// A run still going is not a failure. Counting the ticks of one long
 		// run would stop a daemon that is working exactly as it should, which

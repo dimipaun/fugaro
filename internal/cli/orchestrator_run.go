@@ -893,6 +893,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn},
 		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
 		Launcher: d.launcher,
+		// The release bump's follow-up, on the pull request the item's run left.
+		FollowUp: &orchestratorFollowUpLauncher{base: d.launcher},
 		// The project's claims (D3209): the daemon takes the claim of a plan
 		// task or a backlog item before it starts the run for it and settles it
 		// when the item is finished — a plan task's claim marked finished and
@@ -1888,6 +1890,7 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			// pull request and the item it left it for is the item the report
 			// is folded into.
 			rep.PRNumber = rec.PR.Number
+			rep.Ready = rec.Outcome == runstore.OutcomeReady
 		}
 		if rec != nil && rec.Halt != nil {
 			// The halt travels whole, and the marker with it: the fold asks the
@@ -1963,7 +1966,7 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 					outcome = orchestrator.OutcomeCancelled
 				}
 				if done, o := orchestratorOutcome(fresh); done {
-					outcome = o
+					outcome, rep.Ready = o, fresh.Outcome == runstore.OutcomeReady
 				}
 				rep.Finished, rep.Outcome = true, outcome
 			}
@@ -2194,6 +2197,9 @@ func orchestratorOutcome(rec *runstore.Record) (bool, orchestrator.Outcome) {
 	case runstore.StatusPaused:
 		return false, ""
 	case runstore.StatusSucceeded:
+		if rec.Outcome == runstore.OutcomeReleasePending {
+			return true, orchestrator.OutcomeReleasePending
+		}
 		return true, orchestrator.OutcomeSucceeded
 	case runstore.StatusCancelled:
 		return true, orchestrator.OutcomeCancelled

@@ -119,6 +119,13 @@ func holdBranch(t *testing.T, f *launcherFixture, runID string) {
 	putBuildObject(t, f.cloudFixture, lock.Key(appSlug, "fugaro/"+rootID), data)
 }
 
+// A repository gone from the local config must still reach the 24h block.
+func TestOrchestratorFollowUpUnknownRepoIsBusy(t *testing.T) {
+	f, l, req := followUpFixture(t)
+	req.Spec.Repo = "acme/gone"
+	wantFollowUpBusy(t, f, l, req, "acme/gone")
+}
+
 func TestOrchestratorFollowUpRefusesNoPR(t *testing.T) {
 	f, l, req := followUpFixture(t)
 	req.Spec.PR = 0

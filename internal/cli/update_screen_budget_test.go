@@ -152,6 +152,7 @@ func TestUpdateScreenToDo(t *testing.T) {
 	e.tailResults = []tailResult{
 		{Name: "Raising the budget mode", State: initflow.Changed, Summary: "raised the budget mode", Todo: []string{"Restart sessions"}},
 		{Name: "Copying workflow secrets", State: initflow.Done},
+		{Name: "Rebuilding the run index", State: initflow.Changed, Summary: "rebuilt the run index"},
 	}
 	res := &initflow.Result{
 		Stages: []initflow.StageResult{
@@ -169,11 +170,14 @@ func TestUpdateScreenToDo(t *testing.T) {
 	for _, want := range []string{
 		"Rerun fugaro update to resume at ", "fugaro update ", "aurora (proj-1)",
 		"This machine          installed 1.2.3", "Credentials & policy  raised the budget mode",
-		"1. Restart sessions", "2. Reload", "3. Set the key", "Log: /logs/update.log", "  2 steps unchanged",
+		"1. Restart sessions", "2. Reload", "3. Set the key", "Log: /logs/update.log", "  3 steps unchanged",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the screen lacks %q:\n%s", want, got)
 		}
+	}
+	if strings.Contains(got, "rebuilt the run index") {
+		t.Errorf("the run index rebuild is named in the summary:\n%s", got)
 	}
 	if strings.Count(got, "Restart sessions") != 1 {
 		t.Errorf("a To do line given twice is listed twice:\n%s", got)

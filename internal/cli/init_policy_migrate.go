@@ -2412,7 +2412,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	if m == nil {
 		if docWritten {
-			return initflow.Outcome{Changed: true, Detail: "published the project config", Summary: "published the project config"}, nil
+			return initflow.Outcome{Changed: true, Detail: "published the project defaults", Summary: "project defaults published"}, nil
 		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}

@@ -147,7 +147,8 @@ type WorkItemOp struct {
 	// launch the follow-up from. It never writes an approval — an approval
 	// comes from work_item_approve and nowhere else — and an item that carries
 	// none is unchanged by it.
-	ClearApproval *bool `json:"clear_approval,omitempty"`
+	ClearApproval *bool      `json:"clear_approval,omitempty"`
+	Bump          *BumpState `json:"bump,omitempty"`
 }
 
 // IntentOp declares the attempt a launch is for, or records how one ended.
@@ -347,11 +348,16 @@ func outcomesOnly(s State, w *WorkItemOp) bool {
 		w.Intent.Context != nil || w.Intent.PublicationInputs != nil || w.Intent.PR != 0 || w.Intent.ReleaseBump != nil {
 		return false
 	}
+	// A bump's fold also writes its bookkeeping, note and stop.
+	bump := slices.ContainsFunc(s.Intents, func(it Intent) bool { return it.ID == w.Intent.ID && it.isBump() })
+	if !bump && (w.Note != nil || w.ClearApproval != nil || w.Bump != nil) {
+		return false
+	}
 	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
-		w.Spec != nil || w.Brief != nil || w.DependsOn != nil || w.Note != nil ||
+		w.Spec != nil || w.Brief != nil || w.DependsOn != nil ||
 		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
 		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
-		w.External != nil || w.Adopted != nil || w.ClearApproval != nil ||
+		w.External != nil || w.Adopted != nil ||
 		w.Context != nil || w.Publish != nil || w.PublicationsFrom != nil {
 		return false
 	}
@@ -440,7 +446,7 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
 	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
-		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil
+		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil || op.Bump != nil
 	if daemonOnly && a.Class != Daemon {
 		return fmt.Errorf("%w: a %s may not write a work item's phase, run id, spent approval, attempts, intent, escalation, external id, adoption or clear-approval mark", ErrActorNotAllowed, a.Class)
 	}
@@ -557,6 +563,10 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		// attempt is a person's new approval.
 		w.Approved = nil
 	}
+	if op.Bump != nil {
+		b := *op.Bump
+		w.Bump = &b
+	}
 	if op.Intent != nil {
 		if err := commitIntent(s, &w, *op.Intent, a); err != nil {
 			return err
@@ -659,6 +669,10 @@ func commitIntent(s *State, w *WorkItem, op IntentOp, a Actor) error {
 		return fmt.Errorf("%w: the attempt %s has not reported how it went, and one run at a time carries an item", ErrInvalid, safetext.OneLine(open))
 	}
 	appendIntent(s, op, approval.At, a)
+	if w.Bump != nil && (!w.Bump.Bumped || len(op.PublicationInputs) > 0) {
+		// A pinned attempt takes the prerelease again, so its bump starts over.
+		w.Bump = nil
+	}
 	w.RunID = *op.RunID
 	w.Attempts = attempt
 	w.Phase = PhaseRunning
@@ -782,7 +796,20 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	// off the intents stamped with its own At (AttemptsUnder) and not off the
 	// item's count, which runs on.
 	s.WorkItems[i].SpentApprovalAt = nil
+	reopenBump(&s.WorkItems[i])
 	return nil
+}
+
+// reopenBump returns to review an item a bump blocked, when a person approves
+// it again: its pull request is open, so it is bumped, never run afresh (D4955).
+func reopenBump(w *WorkItem) {
+	if w.Bump == nil || (w.Phase != PhaseBlocked && w.Phase != PhaseQueued) {
+		return
+	}
+	w.Phase = PhaseReview
+	if !w.Bump.Bumped {
+		w.Bump = nil
+	}
 }
 
 // applyCancel stops an item nothing is running: queued, failed or blocked —

@@ -89,7 +89,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 			kind = report.KindFailed
 		case it.state == initflow.NeedsYou || it.warned || it.undone != "":
 			kind = report.KindLeft
-		case it.state != initflow.Changed:
+		case it.state != initflow.Changed || summaryCounted[it.name]:
 			other++
 			continue
 		}
@@ -241,3 +241,7 @@ func screenLine(line string) bool {
 	}
 	return false
 }
+
+// summaryCounted are steps whose change is derived data a person never acts
+// on: the summary counts them with the unchanged steps unless they warn or fail.
+var summaryCounted = map[string]bool{"Rebuilding the run index": true}

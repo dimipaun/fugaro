@@ -27,7 +27,8 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	ctx = withServiceReadCache(withoutCheckout(ctx))
 	slug, err := l.env.repoSlug(req.Spec.Repo, checkoutOf(ctx, req.Spec.Repo))
 	if err != nil {
-		return err
+		// Busy, so a repository gone from the local config reaches the 24h block.
+		return followUpBusy(err)
 	}
 	s := runstore.Open(l.env.bucket.Bucket, slug, req.RunID)
 	stored, err := s.ReadTask(ctx)
@@ -58,7 +59,11 @@ func (f *orchestratorFollowUpLauncher) LaunchFollowUp(ctx context.Context, req o
 	if stored != nil && (stored.Branch != l.chain.Branch || stored.PR != req.Spec.PR || stored.PreviousRun != l.chain.Previous.RunID) {
 		return followUpRefused(userErr("PR #%d was updated since run %s was stored", req.Spec.PR, task.ShortRun(req.RunID)))
 	}
-	_, err = l.Launch(ctx, req.Spec, req.RunID)
+	// A failed launch is asked again, and blocked after 24h, rather than
+	// failing every cycle for ever.
+	if _, err = l.Launch(ctx, req.Spec, req.RunID); err != nil && !errors.Is(err, orchestrator.ErrFollowUpRefused) {
+		return followUpBusy(err)
+	}
 	return err
 }
 
