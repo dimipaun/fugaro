@@ -44,7 +44,7 @@ func itemPhase(t *testing.T, s orchestrator.State, id string) orchestrator.Phase
 }
 
 func TestReadyUnlock(t *testing.T) {
-	published := upRecord(runstore.Publication{Name: "lib", Status: runstore.PublicationReused})
+	published := upRecord(runstore.Publication{Name: "lib", Version: "1.0.0", Status: runstore.PublicationReused})
 	for name, tc := range map[string]struct {
 		phase    orchestrator.Phase
 		rec      *runstore.Record

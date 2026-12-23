@@ -506,13 +506,10 @@ func (p *refreshPlan) print(w io.Writer) {
 	}
 }
 
-// current: nothing for steps 2 and 4 to do, since every kind already records
-// the base it moves to and no workflow needs a build. Step 3 still reads the
-// check job.
+// current: nothing for step 2 to do, since every kind already records the base
+// it moves to. Planned builds do not count: step 4 builds nothing
+// (refreshBuilds). Step 3 still reads the check job.
 func (p *refreshPlan) current() bool {
-	if len(p.builds) > 0 {
-		return false
-	}
 	for _, k := range p.kinds {
 		if !p.atPin[k] {
 			return false

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -270,6 +271,10 @@ func TestEgressFenceClient(t *testing.T) {
 		}
 		return
 	}
+	if strings.HasPrefix(target, "http://") {
+		proxiedClient(t, target)
+		return
+	}
 	c, err := net.DialTimeout("tcp", target, 5*time.Second)
 	if err != nil {
 		t.Fatalf("dial %s: %v", target, err)
@@ -285,6 +290,25 @@ func TestEgressFenceClient(t *testing.T) {
 	}
 	if string(got) != "pong" {
 		t.Fatalf("answer = %q, want pong", got)
+	}
+}
+
+// proxiedClient is the fenced provisioning command: no route of its own, a
+// public address through the proxy, never a private one.
+func proxiedClient(t *testing.T, target string) {
+	if c, err := net.DialTimeout("tcp", "192.0.2.5:80", time.Second); err == nil {
+		c.Close()
+		t.Fatal("the fence has a route of its own")
+	}
+	for url, want := range map[string]int{target: http.StatusOK, "http://192.168.1.10/": http.StatusBadGateway} {
+		res, err := http.Get(url)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", url, res.StatusCode, want)
+		}
 	}
 }
 

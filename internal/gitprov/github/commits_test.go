@@ -2,6 +2,7 @@ package github
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -261,6 +262,24 @@ func TestTreeRefusesAPathOutsideTheRepository(t *testing.T) {
 	for _, path := range []string{"../etc", "/etc", "ci/../.."} {
 		if files, err := p.Tree(ctx, path, commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 1 << 20}); err == nil {
 			t.Errorf("Tree(%q) = %d files, want an error", path, len(files))
+		}
+	}
+}
+
+// A ref GitHub does not have is its 422; a 404 is the repository's, not the ref's.
+func TestCommitTypesOnlyAMissingRef(t *testing.T) {
+	p := contentsProvider(t, append(mintExchanges(t),
+		contentsExchange(t, "/repos/acme/web/commits/gone", 422, `{"message": "No commit found for SHA: gone"}`),
+		contentsExchange(t, "/repos/acme/web/commits/hidden", 404, `{"message": "Not Found"}`),
+		contentsExchange(t, "/repos/acme/web/commits/odd", 422, `{"message": "Validation Failed"}`),
+	)...)
+	// In the order the fixture expects the requests.
+	for _, tc := range []struct {
+		ref  string
+		want bool
+	}{{"gone", true}, {"hidden", false}, {"odd", false}} {
+		if _, err := p.Commit(ctx, tc.ref); err == nil || errors.Is(err, ErrRefNotFound) != tc.want {
+			t.Errorf("Commit(%q) = %v, want ErrRefNotFound %v", tc.ref, err, tc.want)
 		}
 	}
 }

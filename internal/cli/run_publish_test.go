@@ -64,11 +64,13 @@ func TestRunPublishRefusals(t *testing.T) {
 		{"undeclared name", "workflow web declares no publication nope", []string{"--repo", "acme/app", "--workflow", "web", "--publish", "nope", "x"}},
 		{"twice", "listed once", []string{"--repo", "acme/app", "--workflow", "web", "--publish", "api", "--publish", "api", "x"}},
 		{"review", "reviews a pull request", []string{"--repo", "acme/app", "--recipe", "review-only", "--pr", "7", "--publish", "api"}},
+		{"follow-up undeclared", "declares no publication nope", []string{"--repo", "acme/app", "--pr", "7", "--publish", "nope", "x"}},
 		{"retry", "--publish", []string{"--retry", "20261018-120000-abcd", "--publish", "api"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCloudFixture(t)
 			repoConfigWithPublications(t)
+			seedPublishRoot(t, f)
 			wantRefused(t, f, tc.want, append([]string{"run"}, tc.args...)...)
 		})
 	}
@@ -81,6 +83,9 @@ func TestRunPublishCheckModes(t *testing.T) {
 	}
 	if err := checkPublish(spec, nil); err == nil || !strings.Contains(err.Error(), "artifact") {
 		t.Fatalf("artifact mode = %v", err)
+	}
+	if err := checkPublish(&task.Spec{Publish: []string{"api"}, ReviewPRs: []int{7}}, nil); err == nil || !strings.Contains(err.Error(), "review run") {
+		t.Fatalf("review = %v", err)
 	}
 	spec.Mode, spec.ChangeSet = "", &task.ChangeSet{}
 	if err := checkPublish(spec, nil); err == nil || !strings.Contains(err.Error(), "change set") {

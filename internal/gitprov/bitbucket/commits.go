@@ -144,6 +144,10 @@ func (p *Provider) branchHash(ctx context.Context, name string) (string, error) 
 	if err := p.api.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
 		return "", err
 	}
+	// An empty body or {} is no answer, not a missing branch.
+	if page.Values == nil {
+		return "", fmt.Errorf("the branch listing for %s carries no values", pluginwire.Printable(name))
+	}
 	for _, b := range page.Values {
 		if b.Name != name {
 			continue
@@ -153,10 +157,10 @@ func (p *Provider) branchHash(ctx context.Context, name string) (string, error) 
 		}
 		return b.Target.Hash, nil
 	}
-	return "", &httpjson.StatusError{
+	return "", fmt.Errorf("%w: %w", ErrRefNotFound, &httpjson.StatusError{
 		Method: http.MethodGet, URL: path, Status: http.StatusNotFound,
 		Body: "no branch named " + pluginwire.Printable(name),
-	}
+	})
 }
 
 // Tree implements gitprov.TreeReader: the files under path, at the commit ref,

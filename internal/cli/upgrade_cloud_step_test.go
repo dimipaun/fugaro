@@ -392,7 +392,7 @@ func TestUpgradeRerunWhenCurrentIsNothingToDo(t *testing.T) {
 	fakeTerminal(t)
 	out, _, err := runCloudStep(t)
 	if err != nil || convergeRead(t, settings) != wiredAt("v0.5.1") ||
-		!strings.Contains(out, "cloud: current: no base image to pin and no image to rebuild") {
+		!strings.Contains(out, "cloud: current: no base image to pin") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if len(r.calls(t)) != 0 || len(r.ar.Requests()) != 0 {
@@ -543,7 +543,7 @@ func TestUpgradeCheckCurrentCloudIsCurrent(t *testing.T) {
 // TestUpgradeSaysTheBaseMustMoveForACopiedEntryAtTheSameVersion is B3 on
 // the check mode's offline path: an installation whose entry is the copy an
 // earlier CLI made, at this very version, still needs the migration, so
-// --check must not answer "no base image to pin and no image to rebuild"
+// --check must not answer "no base image to pin"
 // and leave it unmigrated. The reason names the shape rather than a value
 // it does not have.
 func TestUpgradeSaysTheBaseMustMoveForACopiedEntryAtTheSameVersion(t *testing.T) {
