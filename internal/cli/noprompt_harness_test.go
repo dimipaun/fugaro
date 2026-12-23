@@ -622,6 +622,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro ab":                "refuses: the edition is not in this build",
 	"fugaro apply":             "owes nothing in this world, which holds no record: the whole of what a bare run does is the answer of a run with nothing to apply, and it reaches its own body to print it",
 	"fugaro accounts":          "is a name for the twelve subcommands beside it: a bare run prints its own usage and returns",
+	"fugaro project destroy":   "refuses on a closed stdin before it reads anything: no terminal is no consent",
 	"fugaro accounts alias":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",

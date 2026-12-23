@@ -29,8 +29,10 @@ type SummaryBlock struct {
 	OtherVerb string
 	// OtherNote ends the Other line: what the screen left out, and where it is.
 	OtherNote string
-	Todo      []string
-	Log       string
+	// Note is one more line under the count, about no step.
+	Note string
+	Todo []string
+	Log  string
 	// Rerun is the closing line of a failed run (G3), printed above the block.
 	Rerun string
 	ASCII bool
@@ -86,6 +88,9 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 		fmt.Fprintln(w, "  "+s.Dim(line))
 	} else if b.OtherNote != "" {
 		fmt.Fprintln(w, "  "+s.Dim(b.OtherNote))
+	}
+	if b.Note != "" {
+		fmt.Fprintln(w, "  "+b.Note)
 	}
 	if len(b.Todo) > 0 && (len(b.Groups) > 0 || b.Other > 0 || b.OtherNote != "") {
 		fmt.Fprintln(w)

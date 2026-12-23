@@ -310,6 +310,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.commands.reports":          InProfile | InRepo,
 		"workflows.*.cache":                     InProfile | InRepo,
 		"workflows.*.secrets":                   InProfile | InRepo,
+		"workflows.*.publications":              InProfile | InRepo,
 		"workflows.*.resources.cpu":             InProfile | InRepo,
 		"workflows.*.resources.memory":          InProfile | InRepo,
 		"workflows.*.timeouts.total":            InProfile | InRepo | InOverride,
@@ -393,6 +394,7 @@ func TestExecutableKeys(t *testing.T) {
 		"workflows.*.image.skip_build_scripts",
 		"workflows.*.image.tools",
 		"workflows.*.cache.warm",
+		"workflows.*.publications",
 	}
 	got := append([]string(nil), ExecutableKeys...)
 	sort.Strings(got)

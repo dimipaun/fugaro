@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -59,6 +63,8 @@ type repoView struct {
 	// it could. It is sanitised: it can quote a branch name, a provider's own
 	// sentence or a file's first problem.
 	Unread string
+	// Throttle is set beside Unread when Bitbucket's rate limit is why.
+	Throttle *repofiles.Throttled
 }
 
 // Read reports whether the repository was read: a stage reports an unread one
@@ -99,6 +105,9 @@ type enrolledIn struct {
 	// (R21). Nil reads fresh every time, which is what a caller outside a run
 	// -- doctor, a test -- gets.
 	Memo *reposState
+	// Reads is the run's memo of what was fetched, for a step that reads a
+	// list of its own (no Memo) and must not fetch a repository again.
+	Reads *reposState
 	// ExtraPaths are the files to read beside every view's fugaro.yaml, each
 	// by its path in the repository (`.claude/settings.json`, `docs/backlog/`).
 	// A stage reads none it did not ask for, and the list is read once with
@@ -137,6 +146,12 @@ type reposState struct {
 	patterns []string
 	stages   []reportedLines
 	steps    []reportedLines
+	// reads are the repositories as fetched, by name (readOnce). It has its
+	// own lock: readOnce runs under mu (enrolledRepos) and without it (lift).
+	readMu sync.Mutex
+	reads  map[string]repofiles.Repo
+	// throttleSaid holds the rate-limit line to one per run (sayThrottle).
+	throttleSaid bool
 }
 
 // reportedLines is one report: the stage or step it is under, and the lines
@@ -164,6 +179,75 @@ func (s *reposState) notice(name string, lines []initflow.RepoLine) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.steps = append(s.steps, reportedLines{name: name, lines: slices.Clone(lines)})
+}
+
+// readOnce is repofiles.Read through the run's memo: a repository this run has
+// already fetched is not fetched again, unless it asks for an extra path that
+// read did not carry.
+func (s *reposState) readOnce(ctx context.Context, in repofiles.Input, open gitprov.Opener) ([]repofiles.Repo, []string, error) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	// With no opener Read fetches nothing and answers the list it would read.
+	list, patterns, err := repofiles.Read(ctx, repofiles.Input{Repos: in.Repos, Admits: in.Admits}, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, l := range list {
+		r, ok := s.reads[l.Repo]
+		if !ok || (r.Unread == "" && !holdsExtras(r, in.ExtraPaths)) {
+			one, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: l.Repo, Provider: l.Provider}}, ExtraPaths: in.ExtraPaths}, open)
+			if err != nil {
+				return nil, nil, err
+			}
+			// A wider read that failed must not replace a good one.
+			if ok && one[0].Unread != "" {
+				list[i] = one[0]
+				continue
+			}
+			r = one[0]
+			if s.reads == nil {
+				s.reads = map[string]repofiles.Repo{}
+			}
+			s.reads[l.Repo] = r
+		}
+		list[i] = r
+	}
+	return list, patterns, nil
+}
+
+// holds reports whether repo has already been fetched by this run.
+func (s *reposState) holds(repo string) bool {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	_, ok := s.reads[repo]
+	return ok
+}
+
+// sayThrottle prints, once per run, how many repositories Bitbucket's rate
+// limit left unread and the latest wait any of them named.
+func (e *initEngine) sayThrottle(untils []time.Time) {
+	if len(untils) == 0 {
+		return
+	}
+	e.reposState.mu.Lock()
+	said := e.reposState.throttleSaid
+	e.reposState.throttleSaid = true
+	e.reposState.mu.Unlock()
+	if said {
+		return
+	}
+	wait := "later"
+	if until := slices.MaxFunc(untils, time.Time.Compare); !until.IsZero() {
+		wait = "after " + until.Local().Format("15:04")
+	}
+	n := len(untils)
+	fmt.Fprintf(e.r.screen(), "Bitbucket rate limit reached for %d %s; retry %s\n", n, plural(n, "repository", "repositories"), wait)
+}
+
+func holdsExtras(r repofiles.Repo, paths []string) bool {
+	return !slices.ContainsFunc(paths, func(p string) bool {
+		return !slices.ContainsFunc(r.Extra, func(e repofiles.Extra) bool { return e.Path == p })
+	})
 }
 
 // enrolledRepos is the project's repositories, as every stage of `fugaro
@@ -210,6 +294,10 @@ func (s *reposState) forget() {
 	}
 	s.forgot = true
 	s.listed, s.views, s.patterns = false, nil, nil
+	// What was read stays read; what was refused is asked again.
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	maps.DeleteFunc(s.reads, func(_ string, r repofiles.Repo) bool { return r.Unread != "" })
 }
 
 // unseen are the views read now that no earlier list read.
@@ -257,7 +345,15 @@ func repoProviderOf(lc *localcfg.Config, repo string) string {
 // (updateExtraPaths): the list is read once, so a stage that asked for a path
 // of its own would otherwise be answered out of views read before it asked.
 func (e *initEngine) repos(ctx context.Context) ([]repoView, []string) {
-	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
+	views, patterns := enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
+	var throttled []time.Time
+	for _, v := range views {
+		if v.Throttle != nil {
+			throttled = append(throttled, v.Throttle.Until)
+		}
+	}
+	e.sayThrottle(throttled)
+	return views, patterns
 }
 
 // reportRepos records the lines a stage or a step after the loop reports under
@@ -355,7 +451,7 @@ func hintFirst(hint string, lines []initflow.RepoLine) []initflow.RepoLine {
 
 // serviceMoves is what a stage says once it changed the credentials service or
 // a value it serves from: the repository list and lift's plan were read through
-// the service as it was, and every later read goes through the new one. A
+// the service as it was, and what it refused is read again through the new one. A
 // preview changes nothing and says nothing.
 func (e *initEngine) serviceMoves() {
 	if e.r.o.planOnly {
@@ -364,7 +460,9 @@ func (e *initEngine) serviceMoves() {
 	e.moved = true
 	e.r.projects = nil // a lookup that failed before the move is asked again
 	e.reposState.forget()
-	if e.lift != nil {
+	// Lift's plan is read again only where it holds a repository it could not
+	// read: any other would print the same lines.
+	if e.lift != nil && (e.lift.p == nil || e.lift.p.unread || e.lift.p.skip != "") {
 		e.lift.forget()
 	}
 }

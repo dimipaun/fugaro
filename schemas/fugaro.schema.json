@@ -559,6 +559,21 @@
             }
           }
         },
+        "publications": {
+          "type": "array",
+          "description": "What a run launched with --publish may build and publish (docs/upstream-handoff). A name is in one entry only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["names", "build", "version"],
+            "properties": {
+              "names": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]+$" } },
+              "build": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "version": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+              "secrets": { "$ref": "#/$defs/workflow/properties/secrets" }
+            }
+          }
+        },
         "secrets": {
           "type": "array",
           "items": {

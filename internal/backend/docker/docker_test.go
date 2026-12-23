@@ -1,0 +1,238 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/backendtest"
+)
+
+const image = "europe-west1-docker.pkg.dev/acme/r/web@sha256:0000"
+
+// fakeDocker is the docker CLI as far as the backend speaks to it.
+type fakeDocker struct {
+	calls   [][]string
+	envs    [][]string
+	running []*inspected
+	memory  int64
+	logs    [2]string // stdout, stderr
+	runErr  error
+}
+
+type exit int
+
+func (e exit) Error() string { return "exit " + strconv.Itoa(int(e)) }
+func (e exit) ExitCode() int { return int(e) }
+
+func (f *fakeDocker) run(_ context.Context, env []string, stdout, stderr io.Writer, args ...string) error {
+	f.calls, f.envs = append(f.calls, args), append(f.envs, env)
+	switch args[0] {
+	case "run":
+		if f.runErr != nil {
+			return f.runErr
+		}
+		c := &inspected{Created: "2026-09-27T10:00:00Z"}
+		c.State.Status = "running"
+		c.Config.Labels = map[string]string{}
+		for i, a := range args {
+			switch a {
+			case "--name":
+				c.Name = "/" + args[i+1]
+			case "--label":
+				k, v, _ := strings.Cut(args[i+1], "=")
+				c.Config.Labels[k] = v
+			case "--memory":
+				c.HostConfig.Memory, _ = strconv.ParseInt(args[i+1], 10, 64)
+			}
+		}
+		f.running = append(f.running, c)
+	case "ps":
+		for _, c := range f.running {
+			fmt.Fprintln(stdout, strings.TrimPrefix(c.Name, "/"))
+		}
+	case "inspect":
+		var out []*inspected
+		for _, c := range f.running {
+			if slices.Contains(args, strings.TrimPrefix(c.Name, "/")) {
+				out = append(out, c)
+			}
+		}
+		_ = json.NewEncoder(stdout).Encode(out)
+		if len(out) < len(args)-3 {
+			fmt.Fprintln(stderr, "Error: No such container")
+			return exit(1)
+		}
+	case "stop": // --rm: a stopped container is gone
+		f.running = slices.DeleteFunc(f.running, func(c *inspected) bool { return c.Name == "/"+args[len(args)-1] })
+	case "info":
+		fmt.Fprintln(stdout, f.memory)
+	case "logs":
+		fmt.Fprint(stdout, f.logs[0])
+		fmt.Fprint(stderr, f.logs[1])
+	}
+	return nil
+}
+
+func newBackend(f *fakeDocker) *Backend {
+	return New(Options{
+		GCPProject: "acme", Region: "europe-west1", FugaroProject: "p", Machine: "dimis-mac",
+		Image: image, CPU: 4, MemoryGiB: 8,
+		JobEnv:   map[string]string{"FUGARO_BUCKET": "runs", "FUGARO_CREDENTIALS_SERVICE_URL": "https://service"},
+		RelayURL: "http://host.docker.internal:7777",
+		Run:      f.run,
+	})
+}
+
+func launchSpec() backend.LaunchSpec {
+	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug}, Workflow: backendtest.Workflow, RunID: "20260927-100000-abcd", Job: backendtest.Job}
+}
+
+func TestDockerLocalConformance(t *testing.T) {
+	backendtest.Run(t, func(t *testing.T) backend.Backend { return newBackend(&fakeDocker{}) })
+}
+
+func TestLaunchArgsAllowList(t *testing.T) {
+	f := &fakeDocker{}
+	ref, err := newBackend(f).Launch(context.Background(), launchSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "projects/acme/locations/europe-west1/machines/dimis-mac/containers/fugaro-20260927-100000-abcd"; ref.Name != want {
+		t.Errorf("name %s, want %s", ref.Name, want)
+	}
+	args := f.calls[0]
+	if args[0] != "run" || args[len(args)-1] != image {
+		t.Fatalf("argv %q: want run ... <image>", args)
+	}
+	allowed := map[string]bool{"-d": false, "--rm": false, "--name": true, "--label": true, "--memory": true, "--cpus": true, "--platform": true, "-e": true}
+	flags := map[string][]string{}
+	for i := 1; i < len(args)-1; i++ {
+		valued, ok := allowed[args[i]]
+		if !ok {
+			t.Fatalf("flag %q is not on the allow-list: %q", args[i], args)
+		}
+		v := ""
+		if valued {
+			i++
+			v = args[i]
+		}
+		flags[args[i-btoi(valued)]] = append(flags[args[i-btoi(valued)]], v)
+	}
+	for flag, want := range map[string]string{"--memory": "8589934592", "--cpus": "4", "--platform": "linux/amd64"} {
+		if got := flags[flag]; len(got) != 1 || got[0] != want {
+			t.Errorf("%s = %q, want %s", flag, got, want)
+		}
+	}
+	if !slices.Contains(flags["--label"], "fugaro.run="+backendtest.Slug+"/20260927-100000-abcd") {
+		t.Errorf("labels %q", flags["--label"])
+	}
+	env := map[string]string{}
+	for _, kv := range f.envs[0] {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	for k, want := range map[string]string{
+		"FUGARO_CREDENTIALS_SERVICE_URL": "http://host.docker.internal:7777",
+		"FUGARO_BACKEND":                 backend.DockerLocal,
+		"FUGARO_BUCKET":                  "runs",
+		backend.LocalExecutionEnv:        ref.Name,
+		backend.DeployedJobEnv:           backendtest.Job,
+	} {
+		if env[k] != want || !slices.Contains(flags["-e"], k) {
+			t.Errorf("%s = %q (passed: %t), want %q", k, env[k], slices.Contains(flags["-e"], k), want)
+		}
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func TestLaunchArgvCarriesNoSecret(t *testing.T) {
+	f := &fakeDocker{}
+	s := launchSpec()
+	s.Env = []string{"FUGARO_TICKET=the-ticket", "FUGARO_CREDENTIALS_SERVICE_URL=https://elsewhere"}
+	s.SecretEnv = []string{"FUGARO_BUDGET_TOKEN=the-seal"}
+	if _, err := newBackend(f).Launch(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(f.calls[0], " ")
+	for _, v := range []string{"the-ticket", "the-seal", "https://", "runs"} {
+		if strings.Contains(argv, v) {
+			t.Errorf("argv carries %q: %s", v, argv)
+		}
+	}
+	if !slices.Contains(f.envs[0], "FUGARO_TICKET=the-ticket") || !slices.Contains(f.envs[0], "FUGARO_BUDGET_TOKEN=the-seal") ||
+		slices.Contains(f.envs[0], "FUGARO_CREDENTIALS_SERVICE_URL=https://elsewhere") {
+		t.Errorf("env %q", f.envs[0])
+	}
+}
+
+func TestLaunchRefusals(t *testing.T) {
+	for name, change := range map[string]func(*backend.LaunchSpec, *Options, *fakeDocker){
+		"docker workflow":    func(s *backend.LaunchSpec, _ *Options, _ *fakeDocker) { s.Docker = true },
+		"name the CLI reads": func(s *backend.LaunchSpec, _ *Options, _ *fakeDocker) { s.Env = []string{"DOCKER_HOST=tcp://x"} },
+		"proxy":              func(s *backend.LaunchSpec, _ *Options, _ *fakeDocker) { s.Env = []string{"https_proxy=x"} },
+		"a platform signal":  func(s *backend.LaunchSpec, _ *Options, _ *fakeDocker) { s.Env = []string{"CLOUD_RUN_EXECUTION=x"} },
+		"image by tag":       func(_ *backend.LaunchSpec, o *Options, _ *fakeDocker) { o.Image = "repo/web:latest" },
+		"no memory":          func(_ *backend.LaunchSpec, o *Options, _ *fakeDocker) { o.MemoryGiB = 0 },
+		"no relay":           func(_ *backend.LaunchSpec, o *Options, _ *fakeDocker) { o.RelayURL = "" },
+		"the daemon said no": func(_ *backend.LaunchSpec, _ *Options, f *fakeDocker) { f.runErr = exit(125) },
+	} {
+		f, s := &fakeDocker{}, launchSpec()
+		b := newBackend(f)
+		change(&s, &b.o, f)
+		if _, err := b.Launch(context.Background(), s); !errors.Is(err, backend.ErrRejected) {
+			t.Errorf("%s: %v, want ErrRejected", name, err)
+		}
+	}
+	f := &fakeDocker{runErr: exit(1)}
+	if _, err := newBackend(f).Launch(context.Background(), launchSpec()); err == nil || errors.Is(err, backend.ErrRejected) {
+		t.Errorf("an unknown failure is ambiguous, got %v", err)
+	}
+}
+
+func TestAnotherMachineIsNotNotFound(t *testing.T) {
+	_, err := newBackend(&fakeDocker{}).Execution(context.Background(), "projects/acme/locations/europe-west1/machines/other/containers/fugaro-1")
+	if err == nil || errors.Is(err, backend.ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLogs(t *testing.T) {
+	f := &fakeDocker{logs: [2]string{
+		`2026-09-27T10:00:02Z {"message":"two","severity":"INFO","run_id":"r"}` + "\n",
+		"2026-09-27T10:00:01Z one\n",
+	}}
+	b := newBackend(f)
+	ref, err := b.Launch(context.Background(), launchSpec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, follow := range []bool{false, true} {
+		var got []string
+		err := b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name, Follow: follow}, func(e backend.LogEntry) error {
+			got = append(got, e.Message+"/"+e.Severity)
+			return nil
+		})
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, []string{"one/", "two/INFO"}) {
+			t.Errorf("follow %t: %q, %v", follow, got, err)
+		}
+	}
+	stop := errors.New("stop")
+	if err := b.Logs(context.Background(), backend.LogQuery{Execution: ref.Name}, func(backend.LogEntry) error { return stop }); !errors.Is(err, stop) {
+		t.Errorf("fn's error: %v", err)
+	}
+}

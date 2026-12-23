@@ -74,9 +74,11 @@ const Local = "local"
 // signals are tried. A Batch codec answers On from BATCH_TASK_INDEX and
 // BATCH_TASK_COUNT, which Batch injects into every task, and parses the
 // six-field job name (design §2.5). Their name shapes cannot overlap -- six
-// fields against eight, with "executions" in the Cloud Run one -- so the
-// order only decides which signal is asked first, not which name wins.
-func codecs() []Codec { return []Codec{CloudRunCodec(), BatchCodec()} }
+// fields against eight, with "executions" in the Cloud Run one and
+// "machines" in the docker-local one -- so the order only decides which signal
+// is asked first, not which name wins. Docker-local is last: its signal is a
+// variable the launcher writes, and a platform's own must win over it.
+func codecs() []Codec { return []Codec{CloudRunCodec(), BatchCodec(), DockerLocalCodec()} }
 
 // CloudRunCodec is Cloud Run's name codec: the shape this package has
 // always spoken, now named, so that the seam can carry a second one.

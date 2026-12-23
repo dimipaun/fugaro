@@ -169,6 +169,9 @@
           "description": "The plan node the item is, as `<plan>/<task>` in the shape task.PlanTaskProblem checks (D2704), the same shape and the same bound as the launch record's own field (schemas/task.schema.json). The plan import writes it, and it is part of the spec a person approves: an upsert that changes it revokes a standing approval like any other declaration. Two rules of task.PlanTaskProblem the pattern cannot carry are that a '.' or '..' element and a control character are refused."
         },
         "brief": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "context": { "type": "array", "maxItems": 5, "description": "Repositories the item's run reads: owner/name, owner/name@<ref>, or owner/name@item:<id> for another item of this document, whose repository it names. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+(@(item:[A-Za-z0-9][A-Za-z0-9_-]{0,63}|[^\\s*?\\[\\\\:@-][^\\s*?\\[\\\\:@]{0,199}))?$" } },
+        "publish": { "type": "array", "maxItems": 32, "description": "Publications the item's run publishes. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" } },
+        "publications_from": { "type": "array", "maxItems": 32, "description": "Upstream publications the run takes, each <item>:<name> of another item of this document. Part of the spec a person approves.", "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[a-z0-9-]{1,64}$" } },
         "depends_on": {
           "type": "array",
           "maxItems": 32,
@@ -243,6 +246,22 @@
       "required": ["id"],
       "additionalProperties": false,
       "properties": {
+        "context": { "type": "array", "maxItems": 5, "description": "The context entries this attempt's launch pinned.", "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+(@[0-9a-f]{40})?$" } },
+        "publication_inputs": {
+          "type": "array",
+          "maxItems": 32,
+          "description": "The upstream versions this attempt's launch pinned.",
+          "items": {
+            "type": "object",
+            "required": ["name", "version", "run"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
+              "version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$" },
+              "run": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" }
+            }
+          }
+        },
         "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}:[0-9]+$", "description": "The work item and the attempt." },
         "run_id": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
         "spec_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
