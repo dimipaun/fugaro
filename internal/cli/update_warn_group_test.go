@@ -49,3 +49,16 @@ func TestDifferentRepoNotesStaySeparate(t *testing.T) {
 		t.Errorf("notes that differ were grouped:\n%s", got)
 	}
 }
+
+func TestRepeatedRepoNoteWithNoLogStaysWhole(t *testing.T) {
+	e, out, _ := screenRun(t)
+	r := e.r
+	r.qs, r.repLog = report.NewStyle(report.Options{}), nil
+	for i := range 5 {
+		repo := fmt.Sprintf("acme/r%02d", i)
+		r.warnRepo(repo, "note: "+repo+" was not enrolled here: no policy")
+	}
+	if got := out.String(); !strings.Contains(got, "acme/r04") {
+		t.Errorf("a run with no log drops a repository:\n%s", got)
+	}
+}

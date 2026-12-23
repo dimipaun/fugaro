@@ -3649,8 +3649,8 @@ type repoNote struct {
 // until the step ends (flushWarnRepeats), so a cause every repository shares is
 // one line there; the result keeps each repository's own.
 func (r *initRun) warnRepo(repo, msg string) {
-	if r.rep == nil || r.o.planOnly || r.o.doorName() != updateDoor.name {
-		r.warn(msg) // nothing would flush a held line
+	if r.repLog == nil || r.repoDoor || r.o.planOnly || r.o.doorName() != updateDoor.name {
+		r.warn(msg) // nothing would flush a held line, or no log would keep the names
 		return
 	}
 	name := oneLineCLI(repo)
