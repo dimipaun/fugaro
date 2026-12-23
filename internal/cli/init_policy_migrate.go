@@ -3098,15 +3098,15 @@ func catalogEntries(cat *config.Catalog) []config.Entry {
 // machine does not know has no key in the new map, which is the same answer the
 // lookup gives it at the launch.
 func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config.Catalog, entry config.Entry, node *projectpolicy.Policy) (line, why string) {
-	repos, err := unadmittedRepos(ctx, e.r.bbProjects(e.lc), e.lc, node)
-	if err != nil {
-		line := "no default catalog entry written: " + oneLineCLI(err.Error())
-		return line, line
-	}
+	repos, unlooked, lookupErr := unadmittedRepos(ctx, e.r.bbProjects(e.lc), e.lc, node)
 	if len(repos) > 0 {
 		return withheldLine("no default catalog entry written: this project does not admit ", repos, "; nothing to do"),
 			fmt.Sprintf("this project does not admit %s — a repository is admitted when the project's published allow_repos names it and a profile of its provider admits it — and a repository it does not admit runs on the per-repository job its own root deploys, so the entry would be the image of that job: a checkout: baked workflow of it that writes no image of its own is refused there (unbuiltOnBaked, D1191)",
 				strings.Join(repos, ", "))
+	}
+	if len(unlooked) > 0 {
+		return withheldLine("no default catalog entry written: Bitbucket project lookup failed for ", unlooked, "; see the log"),
+			lookupErr.Error()
 	}
 	views, _ := e.repos(ctx)
 	if repos := unreadRepos(e.lc, views); len(repos) > 0 {
@@ -3175,21 +3175,25 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 // pairShared on the serving side), read here on the config this run is about to
 // publish rather than on the node: the profile's own allow_repos when it names
 // one, and the project's own enrolment otherwise.
-func unadmittedRepos(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy) ([]string, error) {
+func unadmittedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Config, node *projectpolicy.Policy) (out, unlooked []string, lookupErr error) {
 	_, used := usedProviders(lc)
-	var out []string
+	if node != nil {
+		for _, name := range config.Providers {
+			projects.Want(node.AllowRepos, used[name]...)
+		}
+	}
 	for _, name := range config.Providers {
 		for _, canonical := range used[name] {
-			admitted, err := admittedByAProfile(ctx, projects, lc, node, canonical)
-			if err != nil {
-				return nil, err
-			}
-			if !admitted {
+			ok, err := admittedByAProfile(ctx, projects, lc, node, canonical)
+			switch {
+			case err != nil:
+				unlooked, lookupErr = append(unlooked, canonical), err
+			case !ok:
 				out = append(out, canonical)
 			}
 		}
 	}
-	return out, nil
+	return out, unlooked, lookupErr
 }
 
 // unreadRepos is every repository this run was to read and read no workflows

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -152,6 +153,27 @@ func TestUnadmittedHonoursProject(t *testing.T) {
 	got, err = policyRefusedRepos(context.Background(), newBBProjects(lc), lc, nil, p)
 	if err == nil || len(got) != 0 {
 		t.Fatalf("refused %v, %v; want none and the reason", got, err)
+	}
+}
+
+// The default entry is withheld as "not admitted" only for a repository no
+// pattern admits; a failed project lookup is its own answer.
+func TestUnadmittedReposHonoursProjectPatterns(t *testing.T) {
+	const a, b = "bitbucket/ws/a", "bitbucket/ws/b"
+	p := &projectpolicy.Policy{AllowRepos: []string{"bitbucket/ws/core/*"}}
+	lc := &localcfg.Config{
+		Repos:    map[string]localcfg.Repo{"ws/a": {Provider: "bitbucket"}, "ws/b": {Provider: "bitbucket"}},
+		Profiles: map[string]config.JobProfile{"default": {}},
+	}
+	useFakeProjects(t, &fakeProjects{keys: map[string]string{a: "core", b: "archive"}})
+	got, unlooked, err := unadmittedRepos(context.Background(), newBBProjects(lc), lc, p)
+	if err != nil || len(unlooked) != 0 || !slices.Equal(got, []string{b}) {
+		t.Fatalf("unadmitted %v, unlooked %v, %v; want b alone", got, unlooked, err)
+	}
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	got, unlooked, err = unadmittedRepos(context.Background(), newBBProjects(lc), lc, p)
+	if err == nil || len(got) != 0 || !slices.Equal(unlooked, []string{a, b}) {
+		t.Fatalf("unadmitted %v, unlooked %v, %v; want both unlooked", got, unlooked, err)
 	}
 }
 
