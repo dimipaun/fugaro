@@ -1062,12 +1062,21 @@ func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error)
 		// entry names reach the person rather than a cut skip line.
 		return initflow.Status{State: initflow.Todo, Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
 	}
+	if due := s.e.images.armDue(ctx); len(due) > 0 {
+		if armHostArch != "arm64" {
+			return initflow.Status{State: initflow.Skipped, Detail: armElsewhere(due)}, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: armPlanDetail(due)}, nil
+	}
 	return initflow.Status{State: initflow.Skipped, Detail: "no catalog image to rebuild"}, nil
 }
 
 func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	set := s.e.images.staleCatalog(ctx, false)
 	if !set.any() && !set.uncertain() {
+		if due := s.e.images.armDue(ctx); len(due) > 0 && armHostArch == "arm64" {
+			return initflow.Plan{Detail: armPlanDetail(due)}, nil
+		}
 		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil
 	}
 	return initflow.Plan{Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
@@ -1077,7 +1086,12 @@ func (s *catalogImagesStage) Apply(ctx context.Context, _ initflow.Env) (initflo
 	if err := s.e.newMachineGuard(initflow.CatalogImages); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+	out, err := s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+	if err != nil {
+		return out, err
+	}
+	// After the rebuilds, so the ARM half is of the build just recorded.
+	return s.e.images.armOutcome(ctx, out), nil
 }
 
 // behindInfo is the info line of each entry whose branch is past its record

@@ -1,0 +1,181 @@
+package cli
+
+//fugaro:labels update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/image"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+const armTestImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-shared/catalog-server"
+
+var armTestX86 = "sha256:" + strings.Repeat("a", 64)
+
+type armTestRegistry struct{}
+
+func (armTestRegistry) HasManifest(context.Context, string) (bool, error) { return true, nil }
+func (armTestRegistry) Platforms(context.Context, string) (map[string]string, error) {
+	return nil, nil // latest is the single x86 image
+}
+func (armTestRegistry) Digest(context.Context, string) (string, error) {
+	return "sha256:" + strings.Repeat("b", 64), nil
+}
+func (armTestRegistry) AMD64Digest(context.Context, string) (string, error) { return armTestX86, nil }
+
+type armRig struct {
+	s       *imagesStage
+	out     *syncBuf
+	calls   []string
+	leases  string
+	noBuild bool // docker buildx is missing
+	onBuild func()
+}
+
+func newArmRig(t *testing.T, definition string) *armRig {
+	t.Helper()
+	withVersion(t, "0.9.0")
+	r := &armRig{leases: t.TempDir()}
+	records := t.TempDir()
+	e, out := stageEngine(t, "", nil)
+	e.lc = &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: "us-east5",
+		Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"default"}}},
+		ImageCatalog: &config.Catalog{Entries: []config.Entry{
+			{Name: "server", Source: config.Source{Kind: config.SourceDockerfile, Repo: "acme/app", Path: "Dockerfile"}},
+		}}}
+	r.s, r.out = &imagesStage{e: e}, out
+
+	bucket, err := blobx.Open(t.Context(), "file://"+records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bucket.Close() })
+	sum := sha256.Sum256([]byte(definition))
+	rec, _ := json.Marshal(imagecheck.CatalogRecordState{Version: 1, Entry: "server", Image: armTestImage, ImageDigest: armTestX86,
+		SourceCommit: strings.Repeat("1", 40), DefinitionSHA256: hex.EncodeToString(sum[:]), BaseRef: "base:0.9.0"})
+	recKey, _ := gcp.CatalogRecordKey("server")
+	defKey, _ := config.CatalogDockerfileKey("server")
+	for k, v := range map[string][]byte{recKey: rec, defKey: []byte(definition)} {
+		if _, err := bucket.Create(t.Context(), k, v, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	prevRecords, prevLease, prevReg := openRecordBucket, openCatalogLeaseBucket, catalogRegistry
+	prevArch, prevRun, prevToken, prevAuth := armHostArch, armRunner, armGitToken, armAuth
+	t.Cleanup(func() {
+		openRecordBucket, openCatalogLeaseBucket, catalogRegistry = prevRecords, prevLease, prevReg
+		armHostArch, armRunner, armGitToken, armAuth = prevArch, prevRun, prevToken, prevAuth
+	})
+	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+records) }
+	openCatalogLeaseBucket = func(ctx context.Context, _ *localcfg.Config) (*blobx.Bucket, error) {
+		return blobx.Open(ctx, "file://"+r.leases)
+	}
+	catalogRegistry = func() catalogRegistryReader { return armTestRegistry{} }
+	armHostArch = "arm64"
+	armGitToken = func(context.Context, *localcfg.Config, string) (string, error) { return "t", nil }
+	armAuth = func(context.Context, string) ([]string, func(), error) { return nil, func() {}, nil }
+	armRunner = func(_ context.Context, c image.Cmd) error {
+		args := strings.Join(c.Args, " ")
+		r.calls = append(r.calls, args)
+		switch {
+		case r.noBuild && args == "buildx version":
+			return errors.New("unknown command")
+		case strings.HasSuffix(args, "image selftest"):
+			rep := image.Report{Passed: true}
+			for _, n := range []string{"no-setuid", "no-setgid", "no-file-caps"} {
+				rep.Checks = append(rep.Checks, image.Check{Name: n, OK: true})
+			}
+			return json.NewEncoder(c.Stdout).Encode(rep)
+		case strings.HasPrefix(args, "push ") && r.onBuild != nil:
+			r.onBuild()
+		}
+		return nil
+	}
+	return r
+}
+
+func (r *armRig) run(t *testing.T) string {
+	t.Helper()
+	return r.s.armOutcome(t.Context(), initflow.Outcome{Detail: "No changes"}).Detail
+}
+
+func (r *armRig) pushed() bool {
+	return strings.Contains(strings.Join(r.calls, "\n"), "push "+armTestImage+":latest-arm64")
+}
+
+const armDefinition = "FROM scratch\nCOPY --from=fugaro-checkout / /work/repo\n"
+
+func TestArmHalfBuiltForStaleEntry(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	if got := r.run(t); got != "server: ARM half built" || !r.pushed() {
+		t.Fatalf("%q\n%s", got, strings.Join(r.calls, "\n"))
+	}
+}
+
+func TestArmHalfHoldsLease(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	b, err := blobx.Open(t.Context(), "file://"+r.leases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	key := leaseKey(t, "server")
+	held := false
+	r.onBuild = func() { _, held, _ = imagecheck.ReadLease(t.Context(), b, key) }
+	r.run(t)
+	if _, after, _ := imagecheck.ReadLease(t.Context(), b, key); !held || after {
+		t.Fatalf("lease held during the build %v, after it %v", held, after)
+	}
+	if _, err := imagecheck.TakeLease(t.Context(), b, imagecheck.NewLease("server", "other", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	r.calls = nil
+	if got := r.run(t); !strings.Contains(got, "holds its build lease") || r.pushed() {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestArmHalfSkippedOffArm(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	armHostArch = "amd64"
+	if got := r.run(t); !strings.Contains(got, "ARM Mac") || len(r.calls) != 0 {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+}
+
+func TestArmHalfSkippedForNonOperator(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	openCatalogLeaseBucket = func(context.Context, *localcfg.Config) (*blobx.Bucket, error) { return nil, nil }
+	if got := r.run(t); !strings.Contains(got, "operators only") || r.pushed() {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestArmHalfNoBuildxSkips(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	r.noBuild = true
+	if got := r.run(t); !strings.Contains(got, "buildx") || r.pushed() {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestArmHalfSkipsBuildSecrets(t *testing.T) {
+	r := newArmRig(t, "FROM scratch\nRUN --mount=type=secret,id=npm true\n")
+	if got := r.run(t); !strings.Contains(got, "server: no ARM half") || !strings.Contains(got, "secret") || r.pushed() {
+		t.Fatalf("%q", got)
+	}
+}
