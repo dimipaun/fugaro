@@ -206,6 +206,9 @@ const (
 	// on each; it never pushes and never opens or edits a pull request of
 	// its own.
 	OutcomeReviewed Outcome = "reviewed"
+	// OutcomeReleasePending is a bump try that found no release yet: it wrote
+	// nothing to the pull request, so its state stands (docs/prerelease-wait).
+	OutcomeReleasePending Outcome = "release_pending"
 )
 
 // PRRef identifies the run's pull request.
@@ -1700,6 +1703,31 @@ func PublicationEnvName(name string) string {
 	return "FUGARO_PUBLICATION_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_VERSION"
 }
 
+// WaitsOn is an upstream pull request a run built on: what it used, not the
+// upstream's state now, which a reader asks the host (docs/prerelease-wait).
+type WaitsOn struct {
+	Repo        string `json:"repo"`
+	PR          int    `json:"pr"`
+	Publication string `json:"publication"`
+	Version     string `json:"version"`
+	Run         string `json:"run"`
+}
+
+// Bump is a publication input whose prerelease pin a run replaced.
+type Bump struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+	// To is empty when By is BumpByAgent: Fugaro reads no build file.
+	To string `json:"to,omitempty"`
+	By string `json:"by"`
+}
+
+// Who found the released version (Bump.By).
+const (
+	BumpByReleased = "released" // the upstream's released commands
+	BumpByAgent    = "agent"
+)
+
 // Record is result.json, the run record (design §4.6).
 type Record struct {
 	Version  int    `json:"version"`
@@ -1911,6 +1939,8 @@ type Record struct {
 	// Publications is what the run published, one entry per name
 	// (docs/upstream-handoff). Absent for a run that published nothing.
 	Publications []Publication `json:"publications,omitempty"`
+	WaitsOn      []WaitsOn     `json:"waits_on,omitempty"`
+	Bumped       []Bump        `json:"bumped,omitempty"`
 	// Rigor is the mode the run resolved, the layer that decided it, the
 	// areas that matched and the moment of the run each was known at
 	// (docs/rigor-modes/implementation-plan.md T1.2, D22, D24, D25). Absent
