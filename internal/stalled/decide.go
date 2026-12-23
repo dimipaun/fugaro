@@ -215,11 +215,10 @@ type Run struct {
 	// no class, and it is never one class of two.
 	Class failure.Class
 	// Outcome is the state the run left the pull request in, in runstore's
-	// own words. Only the review run is read here: it read a pull request it
-	// may not push to, so it is not an attempt and spends none of the
-	// allowance (CLAUDE.md, the five states). An outcome this build does not
-	// know is an attempt, so a word from a newer build can never be a way
-	// around the allowance.
+	// own words. A review and a release_pending bump try push nothing, so
+	// neither is an attempt (Attempt). An outcome this build does not know is
+	// an attempt, so a word from a newer build can never be a way around the
+	// allowance.
 	Outcome runstore.Outcome
 	// Verified is whether the run left the pull request's final commit
 	// verified — failure.ClassForVerify answering with no class at all.
@@ -262,7 +261,9 @@ func Decide(pr PR) Decision {
 		if pr.SecurityPath {
 			return stop(ReasonSecurityPath, "", "")
 		}
-		return Decision{Kind: Land, Reason: ReasonVerifiedAndShipped}
+		if bumpShipped(pr.Runs) {
+			return Decision{Kind: Land, Reason: ReasonVerifiedAndShipped}
+		}
 	}
 	if len(attempts) >= MaxAttempts {
 		previous := attempts[len(attempts)-2]
@@ -290,6 +291,19 @@ func attemptsOf(runs []Run) []Run {
 		attempts = append(attempts, run)
 	}
 	return attempts
+}
+
+// bumpShipped reports whether no bump run since the last attempt left the pull
+// request unfit to land: the newest one, if any, is verified and shipped. A
+// bump that found no release pushed nothing.
+func bumpShipped(runs []Run) bool {
+	for _, run := range slices.Backward(runs) {
+		if run.Outcome == runstore.OutcomeReviewed || run.Outcome == runstore.OutcomeReleasePending {
+			continue
+		}
+		return !run.ReleaseBump || run.Verified && run.Verdict == runstore.VerdictShip
+	}
+	return true
 }
 
 // stop is the one decision that acts on nothing.

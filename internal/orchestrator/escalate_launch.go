@@ -263,7 +263,7 @@ func (c *cycle) escalate(ctx context.Context) error {
 // and a write replaces the node the item came from.
 func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bool) error {
 	w, ok := c.state.Item(id)
-	if !ok || w.Phase.Done() {
+	if !ok || w.Phase.Done() || c.waiting[claimKey(c.state.AgentID, w)] {
 		return nil
 	}
 	if _, open := openIntentOf(c.state, w.ID); open {

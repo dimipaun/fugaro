@@ -272,3 +272,29 @@ func TestDecideSkipsBumpTries(t *testing.T) {
 		}
 	}
 }
+
+// TestDecideLandsOnlyAfterAGoodBump: a bump run after the last attempt holds
+// the landing unless it too is verified and shipped.
+func TestDecideLandsOnlyAfterAGoodBump(t *testing.T) {
+	shipped := Run{Outcome: runstore.OutcomeDraft, Verified: true, Verdict: runstore.VerdictShip}
+	good := shipped
+	good.ReleaseBump = true
+	bad := Run{Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft, ReleaseBump: true}
+	pending := Run{Outcome: runstore.OutcomeReleasePending, ReleaseBump: true}
+	review := Run{Outcome: runstore.OutcomeReviewed}
+	for name, tc := range map[string]struct {
+		runs []Run
+		want Kind
+	}{
+		"failed bump":          {[]Run{shipped, bad}, Launch},
+		"failed then skipped":  {[]Run{shipped, bad, pending, review}, Launch},
+		"good bump":            {[]Run{shipped, bad, good, review}, Land},
+		"only pending":         {[]Run{shipped, pending}, Land},
+		"bad bump, then fixed": {[]Run{shipped, bad, shipped}, Land},
+		"allowance spent":      {[]Run{shipped, shipped, bad}, Stop},
+	} {
+		if got := Decide(PR{Runs: tc.runs}); got.Kind != tc.want {
+			t.Errorf("%s: %+v, want %s", name, got, tc.want)
+		}
+	}
+}

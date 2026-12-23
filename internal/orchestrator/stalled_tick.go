@@ -218,8 +218,14 @@ func (c *cycle) stalledItem(ctx context.Context, id string) error {
 	default:
 		if d.Reason == stalled.ReasonUpstream {
 			// Only waiting: nothing is recorded and a later tick looks again. The
-			// item is held so this cycle's plan starts no fresh run for it.
-			c.held[claimKey(c.state.AgentID, w)] = true
+			// item is held so this cycle's plan and ladder start no run for it.
+			key := claimKey(c.state.AgentID, w)
+			c.held[key] = true
+			if c.waiting == nil {
+				c.waiting = map[string]bool{}
+			}
+			c.waiting[key] = true
+			c.rep.Waited++
 			return nil
 		}
 		return c.stalledStop(ctx, w, stalledStopNote(d, read), stalledStopQuestion(w, d, read.Runs))
