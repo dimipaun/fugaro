@@ -308,7 +308,7 @@ func TestUpdateHoldsEffortWhileACatalogImageIsStale(t *testing.T) {
 	if node := convergeNode(t, r); node.Crafts != nil && node.Crafts.Coder.Effort != "" {
 		t.Errorf("the node carries effort %q while a catalog image predates the release", node.Crafts.Coder.Effort)
 	}
-	if !strings.Contains(out+errOut, "craft efforts stay") {
+	if !strings.Contains(out+errOut, "craft efforts and limits stay") {
 		t.Errorf("the update does not say the effort is held:\n%s%s", out, errOut)
 	}
 }
