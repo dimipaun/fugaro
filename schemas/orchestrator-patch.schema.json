@@ -182,6 +182,17 @@
           "type": "boolean",
           "description": "Set on an item the daemon wrote for a run already in flight when it took that run's id over (D2702). The daemon's alone to write, and bookkeeping: it says how the item entered the node rather than what the work is, so it moves no digest and the ladder skips every rung that merges for such an item until a person approves it."
         },
+        "bump": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where the item's release bump stands, written by the daemon's fold.",
+          "properties": {
+            "tries": { "type": "integer", "minimum": 0 },
+            "next_at": { "type": "integer", "minimum": 0 },
+            "done": { "type": "boolean" },
+            "bumped": { "type": "boolean" }
+          }
+        },
         "clear_approval": {
           "type": "boolean",
           "description": "Set by the daemon to take a standing approval off an item it has stopped: the stalled-pull-request step records a stop as a note and a question, and an item a plan could still start from (queued, failed, blocked) must not be started by that plan in the same cycle — with nothing left to approve an attempt, the plan finds no action (D3623). The daemon's alone to write. It never changes the digest: the approval's own record is what moves, and the item's spec is not touched."
@@ -281,7 +292,7 @@
           }
         },
         "outcome": {
-          "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned"],
+          "enum": ["succeeded", "failed", "refused", "cancelled", "abandoned", "release_pending"],
           "description": "Sent alone, on a later patch, to record how an already declared attempt ended: a declaration carries no outcome, and an outcome alone re-declares nothing."
         }
       }

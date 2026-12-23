@@ -16,6 +16,9 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -45,6 +48,9 @@ type RunReport struct {
 	// the record: one attempt left one pull request, and both readers of that
 	// fact read it from the report.
 	PRNumber int
+	// Ready is whether the record says the run left its pull request ready,
+	// which is what tells a bump that replaced its pin from one left a draft.
+	Ready bool
 	// WorkspaceRefusal is the marker the run's record carries when the
 	// workspace's own credentials service refused it, and which of the
 	// workspace's refusals it was (runstore.Halt.WorkspaceRefusal, O19). It is
@@ -146,6 +152,9 @@ func foldPhase(o Outcome, leftPR bool) (Phase, bool) {
 		return PhaseFailed, true
 	case OutcomeCancelled:
 		return PhaseCancelled, true
+	case OutcomeReleasePending:
+		// Only a bump is told to report it, and its pull request is open.
+		return PhaseReview, true
 	}
 	return "", false
 }
@@ -225,13 +234,15 @@ func viewOf(reports []RunReport) RunView {
 // A phase that does not is left alone rather than refused: the item was moved
 // by somebody else while the run was going, and the outcome is still the thing
 // to record, because it is what stops the attempt from being re-issued.
-func foldOps(s State, reports []RunReport) ([]Op, []Notification, error) {
+//
+// A bump's end is foldBump's: its item waits in review throughout. folded
+// counts the attempts, which a draft bump's question makes fewer than the ops.
+func foldOps(s State, reports []RunReport, now time.Time) (ops []Op, folded int, notes []Notification, err error) {
 	byRun := make(map[string]RunReport, len(reports))
 	for _, r := range reports {
 		byRun[r.RunID] = r
 	}
-	var ops []Op
-	var notes []Notification
+	asked := false
 	for _, it := range s.Intents {
 		if it.Outcome != "" {
 			continue
@@ -249,17 +260,43 @@ func foldOps(s State, reports []RunReport) ([]Op, []Notification, error) {
 		}
 		phase, known := foldPhase(r.Outcome, r.PRNumber > 0)
 		if !known {
-			return nil, nil, fmt.Errorf("%w: the run %q reported %q for the attempt %q, and that is not an outcome a run reports",
+			return nil, 0, nil, fmt.Errorf("%w: the run %q reported %q for the attempt %q, and that is not an outcome a run reports",
 				ErrInvalid, safetext.OneLine(it.RunID), safetext.OneLine(string(r.Outcome)), safetext.OneLine(it.ID))
 		}
 		outcome := r.Outcome
 		op := WorkItemOp{ID: w.ID, Intent: &IntentOp{ID: it.ID, Outcome: &outcome}}
-		if !w.Phase.Done() && w.Phase.CanMoveTo(phase) {
-			op.Phase = &phase
+		var question *DecisionOp
+		switch {
+		case !it.isBump():
+			if !w.Phase.Done() && w.Phase.CanMoveTo(phase) {
+				op.Phase = &phase
+			}
+		case w.Phase == PhaseReview:
+			// An item whose pull request merged or closed meanwhile is past this.
+			question = foldBump(&op, w, it, r, now)
+		}
+		if question != nil {
+			if asked {
+				// One question a patch (foldWrite); the next tick folds this one.
+				continue
+			}
+			if _, stands := s.Decision(question.ID); stands {
+				// A later draft is news too, under an id of its own attempt's.
+				question.ID = stalledQuestionID(fmt.Sprintf("%s-%d", w.ID, IntentAttempt(it.ID)))
+				if _, taken := s.Decision(question.ID); taken {
+					question = nil
+				}
+			}
 		}
 		ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
+		folded++
 		notes = append(notes, noticeForRun(it.RunID, w.Title, r, outcome))
-		if len(ops) >= MaxOps {
+		if question != nil {
+			asked = true
+			ops = append(ops, Op{Op: OpDecisionAdd, Decision: question})
+			notes = append(notes, Notification{Kind: NotifyDecisionNeeded, Subject: question.ID, Text: question.Question})
+		}
+		if len(ops) >= MaxOps-1 {
 			// One op per finished attempt, and a patch carries at most MaxOps:
 			// the rest are folded by the next tick, which is what level
 			// triggered means. This release's MaxIntents is what makes the
@@ -268,5 +305,62 @@ func foldOps(s State, reports []RunReport) ([]Op, []Notification, error) {
 			break
 		}
 	}
-	return ops, notes, nil
+	return ops, folded, notes, nil
+}
+
+// bumpRetry and maxBumpTries are D4944's.
+const (
+	bumpRetry    = 15 * time.Minute
+	maxBumpTries = 8
+)
+
+// foldBump writes on op what a bump's end does to an item in review (R11), and
+// returns the question a draft asks (D4952). Every block and stop clears the
+// approval: one given while the bump ran would start a fresh run beside the
+// open pull request.
+func foldBump(op *WorkItemOp, w WorkItem, it Intent, r RunReport, now time.Time) *DecisionOp {
+	var b BumpState
+	if w.Bump != nil {
+		b = *w.Bump
+	}
+	op.Bump = &b
+	clearApproval := true
+	block := func(note string) {
+		blocked := PhaseBlocked
+		op.Phase, op.Note, op.ClearApproval = &blocked, &note, &clearApproval
+	}
+	switch r.Outcome {
+	case OutcomeReleasePending:
+		b.Tries++
+		b.NextAt = now.Add(bumpRetry).Unix()
+		if b.Tries >= maxBumpTries {
+			var waited []string
+			for _, in := range it.PublicationInputs {
+				if slices.ContainsFunc(it.ReleaseBump, func(x ReleaseBump) bool { return x.Name == in.Name }) {
+					waited = append(waited, in.Name+" "+in.Version)
+				}
+			}
+			block(fmt.Sprintf("no release of %s after %d tries; the pin is not replaced", strings.Join(waited, ", "), b.Tries))
+		}
+	case OutcomeSucceeded:
+		b.Done = true
+		if r.Ready {
+			b.Bumped = true
+			return nil
+		}
+		flags := ""
+		for _, x := range it.ReleaseBump {
+			flags += " --release-bump " + x.Name
+		}
+		question := fmt.Sprintf("The bump of %s left pull request %d a draft. Fix it, then: fugaro run --pr %d --repo %s%s", w.ID, it.PR, it.PR, w.Repo, flags)
+		note := "the bump left the pull request a draft"
+		op.Note, op.ClearApproval = &note, &clearApproval
+		// The stalled step's id, so it asks no second question of this stop.
+		return &DecisionOp{ID: stalledQuestionID(w.ID), Question: question, WaitingOn: OnPerson}
+	case OutcomeRefused:
+		block(fmt.Sprintf("the bump run %s was halted (%s)", it.RunID, r.Halt.Reason))
+	default:
+		block(fmt.Sprintf("the bump run %s ended %s", it.RunID, r.Outcome))
+	}
+	return nil
 }
