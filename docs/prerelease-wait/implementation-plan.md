@@ -285,7 +285,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, independent review and the owner's word (the resident fence).
 
 ### D1: documentation
-- Acceptance: `docs/upstream-handoff/usage.md` documents `released`, the bump, the retries and `release_pending`; `SECURITY.md` names F13's reach (another repository's default-branch commands in the downstream's job: no credential and a fresh `HOME`, but the checkout and the gateway's socket on the filesystem, as the downstream's tests already give the upstream's published code), and `go run ./internal/clidoc` regenerates the website page; the README of this folder moves its status; the Docs tests and the website check pass.
+- Acceptance: `docs/upstream-handoff/usage.md` documents `released`, the bump, the retries and `release_pending`; `SECURITY.md` names F13's reach (another repository's default-branch commands in the downstream's job: no credential and a fresh `HOME`, but the checkout and the gateway's socket on the filesystem, as the downstream's tests already give the upstream's published code; on a Vertex run that socket serves model calls with no token, priced and capped by the run's ledger, U4), and `go run ./internal/clidoc` regenerates the website page; the README of this folder moves its status; the Docs tests and the website check pass.
 - Files: `docs/upstream-handoff/usage.md`, `SECURITY.md`, `website/content/security.md` (generated), `docs/prerelease-wait/README.md`.
 - Interfaces: describes B2, B4, B8.
 - Tests: the Docs tests; `website/` check.
