@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -167,9 +168,15 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			requestRefused+"the ask is not one JSON object of this route's fields: "+err.Error())
 		return
 	}
-	if req.Placement != "" {
+	local := req.Placement == identitywire.PlacementLocal
+	if local && caller.Class != identitywire.ClassPerson {
+		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalCallerNotAdmitted, ReasonNotAdmitted,
+			"only a person may ask for a local run's ticket")
+		return
+	}
+	if local && (req.Account != "" || req.Job != "") {
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"this service issues no ticket for a local run yet")
+			requestRefused+"a local run's ask names no account and no job")
 		return
 	}
 	if req.Job != "" && !s.cfg.Identity.BatchEnabled {
@@ -286,7 +293,13 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
-	admitted, why, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Workflow, req.Account, req.ProfileJob)
+	// A local run has no job account, and is held to the profile job mapping as
+	// a cloud run is: its claims carry the same fpj (RunScope).
+	account := req.Account
+	if local {
+		account = ProfileJobAccountID + "@" + s.installationAccountDomain()
+	}
+	admitted, why, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Workflow, account, req.ProfileJob)
 	if err != nil {
 		// The published policy could not be read, so F4's arm could not be
 		// judged. It is this service's own failure and never a caller who is
@@ -339,6 +352,19 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		}
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
+	}
+	if local {
+		why, err := s.localRunRefusal(ctx, sc, req.Slug, repo)
+		if err != nil {
+			s.log.Error("credsvc: a local run's ask could not be judged", "repository", req.Slug, "error", err)
+			s.refuseTicket(ctx, w, caller, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable,
+				"whether this repository may run locally could not be read, so no ticket is issued")
+			return
+		}
+		if why != "" {
+			s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+why)
+			return
+		}
 	}
 	// The claims the record will carry (R3): the signer's own rules are applied
 	// HERE, because what the record holds is exactly what the service signs at
@@ -424,7 +450,8 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// what the registration's id is later written on and what the claim is
 		// held to (D3114). Empty for a Cloud Run launch, whose record is then the
 		// record of the release behind.
-		Job: req.Job,
+		Job:       req.Job,
+		Placement: req.Placement,
 	}
 	// The store decides the facts of the record that are the record's own, from
 	// the node as it stands (identity_record.go's Put): whose record this run
@@ -488,6 +515,43 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		"run", req.Run, "repository", req.Slug, "account", req.Account,
 		"caller", caller.Address, "class", string(caller.Class), "expires_at", ticketExpiry(rec))
 	writeSlipAnswer(w, body)
+}
+
+// localRunRefusal is why the repository may not run on a person's machine, or
+// "" where it may: local_runs.mode is off (D4539), or a workspace's service
+// serves one of its credentials, which the relay does not reach. A policy or
+// route that cannot be read is an error, never a yes.
+func (s *Server) localRunRefusal(ctx context.Context, sc Scope, slug, repo string) (string, error) {
+	reader := sc.Policy()
+	if reader == nil {
+		return "", errors.New("no policy reader")
+	}
+	p, _, err := reader.Shared(ctx)
+	if err != nil {
+		return "", err
+	}
+	if p.LocalRunsFor(repo) == projectpolicy.LocalRunsOff {
+		return "local runs are off for this repository (local_runs.mode)", nil
+	}
+	db, ok := s.cfg.DB.(Getter)
+	if !ok {
+		return "", errors.New("the credential route cannot be read")
+	}
+	var raw json.RawMessage
+	found, err := db.Get(ctx, creds.RoutePath(slug), &raw)
+	if err != nil || !found {
+		return "", err
+	}
+	route, _, err := creds.DecodeRoute(raw)
+	if err != nil {
+		return "", err
+	}
+	for _, kind := range creds.Kinds {
+		if route.Holder(kind) == creds.HolderWorkspace {
+			return "a workspace's credentials service serves this repository, so it cannot run locally", nil
+		}
+	}
+	return "", nil
 }
 
 // refuseTicket answers one refusal of the ticket route and records it, in the

@@ -1560,24 +1560,24 @@ func (p *workspacePublication) confirm(cmd *cobra.Command, yes bool, w io.Writer
 }
 
 // confirmWidening is confirmStageWrite where the write is the group's own
-// membership (D1555): the banner and what this program does with the document
-// are the same, and the question a session with no terminal leaves behind is
+// membership (D1555): what this program does with the document is the same, and the question a session with no terminal leaves behind is
 // not. What answers for a widening is the owner's own session — a person at a
 // real terminal confirms it by being there, and nothing is typed at them
 // (D1540) — so the arms are --ask's [y/N], the person themselves, and the
 // refusal. --yes is not among them: a flag is not who is in the group.
 //
 // why is what this write admits, and it is the refusal's own sentence; the
-// caller prints it above this banner where there is a terminal to print it to,
+// caller prints it above this call where there is a terminal to print it to,
 // so a refusal never says it twice.
 func confirmWidening(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, why, what string) error {
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
 	switch {
 	case c.Ask:
 		// The owner asked for this step's question back: askConfirm asks it
 		// below and refuses in its own sentence where nobody can answer one.
+		fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
 	case initflow.PersonAtTheTerminal(c):
+		fmt.Fprintf(out, "note: %s\n", what)
 		return nil
 	default:
 		return userErr("%s: %s", initflow.NeedsTerminal("the confirmation of this step"), why)
