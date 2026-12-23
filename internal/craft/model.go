@@ -112,6 +112,16 @@ func EffortFor(crafts map[string]Effective, stage string) (string, string) {
 	return crafts[name].Effort, name
 }
 
+// MaxOutputFor answers a stage's output limit as EffortFor does its effort: 0
+// when the stage's craft and those it follows set none, and the craft.
+func MaxOutputFor(crafts map[string]Effective, stage string) (int64, string) {
+	name := stageCraft(stage)
+	if name == "" {
+		return 0, ""
+	}
+	return crafts[name].MaxOutput, name
+}
+
 // stageCraft is the craft a stage's model belongs to (F13, D1663): the
 // contract's statement of the map for the model half. The run's own copy is the
 // runner's, which the walk, the stage's checks and the bootstrap write read
