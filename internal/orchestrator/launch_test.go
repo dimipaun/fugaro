@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // The O6 tests plan over one clock and one set of caps wide enough to hold
@@ -1170,4 +1171,27 @@ func TestDependencyOrderIsRespected(t *testing.T) {
 			t.Fatalf("the plan is %+v, and wi-2 waits for an item the list does not carry", got)
 		}
 	})
+}
+
+// A pinned input names its upstream's repository, canonical, and pull request.
+func TestStarterPinsRepoPR(t *testing.T) {
+	now := o6Now()
+	a := workItemOf("a")
+	a.Phase, a.Repo = orchestrator.PhaseDone, "Acme/Lib"
+	b := workItemOf("b")
+	b.PublicationsFrom = []string{"a:api"}
+	s := tickState(t, now, []orchestrator.WorkItem{a, o6ApprovedBy(b, now)}, nil)
+	o := newO6Starter(t, s, now, "20261107-120000-bbbb")
+	d := orchestrator.Starter{Launcher: o.l, Commit: o.commit, Mint: o.m.mint, Upstream: func(context.Context, string, []string) (*runstore.Record, error) {
+		return &runstore.Record{RunID: "20261107-090000-abcd", PR: &runstore.PRRef{Number: 7},
+			Publications: []runstore.Publication{{Name: "api", Version: "1.2.0", Status: runstore.PublicationPublished}}}, nil
+	}}
+	next, err := d.Start(context.Background(), s, onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, o6Caps(), now)), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := orchestrator.PublicationInput{Name: "api", Version: "1.2.0", Run: "20261107-090000-abcd", Repo: "acme/lib", PR: 7}
+	if got := next.Intents[0].PublicationInputs; len(got) != 1 || got[0] != want {
+		t.Fatalf("pinned %+v, want %+v", got, want)
+	}
 }

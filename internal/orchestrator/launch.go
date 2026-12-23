@@ -830,7 +830,16 @@ func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, []Pub
 		if !found || (p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused) || !task.ValidPublicationVersion(p.Version) {
 			return nil, nil, fmt.Errorf("its upstream %s has no published %s", id, name)
 		}
-		inputs = append(inputs, PublicationInput{Name: name, Version: p.Version, Run: rec.RunID})
+		repo, err := task.CanonicalRepo(up.Repo)
+		if err != nil {
+			return nil, nil, fmt.Errorf("its upstream %s: %w", id, err)
+		}
+		in := PublicationInput{Name: name, Version: p.Version, Run: rec.RunID, Repo: repo}
+		// The record's own `pr`, which is what the run report reads.
+		if rec.PR != nil {
+			in.PR = rec.PR.Number
+		}
+		inputs = append(inputs, in)
 	}
 	return out, inputs, nil
 }
