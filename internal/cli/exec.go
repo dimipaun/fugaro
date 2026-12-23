@@ -657,8 +657,9 @@ func execPlatform(o execOptions, getenv func(string) string) backend.Platform {
 
 // execPrices are the prices the runner estimates compute with: on Cloud
 // Run, the job's FUGARO_COMPUTE_PRICES override, else (or when it is
-// malformed, with a warning) the list price of FUGARO_REGION; nil for a
-// local run, whose compute isn't estimated.
+// malformed, with a warning) the list price of FUGARO_REGION; zero on
+// docker-local, whose compute is a known $0 (D4532); nil for a local
+// invocation, whose compute isn't estimated.
 //
 // It asks the platform, not FUGARO_BACKEND (design compute-backend.md
 // §5.2, site 3): the variable is the launcher's record of the backend it
@@ -667,6 +668,9 @@ func execPlatform(o execOptions, getenv func(string) string) backend.Platform {
 // either, so its prices are nil -- the same as today's non-Cloud-Run
 // answer, and a backend added to backend.DetectPlatform brings its own.
 func execPrices(platform backend.Platform, getenv func(string) string, warn func(string)) *backend.Prices {
+	if platform.Backend() == backend.DockerLocal {
+		return &backend.Prices{}
+	}
 	if platform.Backend() != backend.CloudRun {
 		return nil
 	}

@@ -251,6 +251,13 @@ func (r *run) jobName() (string, error) {
 	if backend.DetectPlatform(r.jobEnv).Backend() == backend.CloudBatch {
 		return r.batchDeployedJob()
 	}
+	// A local execution's job is the machine; the launch names the deployed job.
+	if dockerLocal(r.jobEnv) {
+		if job := r.jobEnv(backend.DeployedJobEnv); job != "" {
+			return job, nil
+		}
+		return "", fmt.Errorf("this local run names no job (%s is not set): run fugaro update, then launch it again", backend.DeployedJobEnv)
+	}
 	job, err := backend.JobOf(r.d.Execution)
 	if err != nil {
 		return "", fmt.Errorf("the execution this run reports (%s) cannot be read back into a job name: %w", r.d.Execution, err)

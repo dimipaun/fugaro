@@ -735,14 +735,10 @@ func TestManagedOwnerTerminalLayerRefusesAnAgentSession(t *testing.T) {
 	}
 }
 
-// TestManagedOwnerTerminalLayerRefusesWithNobodyAtTheTerminal is the layer
-// stage's own half of the other case, and it is the one that matters most: a
-// pipe carries no marker, so a managed update nobody is watching reads exactly
-// like the owner's own session, and the terminal is the whole of what tells
-// them apart. The step is confirmed by a person at a terminal or by --yes, and
-// by nothing else (T7, docs/no-prompt-policy): a session with neither is
-// refused, and the file is not written.
-func TestManagedOwnerTerminalLayerRefusesWithNobodyAtTheTerminal(t *testing.T) {
+// TestManagedOwnerTerminalLayerSeedsWithNobodyAtTheTerminal: a pipe carries no
+// marker, and the seed is this machine's own file, so it is written with one
+// line (D4846) and never with the owner's own sentence.
+func TestManagedOwnerTerminalLayerSeedsWithNobodyAtTheTerminal(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	r.managedRuns(t, initProjectName, initProject)
 	isolateGateCredentials(t)
@@ -755,12 +751,11 @@ func TestManagedOwnerTerminalLayerRefusesWithNobodyAtTheTerminal(t *testing.T) {
 		t.Fatalf("the rig's gate did not stand in for the run:\n%s", out)
 	}
 
-	_, err := newLayerStage(e).Apply(t.Context(), initflow.Env{})
-	if err == nil {
-		t.Fatalf("a managed run nobody is at seeded the layer with nothing typed:\n%s", out)
+	if _, err := newLayerStage(e).Apply(t.Context(), initflow.Env{}); err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
 	}
-	if _, rerr := os.Stat(localLayerPath(t)); !errors.Is(rerr, os.ErrNotExist) {
-		t.Errorf("the local layer file was seeded with nobody at the terminal: %v", rerr)
+	if _, rerr := os.Stat(localLayerPath(t)); rerr != nil {
+		t.Errorf("the local layer file was not seeded: %v", rerr)
 	}
 	if strings.Contains(out.String(), initflow.OwnerProceeded()) {
 		t.Errorf("a run nobody is at read the sentence written for the owner's own terminal:\n%s", out)
