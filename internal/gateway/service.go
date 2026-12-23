@@ -354,6 +354,9 @@ type Service struct {
 	// and no claim secret is a request the service does not read.
 	WorkspaceSlipID    string
 	WorkspaceSlipClaim string
+	// RunEnded, when set, is told the service refused a call as run_ended.
+	// It is called from concurrent calls.
+	RunEnded func()
 }
 
 // ServiceAnswer is what the credentials service said about one call: the
@@ -721,7 +724,20 @@ func (s Service) Post(ctx context.Context, baseURL, path string, body []byte) (s
 		// serves one value is small, and the service is another writer.
 		return resp.StatusCode, nil, fmt.Errorf("gateway: the credentials service's answer is larger than the %d bytes this call reads", maxServiceAnswerBytes)
 	}
+	s.noteRunEnded(resp.StatusCode, answer)
 	return resp.StatusCode, answer, nil
+}
+
+// RunEndedAnswer reports whether a service's answer is the run_ended refusal.
+func RunEndedAnswer(status int, answer []byte) bool {
+	e, ok, err := readServiceRefusal(status, answer)
+	return ok && err == nil && e.Error == ErrorRunEnded
+}
+
+func (s Service) noteRunEnded(status int, answer []byte) {
+	if s.RunEnded != nil && RunEndedAnswer(status, answer) {
+		s.RunEnded()
+	}
 }
 
 // maxServiceAnswerBytes bounds the answer Service.Post reads. It is far above
@@ -1497,6 +1513,9 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// repository to that list.
 		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorRunEnded:
+		if sv := s.o.Upstream.Service; sv != nil {
+			sv.noteRunEnded(resp.StatusCode, head)
+		}
 		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorProviderNotServed, ErrorProviderNotAllowed:
 		// The provider route's own two refusals (C1, KS5): the service holds
