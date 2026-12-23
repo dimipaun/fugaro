@@ -8352,6 +8352,8 @@ func (r *run) finalize(ctx context.Context) error {
 	default:
 		r.recordEnd(runstore.StatusFailed, runstore.OutcomeDraft, class, reason)
 	}
+	// Here, between the outcome and the next write of the record (D4870).
+	r.publish(ctx)
 	// The verdict joins the member's record once the ending is known — here
 	// and not at the hold above — so what the set's step reads is the ending
 	// this run reached. Every ending that gets this far writes it, the empty
