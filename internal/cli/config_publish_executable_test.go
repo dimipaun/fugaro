@@ -360,3 +360,22 @@ func TestPublishGateSeesCacheWarm(t *testing.T) {
 		}
 	}
 }
+
+// released runs as shell in a downstream's job, so changing it alone is an
+// executable change on both write paths.
+func TestExecutableChangesSeesReleased(t *testing.T) {
+	layer := func(released string) *config.ProjectRepos {
+		return parseLayerOrFatal(t, layerPreamble+"profiles:\n  svc:\n    publications:\n      - {names: [api], build: [echo b], version: [echo 1], released: ["+released+"]}\ndefault_profile: svc\n")
+	}
+	got, err := executableChanges(layer("echo 1"), layer("touch pwned"))
+	if err != nil || len(got) != 1 || !strings.Contains(got[0], "touch pwned") {
+		t.Errorf("executableChanges = %v, %v", got, err)
+	}
+	file := func(released string) []byte {
+		return []byte("workflows:\n  web:\n    publications:\n      - {names: [api], build: [echo b], version: [echo 1], released: [" + released + "]}\n")
+	}
+	got = workflowExecutableChanges("web", file("echo 1"), file("touch pwned"))
+	if len(got) != 1 || !strings.Contains(got[0], "touch pwned") {
+		t.Errorf("workflowExecutableChanges = %v", got)
+	}
+}
