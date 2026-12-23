@@ -318,12 +318,14 @@ var (
 )
 
 // hardenedRun is runner.Run with the runner's git distrusting the checkout, in
-// a job image only: there is a fence to protect there, and a person's own
-// checkout (--workdir) must keep its configuration. Here and not in
-// runner.Run: the extra git processes would double its tests' time.
+// every cloud run and in a job image: there is a fence to protect there, and a
+// local run on a person's own checkout (--workdir) keeps its configuration.
+// The mark alone is not enough, as a custom base image may carry none. Here and
+// not in runner.Run: the extra git processes would double its tests' time.
 func hardenedRun(ctx context.Context, d runner.Deps) (*runstore.Record, error) {
-	if _, err := os.Stat(jobImageMark); err == nil {
-		gitops.Harden()
+	if _, err := os.Stat(jobImageMark); err == nil || !d.Local {
+		// Restored so that one test's run does not harden the next.
+		defer gitops.Harden()()
 	}
 	return runnerRun(ctx, d)
 }
