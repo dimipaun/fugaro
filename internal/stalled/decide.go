@@ -229,6 +229,8 @@ type Run struct {
 	// DraftOnRequest is the record's draft_on_request: the run left the pull
 	// request a draft because it was asked to.
 	DraftOnRequest bool
+	// ReleaseBump is whether the run's task carried release_bump.
+	ReleaseBump bool
 }
 
 // Decide is the rule: the pull request and what to do about it.
@@ -271,13 +273,17 @@ func Decide(pr PR) Decision {
 	return Decision{Kind: Launch, Reason: ReasonStalled}
 }
 
-// attemptsOf is the runs that stand as attempts at the pull request: a review
-// run reads one and pushes nothing, so it is not a run that could have left the
-// pull request stalled and it spends none of the allowance.
+// Attempt is whether the run spends the pull request's allowance: a review run
+// pushes nothing, and a bump try only replaces a prerelease pin (D4945).
+func (r Run) Attempt() bool {
+	return r.Outcome != runstore.OutcomeReviewed && r.Outcome != runstore.OutcomeReleasePending && !r.ReleaseBump
+}
+
+// attemptsOf is the runs that stand as attempts at the pull request.
 func attemptsOf(runs []Run) []Run {
 	attempts := make([]Run, 0, len(runs))
 	for _, run := range runs {
-		if run.Outcome == runstore.OutcomeReviewed {
+		if !run.Attempt() {
 			continue
 		}
 		attempts = append(attempts, run)

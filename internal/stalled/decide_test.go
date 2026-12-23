@@ -257,3 +257,18 @@ func TestDecideStopsOnUnbumped(t *testing.T) {
 		t.Errorf("Decide = %+v, want the upstream stop", got)
 	}
 }
+
+// TestDecideSkipsBumpTries: a bump try (outcome release_pending, or a task with
+// release_bump) is no attempt (D4945).
+func TestDecideSkipsBumpTries(t *testing.T) {
+	first := Run{Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft}
+	for name, try := range map[string]Run{
+		"release_pending": {Outcome: runstore.OutcomeReleasePending},
+		"release_bump":    {Class: failure.TestsFailed, Outcome: runstore.OutcomeDraft, ReleaseBump: true},
+	} {
+		got := Decide(PR{Runs: []Run{first, try, try}})
+		if want := (Decision{Kind: Launch, Reason: ReasonStalled}); got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+}

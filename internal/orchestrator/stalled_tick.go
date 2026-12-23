@@ -24,7 +24,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/stalled"
 )
 
@@ -506,14 +505,14 @@ func stalledLandRefusedQuestion(w WorkItem, code string) string {
 }
 
 // stalledRunClasses is the failure class of each of the pull request's attempts,
-// oldest first, as the records write them (SF1). A review run is not an attempt
-// and carries the class of no attempt, and a run that names no class is left
+// oldest first, as the records write them (SF1). A run that is no attempt
+// (stalled.Run.Attempt) and a run that names no class are left
 // out: what this answers is the class the rule read, not a placeholder for one
 // it did not.
 func stalledRunClasses(runs []stalled.Run) string {
 	var parts []string
 	for _, r := range runs {
-		if r.Outcome == runstore.OutcomeReviewed || r.Class == "" {
+		if !r.Attempt() || r.Class == "" {
 			continue
 		}
 		parts = append(parts, string(r.Class))
