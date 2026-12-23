@@ -37,7 +37,15 @@ func publicationInputs(ctx context.Context, env *cloudEnv, refs []string) ([]tas
 		case p.Status != runstore.PublicationPublished && p.Status != runstore.PublicationReused:
 			return nil, userErr("--publication-from: publication %s of run %s is %s, not published", name, id, oneLineCLI(string(p.Status)))
 		}
-		out = append(out, task.PublicationInput{Name: name, Version: p.Version, Run: id})
+		repo, err := task.CanonicalRepo(rec.Repo)
+		if err != nil {
+			return nil, userErr("--publication-from: run %s: %v", id, err)
+		}
+		in := task.PublicationInput{Name: name, Version: p.Version, Run: id, Repo: repo}
+		if rec.PR != nil {
+			in.PR = rec.PR.Number
+		}
+		out = append(out, in)
 	}
 	return out, nil
 }

@@ -61,9 +61,9 @@ func TestItemContextEndToEnd(t *testing.T) {
 		t.Fatalf("b was not launched at a's review: %+v\n%s", w, out.String())
 	}
 	pin := []string{"acme/lib@" + head}
-	input := task.PublicationInput{Name: "api", Version: "1.2.0", Run: upstreamRun}
+	input := task.PublicationInput{Name: "api", Version: "1.2.0", Run: upstreamRun, Repo: "acme/lib", PR: 3}
 	it := next.Intents[0]
-	if !slices.Equal(it.Context, pin) || len(it.PublicationInputs) != 1 || it.PublicationInputs[0] != (orchestrator.PublicationInput{Name: input.Name, Version: input.Version, Run: input.Run}) {
+	if !slices.Equal(it.Context, pin) || len(it.PublicationInputs) != 1 || taskInput(it.PublicationInputs[0]) != input {
 		t.Fatalf("the intent stores %v and %+v", it.Context, it.PublicationInputs)
 	}
 	ts := readSpec(t, f.cloudFixture, w.RunID)
