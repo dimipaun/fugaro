@@ -13,6 +13,10 @@ package gitops
 //     stays;
 //   - a filter other than git-lfs's is never dropped, as its file would be
 //     committed unfiltered: the call is refused, naming the key;
+//   - transport and TLS keys of the checkout (http.*, url.*, a remote's proxy)
+//     are removed the same way: they would send the token to another host.
+//     The system's, an environment-named global's and the environment's own
+//     proxy and CA stay;
 //   - git looks for no repository above or beside the checkout's .git;
 //   - git and whatever it runs are not looked up under HOME.
 
@@ -90,6 +94,7 @@ func overrides(env []string) []string {
 		"core.editor=true", "sequence.editor=true", "core.alternateRefsCommand=true",
 		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
 		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
+		"http.sslVerify=true",
 		"gc.auto=0", "maintenance.auto=false",
 		// A submodule's own git reads a configuration sanitize may not visit.
 		"diff.submodule=short", "submodule.recurse=false",
@@ -191,6 +196,20 @@ func runsACommand(key, value string) bool {
 	return false
 }
 
+// setsTransport reports whether key says where the network git connects, or
+// how it trusts what answers. Per-URL forms outrank the command line, so these
+// are removed, not overridden. core.gitProxy is a command (runsACommand).
+func setsTransport(key string) bool {
+	parts := strings.Split(key, ".")
+	switch strings.ToLower(parts[0]) {
+	case "http", "url":
+		return true
+	case "remote":
+		return strings.HasPrefix(strings.ToLower(parts[len(parts)-1]), "proxy")
+	}
+	return false
+}
+
 // isForeignFilter reports whether key is a filter command that is not
 // git-lfs's own, as `git lfs install` writes them.
 func isForeignFilter(key, value string) bool {
@@ -202,7 +221,7 @@ func isForeignFilter(key, value string) bool {
 	return strings.Join(parts[1:len(parts)-1], ".") != "lfs" || !slices.Contains([]string{"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs smudge --skip -- %f", "git-lfs filter-process", "git-lfs filter-process --skip"}, value)
 }
 
-// sanitize removes the command-running keys from dir's repository
+// sanitize removes the command-running and transport keys from dir's repository
 // configuration, and from that of each gitlink checked out below it: git
 // status and diff run a git of their own in those.
 func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[string]bool) error {
@@ -237,7 +256,7 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 			if f[i] != "command" && isForeignFilter(key, value) {
 				return fmt.Errorf("%s configures %s, and Fugaro runs no filter but git-lfs's", dir, key)
 			}
-			if (f[i] == "local" || f[i] == "worktree") && runsACommand(key, value) {
+			if (f[i] == "local" || f[i] == "worktree") && (runsACommand(key, value) || setsTransport(key)) {
 				bad = append(bad, [2]string{"--" + f[i], key})
 			}
 		}

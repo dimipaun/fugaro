@@ -3,10 +3,14 @@ package gitops
 //fugaro:labels core
 
 import (
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -388,4 +392,100 @@ func TestHardenedGitDoesNotRecurseIntoSubmodules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// No transport or TLS key of the checkout reaches the runner's network git,
+// and a proxy or CA from its environment still does.
+func TestHardenedPushIgnoresCheckoutTransportKeys(t *testing.T) {
+	var hits atomic.Int32
+	count := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.Error(w, "no", http.StatusBadGateway)
+	})
+	proxy := httptest.NewServer(count)
+	t.Cleanup(proxy.Close)
+	tls := httptest.NewTLSServer(count)
+	t.Cleanup(tls.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tls.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "GIT_SSL_NO_VERIFY", "GIT_SSL_CAINFO"} {
+		t.Setenv(k, "")
+		os.Unsetenv(k)
+	}
+	const far = "https://git.example.invalid/r.git"
+	push := func(t *testing.T, env []string, url string, keys ...[2]string) *Repo {
+		t.Helper()
+		repo, _ := setup(t)
+		for _, kv := range keys {
+			testutil.Git(t, repo.Dir, "config", kv[0], kv[1])
+		}
+		repo.Env = append(repo.Env, env...)
+		t.Cleanup(Harden())
+		hits.Store(0)
+		_, _ = repo.git(ctx, "push", url, "HEAD:refs/heads/x")
+		return repo
+	}
+	p, self := proxy.URL, tls.URL+"/r.git"
+	for name, row := range map[string]struct {
+		url  string
+		keys [][2]string
+	}{
+		"proxy":               {far, [][2]string{{"http.proxy", p}, {"http.sslVerify", "false"}}},
+		"url proxy":           {far, [][2]string{{"http.https://git.example.invalid/.proxy", p}}},
+		"remote proxy":        {"origin", [][2]string{{"remote.origin.url", far}, {"remote.origin.proxy", p}, {"remote.origin.proxyAuthMethod", "basic"}}},
+		"sslVerify":           {self, [][2]string{{"http.sslVerify", "false"}}},
+		"url sslVerify":       {self, [][2]string{{"http." + tls.URL + "/.sslVerify", "false"}}},
+		"sslCAInfo":           {self, [][2]string{{"http.sslCAInfo", ca}}},
+		"url sslCAInfo":       {self, [][2]string{{"http." + tls.URL + "/.sslCAInfo", ca}}},
+		"insteadOf":           {far, [][2]string{{"url." + p + "/.insteadOf", "https://git.example.invalid/"}}},
+		"pushInsteadOf":       {"origin", [][2]string{{"remote.origin.url", far}, {"url." + p + "/.pushInsteadOf", "https://git.example.invalid/"}}},
+		"gitProxy":            {far, [][2]string{{"core.gitProxy", "false"}}},
+		"sslCAPath":           {far, [][2]string{{"http.sslCAPath", "/x"}}},
+		"sslCert and sslKey":  {far, [][2]string{{"http.sslCert", "/x"}, {"http.sslKey", "/x"}}},
+		"proxy TLS":           {far, [][2]string{{"http.proxySSLCert", "/x"}, {"http.proxySSLKey", "/x"}, {"http.proxySSLCAInfo", "/x"}}},
+		"backend and pin":     {far, [][2]string{{"http.sslBackend", "x"}, {"http.pinnedPubkey", "x"}}},
+		"resolve":             {far, [][2]string{{"http.curloptResolve", "git.example.invalid:443:127.0.0.1"}}},
+		"headers and cookies": {far, [][2]string{{"http.extraHeader", "X: y"}, {"http.cookieFile", "/x"}, {"http.followRedirects", "true"}}},
+		"included":            {far, [][2]string{{"include.path", included(t, "http.proxy", p)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := push(t, nil, row.url, row.keys...)
+			if n := hits.Load(); n != 0 {
+				t.Errorf("the checkout's keys reached the push: %d requests", n)
+			}
+			left := testutil.Git(t, repo.Dir, "config", "--local", "--list", "--name-only")
+			for _, kv := range row.keys {
+				name := strings.ToLower(kv[0][strings.LastIndex(kv[0], ".")+1:])
+				for _, l := range strings.Split(left, "\n") {
+					if kv[0] != "remote.origin.url" && strings.HasSuffix(strings.ToLower(l), "."+name) && !strings.HasPrefix(l, "remote.origin.url") {
+						t.Errorf("%s is still set", l)
+					}
+				}
+			}
+		})
+	}
+	for name, row := range map[string]struct {
+		url string
+		env []string
+	}{
+		"environment proxy": {far, []string{"https_proxy=" + p}},
+		"environment CA":    {self, []string{"GIT_SSL_CAINFO=" + ca}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			push(t, row.env, row.url)
+			if hits.Load() == 0 {
+				t.Error("the environment's setting was dropped")
+			}
+		})
+	}
+}
+
+// included is a config file outside the checkout that sets key.
+func included(t *testing.T, key, value string) string {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "inc")
+	testutil.Git(t, t.TempDir(), "config", "--file", f, key, value)
+	return f
 }
