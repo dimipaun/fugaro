@@ -126,7 +126,7 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, errMint
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
+	present(req, tok)
 	resp, err := d.base.RoundTrip(req)
 	if err != nil || (resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != credsvc.StatusUnverified) {
 		return resp, err
@@ -144,8 +144,15 @@ func (d door) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	resp.Body.Close()
-	again.Header.Set("Authorization", "Bearer "+alt)
+	present(again, alt)
 	return d.base.RoundTrip(again)
+}
+
+// present sends the token twice: behind Cloud Run the service cannot read the
+// person from Authorization, which arrives rewritten.
+func present(r *http.Request, token string) {
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set(credsvc.HeaderPersonIdentity, token)
 }
 
 // Key names the one relay of a service URL and a person.
@@ -217,7 +224,13 @@ func Serve(ctx context.Context, o Options) error {
 		case <-tick.C:
 			if o.Running(ctx) {
 				last = time.Now()
-			} else if time.Since(last) >= o.Idle {
+				continue
+			}
+			// Ensure touches the file when it hands this relay out.
+			if info, err := f.Stat(); err == nil && info.ModTime().After(last) {
+				last = info.ModTime()
+			}
+			if time.Since(last) >= o.Idle {
 				return f.Truncate(0)
 			}
 		}
@@ -238,6 +251,10 @@ func dockerRunning(ctx context.Context) bool {
 // Ensure returns the address of the relay serving key, starting argv detached
 // where none answers. argv must call Serve with the same dir and key.
 func Ensure(ctx context.Context, dir, key string, argv []string) (string, error) {
+	// Touched before it is read, so the relay answered here stays a whole idle
+	// time more. It fails only where there is no file, so no relay either.
+	now := time.Now()
+	_ = os.Chtimes(path(dir, key), now, now)
 	if addr := alive(path(dir, key)); addr != "" {
 		return addr, nil
 	}

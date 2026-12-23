@@ -133,6 +133,9 @@ func TestRelayForwardsLocalRoutes(t *testing.T) {
 		if a := got.header.Values("Authorization"); !slices.Equal(a, []string{"Bearer person-token"}) {
 			t.Errorf("%s: Authorization %q", route, a)
 		}
+		if p := got.header.Values(credsvc.HeaderPersonIdentity); !slices.Equal(p, []string{"person-token"}) {
+			t.Errorf("%s: %s %q", route, credsvc.HeaderPersonIdentity, p)
+		}
 		if got.header.Values("X-Serverless-Authorization") != nil || got.header.Get("X-Other") != "kept" ||
 			got.header.Get(credsvc.HeaderRunIdentity) != "run-token" || got.header.Get("X-Forwarded-For") != "" || got.header.Get("Accept-Encoding") != "" {
 			t.Errorf("%s: headers %v", route, got.header)
@@ -234,7 +237,12 @@ func TestRelayRetriesARefusedIdentity(t *testing.T) {
 	status, _ := send(t, front, "POST "+credsvc.MintPath, runHeader)
 	got := u.calls()
 	if status != 200 || len(got) != 2 || got[1].body != "body" {
-		t.Errorf("status %d, calls %v", status, got)
+		t.Fatalf("status %d, calls %v", status, got)
+	}
+	for i, want := range []string{"person-token", "other-token"} {
+		if p := got[i].header.Values(credsvc.HeaderPersonIdentity); !slices.Equal(p, []string{want}) {
+			t.Errorf("call %d: %s %q", i, credsvc.HeaderPersonIdentity, p)
+		}
 	}
 }
 
@@ -317,6 +325,34 @@ func TestRelayIdleExitWaitsForContainers(t *testing.T) {
 	mu.Lock()
 	running = false
 	mu.Unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not exit")
+	}
+}
+
+func TestRelayHandedOutIsNotIdle(t *testing.T) {
+	dir, done := t.TempDir(), make(chan error, 1)
+	go func() {
+		done <- Serve(t.Context(), Options{
+			Dir: dir, Key: "k", Service: &url.URL{Scheme: "http", Host: "127.0.0.1:1"},
+			Token: fixed("t"), Alternate: fixed("t"), Idle: time.Second, Poll: 20 * time.Millisecond,
+			Running: func(context.Context) bool { return false },
+		})
+	}()
+	for alive(path(dir, "k")) == "" {
+		time.Sleep(10 * time.Millisecond)
+	}
+	for range 25 {
+		if _, err := Ensure(t.Context(), dir, "k", []string{"/nonexistent"}); err != nil {
+			t.Fatalf("the relay handed out had exited: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	select {
 	case err := <-done:
 		if err != nil {
