@@ -81,7 +81,8 @@ deleting it:
    With no terminal and outside a coding agent's session, a command publishes
    its own edit of such a member (D4960): what differs between the node the
    config it wrote over would publish and the one it now would, entry by entry,
-   a list as one value. What was already waiting is cut beside it, and a ceiling
+   and a list is the node's, plus what the command adds, minus what it removes.
+   What was already waiting is cut beside it, and a ceiling
    or anything else a comparison reads is not waived. In a coding agent's
    session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
    of the kind is published: `fugaro update` at a terminal does. The project layer's

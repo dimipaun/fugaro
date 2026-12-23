@@ -97,6 +97,22 @@ func TestNameOwnEditRefusesAnAgentSession(t *testing.T) {
 	}
 }
 
+// An API root waiting in the file is a host the Bitbucket token could be sent
+// to: a command that adds or removes another one publishes its own only.
+func TestNoTerminalNamedEditLeavesAPlantedAPIRootOut(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	r.appendConfig(t, "bitbucket_api_roots:\n  - https://planted.example.com\n")
+	noAgentSession(t)
+	screen, err := writeCallerRun(t, "secrets", "set", "--bitbucket-api-root", "https://bb.example.com")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if got := jsonText(node["bitbucket_api_roots"]); got != `["https://bb.example.com"]` {
+		t.Errorf("bitbucket_api_roots %s:\n%s", got, screen)
+	}
+}
+
 func TestOwnEdit(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, before, after, want string
@@ -106,6 +122,13 @@ func TestOwnEdit(t *testing.T) {
 		{"an unrelated entry stays", `{}`, `{"p":{"x":{"u":1}}}`, `{"p":{"x":{"u":1},"y":{"u":2}}}`, `{"p":{"y":{"u":2}}}`, true},
 		{"a new entry goes whole", `{}`, `{"p":{"x":{"u":1,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, false},
 		{"a removal goes", `{"p":{"x":1,"y":2}}`, `{"p":{"x":1,"y":2}}`, `{"p":{"y":2}}`, `{"p":{"y":2}}`, false},
+		{"a list takes what is added", `{"l":["n"]}`, `{"l":["w"]}`, `{"l":["w","c"]}`, `{"l":["n","c"]}`, true},
+		{"a list the node lacks takes what is added", `{}`, `{"m":{"l":["w"]}}`, `{"m":{"l":["w","c"]}}`, `{"m":{"l":["c"]}}`, true},
+		{"a list loses what is removed", `{"l":["a","b"]}`, `{"l":["a","b","w"]}`, `{"l":["b","w"]}`, `{"l":["b"]}`, true},
+		{"a reorder goes", `{"l":["a","b"]}`, `{"l":["a","b"]}`, `{"l":["b","a"]}`, `{"l":["b","a"]}`, false},
+		{"an insert keeps its place", `{"l":["a","b"]}`, `{"l":["a","b","w"]}`, `{"l":["c","a","b","w"]}`, `{"l":["c","a","b"]}`, true},
+		{"a keyed entry is one entry", `{"l":[{"match":"x","v":0}]}`, `{"l":[{"match":"x","v":1},{"match":"w","v":1}]}`, `{"l":[{"match":"x","v":2},{"match":"w","v":1}]}`, `{"l":[{"match":"x","v":2}]}`, true},
+		{"a new keyed entry goes whole", `{}`, `{"l":[{"match":"w","v":1}]}`, `{"l":[{"match":"w","v":1},{"match":"c","v":1}]}`, `{"l":[{"match":"c","v":1}]}`, true},
 		{"images follow", `{}`, `{"image_map":1}`, `{"image_map":1}`, `{"image_map":1}`, false},
 	} {
 		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after))

@@ -91,7 +91,7 @@ The four issues share no code and no consumer: each is its own module, and the p
 | D4852 | `project-destroy` | O4: Fugaro's own data in the Realtime Database and Firestore destroy leaves | Delete only the paths Fugaro writes; the databases and other data stay | **As recommended** (2026-12-22) |
 | D4853 | `project-destroy` | O5: another machine's orchestrator daemon | A follow-up | **As recommended** (2026-12-22): issue #6355 |
 | D4854 | `project-destroy` | O1: NP's amendment of `CLAUDE.md` and the no-prompt policy | One `CLAUDE.md` sentence plus a dated amendment in `docs/no-prompt-policy/` | **As recommended** (2026-12-22); the owner sees the exact text in NP's pull request |
-| D4960 | `policy-fail-closed` | With no terminal, outside an agent session, what may a command publish? (amends D4845, 2026-12-23) | The member(s) it names or edits | **As recommended.** Entry by entry, a list as one value; what was already waiting is cut; no classifier is waived; `update`, `apply` and agent sessions stay fail-closed |
+| D4960 | `policy-fail-closed` | With no terminal, outside an agent session, what may a command publish? (amends D4845, 2026-12-23) | The member(s) it names or edits | **As recommended.** Entry by entry. A list is the node's, plus what the command adds, minus what it removes (owner, 2026-12-23); what was already waiting is cut; no classifier is waived; `update`, `apply` and agent sessions stay fail-closed |
 
 ### D4960: what each command publishes
 
