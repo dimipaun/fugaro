@@ -41,6 +41,7 @@ finish() {
   local status=$? v
   trap - EXIT
   [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
+  [ "$status" = 0 ] || status=2 # an exit that is not the end of the script measured nothing whole
   [ -z "$ABORT" ] || { status=2; fact stopped STOPPED "$ABORT"; }
   v=$(awk -F'|' '$2 == "FAIL" { f = 1 } $2 == "UNVERIFIED" { u = 1 } END { print f ? "FAIL" : u ? "UNVERIFIED" : "PASS" }' <<<"$FACTS")
   if [ "$status" = 0 ]; then
@@ -62,6 +63,7 @@ stop() {
   say "stopped: $1"
   exit 2
 }
+trap 'stop "interrupted"' INT TERM HUP
 
 usage="Usage: bash scripts/live-checks/check1600.sh --checkout <a sandbox checkout> [--workflow <name>] [--base-ref <branch>] [--dry-run]"
 while [ $# -gt 0 ]; do
@@ -88,7 +90,7 @@ if [ -n "$DRY_RUN" ]; then
   say "  [read]        fugaro doctor --json and git remote get-url origin: refuses belong, edge-devel-dimi and edgeappinc"
   say "  [PAID RUN 1]  fugaro run: plants core.fsmonitor and http.proxy; expects the push to land and no marker"
   say "  [PAID RUN 2]  fugaro run: plants a merge driver; expects the run to end naming merge.check1600.driver"
-  say "  [read]        fugaro runs show <run> --json until each outcome is set, then fugaro logs <run> and gh pr diff <pr>"
+  say "  [read]        fugaro runs show <run> --json until each outcome is set, then fugaro logs <run>, gh pr diff <pr> and fugaro diagnose <run> --json"
   fact dry-run PASS "the plan was printed and nothing was called"
   exit 0
 fi
@@ -177,6 +179,7 @@ launch() { # launch ARM
     stop "the '$1' run could not be launched: $(head -c 300 "$SCRATCH/$1.launch.err")"
   jget "$SCRATCH/$1.launch.json" run >"$SCRATCH/$1.ref"
   [ -s "$SCRATCH/$1.ref" ] || stop "the '$1' launch answered with no run ref"
+  say "run '$1' is $(ref "$1")"
 }
 ref() { cat "$SCRATCH/$1.ref"; }
 wait_for() { # wait_for ARM: leaves $SCRATCH/ARM.show.json once the outcome is set
@@ -194,12 +197,11 @@ wait_for() { # wait_for ARM: leaves $SCRATCH/ARM.show.json once the outcome is s
 
 launch push
 launch merge
-say "runs: push $(ref push), merge $(ref merge)"
 
 if wait_for push; then
   pr=$(jget "$SCRATCH/push.show.json" pr)
   if [ -z "$pr" ] || [ "$pr" = 0 ]; then
-    fact push FAIL "run $(ref push) opened no pull request: $(jget "$SCRATCH/push.show.json" reason)"
+    fact push FAIL "run $(ref push) ended $(jget "$SCRATCH/push.show.json" outcome) and opened no pull request: fugaro diagnose $(ref push)"
   elif ! (cd "$CHECKOUT" && gh pr diff "$pr") >"$SCRATCH/diff" 2>/dev/null; then
     fact push UNVERIFIED "gh pr diff $pr did not answer: read the pull request yourself"
   elif ! grep -q 'check1600\.txt' "$SCRATCH/diff"; then
@@ -228,12 +230,15 @@ else
   fact push UNVERIFIED "run $(ref push) had no outcome after ${WAIT_SECONDS}s: read it yourself (fugaro watch)"
 fi
 
-if wait_for merge; then
-  reason=$(jget "$SCRATCH/merge.show.json" reason)
+if ! wait_for merge; then
+  fact refusal UNVERIFIED "run $(ref merge) had no outcome after ${WAIT_SECONDS}s: read it yourself (fugaro watch)"
+elif ! (cd "$CHECKOUT" && fugaro diagnose "$(ref merge)" --json) >"$SCRATCH/diagnose.json" 2>/dev/null ||
+  [ -z "$(jget "$SCRATCH/diagnose.json" row)" ]; then
+  fact refusal UNVERIFIED "fugaro diagnose $(ref merge) did not answer: read the run's reason yourself"
+else
+  reason=$(jget "$SCRATCH/diagnose.json" row.reason)
   case "$reason" in
   *merge.check1600.driver*) fact refusal PASS "run $(ref merge) ended naming merge.check1600.driver" ;;
   *) fact refusal FAIL "run $(ref merge) ended $(jget "$SCRATCH/merge.show.json" outcome) without naming the key: ${reason:-no reason}" ;;
   esac
-else
-  fact refusal UNVERIFIED "run $(ref merge) had no outcome after ${WAIT_SECONDS}s: read it yourself (fugaro watch)"
 fi

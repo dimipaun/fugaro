@@ -49,6 +49,7 @@ run)
   ;;
 runs) cat "$dir/show-${3##*-}.json" 2>/dev/null || echo '{}' ;;
 logs) cat "$dir/logs" ;;
+diagnose) cat "$dir/diagnose.json" 2>/dev/null || exit 1 ;;
 *) exit 64 ;;
 esac
 FAKE
@@ -72,7 +73,8 @@ run_case() {
   mkdir -p "$dir"
   printf '{"project":{"name":"sandbox","gcp_project":"fugaro-sandbox"}}' >"$dir/doctor.json"
   printf '{"outcome":"ready","pr":7}' >"$dir/show-push.json"
-  printf '{"outcome":"draft","reason":"refusing git: /w sets merge.check1600.driver"}' >"$dir/show-merge.json"
+  printf '{"outcome":"draft"}' >"$dir/show-merge.json"
+  printf '{"row":{"reason":"refusing git: /w sets merge.check1600.driver"}}' >"$dir/diagnose.json"
   printf '%s\n' "$GOOD_DIFF" >"$dir/diff"
   echo "stage implement" >"$dir/logs"
   : >"$dir/log"
@@ -160,6 +162,7 @@ test_empty_log() {
 test_merge_not_refused() {
   run_case merge-ready
   printf '{"outcome":"ready","pr":8}' >"$dir/show-merge.json"
+  printf '{"row":{}}' >"$dir/diagnose.json"
   exec_case "${args[@]}"
   expect_fail_row merge-ready refusal
 }
@@ -170,6 +173,31 @@ test_never_terminal() {
   exec_case "${args[@]}"
   expect_status "$rc" 3 never-terminal
   expect_row "$out" refusal UNVERIFIED never-terminal
+}
+
+test_no_diagnose() {
+  run_case no-diagnose
+  rm "$dir/diagnose.json"
+  exec_case "${args[@]}"
+  expect_status "$rc" 3 no-diagnose
+  expect_row "$out" refusal UNVERIFIED no-diagnose
+}
+
+test_interrupted() {
+  run_case interrupted
+  printf '{}' >"$dir/show-merge.json"
+  env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT \
+    FAKE_DIR="$dir" FAKE_LOG="$dir/log" FAKE_SEEN="$work/seen" PATH="$fakebin:$PATH" CHECK1600_WAIT_SECONDS=30 CHECK1600_POLL_SECONDS=1 \
+    bash "$script" "${args[@]}" >"$dir/out" 2>"$dir/err" &
+  local pid=$! i=0
+  until grep -q '^fugaro runs show .*-merge ' "$dir/log" || [ $((i += 1)) -gt 200 ]; do sleep 0.1; done
+  kill -TERM "$pid"
+  rc=0
+  wait "$pid" || rc=$?
+  out=$(cat "$dir/out")
+  expect_status "$rc" 2 interrupted
+  expect_contains "$out" "CHECK 1600 RESULT: INCOMPLETE (exit 2)" interrupted
+  expect_contains "$(cat "$dir/err")" "run 'merge' is slug/20261223-000000-merge" interrupted
 }
 
 test_agent() {
@@ -228,6 +256,8 @@ t test_not_planted
 t test_empty_log
 t test_merge_not_refused
 t test_never_terminal
+t test_no_diagnose
+t test_interrupted
 t test_agent
 t test_forbidden
 t test_dry_run
