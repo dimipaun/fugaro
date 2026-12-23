@@ -28,8 +28,8 @@ func ownBitbucketCopyID(t *testing.T, r *enrolledRootsRig, repo string) string {
 }
 
 // disabledOtherThanTheBundle is what the update disabled apart from the
-// credentials bundle's previous version, which the git copy (D3904) replaces
-// whenever it writes one.
+// credentials bundle's previous version, which the git copy (D3904) and the
+// review-signing key stage replace whenever they write one.
 func disabledOtherThanTheBundle(r *enrolledRootsRig) []string {
 	var out []string
 	for _, name := range r.sm.Disabled() {
@@ -104,7 +104,7 @@ func TestUpdateDisablesTheStaleOwnBitbucketCopyOnASharedJob(t *testing.T) {
 		t.Fatalf("the update failed: %v\n%s", err, out)
 	}
 
-	disabled := r.sm.Disabled()
+	disabled := disabledOtherThanTheBundle(r)
 	if len(disabled) == 0 {
 		t.Fatalf("the update disabled no version of %s, so the stale copy is still there:\n%s", id, out)
 	}
