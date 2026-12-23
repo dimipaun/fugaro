@@ -799,7 +799,7 @@ func converge(t *testing.T, node map[string]any, stale []string) {
 	if p := convergeNode(t, r); p.Version != projectpolicy.Version {
 		t.Errorf("after one fugaro update, the published node is version %d, want %d", p.Version, projectpolicy.Version)
 	}
-	if !strings.Contains(stepLineOf(reportLines(out), initflow.Plugin), "installed "+convergeRelease) {
+	if !strings.Contains(stepLineOf(reportLines(out), initflow.Plugin), "plugin "+convergeRelease) {
 		t.Errorf("the plugin step did not converge the install on this release's version:\n%s", out)
 	}
 	// This run onboarded the repository itself (it is the run the anchor writes

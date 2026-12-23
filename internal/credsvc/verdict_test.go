@@ -428,8 +428,8 @@ func TestSignRouteRefusesARunThatHasEnded(t *testing.T) {
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
 	}
 	if strings.Contains(string(body), `"signature"`) {
 		t.Errorf("the refusal carries a signature: %s", body)

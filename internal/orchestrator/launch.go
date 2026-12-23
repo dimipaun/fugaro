@@ -55,6 +55,11 @@ type Spec struct {
 	// same name, so an issue edited between the approval and the launch is a
 	// digest mismatch and never a spec the launcher silently launched.
 	BodySHA256 string
+	// Context is what the attempt's launch pinned (Intent.Context) and not the
+	// item's own entries, which name refs and items a run cannot read.
+	Context []string
+	// Publish is the item's own list of publications.
+	Publish []string
 }
 
 // SpecOf is the launch spec of a work item. It reads the item's own fields and
@@ -71,8 +76,31 @@ func SpecOf(w WorkItem) Spec {
 		PlanTask:   w.PlanTask,
 		External:   w.External,
 		BodySHA256: w.BodySHA256,
+		Publish:    w.Publish,
 	}
 }
+
+// attemptSpec is the spec of the attempt runID records: the item's, with what
+// that attempt's intent pinned.
+func attemptSpec(s State, w WorkItem, runID string) Spec {
+	spec := SpecOf(w)
+	for _, it := range s.Intents {
+		if it.RunID == runID && IntentItem(it.ID) == w.ID {
+			spec.Context = it.Context
+		}
+	}
+	return spec
+}
+
+// RefPinner is a Launcher that can pin an `@<ref>` context entry of an item of
+// itemRepo to the commit it names, as `run --context` does.
+type RefPinner interface {
+	PinRef(ctx context.Context, itemRepo, repo, ref string) (string, error)
+}
+
+// ErrContextPin is an item whose context could not be pinned: nothing was
+// committed or started, and the cycle goes on without it.
+var ErrContextPin = errors.New("orchestrator: a context entry could not be pinned")
 
 // Launcher starts one run for one attempt. It is handed the run id the state
 // has already recorded and returns the run id it started; a launcher that
@@ -575,6 +603,12 @@ type Starter struct {
 	// (D1223, D1241) — and then every action is this starter's as it was before
 	// there were claims.
 	Claims ClaimGuard
+	// Upstream reads what an item's context and publications_from build on; a
+	// starter without it starts no item that carries either.
+	Upstream UpstreamRead
+	// unpinned is the stalled step's: a follow-up's task carries no context,
+	// so there is nothing for its intent to record.
+	unpinned bool
 }
 
 // Start carries out one action and returns the state the node now holds. A
@@ -600,6 +634,9 @@ type Starter struct {
 // one that approval has already spent. Refusing the kind here is what keeps the
 // starter from claiming a launch nothing recorded.
 func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (State, error) {
+	if w, ok := s.Item(a.ItemID); ok && a.Kind != ActionAbandon && d.Upstream == nil && len(w.Context)+len(w.PublicationsFrom) > 0 {
+		return s, fmt.Errorf("%w: the item %q carries context or publications_from, and this starter cannot read its upstream", ErrInvalid, safetext.OneLine(w.ID))
+	}
 	switch a.Kind {
 	case ActionLaunch, ActionRetry:
 		if err := d.claim(ctx, s, a.ItemID); err != nil {
@@ -614,7 +651,7 @@ func (d Starter) Start(ctx context.Context, s State, a Action, now time.Time) (S
 		if err := d.claim(ctx, s, w.ID); err != nil {
 			return s, err
 		}
-		return s, d.start(ctx, SpecOf(w), a.RunID)
+		return s, d.start(ctx, attemptSpec(s, w, a.RunID), a.RunID)
 	case ActionAbandon:
 		return d.abandon(ctx, s, a, now)
 	}
@@ -653,6 +690,13 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if d.Mint == nil || d.Commit == nil || d.Launcher == nil {
 		return s, errors.New("orchestrator: the starter carries no launcher, no commit or no mint, and a start it cannot record is one it must not make")
 	}
+	var pins []string
+	if w, ok := s.Item(a.ItemID); ok && !d.unpinned {
+		var err error
+		if pins, err = d.pins(ctx, s, w); err != nil {
+			return s, fmt.Errorf("%w: item %q: %w", ErrContextPin, safetext.OneLine(w.ID), err)
+		}
+	}
 	runID, err := d.Mint(now)
 	if err != nil {
 		return s, err
@@ -660,7 +704,7 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	op := WorkItemOp{
 		ID:     a.ItemID,
 		RunID:  &runID,
-		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt},
+		Intent: &IntentOp{ID: a.IntentID, RunID: &runID, SpecDigest: &a.Digest, ApprovalAt: &a.ApprovalAt, Context: pins},
 	}
 	if w, ok := s.Item(a.ItemID); ok && w.Phase != PhaseQueued {
 		// failed and blocked reach queued on their way to an attempt, and the
@@ -680,7 +724,57 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	if !ok {
 		return next, fmt.Errorf("%w: the attempt of %q was committed for no item the state carries, and a start whose spec cannot be read is one it must not make", ErrInvalid, safetext.OneLine(a.ItemID))
 	}
-	return next, d.start(ctx, SpecOf(w), runID)
+	return next, d.start(ctx, attemptSpec(next, w, runID), runID)
+}
+
+// pins is w's context as a run reads it: a bare entry as it is, `@<ref>` as
+// the commit it names now, and `@item:` as its upstream's ready head, or bare
+// once that upstream is merged (D4876).
+func (d Starter) pins(ctx context.Context, s State, w WorkItem) ([]string, error) {
+	var out []string
+	for _, entry := range w.Context {
+		repo, ref, id, err := ContextEntry(entry)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case id != "":
+			up, ok := s.Item(id)
+			if !ok {
+				return nil, fmt.Errorf("its upstream %s is not an item", id)
+			}
+			if up.Phase == PhaseDone {
+				break
+			}
+			if up.Phase != PhaseReview {
+				return nil, fmt.Errorf("its upstream %s is %s", id, up.Phase)
+			}
+			rec, err := d.Upstream(ctx, up.Repo, runIDsOf(s, up))
+			if err != nil {
+				return nil, err
+			}
+			if rec == nil || rec.PushedHead == "" {
+				return nil, fmt.Errorf("its upstream %s has no ready run that pushed a commit", id)
+			}
+			ref = rec.PushedHead
+		case ref != "" && task.ContextEntryProblem(repo+"@"+ref) != "":
+			p, ok := d.Launcher.(RefPinner)
+			if !ok {
+				return nil, fmt.Errorf("this starter cannot pin %s@%s", repo, ref)
+			}
+			if ref, err = p.PinRef(ctx, w.Repo, repo, ref); err != nil {
+				return nil, err
+			}
+		}
+		if ref != "" {
+			if problem := task.ContextEntryProblem(repo + "@" + ref); problem != "" {
+				return nil, fmt.Errorf("the commit %q for %s %s", safetext.OneLine(ref), repo, problem)
+			}
+			repo += "@" + ref
+		}
+		out = append(out, repo)
+	}
+	return out, nil
 }
 
 // start asks the launcher for one run id and refuses an answer that is not the

@@ -385,6 +385,8 @@ var noLogCommands = map[string]string{
 	"init":                 "hidden; the retired name, which only refuses",
 	"intake":               "hidden; a bare call prints help, and its serve child runs forever",
 	"intake serve":         "hidden; the intake service runs forever",
+	"local":                "hidden; a bare call prints help, and its relay child handles tokens",
+	"local relay":          "hidden; the relay runs while local runs do and handles tokens",
 	"mailbox":              "runs the mailbox consumer loop, which streams forever",
 	"mailbox sweep":        "hidden; the mailbox sweep, in a cloud job",
 	"orchestrator run":     "runs the daemon in the foreground and streams its own log",

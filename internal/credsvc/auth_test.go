@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -2505,5 +2508,207 @@ func TestBuildIdentityIsInTheServicesBuildClass(t *testing.T) {
 	}
 	if _, err := f.auth.VerifyBuildCaller(context.Background(), f.jobToken(func(c map[string]any) { c["email"] = other })); !errors.Is(err, ErrUnverifiedJob) {
 		t.Errorf("the build class admitted %s: the class is the project's own identity (%s)", other, address)
+	}
+}
+
+const testPersonAddress = "dev@example.invalid"
+
+// localFixture is a fixture whose run has a local record of testPersonAddress.
+type localFixture struct {
+	*fixture
+	rec    identitywire.Record
+	found  bool
+	policy *fakePolicy
+}
+
+func (f *localFixture) Get(context.Context, string, string) (identitywire.Record, bool, error) {
+	return f.rec, f.found, nil
+}
+
+func newLocalFixture(t *testing.T) *localFixture {
+	t.Helper()
+	l := &localFixture{found: true, policy: &fakePolicy{sharedFound: true}}
+	l.fixture = newFixtureWith(t, func(c *AuthConfig) {
+		c.LauncherAccounts = []string{testPersonAddress, "other@example.invalid"}
+		c.LocalRecords, c.Policy = l, l.policy
+	})
+	l.slug, l.repo = testSlug(t, testRepoPath), testRepo
+	l.rec = identitywire.Record{Placement: identitywire.PlacementLocal, Class: identitywire.ClassPerson, Caller: testPersonAddress}
+	l.rec.Claims.FX = l.now.Add(time.Hour)
+	l.mode(projectpolicy.LocalRunsNoSecrets)
+	return l
+}
+
+func (l *localFixture) mode(m projectpolicy.LocalRunsMode) {
+	l.policy.shared = &projectpolicy.Policy{LocalRuns: &projectpolicy.LocalRuns{Mode: m}}
+}
+
+func (l *localFixture) personToken(email string) string {
+	return l.jobToken(func(c map[string]any) { c["email"] = email })
+}
+
+func (l *localFixture) call(path, door string) (Identity, error) {
+	l.t.Helper()
+	return l.auth.Verify(context.Background(), Request{RunIDToken: l.runToken(), JobIDToken: door, Job: l.job, Path: path})
+}
+
+func TestLocalRecordRoutesOnly(t *testing.T) {
+	l := newLocalFixture(t)
+	person := l.personToken(testPersonAddress)
+	for _, path := range LocalRunRoutes() {
+		if path == WorkflowSecretsPath {
+			continue
+		}
+		id, err := l.call(path, person)
+		if err != nil || id.Class != identitywire.ClassLocalRun || id.JobAccount != testPersonAddress {
+			t.Errorf("%s: class %q, account %q, err %v", path, id.Class, id.JobAccount, err)
+		}
+	}
+	for _, path := range []string{SignPath, VerifyPath, SlipPath, GitHubReadPath, MergeMintPath, "/v1/nothing", ""} {
+		if _, err := l.call(path, person); !errors.Is(err, ErrUnverified) {
+			t.Errorf("%q: err = %v, want a refusal", path, err)
+		}
+	}
+	// A job's token does not carry a local run either.
+	if _, err := l.call(MessagesPath, l.jobToken()); !errors.Is(err, ErrUnverified) {
+		t.Errorf("a job account: err = %v, want a refusal", err)
+	}
+	l.mode(projectpolicy.LocalRunsOff)
+	if _, err := l.call(MessagesPath, person); !errors.Is(err, ErrUnverified) {
+		t.Errorf("under off: err = %v, want a refusal", err)
+	}
+	l.mode(projectpolicy.LocalRunsAll)
+	l.policy.sharedErr = errors.New("unread")
+	if _, err := l.call(MessagesPath, person); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("unreadable policy: err = %v, want unavailable", err)
+	}
+}
+
+func TestLocalRecordSecretsOnlyUnderAll(t *testing.T) {
+	l := newLocalFixture(t)
+	person := l.personToken(testPersonAddress)
+	if _, err := l.call(WorkflowSecretsPath, person); !errors.Is(err, ErrUnverified) {
+		t.Errorf("no-secrets: err = %v, want a refusal", err)
+	}
+	l.mode(projectpolicy.LocalRunsAll)
+	if _, err := l.call(WorkflowSecretsPath, person); err != nil {
+		t.Errorf("all: %v", err)
+	}
+}
+
+func TestLocalRoutesRefusePersonTokenAlone(t *testing.T) {
+	l := newLocalFixture(t)
+	l.mode(projectpolicy.LocalRunsAll)
+	person := l.personToken(testPersonAddress)
+	for _, path := range LocalRunRoutes() {
+		r := httptest.NewRequest(http.MethodPost, path, nil)
+		r.Header.Set("Authorization", "Bearer "+person)
+		r.Header.Set(HeaderRunJob, l.job)
+		if _, err := RequestFromHTTP(r); err == nil {
+			t.Errorf("%s: a call with no run token was read", path)
+		}
+		if _, err := l.auth.Verify(context.Background(), Request{JobIDToken: person, Job: l.job, Path: path}); err == nil {
+			t.Errorf("%s: the person's token alone was admitted", path)
+		}
+	}
+}
+
+func TestLocalRecordOtherPersonRefused(t *testing.T) {
+	l := newLocalFixture(t)
+	if _, err := l.call(MessagesPath, l.personToken("other@example.invalid")); !errors.Is(err, ErrUnverified) {
+		t.Errorf("another person: err = %v, want a refusal", err)
+	}
+	if _, err := l.call(MessagesPath, l.personToken("stranger@example.invalid")); !errors.Is(err, ErrUnverifiedJob) {
+		t.Errorf("off the roster: err = %v, want the job's refusal", err)
+	}
+}
+
+func TestLocalRecordRefusedAfterExpiry(t *testing.T) {
+	l := newLocalFixture(t)
+	l.rec.Claims.FX = l.now
+	if _, err := l.call(MessagesPath, l.personToken(testPersonAddress)); !errors.Is(err, ErrUnverified) {
+		t.Errorf("err = %v, want a refusal", err)
+	}
+}
+
+func TestCloudRecordNeedsJobToken(t *testing.T) {
+	l := newLocalFixture(t)
+	l.rec.Placement = ""
+	for _, found := range []bool{true, false} {
+		l.found = found
+		if _, err := l.call(MessagesPath, l.personToken(testPersonAddress)); !errors.Is(err, ErrUnverifiedJob) {
+			t.Errorf("found %t: err = %v, want the job's refusal", found, err)
+		}
+		if id, err := l.call(SignPath, l.jobToken()); err != nil || id.Class != "" {
+			t.Errorf("found %t: the job's own call: class %q, err %v", found, id.Class, err)
+		}
+	}
+}
+
+func TestRunEndedCode(t *testing.T) {
+	s := newSvc(t)
+	s.db.set(budget.PathOutcome(budget.Day(s.now), s.slug, s.run))
+	resp, body := s.call(t, callBody("ended"))
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
+	}
+	if !validErrorType(ErrorRunEnded) {
+		t.Error("the audit vocabulary does not record run_ended")
+	}
+	if _, typ := workspaceRefusalOf(&RunEnded{}); typ != ErrorRunEnded {
+		t.Errorf("a workspace answers %q", typ)
+	}
+}
+
+// A local record's refused call is a verified caller's: one audit line.
+func TestLocalRecordRefusalIsAudited(t *testing.T) {
+	l := newLocalFixture(t)
+	s := newSvcWith(t, func(s *svc, c *Config) {
+		cfg := s.auth.cfg
+		cfg.LauncherAccounts = []string{testPersonAddress}
+		cfg.LocalRecords, cfg.Policy = l, l.policy
+		auth, err := NewAuthenticator(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Auth = auth
+	})
+	l.fixture = s.fixture
+	l.mode(projectpolicy.LocalRunsOff)
+	resp := s.postTokens(t, MessagesPath, callBody("off"), s.runToken(), l.personToken(testPersonAddress), s.job)
+	defer resp.Body.Close()
+	if resp.StatusCode != StatusUnverified {
+		t.Errorf("status %d, want %d", resp.StatusCode, StatusUnverified)
+	}
+	if lines := s.auditLines(t); len(lines) != 1 {
+		t.Errorf("%d audit lines, want 1: %v", len(lines), lines)
+	}
+}
+
+// Behind the front end a local run's Authorization is rewritten: the person is
+// read from HeaderPersonIdentity.
+func TestLocalRunRoutePersonIdentityHeader(t *testing.T) {
+	l := newLocalFixture(t)
+	s := newSvcWith(t, func(s *svc, c *Config) {
+		cfg := s.auth.cfg
+		cfg.LauncherAccounts = []string{testPersonAddress}
+		cfg.LocalRecords, cfg.Policy = l, l.policy
+		auth, err := NewAuthenticator(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Auth = auth
+	})
+	l.fixture = s.fixture
+	l.mode(projectpolicy.LocalRunsAll)
+	person := l.personToken(testPersonAddress)
+	resp := s.post(t, MessagesPath, callBody("local"), func(r *http.Request) {
+		r.Header.Set("Authorization", "not-a-bearer")
+		r.Header.Set(HeaderPersonIdentity, person)
+	})
+	defer resp.Body.Close()
+	if resp.StatusCode == StatusUnverified {
+		body, _ := io.ReadAll(resp.Body)
+		t.Errorf("refused: %d %s", resp.StatusCode, body)
 	}
 }

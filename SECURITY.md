@@ -39,6 +39,8 @@ The project's copy of a name is the one a run uses where it exists; a repository
 
 **The data-policy gate is the project's `allow_repos`.** At runtime and before any call, the credentials service refuses a repository the project does not admit; a provider or account has no list of its own to narrow that. Only the owner's own terminal declares or stores an account: an agent's session is refused, with the line to run (D4205). `workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry, which `fugaro update` copies into the project's own record (below). A **shared project job** never mounts one at all — its `secret_env` carries the platform's reserved names and a configured provider's key, and a workflow's own name is neither — and no job mounts one either, the value being fetched from the service by name: a **shared project job's run carries no workflow secret** at all, because the fetch refuses that caller class whole (D3335).
 
+**A pattern may name a Bitbucket project.** `bitbucket/<workspace>/<KEY>/*` in `allow_repos` or a Bitbucket token's coverage, and `<workspace>/<KEY>/*` in `project_secrets` or `workflow_secrets` `allow_data_to`, admit a repository while Bitbucket reports it in that project. The credentials service keeps that answer for up to ten minutes, so a repository moved out stays admitted that long. A repository its token cannot read is in no project. `fugaro update` and `fugaro project policy publish` pin each project's UUID once, from the service's answer, so a reused key does not widen a pinned entry; changing or removing a pin a list still names is the owner's step. A project with no pin, such as one with no enrolled repository, matches by key. **An entry already published in that shape changes meaning at upgrade:** it names a project, no longer a path, and `update` says so in one line per entry and publishes.
+
 **A workflow secret's entry is where its reach is decided.** `workflow_secrets.<name>.allow_data_to` names the repositories that may read a project copy, and `fugaro update` writes that list into the project's own record, which is the list the credentials service admits a fetch by — so the reach of a name like `db-password` is that entry and not the whole installation; the entry is the operator's own local config, which the shared config never carries. `fugaro secrets allow NAME PATTERN...` writes the record directly, and `--all-repos` admits every repository the project admits, whatever its owner. With no entry, or with an entry that lists nothing, no repository may read the name's project copy, and a run left with no value stops at its start rather than starting without one. A wildcard inside a segment (`myworkspace/*`) means every repository it matches **now and later**: one onboarded afterwards reads the value with nothing else to do. **The value is whatever the repository's build and tests read**, not a credential of Fugaro's own, which is why this block is the one place an application secret is stored once for several repositories. A repository's own copy of a workflow secret is ignored, as every other repository-level secret is (D2313), so this entry is the whole of what a run may read.
 
 ### Reserved secret names
@@ -484,6 +486,20 @@ The workspace adds **no endpoint to a member's own API** — the member's `/oaut
 **Whoever can publish skills runs code in every repository's runs.** `fugaro skills publish` writes one set under `fugaro/skills/` in the runs bucket; every later launch of every repository pins it, and the runner loads it with `--plugin-dir` on the coding stages, never on review-mode, triage, judge or checkpoint stages. A published plugin's hooks run in those stages with the stage's environment. Publishing is refused in an agent session and needs the write on the bucket root that already rewrites the repo settings (see "What is not on by default"). The publish refuses a symlink and a secret-shaped file; it does not review what a skill tells the agent.
 
 **Every run reads the whole published store.** The run's storage token carries a second rule: reads of objects under `fugaro/skills/`, by name, with no list and no write. A run can read every published object, not only those its pin names; the runner checks each pinned object's size and sha256 before laying it out, so a replaced object is refused, not loaded. The credentials service account gains one matching grant, a sibling of its four-root grant: `roles/storage.objectViewer` on the runs bucket, conditioned to object names under `fugaro/skills/`.
+
+### Local runs
+
+A run may execute in Docker on a member's own machine. It is off until an operator sets `local_runs.mode`.
+
+A relay process on that machine adds the member's own Google ID token to the container's calls and forwards only a local run's routes to the project's credentials service. The service honours a local run's token only with that same person at the door, on those routes, until the launch's timeout or the run's end. The budget is enforced and the model keys stay in the service, as in the cloud.
+
+The mode decides what reaches the machine:
+
+- `off`: nothing.
+- `no-secrets`: the run's token, its GitHub token (Bitbucket stays behind the proxy) and the storage token for its own files.
+- `all`: those, and the workflow's declared secrets.
+
+Nothing tells a member's container from the member: anyone who can launch locally can claim a local run by hand and hold what it would hold. `docker inspect` shows a container's environment to anyone with the Docker socket. The run token crosses Docker Desktop's VM link to the relay in cleartext. `fugaro exec` is unchanged: it never calls the service and uses your own credentials.
 
 ### Known limits
 

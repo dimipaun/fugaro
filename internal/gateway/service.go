@@ -1496,7 +1496,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// the same reason: nothing on this side of the workspace can add a
 		// repository to that list.
 		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
-	case ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity:
+	case ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorRunEnded:
 		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorProviderNotServed, ErrorProviderNotAllowed:
 		// The provider route's own two refusals (C1, KS5): the service holds
