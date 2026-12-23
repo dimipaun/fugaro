@@ -518,6 +518,8 @@ func TestOrchestratorTickStarterUpstreamIsWired(t *testing.T) {
 	w.Context = []string{"example/lib"}
 	w.Approved.SpecDigest = orchestrator.SpecDigest(*w)
 	s.Intents[0].SpecDigest = w.Approved.SpecDigest
+	// A re-issue starts only from the pins its intent recorded.
+	s.Intents[0].Context = w.Context
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

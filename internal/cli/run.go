@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/docker"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/catalog"
@@ -5086,14 +5087,18 @@ func existingLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, spec 
 	if err := check(l.Execution); err != nil {
 		return nil, err
 	}
-	// The backend is the one this command selected, read from its codec, not
-	// the constant Cloud Run's: a backfilled launch of a run that ran
-	// elsewhere must be recorded as that backend's, or fugaro logs, cancel
+	// The backend is read from a codec, never a constant: this command's, or
+	// Docker's for a local run's execution. A run that ran elsewhere must be
+	// recorded as that backend's, or fugaro logs, cancel
 	// and diagnose read the record against the wrong platform's names
 	// (design compute-backend.md §2.5). The execution and the job are the
 	// run's own record's (recordedLaunch); the run id and the plan task are
 	// this call's, as they are for a fresh launch.
-	backfill := &runstore.Launch{Version: 1, RunID: runID, Backend: launchBackend(env.be), Execution: l.Execution, Job: l.Job, PlanTask: spec.PlanTask, LaunchedAt: l.LaunchedAt}
+	be := env.be
+	if _, ok := localMachine(env, l.Execution); ok {
+		be = env.dockerBackend(docker.Options{})
+	}
+	backfill := &runstore.Launch{Version: 1, RunID: runID, Backend: launchBackend(be), Execution: l.Execution, Job: l.Job, PlanTask: spec.PlanTask, LaunchedAt: l.LaunchedAt}
 	if err := s.WriteLaunch(ctx, backfill); errors.Is(err, runstore.ErrExists) {
 		if l, err = s.ReadLaunch(ctx); err != nil {
 			return nil, remote(err)
@@ -6212,8 +6217,8 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		rcancel()
 		return res, rerr
 	}
-	// The backend the launch actually used, from the seam, as above: the
-	// launch succeeded on env.be, so env.be's codec is what names it.
+	// The backend the launch actually used, from the seam, as above: be is
+	// env.be, or this machine's Docker for a local launch.
 	l := &runstore.Launch{Version: 1, RunID: spec.RunID, Backend: launchBackend(be), Execution: ref.Name, Job: ref.Job, LogURL: ref.LogURL, LaunchedBy: spec.RequestedBy, PlanTask: spec.PlanTask, LaunchedAt: now.UTC()}
 	if err := s.WriteLaunch(hctx, l); errors.Is(err, runstore.ErrExists) {
 		theirs, rerr := s.ReadLaunch(hctx)
