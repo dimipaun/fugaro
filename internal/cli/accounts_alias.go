@@ -150,7 +150,7 @@ func runAccountsAliasSet(cmd *cobra.Command, alias, account string) error {
 	}); err != nil {
 		return err
 	}
-	return accountsAliasConverge(cmd.Context(), cmd, after, next, sel.Path, alias, account, false)
+	return accountsAliasConverge(cmd.Context(), cmd, after, next, old, sel.Path, alias, account, false)
 }
 
 func runAccountsAliasRm(cmd *cobra.Command, alias string) error {
@@ -189,7 +189,7 @@ func runAccountsAliasRm(cmd *cobra.Command, alias string) error {
 	}); err != nil {
 		return err
 	}
-	return accountsAliasConverge(cmd.Context(), cmd, after, next, sel.Path, alias, target, true)
+	return accountsAliasConverge(cmd.Context(), cmd, after, next, old, sel.Path, alias, target, true)
 }
 
 // accountsAliasResolve is the edit, or the refusal: the block this file would
@@ -410,10 +410,10 @@ func (o *initOptions) ownerHand() bool {
 // own runner over the registered stages (accountsAddRunStages): the node has to
 // carry the account the keys now resolve to, and the job set has to mount that
 // account's token, whichever command moved them.
-func accountsAliasConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote []byte, path, alias, target string, removing bool) error {
+func accountsAliasConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote, before []byte, path, alias, target string, removing bool) error {
 	run := stepRunFor(cmd, accountsAliasLogName(removing), cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, accountsAliasDoor)
+	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsAliasDoor)
 	if err != nil {
 		return err
 	}

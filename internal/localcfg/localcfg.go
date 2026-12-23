@@ -2698,6 +2698,11 @@ func load(getenv func(string) string, path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseAt(getenv, path, data)
+}
+
+// ParseAt is Load over data instead of what path holds now.
+func ParseAt(getenv func(string) string, path string, data []byte) (*Config, error) {
 	c, err := ParseJoined(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

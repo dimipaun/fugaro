@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const testLogView = "projects/fugaro-belong/locations/us-east5/buckets/fugaro-runs/views/fugaro-runs"
@@ -625,6 +626,7 @@ func TestOwnersIDETerminalIsNotAnAgent(t *testing.T) {
 func TestPolicyStepPublishesTheDocumentFirst(t *testing.T) {
 	_, db := applyWorld(t)
 	sharedRuns(t)
+	db.Set(projectpolicy.PathShared(), rigDerived(currentPolicyNode()))
 	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "image_catalog.entries.web.name"})
 	out, errOut, err := executeStdin(t, "", "apply", "--json")
 	if err != nil {

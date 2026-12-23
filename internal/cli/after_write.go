@@ -45,6 +45,9 @@ type afterWriteChange struct {
 	// backup): the hook keeps it in the run's log when it opens one, and
 	// prints it as the write would have when it does not.
 	Details string
+	// Before is the local config the write replaced, nil where the write was
+	// elsewhere: with no terminal, only what moved from it is published (#5928).
+	Before []byte
 }
 
 // afterWriteFunc runs the stages a write owes before the command returns. It

@@ -400,8 +400,8 @@ func TestProjectPolicyMobileCrashReportsToleratedByAReaderThatPredatesIt(t *test
 		t.Errorf("the block a publish writes is refused by this Fugaro's own member set as well: %v", err)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, MobileCrashReportsKey)
@@ -448,8 +448,8 @@ func TestProjectPolicyMobileToleratedByAReaderThatPredatesIt(t *testing.T) {
 		t.Error("the node was not read whole: strict_new_device is false")
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "mobile")
@@ -761,8 +761,8 @@ func TestProjectPolicyMobileCompactionThresholdToleratedByAReaderThatPredatesIt(
 		t.Errorf("the block a publish writes is refused by this Fugaro's own member set: %v", err)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, MobileCompactionThresholdKey)

@@ -55,7 +55,7 @@ import (
 // credential's own derived name and not the account's (accountsAddSecretName,
 // MC22). Every other step is the same one for both — a key credential is
 // declared, bounded and converged exactly as an account is (D1669).
-func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old []byte, name, typ string) error {
+func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old, before []byte, name, typ string) error {
 	// The command's own account (CL7a): the steps below print through one
 	// reporter and the run's full output is kept in one log, and both are this
 	// command's — the converge is invoked in-process, so a second run with a
@@ -114,7 +114,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 
 	// Step 7: the publish and the deploy, through the registered stages and
 	// nothing else.
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, old, "accounts add")
+	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, old, before, "accounts add")
 	if err != nil {
 		return err
 	}
@@ -324,8 +324,8 @@ var (
 // header, the fix a stage leaves, the step left for the person), so a removal
 // run that borrowed add's name would print its own progress as add's and hand
 // the person the inverse command to finish with.
-func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, door string) (map[string]initflow.StageResult, error) {
-	o := &initOptions{door: door, yes: true, nonInteractive: true, asJSON: true}
+func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, door string) (map[string]initflow.StageResult, error) {
+	o := &initOptions{door: door, yes: true, nonInteractive: true, asJSON: true, wroteOver: before}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
 	// each through the reporter this command opened, and the run's own output —

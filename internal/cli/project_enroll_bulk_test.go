@@ -77,9 +77,9 @@ func newBulkWorldOver(t *testing.T, local string, allow ...string) *bulkWorld {
 		}
 	})
 	was := bulkRunStages
-	bulkRunStages = func(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
+	bulkRunStages = func(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
 		w.stages++
-		return was(ctx, cmd, run, lc, path, old, noCheckout)
+		return was(ctx, cmd, run, lc, path, old, before, noCheckout)
 	}
 	t.Cleanup(func() { bulkRunStages = was })
 	return w

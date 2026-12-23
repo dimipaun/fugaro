@@ -143,6 +143,7 @@ func TestAccountsRmRefusesUnmanagedWithoutABudgetURL(t *testing.T) {
 // TestAccountsRmRemovesTheDeclaration beside it is A4's own
 // removal; this is the allow-list half, and the sentence is where it is read.
 func TestAccountsRmRemovesTheDefinitionAndItsAllowListEntry(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsRmDeclaredLocal)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
@@ -328,6 +329,7 @@ func TestAccountsRmRefusesWhileAPoolStillListsTheCredential(t *testing.T) {
 // node_removals.pools, which is what says it was taken away rather than never
 // declared (F22, D2607), and the sentence names both.
 func TestAccountsRmTakesThePoolTheEntryWasTheWholeOf(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsRmTypedPoolOfOneLocal)
 
 	// The record is read off the bytes the removal writes and not off the file
@@ -384,6 +386,7 @@ func TestAccountsRmTakesThePoolTheEntryWasTheWholeOf(t *testing.T) {
 // (node_removals), and the file that is left is one this config's own loader
 // reads. `fugaro accounts craft set` is what points the craft somewhere else.
 func TestAccountsRmClearsTheCraftThatNamedTheCredential(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsRmTypedCraftLocal)
 
 	out := r.rm(t, "team-a")
@@ -831,6 +834,7 @@ func TestAccountsRmRestoreRefusesAFileThatMoved(t *testing.T) {
 // secret as already gone and goes on with the converge rather than failing an
 // owner whose credential a hand-delete or an earlier run already took away.
 func TestAccountsRmRemovesAnAccountWhoseSecretIsAlreadyGone(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsAddLocal)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("legacy"))
 	if got := r.sm.Latest(id); got != nil {

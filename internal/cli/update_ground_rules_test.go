@@ -40,6 +40,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // TestGroundRulesUpdateEndToEnd is DG4's acceptance: one update per case, each
@@ -123,6 +124,7 @@ func TestGroundRulesUpdateEndToEnd(t *testing.T) {
 	t.Run("an agent's update retires the checkout's own root too and defers the running one", func(t *testing.T) {
 		const repo, sibling = enrolledRootsSandbox, enrolledRootsSibling
 		r := endToEndRig(t, sibling, repo)
+		publishAsOwner(r)
 		agentSession(t)
 		out, err := r.update(t)
 		if err != nil {
@@ -270,6 +272,16 @@ func endToEndRig(t *testing.T, sibling, repo string) *enrolledRootsRig {
 	// about the sibling repository's job, which is not in this root at all.
 	installationPlan(t, r, idleJobReplace())
 	return r
+}
+
+// publishAsOwner puts on the node the members the owner's own update publishes
+// for the rig's config: an agent's update publishes none of them (#5928).
+func publishAsOwner(r *enrolledRootsRig) {
+	r.db.Set(projectpolicy.PathShared()+"/profiles/"+projectpolicy.DefaultProfileName+"/cpu", 4)
+	r.db.Set(projectpolicy.PathShared()+"/verifier_accounts", []any{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"})
+	reach := map[string]any{"allow_data_to": []any{"bitbucket/acme/other", "bitbucket/acme/sandbox"}}
+	r.db.Set(projectpolicy.PathShared()+"/accounts", map[string]any{"anthropic-api-key--project": reach, "provider-key--project": reach})
+	r.db.Set(projectpolicy.PathShared()+"/bitbucket_token/allow_repos", reach["allow_data_to"])
 }
 
 // refusedInstallationStep is one plain update in an agent's session whose

@@ -2431,7 +2431,7 @@ func wsPlanSeqConverged() []map[string]any {
 // and the four lines below put the rig in exactly that state.
 func wsOwnerConvergeRig(t *testing.T, ownerExtra string) *convergeRig {
 	t.Helper()
-	r := newConvergeRig(t, v7Node())
+	r := newConvergeRig(t, convergeDerived(v7Node(), "github/acme/app", "github/owner/repo-a", "github/owner/repo-b", "github/owner/repo-d"))
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
 	// The installation root's plan moves the service onto this release's image,

@@ -191,7 +191,7 @@ func chainChangeFor(step string, changes []apply.Change) apply.Change {
 // config is written: the command prints nothing about it and this returns
 // without opening a run — there is nothing a step could do (D1564's shape for
 // the repo layer, and the member half of a workspace membership).
-func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, door string, changes []apply.Change, noApply bool) error {
+func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, door string, changes []apply.Change, before []byte, noApply bool) error {
 	names, err := chainSteps(changes)
 	if err != nil {
 		return err
@@ -231,7 +231,7 @@ func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, se
 		chainSavedLine(cmd.OutOrStdout(), names)
 		return nil
 	}
-	io := &initOptions{door: door, yes: true, nonInteractive: true}
+	io := &initOptions{door: door, yes: true, nonInteractive: true, wroteOver: before}
 	r := newInitRun(cmd, io)
 	r.setProject(lc)
 	// The workdirs are the converge's, whichever door converged them, and the

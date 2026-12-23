@@ -312,7 +312,7 @@ func projectBinariesWrite(cmd *cobra.Command, sel localcfg.Selection, lc *localc
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, "")})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old})
 }
 
 // projectBinariesPath is the key's own path in a document: the two members are

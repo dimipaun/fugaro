@@ -307,6 +307,7 @@ func TestAgentSecondEnrolmentReloadsThroughTheView(t *testing.T) {
 		if publish {
 			pub.WorkflowSecrets = map[string]config.ProjectSecret{"tok": {AllowDataTo: []string{enrolledRootsSandbox, enrolledRootsSibling}}}
 		}
+		publishAsOwner(r)
 		old, oldTerm := agentViewRead, stdinIsTerminal
 		t.Cleanup(func() { agentViewRead, stdinIsTerminal = old, oldTerm })
 		agentViewRead = func(context.Context, *localcfg.Config) (*localcfg.Config, int64, []byte, bool, error) {

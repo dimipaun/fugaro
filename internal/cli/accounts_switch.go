@@ -146,7 +146,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	}); err != nil {
 		return err
 	}
-	return accountsSwitchConverge(cmd.Context(), cmd, after, next, sel.Path, from, to, len(keys))
+	return accountsSwitchConverge(cmd.Context(), cmd, after, next, old, sel.Path, from, to, len(keys))
 }
 
 // accountsSwitchKey is one key the switch rewrites: the path the editor is given,
@@ -346,10 +346,10 @@ const accountsSwitchDoor = "accounts switch"
 // accountsAliasConverge is: the node has to carry the account the keys now name,
 // and the job set has to mount that account's token, whichever command moved
 // them.
-func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote []byte, path, from, to string, keys int) error {
+func accountsSwitchConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote, before []byte, path, from, to string, keys int) error {
 	run := stepRunFor(cmd, "accounts-switch", cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, accountsSwitchDoor)
+	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsSwitchDoor)
 	if err != nil {
 		return err
 	}

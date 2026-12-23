@@ -248,6 +248,10 @@ func chainMigration(t *testing.T, f *projectFixture) *projectpolicy.Policy {
 	t.Helper()
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	h := newMigrationRig(t, f, &initOptions{yes: true})
+	// The owner's own update: with no terminal it would only migrate (#5928).
+	terminal := stdinIsTerminal
+	stdinIsTerminal = func(io.Reader) bool { return true }
+	defer func() { stdinIsTerminal = terminal }()
 	if out, err := h.apply(t, true); err != nil {
 		t.Fatalf("the update refused to migrate the fixture installation: %v\n%s", err, out)
 	}

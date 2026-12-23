@@ -136,6 +136,7 @@ func switchFile(t *testing.T) string {
 // hand, moved by one command, with the two blocks that are NOT the choice left
 // standing.
 func TestAccountsSwitchWritesEveryKeyAndConverges(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, switchRigLocal)
 	node := switchNode(switchCraftTail...)
 	node["default_claude_account"] = "team-a"

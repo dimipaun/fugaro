@@ -276,7 +276,7 @@ func accountsAccessWrite(cmd *cobra.Command, lc *localcfg.Config, target setting
 	// there for the sentence to be false about; a node a credentials move is
 	// holding mid-flight is the one state in which this command's sentence comes
 	// true late, when the move lets the publish through.
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: accountsAccessStore(target), Details: strings.Join(details, "")})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: accountsAccessStore(target), Details: strings.Join(details, ""), Before: e.Old})
 }
 
 // accountsAccessStore is where a target's write lands, in the registry's own

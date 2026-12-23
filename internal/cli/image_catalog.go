@@ -559,7 +559,7 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	// saved and not live yet (chainSavedLine) — so what a person reads is never
 	// both "live" and "still owed".
 	if err := chainApply(ctx, cmd, onDisk, localcfg.Selection{Path: path}, imageAddDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, noApply); err != nil {
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, old, noApply); err != nil {
 		return err
 	}
 	if noApply {
@@ -856,7 +856,7 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 	// saved and not live yet, so this never says a job that still runs the
 	// entry no longer does.
 	if err := chainApply(ctx, cmd, onDisk, localcfg.Selection{Path: path}, imageRmDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImageRemoval}}, noApply); err != nil {
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImageRemoval}}, old, noApply); err != nil {
 		return err
 	}
 	if noApply {

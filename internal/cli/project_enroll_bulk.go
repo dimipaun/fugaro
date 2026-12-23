@@ -269,7 +269,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	if *o.noApply {
 		chainSavedLine(out, names)
-	} else if err := bulkStages(ctx, cmd, after, path, queued, names); err != nil {
+	} else if err := bulkStages(ctx, cmd, after, path, old, queued, names); err != nil {
 		return err
 	}
 	done := make([]initflow.RepoLine, 0, len(plans))
@@ -546,7 +546,7 @@ func bulkPlanPrint(w io.Writer, lc *localcfg.Config, plans []reposEnrolment, ima
 }
 
 // bulkStages is the batch's one run of the Policy and Installation stages.
-func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, queued *apply.Pending, names []string) error {
+func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, before []byte, queued *apply.Pending, names []string) error {
 	run := stepRunFor(cmd, "project-repos-add", cmd.ErrOrStderr())
 	defer run.close()
 	env, err := openCloudFor(ctx, lc)
@@ -558,7 +558,7 @@ func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, pa
 	if err != nil {
 		return userErr("reading %s: %v", path, err)
 	}
-	stages, err := bulkRunStages(ctx, cmd, run, lc, path, cur, true)
+	stages, err := bulkRunStages(ctx, cmd, run, lc, path, cur, before, true)
 	if err != nil {
 		applyKeptLine(cmd.OutOrStdout(), names)
 		return err

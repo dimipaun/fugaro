@@ -1062,7 +1062,7 @@ func TestPolicyRefusesABadFollowupEntry(t *testing.T) {
 // carries verifier_accounts and lists no unknown key at all, while a reader
 // older than the key — the one every CLI was before this release — lists it and
 // refuses the node. The older reader is not reached by spelling a key this
-// package does not model, because knownTopLevelKeys holds this one: the same
+// package does not model, because KnownTopLevelKeys holds this one: the same
 // fixture node is decoded twice, once under this key set and once under a copy
 // of the list as it stood before the key.
 func TestVerifierAccountsIsUnknownToAReaderThatPredatesIt(t *testing.T) {
@@ -1078,8 +1078,8 @@ func TestVerifierAccountsIsUnknownToAReaderThatPredatesIt(t *testing.T) {
 		t.Errorf("VerifierAccounts = %v, want %v", p.VerifierAccounts, want)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "verifier_accounts")
@@ -1303,7 +1303,7 @@ func TestPolicyRefusesAnUnknownSourceMember(t *testing.T) {
 // lists it and refuses the node, which is why an installation that names a
 // catalog upgrades its launchers before they launch again. The older reader is
 // not reached by spelling a key this package does not model, because
-// knownTopLevelKeys holds this one: the same node is decoded twice, once under
+// KnownTopLevelKeys holds this one: the same node is decoded twice, once under
 // this key set and once under a copy of the list as it stood before the key.
 func TestImageCatalogIsUnknownToAReaderThatPredatesIt(t *testing.T) {
 	raw := []byte(catalogNode)
@@ -1315,8 +1315,8 @@ func TestImageCatalogIsUnknownToAReaderThatPredatesIt(t *testing.T) {
 		t.Errorf("UnknownKeys = %v, want none: image_catalog is a key this Fugaro reads", p.UnknownKeys)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "image_catalog")
@@ -1361,8 +1361,8 @@ func TestPolicyUnknownKeysStillListsBinariesForAnOlderReader(t *testing.T) {
 	// table it reads against. It tolerates the member and lists it, which is
 	// the whole of what stops that reader being wrong about the node — and it
 	// is nothing, which is why the version on the node has to.
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "binaries")
@@ -1409,8 +1409,8 @@ func TestPolicyImageMapStrictDecode(t *testing.T) {
 	// A reader that predates the key lists it and goes on: the node is newer
 	// than that Fugaro, which is P8's whole point, and the runner of that
 	// release logs the key rather than refusing the policy.
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "image_map")
@@ -1554,8 +1554,8 @@ func TestBakeReposDefaultsTrue(t *testing.T) {
 		t.Error("a nil policy does not bake, want it to: an absent node is every default")
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "bake_repos")
@@ -1652,8 +1652,8 @@ func TestPolicyImageServicesStrictDecode(t *testing.T) {
 // image_catalog decode, which the second half pins — the same key written on
 // an entry is an error, so the top-level key is the only shape that holds.
 func TestEntryServicesRunInFlightKeepsReading(t *testing.T) {
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "image_services")
@@ -1908,7 +1908,7 @@ func TestIssueSyncStrictAndMirrorDefaultsFalse(t *testing.T) {
 // reader older than the keys — the one every CLI was before this release —
 // lists them in UnknownKeys and reads everything else unchanged. The older
 // reader is not reached by spelling a key this package does not model, because
-// knownTopLevelKeys holds both: the same fixture node is decoded twice, once
+// KnownTopLevelKeys holds both: the same fixture node is decoded twice, once
 // under this key set and once under a copy of the list as it stood before them.
 func TestOlderReaderToleratesNewTopLevelKeys(t *testing.T) {
 	raw := []byte(`{"version": 9, "budget": {"mode": "observe", "per_run_usd": 5}, "orchestrator_enabled": false, "issue_sync": {"github": {"repos": ["acme/app"]}}}`)
@@ -1926,8 +1926,8 @@ func TestOlderReaderToleratesNewTopLevelKeys(t *testing.T) {
 		t.Errorf("IssueSync = %+v, want the block this binary reads", p.IssueSync)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "orchestrator_enabled")
@@ -2128,8 +2128,8 @@ func TestImageScanAllowIsUnknownToAReaderThatPredatesIt(t *testing.T) {
 		t.Errorf("UnknownKeys = %v, want none: image_scan_allow is a key this Fugaro reads", p.UnknownKeys)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "image_scan_allow")

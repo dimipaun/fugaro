@@ -1,0 +1,73 @@
+package cli
+
+//fugaro:labels secrets
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+)
+
+// namedEditRun lowers the binaries cap with no terminal, beside a model price
+// this machine's config states and the node does not, and answers the node.
+func namedEditRun(t *testing.T, agent bool, args ...string) (map[string]any, string, error) {
+	t.Helper()
+	r, db := afterWriteFixture(t)
+	r.appendConfig(t, "binaries:\n  max_bytes: 2097152\nmodel_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n")
+	noAgentSession(t)
+	if agent {
+		t.Setenv("CLAUDECODE", "1")
+	}
+	screen, err := writeCallerRun(t, args...)
+	node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	return node, screen, err
+}
+
+var lowerBinariesCap = []string{"project", "binaries", "max-bytes", "1048576"}
+
+func TestNoTerminalPublishesTheNamedMemberAndCutsAnUnrelatedOne(t *testing.T) {
+	node, screen, err := namedEditRun(t, false, lowerBinariesCap...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if jsonText(node["binaries"]) != `{"max_bytes":1048576}` || node["model_prices"] != nil {
+		t.Errorf("binaries %s, model_prices %s:\n%s", jsonText(node["binaries"]), jsonText(node["model_prices"]), screen)
+	}
+	if !strings.Contains(screen, "only this command's change is published") {
+		t.Errorf("the screen does not say what was left:\n%s", screen)
+	}
+}
+
+func TestNoTerminalInAnAgentSessionStillCutsTheNamedMember(t *testing.T) {
+	node, screen, err := namedEditRun(t, true, lowerBinariesCap...)
+	if err == nil || node["binaries"] != nil || node["model_prices"] != nil {
+		t.Errorf("err %v, binaries %s, model_prices %s:\n%s", err, jsonText(node["binaries"]), jsonText(node["model_prices"]), screen)
+	}
+}
+
+func TestNoTerminalNamedEditDoesNotWaiveACeiling(t *testing.T) {
+	node, screen, err := namedEditRun(t, false, "settings", "set", "budget.per_run_usd", "9", "--layer", "local")
+	budget, _ := node["budget"].(map[string]any)
+	if err == nil || jsonText(budget["per_run_usd"]) != "5" {
+		t.Errorf("err %v, budget %s:\n%s", err, jsonText(node["budget"]), screen)
+	}
+}
+
+func TestOwnEdit(t *testing.T) {
+	for _, tc := range []struct {
+		name, base, before, after, want string
+		rest                            bool
+	}{
+		{"an unrelated member stays", `{}`, `{"a":1}`, `{"a":1,"b":2}`, `{"b":2}`, true},
+		{"an unrelated entry stays", `{}`, `{"p":{"x":{"u":1}}}`, `{"p":{"x":{"u":1},"y":{"u":2}}}`, `{"p":{"y":{"u":2}}}`, true},
+		{"a new entry goes whole", `{}`, `{"p":{"x":{"u":1,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, false},
+		{"a removal goes", `{"p":{"x":1,"y":2}}`, `{"p":{"x":1,"y":2}}`, `{"p":{"y":2}}`, `{"p":{"y":2}}`, false},
+		{"images follow", `{}`, `{"image_map":1}`, `{"image_map":1}`, `{"image_map":1}`, false},
+	} {
+		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after))
+		if err != nil || string(got) != tc.want || rest != tc.rest {
+			t.Errorf("%s: got %s rest=%v err=%v, want %s rest=%v", tc.name, got, rest, err, tc.want, tc.rest)
+		}
+	}
+}

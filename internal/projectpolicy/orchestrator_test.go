@@ -129,8 +129,8 @@ func TestOrchestratorIsUnknownToAReaderThatPredatesIt(t *testing.T) {
 		t.Errorf("Orchestrator = %+v, want the block read", p.Orchestrator)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "orchestrator")

@@ -266,7 +266,7 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	// A model already claimed by a pattern the change did not touch owes the
 	// publish for the same reason: the price and the allow-list entry are the
 	// node's.
-	return chainApply(cmd.Context(), cmd, lc, sel, modelsAddDoor, modelsAddChanges, *o.noApply)
+	return chainApply(cmd.Context(), cmd, lc, sel, modelsAddDoor, modelsAddChanges, old, *o.noApply)
 }
 
 // The OpenRouter route `models add` writes when the built-in catalog, which is

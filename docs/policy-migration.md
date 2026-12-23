@@ -72,8 +72,23 @@ deleting it:
    `settings set` makes decides what loosens, so a ceiling raised is judged the
    same way whichever of the two doors writes it.
 
-   A raised craft or engine effort (an unset one counts as `high`) loosens too:
-   with no terminal it is cut, by the effort publish as well.
+   Every other member that differs from the published node, put through the
+   release's migrations alone, loosens too: a member with no comparison of its
+   own (`model_prices`, `routing`, `review_floor`, `verifier_accounts`, a new
+   one) fails closed, derived members included. The image members
+   (`image_catalog`, `image_map`, `repo_images`, `workflow_images`) are exempt.
+
+   With no terminal and outside a coding agent's session, a command publishes
+   its own edit of such a member (D4960): what differs between the node the
+   config it wrote over would publish and the one it now would, entry by entry,
+   a list as one value. What was already waiting is cut beside it, and a ceiling
+   or anything else a comparison reads is not waived. In a coding agent's
+   session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
+   of the kind is published: `fugaro update` at a terminal does. The project layer's
+   publish is also cut with no terminal (`apply` and `--json` runs still
+   publish). On an unmanaged project, `--ask` with no terminal writes.
+   A raised craft effort (an unset one counts as `high`) is cut the same way,
+   by the effort publish too.
 
 ## Who publishes the node
 
