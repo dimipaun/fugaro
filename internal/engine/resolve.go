@@ -48,7 +48,7 @@ func Resolve(cfg Config, req Request) (Resolved, config.Crafts) {
 	if name == "" {
 		return Resolved{}, config.Crafts{}
 	}
-	return Resolved{Name: name, From: from, Area: area}, lineupOf(cfg.Catalog, name)
+	return Resolved{Name: name, From: from, Area: area}, Lineup(cfg.Catalog, name)
 }
 
 // resolveName is the order above, weakest rank first, each overwriting the last
@@ -182,7 +182,7 @@ func matchesAny(pattern string, paths []string) bool {
 	return false
 }
 
-// lineupOf is the named engine's crafts with `extends` applied once and craft
+// Lineup is the named engine's crafts with `extends` applied once and craft
 // inheritance filled in: the parent's crafts first, the child's over them craft
 // by craft and field by field (so an effort-only craft keeps the parent's
 // model, D4633), then config.Crafts.Inherited over the result so a craft
@@ -191,7 +191,7 @@ func matchesAny(pattern string, paths []string) bool {
 // parent, so the lineup is the child's own crafts — a shape validation refuses
 // at publish (T1), and the fail-closed reading of a catalog that reached here
 // anyway.
-func lineupOf(cat config.Engines, name string) config.Crafts {
+func Lineup(cat config.Engines, name string) config.Crafts {
 	e, ok := cat[name]
 	if !ok {
 		return config.Crafts{}

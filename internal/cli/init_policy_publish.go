@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -15,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -1580,6 +1583,47 @@ func policyCraftWidening(old, new *projectpolicy.Policy, lc *localcfg.Config) []
 		}
 		out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 	}
+	return append(out, effortWidening(old, new)...)
+}
+
+// effortWidening is the crafts and engine crafts whose effective effort new
+// raises over old. An unset effort counts as high, the model API's own default.
+func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || new == nil {
+		return nil
+	}
+	var out []policyCeiling
+	add := func(member, was, now string) {
+		rank := func(e string) int {
+			if e == "" {
+				e = "high"
+			}
+			return slices.Index(config.Efforts, e)
+		}
+		if rank(now) > rank(was) {
+			out = append(out, policyCeiling{Member: member, Was: cmp.Or(was, "(not set)"), Now: cmp.Or(now, "(not set)")})
+		}
+	}
+	var was, now config.Crafts
+	if old.Crafts != nil {
+		was = *old.Crafts
+	}
+	if new.Crafts != nil {
+		now = *new.Crafts
+	}
+	for _, craft := range config.CraftNames {
+		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
+	}
+	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
+		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
+		for _, craft := range config.CraftNames {
+			x, y := a.Of(craft).Effort, b.Of(craft).Effort
+			if x == "" && y == "" {
+				continue // the crafts' own line above says it
+			}
+			add("engines "+name+" "+craft+".effort", cmp.Or(x, was.Inherited(craft).Effort), cmp.Or(y, now.Inherited(craft).Effort))
+		}
+	}
 	return out
 }
 
@@ -1762,16 +1806,25 @@ func (m *policyMigration) loosening() []policyCeiling {
 	if m.firstPublish {
 		return []policyCeiling{{Member: projectpolicy.PathShared()}}
 	}
-	// The account keys and the grants are not ceilings, so settingsLoosens has
-	// nothing to say about them and their own comparisons are asked beside it:
-	// setting one is the same class of decision — who is admitted, and on whose
-	// credential — that the gate refuses here, and a credential, a pool, a
-	// craft's access, a cascade member or a grade's access this publish adds is
-	// the grant itself (policyCraftWidening, D2617).
-	out := policyLoosening(m.node, m.pub.pol)
-	out = append(out, policyAccountWidening(m.node, m.pub.pol)...)
-	out = append(out, policyFollowupWidening(m.node, m.pub.pol)...)
-	return append(out, policyCraftWidening(m.node, m.pub.pol, m.lc)...)
+	return policyLooseningBetween(m.node, m.pub.pol, m.lc)
+}
+
+func decodedNode(raw []byte) (*projectpolicy.Policy, error) {
+	p, found, err := projectpolicy.Decode(raw)
+	if err == nil && (!found || p == nil) {
+		err = errors.New("the policy node is empty")
+	}
+	return p, err
+}
+
+// policyLooseningBetween is what a write of new over old loosens. The account
+// keys, follow-up trust and grants are not ceilings, so their own comparisons
+// are asked beside settingsLoosens (D2617).
+func policyLooseningBetween(old, new *projectpolicy.Policy, lc *localcfg.Config) []policyCeiling {
+	out := policyLoosening(old, new)
+	out = append(out, policyAccountWidening(old, new)...)
+	out = append(out, policyFollowupWidening(old, new)...)
+	return append(out, policyCraftWidening(old, new, lc)...)
 }
 
 // grantOnly is whether the whole of this publish's loosening is grants — the
@@ -1804,7 +1857,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0 && len(effortWidening(m.node, m.pub.pol)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
