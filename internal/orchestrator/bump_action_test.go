@@ -256,3 +256,66 @@ func TestBumpActionRefusedUnderNewApproval(t *testing.T) {
 		t.Fatalf("a later approval planned %s", a.Kind)
 	}
 }
+
+// A follow-up the launcher cannot start yet is kept, and asked once a cycle.
+func TestBumpActionBusyRetriesLater(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	busy := &followUps{refuse: fmt.Errorf("%w: a run is going", orchestrator.ErrFollowUpBusy)}
+	items := &o6Launcher{}
+	s, err := bumpStarter(t, busy, items).Start(context.Background(), bumpState(t, now, 1), bumpAction(bumpState(t, now, 1), now), now)
+	if !errors.Is(err, orchestrator.ErrFollowUpBusy) {
+		t.Fatalf("err = %v", err)
+	}
+	if w := s.WorkItems[0]; w.Phase != orchestrator.PhaseReview || w.Note != "" || s.Intents[1].Outcome != "" {
+		t.Fatalf("item %+v, intent %+v", w, s.Intents[1])
+	}
+
+	h := newHarness(t, s, now)
+	h.tick.FollowUp = busy
+	h.tick.Upstream = bumpStarter(t, busy, items).Upstream
+	at := now
+	h.tick.Now = func() (time.Time, bool) { return at, true }
+	for i := 1; i <= 2; i++ {
+		at = now.Add(time.Duration(i) * orchestrator.ClaimTTL)
+		rep, err := h.tick.Step(context.Background())
+		if err != nil || !errors.Is(rep.BusyErr, orchestrator.ErrFollowUpBusy) {
+			t.Fatalf("cycle %d: err %v, busy %v", i, err, rep.BusyErr)
+		}
+		if len(busy.got) != i+1 || len(h.launcher.asked) != 0 {
+			t.Fatalf("cycle %d: %d follow-ups asked, items %v", i, len(busy.got), h.launcher.asked)
+		}
+	}
+}
+
+// A re-approval before the bump started drops that attempt and keeps the item
+// in review, so it is bumped again under the new approval and nothing else runs.
+func TestBumpActionReapprovedBumpsAgain(t *testing.T) {
+	now := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	caps := orchestrator.Caps{MaxRunning: 5, MaxPerCycle: 5, SpawnPerMinute: 5, SpawnPerHour: 50, SpawnPerDay: 50}
+	for name, brief := range map[string]string{"same spec": "", "edited": "Move the sweep again."} {
+		s := startBump(t, bumpState(t, now, 1), now, &followUps{})
+		if brief != "" {
+			s = mustApply(t, s, orchestrator.Person, "owner", now, upsertOp("wi-1", func(op *orchestrator.WorkItemOp) { op.Brief = &brief }))
+		}
+		again := now.Add(time.Minute)
+		s = mustApply(t, s, orchestrator.Person, "owner", again, approveOp("wi-1", orchestrator.SpecDigest(s.WorkItems[0])))
+
+		later := now.Add(orchestrator.ClaimTTL)
+		a := onlyAction(t, orchestrator.Plan(s, orchestrator.RunView{}, caps, later))
+		s, err := bumpStarter(t, &followUps{}, &o6Launcher{}).Start(context.Background(), s, a, later)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := s.WorkItems[0]; a.Kind != orchestrator.ActionAbandon || w.Phase != orchestrator.PhaseReview || s.Intents[1].Outcome != orchestrator.OutcomeAbandoned {
+			t.Fatalf("%s: %s, item %+v", name, a.Kind, w)
+		}
+		if got := orchestrator.Plan(s, orchestrator.RunView{}, caps, later); len(got) != 0 {
+			t.Fatalf("%s: planned %+v", name, got)
+		}
+		next := bumpAction(s, again)
+		f := &followUps{}
+		if _, err := bumpStarter(t, f, &o6Launcher{}).Start(context.Background(), s, next, later); err != nil || len(f.got) != 1 {
+			t.Fatalf("%s: the bump under the new approval: %v", name, err)
+		}
+	}
+}

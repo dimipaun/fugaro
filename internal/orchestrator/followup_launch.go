@@ -17,6 +17,12 @@ type FollowUpRequest struct {
 // intent is abandoned, not re-issued. Wrap it with the reason.
 var ErrFollowUpRefused = errors.New("orchestrator: the follow-up was refused")
 
+// ErrFollowUpBusy is a follow-up that cannot start yet: a run is going on the
+// pull request, a pause stands, the branch lock is held, or one of those could
+// not be read. The intent stays, the item stays in review, and a later cycle
+// asks again under the same run id.
+var ErrFollowUpBusy = errors.New("orchestrator: the follow-up cannot start yet")
+
 // FollowUpLauncher starts exactly the run the request names, under its run id,
 // for the pull request Spec.PR, building its task from Spec and the chain of
 // runs it resolves on that pull request. Any error but ErrFollowUpRefused

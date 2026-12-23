@@ -181,7 +181,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	for _, r := range rows {
 		switch r.Status {
 		case runview.StatusError:
-			return nil, userErr("run %s on PR #%d can't be read (%s), so the PR's state is unknown; see fugaro diagnose %s", task.ShortRun(oneLine(r.Run)), pr, oneLine(r.Reason), task.ShortRun(oneLine(r.Run)))
+			return nil, busyFollowUp{userErr("run %s on PR #%d can't be read (%s), so the PR's state is unknown; see fugaro diagnose %s", task.ShortRun(oneLine(r.Run)), pr, oneLine(r.Reason), task.ShortRun(oneLine(r.Run)))}
 		case string(runstore.StatusPaused):
 			f, paused := pauseInFlight(r, resumers, pauses)
 			if !paused {
@@ -203,9 +203,9 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 			if !f.resumeAt.IsZero() {
 				until = " until " + f.resumeAt.Format(time.RFC3339)
 			}
-			return nil, userErr("run %s on PR #%d is paused%s; wait for it to be resumed (fugaro runs ls --pr %d --repo %s)", task.ShortRun(oneLine(r.Run)), pr, until, pr, repo)
+			return nil, busyFollowUp{userErr("run %s on PR #%d is paused%s; wait for it to be resumed (fugaro runs ls --pr %d --repo %s)", task.ShortRun(oneLine(r.Run)), pr, until, pr, repo)}
 		case runview.StatusLaunching, runview.StatusPending, string(runstore.StatusRunning):
-			return nil, userErr("run %s on PR #%d is still %s; wait for it to finish (fugaro runs ls --pr %d --repo %s) or cancel it", task.ShortRun(oneLine(r.Run)), pr, r.Status, pr, repo)
+			return nil, busyFollowUp{userErr("run %s on PR #%d is still %s; wait for it to finish (fugaro runs ls --pr %d --repo %s) or cancel it", task.ShortRun(oneLine(r.Run)), pr, r.Status, pr, repo)}
 		case runview.StatusUnlaunched:
 			fmt.Fprintf(warn, "warning: run %s on PR #%d never launched; leaving it out\n", task.ShortRun(oneLine(r.Run)), pr)
 			continue
@@ -236,7 +236,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	}
 	c.Previous = runs[i]
 	if err := checkBranchLock(ctx, env, slug, c.Branch, now, warn); err != nil {
-		return nil, err
+		return nil, busyFollowUp{err}
 	}
 	prev, err := readTask(ctx, env, slug, c.Previous.RunID)
 	switch {

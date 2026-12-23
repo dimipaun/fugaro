@@ -919,7 +919,7 @@ func (d Starter) abandon(ctx context.Context, s State, a Action, now time.Time) 
 	}
 	outcome := OutcomeAbandoned
 	op := WorkItemOp{ID: a.ItemID, Intent: &IntentOp{ID: a.IntentID, Outcome: &outcome}}
-	if w, ok := s.Item(a.ItemID); ok && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed {
+	if w, ok := s.Item(a.ItemID); ok && !w.Phase.Done() && w.Phase != PhaseBlocked && w.Phase != PhaseFailed && a.Reason != abandonBumpReapproved {
 		blocked := PhaseBlocked
 		op.Phase = &blocked
 	}

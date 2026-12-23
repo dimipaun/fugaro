@@ -68,6 +68,8 @@ type Tick struct {
 	// Launcher starts one run for one attempt, under the run id the state has
 	// already recorded.
 	Launcher Launcher
+	// FollowUp starts a bump on its pull request; without it none starts.
+	FollowUp FollowUpLauncher
 	// Claims is the project's claims (claim.go, D3209): what a cycle takes on
 	// an item before its work starts, re-stamps while it holds it and settles
 	// once the item is finished — a plan task's claim marked finished and left
@@ -349,6 +351,8 @@ type Report struct {
 	// PinErr is every item this cycle left alone because its context could not
 	// be pinned (ErrContextPin). It never fails the cycle.
 	PinErr error
+	// BusyErr is every follow-up that cannot start yet and is asked again later.
+	BusyErr error
 	// UnreadableRepos is every repository this cycle skipped because its own
 	// configuration could not be read (RepoUnavailable): the repository and the
 	// cause in a few words, one entry each, and the loop's log prints one line
@@ -1897,10 +1901,12 @@ func (c *cycle) overflow() {
 // allowance on skips and never plan the work that is its own. Each pass either
 // carries everything it planned or leaves at least one more item out, so it ends.
 func (c *cycle) carry(ctx context.Context, view RunView) error {
-	starter := Starter{Launcher: c.tick.Launcher, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream}
+	starter := Starter{Launcher: c.tick.Launcher, FollowUp: c.tick.FollowUp, Commit: c.commit, Mint: c.tick.Mint, Claims: c.tick.Claims, Upstream: c.tick.Upstream}
 	if c.held == nil {
 		c.held = map[string]bool{}
 	}
+	// A busy follow-up is asked once a cycle, however often the node is planned.
+	busy := map[string]bool{}
 	for {
 		actions, planned := planNode(c.state, view, c.tick.Caps, c.now, c.counts, c.planned, c.paused, c.cross, c.held)
 		c.planned = planned
@@ -1909,6 +1915,9 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 		}
 		skipped := false
 		for _, a := range actions {
+			if busy[a.ItemID] {
+				continue
+			}
 			if c.repoIsUnreadable(a) {
 				// This repository's read already failed in this cycle, and the
 				// plan was made before that was known: its other items are the
@@ -1956,6 +1965,12 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					c.overflow()
 					return nil
 				}
+			}
+			if errors.Is(err, ErrFollowUpBusy) {
+				c.state = next
+				c.rep.BusyErr = errors.Join(c.rep.BusyErr, err)
+				busy[a.ItemID] = true
+				continue
 			}
 			if err != nil {
 				// A repository whose own configuration could not be read is
