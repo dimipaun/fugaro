@@ -308,6 +308,7 @@ func enrolledView(r repofiles.Repo, layer *config.ProjectRepos, layerErr error) 
 			Repo:     enrolledRepoName(r.Repo),
 			Provider: r.Provider,
 			Unread:   pluginwire.Printable(oneLine(reason)),
+			Throttle: r.Throttle,
 		}
 	}
 	switch {

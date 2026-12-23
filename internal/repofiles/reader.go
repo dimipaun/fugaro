@@ -158,6 +158,8 @@ type Repo struct {
 	// it could. It carries no prompt and no repository name: the caller names
 	// the repository in its own line.
 	Unread string
+	// Throttle is set beside Unread when Bitbucket's rate limit is why.
+	Throttle *Throttled
 }
 
 // Read lists the repositories of in and reads each one's default branch
@@ -400,6 +402,9 @@ func failed(ctx context.Context, r Repo, what string, err error) (Repo, error) {
 	r.Branch, r.Head = "", ""
 	r.YAML, r.Recipes, r.Extra = nil, nil, nil
 	r.Unread = what + ": " + safetext.OneLine(reason(err))
+	if t, ok := ThrottleOf(err); ok {
+		r.Throttle = &t
+	}
 	return r, nil
 }
 
