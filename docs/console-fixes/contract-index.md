@@ -162,6 +162,7 @@ short list, and the estimate table `plan status` draws from (F13, F15).
 | --- | --- | --- |
 | `version` | integer | the document's schema version; `1` for this release (`runindex.Version`) |
 | `complete` | boolean | true once a walk has reached the end of history (D3215, RI5) |
+| `discovery` | integer | the discovery the completing walk ran beside; below 2 the sweep walks once |
 | `folded_through` | timestamp | the moment the index is folded through; absent before the first fold |
 | `updated_at` | timestamp | when the summary was last written |
 | `runs` | integer | every run the index carries |

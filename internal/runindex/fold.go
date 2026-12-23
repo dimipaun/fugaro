@@ -368,6 +368,11 @@ func (f *Fold) changed(ctx context.Context, through *time.Time) ([]runKey, error
 				return nil, err
 			}
 			for _, r := range runs {
+				// A launch that fails deletes its claim, and nothing deletes an
+				// index entry: a claim that young waits for the next sweep.
+				if t, err := runstore.RunTime(r); err != nil || f.now().Sub(t) < runstore.ClaimTTL {
+					continue
+				}
 				seen[runKey{slug: s, run: r}] = true
 			}
 		}

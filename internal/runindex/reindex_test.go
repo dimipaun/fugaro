@@ -360,11 +360,6 @@ func (e *foldEnv) bucketWrite(t *testing.T, slug, run, name string) {
 	}
 }
 
-// TestSweepContinuesWalk is what makes the walk resumable without a second
-// execution (F9, F39): the history job's own sweep, with no flag and no
-// override, carries an unfinished walk further -- from the cursor the lease
-// left, and from the top when a pass died before it could leave one, which the
-// summary's incompleteness is there to remember.
 func TestSweepRewalksAnIndexBuiltByTheOldDiscovery(t *testing.T) {
 	e := newFoldEnv(t)
 	e.reindexTwoRuns()
@@ -378,7 +373,10 @@ func TestSweepRewalksAnIndexBuiltByTheOldDiscovery(t *testing.T) {
 		}
 		return rep.Walk != nil
 	}
-	for walks() {
+	for i := 0; walks(); i++ {
+		if i == 5 {
+			t.Fatal("every sweep walks: the walk left no discovery mark")
+		}
 	}
 	if _, err := e.index().FS.Patch(context.Background(), SummaryCollection, SummaryDocument, map[string]any{}, firestore.Clear("discovery")); err != nil {
 		t.Fatal(err)
@@ -391,6 +389,11 @@ func TestSweepRewalksAnIndexBuiltByTheOldDiscovery(t *testing.T) {
 	}
 }
 
+// TestSweepContinuesWalk is what makes the walk resumable without a second
+// execution (F9, F39): the history job's own sweep, with no flag and no
+// override, carries an unfinished walk further -- from the cursor the lease
+// left, and from the top when a pass died before it could leave one, which the
+// summary's incompleteness is there to remember.
 func TestSweepContinuesWalk(t *testing.T) {
 	e := newFoldEnv(t)
 	e.reindexTwoRuns()

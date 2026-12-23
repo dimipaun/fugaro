@@ -466,15 +466,18 @@ func TestFoldFindsANewRunOnlyTheBucketHolds(t *testing.T) {
 	if _, err := e.fold(); err != nil {
 		t.Fatal(err)
 	}
-	run := e.now.UTC().Format("20060102-150405") + "-dead"
+	// Minted before the next stamp, inside the lookback; and one just claimed.
+	run := e.now.Add(-30*time.Minute).UTC().Format("20060102-150405") + "-dead"
+	fresh := e.now.Add(14*time.Minute).UTC().Format("20060102-150405") + "-cafe"
 	e.objects(foldSlug, foldSpec(run), nil, nil)
+	e.objects(foldSlug, foldSpec(fresh), nil, nil)
 	e.now = e.now.Add(15 * time.Minute)
 	rep, err := e.fold()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rep.Folded != 1 {
-		t.Fatalf("folded %d runs, want the one only the bucket holds", rep.Folded)
+		t.Fatalf("folded %d runs, want the old one alone: the fresh claim waits", rep.Folded)
 	}
 }
 
