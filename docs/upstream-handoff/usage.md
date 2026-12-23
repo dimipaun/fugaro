@@ -40,6 +40,10 @@ fugaro run --task-file task.md --publication-from <run-id>:client-lib
 
 The agent and the build, test, lint and fix commands get `FUGARO_PUBLICATION_CLIENT_LIB_VERSION`. A name that is not `published` or `reused` is refused.
 
+## A prerelease gate
+
+A check that refuses a prerelease dependency stays the merge gate on the host. To keep it out of a run, leave it out of the workflow's `test`, or have it skip when `FUGARO_PUBLICATION_<NAME>_VERSION` is set. Fugaro does not change an outcome for it.
+
 ## Orchestrator items
 
 ```json
