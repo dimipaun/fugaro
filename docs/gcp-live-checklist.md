@@ -30380,3 +30380,27 @@ fugaro runs show <run> --json
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1460-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1510: a Bitbucket project pattern admits its project and no other (a sandbox installation whose Bitbucket workspace has projects `core` and `archive`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/bitbucket-project-patterns/`](bitbucket-project-patterns/implementation-plan.md) task **D2**. **Owner-run**, after the release carrying it and `fugaro update`, and after the next nightly image rebuild. It settles **UV1**: a repository token reads its own repository's project. `<ws>` is the workspace, `<sandbox>` the sandbox project.
+
+```bash
+# === Check 1510: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1510 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1510 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1510 stopped: never belong" >&2; exit 1; }
+echo "Check 1510 ready"
+```
+
+1. `fugaro project policy show --project <sandbox>`. Remove any `bitbucket/<ws>/*` entry or named repository that would admit the two repositories (`fugaro project repos rm`), then `fugaro project repos add 'bitbucket/<ws>/core/*' --allow-list-only --project <sandbox>` and `fugaro update --project <sandbox>`. **FACT:** `fugaro doctor --all --project <sandbox>` names no unpinned project.
+2. In a checkout of a `core` repository already set up for Fugaro, `fugaro run --title "Check 1510 core" <brief file>`. **FACT:** the run opens its pull request.
+3. In a checkout of an `archive` repository, the same launch. **FACT:** it is refused with one line and no run starts.
+4. Store a repository access token for the `core` repository alone (`fugaro creds set bitbucket-token--check1510`, with no wider token covering it), run `fugaro update --project <sandbox>`, and repeat steps 2 and 3. **FACT:** the same two results.
+
+**Passes when** steps 1 to 4 hold. **Fails when** the `core` run is refused, the `archive` launch starts, or `core` stays unpinned.
+
+**Restore.** `fugaro project repos rm 'bitbucket/<ws>/core/*' --project <sandbox>`, put back what step 1 removed, `fugaro creds rm bitbucket-token--check1510`, and close the check's pull requests.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
