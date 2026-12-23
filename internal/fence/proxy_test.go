@@ -27,6 +27,8 @@ func TestStartProxyRelays(t *testing.T) {
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "NO_PROXY", "no_proxy"} {
 		t.Setenv(k, "")
 	}
+	t.Setenv("NODE_USE_ENV_PROXY", "")
+	t.Setenv("JAVA_TOOL_OPTIONS", "-Xmx1g")
 	dir, err := os.MkdirTemp("", "p")
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +54,12 @@ func TestStartProxyRelays(t *testing.T) {
 	u, err := url.Parse(os.Getenv("HTTPS_PROXY"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	want := "-Xmx1g -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + u.Port() +
+		" -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + u.Port() +
+		" -Daether.connector.http.useSystemProperties=true"
+	if got := os.Getenv("JAVA_TOOL_OPTIONS"); got != want || os.Getenv("NODE_USE_ENV_PROXY") != "1" {
+		t.Errorf("JAVA_TOOL_OPTIONS = %q, want %q and NODE_USE_ENV_PROXY=1", got, want)
 	}
 	c, err := net.Dial("tcp", u.Host)
 	if err != nil {

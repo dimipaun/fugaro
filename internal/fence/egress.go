@@ -128,13 +128,25 @@ func startProxy(socket, token string) error {
 			go func() { _ = relayConn(conn, socket, token) }()
 		}
 	}()
-	url := "http://" + ln.Addr().String()
+	addr := ln.Addr().(*net.TCPAddr)
+	url := "http://" + addr.String()
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		os.Setenv(k, url)
 	}
 	for _, k := range []string{"NO_PROXY", "no_proxy"} {
 		os.Setenv(k, "localhost,127.0.0.1,::1")
 	}
+	// The JVM (Maven, Gradle) and Node read none of the above. The relay adds
+	// the token, so neither needs credentials. The JVM's own default already
+	// bypasses loopback.
+	java := os.Getenv("JAVA_TOOL_OPTIONS")
+	for _, scheme := range []string{"http", "https"} {
+		java += fmt.Sprintf(" -D%s.proxyHost=%s -D%s.proxyPort=%d", scheme, addr.IP, scheme, addr.Port)
+	}
+	// Maven 3.9's own HTTP client ignores even those without this.
+	java += " -Daether.connector.http.useSystemProperties=true"
+	os.Setenv("JAVA_TOOL_OPTIONS", strings.TrimSpace(java))
+	os.Setenv("NODE_USE_ENV_PROXY", "1")
 	return nil
 }
 

@@ -161,6 +161,22 @@
       }
     },
     {
+      "id": "T7",
+      "title": "Maven, Gradle and Node use the proxy",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/egress.go",
+          "internal/fence/proxy_test.go",
+          "docs/repo-settings.md"
+        ]
+      }
+    },
+    {
       "id": "L1",
       "title": "the host relay",
       "run": null,
@@ -441,6 +457,11 @@
       "reason": "one file, internal/runner/runner.go"
     },
     {
+      "task": "T7",
+      "needs": "T6",
+      "reason": "it extends its relay"
+    },
+    {
       "task": "T4",
       "needs": "T3",
       "reason": "one file, internal/runner/runner.go"
@@ -483,6 +504,11 @@
     {
       "task": "I1",
       "needs": "T6",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T7",
       "reason": "it wires this side"
     },
     {
