@@ -164,6 +164,8 @@ const (
 	reasonEngineAreas = "the layer file's `defaults.engine` area rules: `fugaro config publish` carries them, and the `fugaro engines` writer is not in the tree yet"
 )
 
+const reasonPublications = "a profile's publications in the project layer file: a person writes them and `fugaro config publish` carries them; no command writes one"
+
 const reasonLevelEffort = "a level's effort is ignored: the review craft's effort decides (`fugaro models use crafts.<craft>.effort`)"
 
 // settingsLabelRows is the table: every row this file answers for. It is
@@ -263,6 +265,12 @@ var settingsLabelRows = []settingsLabelRow{
 	{"profile", labelFile, "the profile the repository file selects: `fugaro config init --profile` writes it when it creates the file, and no command sets it afterwards"},
 	{"project", labelFile, "the repository file's project name: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
 	{"version", labelFile, "the repository file's own schema version: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
+	{"layer.profiles.*.publications.*.build", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.names", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.secrets.*.env", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.secrets.*.file", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.secrets.*.name", labelFile, reasonPublications},
+	{"layer.profiles.*.publications.*.version", labelFile, reasonPublications},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.defaults.engine.areas.*.engine", labelFile, reasonEngineAreas},
 	{"layer.defaults.engine.areas.*.match", labelFile, reasonEngineAreas},

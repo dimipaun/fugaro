@@ -135,7 +135,7 @@ var cliStages = []cliStage{
 	// one (covered: no), because the node it rewrites is one every run of the
 	// project reads — and --yes does reach it, because it prompts for no value.
 	{stage: initflow.Reread, ctor: "newRereadStage(", self: true,
-		build: func(e *initEngine) initflow.Stage { return newRereadStage(e) }},
+		build: func(e *initEngine) initflow.Stage { return projectPinsStage{newRereadStage(e)} }},
 	{stage: initflow.ImageMapRetire, ctor: "newImageMapRetireStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newImageMapRetireStage(e) }},
 	{stage: initflow.OrchestratorGrant, ctor: "newOrchestratorGrantStage(", self: true,
