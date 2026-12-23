@@ -231,3 +231,29 @@ func TestDecideUnchangedWithoutDraftOnRequest(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
+
+// shippedPR is a pull request that would land but for its upstreams.
+func shippedPR() PR {
+	return PR{Runs: []Run{{Outcome: runstore.OutcomeDraft, Verified: true, Verdict: runstore.VerdictShip}}}
+}
+
+func TestDecideStopsOnOpenUpstream(t *testing.T) {
+	pr := shippedPR()
+	pr.UpstreamOpen = []string{"acme/lib#7"}
+	if got := Decide(pr); got != (Decision{Kind: Stop, Reason: ReasonUpstream}) {
+		t.Errorf("Decide = %+v, want the upstream stop", got)
+	}
+	// Only the landing waits: a follow-up is still launched.
+	pr.Runs[0].Verdict = "changes"
+	if got := Decide(pr); got.Kind != Launch {
+		t.Errorf("Decide = %+v, want a launch", got)
+	}
+}
+
+func TestDecideStopsOnUnbumped(t *testing.T) {
+	pr := shippedPR()
+	pr.Unbumped = []string{"acme/lib#7"}
+	if got := Decide(pr); got != (Decision{Kind: Stop, Reason: ReasonUpstream}) {
+		t.Errorf("Decide = %+v, want the upstream stop", got)
+	}
+}

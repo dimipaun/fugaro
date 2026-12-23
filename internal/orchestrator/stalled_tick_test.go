@@ -790,3 +790,51 @@ func TestStalledTickNeitherFollowsNorLandsAKeptDraft(t *testing.T) {
 		t.Errorf("the stop line is %q", w1.Note)
 	}
 }
+
+// TestStalledFactsFromState is the landing fence (R8): the upstream facts come
+// from the node, so a reading that says "shipped" lands only once the upstream
+// is done and bumped.
+func TestStalledFactsFromState(t *testing.T) {
+	tests := []struct {
+		name  string
+		phase orchestrator.Phase
+		bump  *orchestrator.BumpState
+		lands bool
+	}{
+		{name: "open upstream", phase: orchestrator.PhaseReview},
+		{name: "merged, unbumped", phase: orchestrator.PhaseDone},
+		{name: "merged, tried but not bumped", phase: orchestrator.PhaseDone, bump: &orchestrator.BumpState{Tries: 1}},
+		{name: "merged and bumped", phase: orchestrator.PhaseDone, bump: &orchestrator.BumpState{Bumped: true}, lands: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := o6Now()
+			up := o6Item("wi-up", tt.phase, now.Add(-time.Hour))
+			up.Approved = nil
+			w, it := stalledQuietItem(now)
+			w.PublicationsFrom = []string{"wi-up:lib"}
+			w.Bump = tt.bump
+			it.SpecDigest = orchestrator.SpecDigest(w)
+			it.PublicationInputs = []orchestrator.PublicationInput{{Name: "lib", Version: "1.0.0-rc", Run: "20261107-080000-abcd", Repo: up.Repo, PR: 7}}
+			h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{up, w}, []orchestrator.Intent{it}), now)
+			seams := &stalledSeams{read: stalledShipped(42, false)}
+			h.tick.Stalled = seams.seams()
+
+			h.step()
+
+			if tt.lands {
+				if len(seams.land) != 1 {
+					t.Fatalf("landed %v, want pull request 42", seams.land)
+				}
+				return
+			}
+			if len(seams.land) != 0 {
+				t.Fatalf("landed %v past its upstream", seams.land)
+			}
+			got, _ := h.state().Item("wi-1")
+			if ref := up.Repo + "#7"; !strings.Contains(got.Note, ref) {
+				t.Errorf("note %q does not name %s", got.Note, ref)
+			}
+		})
+	}
+}
