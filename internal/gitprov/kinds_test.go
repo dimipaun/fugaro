@@ -36,6 +36,7 @@ import (
 // places and one row covers them all, and what the row says is what the file
 // does with them, because that is what a third kind has to answer again.
 var forgeKindGoSites = map[string]string{
+	"internal/cli/update_catalog_armhalf.go":      "an ARM half is built from GitHub sources only: the read mint is GitHub's, any other kind is skipped",
 	"internal/cli/settings_read.go":               "the provider a repository with none configured is read as (github), for its local_runs policy key",
 	"internal/cli/bbprojects.go":                  "the Bitbucket workspaces a launch asks project keys of: only Bitbucket has projects",
 	"internal/cli/update_keys.go":                 "the key copy's project questions, asked for Bitbucket repositories only",
