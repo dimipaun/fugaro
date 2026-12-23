@@ -42,7 +42,7 @@ func TestPublicationFromWritesTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := readSpec(t, f, downID)
-	want := []task.PublicationInput{{Name: "api", Version: "1.2.3", Run: upID}, {Name: "client", Version: "2.0.0", Run: upID}}
+	want := []task.PublicationInput{{Name: "api", Version: "1.2.3", Run: upID, Repo: "acme/app", PR: 3}, {Name: "client", Version: "2.0.0", Run: upID, Repo: "acme/app", PR: 3}}
 	if !slices.Equal(spec.PublicationInputs, want) || spec.Task != "Add a feature" {
 		t.Fatalf("inputs = %v, task = %q", spec.PublicationInputs, spec.Task)
 	}
@@ -91,8 +91,33 @@ func TestPublicationFromOnFollowUp(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--publication-from", upID+":lib", "also rename x"); err != nil {
 		t.Fatal(err)
 	}
-	want := []task.PublicationInput{{Name: "lib", Version: "9.9.9", Run: upID}}
+	want := []task.PublicationInput{{Name: "lib", Version: "9.9.9", Run: upID, Repo: "acme/app", PR: 3}}
 	if got := readSpec(t, f, fuID).PublicationInputs; !slices.Equal(got, want) {
 		t.Fatalf("follow-up inputs = %v", got)
+	}
+}
+
+func TestPublicationFromRepoPR(t *testing.T) {
+	f := newCloudFixture(t)
+	seedSpec(t, f, firstRunSpec(upID), false)
+	rec := prRecord(upID, "", 3, 1)
+	rec.Repo = "Acme/App.git"
+	rec.Publications = []runstore.Publication{{Name: "api", Version: "1.2.3", Status: runstore.PublicationPublished}}
+	writeRecord(t, f, upID, rec)
+	noPR := "20261017-120000-cafe"
+	seedSpec(t, f, firstRunSpec(noPR), false)
+	rec = prRecord(noPR, "", 3, 1)
+	rec.PR, rec.Publications = nil, []runstore.Publication{{Name: "client", Version: "2.0.0", Status: runstore.PublicationPublished}}
+	writeRecord(t, f, noPR, rec)
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--workflow", "web", "--run-id", downID,
+		"--publication-from", upID+":api", "--publication-from", noPR+":client", "Add a feature"); err != nil {
+		t.Fatal(err)
+	}
+	want := []task.PublicationInput{
+		{Name: "api", Version: "1.2.3", Run: upID, Repo: "acme/app", PR: 3},
+		{Name: "client", Version: "2.0.0", Run: noPR, Repo: "acme/app"},
+	}
+	if got := readSpec(t, f, downID).PublicationInputs; !slices.Equal(got, want) {
+		t.Fatalf("inputs = %+v, want %+v", got, want)
 	}
 }
