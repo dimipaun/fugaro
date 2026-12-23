@@ -15349,7 +15349,11 @@ exchange is only as good as the claim it verifies, and the pinned set is what tu
 so" into a statement a member can hold. It is also named in the release note's `### For operators` section
 (**W9**), which is where the enablement step itself is written down.
 
-## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; NOT RUN)
+## Check 350: the failure classes an owner can see — one script you run (the sandbox installation and the sandbox repository only, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `sandbox`. `fugaro run` refused
+the throwaway `fugaro.yaml` at launch (`field chk350_invalid_key not found`), so no run existed to classify.
+The script is to be rewritten.
 
 **NOT RUN.** Written by the task that implemented Check 350 of
 [failure-classes/implementation-plan.md](failure-classes/implementation-plan.md) §6, and
@@ -21806,7 +21810,11 @@ still removed from it.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 610: a review on a repository with no profile and a baked workflow — the review-only job, and U1 to U4 (the sandbox GitHub repository's own project, never `belong`; run by you; NOT RUN)
+## Check 610: a review on a repository with no profile and a baked workflow — the review-only job, and U1 to U4 (the sandbox GitHub repository's own project, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: FAIL**, by the owner, fugaro 0.46.0, installation `fugaro`. `policy` failed (the project
+publishes a `standard` profile; this check needs a project with none) and nothing was launched. The script
+is to be rewritten.
 
 **NOT RUN.** Written by task **RJ9** of
 [docs/review-job/implementation-plan.md](review-job/implementation-plan.md) — approved by the owner on 2026-11-18 —
@@ -25464,7 +25472,16 @@ out, from the exit trap on a Ctrl-C as well, and the `restore` row is that readi
 directory to remove by hand). Nothing else was created: the run it launched is left to end on its own, and the
 two updates are the ones the owner would run anyway. **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
-## Check 740: messaging a run that is going (a scratch installation you name, never `belong`; run by you; RAN 2026-12-04, INCOMPLETE)
+## Check 740: messaging a run that is going (a scratch installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: PASS**, by the owner, fugaro 0.46.0, installation `fugaro`,
+`edgeappinc/fugarosandbox`, run 90fc (ended `failed` in 170 s: that repository's test command fails on
+purpose). PASS: `installation`, `belong`, `release`, `bound`, `run-launched`, `message-plain` (delivered into
+implement), `message-now` (delivered into implement with no reason, and the run went past it), `run-ended`,
+`record`, `lifecycle`, `agent-session`, `xtrace`, `restore`, `fugaro-version`. The block itself ended exit 3:
+`iam-workflow-job` and `iam-project-job` got UNKNOWN_INFO_DENIED from the Policy Troubleshooter, so D2941's
+fence is not confirmed live, and **the owner waived both rows** (2026-12-22). Two earlier runs that day, d55a
+and 2af3, ended before either message could be delivered; the task was too short (#6454).
 
 **RAN 2026-12-04: INCOMPLETE (exit 3)**, by the owner, under fugaro 0.33.1 on installation `fugaro` (GCP project
 `fugaro-dev`), a scratch installation. PASS: `installation`, `belong`, `release`, `bound`, `run-launched` (run
@@ -26251,7 +26268,13 @@ would any other; and the stored reports under `reports/` are untouched, because 
 **Paste back:** the run's reference, the pull request's URL and the files it carried, what the later
 runs printed — and **never a credential and never `belong`'s project**.
 
-## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; NOT RUN)
+## Check 750: a review judged against its task (a scratch installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: FAIL** (exit 1), by the owner, fugaro 0.46.0, installation `fugaro`, pull request 10 of
+`dimipaun/fugarosandbox`. `against-run` and `code-only`: both review runs (cb38, 3007) failed at bootstrap,
+`fugaro-dev[bot] (NONE) is not a trusted author`. The review job has no App key, so it cannot tell Fugaro's
+own pull request from a stranger's; a fix is being made. `unmet`: not run (no `--unmet-pr`). A first attempt
+died before launching, on macOS bash 3.2 (#6454).
 
 **NOT RUN.** Written by the "## Checks" section of
 [docs/review-against-task/implementation-plan.md](review-against-task/implementation-plan.md) — its **Check 750** — and
@@ -29368,7 +29391,13 @@ echo "Check 1162 ready: checkout=$CHECKOUT nexus=$NEXUS_HOST"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; NOT RUN)
+## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; RAN 2026-12-22)
+
+**RUN 2026-12-22: PASS**, by the owner, fugaro 0.46.0, installation `fugaro`, checkout of
+`dimipaun/fugarosandbox`. PASS: `agent-session`, `xtrace`, `checkout`, `installation`, `v1-unchanged`,
+`v2-list`, `v2-stop`, `layer`, `restore`. The block itself ended exit 3: `notice` (the checkout is version 2)
+and `old-cli` (no `--old-cli`) were not run, and **the owner waived both rows** (2026-12-22). A first attempt
+on `sandbox` stopped because `doctor` exited 1; fixed (#6404).
 
 **NOT RUN.** Written by task **T9** of
 [docs/command-lists/implementation-plan.md](command-lists/implementation-plan.md), whose **Check 1120**
