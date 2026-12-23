@@ -237,12 +237,22 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 			return plan, err
 		}
 		applied = true
+		r.countExtra(counts)
 		return plan, nil
 	}
 	if err := propagationRetry(ctx, r.w, "the Firebase step", cycle); err != nil {
 		return false, false, err
 	}
 	return applied, stop, nil
+}
+
+func (r *initRun) countExtra(c infra.PlanCounts) {
+	e := &r.extraCounts
+	e.Imports += c.Imports
+	e.Creates += c.Creates
+	e.Updates += c.Updates
+	e.Deletes += c.Deletes
+	e.Replaces += c.Replaces
 }
 
 // initFirebase is fugaro update --firebase-project <gcp-project-id>: it adopts the project's own
