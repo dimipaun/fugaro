@@ -2093,7 +2093,7 @@ func settingsCeilingBase(ctx context.Context, row settings.Row, raw string) stri
 // prefix and the same number.
 func settingsCeilingBuiltIn(key string) string {
 	key = strings.TrimPrefix(key, "layer.")
-	if key == "local_runs.mode" {
+	if settingsLocalRunsModeKey(key) {
 		return string(projectpolicy.LocalRunsOff)
 	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
@@ -2233,8 +2233,8 @@ func settingsEffectiveCeiling(ctx context.Context, row settings.Row) string {
 // first write of 0 is, because 0 is not a cap.
 func settingsLoosens(key, oldValue, newValue string) bool {
 	if settingsLocalRunsModeKey(key) {
-		// No old value: a repository entry only tightens, and the project mode
-		// has "off" for its base (settingsCeilingBuiltIn).
+		// An unstated mode or entry is compared as "off"
+		// (settingsCeilingBuiltIn); no old value here is a first node.
 		return oldValue != "" && projectpolicy.LocalRunsMode(newValue).Looser(projectpolicy.LocalRunsMode(oldValue))
 	}
 	if key == "budget.mode" {

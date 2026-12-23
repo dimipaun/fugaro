@@ -20,6 +20,7 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -4200,5 +4201,51 @@ func TestLocalRunsModeExplicitPublishInAgentSession(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
 		t.Fatalf("an agent session's first publish of local_runs was not refused: %v", err)
+	}
+}
+
+// TestLocalRunsModeRepoEntryStepsAndFence: a repository's entry owes the
+// publish however its name is spelled, and a session may state "off" only.
+func TestLocalRunsModeRepoEntryStepsAndFence(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	for _, repo := range []string{"github/acme/app", "github/acme/my.app"} {
+		key := "local_runs.repos." + repo
+		steps := apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: key}, writersTableStore(settingsLayerLocal))
+		if !slices.Equal(steps, []string{initflow.Policy}) {
+			t.Errorf("%s owes %v, want the policy step", key, steps)
+		}
+		before := readFileString(t, path)
+		out, _, err := execute(t, "settings", "set", key, "all")
+		settingsKeptWriteIsRefused(t, err, out, key, "what a laptop may hold")
+		if readFileString(t, path) != before {
+			t.Errorf("%s: the refused write changed the config", key)
+		}
+		if out, _, err := execute(t, "settings", "set", key, "off", "--no-apply"); err != nil {
+			t.Errorf("%s off: %v\n%s", key, err, out)
+		}
+	}
+}
+
+// TestLocalRunsModeAgentPublishRaisesExistingNode: the fence reads the node.
+func TestLocalRunsModeAgentPublishRaisesExistingNode(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: no-secrets\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the owner's publish: %v\n%s", err, out)
+	}
+	before := nodeOf(t, f.db)
+	// The publish moved local_runs to the local half, so the owner's own write
+	// is what states the raise there.
+	if out, _, err := execute(t, "settings", "set", "local_runs.mode", "all", "--no-apply"); err != nil {
+		t.Fatalf("the owner's write: %v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session raised the mode: %v", err)
+	}
+	if nodeOf(t, f.db) != before {
+		t.Error("the refused publish moved the node")
 	}
 }
