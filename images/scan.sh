@@ -196,9 +196,8 @@ leaks() {
   # The save is unpacked once and each member read from disk: reading one
   # member out of the archive scans it from the start, so a member at a time is
   # quadratic in the image's size, and a large image outlived the build. Only
-  # regular members are read, as the read out of the archive read them: a
-  # symlink or hard link to a blob held no data there, and unpacked it would be
-  # the blob read a second time.
+  # regular members are read: a symlink or hard link names a blob that is read
+  # as its own member, and reading the link too would count that layer twice.
   docker save -o "$work/image.tar" "$image"
   layers=$(docker inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image" | sed '/^$/d' | sort -u | wc -l | LC_ALL=C tr -d ' ')
   tar -tvf "$work/image.tar" | awk '$1 ~ /^-/ && $0 !~ / link to / { print $NF }' > "$work/outer"

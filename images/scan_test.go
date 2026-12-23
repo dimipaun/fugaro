@@ -274,6 +274,13 @@ func writeSave(path string, layers []map[string]string, undecodable int) error {
 			return err
 		}
 	}
+	// A classic-store save also lists each layer as <id>/layer.tar, a symlink
+	// to its blob: a link the scan read as well would count a layer twice.
+	for i := range layers {
+		if err := tw.WriteHeader(&tar.Header{Name: fmt.Sprintf("%064x/layer.tar", i+1), Typeflag: tar.TypeSymlink, Linkname: fmt.Sprintf("../blobs/sha256/%064x", i+1), Mode: 0o777}); err != nil {
+			return err
+		}
+	}
 	if err := add("0123abcd/VERSION", []byte("1.0\n")); err != nil {
 		return err
 	}
