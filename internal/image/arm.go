@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,8 @@ type ArmBuild struct {
 	Log      io.Writer
 	Run      Runner // nil means ExecRunner
 	Registry ArmRegistry
+	// Written runs once latest has been written.
+	Written func(ctx context.Context) error
 	// Recorded is the x86 digest the entry's build record names now.
 	Recorded func(ctx context.Context) (string, error)
 }
@@ -51,10 +54,10 @@ func ArmReady(ctx context.Context, run Runner) error {
 		run = ExecRunner
 	}
 	if err := run(ctx, Cmd{Name: "docker", Args: []string{"buildx", "version"}, Stdout: io.Discard}); err != nil {
-		return fmt.Errorf("docker buildx is not available: %w", err)
+		return errors.New("docker buildx is not available")
 	}
 	if err := run(ctx, Cmd{Name: "docker", Args: []string{"info"}, Stdout: io.Discard}); err != nil {
-		return fmt.Errorf("Docker is not running: %w", err)
+		return errors.New("Docker is not running")
 	}
 	return nil
 }
@@ -71,7 +74,11 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 		if stdin != nil {
 			c.Stdin = bytes.NewReader(stdin)
 		}
-		return b.Run(ctx, c)
+		err := b.Run(ctx, c)
+		if err != nil && b.Log != nil {
+			fmt.Fprintln(b.Log, err)
+		}
+		return err
 	}
 	dir, err := os.MkdirTemp("", "fugaro-arm-")
 	if err != nil {
@@ -98,7 +105,7 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 	// COPY --from=fugaro-checkout needs; a container builder does not.
 	var current bytes.Buffer
 	if err := docker(nil, &current, "context", "show"); err != nil {
-		return err
+		return errors.New("docker context show failed")
 	}
 	build := []string{"buildx", "build", "--builder", strings.TrimSpace(current.String()), "--platform", "linux/arm64", "--provenance=false", "--progress", "plain"}
 	args := func(more ...string) []string { return append(append([]string{}, build...), more...) }
@@ -117,18 +124,18 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 		}, append(more, clone)...)...)
 	}
 	if err := docker(nil, b.Log, cloneArgs("--load", "--target", "checkout", "--tag", "fugaro-checkout")...); err != nil {
-		return fmt.Errorf("the clone failed: %w", err)
+		return errors.New("the clone failed")
 	}
 	if b.Baked != "" {
 		if err := docker(nil, b.Log, cloneArgs("--load", "--target", "baked", "--tag", b.Baked)...); err != nil {
-			return fmt.Errorf("the clone failed: %w", err)
+			return errors.New("the clone failed")
 		}
 	}
 	contextDir := entry
 	if b.Context != "" {
 		src := filepath.Join(dir, "src")
 		if err := docker(nil, b.Log, cloneArgs("--target", "checkout", "--output", "type=local,dest="+src)...); err != nil {
-			return fmt.Errorf("the clone failed: %w", err)
+			return errors.New("the clone failed")
 		}
 		if contextDir, err = inside(src, b.Context); err != nil {
 			return err
@@ -146,30 +153,48 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 		"--label", "org.opencontainers.image.revision="+b.Commit,
 		"--label", "org.opencontainers.image.created="+created,
 		"--file", filepath.Join(entry, "Dockerfile"), "--tag", arm, contextDir)...); err != nil {
-		return fmt.Errorf("the build failed: %w", err)
+		return errors.New("the build failed")
 	}
 
 	o := LocalOptions{Tag: arm, Platform: "linux/arm64", Log: b.Log}
 	var out bytes.Buffer
-	runErr := docker(b.Selftest, &out, "run", "--rm", "-i", "--platform", o.Platform, "--network", "none", arm, "fugaro", "image", "selftest")
+	runErr := docker(b.Selftest, &out, "run", "--rm", "-i", "--pull=never", "--platform", o.Platform, "--network", "none", arm, "fugaro", "image", "selftest")
 	var rep Report
 	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
-		return fmt.Errorf("the smoke test printed no report: %w", errors.Join(runErr, err))
+		fmt.Fprintln(b.Log, errors.Join(runErr, err))
+		return errors.New("the smoke test printed no report")
 	}
 	// The root scan reaches docker through b.Env too.
-	rep, err = rootScan(ctx, func(ctx context.Context, c Cmd) error { c.Env = append(c.Env, b.Env...); return b.Run(ctx, c) }, o, rep)
+	rep, err = rootScan(ctx, func(ctx context.Context, c Cmd) error {
+		c.Env = append(c.Env, b.Env...)
+		c.Args = slices.Insert(slices.Clone(c.Args), 1, "--pull=never")
+		return b.Run(ctx, c)
+	}, o, rep)
 	if err != nil {
-		return err
+		fmt.Fprintln(b.Log, err)
+		return errors.New("the root filesystem scan failed")
 	}
 	if !rep.Passed {
 		return errors.New("the ARM image failed its smoke test")
 	}
 
 	if err := docker(nil, b.Log, "push", arm); err != nil {
-		return fmt.Errorf("the push was refused: %w", err)
+		return errors.New("the push was refused")
 	}
 	armDigest, err := b.Registry.Digest(ctx, arm)
 	if err != nil {
+		return err
+	}
+	point := func(tag string, more ...string) error {
+		if err := docker(nil, b.Log, append([]string{"buildx", "imagetools", "create", "--tag", b.Image + ":" + tag}, more...)...); err != nil {
+			return fmt.Errorf("tagging %s was refused", tag)
+		}
+		return nil
+	}
+	// The registry's cleanup removes untagged manifests, so both children are
+	// tagged (U6), and before the read below, which the write of latest follows
+	// at once.
+	if err := point("latest-amd64", "--prefer-index=false", b.Image+"@"+b.Amd64); err != nil {
 		return err
 	}
 	latest := b.Image + ":latest"
@@ -180,19 +205,13 @@ func (b ArmBuild) Publish(ctx context.Context) error {
 	if now != b.Amd64 {
 		return errors.New("latest moved while it was building")
 	}
-	point := func(tag string, more ...string) error {
-		if err := docker(nil, b.Log, append([]string{"buildx", "imagetools", "create", "--tag", b.Image + ":" + tag}, more...)...); err != nil {
-			return fmt.Errorf("tagging %s was refused: %w", tag, err)
-		}
-		return nil
-	}
-	// The registry's cleanup removes untagged manifests, so both children are
-	// tagged (U6).
-	if err := point("latest-amd64", "--prefer-index=false", b.Image+"@"+b.Amd64); err != nil {
-		return err
-	}
 	if err := point("latest", b.Image+"@"+b.Amd64, b.Image+"@"+armDigest); err != nil {
 		return err
+	}
+	if b.Written != nil {
+		if err := b.Written(ctx); err != nil {
+			return err
+		}
 	}
 	// A build that landed between the read and the write was just overwritten:
 	// its record says so. A latest somebody has written since is left alone.

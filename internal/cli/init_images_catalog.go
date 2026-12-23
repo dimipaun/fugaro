@@ -1062,11 +1062,13 @@ func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error)
 		// entry names reach the person rather than a cut skip line.
 		return initflow.Status{State: initflow.Todo, Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
 	}
-	if due := s.e.images.armDue(ctx); len(due) > 0 {
-		if armHostArch != "arm64" {
-			return initflow.Status{State: initflow.Skipped, Detail: armElsewhere(due)}, nil
-		}
+	switch due, skips := s.e.images.armDue(ctx); {
+	case len(due) > 0 && armHostArch == "arm64":
 		return initflow.Status{State: initflow.Todo, Detail: armPlanDetail(due)}, nil
+	case len(due) > 0:
+		return initflow.Status{State: initflow.Skipped, Detail: armElsewhere(due)}, nil
+	case len(skips) > 0:
+		return initflow.Status{State: initflow.Skipped, Detail: strings.Join(skips, "; ")}, nil
 	}
 	return initflow.Status{State: initflow.Skipped, Detail: "no catalog image to rebuild"}, nil
 }
@@ -1074,7 +1076,7 @@ func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error)
 func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	set := s.e.images.staleCatalog(ctx, false)
 	if !set.any() && !set.uncertain() {
-		if due := s.e.images.armDue(ctx); len(due) > 0 && armHostArch == "arm64" {
+		if due, _ := s.e.images.armDue(ctx); len(due) > 0 && armHostArch == "arm64" {
 			return initflow.Plan{Detail: armPlanDetail(due)}, nil
 		}
 		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil

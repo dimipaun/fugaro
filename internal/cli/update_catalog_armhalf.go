@@ -29,6 +29,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The ARM half of each catalog image (D4521, D4523): an operator's update on
@@ -38,7 +40,13 @@ import (
 type armRegistryReader interface {
 	image.Platforms
 	image.ArmRegistry
+	CanPush(ctx context.Context, ref string) error
 }
+
+const (
+	armReadyTimeout = 20 * time.Second
+	armBuildTimeout = 30 * time.Minute
+)
 
 var (
 	armHostArch = runtime.GOARCH
@@ -52,30 +60,32 @@ type armEntry struct {
 	entry config.Entry
 	repo  catalogCheckRepo
 	rec   *imagecheck.CatalogRecordState
+	def   []byte
+	baked []imagebake.Repo
 }
 
-// armDue lists the entries to build. Anything it cannot read is left out:
-// the x86 image is what runs without the ARM half.
-func (s *imagesStage) armDue(ctx context.Context) []armEntry {
+// armDue lists the entries to build, and one line for each that never gets an
+// ARM half. Anything it cannot read is left out: the x86 image is what runs
+// without it. Nothing is due while the project's local_runs.mode is off.
+func (s *imagesStage) armDue(ctx context.Context) (due []armEntry, skips []string) {
 	lc := s.e.lc
 	reg, ok := catalogRegistry().(armRegistryReader)
-	if !ok || lc == nil || releaseVersion() == "" || s.only != nil {
-		return nil
+	if !ok || lc == nil || releaseVersion() == "" || s.only != nil || s.e.newMachine != "" {
+		return nil, nil
 	}
 	cat := lc.ImageCatalogEffective(nil)
-	if cat == nil || len(cat.Entries) == 0 || fakeEndpointsOnGS(lc, recordReadURL(lc)) {
-		return nil
+	if cat == nil || len(cat.Entries) == 0 || fakeEndpointsOnGS(lc, recordReadURL(lc)) || !s.localRunsOn(ctx) {
+		return nil, nil
 	}
 	repos, err := infra.CatalogRepos(lc)
 	if err != nil || len(repos) == 0 {
-		return nil
+		return nil, nil
 	}
 	rb, err := openRecordBucket(ctx, recordReadURL(lc))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer func() { _ = rb.Close() }()
-	var due []armEntry
 	for _, rs := range repos {
 		for _, name := range rs.Entries {
 			e, ok := catalogEntryNamed(cat, name)
@@ -86,18 +96,71 @@ func (s *imagesStage) armDue(ctx context.Context) []armEntry {
 			if err != nil || rec == nil || !gcp.IsDigest(rec.ImageDigest) || !strings.Contains(rec.Image, "-docker.pkg.dev/") {
 				continue
 			}
-			children, err := reg.Platforms(ctx, rec.Image+":latest")
+			latest := rec.Image + ":latest"
+			children, err := reg.Platforms(ctx, latest)
 			if err != nil || (children["linux/amd64"] == rec.ImageDigest && children["linux/arm64"] != "") {
+				continue
+			}
+			// A latest that is not the recorded build has nothing to sit beside.
+			if now, err := reg.AMD64Digest(ctx, latest); err != nil || now != rec.ImageDigest {
 				continue
 			}
 			at, assigned, err := catalogResubmitAssignment(lc, e)
 			if err != nil || !assigned {
 				continue
 			}
-			due = append(due, armEntry{entry: e, repo: at, rec: rec})
+			d := armEntry{entry: e, repo: at, rec: rec}
+			key, err := config.CatalogDockerfileKey(name)
+			if err != nil {
+				continue
+			}
+			if d.def, _, err = rb.ReadMax(ctx, key, catalog.MaxDockerfileBytes); err != nil {
+				continue
+			}
+			if why := d.refusal(ctx); why != "" {
+				skips = append(skips, pluginwire.Printable(name)+": no ARM half: "+why)
+				continue
+			}
+			due = append(due, d)
 		}
 	}
-	return due
+	return due, skips
+}
+
+// refusal is why an entry can never be built here, "" when it can; it also
+// reads the checkouts the definition bakes.
+func (d *armEntry) refusal(ctx context.Context) string {
+	switch {
+	case d.repo.Provider != gitprov.KindGitHub:
+		return "its source is not on GitHub"
+	case len(d.entry.Downloads) > 0:
+		return "its downloads are fetched only by Cloud Build"
+	}
+	// The catalog's own reading of an inline definition refuses a secret mount
+	// (D4525: no build secret reaches a Mac).
+	name := d.entry.Name
+	if _, err := catalog.Resolve(ctx, nil, "", config.Entry{Name: name, Source: config.Source{Kind: config.SourceInline, Inline: string(d.def)}}); err != nil {
+		return "its definition mounts a secret or is not buildable"
+	}
+	baked, err := catalogBakedRepos(d.def, name)
+	if err != nil {
+		return "its definition needs a rebuild first"
+	}
+	if len(baked) > 1 {
+		return "it bakes several repositories"
+	}
+	d.baked = baked
+	return ""
+}
+
+// localRunsOn is whether the project lets anything run on a person's machine.
+func (s *imagesStage) localRunsOn(ctx context.Context) bool {
+	var node *projectpolicy.LocalRuns
+	if p := nodePolicy(ctx, s.e.r.policyMemo(), s.e.lc); p != nil {
+		node = p.LocalRuns
+	}
+	l := localRunsForPublish(s.e.lc, node)
+	return l != nil && l.Mode != "" && l.Mode != projectpolicy.LocalRunsOff
 }
 
 func armElsewhere(due []armEntry) string {
@@ -108,14 +171,61 @@ func armElsewhere(due []armEntry) string {
 	return fmt.Sprintf("no ARM half for %s: update on an ARM Mac builds it", strings.Join(names, ", "))
 }
 
+// admitArm is the managed gate's judgement of one operator's build, its kill
+// switch read first (D1013).
+func (s *imagesStage) admitArm(ctx context.Context, gate *buildManaged, conds initflow.Conditions, d armEntry) error {
+	if !gate.standsIn(conds) {
+		return nil
+	}
+	lc := s.e.lc
+	caller, err := userCallerLookup(ctx)
+	if err != nil {
+		return errors.New("who is building it could not be read")
+	}
+	p := buildPlan{
+		Repo: d.repo.Repo, Slug: d.repo.Slug, Origin: d.repo.Repo, Entry: d.entry.Name, Entries: []string{d.entry.Name},
+		Kind: config.BaseKind, Base: d.rec.BaseRef, Account: caller, Registry: d.rec.Image, Machine: "linux/arm64",
+		What: fmt.Sprintf("%s builds the ARM half of %s on this machine and writes %s:latest", caller, d.entry.Name, d.rec.Image),
+	}
+	err = gate.admitWith(ctx, s.e.r.cmd, conds, d.entry, p, func(p buildPlan, killRule string) ([]string, []string) {
+		return armRules(lc, p, killRule)
+	})
+	if err != nil {
+		fmt.Fprintln(s.e.r.stageDetail(), oneLine(err.Error()))
+		return errors.New("the managed project's gate refused it")
+	}
+	return nil
+}
+
+// armRules is the row of an operator's own build: a person, not the build
+// identity, pushes into this installation's registry with the switches off.
+func armRules(lc *localcfg.Config, p buildPlan, killRule string) (rules, refused []string) {
+	rule := func(ok bool, text string) {
+		if ok {
+			rules = append(rules, text)
+		} else {
+			refused = append(refused, text)
+		}
+	}
+	rule(p.Account != "" && !strings.Contains(p.Account, gcp.BuildIdentityEmail(lc.GCPProject)), "the build is a person's own, never the build identity's ("+safetext.Field(p.Account)+")")
+	host, err := infra.RegistryHost(lc)
+	rule(err == nil && strings.HasPrefix(p.Registry, host+"/"), "the build pushes into this installation's own registry ("+safetext.Field(p.Registry)+")")
+	if killRule != "" {
+		refused = append(refused, killRule)
+	} else {
+		rules = append(rules, "the project's kill switch is off")
+	}
+	return rules, refused
+}
+
 func armPlanDetail(due []armEntry) string {
 	return fmt.Sprintf("builds the ARM half of %d catalog image(s) on this machine", len(due))
 }
 
 // armOutcome builds what is due and adds one line per entry to out.
 func (s *imagesStage) armOutcome(ctx context.Context, out initflow.Outcome) initflow.Outcome {
-	due := s.armDue(ctx)
-	if len(due) == 0 {
+	due, skips := s.armDue(ctx)
+	if len(due) == 0 && len(skips) == 0 {
 		return out
 	}
 	w := s.e.r.w
@@ -131,25 +241,58 @@ func (s *imagesStage) armOutcome(ctx context.Context, out initflow.Outcome) init
 		out.Detail = strings.Join(parts, "; ")
 		return out
 	}
+	for _, line := range skips {
+		say(line)
+	}
+	if len(due) == 0 {
+		return done()
+	}
 	if armHostArch != "arm64" {
 		say(armElsewhere(due))
 		return done()
 	}
-	if err := image.ArmReady(ctx, armRunner); err != nil {
-		say("no ARM half built: " + oneLine(err.Error()))
+	refuse := func(why string) initflow.Outcome {
+		say("no ARM half built: " + why)
 		return done()
+	}
+	ready, cancel := context.WithTimeout(ctx, armReadyTimeout)
+	err := image.ArmReady(ready, armRunner)
+	cancel()
+	if err != nil {
+		return refuse(err.Error())
+	}
+	lc := s.e.lc
+	// The catalog's images are the project admin's (F19), as their rebuild is.
+	if err := accessGateProject(ctx, lc, nil, "nothing was built", "building a catalog image's ARM half"); err != nil {
+		var denied *accessDenied
+		if errors.As(err, &denied) {
+			return refuse("project admins only")
+		}
+		return refuse(oneLine(err.Error()))
 	}
 	env := s.catalogLeases(ctx)
 	defer env.close()
 	if env.store == nil {
-		say("no ARM half built: this session takes no catalog build lease (operators only)")
+		return refuse("this session takes no catalog build lease (operators only)")
+	}
+	reg, ok := catalogRegistry().(armRegistryReader)
+	if !ok {
 		return done()
 	}
+	if err := reg.CanPush(ctx, due[0].rec.Image); err != nil {
+		return refuse(oneLine(err.Error()) + "; `fugaro update` grants listed operators")
+	}
+	cmd := s.e.r.cmd
+	conds := initflow.Conditions{Terminal: stdinIsTerminal(cmd.InOrStdin()), Agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
+	gate := openBuildManaged(ctx, &cloudEnv{lc: lc}, conds)
 	for _, d := range due {
 		name := pluginwire.Printable(d.entry.Name)
 		fmt.Fprintf(w, "  building the ARM half of %s\n", name)
 		var log strings.Builder
-		if err := s.armBuild(ctx, env, d, &log); err != nil {
+		build, cancel := context.WithTimeout(ctx, armBuildTimeout)
+		err := s.armBuild(build, env, gate, conds, d, &log)
+		cancel()
+		if err != nil {
 			fmt.Fprint(s.e.r.stageDetail(), log.String())
 			say(name + ": no ARM half: " + oneLine(err.Error()))
 			continue
@@ -161,14 +304,8 @@ func (s *imagesStage) armOutcome(ctx context.Context, out initflow.Outcome) init
 }
 
 // armBuild builds one entry's ARM half under its catalog build lease.
-func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, d armEntry, log io.Writer) error {
+func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, gate *buildManaged, conds initflow.Conditions, d armEntry, log io.Writer) error {
 	lc, name := s.e.lc, d.entry.Name
-	switch {
-	case d.repo.Provider != gitprov.KindGitHub:
-		return errors.New("its source is not on GitHub, which your read token cannot clone")
-	case len(d.entry.Downloads) > 0:
-		return errors.New("its downloads are fetched only by Cloud Build")
-	}
 	hold, err := imagecheck.TakeLease(ctx, env.store, imagecheck.NewLease(name, catalogLeaseHolder(), time.Now()))
 	switch {
 	case errors.Is(err, imagecheck.ErrLeaseHeld):
@@ -176,35 +313,24 @@ func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, d armEn
 	case err != nil:
 		return fmt.Errorf("its build lease needs an operator: %w", err)
 	}
-	defer func() { _ = imagecheck.ReleaseLease(ctx, env.store, hold) }()
+	defer func() {
+		// The build's own context may be spent or cancelled by now.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), armReadyTimeout)
+		defer cancel()
+		_ = imagecheck.ReleaseLease(ctx, env.store, hold)
+	}()
+	if err := s.admitArm(ctx, gate, conds, d); err != nil {
+		return err
+	}
 
 	rb, err := openRecordBucket(ctx, recordReadURL(lc))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rb.Close() }()
-	key, err := config.CatalogDockerfileKey(name)
-	if err != nil {
-		return err
-	}
-	def, _, err := rb.ReadMax(ctx, key, catalog.MaxDockerfileBytes)
-	if err != nil {
-		return fmt.Errorf("reading its definition: %w", err)
-	}
+	def, baked := d.def, d.baked
 	if sum := sha256.Sum256(def); hex.EncodeToString(sum[:]) != d.rec.DefinitionSHA256 {
 		return errors.New("its definition changed since the last build")
-	}
-	// The catalog's own reading of an inline definition refuses a secret mount
-	// (D4525: no build secret reaches a Mac).
-	if _, err := catalog.Resolve(ctx, nil, "", config.Entry{Name: name, Source: config.Source{Kind: config.SourceInline, Inline: string(def)}}); err != nil {
-		return err
-	}
-	baked, err := catalogBakedRepos(def, name)
-	if err != nil {
-		return err
-	}
-	if len(baked) > 1 {
-		return errors.New("it bakes several repositories, and your read token covers one")
 	}
 	commit := d.rec.SourceCommit
 	if d.entry.Source.Context != "" {
@@ -247,6 +373,7 @@ func (s *imagesStage) armBuild(ctx context.Context, env catalogLeaseEnv, d armEn
 		RepoURL:    d.repo.RepoURL, Branch: d.repo.BaseBranch, Commit: commit,
 		Selftest: selftest, Env: auth, Log: log, Run: armRunner,
 		Registry: catalogRegistry().(armRegistryReader),
+		Written:  gate.recorded,
 		Recorded: func(ctx context.Context) (string, error) {
 			rec, err := catalogEntryRecord(ctx, rb, []string{d.repo.Slug}, name)
 			if err != nil || rec == nil {

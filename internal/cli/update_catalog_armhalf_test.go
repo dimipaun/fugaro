@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,13 +20,17 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const armTestImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-shared/catalog-server"
 
 var armTestX86 = "sha256:" + strings.Repeat("a", 64)
 
-type armTestRegistry struct{}
+type armTestRegistry struct {
+	latest string // latest's x86 digest, "" for the recorded one
+	push   error
+}
 
 func (armTestRegistry) HasManifest(context.Context, string) (bool, error) { return true, nil }
 func (armTestRegistry) Platforms(context.Context, string) (map[string]string, error) {
@@ -34,7 +39,10 @@ func (armTestRegistry) Platforms(context.Context, string) (map[string]string, er
 func (armTestRegistry) Digest(context.Context, string) (string, error) {
 	return "sha256:" + strings.Repeat("b", 64), nil
 }
-func (armTestRegistry) AMD64Digest(context.Context, string) (string, error) { return armTestX86, nil }
+func (r armTestRegistry) AMD64Digest(context.Context, string) (string, error) {
+	return cmp.Or(r.latest, armTestX86), nil
+}
+func (r armTestRegistry) CanPush(context.Context, string) error { return r.push }
 
 type armRig struct {
 	s       *imagesStage
@@ -52,7 +60,8 @@ func newArmRig(t *testing.T, definition string) *armRig {
 	records := t.TempDir()
 	e, out := stageEngine(t, "", nil)
 	e.lc = &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: "us-east5",
-		Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"default"}}},
+		LocalRuns: localcfg.LocalRuns{Mode: projectpolicy.LocalRunsAll},
+		Repos:     map[string]localcfg.Repo{"acme/app": {Provider: "github", Workflows: []string{"default"}}},
 		ImageCatalog: &config.Catalog{Entries: []config.Entry{
 			{Name: "server", Source: config.Source{Kind: config.SourceDockerfile, Repo: "acme/app", Path: "Dockerfile"}},
 		}}}
@@ -175,7 +184,43 @@ func TestArmHalfNoBuildxSkips(t *testing.T) {
 
 func TestArmHalfSkipsBuildSecrets(t *testing.T) {
 	r := newArmRig(t, "FROM scratch\nRUN --mount=type=secret,id=npm true\n")
-	if got := r.run(t); !strings.Contains(got, "server: no ARM half") || !strings.Contains(got, "secret") || r.pushed() {
+	if got := r.run(t); !strings.Contains(got, "server: no ARM half") || !strings.Contains(got, "secret") || r.pushed() || len(r.calls) != 0 {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestArmHalfNothingDueWithLocalRunsOff(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	r.s.e.lc.LocalRuns.Mode = projectpolicy.LocalRunsOff
+	if got := r.run(t); got != "No changes" || len(r.calls) != 0 {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+}
+
+func TestArmHalfNotDueWhenLatestIsAnotherBuild(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	catalogRegistry = func() catalogRegistryReader { return armTestRegistry{latest: "sha256:" + strings.Repeat("c", 64)} }
+	if got := r.run(t); got != "No changes" || len(r.calls) != 0 {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+}
+
+func TestArmHalfNoPushPermissionBuildsNothing(t *testing.T) {
+	r := newArmRig(t, armDefinition)
+	catalogRegistry = func() catalogRegistryReader { return armTestRegistry{push: errors.New("you may not push")} }
+	if got := r.run(t); !strings.Contains(got, "may not push") || strings.Contains(strings.Join(r.calls, "\n"), "buildx build") {
+		t.Fatalf("%q %q", got, r.calls)
+	}
+}
+
+func TestArmHalfRulesRefuseTheBuildIdentity(t *testing.T) {
+	lc := &localcfg.Config{GCPProject: "proj-1234", Region: "us-east5"}
+	p := buildPlan{Account: "user:a@example.com", Registry: armTestImage}
+	if _, refused := armRules(lc, p, ""); len(refused) != 0 {
+		t.Fatal(refused)
+	}
+	p.Account = "serviceAccount:" + gcp.BuildIdentityEmail("proj-1234")
+	if _, refused := armRules(lc, p, "stopped"); len(refused) != 2 {
+		t.Fatal(refused)
 	}
 }
