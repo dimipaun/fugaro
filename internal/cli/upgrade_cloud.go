@@ -733,7 +733,7 @@ func cloudStep(ctx context.Context, u *stepCtx) stepResult {
 	line, detail := jobConfigCopyNote(ctx, u.loc.Root, u.o.refresh.cloud)
 	printJobConfigCopyNote(u, line, detail)
 	if plan != nil && plan.current() {
-		return stepResult{state: stepCurrent, reason: "no base image to pin and no image to rebuild"}
+		return stepResult{state: stepCurrent, reason: "no base image to pin"}
 	}
 	return stepResult{state: stepDone, reason: "the repository is on this release's base image"}
 }
@@ -795,7 +795,7 @@ func viewCloudStep(ctx context.Context, u *stepCtx) stepResult {
 	line, detail := jobConfigCopyNoteFor(ctx, rv.lc, rv.v.Repo, rv.v.Cfg, rv.setsBaseBranch(), repoURL)
 	printJobConfigCopyNote(u, line, detail)
 	if plan != nil && plan.current() {
-		return stepResult{state: stepCurrent, reason: "no base image to pin and no image to rebuild"}
+		return stepResult{state: stepCurrent, reason: "no base image to pin"}
 	}
 	return stepResult{state: stepDone, reason: "the repository is on this release's base image"}
 }

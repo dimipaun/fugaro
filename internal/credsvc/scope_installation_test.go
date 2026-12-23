@@ -85,7 +85,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// with the front door: a route answered before the shared parse is resolved
 	// with no identity read at all.
 	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath,
-		GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath,
+		GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, PersonProjectsPath, SettleMintPath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath,
 		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
@@ -97,7 +97,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 		}
 	}
 	early := []string{VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath,
-		IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath,
+		IssuePath, PersonActPath, PersonCheckPath, PersonProjectsPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath,
 		PauseCancelPath, PauseResumePath, PauseRequestPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
 		identitywire.ProbePath}

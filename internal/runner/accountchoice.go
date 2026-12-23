@@ -315,7 +315,7 @@ func (r *run) stageAccountCandidates(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return stageAccountCandidates(p, canonical, r.reviewJob()), nil
+	return stageAccountCandidates(ctx, p, r.projects, canonical, r.reviewJob())
 }
 
 // canonicalRepo is this run's repository as the published policy writes
@@ -342,23 +342,27 @@ func (r *run) canonicalRepo() (string, error) {
 // the repository is not admitted to is never a candidate (the negative half:
 // the walk is the list the owner reads and not a way around claude_accounts),
 // and neither is one outside the stage's own scope.
-func stageAccountCandidates(p *projectpolicy.Policy, canonical string, reviewClass bool) []string {
+func stageAccountCandidates(ctx context.Context, p *projectpolicy.Policy, projects projectpolicy.ProjectResolver, canonical string, reviewClass bool) ([]string, error) {
 	out := []string{config.DefaultClaudeAccount}
 	// The independent review job's variants are deployed for the default
 	// account alone: a profile names no account (job-model P5).
 	if reviewClass {
-		return out
+		return out, nil
 	}
 	var named []string
 	for name, acct := range p.Accounts {
-		if name == config.DefaultClaudeAccount {
+		if name == config.DefaultClaudeAccount || canonical == "" {
 			continue
 		}
-		if canonical == "" || !projectpolicy.AdmitRepo(acct.Reach(), canonical) {
+		admits, err := projectpolicy.AdmitRepoIn(ctx, projects, acct.Reach(), p.BitbucketProjectPins, canonical)
+		if err != nil {
+			return nil, err
+		}
+		if !admits {
 			continue
 		}
 		named = append(named, name)
 	}
 	slices.Sort(named)
-	return append(out, named...)
+	return append(out, named...), nil
 }

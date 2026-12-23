@@ -91,6 +91,16 @@ type Options struct {
 	// the run's state directory and outside the fence. Required with a
 	// non-empty Egress: it is where the relay sends each connection.
 	EgressSocket string
+	// ProxySocket is the unix socket of the runner's forward proxy, for a
+	// child with a network namespace of its own that must download from hosts
+	// no list names (a local run's mise and cache warm). The entry relays a
+	// loopback port to it and points the proxy variables there. Refused
+	// together with KeepNetwork.
+	ProxySocket string
+	// ProxyToken is the line each relayed connection opens with, so that the
+	// proxy serves this fence and no other process that finds its socket.
+	// Required with ProxySocket.
+	ProxyToken string
 }
 
 // Argv returns the argv prefix that runs a child inside a fence; the caller
@@ -117,6 +127,9 @@ func Argv(o Options) []string {
 	if o.EgressSocket != "" {
 		out = append(out, optionEgressSocket, o.EgressSocket)
 	}
+	if o.ProxySocket != "" {
+		out = append(out, optionProxySocket, o.ProxySocket, optionProxyToken, o.ProxyToken)
+	}
 	return append(out, "--")
 }
 
@@ -140,6 +153,9 @@ const (
 	optionEgress = "--egress"
 	// optionEgressSocket names the runner's egress socket (Options.EgressSocket).
 	optionEgressSocket = "--egress-socket"
+	// optionProxySocket names the runner's proxy socket (Options.ProxySocket).
+	optionProxySocket = "--proxy-socket"
+	optionProxyToken  = "--proxy-token"
 	// optionKeepNetwork tells the entry that the network namespace it was
 	// given is the caller's, so there is nothing to bring up and no services
 	// of its own to start in it (Options.KeepNetwork).
@@ -209,6 +225,12 @@ func Entry(argv []string) int {
 			return fail(err)
 		}
 	}
+	// After the services, which are local and need no proxy.
+	if o.proxySocket != "" {
+		if err := startProxy(o.proxySocket, o.proxyToken); err != nil {
+			return fail(err)
+		}
+	}
 	return runChild(o.child, ids)
 }
 
@@ -219,6 +241,8 @@ type entryOptions struct {
 	keepNetwork  bool
 	egress       []string
 	egressSocket string
+	proxySocket  string
+	proxyToken   string
 	child        []string
 }
 
@@ -242,6 +266,16 @@ func parseEntry(argv []string) (entryOptions, error) {
 				return o, fmt.Errorf("fence: %s needs a value", optionEgressSocket)
 			}
 			o.egressSocket, argv = argv[1], argv[2:]
+		case optionProxySocket:
+			if len(argv) < 2 {
+				return o, fmt.Errorf("fence: %s needs a value", optionProxySocket)
+			}
+			o.proxySocket, argv = argv[1], argv[2:]
+		case optionProxyToken:
+			if len(argv) < 2 {
+				return o, fmt.Errorf("fence: %s needs a value", optionProxyToken)
+			}
+			o.proxyToken, argv = argv[1], argv[2:]
 		case optionKeepNetwork:
 			o.keepNetwork, argv = true, argv[1:]
 		default:
@@ -265,6 +299,12 @@ func parseEntry(argv []string) (entryOptions, error) {
 	}
 	if len(o.egress) > 0 && o.egressSocket == "" {
 		return o, fmt.Errorf("fence: %s needs %s", optionEgress, optionEgressSocket)
+	}
+	if o.proxySocket != "" && o.keepNetwork {
+		return o, fmt.Errorf("fence: %s and %s cannot be given together: this network needs no proxy", optionProxySocket, optionKeepNetwork)
+	}
+	if o.proxySocket != "" && o.proxyToken == "" {
+		return o, fmt.Errorf("fence: %s needs %s", optionProxySocket, optionProxyToken)
 	}
 	o.child = argv
 	return o, nil

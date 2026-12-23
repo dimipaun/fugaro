@@ -802,6 +802,12 @@ func (w *Workspace) Kills() budget.KillGetter { return w.kills }
 // the same either way. A policy that could not be read is a refusal and never an
 // empty set, because one that could not be read is not one that admits nothing.
 func (w *Workspace) Shared(ctx context.Context, c MemberCall, offered []creds.Shared) ([]creds.Credential, error) {
+	return w.sharedIn(ctx, nil, c, offered)
+}
+
+// sharedIn is Shared with project patterns decided by the resolver projects
+// builds over the member's policy. nil admits by no project pattern.
+func (w *Workspace) sharedIn(ctx context.Context, projects func(*projectpolicy.Policy) projectpolicy.ProjectResolver, c MemberCall, offered []creds.Shared) ([]creds.Credential, error) {
 	if c.Class != ClassWorkspaceMember {
 		return nil, fmt.Errorf("%w: the shared pool is served to a member's job, and the caller is not one", ErrUnverifiedJob)
 	}
@@ -816,14 +822,34 @@ func (w *Workspace) Shared(ctx context.Context, c MemberCall, offered []creds.Sh
 	if policy != nil {
 		allow = policy.AllowRepos
 	}
-	projectAdmits := projectpolicy.AdmitRepo(allow, c.repo)
+	var lookupErr error
+	admits := func(patterns []string) bool {
+		var r projectpolicy.ProjectResolver
+		var pins map[string]string
+		if policy != nil {
+			pins = policy.BitbucketProjectPins
+			if projects != nil {
+				r = projects(policy)
+			}
+		}
+		ok, err := projectpolicy.AdmitRepoIn(ctx, r, patterns, pins, c.repo)
+		if err != nil {
+			lookupErr = err
+		}
+		return ok
+	}
+	projectAdmits := admits(allow)
 	member := creds.MemberPolicy(func(name string) bool {
 		if !projectAdmits || !projectpolicy.MemberAdmitsShared(policy, name) {
 			return false
 		}
-		return projectpolicy.AdmitRepo(policy.Accounts[name].Reach(), c.repo)
+		return admits(policy.Accounts[name].Reach())
 	})
-	return creds.SharedFor(c.member, offered, member), nil
+	served := creds.SharedFor(c.member, offered, member)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	return served, nil
 }
 
 // database is the member's database as this deployment opened it, and it is

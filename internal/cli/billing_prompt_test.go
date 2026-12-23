@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -1382,7 +1383,10 @@ func TestNothingIsEnabledWithoutAnAnswer(t *testing.T) {
 			Credentials: billing.Credentials{Endpoint: f.URL, NoAuth: true},
 			Gcloud: billing.Gcloud{
 				LookPath: func(file string) (string, error) { return "/usr/bin/" + file, nil },
-				Run: func(context.Context, ...string) ([]byte, error) {
+				Run: func(ctx context.Context, args ...string) ([]byte, error) {
+					if d, ok := ctx.Deadline(); args[0] == "services" && (!ok || time.Until(d) < 2*time.Minute) {
+						t.Errorf("the enable's deadline is %v, set %v: a slow enable would be killed", time.Until(d), ok)
+					}
 					return nil, errors.New("gcloud: PERMISSION_DENIED")
 				},
 			},

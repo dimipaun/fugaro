@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -269,6 +271,10 @@ func TestEgressFenceClient(t *testing.T) {
 		}
 		return
 	}
+	if strings.HasPrefix(target, "http://") {
+		proxiedClient(t, target)
+		return
+	}
 	c, err := net.DialTimeout("tcp", target, 5*time.Second)
 	if err != nil {
 		t.Fatalf("dial %s: %v", target, err)
@@ -284,6 +290,25 @@ func TestEgressFenceClient(t *testing.T) {
 	}
 	if string(got) != "pong" {
 		t.Fatalf("answer = %q, want pong", got)
+	}
+}
+
+// proxiedClient is the fenced provisioning command: no route of its own, a
+// public address through the proxy, never a private one.
+func proxiedClient(t *testing.T, target string) {
+	if c, err := net.DialTimeout("tcp", "192.0.2.5:80", time.Second); err == nil {
+		c.Close()
+		t.Fatal("the fence has a route of its own")
+	}
+	for url, want := range map[string]int{target: http.StatusOK, "http://192.168.1.10/": http.StatusBadGateway} {
+		res, err := http.Get(url)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("GET %s = %d, want %d", url, res.StatusCode, want)
+		}
 	}
 }
 
@@ -433,5 +458,31 @@ func TestFencedUnlistedTargetRefused(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("the runner did not log the refusal: %v", cap.messages())
+	}
+}
+
+// TestEgressDockerLocalWiring: the run's environment turns the local refusals
+// on, and a host that cannot be resolved stops the run rather than open it.
+func TestEgressDockerLocalWiring(t *testing.T) {
+	IsolationOff = false
+	defer func() { IsolationOff = true }()
+	old := egressHostResolve
+	defer func() { egressHostResolve = old }()
+	env := []string{backend.LocalExecutionEnv + "=x"}
+
+	egressHostResolve = fixedResolver("192.168.65.254")
+	r := egressTestRun(t, "api", []string{"nexus.test"}, env, jobTriple{Profile: "standard", Entry: "api"})
+	if err := r.startEgressListener(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.closeEgress)
+	if !r.egress.localRefused(net.ParseIP("192.168.1.10")) {
+		t.Error("a docker-local run does not refuse the LAN")
+	}
+
+	egressHostResolve = func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no such host") }
+	r = egressTestRun(t, "api", []string{"nexus.test"}, env, jobTriple{Profile: "standard", Entry: "api"})
+	if err := r.startEgressListener(context.Background()); err == nil || r.egress != nil {
+		t.Errorf("startEgressListener = %v with no host address, want a refusal", err)
 	}
 }

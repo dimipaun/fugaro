@@ -1206,6 +1206,9 @@ type turn struct {
 	detail string
 	undone bool
 	idle   bool
+	// warned and summary are the answer's Warned and Summary.
+	warned  bool
+	summary string
 	// out is an apply's own outcome.
 	out *Outcome
 	// left is the step the user still owes, with detail as the line above it.
@@ -1263,7 +1266,8 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) (t turn) {
 	detail := l.redact(oneLine(st.Detail))
 	switch st.State {
 	case Done, Skipped:
-		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone, idle: st.Idle}
+		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone, idle: st.Idle,
+			warned: st.Warned, summary: l.redact(oneLine(st.Summary))}
 	case Blocked:
 		return turn{kind: turnState, state: Blocked, detail: detail}
 	case NeedsYou, BillingPending:
@@ -1346,7 +1350,7 @@ func (l *loop) settle(s Stage, stops []stop, t turn) {
 	case turnRecorded:
 		l.record(*t.rec)
 	case turnState:
-		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone, Idle: t.idle})
+		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone, Idle: t.idle, Warned: t.warned, Summary: t.summary})
 	case turnApplied:
 		l.applied(name, *t.out)
 	case turnNeedsYou:
@@ -1787,6 +1791,13 @@ func (l *loop) endStep(r StageResult, shown string) {
 		// would say the run did the work over.
 		if l.leftFor(r.Name) != nil {
 			s.Left(l.stageText(r, shown))
+		} else if r.Warned {
+			// A warning is never drawn as "nothing to do", and never as a
+			// bare title.
+			if shown == "" {
+				shown = r.Detail
+			}
+			s.Warned(shown)
 		} else {
 			s.Unchanged(shown)
 		}
@@ -1823,7 +1834,7 @@ func (l *loop) endStep(r StageResult, shown string) {
 		// Skipped and blocked: the stage did not run, and what it waits for
 		// is not this session's to give. A skip that left its work owed is a
 		// line a person reads on the update screen, which hides plain skips.
-		if r.Undone && l.o.SummaryOnly {
+		if (r.Undone || r.Warned) && l.o.SummaryOnly {
 			s.Warned(shown)
 			return
 		}

@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
@@ -837,6 +838,8 @@ type ServiceTokens struct {
 	// allowed here and refused by the service: this is a claim the service
 	// holds to its own rule and decides nothing from.
 	Job string
+	// RunEnded, when set, is told the service refused a call as run_ended.
+	RunEnded func()
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
@@ -1000,7 +1003,11 @@ func (s *ServiceTokens) call(ctx context.Context, path string, body []byte) ([]b
 		return nil, fmt.Errorf("%w: the service's answer is larger than this contract's", ErrServiceTokens)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: the service answered %d%s", ErrServiceTokens, resp.StatusCode, refusalCode(data))
+		code := refusalCode(data)
+		if code == ", refused: run_ended" && s.RunEnded != nil {
+			s.RunEnded()
+		}
+		return nil, fmt.Errorf("%w: the service answered %d%s", ErrServiceTokens, resp.StatusCode, code)
 	}
 	return data, nil
 }
@@ -1077,7 +1084,7 @@ func checkServiceURL(raw string) error {
 	case "https":
 		return nil
 	case "http":
-		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" {
+		if ip := net.ParseIP(u.Hostname()); (ip != nil && ip.IsLoopback()) || u.Hostname() == "localhost" || backend.RelayHost(u.Hostname()) {
 			return nil
 		}
 	}

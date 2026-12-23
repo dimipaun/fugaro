@@ -420,3 +420,63 @@ func TestEgressRelaysBytes(t *testing.T) {
 		t.Fatalf("relayed %q, want %q", resp, "pong")
 	}
 }
+
+// localEgress starts a listener for a run of a list whose one host resolves to
+// addr, with host.docker.internal at a public address, so the host's refusal
+// does not rest on the private ranges. It reports what was dialled.
+func localEgress(t *testing.T, dockerLocal bool, addr string) string {
+	t.Helper()
+	old := egressHostResolve
+	egressHostResolve = fixedResolver("203.0.113.7")
+	t.Cleanup(func() { egressHostResolve = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	e, err := newEgress(ctx, filepath.Join(t.TempDir(), egressSocketName), []string{"listed.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	if dockerLocal {
+		if err := e.refuseLocal(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var dialed string
+	e.resolve = fixedResolver(addr)
+	e.dial = func(_ context.Context, _, a string) (net.Conn, error) {
+		dialed = a
+		return nil, errors.New("unreachable")
+	}
+	client, server := net.Pipe()
+	done := make(chan struct{})
+	go func() { e.handle(server); close(done) }()
+	if _, err := client.Write([]byte(egressTargetLine("listed.example", "443"))); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	return dialed
+}
+
+var egressPrivate = []string{
+	"10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.10", "::ffff:192.168.1.10",
+	"100.64.0.1", "100.127.255.254", "fc00::1", "fdc4:f303:9324::254", "203.0.113.7",
+}
+
+func TestEgressDockerLocalRefusesPrivate(t *testing.T) {
+	for _, addr := range egressPrivate {
+		if got := localEgress(t, true, addr); got != "" {
+			t.Errorf("%s: dialled %s", addr, got)
+		}
+	}
+	if got := localEgress(t, true, "93.184.216.34"); got == "" {
+		t.Error("a public address was refused")
+	}
+}
+
+func TestEgressCloudUnchanged(t *testing.T) {
+	for _, addr := range egressPrivate {
+		if got := localEgress(t, false, addr); got == "" {
+			t.Errorf("%s: refused on a cloud run", addr)
+		}
+	}
+}

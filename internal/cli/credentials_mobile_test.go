@@ -3,8 +3,11 @@ package cli
 //fugaro:labels credentials
 
 import (
+	"context"
+	"io"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	infraTF "github.com/dimipaun/fugaro/internal/infra/tf"
@@ -79,6 +82,21 @@ func TestMobileServiceIsOffUntilThisBinaryRunsIt(t *testing.T) {
 	}
 	if on && !runnable {
 		t.Errorf("the module starts the mobile service with %v, and this binary's `%s %s` does not run it (ParseFlags: unknown flag): every installation that turned the switch on would get a revision that never becomes ready, and `fugaro update` would fail on the service it had just created — the mode (internal/cli/credentials_serve.go, I1) has to run the argv the module writes before the switch is turned on", args, args[0], args[1])
+	}
+}
+
+// TestCredentialsMobileNamesTheVariableNotItsValue: the refusal of a bad
+// database URL names the variable and never echoes what it holds.
+func TestCredentialsMobileNamesTheVariableNotItsValue(t *testing.T) {
+	getenv := func(k string) string {
+		if k == envRTDBURL {
+			return "https://fakevalue.example.com"
+		}
+		return "set"
+	}
+	_, err := mobileServiceConfig(context.Background(), getenv, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), envRTDBURL) || strings.Contains(err.Error(), "fakevalue") {
+		t.Fatalf("err = %v, want it to name %s and not its value", err, envRTDBURL)
 	}
 }
 

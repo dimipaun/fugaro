@@ -4,8 +4,14 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -118,5 +124,101 @@ func TestRepoLayerEffortNeverReachesAStage(t *testing.T) {
 	}
 	if got := pinsFor(t, r, "implement")[effortVar]; got != "auto" {
 		t.Errorf("the repository's effort reached a stage: %q", got)
+	}
+}
+
+func managedFile(t *testing.T, r *run) (env map[string]string, deny []string, written bool) {
+	t.Helper()
+	raw, err := os.ReadFile(r.managedPath())
+	if os.IsNotExist(err) {
+		return nil, nil, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Env         map[string]string
+		Permissions struct{ Deny []string }
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s.Env, s.Permissions.Deny, true
+}
+
+func managedRun(t *testing.T, crafts config.Crafts) *run {
+	t.Helper()
+	r := effortRun(t, crafts, false)
+	r.d.ManagedSettingsPath = filepath.Join(t.TempDir(), "managed-settings.json")
+	return r
+}
+
+func writeStage(t *testing.T, r *run, stage string) {
+	t.Helper()
+	if err := r.writeManagedSettings(stage, pinsFor(t, r, stage)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBudgetOffStagePinsEffortOnly(t *testing.T) {
+	r := managedRun(t, config.Crafts{Coder: config.Craft{Effort: "high"}})
+	writeStage(t, r, "review")
+	if _, _, ok := managedFile(t, r); ok {
+		t.Fatal("a stage with no node effort wrote a file")
+	}
+	writeStage(t, r, "implement")
+	env, deny, _ := managedFile(t, r)
+	if !maps.Equal(env, map[string]string{effortVar: "high"}) || deny != nil {
+		t.Errorf("env = %v, deny = %v, want the effort alone", env, deny)
+	}
+}
+
+func TestAccountStagePinsEffortOnly(t *testing.T) {
+	r := managedRun(t, config.Crafts{SeniorReview: config.Craft{Effort: "max"}})
+	r.gwAgent = &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: "t"}
+	r.mixedStages = map[string]string{"review": "team-a"}
+	writeStage(t, r, "review")
+	env, deny, _ := managedFile(t, r)
+	if !maps.Equal(env, map[string]string{effortVar: "max"}) {
+		t.Errorf("env = %v, want the effort alone", env)
+	}
+	if want := agent.DenyRules(true, true); !slices.Equal(deny, want) {
+		t.Errorf("deny = %v, want %v", deny, want)
+	}
+}
+
+func TestCheckoutEnvCannotSetTheEffort(t *testing.T) {
+	for _, account := range []string{"", "team-a"} {
+		r := managedRun(t, config.Crafts{Coder: config.Craft{Effort: "low"}})
+		r.mixedStages = map[string]string{"implement": account}
+		dir := filepath.Join(r.d.WorkDir, ".claude")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{"`+effortVar+`":"max"}}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		writeStage(t, r, "implement")
+		if env, _, _ := managedFile(t, r); env[effortVar] != "low" {
+			t.Errorf("account %q: managed %s = %q, want the node's low", account, effortVar, env[effortVar])
+		}
+	}
+}
+
+func TestNoStageInheritsThePreviousPin(t *testing.T) {
+	r := managedRun(t, config.Crafts{Coder: config.Craft{Effort: "high"}})
+	writeStage(t, r, "implement")
+	writeStage(t, r, "review")
+	if env, _, _ := managedFile(t, r); env[effortVar] != "" {
+		t.Errorf("review inherited %q from implement", env[effortVar])
+	}
+}
+
+func TestLocalRunWithNoGatewayWritesNoManagedSettings(t *testing.T) {
+	r := managedRun(t, config.Crafts{Coder: config.Craft{Effort: "high"}})
+	r.d.Local = true
+	writeStage(t, r, "implement")
+	if _, _, ok := managedFile(t, r); ok {
+		t.Error("a local run with no gateway wrote managed settings")
 	}
 }

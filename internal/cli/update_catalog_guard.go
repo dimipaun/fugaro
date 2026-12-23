@@ -13,8 +13,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -187,9 +190,9 @@ func (g *catalogGuard) check(ctx context.Context, ent config.Entry) {
 		return
 	}
 	// The pin is the whole problem exactly when the branch it names is not one
-	// the repository has — the ref read on its own (catalog.ResolveRef), so a
-	// definition this release refuses and a read that failed for any other
-	// reason are never read as a branch that is gone — and the same entry
+	// the repository has — the ref read on its own (catalog.ResolveRef) answering the
+	// host's no-such-ref, so a definition this release refuses and a read that
+	// failed for any other reason are never read as a branch that is gone — and the same entry
 	// without it resolves: the default branch has the file, this release reads
 	// it, and nothing the pin gave the owner is lost by taking it out. Anything
 	// else is named and left where it is: a pin this run took out over one of
@@ -198,10 +201,14 @@ func (g *catalogGuard) check(ctx context.Context, ent config.Entry) {
 	if ent.Source.Branch != "" && !g.second {
 		unpinned := probe
 		unpinned.Source.Branch = ""
-		if _, rerr := catalog.ResolveRef(ctx, open, r.Provider, probe); rerr != nil {
-			if _, derr := catalog.Resolve(ctx, open, r.Provider, unpinned); derr == nil {
+		if _, rerr := catalog.ResolveRef(ctx, open, r.Provider, probe); errors.Is(rerr, github.ErrRefNotFound) || errors.Is(rerr, bitbucket.ErrRefNotFound) {
+			_, derr := catalog.Resolve(ctx, open, r.Provider, unpinned)
+			if derr == nil {
 				g.unpin(ent)
 				return
+			}
+			if _, ok := repofiles.ThrottleOf(derr); ok {
+				err = derr
 			}
 		}
 	}
@@ -257,6 +264,10 @@ func (g *catalogGuard) openRepo(ctx context.Context, repo, kind string) (gitprov
 // to change. One line, and the entry named by the key field the file is written
 // with, so the line can be followed in the file.
 func (g *catalogGuard) name(ent config.Entry, err error) {
+	if t, ok := repofiles.ThrottleOf(err); ok {
+		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: %s", pluginwire.Printable(ent.Name), t.Error()))
+		return
+	}
 	// A service refusal is not an error in the entry: editing it fixes nothing.
 	var refused *enrolledReadError
 	if errors.As(enrolledReadRefusal(err), &refused) {

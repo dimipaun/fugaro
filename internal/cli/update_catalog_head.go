@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagebake"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
 // catalogBehind is what the guard read of an entry whose branch is past the
@@ -38,6 +39,9 @@ func (e *initEngine) stageCatalogHead(ctx context.Context, ent config.Entry) (he
 	head, err := e.stageHeadOf(ctx, ent)
 	if err != nil {
 		fmt.Fprintf(e.r.stageDetail(), "fugaro: %s: its branch head was not staged: %s\n", pluginwire.Printable(ent.Name), oneLineCLI(err.Error()))
+		if _, ok := repofiles.ThrottleOf(err); ok {
+			return catalogHead{err: throttledRebuild(err)}, line
+		}
 		return catalogHead{}, line
 	}
 	return head, ""

@@ -126,3 +126,28 @@ func TestFirstApplyPinNotRecordedWhenTheWriteReplacedIt(t *testing.T) {
 		t.Error("basePinRecorded is set though the written config holds the old pin")
 	}
 }
+
+// TestUpdateSummaryNamesTheBaseTheFirstApplyMoved: the first apply records the
+// pin, so the images stage has nothing to replace and still names the move.
+func TestUpdateSummaryNamesTheBaseTheFirstApplyMoved(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["plan@installation"] = map[string]any{"exit": 2}
+	r.script["show -json"] = r.script["show"]
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt(convergeRelease))...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	r.save(t)
+
+	out, err := convergeUpdateErr(t, r)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, summary, ok := strings.Cut(out, " SUMMARY ")
+	if !ok || !strings.Contains(summary, "base 1.2.2 → 1.2.3") {
+		t.Errorf("the summary does not name the base move:\n%s", out)
+	}
+}

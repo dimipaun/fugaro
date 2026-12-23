@@ -228,7 +228,7 @@ func (e *policyMigrationNotOurs) Error() string { return e.reason }
 // to gcp_project, its own database and its own mark) asks a read it already had
 // to make anyway.
 func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigration, published bool, err error) {
-	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil)
+	return policyMigrationForIn(ctx, lc, policyConfigPath(lc), nil, nil)
 }
 
 // policyMigrationForIn is policyMigrationFor with the local config file named by
@@ -241,7 +241,7 @@ func policyMigrationFor(ctx context.Context, lc *localcfg.Config) (m *policyMigr
 // held is the set of repositories the run holds (D3644 as amended): this stage
 // publishes for every other repository and leaves a held one's entry exactly as
 // the node carries it (O4).
-func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string) (m *policyMigration, published bool, err error) {
+func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath string, held []string, projects *bbProjects) (m *policyMigration, published bool, err error) {
 	decideEffortHold(ctx, lc)
 	lc, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
@@ -282,7 +282,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		if !gradesMigrated && !firstPublishCarriesANodeOnlyMember(lc) {
 			return nil, false, nil
 		}
-		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns)
+		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities, grades, gradeWarns, projects)
 	}
 	node, derivedWarns, derr := withDerivedMembers(raw, lc, identities)
 	moved, changes, err := projectpolicy.Migrate(node)
@@ -347,7 +347,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// config, so the node the operator's diff shows and the node the write lands
 	// are one document, and the file the record is written into is the file the
 	// migration left.
-	if next, dropped, migrated := migratedImageMapConfig(ctx, lc, old); migrated {
+	if next, dropped, migrated := migratedImageMapConfig(ctx, lc, old, projects); migrated {
 		// The node is written with the map in its new form AND in the old one
 		// (R14, D3376 as amended): repo_images is what a reader of this release
 		// looks a repository up by, and the legacy member is what the file
@@ -359,6 +359,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		pub := *next
 		pub.ImageMap = lc.ImageMap
 		lc, m.lc, m.next, m.dropped, m.migratedMap = &pub, &pub, next, dropped, true
+	} else {
+		// A migration left undone says why here.
+		m.derivedWarns = append(m.derivedWarns, dropped...)
 	}
 	// A held repository keeps the entry the node already carries (O4, D3644 as
 	// amended): the publish reaches every other repository and leaves this one
@@ -577,7 +580,7 @@ func heldRepoLines(slugs []string) []initflow.RepoLine {
 // predates either member, and one whose file writes an empty legacy map — which
 // is how a published map is taken away on purpose, and states no map to move —
 // keep the member they have and the readers read them as they do today (R2).
-func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy) (next *localcfg.Config, dropped []string, migrated bool) {
+func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, projects *bbProjects) (next *localcfg.Config, dropped []string, migrated bool) {
 	served, fromRepoImages := lc.RepoImagesEffective(node)
 	if fromRepoImages {
 		if lc.ImageMap == nil {
@@ -595,7 +598,15 @@ func migratedImageMapConfig(ctx context.Context, lc *localcfg.Config, node *proj
 	if served == nil {
 		return lc, nil, false
 	}
-	images, dropped := migrateImageMap(ctx, lc, node)
+	if projects == nil {
+		projects = newBBProjects(lc)
+		projects.listing = true // update's own path (D4750)
+	}
+	images, dropped, err := migrateImageMap(ctx, projects, lc, node)
+	if err != nil {
+		// The legacy map the readers serve stays until a lookup answers.
+		return lc, []string{"the image map is left as it is: " + err.Error()}, false
+	}
 	if len(images) == 0 {
 		// Every name was dropped: no enrolled repository has one of them, so no
 		// job reached any of them before the migration either and there is
@@ -812,12 +823,12 @@ func firstPublishCarriesANodeOnlyMember(lc *localcfg.Config) bool {
 // config states is a member the node does not carry yet — which is what the
 // operator's diff is a diff OF. policyConfigDrift reads a nil node as "nothing
 // to differ from" and would print no diff at all.
-func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string, grades *gradeMigration, gradeWarns []string) (*policyMigration, bool, error) {
+func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, etag, configPath string, identities map[string]string, grades *gradeMigration, gradeWarns []string, projects *bbProjects) (*policyMigration, bool, error) {
 	// The project has never published a node, so there is no published half of
 	// the map to serve: a file that still spells the old member is migrated here
 	// too (U1b, R14), and the first node this run creates carries repo_images
 	// rather than the member L11 retires.
-	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil)
+	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil, projects)
 	body, pol, sources, warns, err := policyNodeForPublish(ctx, next, nil, nil, false, false, false, identities)
 	if err != nil {
 		return nil, false, err
@@ -1055,7 +1066,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			// node's own write is rather than riding on the one-line record
 			// that would otherwise be this run's whole work (spec §6.4).
 			if err := quietly(cmd, logTo, func() error {
-				return confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat)
+				return confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat)
 			}); err != nil {
 				return err
 			}
@@ -1436,7 +1447,7 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 	m.printGenerationState(w)
 	if !admitted {
 		if err := quietly(cmd, m.logTo, func() error {
-			return confirmStageWrite(cmd, m.lc, c, managed, yes, policyReseedWhat)
+			return confirmOwnWrite(cmd, m.lc, c, managed, yes, policyReseedWhat)
 		}); err != nil {
 			return err
 		}
@@ -2146,7 +2157,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
 		lc.SetEffortHold(effortHeldInUpdate)
-		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades
@@ -3091,10 +3102,15 @@ func catalogEntries(cat *config.Catalog) []config.Entry {
 // machine does not know has no key in the new map, which is the same answer the
 // lookup gives it at the launch.
 func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config.Catalog, entry config.Entry, node *projectpolicy.Policy) (line, why string) {
-	if repos := unadmittedRepos(e.lc, node); len(repos) > 0 {
+	repos, unlooked, lookupErr := unadmittedRepos(ctx, e.r.bbProjects(e.lc), e.lc, node)
+	if len(repos) > 0 {
 		return withheldLine("no default catalog entry written: this project does not admit ", repos, "; nothing to do"),
 			fmt.Sprintf("this project does not admit %s — a repository is admitted when the project's published allow_repos names it and a profile of its provider admits it — and a repository it does not admit runs on the per-repository job its own root deploys, so the entry would be the image of that job: a checkout: baked workflow of it that writes no image of its own is refused there (unbuiltOnBaked, D1191)",
 				strings.Join(repos, ", "))
+	}
+	if len(unlooked) > 0 {
+		return withheldLine("no default catalog entry written: Bitbucket project lookup failed for ", unlooked, "; see the log"),
+			lookupErr.Error()
 	}
 	views, _ := e.repos(ctx)
 	if repos := unreadRepos(e.lc, views); len(repos) > 0 {
@@ -3163,17 +3179,25 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 // pairShared on the serving side), read here on the config this run is about to
 // publish rather than on the node: the profile's own allow_repos when it names
 // one, and the project's own enrolment otherwise.
-func unadmittedRepos(lc *localcfg.Config, node *projectpolicy.Policy) []string {
+func unadmittedRepos(ctx context.Context, projects *bbProjects, lc *localcfg.Config, node *projectpolicy.Policy) (out, unlooked []string, lookupErr error) {
 	_, used := usedProviders(lc)
-	var out []string
+	if node != nil {
+		for _, name := range config.Providers {
+			projects.Want(node.AllowRepos, used[name]...)
+		}
+	}
 	for _, name := range config.Providers {
 		for _, canonical := range used[name] {
-			if !admittedByAProfile(lc, node, canonical) {
+			ok, err := admittedByAProfile(ctx, projects, lc, node, canonical)
+			switch {
+			case err != nil:
+				unlooked, lookupErr = append(unlooked, canonical), err
+			case !ok:
 				out = append(out, canonical)
 			}
 		}
 	}
-	return out
+	return out, unlooked, lookupErr
 }
 
 // unreadRepos is every repository this run was to read and read no workflows
@@ -3246,9 +3270,12 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // A node that is not there at all has no list to read, and this run's own
 // publish is what seeds one from the repositories this config lists
 // (publishAllowRepos seeds a node that is absent).
-func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, canonical string) bool {
-	if node != nil && !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
-		return false
+func admittedByAProfile(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
+	if node != nil {
+		admitted, err := projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, node.BitbucketProjectPins, canonical)
+		if err != nil || !admitted {
+			return false, err
+		}
 	}
-	return len(lc.Profiles) > 0
+	return len(lc.Profiles) > 0, nil
 }

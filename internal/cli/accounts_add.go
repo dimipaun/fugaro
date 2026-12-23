@@ -71,7 +71,7 @@ project admits (allow_repos), through the credentials service.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
-(fugaro accounts pool add). claude-oauth is the type this command's token step
+(fugaro accounts pool add --shared NAME MEMBER...). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
 and served by the credentials service. An openrouter key is served by the credentials
@@ -452,7 +452,12 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// The converge (spec §2.2 steps 5–8). It runs on the file the edit above
 	// wrote — the stages read it, and the account is in it — and on its bytes,
 	// which the engines take for the same reason `fugaro update` does.
-	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, declType)
+	err = accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, declType)
+	// The login's print stays on screen whatever the converge did (D862).
+	if o.claude {
+		fmt.Fprintln(cmd.OutOrStdout(), "The login printed the token: clear your terminal's scrollback.")
+	}
+	return err
 }
 
 // accountsAddPoolNameHeld is the credential of the config this run would write

@@ -173,3 +173,40 @@ func TestLogsURLWithNoRecordedLink(t *testing.T) {
 		t.Fatalf("logs --url with no recorded link: out=%q err=%v", out, err)
 	}
 }
+
+func TestLogsDockerLocalElsewhere(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20260927-100000-abcd"
+	seedRun(t, f, id, "", "someone@example.com", false)
+	b, err := blob.OpenBucket(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	s := runstore.Open(b, appSlug, id)
+	if err := s.WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: id, LaunchedAt: time.Now(),
+		Execution: "projects/proj-1234/locations/us-east5/machines/my-mac/containers/fugaro-abcd"}); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execute(t, "logs", id)
+	if err != nil || strings.Count(out, "\n") != 1 || !strings.Contains(out, "my-mac") {
+		t.Fatalf("logs = %q, %v", out, err)
+	}
+	if out, _, err := execute(t, "logs", id, "--url"); err == nil || out != "" || !strings.Contains(err.Error(), "my-mac") {
+		t.Fatalf("logs --url = %q, %v", out, err)
+	}
+	if out, stderr, err := execute(t, "logs", id, "--json"); err != nil || out != "" || !strings.Contains(stderr, "my-mac") {
+		t.Fatalf("logs --json = %q, %q, %v", out, stderr, err)
+	}
+	// The marker alone stops it: nothing here can reach its container.
+	if out, stderr, err := execute(t, "cancel", id); err != nil || !strings.Contains(out, "another machine") {
+		t.Fatalf("cancel = %q, %q, %v", out, stderr, err)
+	}
+	if out, stderr, err := execute(t, "diagnose", id); err != nil || !strings.Contains(stderr, "my-mac") {
+		t.Fatalf("diagnose = %q, %q, %v", out, stderr, err)
+	}
+	out, stderr, err := execute(t, "runs", "show", id)
+	if err != nil || strings.Contains(out+stderr, "not following") {
+		t.Fatalf("runs show = %q, %q, %v", out, stderr, err)
+	}
+}

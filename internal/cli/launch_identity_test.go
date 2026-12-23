@@ -108,9 +108,7 @@ func newLaunchService(t *testing.T, answers map[string]ticketAnswer) *launchServ
 	s.Server = httptest.NewTLSServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.Close)
 
-	prev := http.DefaultTransport
-	http.DefaultTransport = s.Client().Transport
-	t.Cleanup(func() { http.DefaultTransport = prev })
+	trustServer(t, s.Server)
 	return s
 }
 
@@ -677,5 +675,58 @@ func TestLaunchTicketUnknownRefusalCodeStillRefuses(t *testing.T) {
 	err := launchTicketRefusal(req, http.StatusForbidden, []byte(`{"error":"a_code_from_later","message":"x"}`))
 	if err == nil || !errors.Is(err, errLaunchTicketRefused) || !strings.Contains(err.Error(), "update") {
 		t.Fatalf("an unknown refusal code was not refused with the update line: %v", err)
+	}
+}
+
+func TestLaunchTicketLocalPlacement(t *testing.T) {
+	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
+	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
+	if _, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	asked := r.svc.asked()
+	if len(asked) != 1 || ticketAskOf(t, asked[0]).Placement != identitywire.PlacementLocal {
+		t.Fatalf("the ask carries no local placement: %+v", asked)
+	}
+	if req := ticketAskOf(t, asked[0]); req.Account != "" || req.Job != "" || req.ProfileJob != job.Name {
+		t.Fatalf("a local ask names account %q, job %q, profile job %q", req.Account, req.Job, req.ProfileJob)
+	}
+
+	batch := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute)))
+	if _, err := batch.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, batch.spec, batchAskAccount, variantOf(t, batch.spec), job, false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := batch.svc.asked(); len(got) != 1 || ticketAskOf(t, got[0]).Job != "" {
+		t.Fatalf("a Batch installation's local ask names a job: %+v", got)
+	}
+}
+
+func TestLaunchTicketCloudUnchanged(t *testing.T) {
+	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
+	if _, err := r.ask(t); err != nil {
+		t.Fatal(err)
+	}
+	asked := r.svc.asked()
+	if len(asked) != 1 || strings.Contains(asked[0].Body, "placement") {
+		t.Fatalf("a cloud ask names a placement: %+v", asked)
+	}
+}
+
+// TestLaunchTicketOlderServiceFallsBack: a service of the release behind reads
+// the ask strictly and refuses the field, which is typed so the launch can go
+// to the cloud instead (O7). No other refusal is.
+func TestLaunchTicketOlderServiceFallsBack(t *testing.T) {
+	older := ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"json: unknown field \"placement\""}`}
+	r := servedTicketWorld(t, releaseIdentity, map[string]ticketAnswer{identitywire.TicketPath: older})
+	job := &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}
+	_, err := r.env.launchTicketFor(withLocalPlacement(context.Background()), appSlug, r.spec, batchAskAccount, variantOf(t, r.spec), job, false, time.Now())
+	if !errors.Is(err, errLocalTicketUnsupported) || !errors.Is(err, errLaunchTicketRefused) {
+		t.Fatalf("an older service's refusal is not typed: %v", err)
+	}
+	for _, body := range []string{ticketRefused.Body, ticketIdentityRefused.Body} {
+		err = launchTicketRefusal(identitywire.TicketRequest{Run: ticketRun, Placement: identitywire.PlacementLocal}, http.StatusForbidden, []byte(body))
+		if errors.Is(err, errLocalTicketUnsupported) {
+			t.Fatalf("a refusal of the run is read as an older service: %v", err)
+		}
 	}
 }

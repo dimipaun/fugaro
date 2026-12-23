@@ -316,7 +316,7 @@ func (r *run) accountAdmitsRepo(ctx context.Context, name string) (bool, error) 
 	if canonical == "" {
 		return false, nil
 	}
-	return projectpolicy.AdmitRepo(acct.Reach(), canonical), nil
+	return projectpolicy.AdmitRepoIn(ctx, r.projects, acct.Reach(), p.BitbucketProjectPins, canonical)
 }
 
 // poolMemberHeld reports whether this job can serve the stage's calls with

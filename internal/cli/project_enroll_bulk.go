@@ -164,14 +164,40 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		lines = append(lines, bulkRepoLine(m, initflow.RepoSkipped, bulkMalformedDetail))
 	}
 	var toRead []string
+	admits := newBBProjects(lc)
+	// The listing already says each repository's project. Asking again would
+	// spend the lookup budget on the same ones every run.
+	for _, l := range listed {
+		if l.uuid != "" {
+			admits.seed(l.canonical, projectpolicy.RepoProject{Key: l.key, UUID: l.uuid})
+		}
+	}
+	// A repository already enrolled is never asked about: the service's
+	// lookup budget would go on them every run.
+	for c, named := range candidates {
+		if _, ownerName, _ := strings.Cut(c, "/"); named || configRepoKey(local, ownerName) == "" {
+			admits.Want(node.AllowRepos, c)
+		}
+	}
 	for _, c := range slices.Sorted(maps.Keys(candidates)) {
 		provider, ownerName, _ := strings.Cut(c, "/")
+		var by string
+		var lookup error
+		if candidates[c] {
+			by, lookup = admittingEntry(ctx, admits, node.AllowRepos, node.BitbucketProjectPins, c)
+		}
+		var shared bool
+		if lookup == nil && (!candidates[c] || by != "") && configRepoKey(local, ownerName) == "" {
+			shared, lookup = infra.SharedRepoIn(ctx, admits, node, provider, ownerName)
+		}
 		switch {
-		case candidates[c] && !projectpolicy.AdmitRepo(node.AllowRepos, c):
+		case lookup != nil:
+			lines = append(lines, bulkRepoLine(c, initflow.RepoUnread, oneLineCLI(lookup.Error())))
+		case candidates[c] && by == "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
 			lines = append(lines, bulkRepoLine(c, initflow.RepoDone, "already enrolled"))
-		case !infra.SharedRepo(node, provider, ownerName):
+		case !shared:
 			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
 		default:
 			toRead = append(toRead, c)
@@ -180,7 +206,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if len(patterns) > 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), bulkCountLine(patterns, excluded+len(candidates), excluded, len(candidates)-len(toRead), len(toRead)))
 	}
-	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead)
+	plans, more, err := bulkReadPlans(ctx, cmd.ErrOrStderr(), lc, db, node, path, local, old, toRead, *o.noApply, admits)
 	if err != nil {
 		return err
 	}
@@ -196,7 +222,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 				return userErr("nothing was enrolled: see the lines above")
 			}
 		}
-		if notAdmitted > 0 {
+		// notAdmitted counts the whole workspace, so it explains only an
+		// empty match: not one that was all excluded or already enrolled.
+		if notAdmitted > 0 && len(listed) == 0 {
 			return userErr("nothing was enrolled: no listed repository is on the allow-list; `--allow-list-only` admits one")
 		}
 		return nil
@@ -282,8 +310,11 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 	if err != nil {
 		return nil, nil, nil, 0, err
 	}
-	matches := func(c string) bool {
-		return slices.ContainsFunc(patterns, func(p string) bool { return projectpolicy.MatchRepo(p, c) })
+	// proj is zero off Bitbucket, where no project pattern matches anyway.
+	matches := func(c string, proj projectpolicy.RepoProject) bool {
+		return slices.ContainsFunc(patterns, func(p string) bool {
+			return projectpolicy.MatchRepo(p, c) || projectpolicy.MatchProjectPattern(p, node.BitbucketProjectPins, c, proj)
+		})
 	}
 	if slices.ContainsFunc(patterns, func(p string) bool { return strings.HasPrefix(p, gitprov.KindGitHub+"/") }) {
 		appID, ok := projectGitHubAppID(lc, "")
@@ -296,7 +327,7 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 		}
 		for _, n := range names {
 			c, err := projectpolicy.Canonical(gitprov.KindGitHub, n)
-			if err != nil || !matches(c) {
+			if err != nil || !matches(c, projectpolicy.RepoProject{}) {
 				continue
 			}
 			if !projectpolicy.AdmitRepo(node.AllowRepos, c) {
@@ -321,15 +352,16 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 		}
 		projects[ws], notAdmitted = ps, notAdmitted+n
 		for _, proj := range ps {
+			in := projectpolicy.RepoProject{Key: proj.Key, UUID: proj.UUID}
 			for _, c := range proj.Repositories {
 				// The service is a separate binary: its names are checked, not trusted.
 				if got, err := projectpolicy.Canonical(providerBitbucket, strings.TrimPrefix(c, providerBitbucket+"/")); err != nil || got != c {
-					if matches(c) {
+					if matches(c, in) {
 						malformed = append(malformed, c)
 					}
 					continue
 				}
-				if matches(c) {
+				if matches(c, in) {
 					out = append(out, bulkListed{canonical: c, key: proj.Key, uuid: proj.UUID})
 				}
 			}
@@ -367,7 +399,7 @@ func bulkJudged(entry string, patterns []string, projects map[string][]creds.Per
 
 // bulkReadPlans reads the repositories one at a time, a line each on warn, and
 // builds each one's enrolment; a repository that cannot be enrolled gets its line instead.
-func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string) ([]reposEnrolment, []initflow.RepoLine, error) {
+func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db *rtdb.Client, node *projectpolicy.Policy, path string, local *localcfg.Config, old []byte, toRead []string, noApply bool, admits *bbProjects) ([]reposEnrolment, []initflow.RepoLine, error) {
 	if len(toRead) == 0 {
 		return nil, nil, nil
 	}
@@ -377,6 +409,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 	if err != nil {
 		return nil, nil, err
 	}
+	allow.projects = admits // it already holds what the listing said
 	readNames := map[string]bool{}
 	var plans []reposEnrolment
 	var lines []initflow.RepoLine
@@ -433,7 +466,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 		}
 		at := *lc
 		at.WorkflowImages = images
-		if err := reposEnrolmentImage(&p, &at, node, p.row); err != nil {
+		if err := reposEnrolmentImage(&p, &at, node, p.row, noApply); err != nil {
 			skip(initflow.RepoSkipped, err.Error())
 			continue
 		}

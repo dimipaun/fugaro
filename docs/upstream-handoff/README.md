@@ -1,6 +1,6 @@
 # Upstream hand-off
 
-**Status: plan only; nothing is implemented; no task is approved.**
+**Status: implemented; the owner's Checks 1570–1572 are not recorded as passed.**
 
 Owner: paulkore (issues #6142 and #6154, 2026-12-21). Reconciled 2026-12-22 against `924775ae13`.
 
@@ -8,6 +8,7 @@ A downstream run builds against an upstream run's unmerged work: an orchestrator
 
 | File | Role |
 | --- | --- |
+| [usage.md](usage.md) | How to publish and take a version |
 | [spec.md](spec.md) | The two issues, as received |
 | [reconciliation.md](reconciliation.md) | The amended spec: findings, decisions D4870–D4881, resolutions. Where it disagrees with `spec.md`, it wins |
 | [implementation-plan.md](implementation-plan.md) | Slices `item-context`, `publications`, `publication-handoff`; tasks, levels, critical path |

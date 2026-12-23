@@ -769,7 +769,12 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 		r.noteRootRetireHold(spec, why, "a later update retires it once that read answers")
 		return nil
 	}
-	if !infra.SharedRepo(policy, spec.Provider, spec.Name) {
+	shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), policy, spec.Provider, spec.Name)
+	if err != nil {
+		r.noteRootRetireHold(spec, err.Error(), "its own root is left as it is")
+		return nil
+	}
+	if !shared {
 		// R1: no deployed profile admits the repository, so no shared job
 		// serves it. It is enrolled and published, and its root is held, not
 		// applied (this is the path a launch no longer falls back from).
@@ -788,7 +793,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	}
 	if len(names) == 0 {
 		if act {
-			fmt.Fprintf(r.w, "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
+			fmt.Fprintf(r.stageDetail(), "Nothing to retire: %s has no Terraform state of its own in gs://%s, so it has no repository root to retire.\n", oneLineCLI(spec.Name), stateBucket)
 		}
 		r.retireLooked = true
 		r.retireNone = true
@@ -896,6 +901,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// retirement never reaches — the hold returns above — which is what keeps
 	// the run in flight on one of those jobs admitted (rootRetireHolds).
 	r.forgetRetiredRepoJobAccounts(lc, spec.Name)
+	r.rootsRetired++
 	return nil
 }
 
@@ -1112,7 +1118,7 @@ func (r *initRun) buildInFlight(ctx context.Context, lc *localcfg.Config, spec i
 // repository's whole-root retirement to a later one: what it did not do, why,
 // and what does it.
 func (r *initRun) noteRootRetireHold(spec infra.RepoSpec, why, next string) {
-	r.warn(fmt.Sprintf("note: %s's own root is not retired here: %s; %s", oneLineCLI(spec.Name), why, next))
+	r.warnRepo(spec.Name, fmt.Sprintf("note: %s's own root is not retired here: %s; %s", oneLineCLI(spec.Name), why, next))
 }
 
 // retireConsent is the retirement's permission step, at each of the three
@@ -2117,7 +2123,12 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 		if provider == "" {
 			provider = repoProviderOf(lc, v.Repo)
 		}
-		if !infra.SharedRepo(policy, provider, v.Repo) {
+		shared, err := infra.SharedRepoIn(ctx, r.bbProjects(lc), policy, provider, v.Repo)
+		if err != nil {
+			r.warn(fmt.Sprintf("%s's own root is not retired here: %v", oneLineCLI(v.Repo), err))
+			continue
+		}
+		if !shared {
 			r.noteUnservedRepo(policy, v.Repo, provider)
 			continue
 		}
@@ -2175,7 +2186,7 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 		}
 		r.res.Workdir = rdir
 		sets := config.SetsGitBaseBranch(s.view.YAML)
-		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, FileSetsBaseBranch: &sets, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, FileSetsBaseBranch: &sets, Policy: policy, Projects: r.bbProjects(lc), Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
 			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
 			continue
@@ -2234,7 +2245,7 @@ func (r *initRun) retireRootsAfterMove(ctx context.Context, e *initEngine, fresh
 // workflows, and no per-repository job is made for it here either.
 func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider string) {
 	if provider == "" {
-		r.warn(fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: this machine's config records no provider for it, so add repos.%s.provider to the project's settings and update again", oneLineCLI(repo), repo))
 		return
 	}
 	var profiles map[string]projectpolicy.Profile
@@ -2243,8 +2254,8 @@ func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider 
 	}
 	name := projectpolicy.ProfileToAdd(profiles)
 	if name == "" {
-		r.warn(fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
+		r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
 		return
 	}
-	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
+	r.warnRepo(repo, fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }

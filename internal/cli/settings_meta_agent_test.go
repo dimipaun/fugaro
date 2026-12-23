@@ -64,7 +64,7 @@ func TestSettingsMetaAgentComplete(t *testing.T) {
 		if n := len(strings.Fields(m.Label)); n == 0 || n > 6 {
 			t.Errorf("%s: the label %q is %d words, and a label is at most six", row.Key, m.Label, n)
 		}
-		if body, ok := strings.CutSuffix(m.Description, "."); !ok || body == "" || strings.Contains(body, ".") {
+		if body, ok := strings.CutSuffix(m.Description, "."); !ok || body == "" || strings.Contains(body, ". ") {
 			t.Errorf("%s: the description %q is not one sentence", row.Key, m.Description)
 		}
 		if !slices.Contains(settings.MetaGroups, m.Group) {

@@ -889,6 +889,12 @@
         "git.pr.reviewers": {
           "default": "unset = none"
         },
+        "git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "git.pr.title_pattern": {
+          "default": "unset = none"
+        },
         "git.provider": {
           "default": "unset = the local config's repos.<owner/name>.provider"
         },
@@ -1251,6 +1257,12 @@
         "layer.defaults.git.pr.labels": {
           "default": "unset = none"
         },
+        "layer.defaults.git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "layer.defaults.git.pr.title_pattern": {
+          "default": "unset = none"
+        },
         "layer.defaults.git.provider": {
           "default": "unset = none"
         },
@@ -1439,6 +1451,24 @@
         },
         "layer.profiles.*.inputs.max_total_bytes": {
           "default": "unset = the built-in cap"
+        },
+        "layer.profiles.*.publications.*.build": {
+          "default": "unset = none"
+        },
+        "layer.profiles.*.publications.*.names": {
+          "default": "unset = none"
+        },
+        "layer.profiles.*.publications.*.secrets.*.env": {
+          "default": "unset = none"
+        },
+        "layer.profiles.*.publications.*.secrets.*.file": {
+          "default": "unset = false"
+        },
+        "layer.profiles.*.publications.*.secrets.*.name": {
+          "default": "unset = none"
+        },
+        "layer.profiles.*.publications.*.version": {
+          "default": "unset = none"
         },
         "layer.profiles.*.rebuild.base": {
           "default": "unset = the rebuild rule's own default"
@@ -1648,6 +1678,15 @@
         },
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
+        },
+        "local_runs.max_jobs": {
+          "default": "unset = 0: every launch goes to the cloud"
+        },
+        "local_runs.mode": {
+          "default": "unset = off: nothing runs on a person's own machine"
+        },
+        "local_runs.repos.*": {
+          "default": "unset = the project's local_runs.mode; an entry only tightens it"
         },
         "orchestrator_daemon": {
           "default": "unset = false: this machine's daemon does not drive this project"
@@ -2017,6 +2056,9 @@
         },
         "workflows.*.rebuild.paths": {
           "default": "unset = the rebuild rule's own default"
+        },
+        "workflows.*.publications": {
+          "default": "unset = none"
         },
         "workflows.*.resources.cpu": {
           "$comment": "config.DefaultCPU",

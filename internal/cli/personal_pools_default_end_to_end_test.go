@@ -16,11 +16,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -37,7 +39,7 @@ type gatewayCaller struct {
 	answers *chainAnswers
 }
 
-const ppTwoPoolsLine = "you have 2 pools of your own: choose one with fugaro accounts pool designate POOL"
+const ppTwoPoolsLine = "you have pools mine, other: pass --pool NAME, or fugaro accounts pool designate NAME"
 
 // ppCLI points the commands at the world's service: the config names its
 // loopback address, the person's identity is the launcher's, and the intake
@@ -182,9 +184,9 @@ func TestPersonalPoolsByDefaultEndToEnd(t *testing.T) {
 	if src, auth := ppServedBy(t, w, run1, served); src.Name != "mine" || auth != first {
 		t.Errorf("the run in flight was served by %+v after a second pool was added, want its pinned pool mine", src)
 	}
-	run2, warned := w.launchChainRun(chainProviderA, chainAppRepo, chainAppAccount, "20261129-120000-aa22")
-	if len(run2.env) != 0 || !strings.Contains(warned, ppTwoPoolsLine) {
-		t.Errorf("a grant with two pools and no designation gave env %v and said %q, want no slip and %q", run2.env, warned, ppTwoPoolsLine)
+	_, _, err := w.tryLaunchChainRun(chainProviderA, chainAppRepo, chainAppAccount, "20261129-120000-aa22")
+	if err == nil || err.Error() != ppTwoPoolsLine {
+		t.Errorf("a launch with two pools and no designation gave %v, want %q", err, ppTwoPoolsLine)
 	}
 
 	// Back to one pool, and a new run is served again, once the first run has
@@ -227,26 +229,66 @@ func ppHeadLauncherPool(t *testing.T, lc *localcfg.Config) *localcfg.Config {
 	return lc
 }
 
-// TestSlipGrantCarriesTheTwoPoolsRefusal: the service's one actionable refusal
-// reaches the launch warning, and any other refusal body stays unquoted.
-func TestSlipGrantCarriesTheTwoPoolsRefusal(t *testing.T) {
-	body := `{"error":"request_refused","message":"` + ppTwoPoolsLine + `"}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(srv.Close)
-	prev := slipIdentity
-	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
-	t.Cleanup(func() { slipIdentity = prev })
+// TestMultiplePoolLaunchIsRefusedNamingThePools: the launch ends with the
+// line, no execution and no claim; a list past 4096 bytes is read whole.
+func TestMultiplePoolLaunchIsRefusedNamingThePools(t *testing.T) {
+	long := make([]string, 400)
+	for i := range long {
+		long[i] = fmt.Sprintf("pool-number-%03d", i)
+	}
+	for _, tc := range []struct {
+		pools []string
+		have  string
+	}{
+		{[]string{"one", "two"}, "pools one, two"},
+		{long, "pools " + strings.Join(long, ", ")},
+		{[]string{"one"}, "several pools of your own"},
+		{nil, "several pools of your own"},
+	} {
+		r := newSlipLaunchRig(t)
+		ppSlipService(t, func(w http.ResponseWriter) {
+			credsvc.WriteWireError(w, http.StatusBadRequest, credsvc.WireError{Error: credsvc.ErrorMultiplePersonalPools, Pools: tc.pools})
+		})
+		_, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now())
+		want := "you have " + tc.have + ": pass --pool NAME, or fugaro accounts pool designate NAME"
+		if err == nil || err.Error() != want {
+			t.Fatalf("the launch gave %v, want %q", err, want)
+		}
+		if r.rec.env != nil {
+			t.Errorf("a refused launch still started an execution")
+		}
+		claim := "runs/" + appSlug + "/" + r.spec.RunID + "/launch.claim"
+		if ok, err := r.env.bucket.Bucket.Exists(context.Background(), claim); err != nil || ok {
+			t.Errorf("the refused launch kept its claim (%v, %v)", ok, err)
+		}
+	}
+}
 
-	_, err := slipGrantOverService(context.Background(), srv.URL, credsvc.SlipGrantRequest{})
-	if err == nil || err.Error() != ppTwoPoolsLine {
-		t.Fatalf("the grant's error is %v, want the service's line %q", err, ppTwoPoolsLine)
+// TestOtherGrantRefusalsStillWarn: any other refusal, the older service's
+// request_refused included, launches with a warning that quotes no body.
+func TestOtherGrantRefusalsStillWarn(t *testing.T) {
+	r := newSlipLaunchRig(t)
+	ppSlipService(t, func(w http.ResponseWriter) {
+		credsvc.WriteWireError(w, http.StatusBadRequest, credsvc.WireError{Error: credsvc.ErrorRequestRefused, Message: "something else, with detail"})
+	})
+	if _, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now()); err != nil {
+		t.Fatal(err)
 	}
-	body = `{"error":"request_refused","message":"something else, with detail"}`
-	if _, err = slipGrantOverService(context.Background(), srv.URL, credsvc.SlipGrantRequest{}); err == nil ||
-		!strings.Contains(err.Error(), "refused the grant call (400)") || strings.Contains(err.Error(), "detail") {
-		t.Errorf("another refusal reads %v, want the status line alone", err)
+	if w := r.warned.String(); r.rec.env == nil || !strings.Contains(w, "refused the grant call (400)") || strings.Contains(w, "detail") {
+		t.Errorf("another refusal launched %v and said %q, want a launch and the status line alone", r.rec.env != nil, w)
 	}
+}
+
+// ppSlipService makes the launch's grant the shipped call, to a service that
+// answers with answer.
+func ppSlipService(t *testing.T, answer func(http.ResponseWriter)) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { answer(w) }))
+	t.Cleanup(srv.Close)
+	prevID, prevGrant := slipIdentity, slipGrant
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
+	slipGrant = func(ctx context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return slipGrantOverService(ctx, srv.URL, req)
+	}
+	t.Cleanup(func() { slipIdentity, slipGrant = prevID, prevGrant })
 }

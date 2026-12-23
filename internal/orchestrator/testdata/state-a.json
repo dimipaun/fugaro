@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "rev": 12,
   "agent_id": "orchestrator-a",
   "role": "orchestrator",
@@ -18,7 +18,7 @@
       "approved": {
         "by": "owner",
         "at": "2026-11-07T08:00:00Z",
-        "spec_digest": "sha256:57ef72aef6f664fd49110ac8f7dd9b09791f6c9ae24dc84635ce5b7a75b6f9e0",
+        "spec_digest": "sha256:f076cdbf6f637e78a8b90585967fa4fa2487c8772549967fe07381a9d6b25d78",
         "attempts": 2
       },
       "attempts": 1,
@@ -88,7 +88,7 @@
     {
       "id": "wi-1:1",
       "run_id": "20261107-090000-abcd",
-      "spec_digest": "sha256:57ef72aef6f664fd49110ac8f7dd9b09791f6c9ae24dc84635ce5b7a75b6f9e0",
+      "spec_digest": "sha256:f076cdbf6f637e78a8b90585967fa4fa2487c8772549967fe07381a9d6b25d78",
       "approval_at": "2026-11-07T08:00:00Z",
       "at": "2026-11-07T09:00:00Z"
     }

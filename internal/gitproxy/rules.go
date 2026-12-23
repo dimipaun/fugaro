@@ -23,6 +23,7 @@ package gitproxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -881,11 +882,22 @@ func canonicalRepo(workspace, repo string) (string, error) {
 // makes are allowed exactly as any other caller's: reading is what that
 // identity is for.
 func Decide(req Request, id Identity, repo string, block *projectpolicy.BitbucketToken) Verdict {
-	if block == nil || !projectpolicy.AdmitRepo(block.AllowRepos, repo) {
-		return Verdict{Reason: ReasonNotAdmitted}
+	v, _ := DecideIn(context.Background(), nil, nil, req, id, repo, block) // no resolver, no error
+	return v
+}
+
+// DecideIn is Decide with project patterns decided by r. A resolver's error
+// refuses and is returned, so the caller can say the lookup failed.
+func DecideIn(ctx context.Context, r projectpolicy.ProjectResolver, pins map[string]string, req Request, id Identity, repo string, block *projectpolicy.BitbucketToken) (Verdict, error) {
+	refused := Verdict{Reason: ReasonNotAdmitted}
+	if block == nil {
+		return refused, nil
+	}
+	if ok, err := projectpolicy.AdmitRepoIn(ctx, r, block.AllowRepos, pins, repo); err != nil || !ok {
+		return refused, err
 	}
 	if !block.Proxy {
-		return Verdict{Reason: ReasonProxyOff}
+		return Verdict{Reason: ReasonProxyOff}, nil
 	}
 	context := false
 	if id.Person || req.Kind != KindREST || req.Call != CallUser {
@@ -897,11 +909,11 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 			// The own-repository comparison is asked first, so a context list
 			// naming the run's own repository changes nothing for it.
 			if id.Person || req.Repo == "" || !slices.Contains(id.ContextRepos, req.Repo) {
-				return Verdict{Reason: ReasonOtherRepository}
+				return Verdict{Reason: ReasonOtherRepository}, nil
 			}
 			context = true
-			if !projectpolicy.AdmitRepo(block.AllowRepos, req.Repo) {
-				return Verdict{Reason: ReasonNotAdmitted}
+			if ok, err := projectpolicy.AdmitRepoIn(ctx, r, block.AllowRepos, pins, req.Repo); err != nil || !ok {
+				return refused, err
 			}
 		}
 	}
@@ -910,37 +922,37 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 	// upload is decided as a push to the ref it names, before a token is chosen
 	// and so before bitbucket.org can answer with upload actions.
 	if req.LFS == LFSBatch && req.LFSOperation != LFSOperationDownload {
-		return decideLFSUpload(req, id, context)
+		return decideLFSUpload(req, id, context), nil
 	}
 	if context {
 		// A context repository is read-only whatever the token could do: the
 		// LFS check above and this switch still run, and nothing allows early.
 		switch req.Kind {
 		case KindFetch:
-			return Verdict{Allow: true, Reason: string(KindFetch)}
+			return Verdict{Allow: true, Reason: string(KindFetch)}, nil
 		case KindAdvertisement, KindPush:
-			return Verdict{Reason: ReasonContextReadOnly}
+			return Verdict{Reason: ReasonContextReadOnly}, nil
 		}
-		return Verdict{Reason: ReasonCallNotAllowed}
+		return Verdict{Reason: ReasonCallNotAllowed}, nil
 	}
 	switch req.Kind {
 	case KindFetch, KindAdvertisement:
 		if id.Person {
-			return Verdict{Reason: ReasonCallNotAllowed}
+			return Verdict{Reason: ReasonCallNotAllowed}, nil
 		}
 		// Both are reads of the run's own repository, and the push that may
 		// follow the advertisement is decided at its POST (G2). A review run
 		// is allowed both: it may fetch, and the advertisement returns what a
 		// fetch of the same repository returns.
-		return Verdict{Allow: true, Reason: string(req.Kind)}
+		return Verdict{Allow: true, Reason: string(req.Kind)}, nil
 	case KindPush:
 		if id.ReadOnly {
-			return Verdict{Reason: ReasonReadOnly}
+			return Verdict{Reason: ReasonReadOnly}, nil
 		}
-		return decidePush(req, id)
+		return decidePush(req, id), nil
 	case KindREST:
 		if req.Call.personOnly() && !id.Person {
-			return Verdict{Reason: ReasonCallNotAllowed}
+			return Verdict{Reason: ReasonCallNotAllowed}, nil
 		}
 		if id.ReadOnly && req.Call.writes() {
 			// The review-only job is served a read-only credential on every
@@ -951,11 +963,11 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 			// token and the comments its fpr names. Every write is refused
 			// here for that one reason: which writes a caller may make is one
 			// question, asked in one place.
-			return Verdict{Reason: ReasonReadOnly}
+			return Verdict{Reason: ReasonReadOnly}, nil
 		}
-		return Verdict{Allow: true, Reason: string(req.Call)}
+		return Verdict{Allow: true, Reason: string(req.Call)}, nil
 	}
-	return Verdict{Reason: ReasonCallNotAllowed}
+	return Verdict{Reason: ReasonCallNotAllowed}, nil
 }
 
 // decideLFSUpload answers for a batch that is not a download. An upload

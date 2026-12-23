@@ -28,6 +28,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/gcloudexec"
 )
 
 // personGcloudStub replaces the mint's two process seams for one test: what
@@ -603,5 +605,58 @@ func TestPersonMintTokensAlternateRefusesAMintWithOneWay(t *testing.T) {
 	}
 	if _, err := alternate(context.Background()); err == nil {
 		t.Error("alternate minted a token for a mint that has one way")
+	}
+}
+
+// expiredLogin is a machine whose gcloud login needs re-authentication.
+func expiredLogin(t *testing.T) *personGcloudStub {
+	t.Helper()
+	personADCDocumentStub(t, "")
+	return (&personGcloudStub{configOut: personGcloudLoggedIn, tokenErr: gcloudexec.ErrReauth}).use(t)
+}
+
+func TestPersonIdentityReauthNamesGcloudAuthLogin(t *testing.T) {
+	expiredLogin(t)
+	_, err := personIdentity(context.Background(), "https://svc.invalid", "a launch asks for an identity")
+	const want = "gcloud login expired: run gcloud auth login, then run the command again"
+	if ExitCode(err) != ExitUserError || err.Error() != want {
+		t.Errorf("mint err = %v, want the user error %q", err, want)
+	}
+}
+
+func TestPersonIdentityReauthFailsOncePerRun(t *testing.T) {
+	gcloud := expiredLogin(t)
+	cmd := newUpdateCmd()
+	cmd.SetContext(context.Background())
+	if err := cmd.PreRunE(cmd, nil); err != nil {
+		t.Fatal(err)
+	}
+	const want = "gcloud login expired: run gcloud auth login, then fugaro update again"
+	for i := 0; i < 3; i++ {
+		_, err := personIdentity(cmd.Context(), "https://svc.invalid", "a launch asks for an identity")
+		if err == nil || err.Error() != want {
+			t.Errorf("mint %d err = %v, want %q", i+1, err, want)
+		}
+	}
+	if len(gcloud.args) != 2 {
+		t.Errorf("gcloud ran %q, want the first mint's two calls only", gcloud.args)
+	}
+}
+
+func TestPersonIdentityReauthIsNotRememberedAcrossRuns(t *testing.T) {
+	for name, ctx := range map[string]func() context.Context{
+		"a long-lived process": context.Background,
+		"the next update":      func() context.Context { return withGcloudReauthMemo(context.Background()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			gcloud := expiredLogin(t)
+			if _, err := personIdentity(ctx(), "https://svc.invalid", "a launch asks for an identity"); err == nil {
+				t.Fatal("the expired login minted")
+			}
+			gcloud.tokenErr, gcloud.tokenOut = nil, gcloudTokenFixture
+			if m, err := personIdentity(ctx(), "https://svc.invalid", "a launch asks for an identity"); err != nil || m.Token != gcloudTokenFixture {
+				t.Errorf("after logging in again: %q, %v", m.Token, err)
+			}
+		})
 	}
 }

@@ -53,24 +53,47 @@ const (
 	personCheckWindow        = time.Hour
 )
 
-// personCheckRate holds the token check to personCheckProbesPerHour in a
-// sliding hour, for the whole instance and in its memory only.
+// personCheckRate holds one kind of upstream call to max in a sliding hour
+// (zero is personCheckProbesPerHour), for the whole instance and in its memory
+// only.
 type personCheckRate struct {
 	mu  sync.Mutex
 	now func() time.Time
 	at  []time.Time
+	max int
 }
 
 func (r *personCheckRate) allow() bool {
+	_, ok := r.reserve(1)
+	return ok
+}
+
+// reserve takes n of the window's calls at once, or none.
+func (r *personCheckRate) reserve(n int) (time.Time, bool) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.at = slices.DeleteFunc(r.at, func(t time.Time) bool { return now.Sub(t) >= personCheckWindow })
-	if len(r.at) >= personCheckProbesPerHour {
-		return false
+	if len(r.at)+n > cmp.Or(r.max, personCheckProbesPerHour) {
+		return now, false
 	}
-	r.at = append(r.at, now)
-	return true
+	for range n {
+		r.at = append(r.at, now)
+	}
+	return now, true
+}
+
+// refund gives back n of the calls reserved at at.
+func (r *personCheckRate) refund(at time.Time, n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.at = slices.DeleteFunc(r.at, func(t time.Time) bool {
+		if n == 0 || !t.Equal(at) {
+			return false
+		}
+		n--
+		return true
+	})
 }
 
 func (s *Server) personCheck(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -313,16 +336,26 @@ func bitbucketWorkspaceOf(ws string) (string, bool) {
 }
 
 // workspaceNamed reports whether an allow_repos entry names the workspace in
-// its provider and workspace segments (R4): "*", "bitbucket/*/*" and
-// "*/ws/*" all do.
+// its provider and workspace segments (R4): "*", "bitbucket/*/*", "*/ws/*" and a
+// project pattern of the workspace all do.
 func workspaceNamed(allow []string, ws string) bool {
 	for _, e := range allow {
 		segs := strings.Split(e, "/")
 		if e == "*" || (len(segs) == 3 && config.MatchSegment(segs[0], gitprov.KindBitbucket) && config.MatchSegment(segs[1], ws)) {
 			return true
 		}
+		if pws, _, _, ok := projectpolicy.ProjectPattern(e); ok && pws == ws {
+			return true
+		}
 	}
 	return false
+}
+
+// listedProject answers with the project the workspace listing itself named.
+type listedProject projectpolicy.RepoProject
+
+func (p listedProject) RepoProject(context.Context, string) (projectpolicy.RepoProject, error) {
+	return projectpolicy.RepoProject(p), nil
 }
 
 // listBitbucketWorkspace answers the workspace listing: credential names the
@@ -397,7 +430,12 @@ func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *
 			byProject[k] = p
 		}
 		canonical, err := projectpolicy.Canonical(gitprov.KindBitbucket, rp.Name)
-		if err != nil || !strings.HasPrefix(canonical, "bitbucket/"+ws+"/") || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		admitted := false
+		if err == nil && strings.HasPrefix(canonical, "bitbucket/"+ws+"/") {
+			// listedProject never errors.
+			admitted, _ = projectpolicy.AdmitRepoIn(ctx, listedProject{Key: rp.ProjectKey, UUID: rp.ProjectUUID}, shared.AllowRepos, shared.BitbucketProjectPins, canonical)
+		}
+		if !admitted {
 			ans.NotAdmitted++
 			continue
 		}

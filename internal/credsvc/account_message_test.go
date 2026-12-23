@@ -1,6 +1,7 @@
 package credsvc
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestNoAccountServesNamesNoRemovedCommand(t *testing.T) {
 		"project does not admit it":     testPolicyDocAllowRepos(`["`+testOtherRepo+`"]`, ownerAccounts(testRepo)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			msg := noAccountServesMessage(decodeTestPolicy(t, doc), testRepo)
+			msg := (&Server{}).noAccountServesMessage(context.Background(), decodeTestPolicy(t, doc), testRepo)
 			for _, gone := range []string{"accounts allow", "accounts deny", "allow_data_to"} {
 				if strings.Contains(msg, gone) {
 					t.Errorf("message names %q: %s", gone, msg)

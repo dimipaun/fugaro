@@ -203,6 +203,9 @@ var yamlMeta = map[string]Row{
 	"git.pr.early_draft": {Default: value("true", "")},
 	"git.pr.checkpoints": {Default: unset("inherit")},
 	"readonly_paths":     {Default: unset("none")},
+
+	"git.pr.title_pattern":         {Default: unset("none")},
+	"git.pr.title_fallback_prefix": {Default: unset("none")},
 	// agent.auth is retired and its document is the routing table's (F23 of
 	// docs/credentials-belong-to-models/reconciliation.md: the row named
 	// `docs/credentials-service.md`, which is no file — the folder is
@@ -374,6 +377,7 @@ var yamlMeta = map[string]Row{
 	},
 	"workflows.*.cache":                     {Default: unset("none")},
 	"workflows.*.secrets":                   {Default: unset("none")},
+	"workflows.*.publications":              {Owner: "hand edit", Default: unset("none")},
 	"workflows.*.resources.cpu":             {Default: value("4", "config.DefaultCPU")},
 	"workflows.*.resources.memory":          {Default: value("8Gi", "config.DefaultMemory")},
 	"workflows.*.timeouts.total":            {Default: unset("3h")},
@@ -584,8 +588,9 @@ func scopeLayers(in config.Scope) []string {
 // The documents a row's Doc names. A key whose document is not one of these
 // names it in full.
 const (
-	docSetup = "docs/gcp-setup.md"
-	docLayer = "docs/repo-settings.md"
+	docSetup     = "docs/gcp-setup.md"
+	docLayer     = "docs/repo-settings.md"
+	docLocalRuns = "docs/local-runs/reconciliation.md"
 	// docLocations is the record's own document (LP0 of
 	// docs/location-preference/, D3087): what the block is, that it is one
 	// machine's own, and that nothing reads it as an input (R5).
@@ -844,6 +849,8 @@ var layerRows = []Row{
 	layerRow("defaults.git.pr.labels", "none", "settings set", docLayer),
 	layerRow("defaults.git.pr.early_draft", "true", "settings set", docLayer),
 	layerRow("defaults.git.pr.checkpoints", "inherit", "settings set", docLayer),
+	layerRow("defaults.git.pr.title_pattern", "none", "settings set", docLayer),
+	layerRow("defaults.git.pr.title_fallback_prefix", "none", "settings set", docLayer),
 	layerRow("defaults.agent.auth", "the project's routing table and pools", "settings set", docLayer),
 	layerRow("defaults.agent.model", "Fugaro's own model choice", "models", docModels),
 	layerRow("defaults.agent.models.coder", "defaults.agent.model", "models", docModels),
@@ -969,6 +976,12 @@ var layerRows = []Row{
 	layerRow("profiles.*.secrets.*.name", "none", "settings set", docLayer),
 	layerRow("profiles.*.secrets.*.env", "none", "settings set", docLayer),
 	layerRow("profiles.*.secrets.*.file", "false", "settings set", docLayer),
+	layerRow("profiles.*.publications.*.names", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.build", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.version", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.secrets.*.name", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.secrets.*.env", "none", "config", docLayer),
+	layerRow("profiles.*.publications.*.secrets.*.file", "false", "config", docLayer),
 	layerRow("profiles.*.cache.*.key", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.rollover", "month", "settings set", docLayer),
@@ -1835,6 +1848,11 @@ var localRows = []Row{
 	// is not a person's setting at all — a
 	// run records what it read and applied (this file's row comments) — so the
 	// generic path's refusal is the right answer for them.
+	// local_runs (D4535, D4539): the mode and its per-repository tightenings are
+	// what a publish writes into the policy node; max_jobs is this machine's own.
+	{Key: "local_runs.max_jobs", Layers: []string{LayerLocal}, Merge: Replace, Default: unset("0: every launch goes to the cloud"), Owner: "settings set", Doc: docLocalRuns},
+	{Key: "local_runs.mode", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("off: nothing runs on a person's own machine"), Owner: "settings set", Doc: docLocalRuns},
+	{Key: "local_runs.repos.*", Layers: []string{LayerLocal, LayerPolicy}, Merge: Tighten, Default: unset("the project's local_runs.mode; an entry only tightens it"), Owner: "settings set", Doc: docLocalRuns},
 	loc("repos.*.provider", "none", "settings set", docSetup),
 	loc("repos.*.base_branch", "the project's base_branch", "settings set", docSetup),
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),

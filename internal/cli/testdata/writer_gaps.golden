@@ -258,6 +258,12 @@ layer.profiles.web.image.key_files	open:writer-unproven
 layer.profiles.web.image.node	open:writer-unproven
 layer.profiles.web.image.setup	open:writer-unproven
 layer.profiles.web.image.tools	open:writer-unproven
+layer.profiles.web.publications.conformance.build	open:no-writer
+layer.profiles.web.publications.conformance.names	open:no-writer
+layer.profiles.web.publications.conformance.secrets.conformance.env	open:no-writer
+layer.profiles.web.publications.conformance.secrets.conformance.file	open:no-writer
+layer.profiles.web.publications.conformance.secrets.conformance.name	open:no-writer
+layer.profiles.web.publications.conformance.version	open:no-writer
 layer.profiles.web.rebuild.paths	open:writer-unproven
 layer.profiles.web.secrets.conformance.env	open:no-writer
 layer.profiles.web.secrets.conformance.file	open:no-writer
@@ -384,6 +390,7 @@ workflows.web.image.setup	open:writer-unproven
 workflows.web.image.tools	open:writer-unproven
 workflows.web.needs	open:writer-unproven
 workflows.web.profile	open:writer-unproven
+workflows.web.publications	open:no-writer
 workflows.web.rebuild.paths	open:writer-unproven
 workspace	open:no-writer
 workspace_cap.monthly	open:no-writer

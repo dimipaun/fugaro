@@ -214,6 +214,7 @@ func Validate(c *Config) []Problem {
 	ps = append(ps, validateReadonlyPaths(c.ReadonlyPaths)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)
+	ps = append(ps, titleRuleProblems("git.pr", c.Git.PR.TitlePattern, c.Git.PR.TitleFallbackPrefix)...)
 	if c.Rigor != nil {
 		// Whose rules the list here is decides which of the two rules judges
 		// it, because the two differ on one key: a project layer's rule may
@@ -297,6 +298,7 @@ func Validate(c *Config) []Problem {
 			ps = append(ps, validateCacheEntry(fmt.Sprintf("%s.cache[%d]", p, i), ce)...)
 		}
 		ps = append(ps, validateWorkflowSecrets(p, w.Secrets)...)
+		ps = append(ps, validatePublications(p, w.Publications)...)
 		if w.Resources.CPU < 1 {
 			add(p+".resources.cpu", "must be at least 1 (the compute backend checks its own limits)")
 		}
@@ -321,6 +323,11 @@ func Validate(c *Config) []Problem {
 		}
 		ps = append(ps, validateInputs(p+".inputs", w.Inputs)...)
 	}
+	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
+	for name, w := range c.Workflows {
+		secrets[name], pubs[name] = w.Secrets, w.Publications
+	}
+	ps = append(ps, publicationSecretOverlaps("workflows", secrets, pubs)...)
 	return ps
 }
 
@@ -918,6 +925,7 @@ func CheckWarnings(c *Config, root string, admitted func(name string) bool) []Pr
 			ps = append(ps, Problem{Path: "workflows." + showKey(name), Message: "no mise.toml, .tool-versions or image.tools: the image installs no language runtime (docs/base-image.md)"})
 		}
 	}
+	ps = append(ps, titleRuleWarnings(c)...)
 	return append(ps, RepoSecretsWarnings(c, admitted)...)
 }
 
@@ -1128,6 +1136,73 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 // at its head, for the same reason ReservedClaudeAccountName is: several docs
 // cite this file by line.
 var EnvNameRE = envNameRE
+
+// publicationSecretOverlaps refuses a publication secret that a secrets list
+// also gives the agent: the same name in any workflow or profile (the value
+// leaks whatever variable or file carries it), or the same variable in its own.
+func publicationSecretOverlaps(prefix string, workflows map[string][]Secret, pubs map[string][]Publication) []Problem {
+	var ps []Problem
+	for _, w := range sortedKeys(pubs) {
+		for i, pub := range pubs[w] {
+			for j, s := range pub.Secrets {
+				for _, other := range sortedKeys(workflows) {
+					if slices.ContainsFunc(workflows[other], func(t Secret) bool {
+						return t.Name == s.Name || other == w && t.Env == s.Env
+					}) {
+						ps = append(ps, Problem{
+							Path:    fmt.Sprintf("%s.%s.publications[%d].secrets[%d]", prefix, showKey(w), i, j),
+							Message: fmt.Sprintf("%s is also in %s.%s.secrets, which the agent reads: keep it in one", showKey(s.Name), prefix, showKey(other)),
+						})
+						break
+					}
+				}
+			}
+		}
+	}
+	return ps
+}
+
+var publicationNameRE = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// validatePublications checks the publications declared at p: each name is in
+// one entry only, so it maps to one build.
+func validatePublications(p string, pubs []Publication) []Problem {
+	var ps []Problem
+	add := func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]bool{}
+	for i, pub := range pubs {
+		at := fmt.Sprintf("%s.publications[%d]", p, i)
+		if len(pub.Names) == 0 {
+			add(at+".names", "is required")
+		}
+		for j, n := range pub.Names {
+			np := fmt.Sprintf("%s.names[%d]", at, j)
+			if !publicationNameRE.MatchString(n) {
+				add(np, "must be lower-case letters, digits and dashes")
+			} else if seen[n] {
+				add(np, "%s is declared twice", n)
+			}
+			seen[n] = true
+		}
+		for _, l := range []struct {
+			key  string
+			cmds []string
+		}{{"build", pub.Build}, {"version", pub.Version}} {
+			if len(l.cmds) == 0 {
+				add(at+"."+l.key, "is required")
+			}
+			for j, c := range l.cmds {
+				if strings.TrimSpace(c) == "" {
+					add(fmt.Sprintf("%s.%s[%d]", at, l.key, j), "is empty")
+				}
+			}
+		}
+		ps = append(ps, validateWorkflowSecrets(at, pub.Secrets)...)
+	}
+	return ps
+}
 
 // validateWorkflowSecrets checks the secrets a workflow declares at p — its
 // name and the variable it maps to — for both a repository's own merged

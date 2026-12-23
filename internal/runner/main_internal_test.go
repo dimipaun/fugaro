@@ -7,10 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	jobfence "github.com/dimipaun/fugaro/internal/fence"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func TestMain(m *testing.M) {
+	// A fence re-runs this binary as its first process (cmd/fugaro does this).
+	if jobfence.IsEntry(os.Args[1:]) {
+		os.Exit(jobfence.Entry(os.Args[2:]))
+	}
 	// The runner is run end to end here on machines whose kernel refuses the
 	// fence; the tests of the fence itself turn it back on (isolation.go).
 	IsolationOff = true

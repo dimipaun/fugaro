@@ -372,7 +372,9 @@ type run struct {
 	egressSock string
 	// egress is the run's listener on egressSock, nil when it started none; it
 	// is closed with the run (closeEgress).
-	egress  *egress
+	egress *egress
+	// provNet is the proxy of a local run's mise and warm, nil on any other.
+	provNet *provisionProxy
 	secrets []string
 	budget  Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
@@ -411,6 +413,8 @@ type run struct {
 	// the Firebase identity it is read with, so the node is read once, decoded
 	// once and its token taken once (projectpolicy.go).
 	projPolicy policyRead
+	// projects is the service's answer for project patterns, nil until asked.
+	projects projectpolicy.ProjectResolver
 	// routedClaude is the switch applyRouting applied to this run's pins, nil
 	// when it applied none (no switch, or a state with nothing to act on: the
 	// gateway off, via direct, via auto under a Vertex run or with an Anthropic
@@ -659,6 +663,9 @@ type run struct {
 	// only ever created if absent, never overwritten (design §4.7).
 	owned  bool
 	caches []cacheSlot // the cache entries restored, for writeback
+	// secretBuild is set once a build holds a publication secret: it may have
+	// written it under a cached path, which a later run's agent would restore.
+	secretBuild bool
 	// lazy holds the entries with shards, restored when a shard runs
 	// (cachelazy.go); lazyMu guards it and caches against the hook.
 	lazy      []cacheSlot
@@ -1166,6 +1173,9 @@ func (r *run) storageToken(ctx context.Context, serviceURL string) (string, time
 	}
 	if slipRouteAbsent(resp.StatusCode) {
 		return "", time.Time{}, errStorageRouteAbsent
+	}
+	if gateway.RunEndedAnswer(resp.StatusCode, data) {
+		r.runEnded()
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", time.Time{}, fmt.Errorf("the credentials service refused this run's storage token (%d): run fugaro update for this repository, then %s", resp.StatusCode, claimAgain)
@@ -2578,6 +2588,7 @@ func (r *run) serviceTokens(ctx context.Context) (*github.ServiceTokens, error) 
 		RunIDToken: r.runIDToken,
 		Job:        job,
 		Now:        r.d.Now,
+		RunEnded:   r.runEnded,
 	}, nil
 }
 
@@ -2748,6 +2759,7 @@ func (r *run) startProxiedGit(ctx context.Context) error {
 			Job:        job,
 			RunIDToken: r.runIDToken,
 			IDToken:    func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, service) },
+			RunEnded:   r.runEnded,
 		},
 		Log: r.d.Log,
 	}
@@ -3148,7 +3160,7 @@ func (r *run) nestedEndpoint(ctx context.Context, what, remote string) (endpoint
 	if err != nil {
 		return "", false, err
 	}
-	if !found || p == nil || p.BitbucketToken == nil || !projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) {
+	if !found || p == nil || p.BitbucketToken == nil || !(projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical) || projectPatternNames(p.BitbucketToken.AllowRepos, canonical)) {
 		return "", false, fmt.Errorf("%s is the repository %s, which this run's Bitbucket access does not cover: a submodule's fetch and an LFS object's reach bitbucket.org through the installation's credentials service, which serves a repository only when the published policy's bitbucket_token.allow_repos covers it (the block is derived at publish time from project_secrets.%s.allow_data_to). Add the repository with 'fugaro secrets allow %s %s', then run 'fugaro update', which publishes the widened list. The run stops before the agent starts and before any git credential is requested", what, canonical, config.BitbucketSecret, config.BitbucketSecret, repo)
 	}
 	return strings.TrimSuffix(r.forward.URL(), "/") + "/" + repo, true, nil
@@ -4585,6 +4597,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.probeFence(ctx); err != nil {
 		return err
 	}
+	// Before provisioning, whose downloads go through it on a local run.
+	if err := r.startProvisionProxy(ctx); err != nil {
+		return fmt.Errorf("starting the provisioning proxy: %w", err)
+	}
 	// A job that runs without a derived image installs the repository's
 	// mise tools itself (provision.go, design generic-tool.md §2, G4): the
 	// image installed none for it. It runs here, once the provider is
@@ -4784,6 +4800,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// when the task attached something: a variable naming a directory
 		// that does not exist is worse than no variable at all.
 		set["FUGARO_INPUTS_DIR"] = filepath.Join(r.d.WorkDir, inputsDir)
+	}
+	// An upstream's published versions. In Set, so every stage and command
+	// gets them; setup does not (provisionEnv). task.Parse bounds the values.
+	for _, in := range r.spec.PublicationInputs {
+		set[runstore.PublicationEnvName(in.Name)] = in.Version
 	}
 	for k, v := range gitops.IdentityFor(r.identity) {
 		set[k] = v
@@ -5253,9 +5274,16 @@ func (r *run) systemPromptData() PromptData {
 		// The brief is the coder's, and "implement" is one of its stages: the
 		// answer is the coder's own model, never a review stage's, which is
 		// why denyBinaryReads' review half cannot reach it (D2014).
-		NoImageReads: r.denyBinaryReads("implement")}
+		NoImageReads:      r.denyBinaryReads("implement"),
+		PublicationInputs: r.spec.PublicationInputs}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
+	}
+	if r.cfgRes != nil && r.cfgRes.SourceOf("git.pr.title_pattern") == config.SourceRepo {
+		pd.TitlePattern = r.cfg.Git.PR.TitlePattern
+		if r.cfgRes.SourceOf("git.pr.title_fallback_prefix") == config.SourceRepo {
+			pd.TitleFallbackPrefix = r.cfg.Git.PR.TitleFallbackPrefix
+		}
 	}
 	// The promote brief (LV7.1), resolved here and once: it reads the
 	// checkout's own backlog items, and the same list is what the finalize
@@ -6986,6 +7014,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		r.fail("stage " + name + ": " + reason)
 		return agent.Result{}, false, errors.New(reason)
 	}
+	if err := r.unfencedRefusal(name); err != nil {
+		r.fail(err.Error())
+		return agent.Result{}, false, err
+	}
 	// With the gateway on, nothing the agent or the repository wrote since
 	// the last stage may send Claude Code around it.
 	if r.gatewayOn() {
@@ -8237,6 +8269,7 @@ func (r *run) finalize(ctx context.Context) error {
 			// markers and leaves it room.
 			title, body = r.earlyPRText()
 		}
+		r.noteTitle(title)
 		spec = gitprov.PRSpec{
 			Branch: r.rec.Branch, Base: base, Title: title, Body: body, Draft: !ready,
 		}
@@ -8350,6 +8383,8 @@ func (r *run) finalize(ctx context.Context) error {
 	default:
 		r.recordEnd(runstore.StatusFailed, runstore.OutcomeDraft, class, reason)
 	}
+	// Here, between the outcome and the next write of the record (D4870).
+	r.publish(ctx)
 	// The verdict joins the member's record once the ending is known — here
 	// and not at the hold above — so what the set's step reads is the ending
 	// this run reached. Every ending that gets this far writes it, the empty
@@ -8368,6 +8403,9 @@ func (r *run) finalize(ctx context.Context) error {
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)
 	if r.narrowText != "" {
 		notes = append(notes, r.narrowText)
+	}
+	if r.pr.titleMissed {
+		notes = append(notes, titleMissNote)
 	}
 	if gone {
 		r.endUnchanged(ctx, fmt.Sprintf("PR #%d was %s during the run; the branch was pushed", pr.Number, r.closedWord(ctx, pr.Number)), records)
@@ -8421,12 +8459,14 @@ func (r *run) settlePR(ctx context.Context, pr gitprov.PR, ready bool, reason st
 	// section, and the reviewers go with the creation of a ready PR.
 	early := r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
 	if early {
-		section := r.finalSection(ready, reason, records)
-		err := r.settleText(ctx, pr.Number, section)
+		// Built inside the write, after the title swap has settled whether
+		// the title matches.
+		section := func() string { return r.finalSection(ready, reason, records) }
+		err := r.settleWith(ctx, pr.Number, section)
 		if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
 			// One more try, so a ready PR does not keep saying Running.
 			r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
-			err = r.settleText(ctx, pr.Number, section)
+			err = r.settleWith(ctx, pr.Number, section)
 		}
 		if errors.Is(err, gitprov.ErrPRNotOpen) {
 			return nil, true
@@ -8578,6 +8618,7 @@ const truncatedNote = "\n\n*(Truncated by Fugaro: the description was longer tha
 // both (withFixes, prflow.go, D2727).
 func (r *run) prText() (string, string) {
 	title, body := r.rawPRText()
+	title = r.applyTitleRule(title)
 	if runes := []rune(title); len(runes) > maxTitleRunes {
 		title = string(runes[:maxTitleRunes-1]) + "…"
 	}

@@ -102,7 +102,7 @@ The spec's own open points: CPU and battery signals are later work (declined her
 
 - U1. Whether Docker Desktop's default seccomp profile and `/proc` masking allow the fence (`unshare -Urnpf --mount-proc`), on arm64 and under Rosetta. Settled by Check 1420 (owner-run).
 - U2. Whether Docker Desktop freezes or kills containers on macOS sleep (F12). D4529 covers both; Check 1421 observes it.
-- U4. Whether Cloud Run jobs and Batch pick the linux/amd64 child when the image is an index. Settled by Check 1422, which runs before M1 launches.
+- U4. Whether Cloud Run jobs and Batch pick the linux/amd64 child when the image is an index. Settled by Check 1422, which runs before M1 launches. **Check 1422 (2026-12-22): PASS** for both: `uname -m` was x86_64 from the `:latest` index.
 - U5. Whether a Docker Desktop container reaches a relay on the host's loopback through `host.docker.internal`. Settled by Check 1420.
-- U6. Whether Artifact Registry's `delete-untagged` cleanup (`modules/installation/registry.tf`) spares the children of an index tagged `latest`. M1 tags both children too; Check 1422 settles it before M1 launches.
-- U3. Whether `docker buildx imagetools create` into the installation's STANDARD Artifact Registry repository works with an operator's ADC. Settled by Check 1422.
+- U6. Whether Artifact Registry's `delete-untagged` cleanup (`modules/installation/registry.tf`) spares the children of an index tagged `latest`. M1 tags both children too; Check 1422 settles it before M1 launches. **Check 1422 (2026-12-22): not observed** (no cleanup pass seen); still open.
+- U3. Whether `docker buildx imagetools create` into the installation's STANDARD Artifact Registry repository works with an operator's ADC. Settled by Check 1422. **Check 1422 (2026-12-22): PASS**, with a public alpine image in the shared images repository.

@@ -632,8 +632,8 @@ func TestMintRefusesEndedRun(t *testing.T) {
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: the run has ended", resp.StatusCode, StatusUnverified)
 	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
 	}
 	if n := gh.count(); n != 0 {
 		t.Errorf("GitHub saw %d requests for an ended run, want none", n)

@@ -597,6 +597,9 @@ type LayerPR struct {
 	Labels      []string `yaml:"labels"`
 	EarlyDraft  *bool    `yaml:"early_draft"`
 	Checkpoints *bool    `yaml:"checkpoints"`
+	// See PRSettings: a repository's own value replaces either.
+	TitlePattern        string `yaml:"title_pattern,omitempty"`
+	TitleFallbackPrefix string `yaml:"title_fallback_prefix,omitempty"`
 }
 
 // LayerAgent is defaults.agent.
@@ -661,6 +664,8 @@ type Profile struct {
 	// workflow_secrets rule decides which repository may fetch it. A
 	// repository's own file replaces the list whole, as every list does.
 	Secrets []Secret `yaml:"secrets"`
+	// Publications is workflows.*.publications through this profile.
+	Publications []Publication `yaml:"publications"`
 	// Inputs is workflows.*.inputs through this profile (scope
 	// InProfile|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
@@ -684,7 +689,7 @@ func (p Profile) HasExecutable() bool {
 	if slices.ContainsFunc(p.Cache, func(c CacheEntry) bool { return c.Warm != "" }) {
 		return true
 	}
-	return p.Commands.Build != "" || p.Commands.Test != "" || p.Commands.Lint != "" || p.Commands.Fix != "" ||
+	return len(p.Publications) > 0 || p.Commands.Build != "" || p.Commands.Test != "" || p.Commands.Lint != "" || p.Commands.Fix != "" ||
 		p.Commands.Render != "" || p.Commands.Probe != "" ||
 		p.Commands.RerunFailed != nil || len(p.Image.Apt) > 0 || len(p.Image.Setup) > 0 || len(p.Image.Tools) > 0
 }
@@ -1176,6 +1181,7 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 	if d.Git.Provider != "" && !slices.Contains(Providers, d.Git.Provider) {
 		add("defaults.git.provider", "must be one of %s", strings.Join(Providers, ", "))
 	}
+	ps = append(ps, titleRuleProblems("defaults.git.pr", d.Git.PR.TitlePattern, d.Git.PR.TitleFallbackPrefix)...)
 	ag := d.Agent
 	if ag.ReviewRounds != 0 && (ag.ReviewRounds < 1 || ag.ReviewRounds > 10) {
 		add("defaults.agent.review_rounds", "must be between 1 and 10")
@@ -1229,6 +1235,12 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 		}
 		ps = append(ps, validateProfile(p, l.Profiles[name])...)
 	}
+	// Across profiles too: one profile's publication secret must reach no agent.
+	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
+	for name, pr := range l.Profiles {
+		secrets[name], pubs[name] = pr.Secrets, pr.Publications
+	}
+	ps = append(ps, publicationSecretOverlaps("profiles", secrets, pubs)...)
 	for _, name := range sortedKeys(l.ClaudeModels) {
 		p := "claude_models." + showKey(name)
 		if !providerNameRE.MatchString(name) {
@@ -1322,6 +1334,7 @@ func validateProfile(p string, pr Profile) []Problem {
 		}
 	}
 	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
+	ps = append(ps, validatePublications(p, pr.Publications)...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {

@@ -26,7 +26,7 @@ import (
 // internal/localcfg).
 //
 // The type is ProjectSecret, reused rather than copied: AllowsData,
-// matchRepoPattern and invalidAllowDataToEntry are one implementation for both
+// matchRepoPattern and invalidSecretAllowDataTo are one implementation for both
 // blocks. The entry rules are that block's, unchanged (D1276); a proxy key is
 // read by nothing.
 func ValidateWorkflowSecrets(secrets map[string]ProjectSecret) []Problem {
@@ -37,7 +37,7 @@ func ValidateWorkflowSecrets(secrets map[string]ProjectSecret) []Problem {
 			ps = append(ps, Problem{Path: at, Message: msg})
 		}
 		for _, r := range secrets[name].AllowDataTo {
-			if msg := invalidAllowDataToEntry(r); msg != "" {
+			if msg := invalidSecretAllowDataTo(r); msg != "" {
 				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}
 		}
@@ -53,6 +53,12 @@ func ValidateWorkflowSecrets(secrets map[string]ProjectSecret) []Problem {
 func AllowedForWorkflowSecret(secrets map[string]ProjectSecret, name, repo string) bool {
 	p, ok := secrets[name]
 	return ok && p.AllowsData(repo)
+}
+
+// AllowedForWorkflowSecretIn is AllowedForWorkflowSecret through AllowsDataIn.
+func AllowedForWorkflowSecretIn(secrets map[string]ProjectSecret, name, repo, provider string, project RepoProject, pins map[string]string) bool {
+	p, ok := secrets[name]
+	return ok && p.AllowsDataIn(repo, provider, project, pins)
 }
 
 // workflowSecretKeyRefusal returns "" when name may be a key of

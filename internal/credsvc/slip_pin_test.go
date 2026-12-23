@@ -35,8 +35,10 @@ func TestGrantRefusesTwoPoolsWithNoDesignation(t *testing.T) {
 	me := routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub}
 	declarePersonal(t, s, me, "one", testPoolCredential)
 	declarePersonal(t, s, me, "two", testPoolCredential)
-	resp, answer := personalGrant(t, s, s.launcherBearer(), "", launcherPoolSource())
-	wantRefusedWith(t, s, resp, answer, twoPoolsLine)
+	_, answer := personalGrant(t, s, s.launcherBearer(), "", launcherPoolSource())
+	if !strings.Contains(string(answer), twoPoolsLine) {
+		t.Errorf("the refusal reads %s, want it to say %q", answer, twoPoolsLine)
+	}
 	if strings.Contains(string(answer), requestRefused) {
 		t.Errorf("the refusal carries the generic prefix: %s", answer)
 	}

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/oauth2/google"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -803,6 +804,7 @@ func (r *run) serviceIdentities(url, job string, runToken func() string) *gatewa
 		Job:        job,
 		RunIDToken: runToken,
 		IDToken:    func(ctx context.Context) (string, error) { return metadataIDToken(ctx, r.d.Env, url) },
+		RunEnded:   r.runEnded,
 	}
 	if hold := r.slipHold(); hold != nil {
 		svc.SlipID, svc.SlipClaim = hold.id, hold.secret
@@ -1154,6 +1156,17 @@ func (r *run) serviceAnswer(a gateway.ServiceAnswer) {
 	}
 }
 
+// relayBearer is what a local run sends where a job sends its ID token: it has
+// no metadata server, and the host relay replaces the header with the person's
+// own token (D4533).
+const relayBearer = "local-run"
+
+// dockerLocal is true for a run on the person's own machine. A platform signal
+// outranks the launcher's variable, so a cloud job cannot be told it is one.
+func dockerLocal(getenv func(string) string) bool {
+	return backend.DetectPlatform(getenv).Backend() == backend.DockerLocal
+}
+
 // metadataIDToken mints the job service account's Google ID token for
 // audience from the metadata server: the credential Cloud Run IAM admits for
 // run.invoker on the credentials service (D135, F30). The audience is the
@@ -1170,6 +1183,9 @@ func (r *run) serviceAnswer(a gateway.ServiceAnswer) {
 // the token, and on failure it is the metadata server's own text about a
 // request this code made. Only the status is reported.
 func metadataIDToken(ctx context.Context, env []string, audience string) (string, error) {
+	if dockerLocal(func(k string) string { return envLookup(env, k) }) {
+		return relayBearer, nil
+	}
 	return metadataToken(ctx, metadataIdentityURL(env, audience))
 }
 

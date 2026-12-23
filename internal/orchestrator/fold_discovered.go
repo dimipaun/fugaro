@@ -503,7 +503,7 @@ func reaches(s State, from, target string) bool {
 		if !ok {
 			continue
 		}
-		for _, dep := range w.DependsOn {
+		for _, dep := range slices.Concat(w.DependsOn, w.Upstreams()) {
 			if dep == target {
 				return true
 			}

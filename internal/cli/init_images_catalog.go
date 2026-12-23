@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
 // catalogRebuildAtOnce is how many catalog rebuilds this stage runs at a time:
@@ -931,6 +932,10 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 			}
 			continue
 		}
+		var throttled *catalogThrottledError
+		if errors.As(res.err, &throttled) {
+			return initflow.Outcome{}, userErr("%s: %w", pluginwire.Printable(eager[i].entry.Name), throttled)
+		}
 		if res.err != nil {
 			// The nested run's own account is what says why, in as much detail
 			// as the build had; the step's line is the one sentence.
@@ -974,9 +979,28 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
 	out = initflow.Outcome{Changed: changed, Detail: detail}
 	if n := len(built) + len(byOther); n > 0 {
-		out.Summary = fmt.Sprintf("%d catalog %s", n, plural(n, "image", "images"))
+		out.Summary = fmt.Sprintf("%d catalog %s rebuilt", n, plural(n, "image", "images"))
 	}
 	return out, nil
+}
+
+// catalogThrottledError is a rebuild whose source read met Bitbucket's rate
+// limit: nothing was submitted.
+type catalogThrottledError struct{ t repofiles.Throttled }
+
+func (e *catalogThrottledError) Error() string {
+	if e.t.Until.IsZero() {
+		return "the Bitbucket token is rate-limited; run " + selfCommand() + " update later"
+	}
+	return "the Bitbucket token is rate-limited until " + e.t.Until.Local().Format("15:04") + "; then " + selfCommand() + " update"
+}
+
+// throttledRebuild is err as a catalog rebuild reports it.
+func throttledRebuild(err error) error {
+	if t, ok := repofiles.ThrottleOf(err); ok {
+		return &catalogThrottledError{t}
+	}
+	return err
 }
 
 // catalogSkipLine is the one line for a stale entry this run did not rebuild,
@@ -1038,12 +1062,23 @@ func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error)
 		// entry names reach the person rather than a cut skip line.
 		return initflow.Status{State: initflow.Todo, Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
 	}
+	switch due, skips := s.e.images.armDue(ctx); {
+	case len(due) > 0 && armHostArch == "arm64":
+		return initflow.Status{State: initflow.Todo, Detail: armPlanDetail(due)}, nil
+	case len(due) > 0:
+		return initflow.Status{State: initflow.Skipped, Detail: armElsewhere(due)}, nil
+	case len(skips) > 0:
+		return initflow.Status{State: initflow.Skipped, Detail: strings.Join(skips, "; ")}, nil
+	}
 	return initflow.Status{State: initflow.Skipped, Detail: "no catalog image to rebuild"}, nil
 }
 
 func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	set := s.e.images.staleCatalog(ctx, false)
 	if !set.any() && !set.uncertain() {
+		if due, _ := s.e.images.armDue(ctx); len(due) > 0 && armHostArch == "arm64" {
+			return initflow.Plan{Detail: armPlanDetail(due)}, nil
+		}
 		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil
 	}
 	return initflow.Plan{Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
@@ -1053,7 +1088,12 @@ func (s *catalogImagesStage) Apply(ctx context.Context, _ initflow.Env) (initflo
 	if err := s.e.newMachineGuard(initflow.CatalogImages); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+	out, err := s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+	if err != nil {
+		return out, err
+	}
+	// After the rebuilds, so the ARM half is of the build just recorded.
+	return s.e.images.armOutcome(ctx, out), nil
 }
 
 // behindInfo is the info line of each entry whose branch is past its record

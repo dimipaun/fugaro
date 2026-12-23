@@ -131,6 +131,11 @@ func newUpdateCmd() *cobra.Command { return newUpdateCmdWith(&initOptions{}) }
 // options value they can read back.
 func newUpdateCmdWith(o *initOptions) *cobra.Command {
 	cmd := newInitCmdWith(o, updateDoor)
+	// One expired gcloud login refuses the whole run's later mints at once.
+	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		cmd.SetContext(withGcloudReauthMemo(cmd.Context()))
+		return nil
+	}
 	// The retry offer (update_retry.go, T-IS19) is the door's own last line,
 	// and this is the only point that is the door's own: cobra runs PostRunE
 	// when RunE returned nil and not otherwise, so a refusal, a step left for

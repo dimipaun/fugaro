@@ -400,7 +400,7 @@ func (r *run) writeback(ctx context.Context) {
 	// one (the guard above), so this is normally a no-op for it anyway;
 	// kept explicit so the two can't silently drift apart (cache
 	// poisoning from a fork checkout, design generic-tool §3.6, G12).
-	if r.d.Bucket != nil && !r.isCancelled() && !r.review {
+	if r.d.Bucket != nil && !r.isCancelled() && !r.review && !r.secretBuild {
 		home := envLookup(r.d.Env, "HOME")
 		for _, s := range r.caches {
 			if s.entry.Warm != "" && !s.lazyWarmSkipped {

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -18,10 +19,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -2133,7 +2136,10 @@ func newValidateCmd() *cobra.Command {
 				ecfg := withRecipeRoles(filepath.Dir(path), cfg)
 				bp, bw, bn := budgetProblems(cmd.Context(), ecfg, lc, claimed)
 				problems, warnings, notes = append(problems, bp...), append(bw, rw...), append(notes, bn...)
-				warnings = append(warnings, config.CheckWarnings(cfg, filepath.Dir(path), workflowSecretAdmitted(lc, repo))...)
+				var lookupNote []config.Problem
+				admitted := workflowSecretAdmitted(cmd.Context(), lc, cfg.Git.Provider, repo, offline, &lookupNote)
+				warnings = append(warnings, config.CheckWarnings(cfg, filepath.Dir(path), admitted)...)
+				notes = append(notes, lookupNote...)
 				warnings = append(warnings, ignoredKeysWarnings(cfg)...)
 				pp, pw, pn := providerProblems(cmd.Context(), ecfg, lc, claimed)
 				problems, warnings, notes = append(problems, pp...), append(warnings, pw...), append(notes, pn...)
@@ -2346,10 +2352,66 @@ func missingModelProblems(ps []config.Problem) []int {
 }
 
 // workflowSecretAdmitted says whether the local config's workflow_secrets
-// admits repo to a name; nil when it cannot.
-func workflowSecretAdmitted(lc *localcfg.Config, repo string) func(string) bool {
+// admits repo to a name; nil when it cannot. A project that could not be looked
+// up is not "unreachable": the name passes and note says why, once.
+func workflowSecretAdmitted(ctx context.Context, lc *localcfg.Config, provider, repo string, offline bool, note *[]config.Problem) func(string) bool {
 	if lc == nil || repo == "" {
 		return nil
 	}
-	return func(name string) bool { return config.AllowedForWorkflowSecret(lc.WorkflowSecrets, name, repo) }
+	var projects projectpolicy.ProjectResolver = newBBProjects(lc)
+	if offline {
+		projects = offlineProjects{}
+	}
+	return func(name string) bool {
+		entry, listed := lc.WorkflowSecrets[name]
+		if !listed {
+			return false
+		}
+		ok, err := secretListAdmits(ctx, lc, projects, entry, provider, repo)
+		if err != nil && len(*note) == 0 {
+			*note = []config.Problem{{Message: fmt.Sprintf("workflow_secrets reach not checked: %v", err)}}
+		}
+		return ok || err != nil
+	}
+}
+
+type offlineProjects struct{}
+
+func (offlineProjects) RepoProject(context.Context, string) (projectpolicy.RepoProject, error) {
+	return projectpolicy.RepoProject{}, errors.New("--offline looks up no Bitbucket project")
+}
+
+// secretListAdmits is a secret entry's allow_data_to judged for repo
+// (owner/name). The project is asked, and the published pins read, only where a
+// <ws>/<key>/<repo> entry names repo's Bitbucket workspace. An error is a
+// lookup that failed, never a refusal.
+func secretListAdmits(ctx context.Context, lc *localcfg.Config, projects projectpolicy.ProjectResolver, entry config.ProjectSecret, provider, repo string) (bool, error) {
+	if entry.AllowsData(repo) {
+		return true, nil
+	}
+	ws, _, _ := strings.Cut(repo, "/")
+	named := slices.ContainsFunc(entry.AllowDataTo, func(e string) bool {
+		s := strings.Split(e, "/")
+		return len(s) == 3 && strings.EqualFold(s[0], ws)
+	})
+	if provider != gitprov.KindBitbucket || !named {
+		return false, nil
+	}
+	canonical, err := projectpolicy.Canonical(provider, repo)
+	if err != nil {
+		return false, err
+	}
+	project, err := projects.RepoProject(ctx, canonical)
+	if err != nil {
+		return false, err
+	}
+	p, found, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return false, policyReadErr(err)
+	}
+	var pins map[string]string
+	if found {
+		pins = p.BitbucketProjectPins
+	}
+	return entry.AllowsDataIn(repo, provider, project, pins), nil
 }

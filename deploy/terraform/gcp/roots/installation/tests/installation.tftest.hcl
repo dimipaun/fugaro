@@ -388,9 +388,10 @@ run "shared_registry" {
   assert {
     condition = alltrue(concat(
       [for m in google_artifact_registry_repository_iam_member.base_writer : m.member != "allUsers" && m.member != "allAuthenticatedUsers"],
+      [for m in google_artifact_registry_repository_iam_member.shared_writer : m.member != "allUsers" && m.member != "allAuthenticatedUsers"],
       [for m in google_artifact_registry_repository_iam_member.ghcr_reader : m.member != "allUsers" && m.member != "allAuthenticatedUsers"],
     ))
-    error_message = "no member this module grants on a registry may be public. The only account it grants on the shared registry is the installation's build identity (writer and tag mover, build_identity.tf), which TestSharedRegistryRepoIDMatchesTheModule pins over this module's text: a per-repository account granted there would reach every repository's shared images at once."
+    error_message = "no member this module grants on a registry may be public. It grants the shared registry to the build identity (writer and tag mover, build_identity.tf) and the listed operators (writer, iam.tf), which TestSharedRegistryRepoIDMatchesTheModule pins over this module's text: a per-repository account granted there would reach every repository's shared images at once."
   }
 }
 

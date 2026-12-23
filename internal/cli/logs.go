@@ -84,6 +84,32 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 	if err := requireRunAccess(ctx, env, accesslib.ActionViewRepo, s, "nothing was read"); err != nil {
 		return err
 	}
+	// Docker's logs are on the machine that launched the run (D4530).
+	be := env.be
+	if m, ok := localMachine(env, l.Execution); ok && m == localMachineName() {
+		if o.url {
+			return userErr("a local run has no console link")
+		}
+		be, err = env.checkedBackend(ctx, l.Execution, s.Slug(), s.RunID())
+		if errors.Is(err, backend.ErrNotFound) {
+			return userErr("run %s has ended, and its container's logs went with it", task.ShortRun(s.RunID()))
+		}
+		if err != nil {
+			return remote(err)
+		}
+	} else if ok {
+		msg := fmt.Sprintf("run %s is on machine %s; its logs are only there", task.ShortRun(s.RunID()), m)
+		if o.url {
+			return userErr("%s", msg)
+		}
+		w := cmd.OutOrStdout()
+		if o.asJSON {
+			// stdout carries log entries only.
+			w = cmd.ErrOrStderr()
+		}
+		_, err := fmt.Fprintln(w, msg)
+		return err
+	}
 	if o.url {
 		if l.LogURL == "" {
 			return userErr("no console link was recorded for this run's execution")
@@ -94,7 +120,7 @@ func runLogs(cmd *cobra.Command, o *logsOptions, ref string) error {
 	red := agent.RedactFunc(cliSecrets(os.Getenv)) // forms built once per command
 	out := cmd.OutOrStdout()
 	n := 0
-	err = env.be.Logs(ctx, logQuery(l, o.follow), func(e backend.LogEntry) error {
+	err = be.Logs(ctx, logQuery(l, o.follow), func(e backend.LogEntry) error {
 		n++
 		return printLogEntry(out, redactEntry(e, red), o.asJSON)
 	})
@@ -188,6 +214,13 @@ func viewLaunch(ctx context.Context, env *cloudEnv, s *runstore.Store, id string
 	return launchOf(ctx, env, s, id, true)
 }
 
+// localMachine is the machine a docker-local execution of the configured
+// region is on.
+func localMachine(env *cloudEnv, execution string) (string, bool) {
+	id, err := backend.DockerLocalCodec().ParseInRegion(execution, env.lc.Region)
+	return id.Job, err == nil
+}
+
 // errExecutionGone marks viewLaunch's refusal of an execution the backend no
 // longer has.
 var errExecutionGone = errors.New("its execution no longer exists (Cloud Run keeps an execution 30 days), so the FUGARO_RUN it reported cannot be checked and its logs are not read")
@@ -202,7 +235,15 @@ func launchOf(ctx context.Context, env *cloudEnv, s *runstore.Store, id string, 
 		return nil, remote(err)
 	}
 	owner := l
-	if rec != nil && rec.Execution != "" {
+	// The run can write its record: where either side is local it never renames
+	// the execution, which would take cancel's hand off the real one.
+	forged := false
+	if rec != nil && l != nil && l.Execution != "" {
+		_, was := localMachine(env, l.Execution)
+		_, is := localMachine(env, rec.Execution)
+		forged = (is || was) && !backend.SameExecution(rec.Execution, l.Execution)
+	}
+	if rec != nil && rec.Execution != "" && !forged {
 		o := runstore.Launch{Version: 1, RunID: id, LaunchedAt: rec.StartedAt}
 		if l != nil {
 			o = *l
@@ -211,6 +252,11 @@ func launchOf(ctx context.Context, env *cloudEnv, s *runstore.Store, id string, 
 		owner = &o
 	}
 	if owner == nil || owner.Execution == "" {
+		return owner, nil
+	}
+	// No backend can report a docker-local execution, so a view takes its name
+	// as it stands and reads nothing by it. cancel still goes through the check.
+	if _, ok := localMachine(env, owner.Execution); ok && mustExist {
 		return owner, nil
 	}
 	x, err := env.checkExecution(ctx, nil, owner.Execution, s.Slug(), id)

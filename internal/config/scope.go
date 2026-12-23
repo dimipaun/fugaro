@@ -78,7 +78,7 @@ const (
 
 	// A level's effort still parses and decides nothing: the review craft's own
 	// effort does (craft-effort T3a), so the row stays for the reflection test.
-	whyLevelEffort = "it is ignored: a review craft's effort decides; " + whyKept
+	whyLevelEffort = "it is ignored: set crafts.<craft>.effort instead"
 
 	// The retired keys' sentences (R3 of
 	// docs/credentials-belong-to-models/reconciliation.md, reworded by MG5 of
@@ -117,6 +117,8 @@ var Scopes = []ScopeRow{
 	{Key: "git.pr.reviewers", In: InRepo, Why: keptWhy(whyPeople)},
 	{Key: "git.pr.early_draft", In: InProject | InRepo, Why: whyKept},
 	{Key: "git.pr.checkpoints", In: InProject | InRepo, Why: whyKept},
+	{Key: "git.pr.title_pattern", In: InProject | InRepo},
+	{Key: "git.pr.title_fallback_prefix", In: InProject | InRepo},
 	{Key: "readonly_paths", In: InRepo, Why: "the run reads it from the start commit of the repository's own file, so an agent's edit does not switch it off for the run that makes it"},
 	{Key: "agent.auth", In: InProject | InRepo, Retired: InProject | InRepo, RetiredWhy: whyRetiredAuth},
 	// The model choice (B3, D3237) lost its repository half in release B (XB1):
@@ -256,6 +258,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.secrets", In: InProfile | InRepo, Why: whySecrets},
+	{Key: "workflows.*.publications", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.cpu", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.memory", In: InProfile | InRepo},
 	{Key: "workflows.*.timeouts.total", In: InProfile | InRepo | InOverride},
@@ -372,6 +375,7 @@ var ExecutableKeys = []string{
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
 	"workflows.*.cache.warm",
+	"workflows.*.publications",
 }
 
 // ShardRerunExecutableKey is the --executable-changes label of a sharded

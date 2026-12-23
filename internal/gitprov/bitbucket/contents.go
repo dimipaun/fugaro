@@ -223,6 +223,8 @@ func (p *Provider) srcFile(ctx context.Context, path, rev string, max int64) ([]
 			URL:    req.URL.Path,
 			Status: resp.StatusCode,
 			Body:   secretsFree(replyExcerpt(data), tok),
+
+			RetryAfter: secretsFree(resp.Header.Get("Retry-After"), tok),
 		}
 	}
 	return data, resp.Header.Get("Content-Type"), nil

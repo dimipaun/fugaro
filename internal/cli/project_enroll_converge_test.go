@@ -302,7 +302,7 @@ func TestReposAddPrintsTheSixStepsInOrder(t *testing.T) {
 	for i, want := range []string{
 		"the repository's own fugaro.yaml: read for its workflows ([web])",
 		"project config: writes repos." + enrolRepo + ": ",
-		"project config: writes workflow_images[" + enrolWorkflowKey + "] = team",
+		"project config: left out: [web] run the default entry team, which needs no key",
 		"allow-list: allow_repos:",
 		"publish: the policy node " + projectpolicy.PathShared(),
 		"job: the repository's job set and its roles/run.invoker grant",
@@ -635,8 +635,8 @@ func TestReposAddConvergesAHalfDoneEnrolment(t *testing.T) {
 	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
 		t.Errorf("allow_repos = %v: the half-done enrolment did not converge", p.AllowRepos)
 	}
-	if got := r.addLocal(t).WorkflowImages[enrolWorkflowKey]; got != "team" {
-		t.Errorf("workflow_images[%s] = %q: the half-done enrolment did not converge", enrolWorkflowKey, got)
+	if got := r.addLocal(t).WorkflowImages; len(got) != 0 {
+		t.Errorf("workflow_images = %v, want no key for the default entry", got)
 	}
 	// The entry that was already there is answered as already done and the step
 	// that was missing as written: one run, both readings.
@@ -672,8 +672,8 @@ func TestReposAddPublishesOverTheGenerationItsAllowListWriteLanded(t *testing.T)
 	// The two local steps are the ones a re-seed takes away with it: it writes
 	// the node's values into the file, and the node carries neither a repos entry
 	// for this repository nor a repo-to-image map.
-	if got := after.WorkflowImages[enrolWorkflowKey]; got != "team" {
-		t.Errorf("workflow_images[%s] = %q after the run, want the mapping step 3 wrote: %v", enrolWorkflowKey, got, after.WorkflowImages)
+	if len(after.WorkflowImages) != 0 {
+		t.Errorf("workflow_images = %v, want no key for the default entry", after.WorkflowImages)
 	}
 	if _, ok := after.Repos[enrolRepo]; !ok {
 		t.Errorf("repos has no entry for %s after the run: %v", enrolRepo, after.Repos)
@@ -723,6 +723,8 @@ func enrolRecordGeneration(t *testing.T, r *addRig, gen string) {
 // writes one, the project's WHOLE map, so the write starts from the node's.
 func TestReposAddMergesThePublishedWorkflowImages(t *testing.T) {
 	r := enrolRig(t)
+	// Pinned, so there is a key to merge: a workflow on the default writes none.
+	enrolCheckout(t, strings.Replace(enrolCheckoutYAML, "web: {", "web: { image_name: team,", 1))
 	node := addPolicyNode()
 	node["workflow_images"] = policyMapBlockOn(t, projectpolicy.WorkflowImages{"github/owner/repo-a/web": "base"})
 	r.db.Set(projectpolicy.PathShared(), node)
@@ -782,8 +784,8 @@ func TestReposAddKeepsAnEmptyRepoImagesEmpty(t *testing.T) {
 	if len(after.RepoImages) != 0 {
 		t.Errorf("repo_images = %v, want it empty", after.RepoImages)
 	}
-	if after.WorkflowImages[enrolWorkflowKey] != "team" {
-		t.Errorf("workflow_images = %v, want %s = team", after.WorkflowImages, enrolWorkflowKey)
+	if len(after.WorkflowImages) != 0 {
+		t.Errorf("workflow_images = %v, want no key for the default entry", after.WorkflowImages)
 	}
 }
 
@@ -1145,5 +1147,34 @@ func TestDocsCheck670ExpectsTheEnrolmentNote(t *testing.T) {
 		if !strings.Contains(readRepoFile(t, p), want) {
 			t.Errorf("%s does not expect %s", p, want)
 		}
+	}
+}
+
+// TestFirstEnrolmentSettlesInOneRun: the run publishes the catalog that marks
+// the workflow's entry as default, so it writes no key the next run would drop.
+func TestFirstEnrolmentSettlesInOneRun(t *testing.T) {
+	r := enrolRig(t)
+	out, errOut, err := r.enrol(t, enrolRepo)
+	if err != nil {
+		t.Fatalf("the first run: %v\n%s%s", err, out, errOut)
+	}
+	if got := r.addLocal(t).WorkflowImages; len(got) != 0 {
+		t.Errorf("workflow_images = %v, want none", got)
+	}
+	if p := r.policy(t); len(p.WorkflowImages) != 0 || p.DefaultEntry() != "team" {
+		t.Errorf("published workflow_images = %v, default %q: want no key over default team", p.WorkflowImages, p.DefaultEntry())
+	}
+	enrolLanded(t)
+	local, node := r.addLocal(t), r.nodeText(t)
+	out, errOut, err = r.enrol(t, enrolRepo)
+	if err != nil {
+		t.Fatalf("the second run: %v\n%s%s", err, out, errOut)
+	}
+	after := r.addLocal(t)
+	if !reflect.DeepEqual(after.Repos, local.Repos) || !reflect.DeepEqual(after.WorkflowImages, local.WorkflowImages) {
+		t.Errorf("the second run changed the config: %+v", after)
+	}
+	if got := r.nodeText(t); got != node {
+		t.Errorf("the second run rewrote the node:\n--- before\n%s\n--- after\n%s", node, got)
 	}
 }
