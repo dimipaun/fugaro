@@ -91,6 +91,9 @@ func overrides(env []string) []string {
 		"commit.gpgSign=false", "tag.gpgSign=false", "push.gpgSign=false",
 		"protocol.ext.allow=never", "lfs.standalonetransferagent=",
 		"gc.auto=0", "maintenance.auto=false",
+		// A submodule's own git reads a configuration sanitize may not visit.
+		"diff.submodule=short", "submodule.recurse=false",
+		"fetch.recurseSubmodules=false", "push.recurseSubmodules=no",
 		// A checkout whose .git was moved away is no repository, not a bare one.
 		"safe.bareRepository=explicit",
 		// Empty resets the helpers of every file and of the environment; the
@@ -136,8 +139,13 @@ func rawGit(ctx context.Context, dir string, env []string, args ...string) *exec
 			break
 		}
 	}
-	// Discovery stops at dir: a .git moved above it is not read.
-	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, append(slices.Clone(env), "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir)), gitWaitDelay
+	// Discovery stops at dir: a .git moved above it, or above its symlink
+	// target, is not read.
+	ceiling := filepath.Dir(dir)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		ceiling += string(filepath.ListSeparator) + filepath.Dir(real)
+	}
+	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, append(slices.Clone(env), "GIT_CEILING_DIRECTORIES="+ceiling), gitWaitDelay
 	return cmd
 }
 
@@ -219,10 +227,6 @@ func sanitize(ctx context.Context, dir string, listEnv, env []string, seen map[s
 	// config) refuses the call.
 	for pass := 0; ; pass++ {
 		list, err := read(listEnv, "config", "--list", "--show-scope", "-z")
-		if err != nil && strings.Contains(err.Error(), "not a git repository") {
-			// git can run nothing from here, and fails for itself.
-			return nil
-		}
 		if err != nil {
 			return err
 		}

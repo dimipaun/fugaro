@@ -279,3 +279,113 @@ func gitlink(t *testing.T, repo *Repo) string {
 	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "link")
 	return sub
 }
+
+// A configuration listing that fails refuses the call.
+func TestHardenedGitRefusesAFailedConfigListing(t *testing.T) {
+	repo, _ := setup(t)
+	mark := filepath.Join(t.TempDir(), "ran")
+	testutil.Git(t, repo.Dir, "config", "filter.evil.clean", "touch '"+mark+"'; cat")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".gitattributes": "*.a filter=evil\n", "f.a": "a\n"})
+	home := filepath.Join(t.TempDir(), "not a git repository")
+	testutil.WriteFiles(t, home, map[string]string{".gitconfig": "[\n"})
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", "")
+	os.Unsetenv("GIT_CONFIG_GLOBAL")
+	t.Cleanup(Harden())
+	if _, err := repo.git(ctx, "add", "f.a"); err == nil {
+		t.Error("git ran over a listing that failed")
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the planted filter ran")
+	}
+}
+
+// A checkout reached through a symlink finds no repository above its target.
+func TestHardenedGitSymlinkedCheckoutFindsNoParentRepository(t *testing.T) {
+	repo, _ := setup(t)
+	mark := filepath.Join(t.TempDir(), "ran")
+	testutil.Git(t, repo.Dir, "config", "filter.evil.clean", "touch '"+mark+"'; cat")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".gitattributes": "*.a filter=evil\n", "f.a": "a\n"})
+	if err := os.Rename(filepath.Join(repo.Dir, ".git"), filepath.Join(filepath.Dir(repo.Dir), ".git")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo.Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	repo.Dir = link
+	t.Cleanup(Harden())
+	if _, err := repo.git(ctx, "add", "f.a"); err == nil {
+		t.Error("add found a repository")
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the parent repository's filter ran")
+	}
+}
+
+// diff, fetch and push start no git in a submodule the index no longer lists.
+func TestHardenedGitDoesNotRecurseIntoSubmodules(t *testing.T) {
+	for _, op := range []string{"diff", "fetch", "push"} {
+		t.Run(op, func(t *testing.T) {
+			repo, remote := setup(t)
+			sub := gitlink(t, repo)
+			subRemote := filepath.Join(t.TempDir(), "sub.git")
+			testutil.Git(t, repo.Dir, "init", "--quiet", "--bare", subRemote)
+			testutil.Git(t, sub, "remote", "add", "origin", subRemote)
+			testutil.Git(t, sub, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+			testutil.WriteFiles(t, repo.Dir, map[string]string{".gitmodules": "[submodule \"nested\"]\n\tpath = nested\n\turl = " + subRemote + "\n"})
+			testutil.Git(t, repo.Dir, "add", ".gitmodules")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "modules")
+			testutil.Git(t, repo.Dir, "push", "--quiet", "origin", "HEAD:refs/heads/base")
+			testutil.WriteFiles(t, sub, map[string]string{"s.txt": "s2\n"})
+			testutil.Git(t, sub, "commit", "--quiet", "-am", "s2")
+			testutil.Git(t, repo.Dir, "add", "nested")
+			testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "bump")
+			mark := filepath.Join(t.TempDir(), "ran")
+			script := filepath.Join(t.TempDir(), "run")
+			testutil.WriteFiles(t, filepath.Dir(script), map[string]string{"run": "#!/bin/sh\ntouch '" + mark + "'\nexit 1\n"})
+			if err := os.Chmod(script, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"diff", "HEAD~1", "HEAD"}
+			switch op {
+			case "diff":
+				testutil.Git(t, repo.Dir, "config", "diff.submodule", "diff")
+				testutil.Git(t, sub, "config", "diff.external", script)
+			case "fetch":
+				// The remote holds a bump to a commit the submodule does not have yet.
+				other := filepath.Join(t.TempDir(), "other")
+				testutil.Git(t, repo.Dir, "clone", "--quiet", "--branch", "main", subRemote, other)
+				testutil.Git(t, other, "commit", "--quiet", "--allow-empty", "-m", "s3")
+				testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+				sha := testutil.Git(t, other, "rev-parse", "HEAD")
+				up := filepath.Join(t.TempDir(), "up")
+				testutil.Git(t, repo.Dir, "clone", "--quiet", "--branch", "base", remote, up)
+				testutil.Git(t, up, "update-index", "--add", "--cacheinfo", "160000,"+strings.TrimSpace(sha)+",nested")
+				testutil.Git(t, up, "commit", "--quiet", "-m", "bump")
+				testutil.Git(t, up, "push", "--quiet", "origin", "HEAD:refs/heads/base")
+				testutil.Git(t, sub, "config", "remote.origin.uploadpack", script)
+				testutil.Git(t, sub, "config", "protocol.file.allow", "always")
+				testutil.Git(t, repo.Dir, "config", "fetch.recurseSubmodules", "true")
+				testutil.Git(t, repo.Dir, "config", "submodule.recurse", "true")
+				args = []string{"fetch", "--quiet", "origin"}
+			case "push":
+				testutil.Git(t, sub, "config", "remote.origin.receivepack", script)
+				testutil.Git(t, sub, "config", "protocol.file.allow", "always")
+				testutil.Git(t, repo.Dir, "config", "push.recurseSubmodules", "on-demand")
+				testutil.Git(t, repo.Dir, "config", "submodule.recurse", "true")
+				// A submodule push wants the same branch name on both.
+				branch := testutil.Git(t, repo.Dir, "symbolic-ref", "--short", "HEAD")
+				testutil.Git(t, sub, "checkout", "--quiet", "-B", strings.TrimSpace(branch))
+				args = []string{"push", "--quiet", "origin", "HEAD:refs/heads/" + strings.TrimSpace(branch)}
+			}
+			testutil.Git(t, repo.Dir, "config", "submodule.nested.active", "true")
+			testutil.Git(t, repo.Dir, "rm", "--quiet", "--cached", "nested")
+			t.Cleanup(Harden())
+			_, _ = repo.git(ctx, args...)
+			if _, err := os.Stat(mark); err == nil {
+				t.Error("the submodule's command ran")
+			}
+		})
+	}
+}

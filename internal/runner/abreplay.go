@@ -919,7 +919,7 @@ func replayApply(ctx context.Context, repo *gitops.Repo, patch []byte) error {
 // need), in on stdin, and returns its stdout. A nil in leaves the command with
 // no stdin to read, so nothing here can wait on one.
 func replayGit(ctx context.Context, repo *gitops.Repo, in io.Reader, args ...string) (string, error) {
-	cmd, err := repo.Command(ctx, repo.Environ(), args...)
+	cmd, err := repo.Command(ctx, repo.Environ(), append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	if err != nil {
 		return "", err
 	}
