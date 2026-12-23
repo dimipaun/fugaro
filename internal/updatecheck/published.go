@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ReleasesEndpoint is Repo's releases collection, the endpoint Published
@@ -15,6 +17,55 @@ import (
 // release published") have different answers, and an older-line hotfix is
 // the case that tells them apart.
 const ReleasesEndpoint = "https://api.github.com/repos/" + Repo + "/releases"
+
+// LatestPage is Repo's "latest release" page on the web, not the API: it
+// redirects to the newest full release's tag page (D4890).
+const LatestPage = "https://github.com/" + Repo + "/releases/latest"
+
+// RefusedError is the releases API refusing to answer (403 or 429). Reset is
+// when its rate limit lifts, zero when it is not one or does not say.
+type RefusedError struct {
+	Status int
+	Reset  time.Time
+	tag    string
+}
+
+func (e *RefusedError) Error() string {
+	// The status code alone, never resp.Status: the reason phrase is whatever
+	// the responder wrote.
+	s := fmt.Sprintf("checking whether fugaro %s is a published release: the releases API answered %d", e.tag, e.Status)
+	if !e.Reset.IsZero() {
+		s += ", rate limit resets " + e.Reset.UTC().Format(time.RFC3339)
+	}
+	return s
+}
+
+func refused(tag string, resp *http.Response) *RefusedError {
+	e := &RefusedError{Status: resp.StatusCode, tag: tag}
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		if n, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && time.Unix(n, 0).After(time.Now()) {
+			e.Reset = time.Unix(n, 0)
+		}
+	}
+	return e
+}
+
+// latestIs asks the latest-release page whether it redirects to exactly tag's
+// page. It can confirm a release, never deny one: a hotfix on an older line is
+// published and is not the latest. Nothing is followed: client refuses.
+func latestIs(ctx context.Context, client Client, latestPage, tag string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestPage, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", "fugaro-update-check")
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode/100 == 3 && resp.Header.Get("Location") == "https://github.com/"+Repo+"/releases/tag/v"+tag
+}
 
 // Published reports whether version is a published release of Repo: the tag
 // v<version> exists and its release is neither a draft nor a pre-release
@@ -31,7 +82,9 @@ const ReleasesEndpoint = "https://api.github.com/repos/" + Repo + "/releases"
 // It is the one read in this package that reports failure, because its
 // caller writes something on a true: a network failure, a body that is
 // oversized or is not a release object, an answer about a different tag, or
-// any status other than 200 or 404 is an error. 404 is not one — it is
+// any status other than 200 or 404 is an error, except that on a 403 or 429
+// latestPage is asked once and may confirm it (D4890); otherwise the error is
+// a *RefusedError. 404 is not one — it is
 // GitHub's answer for a tag that names no published release (an unknown
 // tag, and a draft to a caller without push access), which is exactly the
 // question. A caller that gets an error leaves the stamp it would have
@@ -43,7 +96,7 @@ const ReleasesEndpoint = "https://api.github.com/repos/" + Repo + "/releases"
 // read bounded (maxBody). ctx bounds the request; Published wraps it with
 // FetchTimeout as Refresh does, so a blackholed network cannot hang a
 // caller that passes a bare context.
-func Published(ctx context.Context, client Client, endpoint, version string) (bool, error) {
+func Published(ctx context.Context, client Client, endpoint, latestPage, version string) (bool, error) {
 	tag, ok := CanonicalRelease(version)
 	if !ok {
 		return false, fmt.Errorf("checking whether fugaro %q is a published release: it is not an X.Y.Z release, so it has no release tag", version)
@@ -65,6 +118,11 @@ func Published(ctx context.Context, client Client, endpoint, version string) (bo
 	case http.StatusNotFound:
 		return false, nil
 	case http.StatusOK:
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		if latestIs(cctx, client, latestPage, tag) {
+			return true, nil
+		}
+		return false, refused(tag, resp)
 	default:
 		// The status code alone, never resp.Status: the reason phrase is
 		// whatever the responder wrote.
