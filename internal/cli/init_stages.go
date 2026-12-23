@@ -945,17 +945,13 @@ type tailResult struct {
 	Todo    []string
 }
 
-// tailSummaries is every tail step's summary for a run where it changed
-// something, at most 60 characters.
+// tailSummaries is the summary of every tail step that can change something,
+// at most 60 characters. A step that only warns or owes has none.
 var tailSummaries = map[string]string{
 	"Raising the budget mode":                          "raised the budget mode",
-	"Naming the values a release behind left":          "named the values a release left",
-	layerRoutingStep:                                   "moved retired routing keys",
 	profileKeysStep:                                    "removed retired policy keys",
-	reviewSigningOrphansStep:                           "named orphan review-signing keys",
 	"Converging the creation fact":                     "recorded the creation fact",
 	"Publishing the project's admins":                  "published the project's admins",
-	"Checking the orchestrator state's size":           "checked the orchestrator state",
 	"Copying workflow secrets":                         "copied workflow secrets",
 	"Writing the installation's locations":             "data locations recorded",
 	"Recording the credentials service's first deploy": "recorded the first service deploy",

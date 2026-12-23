@@ -353,6 +353,7 @@ func setRepoOwn(c *Config, own *Config, dropped, written map[string]any) {
 	c.RepoLevelsNoneModelSet = setsLevelsNoneModel(dropped)
 	c.RepoGovernanceSet = setsGovernance(written)
 	c.RepoGitAuthorSet = setsGitAuthor(written)
+	c.RepoTitlePrefixSet = setsTitlePrefix(written)
 	c.RepoSecuritySet = setsSecurity(written)
 	c.RepoPlanningSet = setsPlanning(written)
 	c.RepoStopFractionSet = setsStopFraction(written)
@@ -812,6 +813,14 @@ func setsGitAuthor(tree map[string]any) bool {
 		return false
 	}
 	_, ok = git["author"]
+	return ok
+}
+
+// setsTitlePrefix is setsGitAuthor for git.pr.title_fallback_prefix.
+func setsTitlePrefix(tree map[string]any) bool {
+	git, _ := tree["git"].(map[string]any)
+	pr, _ := git["pr"].(map[string]any)
+	_, ok := pr["title_fallback_prefix"]
 	return ok
 }
 

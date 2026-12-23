@@ -173,7 +173,7 @@ func pinBitbucketProjects(ctx context.Context, w io.Writer, db *rtdb.Client, lc 
 			switch {
 			case pinned:
 				if got != "" && !strings.EqualFold(got, was) {
-					fmt.Fprintf(w, "project %s now has another UUID; the pinned one still matches: remove its entry and add it again to repoint\n", safetext.Field(name))
+					fmt.Fprintf(w, "project %s now has another UUID; the pinned one still matches: remove its entries, publish the policy, add again, update\n", safetext.Field(name))
 				}
 			case got != "":
 				pins[name] = got

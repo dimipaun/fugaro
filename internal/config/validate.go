@@ -214,6 +214,7 @@ func Validate(c *Config) []Problem {
 	ps = append(ps, validateReadonlyPaths(c.ReadonlyPaths)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)
+	ps = append(ps, titleRuleProblems("git.pr", c.Git.PR.TitlePattern, c.Git.PR.TitleFallbackPrefix)...)
 	if c.Rigor != nil {
 		// Whose rules the list here is decides which of the two rules judges
 		// it, because the two differ on one key: a project layer's rule may
@@ -924,6 +925,7 @@ func CheckWarnings(c *Config, root string, admitted func(name string) bool) []Pr
 			ps = append(ps, Problem{Path: "workflows." + showKey(name), Message: "no mise.toml, .tool-versions or image.tools: the image installs no language runtime (docs/base-image.md)"})
 		}
 	}
+	ps = append(ps, titleRuleWarnings(c)...)
 	return append(ps, RepoSecretsWarnings(c, admitted)...)
 }
 

@@ -5279,6 +5279,12 @@ func (r *run) systemPromptData() PromptData {
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}
+	if r.cfgRes != nil && r.cfgRes.SourceOf("git.pr.title_pattern") == config.SourceRepo {
+		pd.TitlePattern = r.cfg.Git.PR.TitlePattern
+		if r.cfgRes.SourceOf("git.pr.title_fallback_prefix") == config.SourceRepo {
+			pd.TitleFallbackPrefix = r.cfg.Git.PR.TitleFallbackPrefix
+		}
+	}
 	// The promote brief (LV7.1), resolved here and once: it reads the
 	// checkout's own backlog items, and the same list is what the finalize
 	// reading judges the branch against (promoteRun).
@@ -8263,6 +8269,7 @@ func (r *run) finalize(ctx context.Context) error {
 			// markers and leaves it room.
 			title, body = r.earlyPRText()
 		}
+		r.noteTitle(title)
 		spec = gitprov.PRSpec{
 			Branch: r.rec.Branch, Base: base, Title: title, Body: body, Draft: !ready,
 		}
@@ -8397,6 +8404,9 @@ func (r *run) finalize(ctx context.Context) error {
 	if r.narrowText != "" {
 		notes = append(notes, r.narrowText)
 	}
+	if r.pr.titleMissed {
+		notes = append(notes, titleMissNote)
+	}
 	if gone {
 		r.endUnchanged(ctx, fmt.Sprintf("PR #%d was %s during the run; the branch was pushed", pr.Number, r.closedWord(ctx, pr.Number)), records)
 		return nil
@@ -8449,12 +8459,14 @@ func (r *run) settlePR(ctx context.Context, pr gitprov.PR, ready bool, reason st
 	// section, and the reviewers go with the creation of a ready PR.
 	early := r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
 	if early {
-		section := r.finalSection(ready, reason, records)
-		err := r.settleText(ctx, pr.Number, section)
+		// Built inside the write, after the title swap has settled whether
+		// the title matches.
+		section := func() string { return r.finalSection(ready, reason, records) }
+		err := r.settleWith(ctx, pr.Number, section)
 		if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
 			// One more try, so a ready PR does not keep saying Running.
 			r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
-			err = r.settleText(ctx, pr.Number, section)
+			err = r.settleWith(ctx, pr.Number, section)
 		}
 		if errors.Is(err, gitprov.ErrPRNotOpen) {
 			return nil, true
@@ -8606,6 +8618,7 @@ const truncatedNote = "\n\n*(Truncated by Fugaro: the description was longer tha
 // both (withFixes, prflow.go, D2727).
 func (r *run) prText() (string, string) {
 	title, body := r.rawPRText()
+	title = r.applyTitleRule(title)
 	if runes := []rune(title); len(runes) > maxTitleRunes {
 		title = string(runes[:maxTitleRunes-1]) + "…"
 	}
