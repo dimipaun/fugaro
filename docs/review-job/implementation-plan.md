@@ -16,7 +16,7 @@ placement, Terraform or IAM is marked opus with an independent review.
 
 Pieces 1 and 3 are in runs or merged; see the tasks. RJ1, RJ6 and RJ7 are merged (3 of 10). RJ3 is live (run
 `20261114-130709-a709`). RJ2 and RJ8 are approved (owner word 2026-11-14), and RJ9 and **RJ10** are approved (owner word
-2026-11-18); RJ4 and RJ5 are not started and not approved. **RJ9 is written and NOT RUN**: Check 610, `scripts/live-checks/check610.sh` with its sibling `check610_test.sh`, the owner's to run. **RJ10 is written and NOT RUN**: the check is
+2026-11-18); RJ4 and RJ5 are not started and not approved. **RJ9 is done, and Check 610 passed 2026-12-23**: Check 610, `scripts/live-checks/check610.sh` with its sibling `check610_test.sh`, the owner's to run. **RJ10 is done, and Check 611 passed 2026-12-23**: the check is
 `scripts/live-checks/check611.sh` with its sibling `check611_test.sh` (both registered in
 `scripts/live_checks_test.go`), and its row and its section are in [docs/gcp-live-checklist.md](../gcp-live-checklist.md).
 Rewritten 2026-12-23 for a review on the profile job; the owner runs it at their own terminal.
@@ -192,7 +192,7 @@ broken edge.
 ## Checks the plan takes
 
 Check 610 (RJ9, owner-run) and Check 611 (RJ10, owner-run), from the reserved block 610 to 619; each answers the UNVERIFIED
-items in the reconciliation. Check 611 is written and NOT RUN; Check 610 is RJ9's.
+items in the reconciliation. Checks 610 (RJ9) and 611 passed 2026-12-23.
 
 ## After-deploy steps
 

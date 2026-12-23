@@ -15364,9 +15364,8 @@ bb47 read as `unverified_final_commit` with its record unchanged. PASS: every ro
 the throwaway `fugaro.yaml` at launch (`field chk350_invalid_key not found`), so no run existed to classify.
 The script is to be rewritten.
 
-**NOT RUN.** Written by the task that implemented Check 350 of
-[failure-classes/implementation-plan.md](failure-classes/implementation-plan.md) §6, and
-**no step of it has been run, and nothing here is a claim that it works.** It settles the claim the
+Written by the task that implemented Check 350 of
+[failure-classes/implementation-plan.md](failure-classes/implementation-plan.md) §6. It settles the claim the
 redesign exists to make true and that no hermetic test of **FC1–FC8** can hold: that the **owner** can
 see why the runs failed — the class a run carries, the window's grouping, the week's digest — and that
 the reader which classes a record written before the field shipped **writes nothing back into it**.
