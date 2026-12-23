@@ -303,6 +303,7 @@ func printTeardownPlan(out io.Writer, lc *localcfg.Config, plan infra.TeardownPl
 		jobs = append(jobs, j.Name)
 	}
 	list("protected jobs", jobs)
+	list("secrets", plan.Secrets)
 	if !plan.Pending && (!plan.Created || plan.Input.FirebaseProject != "" && plan.Input.FirebaseProject != lc.GCPProject) {
 		fmt.Fprintf(out, "  Fugaro's data in the Realtime Database and Firestore of %s is deleted\n", cmp.Or(plan.Input.FirebaseProject, lc.GCPProject))
 	}

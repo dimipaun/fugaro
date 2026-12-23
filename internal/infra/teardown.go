@@ -55,6 +55,8 @@ type TeardownPlan struct {
 	// Buckets are emptied before the roots are destroyed; StateBuckets are
 	// deleted last.
 	Buckets, StateBuckets []string
+	// Secrets are Fugaro's that no state holds, deleted through the API.
+	Secrets []string
 	// ProtectedJobs are deleted through the Cloud Run API.
 	ProtectedJobs []TeardownJob
 	// Tick is the cloud orchestrator's scheduler job; zero when there is none.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -31,6 +32,7 @@ type destroyE2E struct {
 	crm   *gcpfake.CRM
 	fs    *gcpfake.Firestore
 	sched *gcpfake.Scheduler
+	sm    *gcpfake.Secrets
 	log   string
 	// script is the fake terraform's, written by save.
 	script map[string]any
@@ -43,11 +45,11 @@ func newDestroyE2E(t *testing.T) *destroyE2E {
 	t.Helper()
 	oldP, oldQ, oldA, oldC := planTeardown, quiesce, applyTeardown, teardownClients
 	r := &destroyE2E{destroyRig: newDestroyRig(t), gcs: gcpfake.NewGCS(t), crm: gcpfake.NewCRM(t),
-		fs: gcpfake.NewFirestore(t), sched: gcpfake.NewScheduler(t), dir: t.TempDir()}
+		fs: gcpfake.NewFirestore(t), sched: gcpfake.NewScheduler(t), sm: gcpfake.NewSecrets(t), dir: t.TempDir()}
 	planTeardown, quiesce, applyTeardown, teardownClients = oldP, oldQ, oldA, oldC
 
 	idle := gcpfake.NewRun(t).URL
-	eps := "endpoints: { no_auth: true, run: " + idle + "/, secret_manager: " + idle + "/, logging: " + idle + "/, iam: " + idle +
+	eps := "endpoints: { no_auth: true, run: " + idle + "/, secret_manager: " + r.sm.URL + "/, logging: " + idle + "/, iam: " + idle +
 		"/, artifact_registry: " + idle + "/, firebase_rules: " + idle + "/, storage: " + r.gcs.URL + "/storage/v1/, resource_manager: " +
 		r.crm.URL + "/, cloud_scheduler: " + r.sched.URL + "/, firestore: " + r.fs.URL + " }\n"
 	data, err := os.ReadFile(r.path)
@@ -181,7 +183,31 @@ func TestProjectDestroyCreatedEndToEnd(t *testing.T) {
 
 func TestProjectDestroyInstalledEndToEnd(t *testing.T) {
 	r := newDestroyE2E(t)
+	// The fake fails the test if a value is ever read.
+	var mine []string
+	for _, s := range []struct {
+		id     string
+		labels map[string]string
+	}{
+		{gcp.ProjectSecretID("aurora", "token"), map[string]string{"fugaro": "managed", "fugaro_project": "aurora", "fugaro_secret": "token"}},
+		{"fugaro_u_123_claude-oauth-token", map[string]string{"fugaro_scope": "user", "fugaro_owner_sub": "123"}},
+	} {
+		r.sm.Seed(s.id, s.labels, []byte("x"))
+		mine = append(mine, s.id)
+	}
+	theirs := gcp.ProjectSecretID("borealis", "token")
+	r.sm.Seed(theirs, map[string]string{"fugaro": "managed", "fugaro_project": "borealis", "fugaro_secret": "token"}, []byte("x"))
+	r.sm.Seed("my-token", nil, []byte("x"))
 	out := r.destroyed(t)
+	slices.Sort(mine)
+	if got := r.sm.Deleted(); !slices.Equal(got, mine) {
+		t.Errorf("deleted %v, want %v", got, mine)
+	}
+	for _, want := range []string{"secrets: " + strings.Join(mine, ", "), "the secret " + theirs + ", not shown"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
 	if want := "Fugaro's data in the Realtime Database and Firestore of proj-1234 is deleted"; !strings.Contains(out, want) {
 		t.Errorf("no %q in\n%s", want, out)
 	}

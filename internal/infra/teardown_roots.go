@@ -53,6 +53,8 @@ type rootDestroyPlan struct {
 	left []string
 	// buckets are the ones the states hold, emptied before the destroy.
 	buckets []string
+	// secrets are the secret IDs the states hold.
+	secrets map[string]bool
 	// ours are the members that are accounts these states created.
 	ours map[string]bool
 	// tick is the cloud orchestrator's scheduler job; zero when there is none.
@@ -83,6 +85,7 @@ type stateResource struct {
 		InstanceID         string `json:"instance_id"`
 		DeletionProtection bool   `json:"deletion_protection"`
 		DisableOnDestroy   bool   `json:"disable_on_destroy"`
+		SecretID           string `json:"secret_id"`
 	} `json:"values"`
 }
 
@@ -238,6 +241,7 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 	resources := make([][]stateResource, len(refs))
 	ours := map[string]bool{}
 	plan.ours = ours
+	plan.secrets = map[string]bool{}
 	for i, ref := range refs {
 		project := in.gcpProject
 		if ref.name == "firebase" && in.firebaseProject != "" {
@@ -293,6 +297,8 @@ func planRootDestroy(ctx context.Context, in rootDestroy) (rootDestroyPlan, erro
 		for _, r := range resources[i] {
 			v := r.Values
 			switch r.Type {
+			case "google_secret_manager_secret":
+				plan.secrets[v.SecretID] = true
 			case "google_storage_bucket":
 				plan.buckets = append(plan.buckets, v.Name)
 			case "google_project_service":

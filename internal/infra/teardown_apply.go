@@ -107,6 +107,13 @@ func PlanTeardown(ctx context.Context, in TeardownInput) (TeardownPlan, error) {
 			return TeardownPlan{}, userErr("gs://%s is labelled for Fugaro project %q, not %q, so nothing is destroyed", name, owner, in.Project)
 		}
 	}
+	var other []string
+	if p.Secrets, other, err = planSecrets(ctx, in.Clients, in.Project, in.GCPProject, roots.secrets); err != nil {
+		return TeardownPlan{}, err
+	}
+	for _, id := range other {
+		p.Left = append(p.Left, fmt.Sprintf("the secret %s, not shown to be this project's", id))
+	}
 	for _, name := range []string{in.StateBucket, in.ManagedStateBucket} {
 		if name == "" {
 			continue
@@ -183,6 +190,12 @@ func ApplyTeardown(ctx context.Context, p TeardownPlan, w io.Writer) error {
 	}
 	if p.Created {
 		return deleteCreatedProject(ctx, in.Clients, in.Project, in.GCPProject, w)
+	}
+	if err := deleteSecrets(ctx, in.Clients, in.Project, in.GCPProject, p.Secrets); err != nil {
+		return err
+	}
+	if err := in.held(ctx); err != nil {
+		return err
 	}
 	return deleteStateBuckets(ctx, in.Clients, in.GCPProject, p.StateBuckets)
 }
