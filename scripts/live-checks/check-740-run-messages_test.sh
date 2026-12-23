@@ -576,7 +576,7 @@ case_healthy() {
   # path, which the fake refuses. The file it read back is the brief itself.
   expect_calls "run --repo $REPO --json --task-file " "healthy: the brief is handed over with --task-file, not as the positional TEXT"
   expect_contains "$(cat "$dir/state/task.txt" 2>/dev/null || true)" "# Task: check 740" "healthy: the launcher read the brief the check wrote, so the run's task is the check's own brief and not a path"
-  expect_contains "$(cat "$dir/state/task.txt" 2>/dev/null || true)" '`sleep 30` ten times' "healthy: the brief is the slow task that keeps the implement stage going, so the messages land inside it"
+  expect_contains "$(cat "$dir/state/task.txt" 2>/dev/null || true)" "\`bash -c 'sleep 30'\` ten times" "healthy: the brief is the slow task that keeps the implement stage going, so the messages land inside it"
   expect_calls "runs ls --repo $REPO" "healthy: the run is followed through the CLI"
   # It read the record of THAT run, from the runs bucket, under the slug the
   # launch named.
