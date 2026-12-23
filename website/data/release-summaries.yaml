@@ -119,3 +119,4 @@ summaries:
   v0.45.0: Launches go through the credentials service, grades become engines in one fugaro update, and the project repo settings have a clearer name and file.
   v0.45.1: fugaro update no longer stops at Rebuilding the catalog images on a catalog entry that is a prebuilt image.
   v0.46.0: Runs can use your own Claude account, effort is set per craft, a run can leave its pull request a draft, and a new project sets up with fewer stops.
+  v0.47.0: Runs can execute on your own machine, a run can hand a prerelease to the next one, pull request titles can follow your pattern, Bitbucket projects can be admitted whole, and a project can be destroyed with one command.

@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration/0.47.0` at `33ba88ed58` (release 0.47.0, not yet on `main`; its merges count as merged).
+As of 2026-12-23 (US Eastern), read from `main` at `12c85a4f7d` (release 0.47.0, not yet tagged).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -54,6 +54,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration
 | doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20); D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
+| failure-classes | not counted | owner Check 350 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -74,6 +75,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
+| issues-6115-6138-6154-5928 | 15/15 | owner-run Checks 1590 and 1591, after 0.47.0; docs/issues-6115-6138-6154-5928 |
 | job-launch-grant | 16/16 | owner-run Check 1451 (steps 1 and 2 passed 2026-12-22, run 43e3, owner launcher; step 3 and a non-owner launcher owed), then Check 1452; CL3, DOC1 and DOC2 are on `main` (0.46.0); the rest is released in 0.45.0; docs/job-launch-grant |
 | job-model | 67/68 | R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
@@ -107,6 +109,8 @@ As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | retire-allow-data-to | 17/17 | owner Check 1230 (after `fugaro update` on 0.42.0); docs/retire-allow-data-to |
+| review-against-task | not counted | owner Check 750 |
+| review-job | not counted | owner Check 610; Check 611 rests on the removed review-only job and wants a rewrite or a waiver |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
 | roles-scopes | not counted | owner live check that a viewer cannot launch or cancel |
@@ -142,12 +146,8 @@ As of 2026-12-22 (US Eastern), read from `main` at `d58f1f083c` and `integration
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| failure-classes | not counted | rewrite check-350 (its forced failure is refused at launch), then owner Check 350 |
-| issues-6115-6138-6154-5928 | 14/15 | P1 in PR #6440 and P2 waiting on it; then owner-run Checks 1590 and 1591, after 0.47.0; docs/issues-6115-6138-6154-5928 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| review-against-task | not counted | fix: review mode refuses Fugaro's own pull request where the credentials service holds the App key; then owner Check 750 |
-| review-job | not counted | rewrite check610 (it needs a project with no profile), check 611 the same way if it shares that; then owner Checks 610 and 611 |
 
 ## Work in progress (WIP)
 
