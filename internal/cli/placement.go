@@ -11,8 +11,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// localMachine is what placement asks this machine's Docker.
-type localMachine interface {
+// placementMachine is what placement asks this machine's Docker.
+type placementMachine interface {
 	backend.LocalCapacity
 	// Desktop reports whether the daemon is Docker Desktop (D4538).
 	Desktop(ctx context.Context) (bool, error)
@@ -37,7 +37,7 @@ type placeRequest struct {
 
 // placeLaunch reports whether the launch runs on this machine, and says in one
 // line why not where the machine opted in (D4524).
-func placeLaunch(ctx context.Context, w io.Writer, r placeRequest, m localMachine) bool {
+func placeLaunch(ctx context.Context, w io.Writer, r placeRequest, m placementMachine) bool {
 	if r.MaxJobs <= 0 {
 		return false
 	}
@@ -56,7 +56,7 @@ func declaresSecrets(w config.Workflow) bool {
 
 // whyCloud is why the launch cannot run here, "" when it can. Docker is asked
 // last, so a launch refused on its own terms never waits for the daemon.
-func whyCloud(ctx context.Context, r placeRequest, m localMachine) string {
+func whyCloud(ctx context.Context, r placeRequest, m placementMachine) string {
 	switch mode := r.Policy.LocalRunsFor(r.Repo); {
 	case r.Review:
 		return "a review never runs locally"
