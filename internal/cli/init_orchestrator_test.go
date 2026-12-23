@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -242,5 +243,142 @@ func holdOrchestratorBlock(t *testing.T, r *convergeRig) {
 	}
 	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The never-list's installation drops the block a failed update recorded, so
+// the next plan retires the orchestrator instead of starting a service that
+// refuses to run there. Mutation: carry the block unconditionally and this
+// test reports it in the document.
+func TestPrepareDropsTheOrchestratorBlockOnANeverListInstallation(t *testing.T) {
+	for _, spec := range []infra.InstallationSpec{
+		{Project: "fugaro-belong", FugaroProject: "belong"},
+		{Project: "proj-1234", FugaroProject: "belong"},
+	} {
+		dir := t.TempDir()
+		const held = `{"project": "fugaro-belong", "orchestrator": {"account_id": "fugaro-orch", "firebase_project": "fugaro-belong", "signer_account_id": "fugaro-token-signer"}}`
+		path := infra.WorkdirVarsPath(dir, "installation")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(held), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wd, err := infra.PrepareWorkdir(dir, "installation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.Region, spec.RunsBucket, spec.StateBucket = "us-east5", "fugaro-runs-x", "fugaro-state-x"
+		if _, err := prepare(wd, spec, infra.Imports{}, nil, false); err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		now, err := wd.Vars()
+		if err != nil {
+			t.Fatal(err)
+		}
+		held2, err := infra.OrchestratorRecorded(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if held2 {
+			t.Errorf("project %s/%s: the never-list covers it and the orchestrator block was carried:\n%s", spec.FugaroProject, spec.Project, now)
+		}
+	}
+}
+
+// TestUpdateRetiresTheOrchestratorOnANeverListInstallation: an installation the
+// never-list covers whose state holds the orchestrator (an earlier update
+// created it and its service failed to start) retires it, and nothing in the
+// same run writes the block back. Mutation: drop the never-list check from
+// keepStateHeldBlocks and the apply runs with the block again.
+func TestUpdateRetiresTheOrchestratorOnANeverListInstallation(t *testing.T) {
+	old := orchestratorNeverHere
+	orchestratorNeverHere = func(names ...string) string {
+		if slices.Contains(names, initProjectName) {
+			return initProjectName
+		}
+		return ""
+	}
+	t.Cleanup(func() { orchestratorNeverHere = old })
+
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.installation","resources":[` +
+		`{"address":"module.installation.google_service_account.orchestrator[0]"},` +
+		`{"address":"` + infra.OrchestratorPairingKeyAddress + `"},` +
+		`{"address":"module.installation.google_kms_crypto_key.mailbox_consumer[0]"}]}]}}}`}
+	r.save(t)
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update failed: %v\n%s", err, s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		if o, _ := doc["orchestrator"].(map[string]any); o != nil {
+			t.Fatalf("apply %d ran with an orchestrator block on an installation the never-list covers:\n%v", i+1, doc)
+		}
+	}
+	var forgot []string
+	for _, c := range r.ran(t, "state rm") {
+		forgot = append(forgot, c[2:]...)
+	}
+	for _, want := range []string{infra.OrchestratorPairingKeyAddress, "module.installation.google_kms_crypto_key.mailbox_consumer[0]"} {
+		if !slices.Contains(forgot, want) {
+			t.Errorf("%s was not taken out of the state before the plan (state rm ran on %q):\n%s", want, forgot, s)
+		}
+	}
+}
+
+// TestUpdateAdmitsTheOrchestratorsDeleteOnlyOnANeverListInstallation: the
+// same plan deleting the orchestrator's account is applied where the
+// never-list covers the installation and refused everywhere else. Mutation:
+// hand OrchestratorRetireAllowDelete to the guard on every installation and
+// the ordinary case applies.
+func TestUpdateAdmitsTheOrchestratorsDeleteOnlyOnANeverListInstallation(t *testing.T) {
+	const account = "module.installation.google_service_account.orchestrator[0]"
+	for _, never := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ordinary", true: "never-list"}[never], func(t *testing.T) {
+			old := orchestratorNeverHere
+			orchestratorNeverHere = func(names ...string) string {
+				if never && slices.Contains(names, initProjectName) {
+					return initProjectName
+				}
+				return ""
+			}
+			t.Cleanup(func() { orchestratorNeverHere = old })
+
+			r := credentialsRig(t)
+			plan := append(installationCredentialsPlan("update", r.credentialsRef()), planChange{
+				"address": account, "type": "google_service_account",
+				"change": planChange{"actions": []string{"delete"}, "before": planChange{"account_id": "fugaro-orch"}},
+			})
+			r.setPlanAt(t, "installation", plan...)
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+				"credentials_service": credentialsServiceOutput(),
+				"intake":              intakeServiceOutput(),
+			})}
+			r.save(t)
+			applies := r.captureApplies(t)
+
+			out, errOut, err := executeStdin(t, "", "update")
+			s := out + errOut
+			applied := len(capturedApplies(t, applies, "installation")) > 0
+			if never && (err != nil || !applied) {
+				t.Fatalf("the never-list installation's retirement was not applied (err %v):\n%s", err, s)
+			}
+			if !never && applied {
+				t.Fatalf("an ordinary installation applied a plan deleting %s:\n%s", account, s)
+			}
+		})
 	}
 }
