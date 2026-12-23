@@ -1521,7 +1521,9 @@ func SwitchHeader(h http.Header) (Switch, bool, error) {
 // It does not check the tokens themselves: that is Verify's, which is the only
 // place a presented token is trusted.
 func RequestFromHTTP(r *http.Request) (Request, error) {
-	bearer, err := bearerFromHTTP(r)
+	// A local run's relay is a person behind the front end, which rewrites
+	// their Authorization.
+	bearer, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		return Request{}, err
 	}

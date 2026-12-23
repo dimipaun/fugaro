@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -2681,5 +2682,33 @@ func TestLocalRecordRefusalIsAudited(t *testing.T) {
 	}
 	if lines := s.auditLines(t); len(lines) != 1 {
 		t.Errorf("%d audit lines, want 1: %v", len(lines), lines)
+	}
+}
+
+// Behind the front end a local run's Authorization is rewritten: the person is
+// read from HeaderPersonIdentity.
+func TestLocalRunRoutePersonIdentityHeader(t *testing.T) {
+	l := newLocalFixture(t)
+	s := newSvcWith(t, func(s *svc, c *Config) {
+		cfg := s.auth.cfg
+		cfg.LauncherAccounts = []string{testPersonAddress}
+		cfg.LocalRecords, cfg.Policy = l, l.policy
+		auth, err := NewAuthenticator(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Auth = auth
+	})
+	l.fixture = s.fixture
+	l.mode(projectpolicy.LocalRunsAll)
+	person := l.personToken(testPersonAddress)
+	resp := s.post(t, MessagesPath, callBody("local"), func(r *http.Request) {
+		r.Header.Set("Authorization", "not-a-bearer")
+		r.Header.Set(HeaderPersonIdentity, person)
+	})
+	defer resp.Body.Close()
+	if resp.StatusCode == StatusUnverified {
+		body, _ := io.ReadAll(resp.Body)
+		t.Errorf("refused: %d %s", resp.StatusCode, body)
 	}
 }
