@@ -47,7 +47,7 @@ A **workspace access token** or a **project access token** (both Bitbucket Premi
 
 **Not yet live-checked with a workspace or project token (Check 180).** No one has run this path against Bitbucket with such a token, so treat the steps below as unverified: Check 180 records whether git authenticates, what the token's identity is, whether the scopes below are enough, and what a repository added to the project afterwards does.
 
-1. Write the allow-list entry in your local config: `project_secrets: { bitbucket-token: { allow_data_to: [myworkspace/*] } }` names every repository of one workspace, present and future, or list repositories one by one.
+1. Write the allow-list entry in your local config: `project_secrets: { bitbucket-token: { allow_data_to: [myworkspace/*] } }` names every repository of one workspace, present and future, or list repositories one by one. `myworkspace/<KEY>/*` names the repositories of one Bitbucket project, while Bitbucket reports them in it; the allow-list spells it `bitbucket/myworkspace/<KEY>/*` (`fugaro project repos add 'bitbucket/myworkspace/<KEY>/*' --allow-list-only`). `fugaro update` and `fugaro project policy publish` pin the project's UUID, so a reused key admits nothing new; `fugaro doctor` names an entry still matched by key, and one whose key now names another project (remove the entry and add it again to take the new one).
 2. Run `fugaro update`, so the project container exists.
 3. Store the token: `fugaro creds set bitbucket-token < token-file`.
 4. Run `fugaro update`. It asks nothing: every repository the allow-list covers is done in the same run. For the daily image check, the base image must be 0.7.5 or later.

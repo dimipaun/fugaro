@@ -179,7 +179,10 @@ func newProjectReposAddCmd() *cobra.Command {
 			"\n" +
 			"--allow-list-only writes the published allow-list entry and nothing else,\n" +
 			"as this command did before the enrolment converged: it is what * needs, and\n" +
-			"it is how a pattern such as owner/* is admitted.\n" +
+			"it is how a pattern such as owner/* is admitted, or\n" +
+			"bitbucket/<ws>/<KEY>/* for one Bitbucket project (a batch lists nothing\n" +
+			"for it). doctor names a project entry not pinned to its UUID, or whose\n" +
+			"key now names another project.\n" +
 			"\n" +
 			"--no-apply writes the enrolment and stops there: the publish of the node\n" +
 			"and the deploy of the repository's own root are saved in this machine's\n" +
@@ -187,7 +190,8 @@ func newProjectReposAddCmd() *cobra.Command {
 			"\n" +
 			"Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,\n" +
 			"enrol in one batch: a pattern is listed through the credentials service,\n" +
-			"exclude_repos drops what it lists before anything is read, and each\n" +
+			"exclude_repos (bitbucket/<ws>/<KEY>/* excludes a project) drops what it\n" +
+			"lists before anything is read, and each\n" +
 			"repository is read from its remote. One plan, one write and one\n" +
 			"publish cover the batch, and the allow-list is never widened: a\n" +
 			"repository it does not admit is skipped. Each one read gets a line:\n" +
