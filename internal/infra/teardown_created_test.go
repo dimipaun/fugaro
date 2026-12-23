@@ -162,3 +162,21 @@ func TestTeardownUnbelievedMarkDeletesNothing(t *testing.T) {
 		})
 	}
 }
+
+// A pending project is read no further: with no terraform to open, planning or
+// applying its roots would fail.
+func TestTeardownPendingReadsNoRoot(t *testing.T) {
+	ctx := context.Background()
+	c, f, _ := teardownCreatedRig(t, "true", true)
+	f.SetLifecycle(tdGCP, lifecyclePendingDelete)
+	p, err := PlanTeardown(ctx, TeardownInput{Clients: c, Project: tdProject, GCPProject: tdGCP, FirebaseProject: "fb-5678"})
+	if err != nil || !p.Pending || len(p.Roots) != 0 || !strings.Contains(strings.Join(p.OwnerSteps, "\n"), "check the Firebase project fb-5678") {
+		t.Fatalf("plan %+v, %v", p, err)
+	}
+	if err := Quiesce(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyTeardown(ctx, p, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
