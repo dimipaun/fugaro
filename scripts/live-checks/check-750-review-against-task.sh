@@ -957,7 +957,7 @@ run_one_review() { # run_one_review NAME PR FLAGS...
   if [ "$CAP_READ" = yes ]; then
     cap_line="the project's own numbers are in force (a published per-run ceiling of \$${CAP_PER_RUN:-unset}${CAP_MODE:+ under mode $CAP_MODE}, the installation's own \$${CAP_GLOBAL:-unset} global and \$${CAP_REPO:-unset} for ${REPO_SLUG})"
   fi
-  owner "launching ${name}: 'fugaro review --pr ${pr} ${*}' is a billable review job of its own; ${cap_line}"
+  owner "launching ${name}: 'fugaro review --pr ${pr} ${*-}' is a billable review job of its own; ${cap_line}"
   say "launching ${name} (review of pull request ${pr}, a review job of its own)"
   local status=0
   run_call "$LAUNCH_SECONDS" "$SCRATCH/$name.launch.out" "$SCRATCH/$name.launch.err" \
@@ -967,7 +967,7 @@ run_one_review() { # run_one_review NAME PR FLAGS...
     return 0
   fi
   if [ "$status" != 0 ]; then
-    REVIEW_PROBLEM="fugaro review --pr ${pr} ${*} exited ${status}: $(reader err "$SCRATCH/$name.launch.err" | sed -n 's/^line=//p' | head -n 1)"
+    REVIEW_PROBLEM="fugaro review --pr ${pr} ${*-} exited ${status}: $(reader err "$SCRATCH/$name.launch.err" | sed -n 's/^line=//p' | head -n 1)"
     return 0
   fi
   local answer

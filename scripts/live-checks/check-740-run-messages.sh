@@ -1139,17 +1139,16 @@ step_bound() {
 # reaching it — and a run doing that on a one-line sentence is not the run these
 # rows are readings of.
 #
-# The task is deliberately long: it reads every `*.md` file in the repository, so
-# the implement stage runs for minutes and the messages below land inside it. The
-# one-small-file task it replaced finished in about a minute, and both messages
-# arrived after the stage had ended.
+# The task is deliberately slow: ten separate sleeps keep the implement stage
+# running for minutes, with a quiet point between two of them. The runner reads
+# messages every 30s, and a task that finished in 35s got neither.
 step_launch() {
   cat >"$SCRATCH/task.md" <<'TASK_EOF'
 # Task: check 740 — keep the implement stage going
 
-Read every `*.md` file in the repository, in path order. Write `CHECK740.md` at
-the repository root with one line per file, naming the file and its first
-heading — or `none` when it has no heading — and end the file with the line:
+Run `sleep 30` ten times, as ten separate commands, one after the other: never
+combined into one command and never in the background. The waiting is the task.
+Then write `CHECK740.md` at the repository root with the one line:
 
     check 740
 
