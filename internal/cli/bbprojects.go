@@ -136,6 +136,16 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 	return projectpolicy.RepoProject{}, b.failed[canonical]
 }
 
+// publishedPins are the published policy's project pins: nil where it cannot
+// be read, which matches by key and leaves the decision to the service.
+func publishedPins(ctx context.Context, lc *localcfg.Config) map[string]string {
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil || p == nil {
+		return nil
+	}
+	return p.BitbucketProjectPins
+}
+
 // bbProjects is this update's one resolver, reading the config as it now is.
 func (r *initRun) bbProjects(lc *localcfg.Config) *bbProjects {
 	if r.projects == nil {
