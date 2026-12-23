@@ -40,7 +40,6 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | cloud-skills-plugins | 17/17 | owner-run Checks 1430, 1431 and 1432; the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; released in 0.45.0; docs/cloud-skills-plugins |
-| command-lists | 10/10 | owner-run Check 1120 (its script merged, #5454); D3950 to D3954 answered |
 | command-logs | 10/10 | optional owner re-run of Check 310 (its G7 reads the root log, #5767); decisions D4320–D4328; docs/command-logs |
 | compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
 | console-dependency-graph | not counted | owner Check 123 (the graph in the packed, signed macOS app, GV2.6) |
@@ -55,7 +54,6 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20); D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
-| failure-classes | not counted | owner Check 350 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -108,13 +106,10 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
 | retire-allow-data-to | 17/17 | owner Check 1230 (after `fugaro update` on 0.42.0); docs/retire-allow-data-to |
-| review-against-task | not counted | owner Check 750 (run 2026-12-03, blocked; no fix run or pull request found for it) |
-| review-job | not counted | owner Checks 610 and 611 |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
 | roles-scopes | not counted | owner live check that a viewer cannot launch or cancel |
 | run-limit-carry-over | not counted | owner-run live check: a chain that halts at its dollar cap, continued with `--continues`, reports a smaller remaining than it started with |
-| run-messages | 10/11 | owner-run RM8 (Check 740): FAIL on record 2026-12-08 (run a68a): both messages undelivered, the task ended before they were sent, so U2 and U3 are untested; the script fix merged (#5069); re-run it |
 | secrets-brokering | 51/65 | no code task left in the plan: the 14 open are 9 owner check runs and 5 record commits waiting on the owner's pasted output. 0.27.0 is tagged (2026-11-21), so every check is runnable once the installation has fugaro 0.27.0 and `fugaro update`: B4.2 (Check 195), B5.6 (Check 197), B2.6 and B2.8 (Check 193), B3.7 and B3.9 (Check 194), B4.8 and B4.10 (Check 196) and B5.8 (Check 197's --after-flip half); records B1.16, B2.9, B3.10, B4.11 and B5.9 follow their checks; every script is on main; Checks 193, 194, 196 and 197 are rewritten to one pass (#4390, #4393, #4392, #4391) and none has run since; the dynamic-delivery subfolder (22/22) is not in the 65 and has nothing left; the image-secrets subfolder (docs/secrets-brokering/image-secrets, #3787) is not in the 65 either: 15/15 merged; Check 195's script fix is merged (#4210); B4.9's build half is withdrawn (owner's option A, 2026-12-05, #4903): a repository's builds mount their credentials again |
 | setup-wizard | not counted | owner Checks 27 and 111 |
 | shared-jobs-default | 32/32 | owner Checks 580 (waits on a release that carries `agent.auth`'s removal), 581 and 582 |
@@ -146,10 +141,13 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| failure-classes | not counted | rewrite check-350 (its forced failure is refused at launch), then owner Check 350 |
 | issues-6115-6138-6154-5928 | 12/15 | P1 in PR #6440 (review fixes in a run); P2, waiting on P1; DOC in a run; then owner-run live checks (DOC renumbers them); docs/issues-6115-6138-6154-5928 |
 | local-runs | 19/20 | M1 in PR #6456 (in its last review); then owner-run Checks 1420, 1421 and the second half of 1422 (first half passed 2026-12-22); docs/local-runs |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
+| review-against-task | not counted | fix: review mode refuses Fugaro's own pull request where the credentials service holds the App key; then owner Check 750 |
+| review-job | not counted | rewrite check610 (it needs a project with no profile), check 611 the same way if it shares that; then owner Checks 610 and 611 |
 
 ## Work in progress (WIP)
 
@@ -180,6 +178,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | checkpoint-pushes | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | ci-affected-tests | none (12/12; Check 800 passed 2026-12-06, its nightly strace-cost row unmeasured and accepted) |
 | cloud-senior-review | CSR17 and CSR18 moved to api-key-review |
+| command-lists | none (10/10; Check 1120 passed 2026-12-22, two rows waived) |
 | compatibility-matrix | none (CM4, the owner's read of the copy, done 2026-11-30) |
 | composite-commands | owner Checks 390 to 392 (scripts on main; 390 failed on 2026-11-24 in a catalog build: a GitHub Dockerfile entry has no git credential, fix in run 7129); no-prompt-policy is Done and blocks nothing here |
 | config-management | none |
@@ -246,6 +245,7 @@ As of 2026-12-22 (US Eastern), read from `main` at `c0a657ad57` and `integration
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | rigor-command | none (R2 to R5 closed 2026-11-10 as duplicates of settings-commands and config-management, which win) |
 | roles | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
+| run-messages | none (11/11; Check 740 passed 2026-12-22, its two IAM rows waived) |
 | run-without-checkout | no live check covers a launch from outside a checkout |
 | runs-ls-speed | none (8/8 merged; `--state` and `--pr` index-backed again, #4997); Check 760 passed 2026-11-22; D2960–D2967 taken as recommendations |
 | security-classification | none |
