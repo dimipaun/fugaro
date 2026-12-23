@@ -1189,8 +1189,9 @@ func validatePublications(p string, pubs []Publication) []Problem {
 		for _, l := range []struct {
 			key  string
 			cmds []string
-		}{{"build", pub.Build}, {"version", pub.Version}} {
-			if len(l.cmds) == 0 {
+		}{{"build", pub.Build}, {"version", pub.Version}, {"released", pub.Released}} {
+			// released is optional, but written empty it is a mistake.
+			if len(l.cmds) == 0 && (l.key != "released" || l.cmds != nil) {
 				add(at+"."+l.key, "is required")
 			}
 			for j, c := range l.cmds {

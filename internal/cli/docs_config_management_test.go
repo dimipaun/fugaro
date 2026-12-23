@@ -497,8 +497,11 @@ const (
 //
 // X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
 // the grade rows of both layers and the escalation ladder's grade keys.
+//
+// B1 of docs/prerelease-wait/ is the last mover, by one row and by none:
+// `profiles.*.publications.*.released`, written by hand.
 const (
-	cfmRegistryRows   = 604
+	cfmRegistryRows   = 605
 	cfmAllowlistNamed = 137
 )
 
