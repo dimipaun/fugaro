@@ -396,6 +396,10 @@ func reposStatusRowEnrolmentOf(canonical string) doctorCheck {
 // the App's private key and the network and is refused in an agent's session;
 // this row answers what the stores this program already holds say.
 func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+	if why := row.Published.State; why != "" {
+		return doctorCheck{ID: reposStatusRowApp, Severity: "warning",
+			Problem: cappedLine(why), Fix: "rerun when the credentials service answers"}
+	}
 	if !row.Published.Admitted {
 		return doctorCheck{ID: reposStatusRowApp,
 			Problem: fmt.Sprintf("the published allow-list admits no entry for %s, so a run of it is refused before it mints a git token", pluginwire.Printable(row.Canonical)),
@@ -875,7 +879,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 	var refusal error
 	var jobName string
 	for _, name := range names {
-		profile, entry, err := resolveProfileJob(lc, pol, name, defs[name], row.Provider, localName)
+		profile, entry, err := resolveProfileJob(ctx, lc, reads.view.Allow.projects, pol, name, defs[name], row.Provider, localName)
 		if err != nil {
 			refused, refusal = append(refused, pluginwire.Printable(name)), err
 			continue

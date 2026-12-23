@@ -390,10 +390,10 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 // placement makes, with no credential read and no write. The launch and the
 // status row's job check both call it, so the row names the job a launch would
 // land on; gcp.ProfileJobName of the two results is that job's name.
-func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
+func resolveProfileJob(ctx context.Context, lc *localcfg.Config, projects projectpolicy.ProjectResolver, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
 	return resolveProfileJobWith(lc, p, workflow, w, provider, repo, func(profile string) error {
-		// No resolver: no project pattern admits here.
-		return profileAdmissionRefusal(context.Background(), nil, nil, p, profile, provider, repo)
+		// A failed lookup is noted by the row's allow-list line, not refused here.
+		return profileAdmissionRefusal(ctx, projects, func(error) {}, p, profile, provider, repo)
 	})
 }
 

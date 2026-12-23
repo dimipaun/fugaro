@@ -53,6 +53,9 @@ import (
 // this run really takes away rather than what a removal of that name usually
 // takes away.
 type reposRemoval struct {
+	// projects and pins judge the list's project entries.
+	projects projectpolicy.ProjectResolver
+	pins     map[string]string
 	// canonical is provider/owner/name: the allow-list entry this removal
 	// takes away. ownerName is owner/name, the local config's key for it, the
 	// image map's key and the name every job is deployed for, and localKey the
@@ -187,7 +190,7 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 	// Nothing is read with them here — the step deletes the repository's jobs
 	// and nothing else in the project.
 	rest := entriesExcept(plan.allow, plan.canonical)
-	if err := refuseRemovalWhileLive(ctx, db, lc, plan.allow, rest, plan.slug, plan.canonical); err != nil {
+	if err := refuseRemovalWhileLive(ctx, db, lc, plan.projects, plan.pins, plan.allow, rest, plan.slug, plan.canonical); err != nil {
 		return err
 	}
 	c, err := reposRemovalClients(ctx, lc, plan)
@@ -275,17 +278,20 @@ func reposRemovalRead(ctx context.Context, o *projectReposOptions, lc *localcfg.
 		return plan, err
 	}
 	plan.etag, plan.raw, plan.allow = etag, raw, nonNil(p.AllowRepos)
+	plan.projects, plan.pins = newBBProjects(lc), p.BitbucketProjectPins
 	if plan.unlisted = !slices.Contains(plan.allow, plan.canonical); plan.unlisted {
 		// A name that is not an entry can still be admitted by a pattern on the
 		// list, and then the removal removes nothing and refuses nothing:
 		// saying only "nothing to remove" would read as if the repository had
 		// stopped running. The sentence is runProjectReposEdit's own for the
 		// same state — one group, one sentence for one fact.
-		for _, pattern := range plan.allow {
-			if projectpolicy.MatchRepo(pattern, plan.canonical) {
-				return plan, userErr("%s is not an entry of the allow-list of %s; the pattern %s admits it, so its runs keep running — remove that pattern to refuse them",
-					plan.canonical, projectpolicy.PathShared(), pattern)
-			}
+		pattern, err := admittingEntry(ctx, plan.projects, plan.allow, plan.pins, plan.canonical)
+		if err != nil {
+			return plan, userErr("nothing was removed: %s is not an entry, and %v", plan.canonical, err)
+		}
+		if pattern != "" {
+			return plan, userErr("%s is not an entry of the allow-list of %s; the pattern %s admits it, so its runs keep running — remove that pattern to refuse them",
+				plan.canonical, projectpolicy.PathShared(), pattern)
 		}
 	}
 	plan.entryWhy = reposRemovalEntryWhy(plan)
@@ -482,7 +488,7 @@ func reposRemovalWarning(plan reposRemoval) string {
 	if plan.unlisted {
 		return plan.canonical + " is not on the allow-list; it removes what this machine and the project still hold for it\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
 	}
-	return removalWarning(plan.allow, plan.canonical) + "\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
+	return removalWarning(plan.projects, plan.pins, plan.allow, plan.canonical) + "\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
 }
 
 // reposRemovalKept is the kept half on its own, so the sentence after the write
