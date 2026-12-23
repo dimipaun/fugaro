@@ -92,10 +92,17 @@ func TestPlaceCloudProjectOff(t *testing.T) {
 func TestPlaceCloudSecretsUnlessAll(t *testing.T) {
 	secrets := func(r *placeRequest, _ *fakeMachine) { r.Workflow.Secrets = []config.Secret{{}} }
 	placeCase(t, secrets, false, "secrets")
+	placeCase(t, func(r *placeRequest, _ *fakeMachine) {
+		r.Workflow.Publications = []config.Publication{{Secrets: []config.Secret{{}}}}
+	}, false, "secrets")
 	placeCase(t, func(r *placeRequest, m *fakeMachine) {
 		secrets(r, m)
 		r.Policy.LocalRuns.Mode = projectpolicy.LocalRunsAll
 	}, true, "")
+}
+
+func TestPlaceCloudWorkspace(t *testing.T) {
+	placeCase(t, func(r *placeRequest, _ *fakeMachine) { r.Workspace = true }, false, "workspace")
 }
 
 func TestPlaceCloudReviewAndDaemon(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -27,7 +28,11 @@ type placeRequest struct {
 	Review   bool
 	// Orchestrator is a launch of the orchestrator daemon's (D4527).
 	Orchestrator bool
-	Getenv       func(string) string
+	// Workspace is a repository a workspace's credentials service serves: I1
+	// sets it where route.Holder is HolderWorkspace for any creds.Kinds, or
+	// where the route cannot be read.
+	Workspace bool
+	Getenv    func(string) string
 }
 
 // placeLaunch reports whether the launch runs on this machine, and says in one
@@ -43,6 +48,12 @@ func placeLaunch(ctx context.Context, w io.Writer, r placeRequest, m localMachin
 	return why == ""
 }
 
+// declaresSecrets counts what a publication declares too: the run holds those
+// as well.
+func declaresSecrets(w config.Workflow) bool {
+	return len(w.Secrets) > 0 || slices.ContainsFunc(w.Publications, func(p config.Publication) bool { return len(p.Secrets) > 0 })
+}
+
 // whyCloud is why the launch cannot run here, "" when it can. Docker is asked
 // last, so a launch refused on its own terms never waits for the daemon.
 func whyCloud(ctx context.Context, r placeRequest, m localMachine) string {
@@ -55,9 +66,11 @@ func whyCloud(ctx context.Context, r placeRequest, m localMachine) string {
 		return "a launch from a job or service never runs locally"
 	case mode == projectpolicy.LocalRunsOff:
 		return "the project's local_runs.mode is off for this repository"
+	case r.Workspace:
+		return "a workspace's credentials service serves this repository"
 	case r.Docker:
 		return "the workflow needs Docker"
-	case len(r.Workflow.Secrets) > 0 && mode != projectpolicy.LocalRunsAll:
+	case declaresSecrets(r.Workflow) && mode != projectpolicy.LocalRunsAll:
 		return "the workflow declares secrets and local_runs.mode is not all"
 	}
 	need, err := backend.MemoryGiB(r.Workflow.Resources.Memory)
