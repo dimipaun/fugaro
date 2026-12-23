@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -40,6 +41,15 @@ func publicationInputs(ctx context.Context, env *cloudEnv, refs []string) ([]tas
 		repo, err := task.CanonicalRepo(rec.Repo)
 		if err != nil {
 			return nil, userErr("--publication-from: run %s: %v", id, err)
+		}
+		// The upstream run's job writes its own record, so the repository it
+		// names must be the one the run is stored under: a bump clones it and
+		// runs its released commands.
+		if !slices.ContainsFunc([]string{"github", "bitbucket", "fake"}, func(provider string) bool {
+			s, err := task.Slug(provider, repo)
+			return err == nil && s == slug
+		}) {
+			return nil, userErr("--publication-from: run %s: its record names %s, not the repository it ran for", id, oneLineCLI(repo))
 		}
 		in := task.PublicationInput{Name: name, Version: p.Version, Run: id, Repo: repo}
 		if rec.PR != nil {

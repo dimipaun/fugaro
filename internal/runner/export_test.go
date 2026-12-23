@@ -548,3 +548,18 @@ var GatewayHalt = gatewayHalt
 
 // TestLocalExecution is a docker-local execution name.
 const TestLocalExecution = localExecution
+
+// SetContextCheckouts makes bootstrap call lay, with the run's work
+// directory, in place of cloning the context repositories.
+func SetContextCheckouts(t *testing.T, lay func(workDir string) error) {
+	prev := cloneContextsAtBootstrap
+	cloneContextsAtBootstrap = func(r *run, _ context.Context) error { return lay(r.d.WorkDir) }
+	t.Cleanup(func() { cloneContextsAtBootstrap = prev })
+}
+
+// SetReleaseCap caps a released list at d for the rest of t.
+func SetReleaseCap(t *testing.T, d time.Duration) {
+	prev := releaseCap
+	releaseCap = d
+	t.Cleanup(func() { releaseCap = prev })
+}

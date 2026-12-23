@@ -121,3 +121,15 @@ func TestPublicationFromRepoPR(t *testing.T) {
 		t.Fatalf("inputs = %+v, want %+v", got, want)
 	}
 }
+
+// result.json is written by the upstream run's own job, so a repo it names
+// that is not the one the run is stored under is never cloned from.
+func TestPublicationFromRefusesForeignRepo(t *testing.T) {
+	f := newCloudFixture(t)
+	seedSpec(t, f, firstRunSpec(upID), false)
+	rec := prRecord(upID, "", 3, 1)
+	rec.Repo = "acme/evil"
+	rec.Publications = []runstore.Publication{{Name: "api", Version: "1.2.3", Status: runstore.PublicationPublished}}
+	writeRecord(t, f, upID, rec)
+	wantRefused(t, f, "names acme/evil", "run", "--repo", "acme/app", "--workflow", "web", "--publication-from", upID+":api", "x")
+}
