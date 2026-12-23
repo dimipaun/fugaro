@@ -37,6 +37,7 @@ type serviceFake struct {
 	expires time.Time
 	status  int
 	body    string
+	slug    string // the answer's app_slug; "" leaves it out
 
 	mu    sync.Mutex
 	calls []*http.Request
@@ -63,9 +64,11 @@ func newServiceFake(t *testing.T, now time.Time) *serviceFake {
 			w.WriteHeader(f.status)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"token": f.token, "expires_at": f.expires, "repository": "github/acme/app",
-		})
+		ans := map[string]any{"token": f.token, "expires_at": f.expires, "repository": "github/acme/app"}
+		if f.slug != "" {
+			ans["app_slug"] = f.slug
+		}
+		_ = json.NewEncoder(w).Encode(ans)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
