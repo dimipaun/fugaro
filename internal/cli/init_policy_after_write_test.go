@@ -31,6 +31,15 @@ func plainPolicyWrite(t *testing.T) {
 	}))
 }
 
+// derivedV3Node is v3Node holding what a publish derives from the fixture's
+// config, so only the migration differs.
+func derivedV3Node(extra map[string]any) map[string]any {
+	n := v3Node(extra)
+	n["accounts"] = fixtureSentinelAccounts()
+	n["bitbucket_token"] = map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true}
+	return n
+}
+
 const policyDiffHead = "config/policy/shared: published (version 3)"
 
 func TestPolicyStageAfterAWriteHasNoNote(t *testing.T) {

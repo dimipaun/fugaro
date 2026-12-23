@@ -1614,7 +1614,9 @@ func effortWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	for _, craft := range config.CraftNames {
 		add("crafts "+craft+".effort", was.Inherited(craft).Effort, now.Inherited(craft).Effort)
 	}
-	for _, name := range slices.Sorted(maps.Keys(new.Engines)) {
+	names := slices.Concat(slices.Collect(maps.Keys(old.Engines)), slices.Collect(maps.Keys(new.Engines)))
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
 		a, b := engine.Lineup(old.Engines, name), engine.Lineup(new.Engines, name)
 		for _, craft := range config.CraftNames {
 			x, y := a.Of(craft).Effort, b.Of(craft).Effort

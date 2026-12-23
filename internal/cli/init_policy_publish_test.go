@@ -971,7 +971,7 @@ func TestUpdatePolicyRecordsTheGenerationOfAMigrationOnlyWrite(t *testing.T) {
 func TestUpdatePolicyReseedWithAMigrationRecordsTheGenerationItWrote(t *testing.T) {
 	f := newProjectFixture(t, "")
 	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
-	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
+	f.db.Set(projectpolicy.PathShared(), derivedV3Node(map[string]any{
 		"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
 	}))
 	h := newMigrationRig(t, f, &initOptions{})
@@ -4247,5 +4247,35 @@ func TestLocalRunsModeAgentPublishRaisesExistingNode(t *testing.T) {
 	}
 	if nodeOf(t, f.db) != before {
 		t.Error("the refused publish moved the node")
+	}
+}
+
+func noTerminalCron(t *testing.T) {
+	t.Helper()
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "")
+}
+
+// TestUpdateReseedWithNoTerminalCutsTheDerivedMembers: a re-seed's migration
+// publishes nothing derived from this machine's file with nobody present.
+func TestUpdateReseedWithNoTerminalCutsTheDerivedMembers(t *testing.T) {
+	noTerminalCron(t)
+	f := newProjectFixture(t, "verifier_accounts: [verifier@acme.iam.gserviceaccount.com]\n")
+	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
+		"allow_repos": []string{"github/acme/app"}}))
+	blockBudgetConfig(t, f)
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if p := publishedPolicy(t, f); p.Version != projectpolicy.Version || len(p.VerifierAccounts) != 0 {
+		t.Errorf("version %d, verifiers %v:\n%s", p.Version, p.VerifierAccounts, out)
+	}
+	if !strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("no line says why:\n%s", out)
 	}
 }
