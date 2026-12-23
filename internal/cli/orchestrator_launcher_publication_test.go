@@ -17,6 +17,10 @@ import (
 const upstreamRun = "20261117-040000-aaaa"
 
 // publicationState is contextState with "b" taking a's "api".
+func taskInput(in orchestrator.PublicationInput) task.PublicationInput {
+	return task.PublicationInput{Name: in.Name, Version: in.Version, Run: in.Run}
+}
+
 func publicationState(phase orchestrator.Phase) (orchestrator.State, orchestrator.Action) {
 	s, a := contextState(phase, "acme/lib@item:a")
 	b := &s.WorkItems[1]
@@ -53,7 +57,7 @@ func TestLauncherPublicationsFrom(t *testing.T) {
 			if got := readSpec(t, f.cloudFixture, runID).PublicationInputs; !slices.Equal(got, want) {
 				t.Fatalf("the task carries %+v, want %+v", got, want)
 			}
-			if got := next.Intents[0].PublicationInputs; len(got) != 1 || asTaskInput(got[0]) != want[0] {
+			if got := next.Intents[0].PublicationInputs; len(got) != 1 || taskInput(got[0]) != want[0] {
 				t.Fatalf("the intent pinned %+v", got)
 			}
 		})
@@ -113,11 +117,11 @@ func TestResidentFenceRefusesForeignInputs(t *testing.T) {
 	spec := residentFieldSpec()
 	spec.PublicationInputs = []orchestrator.PublicationInput{in}
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
-	ts.PublicationInputs = []task.PublicationInput{asTaskInput(in)}
+	ts.PublicationInputs = []task.PublicationInput{taskInput(in)}
 	if err := residentRunIsTheItems(spec, "acme-app", ts); err != nil {
 		t.Fatal(err)
 	}
-	other := asTaskInput(in)
+	other := taskInput(in)
 	other.Version = "9.9.9"
 	for name, inputs := range map[string][]task.PublicationInput{"another version": {other}, "none": nil} {
 		ts.PublicationInputs = inputs

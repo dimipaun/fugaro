@@ -1421,7 +1421,9 @@ type Publication struct {
 	Names   []string `yaml:"names" json:"names"`
 	Build   []string `yaml:"build" json:"build"`
 	Version []string `yaml:"version" json:"version"`
-	Secrets []Secret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	// Released prints the released version, or nothing while there is none.
+	Released []string `yaml:"released,omitempty" json:"released,omitempty"`
+	Secrets  []Secret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 }
 
 // AnthropicSecret is the logical secret that holds the Anthropic API key. It
