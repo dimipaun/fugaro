@@ -748,6 +748,7 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
 		(len(o.shardEnv) > 0 && !maps.Equal(have.ShardEnv, o.shardEnv)) ||
 		(len(o.publish) > 0 && !slices.Equal(have.Publish, o.publish)) ||
+		(len(o.publicationInputs) > 0 && !slices.Equal(have.PublicationInputs, o.publicationInputs)) ||
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
@@ -995,7 +996,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		Engine:    cmp.Or(o.engine, c.Engine),
 		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages),
 		ShardEnv: shardEnvOf(o, c),
-		Publish:  publishOf(o, c), PublicationInputs: c.PublicationInputs}
+		Publish:  publishOf(o, c), PublicationInputs: inputsOf(o, c)}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
 	}
@@ -1014,6 +1015,14 @@ func publishOf(o *runOptions, c *prChain) []string {
 		return o.publish
 	}
 	return c.Publish
+}
+
+// inputsOf is the launch's own --publication-from, else the chain's.
+func inputsOf(o *runOptions, c *prChain) []task.PublicationInput {
+	if len(o.publicationInputs) > 0 {
+		return o.publicationInputs
+	}
+	return c.PublicationInputs
 }
 
 // shardEnvOf is the variables a follow-up's task carries: the launch's own
