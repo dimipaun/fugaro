@@ -1035,7 +1035,7 @@ func inputsOf(o *runOptions, c *prChain) []task.PublicationInput {
 	for i := range inputs {
 		in, to := &inputs[i], ""
 		for _, b := range c.Bumped {
-			if b.Name != in.Name {
+			if b.Name != in.Name || b.From != in.Version {
 				continue
 			}
 			in.PR = 0
