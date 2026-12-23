@@ -1426,10 +1426,7 @@ func (m *policyMigration) doneDetail() string {
 // It is a no-op for a run with nothing of its own to record, which is the run
 // whose file already records the generation the node is at.
 func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Command) error {
-	w := m.detail
-	if w == nil {
-		w = cmd.OutOrStdout()
-	}
+	w := m.detailOr(cmd.OutOrStdout())
 	if m.writesNode() {
 		// The node the run built is handed on so the record of what it removed
 		// can be cleared in the same write of the file (published, nil for a run
@@ -1444,6 +1441,15 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 		return nil
 	}
 	return policyGenerationRecord(w, m.path, m.lc, m.record)
+}
+
+// detailOr is where the generation record's line goes: the update's detail stream
+// when the stage set one, else w.
+func (m *policyMigration) detailOr(w io.Writer) io.Writer {
+	if m.detail != nil {
+		return m.detail
+	}
+	return w
 }
 
 // confirmReseed is D854's remedy: the operator reads the three-way state and, on
@@ -1486,7 +1492,7 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		// Verify to read back either, which is the whole of what it asks
 		// (writesNode): a re-seed that carries a migration with it does write the
 		// node and is verified like any other write.
-		if err := policyGenerationRecord(w, m.path, m.lc, m.generations.published); err != nil {
+		if err := policyGenerationRecord(m.detailOr(w), m.path, m.lc, m.generations.published); err != nil {
 			return err
 		}
 		return m.importPolicyNodeCloneURLs(w)
