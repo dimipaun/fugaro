@@ -153,6 +153,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ac396de4d2` (release 0.47.0,
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| issues-5984-6464-6432 | 0/19 | the whole plan, none approved: K1–K9 (#5984), G1–G9 and G6a (#6464; G1 is draft #6457, to retarget to main); owner Check 1600; #6432 out (D4927); docs/issues-5984-6464-6432 |
 
 ## To do or parked
 
