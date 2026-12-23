@@ -39,6 +39,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/bbprojects.go":                  "the Bitbucket workspaces a launch asks project keys of: only Bitbucket has projects",
 	"internal/cli/update_keys.go":                 "the key copy's project questions, asked for Bitbucket repositories only",
 	"internal/cli/validate.go":                    "the validation of a Bitbucket project entry, which only a Bitbucket repository can match",
+	"internal/cli/repo_images_migrate.go":         "the image-map keys a Bitbucket project pattern decides",
 	"internal/config/project_secrets.go":          "the project form of allow_data_to, read for Bitbucket alone",
 	"internal/creds/projectsecrets.go":            "whether a secret rule names a project of a Bitbucket repository's workspace",
 	"internal/credsvc/personprojects.go":          "the person project route: Bitbucket repositories alone",

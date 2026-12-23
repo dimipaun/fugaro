@@ -46,6 +46,8 @@ type execOptions struct {
 	// identityURL, hidden, is where Identity Toolkit and Secure Token calls
 	// go instead of Google's (loopback only): the budget backend's fakes.
 	identityURL string
+	// publish is --publish: added to the --task-file task.
+	publish []string
 }
 
 // defaultExecWorkDir is where a job's container starts the runner: the base
@@ -72,6 +74,7 @@ func newExecCmd() *cobra.Command {
 	f.StringVar(&o.bucket, "bucket", os.Getenv("FUGARO_BUCKET"), "runs bucket URL (gs://… or file://…)")
 	f.StringVar(&o.run, "run", os.Getenv("FUGARO_RUN"), "run to execute, as <repo-slug>/<run-id>")
 	f.StringVar(&o.taskFile, "task-file", "", "store this task spec (path, or - for stdin) and run it; a run ID is generated if missing")
+	f.StringArrayVar(&o.publish, "publish", nil, "with --task-file: publish this publication once the run is ready (repeatable)")
 	f.StringVar(&o.workDir, "workdir", defaultExecWorkDir, "repository checkout; it is force-reset to the task's ref and untracked files are removed (ignored ones are kept)")
 	// The default is the job's own FUGARO_REMOTE (infra.RemoteEnv), which a
 	// checkout: clone workflow's job carries and a baked one does not: the
@@ -124,6 +127,9 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	}
 	if err := checkTestHooks(o); err != nil {
 		return err
+	}
+	if len(o.publish) > 0 && o.taskFile == "" {
+		return userErr("--publish needs --task-file: a stored run keeps the list it was launched with")
 	}
 	if o.taskFile != "" && o.run != "" {
 		return errors.New("--task-file and --run (or FUGARO_RUN) are mutually exclusive; pass exactly one")
@@ -214,6 +220,15 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		}
 		if slug, err = task.Slug(o.provider, spec.Repo); err != nil {
 			return fmt.Errorf("task file: %w", err)
+		}
+		if len(o.publish) > 0 {
+			spec.Publish = o.publish
+			if err := spec.Validate(); err != nil {
+				return userErr("%v", err)
+			}
+			if err := checkPublish(spec, nil); err != nil {
+				return err
+			}
 		}
 		runID = spec.RunID
 		if err := runstore.Open(bucket.Bucket, slug, runID).WriteTask(ctx, spec); err != nil {

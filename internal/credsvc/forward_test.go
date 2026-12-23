@@ -652,8 +652,8 @@ func TestServiceForgetsAnEndedRunsPlacement(t *testing.T) {
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: the run has ended", resp.StatusCode, StatusUnverified)
 	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
 	}
 	if n := s.up.Count(); n != 0 {
 		t.Errorf("the upstream saw %d requests, want none", n)
@@ -684,8 +684,8 @@ func TestServiceRefusesAnEndedRunWhateverTheCleanupDoes(t *testing.T) {
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d", resp.StatusCode, StatusUnverified)
 	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
+	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorRunEnded {
+		t.Errorf("the refusal is %q, want %q", got.Error, ErrorRunEnded)
 	}
 	logs := s.logs.String()
 	if !strings.Contains(logs, "could not be removed") {

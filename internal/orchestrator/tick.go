@@ -346,6 +346,9 @@ type Report struct {
 	// takes, where a read that did not happen warns rather than ending the
 	// cadence. It is what the loop's log reads.
 	StalledErr error
+	// PinErr is every item this cycle left alone because its context could not
+	// be pinned (ErrContextPin). It never fails the cycle.
+	PinErr error
 	// UnreadableRepos is every repository this cycle skipped because its own
 	// configuration could not be read (RepoUnavailable): the repository and the
 	// cause in a few words, one entry each, and the loop's log prints one line
@@ -1914,8 +1917,12 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				continue
 			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
-			if errors.Is(err, ErrItemClaimed) {
-				c.rep.Skipped++
+			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
+				if errors.Is(err, ErrContextPin) {
+					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
+				} else {
+					c.rep.Skipped++
+				}
 				// The slot the plan gave the action goes back to the cycle: the
 				// item was never started, so it must not hold room a launch
 				// would use. Only a launch and a retry are counted by the plan —

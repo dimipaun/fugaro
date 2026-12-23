@@ -1521,7 +1521,9 @@ func SwitchHeader(h http.Header) (Switch, bool, error) {
 // It does not check the tokens themselves: that is Verify's, which is the only
 // place a presented token is trusted.
 func RequestFromHTTP(r *http.Request) (Request, error) {
-	bearer, err := bearerFromHTTP(r)
+	// A local run's relay is a person behind the front end, which rewrites
+	// their Authorization.
+	bearer, err := PersonBearerFromHTTP(r)
 	if err != nil {
 		return Request{}, err
 	}
@@ -1539,7 +1541,7 @@ func RequestFromHTTP(r *http.Request) (Request, error) {
 	if !ValidJobName(job) {
 		return Request{}, fmt.Errorf("credsvc: the %s header is not a Cloud Run job name", HeaderRunJob)
 	}
-	return Request{RunIDToken: run, JobIDToken: bearer, Job: job}, nil
+	return Request{RunIDToken: run, JobIDToken: bearer, Job: job, Path: r.URL.Path}, nil
 }
 
 // optionalHeader returns the single value of a request header the call may

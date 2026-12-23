@@ -85,6 +85,10 @@ func TestPublicationSecretOverlapRefused(t *testing.T) {
 	if !has(ps, "profiles.svc.publications[0].secrets[0]") {
 		t.Errorf("one profile: %v", ps)
 	}
+	_, ps = ParseProjectRepos([]byte(layerHead+"profiles:\n  a:\n"+pub+"  b:\n"+sec), testAnchor)
+	if !has(ps, "profiles.a.publications[0].secrets[0]") {
+		t.Errorf("across profiles: %v", ps)
+	}
 	// The overlap that only the merge of profile and repository makes.
 	l := mustLayer(t, layerHead+"profiles:\n  web:\n"+pub)
 	repo := "version: 2\nproject: acme\ngcp_project: acme-fugaro\ngit: {provider: github}\nworkflows:\n  web:\n    profile: web\n    commands: {test: [t]}\n" + sec

@@ -1136,8 +1136,8 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 var EnvNameRE = envNameRE
 
 // publicationSecretOverlaps refuses a publication secret that a secrets list
-// also gives the agent: the same name in any workflow (the value leaks
-// whatever variable or file carries it), or the same variable in its own.
+// also gives the agent: the same name in any workflow or profile (the value
+// leaks whatever variable or file carries it), or the same variable in its own.
 func publicationSecretOverlaps(prefix string, workflows map[string][]Secret, pubs map[string][]Publication) []Problem {
 	var ps []Problem
 	for _, w := range sortedKeys(pubs) {
