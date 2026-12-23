@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-23 (US Eastern), read from `main` at `bafd265c44` (after release 0.47.0).
+As of 2026-12-23 (US Eastern), read from `main` at `5a4607306b` (after release 0.47.0).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -139,13 +139,13 @@ As of 2026-12-23 (US Eastern), read from `main` at `bafd265c44` (after release 0
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| account-token-bundle | 8/8 | open PRs from new launches of merged tasks: A1 #6529 and R2 #6522 (live), H1 #6527 and S1 #6523 (stalled); owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
+| account-token-bundle | 8/8 | stalled drafts from new launches of merged tasks, to close: A1 #6529, R2 #6522, H1 #6527, S1 #6523; owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
 | issues-6115-6138-6154-5928 | 14/15 | P1 (#5928, the policy publish fails closed): being redone on the owner's ruling of 2026-12-23 (with no terminal, outside an agent session, a command publishes what it names), open #6534; owner-run Checks 1590 and 1591, after 0.47.0; docs/issues-6115-6138-6154-5928 |
 | job-model | 67/68 | J5d-a follow-up #6520 (live); R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| prerelease-wait | 20/24 | B4 open #6524; B8 open #6525; B5 not started, waits on B4 and B8; D1 not started, waits on B4 and B8; owner-run Checks 1610 and 1611; docs/prerelease-wait |
+| prerelease-wait | 22/24 | B5 being built by a local agent, no PR yet; D1 not started; owner-run Checks 1610 and 1611; docs/prerelease-wait |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| update-summary | 9/9 | #6531 open (four of #6528's five screen-text fixes); the fifth is the owner's decision |
+| update-summary | 9/9 | #6531 open (the fixes for #6528) |
 
 ## Work in progress (WIP)
 
