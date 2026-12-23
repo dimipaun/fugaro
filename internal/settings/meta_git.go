@@ -126,6 +126,24 @@ var metaGit = []struct {
 		},
 	},
 	{
+		key: "git.pr.title_pattern",
+		m: Meta{
+			Label:       "Pull request title pattern",
+			Description: "The RE2 pattern a pull request title should match.",
+			Group:       GroupRepositories,
+			Type:        TypeString,
+		},
+	},
+	{
+		key: "git.pr.title_fallback_prefix",
+		m: Meta{
+			Label:       "Title fallback prefix",
+			Description: "What goes in front of a title that does not match the title pattern.",
+			Group:       GroupRepositories,
+			Type:        TypeString,
+		},
+	},
+	{
 		key: "readonly_paths",
 		m: Meta{
 			Label:       "Read-only paths",

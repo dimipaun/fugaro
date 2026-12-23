@@ -139,6 +139,19 @@ func registerLayerMeta() {
 		Type:        TypeBool,
 	})
 
+	each("layer.defaults.git.pr.title_pattern", Meta{
+		Label:       "Pull request title pattern",
+		Description: "The RE2 pattern every pull request title of the project should match.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
+	each("layer.defaults.git.pr.title_fallback_prefix", Meta{
+		Label:       "Title fallback prefix",
+		Description: "What goes in front of a title that does not match the title pattern.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
+
 	// defaults.agent: the project-wide model and review overlay.
 	each("layer.defaults.agent.auth", Meta{
 		Label:       "Model access",

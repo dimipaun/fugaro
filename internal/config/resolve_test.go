@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,6 +51,43 @@ func TestResolveMinimalTakesTheDefaultProfile(t *testing.T) {
 	}
 	if res.LayerSHA256 != LayerSum([]byte(testLayer)) || res.ConfigSHA256 != c.SHA256() {
 		t.Fatalf("sums = %+v", res)
+	}
+}
+
+func TestTitleKeysResolveRepoOverLayer(t *testing.T) {
+	layer := strings.Replace(testLayer, "    pr:\n", "    pr:\n      title_pattern: '^A '\n      title_fallback_prefix: 'A '\n", 1)
+	l := mustLayer(t, layer)
+	c, res, ps := Resolve([]byte(minimalRepo+"git:\n  pr:\n    title_pattern: '^B '\n"), l)
+	if len(ps) > 0 {
+		t.Fatal(ps)
+	}
+	if c.Git.PR.TitlePattern != "^B " || c.Git.PR.TitleFallbackPrefix != "A " {
+		t.Fatalf("pr = %+v", c.Git.PR)
+	}
+	if got := res.SourceOf("git.pr.title_pattern"); got != SourceRepo {
+		t.Errorf("pattern source = %q", got)
+	}
+	if got := res.SourceOf("git.pr.title_fallback_prefix"); got != SourceProject {
+		t.Errorf("prefix source = %q", got)
+	}
+	if re, err := c.Git.PR.TitleRule(); err != nil || !re.MatchString("B x") {
+		t.Errorf("TitleRule = %v, %v", re, err)
+	}
+	if _, err := (PRSettings{TitlePattern: "("}).TitleRule(); err == nil {
+		t.Error("a bad pattern compiled")
+	}
+}
+
+func TestTitleKeysAbsentKeepTheHash(t *testing.T) {
+	data, err := json.Marshal(PRSettings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(data)), "title") {
+		t.Fatalf("an absent title key is in the hashed JSON: %s", data)
+	}
+	if re, err := (PRSettings{}).TitleRule(); re != nil || err != nil {
+		t.Errorf("TitleRule = %v, %v", re, err)
 	}
 }
 

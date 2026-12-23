@@ -889,6 +889,12 @@
         "git.pr.reviewers": {
           "default": "unset = none"
         },
+        "git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "git.pr.title_pattern": {
+          "default": "unset = none"
+        },
         "git.provider": {
           "default": "unset = the local config's repos.<owner/name>.provider"
         },
@@ -1249,6 +1255,12 @@
           "default": "unset = true"
         },
         "layer.defaults.git.pr.labels": {
+          "default": "unset = none"
+        },
+        "layer.defaults.git.pr.title_fallback_prefix": {
+          "default": "unset = none"
+        },
+        "layer.defaults.git.pr.title_pattern": {
           "default": "unset = none"
         },
         "layer.defaults.git.provider": {
@@ -1666,6 +1678,15 @@
         },
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
+        },
+        "local_runs.max_jobs": {
+          "default": "unset = 0: every launch goes to the cloud"
+        },
+        "local_runs.mode": {
+          "default": "unset = off: nothing runs on a person's own machine"
+        },
+        "local_runs.repos.*": {
+          "default": "unset = the project's local_runs.mode; an entry only tightens it"
         },
         "orchestrator_daemon": {
           "default": "unset = false: this machine's daemon does not drive this project"

@@ -32,7 +32,9 @@
               "properties": {
                 "labels": { "type": "array", "items": { "type": "string" } },
                 "early_draft": { "type": "boolean" },
-                "checkpoints": { "type": "boolean" }
+                "checkpoints": { "type": "boolean" },
+                "title_pattern": { "type": "string" },
+                "title_fallback_prefix": { "type": "string" }
               }
             }
           }

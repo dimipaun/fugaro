@@ -52,7 +52,9 @@
             "labels": { "type": "array", "items": { "type": "string" } },
             "reviewers": { "type": "array", "items": { "type": "string" } },
             "early_draft": { "type": "boolean", "description": "Open the draft pull request at the first checkpoint push, marked not verified (default true; with git.pr.checkpoints false, at finalize). False opens it only when the run finishes, for repositories whose host has no drafts. Labels and reviewers are applied only when the PR becomes ready." },
-            "checkpoints": { "type": "boolean", "description": "Push each commit a run makes to its branch within about a minute (after 5 s without a newer one, at most one push a minute, and at once at every stage boundary), fast-forward only, so a container that dies keeps its committed work (default true). With early_draft, the first checkpoint opens the draft pull request, marked not verified. False pushes only at finalize. Every push to a branch with an open pull request runs its CI: at worst 60 pushes an hour. Fugaro 0.5.1 or later." }
+            "checkpoints": { "type": "boolean", "description": "Push each commit a run makes to its branch within about a minute (after 5 s without a newer one, at most one push a minute, and at once at every stage boundary), fast-forward only, so a container that dies keeps its committed work (default true). With early_draft, the first checkpoint opens the draft pull request, marked not verified. False pushes only at finalize. Every push to a branch with an open pull request runs its CI: at worst 60 pushes an hour. Fugaro 0.5.1 or later." },
+            "title_pattern": { "type": "string", "description": "Regular expression (RE2 syntax: no lookaround or backreferences) a pull request title Fugaro writes should match, such as ^\\[(ACME-\\d+|NO TICKET)\\] . It is matched against the title and is not anchored unless it anchors itself." },
+            "title_fallback_prefix": { "type": "string", "description": "Prefix put in front of a title that does not match git.pr.title_pattern, such as [NO TICKET] followed by a space. Without a pattern it does nothing." }
           }
         }
       }
