@@ -1181,6 +1181,7 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 	if d.Git.Provider != "" && !slices.Contains(Providers, d.Git.Provider) {
 		add("defaults.git.provider", "must be one of %s", strings.Join(Providers, ", "))
 	}
+	ps = append(ps, titleRuleProblems("defaults.git.pr", d.Git.PR.TitlePattern, d.Git.PR.TitleFallbackPrefix)...)
 	ag := d.Agent
 	if ag.ReviewRounds != 0 && (ag.ReviewRounds < 1 || ag.ReviewRounds > 10) {
 		add("defaults.agent.review_rounds", "must be between 1 and 10")
