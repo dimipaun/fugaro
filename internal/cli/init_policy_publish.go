@@ -118,6 +118,29 @@ func workflowImagesForPublish(lc *localcfg.Config, published projectpolicy.Workf
 	return effective
 }
 
+// localRunsForPublish overlays this file's local_runs mode and repository
+// entries on the node's, so a file silent about them (or about one repository)
+// never drops what another machine published.
+func localRunsForPublish(lc *localcfg.Config, node *projectpolicy.LocalRuns) *projectpolicy.LocalRuns {
+	var out projectpolicy.LocalRuns
+	if node != nil {
+		out.Mode, out.Repos = node.Mode, maps.Clone(node.Repos)
+	}
+	if lc.LocalRuns.Mode != "" {
+		out.Mode = lc.LocalRuns.Mode
+	}
+	for repo, mode := range lc.LocalRuns.Repos {
+		if out.Repos == nil {
+			out.Repos = projectpolicy.LocalRunsRepos{}
+		}
+		out.Repos[repo] = mode
+	}
+	if out.Mode == "" && len(out.Repos) == 0 {
+		return nil
+	}
+	return &out
+}
+
 // policyConfigDrift is the members of the published node the local config is
 // the source of and that the node does not carry, in the order a diff reads.
 //
@@ -160,6 +183,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		}
 		out = append(out, d)
 	}
+	add("local_runs", localRunsForPublish(lc, p.LocalRuns), p.LocalRuns, false)
 	// The file's own mode is asked through the vocabulary (AB8a): the word the
 	// mode's vocabulary dropped (D3009) is no mode of its own — a file that
 	// spells it asks for the mode it means, which is the mode the migration has
@@ -1085,6 +1109,7 @@ type policyCeiling struct {
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
+		"local_runs.mode",
 		"orchestrator.max_running", "orchestrator.batch_size", "orchestrator.spawn_per_minute",
 		"orchestrator.spawn_per_hour", "orchestrator.spawn_per_day",
 	}
@@ -1134,6 +1159,10 @@ func policyCeilingValues(p *projectpolicy.Policy) map[string]string {
 	out := make(map[string]string, len(policyCeilingMembers))
 	if p == nil {
 		return out
+	}
+	out["local_runs.mode"] = string(projectpolicy.LocalRunsOff)
+	if p.LocalRuns != nil && p.LocalRuns.Mode != "" {
+		out["local_runs.mode"] = string(p.LocalRuns.Mode)
 	}
 	out["budget.mode"] = p.Budget.Mode
 	out["budget.per_run_usd"] = formatFloat(p.Budget.PerRunUSD)
@@ -1221,9 +1250,32 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 		}
 	}
+	out = append(out, policyLocalRunsRepoWidening(old, new)...)
 	out = append(out, policyEgressWidening(old, new)...)
 	out = append(out, policyPinWidening(old, new)...)
 	return append(out, policyContinueWidening(old, new)...)
+}
+
+// policyLocalRunsRepoWidening is the repositories whose own tightening the new
+// node lifts: the entry's mode rose, or the entry is gone.
+func policyLocalRunsRepoWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if old == nil || old.LocalRuns == nil {
+		return nil
+	}
+	var out []policyCeiling
+	for _, repo := range slices.Sorted(maps.Keys(old.LocalRuns.Repos)) {
+		was := old.LocalRuns.Repos[repo]
+		now := projectpolicy.LocalRunsAll // no entry: the project's mode alone decides
+		if new != nil && new.LocalRuns != nil {
+			if m, ok := new.LocalRuns.Repos[repo]; ok {
+				now = m
+			}
+		}
+		if now.Looser(was) {
+			out = append(out, policyCeiling{Member: "local_runs.repos." + repo, Was: string(was), Now: string(now)})
+		}
+	}
+	return out
 }
 
 // continueSteps maps a block's continue steps to their expiry.
@@ -2368,6 +2420,21 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 				lc.Followup.Trusted = slices.Clone(p.Followup.Trusted)
 				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
+		case "local_runs":
+			// The node wins: splice what it states, and name what a splice
+			// cannot take out of the file.
+			node := p.LocalRuns
+			if node == nil {
+				node = &projectpolicy.LocalRuns{}
+			}
+			if lc.LocalRuns.Mode != "" && lc.LocalRuns.Mode != node.Mode {
+				set(member, []string{"local_runs", "mode"}, string(node.Mode), func() { lc.LocalRuns.Mode = node.Mode })
+			}
+			for _, repo := range slices.Sorted(maps.Keys(lc.LocalRuns.Repos)) {
+				if mode := node.Repos[repo]; mode != lc.LocalRuns.Repos[repo] {
+					set(member, []string{"local_runs", "repos", repo}, string(mode), func() { lc.LocalRuns.Repos[repo] = mode })
+				}
+			}
 		case "base_branch":
 			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.SetBaseBranch(p.BaseBranch) })
 		case "mobile", projectpolicy.MobileCrashReportsKey:

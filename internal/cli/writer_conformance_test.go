@@ -185,6 +185,7 @@ var writerProbeNames = map[string]string{
 	"stages":                     "review",
 	"escalation.modes":           "pro",
 	"repos":                      "acme/web",
+	"local_runs.repos":           "github/acme/web",
 	"image_catalog.entries":      "tools",
 	"layer.security.patterns":    "secret",
 	"layer.defaults.rigor.areas": "src",

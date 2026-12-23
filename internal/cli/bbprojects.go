@@ -79,6 +79,13 @@ func (b *bbProjects) Want(patterns []string, repos ...string) {
 	}
 }
 
+// seed records an answer the command already holds, so it is not asked for.
+func (b *bbProjects) seed(canonical string, p projectpolicy.RepoProject) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.got[canonical] = p
+}
+
 // isCanonical reports whether projectpolicy.Canonical returns repo unchanged.
 // Any other name is never asked for: the service refuses its whole batch.
 func isCanonical(repo string) bool {
@@ -129,6 +136,16 @@ func (b *bbProjects) RepoProject(ctx context.Context, canonical string) (project
 	return projectpolicy.RepoProject{}, b.failed[canonical]
 }
 
+// publishedPins are the published policy's project pins: nil where it cannot
+// be read, which matches by key and leaves the decision to the service.
+func publishedPins(ctx context.Context, lc *localcfg.Config) map[string]string {
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil || p == nil {
+		return nil
+	}
+	return p.BitbucketProjectPins
+}
+
 // bbProjects is this update's one resolver, reading the config as it now is.
 func (r *initRun) bbProjects(lc *localcfg.Config) *bbProjects {
 	if r.projects == nil {
@@ -155,12 +172,35 @@ func (b *bbProjects) retry() {
 
 // failure is one of the lookups that failed, or nil.
 func (b *bbProjects) failure() error {
+	if b == nil {
+		return nil
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range slices.Sorted(maps.Keys(b.failed)) {
 		return b.failed[r]
 	}
 	return nil
+}
+
+// admittingEntry is the entry of allow that admits canonical, one that matches
+// by name before a project one; "" is none.
+func admittingEntry(ctx context.Context, r projectpolicy.ProjectResolver, allow []string, pins map[string]string, canonical string) (string, error) {
+	for _, e := range allow {
+		if projectpolicy.MatchRepo(e, canonical) {
+			return e, nil
+		}
+	}
+	for _, e := range allow {
+		ok, err := projectpolicy.AdmitRepoIn(ctx, r, []string{e}, pins, canonical)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return e, nil
+		}
+	}
+	return "", nil
 }
 
 // bbProjectsOf is this command's one resolver.

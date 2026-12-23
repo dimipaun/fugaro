@@ -109,6 +109,10 @@ const (
 // credsvc.HeaderCredential, credsvc.HeaderCredentialOwner, credsvc.HeaderSwitch,
 // credsvc.HeaderProbe).
 const (
+	// HeaderPersonIdentity is creds.PersonIdentityHeader, which this package
+	// cannot import. It is never sent: the service would take it over the
+	// job's own token.
+	HeaderPersonIdentity = "X-Fugaro-Person-Identity"
 	// HeaderTier is the credential tier that answered: TierA, TierB or
 	// TierC. A Messages call settles by it (C1.16).
 	HeaderTier = "X-Fugaro-Tier"
@@ -559,7 +563,7 @@ func (s *Server) serviceUpstream(ctx context.Context, rt route, in http.Header) 
 	// not have them arrive as if the service had answered with them. No
 	// header naming a model is ever SET here: the service reads the model a
 	// call is for from the request's body (chainwire.go).
-	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel} {
+	for _, k := range []string{HeaderTier, HeaderCredential, HeaderCredentialOwner, HeaderSwitch, HeaderProbe, HeaderSlip, HeaderSlipClaim, WorkspaceSlipHeader, WorkspaceSlipClaimHeader, HeaderProvider, HeaderStage, HeaderSource, HeaderFallback, HeaderModel, HeaderPersonIdentity} {
 		h.Del(k)
 	}
 	h.Set("Authorization", "Bearer "+id)

@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/settings"
@@ -148,6 +149,9 @@ var settingsGenericKeys = map[string]bool{
 	"bake_repos":            true,
 	"base_branch":           true,
 	"max_parallel":          true,
+	"local_runs.max_jobs":   true,
+	"local_runs.mode":       true,
+	"local_runs.repos.*":    true,
 	"readonly_paths":        true,
 	"update_check":          true,
 	"commit_name":           true,
@@ -851,6 +855,13 @@ func settingsWriteLayerSpellings(row settings.Row) []string {
 // keys: matching one would hand back a row this command does not write, and the
 // refusal a person gets should be about the name, not a row never theirs.
 func settingsWriteLookup(key string) (settings.Row, string, bool) {
+	// A repository's name holds "/" and may hold ".", so it is the rest of the
+	// key and not segments of it.
+	if repo, ok := strings.CutPrefix(key, settingsLocalRunsRepos); ok && repo != "" && repo != "*" {
+		row, found := settings.Lookup(settingsLocalRunsRepos + "*")
+		row.Key = key
+		return row, settingsLocalRunsRepos + "*", found
+	}
 	if row, found := settings.Lookup(key); found {
 		return row, key, true
 	}
@@ -1193,7 +1204,11 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		if o.repo != "" {
 			return settingsTarget{}, userErr("--repo names a repository, so it goes with --layer repo")
 		}
-		return settingsTarget{layer: layer, kind: settingsDocLocal, path: sel.Path, keyPath: strings.Split(row.Key, "."), project: lc.Name}, nil
+		keyPath := strings.Split(row.Key, ".")
+		if repo, ok := strings.CutPrefix(row.Key, settingsLocalRunsRepos); ok {
+			keyPath = []string{"local_runs", "repos", repo}
+		}
+		return settingsTarget{layer: layer, kind: settingsDocLocal, path: sel.Path, keyPath: keyPath, project: lc.Name}, nil
 	case settingsLayerProject:
 		if o.repo != "" {
 			return settingsTarget{}, userErr("--repo names a repository, so it goes with --layer repo")
@@ -1943,6 +1958,9 @@ var settingsCeilingAgentKeys = []string{"agent.max_budget_usd", "agent.max_run_t
 // branches start — which is what D846 guards.
 func settingsCeilingKey(key string) bool {
 	key = strings.TrimPrefix(key, "layer.")
+	if settingsLocalRunsModeKey(key) {
+		return true
+	}
 	if strings.HasPrefix(key, "budget.") || strings.HasPrefix(key, "governance.") || strings.HasPrefix(key, "orchestrator.") {
 		return true
 	}
@@ -1957,6 +1975,13 @@ func settingsCeilingKey(key string) bool {
 func settingsTrue(value string) bool {
 	var b bool
 	return yaml.Unmarshal([]byte(value), &b) == nil && b
+}
+
+const settingsLocalRunsRepos = "local_runs.repos."
+
+// settingsLocalRunsModeKey is the keys that say what a laptop may hold (D4539).
+func settingsLocalRunsModeKey(key string) bool {
+	return key == "local_runs.mode" || strings.HasPrefix(key, settingsLocalRunsRepos)
 }
 
 // settingsModeRank orders budget.mode's values loosest first, so a write that
@@ -2068,6 +2093,9 @@ func settingsCeilingBase(ctx context.Context, row settings.Row, raw string) stri
 // prefix and the same number.
 func settingsCeilingBuiltIn(key string) string {
 	key = strings.TrimPrefix(key, "layer.")
+	if settingsLocalRunsModeKey(key) {
+		return string(projectpolicy.LocalRunsOff)
+	}
 	if strings.TrimPrefix(key, "defaults.") == "agent.max_budget_usd" {
 		return strconv.Itoa(config.DefaultMaxBudgetUSD)
 	}
@@ -2204,6 +2232,11 @@ func settingsEffectiveCeiling(ctx context.Context, row settings.Row) string {
 // nothing to loosen, so a first write of a cap is never the typed form — a
 // first write of 0 is, because 0 is not a cap.
 func settingsLoosens(key, oldValue, newValue string) bool {
+	if settingsLocalRunsModeKey(key) {
+		// An unstated mode or entry is compared as "off"
+		// (settingsCeilingBuiltIn); no old value here is a first node.
+		return oldValue != "" && projectpolicy.LocalRunsMode(newValue).Looser(projectpolicy.LocalRunsMode(oldValue))
+	}
 	if key == "budget.mode" {
 		if oldValue == "" {
 			return false
@@ -2615,6 +2648,9 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 	ceilingWhy := "this raises a limit: the file it would edit decides the ceiling of every run this branch starts"
 	followupWhy := "this turns a followup key on: a run then acts on comments from people it did not act on before"
 	followupAddWhy := "this widens who is trusted: a run then acts on comments from an account it did not act on before"
+	if settingsLocalRunsModeKey(key) {
+		ceilingWhy = "this widens what a run on a person's own machine may hold"
+	}
 	if settingsCeilingKey(key) {
 		switch mode {
 		case "unset", "remove-entry":
@@ -2719,6 +2755,12 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		return fmt.Sprintf("refusing %s: a continue step spends extra usage, and that is the owner's to decide", safetext.Field(key))
 	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
+		return ""
+	}
+	if settingsLocalRunsModeKey(key) {
+		if mode == "unset" || settingsLoosens(key, oldValue, newValue) {
+			return fmt.Sprintf("refusing %s: this widens what a laptop may hold, and that is the owner's to decide", safetext.Field(key))
+		}
 		return ""
 	}
 	switch mode {

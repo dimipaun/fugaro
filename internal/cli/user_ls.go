@@ -259,26 +259,37 @@ func userLs(cmd *cobra.Command, o *userLsOptions) error {
 			return err
 		}
 	}
-	allow, err := userLsAllowRepos(ctx, lc)
+	allow, pins, err := userLsAllowRepos(ctx, lc)
 	if err != nil {
 		return err
 	}
 	known := userKnownRepos(lc)
+	projects := newBBProjects(lc)
+	for _, g := range node.Grants {
+		projects.Want(g.Scope.Repos, append(slices.Clone(known), repo)...)
+	}
+	projects.Want(allow, append(slices.Clone(known), repo)...)
 	doc := userLsDoc{
 		Version:      userListDocVersion,
 		Project:      lc.Name,
 		GCPProject:   lc.GCPProject,
-		Grants:       userLsGrants(node.Grants, known),
+		Grants:       userLsGrants(ctx, projects, pins, node.Grants, known),
 		Effective:    []userLsEffective{},
 		Legacy:       userLsLegacy(lc),
 		RunOperators: userMembers(lc.Terraform.Operators),
 		Admins:       userMembers(lc.Terraform.Admins),
 	}
+	admitted := false
 	if repo != "" {
-		doc.effectiveIn(lc, node.Grants, allow, repo)
+		if admitted, err = doc.effectiveIn(ctx, projects, lc, node.Grants, allow, pins, repo); err != nil {
+			return userErr("nothing was listed: %v", err)
+		}
+	}
+	if err := projects.failure(); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "note: %v; some matches may be missing\n", err)
 	}
 	if !o.asJSON {
-		return userLsPrint(cmd.OutOrStdout(), lc, node, doc, repo, allow)
+		return userLsPrint(cmd.OutOrStdout(), lc, node, doc, repo, allow, admitted)
 	}
 	enc := json.NewEncoder(cmd.OutOrStdout())
 	enc.SetIndent("", "  ")
@@ -301,15 +312,15 @@ func userLsRepo(lc *localcfg.Config, arg string) (string, error) {
 // one would refuse every repository (the rule the launch gate makes, and it is
 // the same one — a repository outside allow_repos cannot run, so nobody holds a
 // role in it).
-func userLsAllowRepos(ctx context.Context, lc *localcfg.Config) ([]string, error) {
+func userLsAllowRepos(ctx context.Context, lc *localcfg.Config) ([]string, map[string]string, error) {
 	p, found, err := projectPolicyRead(ctx, lc)
 	if err != nil {
-		return nil, policyReadErr(err)
+		return nil, nil, policyReadErr(err)
 	}
 	if !found {
-		return []string{"*"}, nil
+		return []string{"*"}, nil, nil
 	}
-	return p.AllowRepos, nil
+	return p.AllowRepos, p.BitbucketProjectPins, nil
 }
 
 // userKnownRepos is the repositories this machine knows, canonically: the ones
@@ -333,12 +344,16 @@ func userKnownRepos(lc *localcfg.Config) []string {
 // userLsGrants is the document's grants: the node's pairs, in the order they
 // are stored, each with the repositories its scope matches among the known
 // ones.
-func userLsGrants(grants []accesslib.Grant, known []string) []userLsGrant {
+func userLsGrants(ctx context.Context, projects projectpolicy.ProjectResolver, pins map[string]string, grants []accesslib.Grant, known []string) []userLsGrant {
 	out := make([]userLsGrant, 0, len(grants))
 	for _, g := range grants {
-		matches := accesslib.KnownMatches(g.Scope, known)
-		if matches == nil {
-			matches = []string{}
+		matches := []string{}
+		// One at a time, so a failed lookup loses its own repository only.
+		for _, repo := range known {
+			m, err := accesslib.KnownMatchesIn(ctx, projects, pins, g.Scope, []string{repo})
+			if err == nil {
+				matches = append(matches, m...)
+			}
 		}
 		out = append(out, userLsGrant{
 			User:  g.User,
@@ -374,10 +389,13 @@ func userLsLegacy(lc *localcfg.Config) []userLsLegacyMember {
 // role in that repository is left out rather than listed with an empty role: a
 // list of every member with "none" is noise, and the roster above already names
 // them.
-func (d *userLsDoc) effectiveIn(lc *localcfg.Config, grants []accesslib.Grant, allow []string, repo string) {
-	in := accesslib.Input{Grants: grants, Implicit: userImplicitAdmins(lc), AllowRepos: allow}
+func (d *userLsDoc) effectiveIn(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, grants []accesslib.Grant, allow []string, pins map[string]string, repo string) (admitted bool, err error) {
+	in := accesslib.Input{Grants: grants, Implicit: userImplicitAdmins(lc), AllowRepos: allow, ProjectPins: pins}
 	for _, user := range userLsMembers(grants, in.Implicit) {
-		role := accesslib.Effective(in, user, repo)
+		role, err := accesslib.EffectiveIn(ctx, projects, in, user, repo)
+		if err != nil {
+			return false, err
+		}
 		if role == accesslib.RoleNone {
 			continue
 		}
@@ -386,6 +404,8 @@ func (d *userLsDoc) effectiveIn(lc *localcfg.Config, grants []accesslib.Grant, a
 		})
 	}
 	slices.SortFunc(d.Effective, func(a, b userLsEffective) int { return strings.Compare(a.User, b.User) })
+	// The answer printed says whether allow_repos admits it, so ask that too.
+	return projectpolicy.AdmitRepoIn(ctx, projects, allow, pins, repo)
 }
 
 // userLsMembers is every member this command can place: the node's, and the
@@ -406,7 +426,7 @@ func userLsMembers(grants []accesslib.Grant, implicit []string) []string {
 // because a repository it does not admit is one the listing has to name as
 // such: the answer is then nobody's for a reason no grant can change, which is
 // not the sentence a repository nobody's scope covers gets.
-func userLsPrint(w io.Writer, lc *localcfg.Config, node accesslib.Node, doc userLsDoc, repo string, allow []string) error {
+func userLsPrint(w io.Writer, lc *localcfg.Config, node accesslib.Node, doc userLsDoc, repo string, allow []string, admitted bool) error {
 	if !node.Found {
 		// An absent node is both "this installation has not migrated its lists"
 		// and "its lists name no grant" — the two are one state in the database
@@ -453,7 +473,7 @@ func userLsPrint(w io.Writer, lc *localcfg.Config, node accesslib.Node, doc user
 	// scope may well cover it, and "no stored grant covers it" would be false of
 	// exactly that pair. It is also the one place the help text's promise — a
 	// repository outside allow_repos is reported as such — is kept.
-	if !projectpolicy.AdmitRepo(allow, repo) {
+	if !admitted {
 		fmt.Fprintf(w, "  nobody holds a role in %s, and no grant can: %s\n", repo, projectpolicy.NotAdmitted(allow, repo))
 		return nil
 	}

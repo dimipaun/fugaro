@@ -1992,6 +1992,10 @@ type LocalRuns struct {
 	// MaxJobs is how many runs this machine holds at once; 0, the default, is
 	// none, and every launch goes to the cloud.
 	MaxJobs int `yaml:"max_jobs,omitempty"`
+	// Mode and Repos are what a publish writes into the policy node (D4539);
+	// a file that states neither keeps the node's.
+	Mode  projectpolicy.LocalRunsMode            `yaml:"mode,omitempty"`
+	Repos map[string]projectpolicy.LocalRunsMode `yaml:"repos,omitempty"`
 }
 
 // UpdateCheckEnabled reports whether the daily update check and its stderr
@@ -3608,6 +3612,9 @@ func (c *Config) validate() error {
 	}
 	if c.LocalRuns.MaxJobs < 0 {
 		bad("local_runs.max_jobs must not be negative")
+	}
+	if err := (projectpolicy.LocalRuns{Mode: c.LocalRuns.Mode, Repos: c.LocalRuns.Repos}).Valid(); err != nil {
+		bad("%v", err)
 	}
 	if c.Issues != nil {
 		// Zero is refused rather than read as unset: the block's fields are

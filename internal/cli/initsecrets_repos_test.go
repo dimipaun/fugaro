@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
@@ -113,9 +115,9 @@ func TestSecretsStageAdmitCountsAsEnrolled(t *testing.T) {
 	ctx := context.Background()
 	run := func(t *testing.T, node bool) (*secretsRig, *initflow.Result) {
 		t.Helper()
-		view := repoViewOf(t, "bitbucket/acme/app", "bitbucket", checkoutYAML("bitbucket", "oauth", "aurora", ""))
+		view := repoViewOf(t, "acme/app", "bitbucket", checkoutYAML("bitbucket", "oauth", "aurora", ""))
 		r := listRig(t, view)
-		delete(r.e.lc.Repos, "bitbucket/acme/app") // this machine's config lists no such repository
+		delete(r.e.lc.Repos, "acme/app") // this machine's config lists no such repository
 		if node {
 			readNodeFrom(r, bitbucketTokenNode(t, "bitbucket/acme/app"))
 		}
@@ -222,5 +224,71 @@ func TestSecretsStageCountsAStoredProjectWorkflowSecret(t *testing.T) {
 	}
 	if len(cmds) != 1 || !strings.HasSuffix(cmds[0], "secrets set nexus-pass") {
 		t.Errorf("fix lines %q, want the one bare store of nexus-pass", cmds)
+	}
+}
+
+// A failed project lookup is its error, never a "no" and never a missing name.
+func TestProjectLookupFailureIsNotAnAnswer(t *testing.T) {
+	ctx := context.Background()
+	const entry, canon = "bitbucket/acme/core/*", "bitbucket/acme/app"
+	node := &projectpolicy.Policy{AllowRepos: []string{entry}, Profiles: map[string]projectpolicy.Profile{"standard": {}}}
+	lc := &localcfg.Config{Name: "aurora", Repos: map[string]localcfg.Repo{"acme/app": {Provider: "bitbucket"}}}
+	useFakeProjects(t, &fakeProjects{err: errors.New("boom")})
+	if got := doctorBitbucketSharedRepos(ctx, newBBProjects(lc), lc, node); len(got) != 0 {
+		t.Errorf("shared repos %v", got)
+	}
+	projects := newBBProjects(lc)
+	if _, err := admittedByAProfile(ctx, projects, lc, node, canon); err == nil || projects.failure() == nil {
+		t.Errorf("admittedByAProfile: %v", err)
+	}
+	r := newSecretsRig(t, githubOrigin, strings.NewReader(""))
+	r.e.lc.Repos = nil
+	r.stage.node = node
+	if ok, err := r.stage.enrolledRepo(ctx, &secretTarget{repo: "acme/app", provider: "bitbucket"}); ok || err == nil {
+		t.Errorf("enrolledRepo: %v, %v", ok, err)
+	}
+}
+
+func TestSecretsStageProjectLookup(t *testing.T) {
+	secrets := map[string]config.ProjectSecret{config.BitbucketSecret: {AllowDataTo: []string{"acme/core/*"}}}
+	view := repoViewOf(t, "acme/app", "bitbucket", checkoutYAML("bitbucket", "oauth", "aurora", ""))
+	for _, door := range []string{"list", "checkout"} {
+		for _, fail := range []bool{false, true} {
+			f := &fakeProjects{keys: map[string]string{"bitbucket/acme/app": "CORE"}}
+			if fail {
+				f = &fakeProjects{err: errors.New("boom")}
+			}
+			useFakeProjects(t, f)
+			var r *secretsRig
+			if door == "list" {
+				r = listRig(t, view)
+			} else {
+				r = newSecretsRig(t, bitbucketOrigin, strings.NewReader(""))
+			}
+			r.e.lc.ProjectSecrets = secrets
+			r.stage.resolve(context.Background())
+			tg, why := r.stage.tg, r.stage.skip
+			if door == "list" {
+				why = tg.skip
+			}
+			switch {
+			case fail && !strings.Contains(why, "boom"):
+				t.Errorf("%s: a failed lookup skips for %q", door, why)
+			case !fail && (why != "" || !r.stage.scopeIn(tg, config.BitbucketSecret) || !r.stage.scopeLocalIn(tg, config.BitbucketSecret)):
+				t.Errorf("%s: in the project, skip %q, not project scope", door, why)
+			}
+		}
+	}
+}
+
+// A secret only the repository's Bitbucket project admits is stored by name
+// with --project-wide: the bare command looks no project up.
+func TestLeftCommandProjectWide(t *testing.T) {
+	r := listRig(t)
+	r.e.lc.WorkflowSecrets = map[string]config.ProjectSecret{"nexus-pass": {AllowDataTo: []string{"acme/core/*"}}}
+	tg := &secretTarget{repo: "acme/app", provider: "bitbucket", project: projectpolicy.RepoProject{Key: "CORE"}}
+	cmds := r.stage.leftCommands(tg, []string{"nexus-pass"}, nil)
+	if len(cmds) != 1 || !strings.HasSuffix(cmds[0], "secrets set nexus-pass --project-wide") {
+		t.Errorf("fix lines %q, want the --project-wide store of nexus-pass", cmds)
 	}
 }

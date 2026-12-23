@@ -25,6 +25,9 @@ const (
 // localRunsRank orders the modes from the tightest. Absent ranks as off.
 var localRunsRank = map[LocalRunsMode]int{LocalRunsOff: 0, LocalRunsNoSecrets: 1, LocalRunsAll: 2}
 
+// Looser reports whether m lets a local run hold more than o; absent is off.
+func (m LocalRunsMode) Looser(o LocalRunsMode) bool { return localRunsRank[m] > localRunsRank[o] }
+
 // LocalRuns is the node's local_runs block.
 type LocalRuns struct {
 	Mode LocalRunsMode `json:"mode,omitempty"`
@@ -93,22 +96,31 @@ func decodeLocalRuns(raw json.RawMessage, strict bool) (*LocalRuns, error) {
 	if err := dec.Decode(&l); err != nil {
 		return nil, fmt.Errorf("projectpolicy: local_runs: %w", err)
 	}
-	if _, ok := localRunsRank[l.Mode]; !ok && l.Mode != "" {
-		return nil, fmt.Errorf("projectpolicy: local_runs.mode %q: use off, no-secrets or all", l.Mode)
-	}
-	for repo, mode := range l.Repos {
-		// repo_images' key rule: a key no lookup reaches would lose its tightening.
-		if provider, path, ok := strings.Cut(repo, "/"); !ok || !task.ValidProvider(provider) || !canonicalRepoPath(path) {
-			return nil, fmt.Errorf("projectpolicy: local_runs.repos[%s]: use <provider>/<owner>/<name>, as github/acme/app", repo)
-		}
-		if _, ok := localRunsRank[mode]; !ok {
-			return nil, fmt.Errorf("projectpolicy: local_runs.repos[%s] %q: use off, no-secrets or all", repo, mode)
-		}
+	if err := l.Valid(); err != nil {
+		return nil, fmt.Errorf("projectpolicy: %w", err)
 	}
 	if l.Mode == "" && len(l.Repos) == 0 {
 		return nil, nil
 	}
 	return &l, nil
+}
+
+// Valid refuses a mode that is none of the three and a repository key no lookup
+// reaches.
+func (l LocalRuns) Valid() error {
+	if _, ok := localRunsRank[l.Mode]; !ok && l.Mode != "" {
+		return fmt.Errorf("local_runs.mode %q: use off, no-secrets or all", l.Mode)
+	}
+	for repo, mode := range l.Repos {
+		// repo_images' key rule: a key no lookup reaches would lose its tightening.
+		if provider, path, ok := strings.Cut(repo, "/"); !ok || !task.ValidProvider(provider) || !canonicalRepoPath(path) {
+			return fmt.Errorf("local_runs.repos[%s]: use <provider>/<owner>/<name>, as github/acme/app", repo)
+		}
+		if _, ok := localRunsRank[mode]; !ok {
+			return fmt.Errorf("local_runs.repos[%s] %q: use off, no-secrets or all", repo, mode)
+		}
+	}
+	return nil
 }
 
 // LocalRunsFor is the effective mode of the repository named canonically: the

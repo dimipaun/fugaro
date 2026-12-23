@@ -4796,6 +4796,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// that does not exist is worse than no variable at all.
 		set["FUGARO_INPUTS_DIR"] = filepath.Join(r.d.WorkDir, inputsDir)
 	}
+	// An upstream's published versions. In Set, so every stage and command
+	// gets them; setup does not (provisionEnv). task.Parse bounds the values.
+	for _, in := range r.spec.PublicationInputs {
+		set[runstore.PublicationEnvName(in.Name)] = in.Version
+	}
 	for k, v := range gitops.IdentityFor(r.identity) {
 		set[k] = v
 	}
@@ -5264,7 +5269,8 @@ func (r *run) systemPromptData() PromptData {
 		// The brief is the coder's, and "implement" is one of its stages: the
 		// answer is the coder's own model, never a review stage's, which is
 		// why denyBinaryReads' review half cannot reach it (D2014).
-		NoImageReads: r.denyBinaryReads("implement")}
+		NoImageReads:      r.denyBinaryReads("implement"),
+		PublicationInputs: r.spec.PublicationInputs}
 	if r.follow != nil {
 		pd.FollowUp = followup.SystemPromptLines(r.promptData())
 	}

@@ -3266,12 +3266,12 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // A node that is not there at all has no list to read, and this run's own
 // publish is what seeds one from the repositories this config lists
 // (publishAllowRepos seeds a node that is absent).
-func admittedByAProfile(ctx context.Context, r projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
-	if len(lc.Profiles) == 0 {
-		return false, nil
+func admittedByAProfile(ctx context.Context, projects projectpolicy.ProjectResolver, lc *localcfg.Config, node *projectpolicy.Policy, canonical string) (bool, error) {
+	if node != nil {
+		admitted, err := projectpolicy.AdmitRepoIn(ctx, projects, node.AllowRepos, node.BitbucketProjectPins, canonical)
+		if err != nil || !admitted {
+			return false, err
+		}
 	}
-	if node == nil {
-		return true, nil
-	}
-	return projectpolicy.AdmitRepoIn(ctx, r, node.AllowRepos, node.BitbucketProjectPins, canonical)
+	return len(lc.Profiles) > 0, nil
 }

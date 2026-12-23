@@ -56,7 +56,7 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 		return err
 	}
 	_, keys := reposViewLocalOf(env.lc)
-	view := &reposView{}
+	view := &reposView{Allow: allow}
 	for _, name := range reposViewRowNames(allow, keys) {
 		view.Repos = append(view.Repos, reposViewRowOf(ctx, env.lc, cat, imap, projectBase, name, keys[name], allow))
 	}

@@ -253,7 +253,7 @@ const (
 	// release refuses (internal/cli/update_lift.go, docs/repo-override-rulings
 	// D3305): it reads the repositories update can list and prints one line
 	// per finding. It migrates nothing and writes nothing to the project; its
-	// one edit takes the retired agent.auth out of a local checkout.
+	// one edit removes the retired auth key from a local checkout.
 	Lift = "lift"
 	// ReposMove moves the local repo settings file and the published object to
 	// the names this release reads (internal/cli/update_repos_move.go). It comes
