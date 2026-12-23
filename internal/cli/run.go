@@ -532,6 +532,9 @@ type runOptions struct {
 	// is what it resolved to (D4877).
 	publicationFrom   []string
 	publicationInputs []task.PublicationInput
+	// releaseBump is --release-bump, repeatable: the inputs a follow-up
+	// replaces the pin of (D4947).
+	releaseBump []string
 }
 
 func newRunCmd() *cobra.Command {
@@ -645,6 +648,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
 	f.StringArrayVar(&o.publish, "publish", nil, "publish this publication of the workflow (fugaro.yaml publications) once the run is ready: repeatable. A follow-up keeps its pull request's list unless it names its own")
 	f.StringArrayVar(&o.publicationFrom, "publication-from", nil, "build against a version an earlier run published, as <run-id>:<name>: repeatable. The name must be published or reused in that run's record. A follow-up keeps its pull request's list unless it names its own")
+	f.StringArrayVar(&o.releaseBump, "release-bump", nil, "replace a publication input's pin with its upstream's released version, by publication name: repeatable, with --pr and no TEXT. The upstream is added to --context; before the release the run ends release_pending, so run it again")
 	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
 	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
@@ -665,7 +669,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "publish", "publication-from", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "draft", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "publish", "publication-from", "release-bump", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -966,6 +970,17 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	if cmd.Flags().Changed("owner-ruled") && !prSet {
 		return userErr("--owner-ruled needs --pr: it answers the findings the last run on that pull request left for you")
 	}
+	// --release-bump's refusals that need no read (R13).
+	if cmd.Flags().Changed("release-bump") {
+		switch {
+		case !prSet:
+			return userErr("--release-bump needs --pr: it replaces a pull request's pin")
+		case text != "" || o.reviewRun != "":
+			return userErr("--release-bump takes no brief, as the run only replaces the pin: drop the TEXT, --task-file or --review-run")
+		case len(o.publicationFrom) > 0:
+			return userErr("--release-bump keeps the pull request's inputs; drop --publication-from")
+		}
+	}
 	// --change-set, judged here with the flags above and for the same reason:
 	// every refusal below is the caller's own text, costs no cloud call and
 	// leaves nothing behind. It is a launch of its own — one run per
@@ -1111,6 +1126,9 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				}
 				if len(o.publicationFrom) > 0 {
 					return userErr("--publication-from: a review run takes no publication; drop the flag")
+				}
+				if len(o.releaseBump) > 0 {
+					return userErr("--release-bump: --recipe %s reviews a pull request and changes no pin; drop one of them", rr.Name)
 				}
 				if lo, hi, ok := recipe.ReviewPRRange(rr.Name); ok {
 					if n := len(o.pr); n < lo || n > hi {

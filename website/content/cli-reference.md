@@ -3312,6 +3312,9 @@ follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
 
+A craft's output limit inherits as its model does, and only the installation's
+own config sets it: fugaro settings set crafts.<craft>.max_output_tokens N.
+
 The read is offline: it reads this checkout's fugaro.yaml, the installation's
 own config and the project layer file the last cloud read cached, and reaches
 no bucket, no database and no host.
@@ -9488,6 +9491,7 @@ Flags:
 | `--recipe` | string | "" | no | the recipe (task loop) to run: .fugaro/recipes/NAME.yaml, the project's, or the catalog's (ab-judge, commit-reports, default, escalate, lint-fix, merge-judge, pick, premium, rebase, review-only, run-digest, solo, standard, test-and-fix, troubleshoot); default: agent.recipe in fugaro.yaml, else default; a follow-up (--pr) keeps its previous run's |
 | `--ref` | string | "" | no | base branch or ref the run is cut from (default: the branch this checkout is on, when origin has it and it is not the base branch; else the base branch (fugaro.yaml git.base_branch, then the local config's, then the project's base_branch, then main)) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--release-bump` | stringArray | `[]` | no | replace a publication input's pin with its upstream's released version, by publication name: repeatable, with --pr and no TEXT. The upstream is added to --context; before the release the run ends release_pending, so run it again |
 | `--repo` | stringArray | `[]` | no | repository as owner/name, or a path inside its checkout (default: this checkout's origin); repeatable only with --change-set, which launches one run per repository named, 2 to 5, or --fan-out |
 | `--repo-glob` | stringArray | `[]` | no | with --fan-out, every repository of the project matching this pattern (x/* is every repository of owner x); repeatable |
 | `--retry` | string | "" | no | launch the stored task of RUN (a full run ID, or <repo-slug>/<run-id>) that never started: a run that already started is refused with nothing launched, which names the way on from the run's own record — the pull request to continue, a new run once it has ended without one, or the wait while it is still going; a run an ending names is never launched, since the bucket cannot vouch for which run an ending means |
@@ -9908,7 +9912,7 @@ reported as one that could not be read (limits_read false) rather than as a chai
 that bounds nothing (limits_read true, an empty limits).
 
 --json prints {version, repo, run, status, outcome, pr, chain, run_count,
-enforced, limits_read, limits[], halt}: status is the run as runs ls judges
+enforced, limits_read, limits[], halt, waits_on[], bumped[]}: status is the run as runs ls judges
 it, outcome the record's ending (absent while the run is going) and pr the
 pull request the run is on (absent when there is none), each limit a
 {dimension, limit, used, remaining, source} whose amounts are in the
