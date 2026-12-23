@@ -16,14 +16,14 @@ func TestResidentFenceComparesInputRepoPR(t *testing.T) {
 	spec.PublicationInputs = []orchestrator.PublicationInput{in}
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 	ts.PublicationInputs = []task.PublicationInput{taskInput(in)}
-	if err := residentRunIsTheItems(spec, "acme-app", ts); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err != nil {
 		t.Fatal(err)
 	}
 	repo, pr := taskInput(in), taskInput(in)
 	repo.Repo, pr.PR = "acme/other", 8
 	for name, other := range map[string]task.PublicationInput{"another repo": repo, "another pr": pr} {
 		ts.PublicationInputs = []task.PublicationInput{other}
-		if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "publication inputs") {
+		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "publication inputs") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
