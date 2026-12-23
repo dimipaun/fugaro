@@ -1074,9 +1074,9 @@ func TestUpdateKeepsAProfileJobWhoseEntryThePolicyStoppedNaming(t *testing.T) {
 		}
 	}
 
-	// The run has ended and its row has left the state: the update finds the job
-	// by its labels alone and retires it, in one update.
-	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t)}
+	// The run has ended: the row the first update kept is still in the state,
+	// and this update retires the job and removes it — the wait the first
+	// update's line named.
 	r.run.SetState(exec, backend.StateSucceeded)
 	out, errOut, err := executeStdin(t, "aurora\n", "update")
 	if err != nil {
