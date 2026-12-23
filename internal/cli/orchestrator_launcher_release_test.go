@@ -16,7 +16,7 @@ func TestResidentFenceRefusesReleaseBump(t *testing.T) {
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 	ts.PublicationInputs = []task.PublicationInput{taskInput(spec.PublicationInputs[0])}
 	ts.ReleaseBump = []task.ReleaseBump{{Name: "api"}}
-	if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "a release bump") {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "a release bump") {
 		t.Fatal(err)
 	}
 }

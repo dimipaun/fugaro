@@ -118,14 +118,14 @@ func TestResidentFenceRefusesForeignInputs(t *testing.T) {
 	spec.PublicationInputs = []orchestrator.PublicationInput{in}
 	ts := residentStoredTask(spec, "dana@example.com", "20261117-050000-abcd")
 	ts.PublicationInputs = []task.PublicationInput{taskInput(in)}
-	if err := residentRunIsTheItems(spec, "acme-app", ts); err != nil {
+	if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err != nil {
 		t.Fatal(err)
 	}
 	other := taskInput(in)
 	other.Version = "9.9.9"
 	for name, inputs := range map[string][]task.PublicationInput{"another version": {other}, "none": nil} {
 		ts.PublicationInputs = inputs
-		if err := residentRunIsTheItems(spec, "acme-app", ts); err == nil || !strings.Contains(err.Error(), "publication inputs") {
+		if err := residentRunIsTheItems(spec, "acme-app", ts, nil); err == nil || !strings.Contains(err.Error(), "publication inputs") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
