@@ -110,6 +110,26 @@ var singleMeta = map[string]Meta{
 		Type:        TypeString,
 		Format:      FormatBranch,
 	},
+	"local_runs.max_jobs": {
+		Label:       "Local runs at once",
+		Description: "How many runs this machine holds itself; 0 sends every run to the cloud.",
+		Group:       GroupRuns,
+		Type:        TypeInt,
+		Min:         "0",
+	},
+	"local_runs.mode": {
+		Label:       "Local runs",
+		Description: "What a run on a person's own machine may hold: nothing runs, no secrets, or all.",
+		Group:       GroupRuns,
+		Type:        TypeEnum,
+		Enum:        []string{"off", "no-secrets", "all"},
+	},
+	"local_runs.repos.*": {
+		Label:       "Local runs per repository",
+		Description: "Repositories held to a tighter local mode than the project's.",
+		Group:       GroupRuns,
+		Type:        TypeString,
+	},
 	"max_parallel": {
 		Label:       "Runs at once",
 		Description: "How many runs this machine may have running at the same time.",

@@ -362,6 +362,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := refuseContinueInAnAgentSession(agent, old, pol); err != nil {
 			return err
 		}
+		if err := refuseLocalRunsInAnAgentSession(agent, old, pol); err != nil {
+			return err
+		}
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -513,6 +516,24 @@ func refuseContinueInAnAgentSession(agent string, old, new *projectpolicy.Policy
 		return nil
 	}
 	return userErr("nothing was published: this publish adds extra-usage spend (%s), which is the owner's own step: %s",
+		policyCeilingNames(widening), initflow.AgentRefusal(agent))
+}
+
+// refuseLocalRunsInAnAgentSession keeps what a laptop may hold the owner's to
+// widen (D4539), managed project or not. No node is off, so a first publish
+// that states a mode widens too.
+func refuseLocalRunsInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	if old == nil {
+		old = &projectpolicy.Policy{}
+	}
+	widening := slices.DeleteFunc(policyLoosening(old, new), func(c policyCeiling) bool { return !settingsLocalRunsModeKey(c.Member) })
+	if len(widening) == 0 {
+		return nil
+	}
+	return userErr("nothing was published: this publish widens what a laptop may hold (%s), which is the owner's own step: %s",
 		policyCeilingNames(widening), initflow.AgentRefusal(agent))
 }
 
@@ -1400,6 +1421,10 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedPersonalTokens = old.PersonalWorkspaceTokens
 	}
 	personalTokens := lc.PersonalWorkspaceTokensEffective(publishedPersonalTokens)
+	var publishedLocalRuns *projectpolicy.LocalRuns
+	if old != nil {
+		publishedLocalRuns = old.LocalRuns
+	}
 	// The pools' subscription switch is kept by the triage switch's rule (F22,
 	// D1636), and the cost of the other reading is that switch's: the member is
 	// what makes a pool of two or more subscriptions serve anything at all
@@ -1507,6 +1532,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		BakeRepos:               bakeRepos,
 		Triage:                  triage,
 		ReviewAgainstTask:       reviewAgainstTask,
+		LocalRuns:               localRunsForPublish(lc, publishedLocalRuns),
 		PersonalWorkspaceTokens: personalTokens,
 		Orchestrator:            orchestrator,
 		SubscriptionSpread:      spread,
@@ -3658,6 +3684,14 @@ func policyLines(p *projectpolicy.Policy) map[string]string {
 		"accounts":              accountsText(p),
 		"review_floor":          reviewFloorText(p),
 		"reports_commit":        reportsCommitText(p),
+	}
+	if l := p.LocalRuns; l != nil {
+		if l.Mode != "" {
+			out["local_runs.mode"] = string(l.Mode)
+		}
+		for repo, mode := range l.Repos {
+			out["local_runs.repos."+repo] = string(mode)
+		}
 	}
 	// The mobile block is the one member whose source is neither this machine's
 	// config nor the node it replaces: a publish writes the node's own block

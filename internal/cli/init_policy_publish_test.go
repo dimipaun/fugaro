@@ -20,6 +20,7 @@ import (
 	yaml "gopkg.in/yaml.v3"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -27,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -4071,5 +4073,179 @@ func TestPolicyDriftStillSeesEnforce(t *testing.T) {
 func TestPolicyDriftNoBudgetBlock(t *testing.T) {
 	if d := driftOfMode("", ""); len(d) != 1 {
 		t.Fatalf("a node with no mode must still drift: %v", d)
+	}
+}
+
+// localRunsNodeOf is a policy that carries only a local_runs block.
+func localRunsNodeOf(mode projectpolicy.LocalRunsMode, repos projectpolicy.LocalRunsRepos) *projectpolicy.Policy {
+	p := &projectpolicy.Policy{}
+	if mode != "" || repos != nil {
+		p.LocalRuns = &projectpolicy.LocalRuns{Mode: mode, Repos: repos}
+	}
+	return p
+}
+
+// TestRaisingLocalRunsModeIsLoosening: absent is off, so every step up takes
+// the loosening fence and every step down, removal included, does not.
+func TestRaisingLocalRunsModeIsLoosening(t *testing.T) {
+	steps := []projectpolicy.LocalRunsMode{"", projectpolicy.LocalRunsNoSecrets, projectpolicy.LocalRunsAll}
+	for i, was := range steps {
+		for j, now := range steps {
+			got := policyLoosening(localRunsNodeOf(was, nil), localRunsNodeOf(now, nil))
+			var members []string
+			for _, c := range got {
+				if strings.HasPrefix(c.Member, "local_runs") {
+					members = append(members, c.Member)
+				}
+			}
+			if (j > i) != (len(members) == 1) {
+				t.Errorf("%q -> %q: %v", was, now, members)
+			}
+		}
+	}
+}
+
+// TestLocalRunsModeRepoTightensOnly: lifting a repository's tightening is a
+// loosening, and a file silent about a repository keeps the node's entry.
+func TestLocalRunsModeRepoTightensOnly(t *testing.T) {
+	const repo = "github/acme/my.app"
+	old := localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsOff})
+	for _, now := range []*projectpolicy.Policy{
+		localRunsNodeOf(projectpolicy.LocalRunsAll, nil),
+		localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{repo: projectpolicy.LocalRunsAll}),
+	} {
+		if got := policyLoosening(old, now); len(got) != 1 || got[0].Member != "local_runs.repos."+repo {
+			t.Errorf("lifting the entry: %v", got)
+		}
+	}
+	lc := &localcfg.Config{LocalRuns: localcfg.LocalRuns{Repos: map[string]projectpolicy.LocalRunsMode{"github/acme/other": projectpolicy.LocalRunsOff}}}
+	got := localRunsForPublish(lc, old.LocalRuns)
+	if got.Mode != projectpolicy.LocalRunsAll || got.Repos[repo] != projectpolicy.LocalRunsOff || got.Repos["github/acme/other"] != projectpolicy.LocalRunsOff {
+		t.Errorf("a file silent about a repository dropped its entry: %+v", got)
+	}
+}
+
+// TestLocalRunsModeOperatorOnly: a coding agent's session may tighten the mode
+// and never raise it (from off included), and may set this machine's cap.
+func TestLocalRunsModeOperatorOnly(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	before := readFileString(t, path)
+	out, _, err := execute(t, "settings", "set", "local_runs.mode", "no-secrets")
+	settingsKeptWriteIsRefused(t, err, out, "local_runs.mode", "what a laptop may hold")
+	if readFileString(t, path) != before {
+		t.Error("the refused write changed the config")
+	}
+	for _, args := range [][]string{
+		{"local_runs.max_jobs", "8"},
+		{"local_runs.repos.github/acme/my.app", "off"},
+	} {
+		if out, _, err := execute(t, "settings", "set", args[0], args[1]); err != nil {
+			t.Fatalf("settings set %v: %v\n%s", args, err, out)
+		}
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lc.LocalRuns.MaxJobs != 8 || lc.LocalRuns.Repos["github/acme/my.app"] != projectpolicy.LocalRunsOff {
+		t.Errorf("local_runs = %+v", lc.LocalRuns)
+	}
+}
+
+// TestLocalRunsModeShownPerRepository: the repository's row is what the node
+// holds that repository to.
+func TestLocalRunsModeShownPerRepository(t *testing.T) {
+	r := &settingsRead{node: localRunsNodeOf(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsRepos{"github/acme/app": projectpolicy.LocalRunsOff})}
+	row, _ := settings.Lookup("local_runs.mode")
+	for name, want := range map[string]string{"Acme/App": "off", "acme/other": "all"} {
+		if got := r.localRunsRepoRow(setting{}, row, repoRead{name: name}); got.Value != want {
+			t.Errorf("%s: %q, want %q", name, got.Value, want)
+		}
+	}
+}
+
+// TestLocalRunsModeAgentPublishRefused: an explicit publish is no way around
+// the session's refusal, a first publish included.
+func TestLocalRunsModeAgentPublishRefused(t *testing.T) {
+	const repo = "github/acme/app"
+	node := func(mode projectpolicy.LocalRunsMode, own projectpolicy.LocalRunsMode) *projectpolicy.Policy {
+		return localRunsNodeOf(mode, projectpolicy.LocalRunsRepos{repo: own})
+	}
+	for name, tc := range map[string]struct{ old, new *projectpolicy.Policy }{
+		"mode raised":   {localRunsNodeOf("", nil), localRunsNodeOf(projectpolicy.LocalRunsNoSecrets, nil)},
+		"entry lifted":  {node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff), node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsAll)},
+		"first publish": {nil, localRunsNodeOf(projectpolicy.LocalRunsAll, nil)},
+	} {
+		if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", tc.old, tc.new); err == nil {
+			t.Errorf("%s: not refused", name)
+		}
+		if err := refuseLocalRunsInAnAgentSession("", tc.old, tc.new); err != nil {
+			t.Errorf("%s: the owner was refused: %v", name, err)
+		}
+	}
+	if err := refuseLocalRunsInAnAgentSession("CLAUDECODE", nil, localRunsNodeOf(projectpolicy.LocalRunsOff, nil)); err != nil {
+		t.Errorf("publishing off was refused: %v", err)
+	}
+	lines := policyLines(node(projectpolicy.LocalRunsAll, projectpolicy.LocalRunsOff))
+	if lines["local_runs.mode"] != "all" || lines["local_runs.repos."+repo] != "off" {
+		t.Errorf("the diff leaves local_runs out: %v", lines)
+	}
+}
+
+// TestLocalRunsModeExplicitPublishInAgentSession: the fence is on the command.
+func TestLocalRunsModeExplicitPublishInAgentSession(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: all\n")
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session's first publish of local_runs was not refused: %v", err)
+	}
+}
+
+// TestLocalRunsModeRepoEntryStepsAndFence: a repository's entry owes the
+// publish however its name is spelled, and a session may state "off" only.
+func TestLocalRunsModeRepoEntryStepsAndFence(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	agentSession(t)
+	for _, repo := range []string{"github/acme/app", "github/acme/my.app"} {
+		key := "local_runs.repos." + repo
+		steps := apply.WriteSteps(apply.Change{Kind: apply.Setting, Key: key}, writersTableStore(settingsLayerLocal))
+		if !slices.Equal(steps, []string{initflow.Policy}) {
+			t.Errorf("%s owes %v, want the policy step", key, steps)
+		}
+		before := readFileString(t, path)
+		out, _, err := execute(t, "settings", "set", key, "all")
+		settingsKeptWriteIsRefused(t, err, out, key, "what a laptop may hold")
+		if readFileString(t, path) != before {
+			t.Errorf("%s: the refused write changed the config", key)
+		}
+		if out, _, err := execute(t, "settings", "set", key, "off", "--no-apply"); err != nil {
+			t.Errorf("%s off: %v\n%s", key, err, out)
+		}
+	}
+}
+
+// TestLocalRunsModeAgentPublishRaisesExistingNode: the fence reads the node.
+func TestLocalRunsModeAgentPublishRaisesExistingNode(t *testing.T) {
+	f := newProjectFixture(t, "")
+	withStorageEndpoint(t, f)
+	rewriteProjectConfig(t, f, "local_runs:\n  mode: no-secrets\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the owner's publish: %v\n%s", err, out)
+	}
+	before := nodeOf(t, f.db)
+	// The publish moved local_runs to the local half, so the owner's own write
+	// is what states the raise there.
+	if out, _, err := execute(t, "settings", "set", "local_runs.mode", "all", "--no-apply"); err != nil {
+		t.Fatalf("the owner's write: %v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := executeStdin(t, "", "project", "policy", "publish"); err == nil || !strings.Contains(err.Error(), "what a laptop may hold") {
+		t.Fatalf("an agent session raised the mode: %v", err)
+	}
+	if nodeOf(t, f.db) != before {
+		t.Error("the refused publish moved the node")
 	}
 }
