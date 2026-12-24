@@ -29,19 +29,15 @@ func TestOpenBreakerNamesTheQuestion(t *testing.T) {
 		t.Fatal("OpenBreaker named a decision that is not the breaker's")
 	}
 
-	// The streak's question is the pause, and it names its own id.
-	var b orchestrator.Breaker
-	for range orchestrator.BreakerThreshold {
-		b.Observe(orchestrator.CycleEmpty)
-	}
-	op, ok := b.Decision(s, now)
+	// The breaker's question is the pause, and it names its own id.
+	op, ok := orchestrator.WorkspaceDecision(s, now, "the workspace is stopped")
 	if !ok {
-		t.Fatal("the tripped breaker raised no question")
+		t.Fatal("the refusal raised no question")
 	}
 	s = o6Apply(t, s, op, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 	d, ok := orchestrator.OpenBreaker(s, now)
 	if !ok || d.ID != op.Decision.ID {
-		t.Fatalf("OpenBreaker named %q, want the streak's %q (ok %v)", d.ID, op.Decision.ID, ok)
+		t.Fatalf("OpenBreaker named %q, want %q (ok %v)", d.ID, op.Decision.ID, ok)
 	}
 
 	// A person's answer ends it, and the resolved decision is no longer named.
@@ -59,8 +55,7 @@ func TestOpenBreakerNamesTheQuestion(t *testing.T) {
 // cannot outlive the pause it is about.
 func TestOpenBreakerLiftsAWorkspaceQuestionAtItsWindow(t *testing.T) {
 	now := o6Now()
-	var b orchestrator.Breaker
-	op, ok := b.WorkspaceDecision(o6Node(t, now), now, "the workspace is stopped")
+	op, ok := orchestrator.WorkspaceDecision(o6Node(t, now), now, "the workspace is stopped")
 	if !ok {
 		t.Fatal("the workspace's refusal raised no question")
 	}
@@ -109,14 +104,10 @@ func TestBriefLeadsWithAnOpenBreaker(t *testing.T) {
 	now := o6Now()
 	asked := now.Add(-14 * 24 * time.Hour)
 
-	var b orchestrator.Breaker
-	for range orchestrator.BreakerThreshold {
-		b.Observe(orchestrator.CycleEmpty)
-	}
-	op, ok := b.Decision(o6Node(t, asked), asked)
-	if !ok {
-		t.Fatal("the tripped breaker raised no question")
-	}
+	op := orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
+		ID:       orchestrator.BreakerDecisionID + "-20261024T120000Z",
+		Question: "Stopped starting work. What should it do?", WaitingOn: orchestrator.OnPerson,
+	}}
 	s := o6Apply(t, o6Node(t, asked), op, orchestrator.Actor{Class: orchestrator.Daemon, Now: asked})
 
 	brief := orchestrator.Brief{State: s, Now: now}.String()
@@ -155,7 +146,7 @@ func TestBriefLeadsWithAnOpenBreaker(t *testing.T) {
 	}
 
 	// A workspace's question is the pause only inside its window.
-	wop, ok := b.WorkspaceDecision(o6Node(t, asked), asked, "the workspace is stopped")
+	wop, ok := orchestrator.WorkspaceDecision(o6Node(t, asked), asked, "the workspace is stopped")
 	if !ok {
 		t.Fatal("the workspace's refusal raised no question")
 	}

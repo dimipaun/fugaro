@@ -792,10 +792,8 @@ func retry(out MergeOutcome) MergeOutcome {
 // launcher that took a request whose job never wrote a record leaves a review
 // launched and never recorded, and a run whose job died leaves a record that
 // never reaches a terminal status. Retrying those asks nobody and names no item,
-// and nothing else ends them: the cycles that retry one are cycles in flight and
-// not empty ones, so the breaker does not reach them either (outcome,
-// Report.Waited) — that pause is the daemon's answer to a loop that spins, and
-// this is a daemon waiting on a reading. So the wait is bounded in time instead,
+// and nothing else ends them: the cycles that retry one are cycles in flight
+// (outcome, Report.Waited). So the wait is bounded in time instead,
 // and the item's own question is what a person gets when the bound is past.
 //
 // The window is measured from the first cycle that retried the wait at the head
@@ -918,8 +916,8 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// below passes (launch_uncovered is only read for the two launches). So
 		// the pause is read here, at the head of the rung that merges, and the
 		// cycle asks nobody about a stop the person placed themselves: it is a
-		// wait and not a cycle that did nothing, which is what keeps a hold from
-		// reaching the breaker (outcome, Report.Waited).
+		// wait and not a cycle that did nothing, so a hold reads
+		// as in flight (outcome, Report.Waited).
 		return LadderWaiting, nil
 	}
 	launches, err := s.launches(ctx, item.ID, read.HeadSHA)
@@ -1043,8 +1041,7 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// arrives is what boundRetry bounds: past mergeRetryWindow the wait stops
 		// being retried and is a person's like any other refusal, which is what
 		// keeps a stuck reading from cycling for ever and naming nobody. Nothing
-		// else ends such a wait: the cycles that retry one read as in flight and
-		// not as cycles that did nothing, so the breaker is not what reaches them
+		// else ends such a wait: the cycles that retry one read as in flight
 		// (outcome, Report.Waited).
 		if !out.Retry {
 			if op, n, ok := mergeQuestionOp(st, item, mergeQuestion(item, out)); ok {
@@ -1101,7 +1098,7 @@ func (s BeyondSeams) merge(ctx context.Context, item WorkItem, step escalation.S
 		// item at rung 3 with rung 3, and ladderReentrant enters that rung every
 		// cycle because the sequence is one — so the hook reads the same merged
 		// pull request on every tick of the daemon's life, polling the host and
-		// holding the breaker's streak at progress (D1228). Cancelled and not
+		// reporting progress (D1228). Cancelled and not
 		// done because the state's table has no failed or blocked item reaching
 		// done (state.go's CanMoveTo, the spec's own table): queued is the only
 		// other phase it allows from there, and that one would hand the merged

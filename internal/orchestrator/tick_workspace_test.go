@@ -6,8 +6,8 @@ package orchestrator_test
 // package reads it: whether a record that carries one is a refusal the
 // workspace's credentials service answered is ee/'s rule, asked through the
 // workspace seam. What is pinned here is what the core does with the answer —
-// the cycle asks a person at once instead of spending BreakerThreshold more
-// attempts into the same refusal, the question is the breaker's own
+// the cycle asks a person at once instead of spending more
+// attempts into the same refusal, the question is a pause's
 // (waiting_on: person, the id the daemon alone may write), the pause is the one
 // Plan already refuses over, and it lifts itself after WorkspacePauseWindow.
 //
@@ -71,7 +71,7 @@ func workspaceQueue(t *testing.T, now time.Time, runID string) (orchestrator.Sta
 
 // TestAWorkspaceRefusalPausesTheQueueAtOnce is O19's red step and D2022 (a):
 // one run came back refused by the workspace, and the daemon stops starting
-// work in the same cycle it folded it rather than after BreakerThreshold more
+// work in the same cycle it folded it rather than after more
 // attempts — each of those an item's approval — into a refusal that already
 // said what it had to say. The pause is not a mechanism of its own: it is the
 // breaker's question on the node, which is what Plan already refuses over.
@@ -82,7 +82,6 @@ func TestAWorkspaceRefusalPausesTheQueueAtOnce(t *testing.T) {
 	s, runs := workspaceQueue(t, now, runID)
 
 	h := newHarness(t, s, now, "20261107-090001-beef")
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 
 	rep := h.step()
@@ -126,7 +125,6 @@ func TestARefusedRunWhoseWriteFailsIsAskedAboutOnTheRetry(t *testing.T) {
 		s, _ := workspaceQueue(t, now, runID)
 
 		h := newHarness(t, s, now, "20261107-090001-beef")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		h.tick.Store = &refusingStore{Store: h.node}
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 
@@ -168,7 +166,6 @@ func TestARefusedRunWhoseWriteFailsIsAskedAboutOnTheRetry(t *testing.T) {
 		s, _ := workspaceQueue(t, now, runID)
 
 		h := newHarness(t, s, now, "20261107-090001-beef")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		h.tick.Store = &refusingStore{Store: h.node, allowed: 1}
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 
@@ -230,7 +227,6 @@ func TestNRefusalsAcrossNWindowsLeaveTheNodeBounded(t *testing.T) {
 		intents = append(intents, it)
 	}
 	h := newHarness(t, tickState(t, now, items, intents), now)
-	h.tick.Breaker = &orchestrator.Breaker{}
 
 	for k := range refusals {
 		h.tick.Now = clockAt(now.Add(time.Duration(k) * orchestrator.WorkspacePauseWindow))
@@ -289,7 +285,6 @@ func TestAWorkspaceRefusalRaisesOnePersonDecision(t *testing.T) {
 	s, _ := workspaceQueue(t, now, runID)
 
 	h := newHarness(t, s, now, "20261107-090001-beef")
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "cap")}
 	h.step()
 
@@ -369,7 +364,6 @@ func TestAWorkspaceRefusalLeavesAnAuditLine(t *testing.T) {
 	// pause is the node's question and the trip has already landed.
 	t.Run("a log that cannot be written does not lift the pause", func(t *testing.T) {
 		h := newHarness(t, s, now, "20261107-090001-beef")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		h.tick.Audit = mustAudit(t, refusingPatchDB{}, clockAt(now))
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "settle")}
 		if _, err := h.tick.Step(context.Background()); err == nil {
@@ -389,20 +383,19 @@ func (refusingPatchDB) Patch(context.Context, string, map[string]any) error {
 	return errors.New("the database refused the append")
 }
 
-// TestAnOrdinaryRefusalStillCountsTowardTheBreaker: the marker is not the
+// TestAnOrdinaryRefusalDoesNotPause: the marker is not the
 // refusal. A build whose seam does not claim the record — the untagged default,
 // and any build whose rule the marker fails — folds it as the ordinary refusal
-// O6's rule already counts: the attempt is spent, the item is not relaunched,
+// O6's rule already applies: the attempt is spent, the item is not relaunched,
 // and the queue carries on to the next item. Nothing pauses early, and nothing
 // pauses that would not have paused before this task.
-func TestAnOrdinaryRefusalStillCountsTowardTheBreaker(t *testing.T) {
+func TestAnOrdinaryRefusalDoesNotPause(t *testing.T) {
 	orchestrator.ResetWorkspace(t)
 	now := o6Now()
 	const runID = "20261107-090000-abcd"
 	s, _ := workspaceQueue(t, now, runID)
 
 	h := newHarness(t, s, now, "20261107-090001-beef")
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 	rep := h.step()
 
@@ -418,26 +411,6 @@ func TestAnOrdinaryRefusalStillCountsTowardTheBreaker(t *testing.T) {
 	}
 	if w, ok := got.Item("wi-2"); !ok || w.Phase != orchestrator.PhaseRunning {
 		t.Errorf("the item beside the refusal is %+v, want the launch the queue carried on with", w)
-	}
-
-	// O6's rule is the one that still governs: three cycles that do nothing
-	// raise the streak's own question, which is not the workspace's — so a
-	// refusal the build did not claim neither pauses early nor spends the guard.
-	quiet := stuckHarness(t, now)
-	quiet.tick.Breaker = &orchestrator.Breaker{}
-	for range orchestrator.BreakerThreshold - 1 {
-		quiet.step()
-		if n := len(quiet.state().Decisions); n != 0 {
-			t.Fatalf("the breaker asked before its threshold: %+v", quiet.state().Decisions)
-		}
-	}
-	quiet.step()
-	raised := quiet.state().Decisions
-	if len(raised) != 1 || !strings.HasPrefix(raised[0].ID, orchestrator.BreakerDecisionID+"-") {
-		t.Fatalf("the node carries %+v after the threshold, want the streak's own question", raised)
-	}
-	if strings.HasPrefix(raised[0].ID, orchestrator.WorkspaceDecisionID) {
-		t.Errorf("the streak raised the workspace's question %q, which only a refusal may raise", raised[0].ID)
 	}
 }
 
@@ -455,7 +428,6 @@ func TestOnlyAPersonOrTheirSessionLiftsTheWorkspacePause(t *testing.T) {
 	s, _ := workspaceQueue(t, now, runID)
 
 	h := newHarness(t, s, now, "20261107-090001-beef")
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 	h.step()
 
@@ -505,7 +477,6 @@ func TestAWorkspacePauseExpires(t *testing.T) {
 	s, _ := workspaceQueue(t, now, runID)
 
 	h := newHarness(t, s, now, "20261107-090001-beef")
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 	h.step()
 
@@ -565,7 +536,6 @@ func TestAForgedMarkerPausesAtMostTheWindow(t *testing.T) {
 	t.Run("a claim the build does not believe raises nothing", func(t *testing.T) {
 		orchestrator.ResetWorkspace(t)
 		h := newHarness(t, s, now, "20261107-090001-beef")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 		rep := h.step()
 		if n := len(h.state().Decisions); n != 0 {
@@ -579,7 +549,6 @@ func TestAForgedMarkerPausesAtMostTheWindow(t *testing.T) {
 	t.Run("a claim the build believes expires", func(t *testing.T) {
 		workspaceClaims(t)
 		h := newHarness(t, s, now, "20261107-090001-beef")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(runID, "stop")}
 		h.step()
 		got := h.state()

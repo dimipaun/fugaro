@@ -911,7 +911,6 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Claims:   claims,
 		Mint:     func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
 		Caps:     caps,
-		Breaker:  &orchestrator.Breaker{},
 		Breakers: d.breakers,
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
@@ -1094,7 +1093,7 @@ func (a *orchestratorDecider) Decide(ctx context.Context, s orchestrator.State, 
 	// An answer was read — whatever it asked for, an answer that asks for no
 	// change included — and a call that was refused before it was made, or one
 	// whose answer this release could not read, is left unfenced so the caps
-	// and the breaker count the retries (G10).
+	// count the retries (G10).
 	res.Answered = res.Called() && (dec.Outcome == orchestrator.CycleProgress || dec.Outcome == orchestrator.CycleEmpty)
 	if errors.Is(err, decide.ErrCallCap) {
 		return res, nil
@@ -1339,7 +1338,6 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
 		d.publish(ctx)
-		d.rearmBreaker(ctx)
 		if d.once {
 			return d.oneCycle(ctx, err)
 		}
@@ -1411,44 +1409,6 @@ func (d *orchestratorDaemon) handOver(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	return binaryMoved(ctx, d.binary, d.running)
-}
-
-// rearmBreaker is the loop's half of the breaker (D1228): the count is this
-// process's and the question the trip raised is the node's, so a streak a
-// person has answered has to start again here. A breaker that is never
-// re-armed is silent from the trip on — a fourth failure in a row reports the
-// question the streak already reached, so without this the daemon could never
-// ask a second person anything, and the next streak would pause it with
-// nothing for anybody to look at.
-//
-// The node is read only while the streak stands at the threshold, which is the
-// one state the answer can change: any other cycle has already settled the
-// count by its own outcome. A read that fails is logged and leaves the streak
-// where it is; the next cycle tries again.
-//
-// The read is the pause's own (orchestrator.BreakerOpen) and so it is made
-// against the server's clock: a question a workspace's refusal raised lifts
-// itself after its window (O19), and a streak that stands at the threshold
-// while such a question has lapsed has to be re-armed like any other — without
-// that, the one pause a cycle cannot lift would leave this process silent for
-// the rest of its life. A clock that cannot be read leaves the streak where it
-// is, which is the direction that keeps the guard.
-func (d *orchestratorDaemon) rearmBreaker(ctx context.Context) {
-	if d.tick == nil || d.tick.Breaker == nil || !d.tick.Breaker.Tripped() {
-		return
-	}
-	now, ok := d.tick.Now()
-	if !ok {
-		return
-	}
-	s, _, err := d.node.Load(ctx)
-	if err != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the breaker could not be re-armed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
-		return
-	}
-	if !orchestrator.BreakerOpen(s, now) {
-		d.tick.Breaker.Reset()
-	}
 }
 
 // abandon is the daemon leaving after it has taken the lease and before it has
@@ -2126,7 +2086,7 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 // (result.json is the runner's last act, and a runner that was killed never
 // makes it), so the record says running for ever. Left at that, the attempt
 // stays open for good: recovery skips a run that started, the plan passes over
-// an item with an attempt that has not reported, the breaker reads the whole
+// an item with an attempt that has not reported, the cycle reads the whole
 // node as in flight — so the daemon does nothing but wait on a run that is not
 // there, and a person cannot close the intent for it (an intent is the daemon's
 // to write, and a person's upsert carrying one is refused). A run the platform

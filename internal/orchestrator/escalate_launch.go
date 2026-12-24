@@ -195,8 +195,7 @@ type LadderLog interface {
 // made no move, and the cycle that called it did no work either. The distinction
 // is the cycle's own: what counts a hook's work is Report.Escalated, and a hook
 // whose every return read as a move would make an item the ladder can never
-// finish read as progress every cycle, which is the breaker defeated for good
-// (D1228).
+// finish read as progress every cycle (D1228).
 type LadderBeyond func(ctx context.Context, item WorkItem, step escalation.Step, reason escalation.Reason, read LadderReading) (LadderAct, error)
 
 // LadderAct is what a hook past rung 2 did with one cycle, as the executor
@@ -205,9 +204,8 @@ type LadderBeyond func(ctx context.Context, item WorkItem, step escalation.Step,
 //
 // The distinction that needs the third one is the wait. A hook that finds the
 // reading still moving has neither acted nor asked anybody, and a cycle read as
-// one that did nothing is a cycle the breaker counts — three of them in a row
-// pause every spawn on the node while naming no item, which is the wrong answer
-// twice over: nothing has gone wrong in the daemon, and the item's own question
+// one that did nothing misreports
+// a daemon that is waiting, and the item's own question
 // is what a wait that never ends owes a person (boundRetry, mergeRetryWindow).
 // So the wait is an answer of its own, and the cycle that gets it reads as
 // in-flight — the reading the loop already gives a cycle whose only news is a
@@ -228,7 +226,7 @@ const (
 	// person's own release is what the daemon waits on. It moves nothing and
 	// asks nobody, and it is not a cycle that did nothing: the daemon is
 	// waiting, and what bounds a wait on a reading is the hook's own clock
-	// rather than the breaker. It is what Report.Waited counts.
+	// It is what Report.Waited counts.
 	LadderWaiting
 )
 
@@ -295,7 +293,7 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 		// way reads exactly like an idle one — and the same reading covers the
 		// cycle a daemon's crash left with the launch and not the write (G4).
 		// It is counted as a wait, or a long run would read as a cycle that did
-		// nothing and reach the breaker.
+		// nothing.
 		c.rep.Waited++
 		return nil
 	}
@@ -551,47 +549,26 @@ func (c *cycle) ladderPick(ctx context.Context, w WorkItem, p escalation.Pick) (
 //
 // A hook that fails asks for the same re-read, and for the same reason: the
 // moves it landed before the failure are on the node exactly as a clean return's
-// are, and a Step that ends failed still writes once more — the breaker's
-// question, when the streak reached it (Step's ask) — from the document the
-// cycle holds. The hook's own error is what the cycle reports; a re-read that
-// fails too is joined to it.
+// are. The hook's own error is what the cycle reports; a re-read that fails too
+// is joined to it.
 //
 // The move a hook carries out is counted here, which is what Report.Escalated
 // means by "a rung recorded for the hook the rungs past rung 2 attach through":
 // the review a rung 3 launched, the head it judged and the landing it made are
 // the whole of what such a cycle did, and nothing else in the Step counts them.
-// A cycle whose only work was the hook's would otherwise read as one that did
-// nothing at all, and three of those in a row reach the breaker's threshold and
-// pause the daemon over a ladder that is working (D1228). A hook that fails is
-// not counted: the cycle ends failed, and the streak is what that failure is.
 //
 // Only a hook that moved is counted, and the hook is what says so (LadderBeyond
-// answers the move with its error): a hook that read the head and found nothing
-// to do here did the cycle's work in no sense, and counting that return would
-// make the count meaningless in the one place it matters most. An item the
-// ladder has finished with — the pull request at its head is merged — is left at
-// rung 3 by the ledger and answered with rung 3 by every later decision, so a
-// hook re-entering it reads the same merged pull request every cycle: counting
-// each of those would report progress for ever and no streak would ever reach
-// the breaker at all (D1228).
+// answers the move with its error): an item the ladder has finished with — the
+// pull request at its head is merged — is answered with rung 3 by every later
+// decision, so counting each of those returns would report progress for ever.
 //
 // A rung 3 hook that refuses on a reading which has stopped moving asks its own
-// question rather than reading as an idle daemon — the ladder's question about
-// the item is on the node from the first cycle the hook refuses on one
-// (mergeQuestionOp), and it names the item the daemon is stuck on. A wait on
-// something still moving asks nobody, and the cycles it spans are not the
-// breaker's either: the hook answers LadderWaiting, Report.Waited counts it, and
-// the cycle reads as one waiting on something still going — the reading the loop
-// already gives a cycle whose attempt has not reported (outcome, D2705), because
-// a daemon waiting on a run is not a daemon that did nothing. What bounds such a
-// wait is the hook's own clock and not the breaker, because a reading can look
-// like movement and never move: past the bound the wait is a refusal like any
-// other and asks the item's own question (boundRetry, mergeRetryWindow). So what
-// reaches a person names the item whatever the reading did, and a reading that
-// only looks like movement never pauses the node over an item nobody was told
-// about (D1228). The item a hook has finished with is not left to the breaker
-// either: the hook stops it, and the cycle after it finds an item the ladder
-// reads no further rungs for.
+// question about the item (mergeQuestionOp). A wait on something still moving
+// asks nobody: the hook answers LadderWaiting, Report.Waited counts it, and the
+// cycle reads as one waiting on something still going (outcome, D2705). What
+// bounds such a wait is the hook's own clock, because a reading can look like
+// movement and never move: past the bound the wait is a refusal like any other
+// and asks the item's own question (boundRetry, mergeRetryWindow).
 func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, read LadderReading) error {
 	if c.tick.Ladder.Beyond == nil {
 		runID := w.RunID

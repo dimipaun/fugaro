@@ -623,15 +623,11 @@ func TestLadderLaunchRefusesOnTheNodesGuards(t *testing.T) {
 		t.Fatalf("the ladder launched %+v on a node past its size cap", a)
 	}
 
-	// The trip's question is the node's and not the process's: the daemon that
+	// The breaker's question is the node's and not the process's: the daemon that
 	// raised it is gone, and the pause is read off the state it left.
-	var tripped orchestrator.Breaker
-	for range orchestrator.BreakerThreshold {
-		tripped.Observe(orchestrator.CycleEmpty)
-	}
-	question, ok := tripped.Decision(s, now)
+	question, ok := orchestrator.WorkspaceDecision(s, now, "the workspace is stopped")
 	if !ok {
-		t.Fatal("the tripped breaker had no question to raise")
+		t.Fatal("the refusal raised no question")
 	}
 	paused := o6Apply(t, s, question, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 	if !orchestrator.BreakerOpen(paused, now) {
