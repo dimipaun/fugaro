@@ -50,6 +50,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // ServiceReadPath is where the credentials service mints a read-only GitHub
@@ -258,7 +259,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 		}
 	}
 	if status != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("%w: the service answered %d%s", ErrServiceRead, status, serviceReadRefused(data))
+		return "", time.Time{}, fmt.Errorf("%w: the service answered %w%s", ErrServiceRead, httpjson.NewServiceAnswer(status, nil, data), serviceReadRefused(data))
 	}
 	var ans serviceReadAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
@@ -358,7 +359,7 @@ func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (in
 	req.Header.Set("X-Fugaro-Person-Identity", id)
 	resp, err := serviceMintClient(s.HTTP).Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%w: the credentials service could not be reached: run fugaro doctor", ErrServiceRead)
+		return 0, nil, fmt.Errorf("%w: %w: run fugaro doctor", ErrServiceRead, httpjson.ErrServiceUnreachable)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxServiceAnswerBytes+1))

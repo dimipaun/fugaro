@@ -708,6 +708,8 @@ func TestLabelRouteCorroboratesPullRequest(t *testing.T) {
 		}
 		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
 			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+		} else if e.Class != ClassUpstream || e.UpstreamStatus != http.StatusInternalServerError {
+			t.Errorf("the refusal blames %q %d, want the code host's 500", e.Class, e.UpstreamStatus)
 		}
 	})
 

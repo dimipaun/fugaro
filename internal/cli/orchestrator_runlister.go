@@ -185,32 +185,32 @@ func (l *orchestratorRunLister) runInFlight(ctx context.Context, repo, slug, run
 		}
 		return orchestrator.RunInFlight{}, false
 	}
-	if over, known := l.executionOver(ctx, slug, runID, launch); known && over {
+	over, err := l.executionOver(ctx, slug, runID, launch)
+	if err != nil {
+		l.warnf("the run %s/%s is adopted without the platform's word on its execution: %s", slug, task.ShortRun(runID), safetext.OneLine(err.Error()))
+	}
+	if over {
 		return orchestrator.RunInFlight{}, false
 	}
 	return runOfRecord(spec, launch, runID), true
 }
 
-// executionOver reports whether the platform has ended a run's execution, and
-// whether it could say at all. It is the daemon's own view's read of one
-// execution (orchestratorRunView.executionOver) and it fails the same way: a
-// read that failed, an execution the platform no longer holds and a launch
-// record that names none all leave the run in flight, because adopting a run
-// that has ended costs one item the tick folds, while dropping one that is
-// going loses the work in flight this whole step exists for.
-func (l *orchestratorRunLister) executionOver(ctx context.Context, slug, runID string, launch *runstore.Launch) (over, known bool) {
+// executionOver reports whether the platform has ended a run's execution; the
+// error, tagged with its dependency, is why it could not say. It is the daemon's
+// own view's read of one execution (orchestratorRunView.executionOver) and it
+// fails the same way: a read that failed, an execution the platform no longer
+// holds and a launch record that names none all leave the run in flight, because
+// adopting a run that has ended costs one item the tick folds, while dropping one
+// that is going loses the work in flight this whole step exists for.
+func (l *orchestratorRunLister) executionOver(ctx context.Context, slug, runID string, launch *runstore.Launch) (bool, error) {
 	if launch == nil || launch.Execution == "" {
-		return false, false
+		return false, nil
 	}
 	x, err := l.env.checkExecution(ctx, nil, launch.Execution, slug, runID)
-	if err != nil {
-		l.warnf("the run %s/%s is adopted without the platform's word on its execution: %s", slug, task.ShortRun(runID), safetext.OneLine(err.Error()))
-		return false, false
+	if err != nil || x == nil {
+		return false, err
 	}
-	if x == nil {
-		return false, false
-	}
-	return x.State.Terminal(), true
+	return x.State.Terminal(), nil
 }
 
 // runOfRecord is one run in flight as adoption writes it: the fields the run's

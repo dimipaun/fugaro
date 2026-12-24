@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
@@ -900,7 +901,7 @@ func (e *cloudEnv) checkExecution(ctx context.Context, x *backend.Execution, nam
 		case errors.Is(err, backend.ErrNotFound):
 			return nil, nil
 		case err != nil:
-			return nil, err
+			return nil, orchestrator.TagDep(orchestrator.DepCloudRun, err)
 		}
 		x = &got
 	}

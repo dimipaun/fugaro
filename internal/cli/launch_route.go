@@ -16,8 +16,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -187,7 +189,7 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
 	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
 	if cerr != nil {
-		return ref, "", cerr
+		return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, cerr)
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
@@ -197,11 +199,21 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
 		if typ == identitywire.LaunchRejectedForbidden {
-			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
+			return ref, identitywire.LaunchRejected, cloudRunRefused(http.StatusForbidden, routeRefusalErr(typ))
 		}
 		return ref, typ, routeRefusalErr(typ)
 	}
-	return ref, "", errors.New("the credentials service's answer is unusable")
+	unusable := errors.New("the credentials service's answer is unusable")
+	// "unknown" is the service's word for a job start Cloud Run left open.
+	if e, werr := credsvc.ReadWireError(status, body); werr == nil && e.Error == identitywire.LaunchUnknown {
+		return ref, "", cloudRunRefused(http.StatusBadGateway, unusable)
+	}
+	return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), unusable)
+}
+
+// cloudRunRefused tags a job start the service relayed from Cloud Run.
+func cloudRunRefused(status int, err error) error {
+	return &orchestrator.DepError{Dependency: orchestrator.DepCloudRun, Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
 }
 
 // routeRunTimeout is the run's bound the probe and the launch both send: the

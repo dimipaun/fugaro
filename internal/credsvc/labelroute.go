@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -673,7 +674,26 @@ func (s *Server) labelUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 		attrs = append(attrs, "status", se.Status)
 	}
 	s.log.Warn("credsvc: "+what, attrs...)
-	s.refuseLabel(ctx, w, caller, repository, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
+	if aerr := s.auditLabel(ctx, caller, repository, credential, ErrorStateUnavailable); aerr != nil {
+		s.log.Error("credsvc: a refused label call could not be audited", "error", aerr)
+	}
+	WriteWireError(w, StatusUnavailable, upstreamWireError(err, ErrLabelGitHub.Error()))
+}
+
+// upstreamWireError classes a refusal as the code host's only where the host
+// answered or the call to it failed, so a caller can tell it from this
+// service's own state.
+func upstreamWireError(err error, message string) WireError {
+	we := WireError{Error: ErrorStateUnavailable, Message: message}
+	var se *httpjson.StatusError
+	var ue *url.Error
+	switch {
+	case errors.As(err, &se):
+		we.Class, we.UpstreamStatus = ClassUpstream, se.Status
+	case errors.As(err, &ue):
+		we.Class = ClassUpstream
+	}
+	return we
 }
 
 // labelCorroborate is F17's whole answer, and it is why a write carries a run
