@@ -149,8 +149,8 @@
    }
   },
   {
-   "id": "C-health",
-   "title": "contract: the health node",
+   "id": "HL0",
+   "title": "the health node's shape",
    "run": null,
    "version": null,
    "tier": "small",
@@ -159,15 +159,10 @@
     "prediction": true,
     "paths": [
      "internal/orchestrator/health.go",
-     "internal/orchestrator/health_stub.go",
      "internal/orchestrator/health_test.go",
-     "docs/orchestrator-reliability/contract-health.md"
+     "docs/orchestrator-reliability/health-node.md"
     ]
-   },
-   "kind": "contract",
-   "stubs": [
-    "internal/orchestrator/health_stub.go"
-   ]
+   }
   },
   {
    "id": "BR1",
@@ -312,8 +307,8 @@
    }
   },
   {
-   "id": "I-health",
-   "title": "integration: health end to end",
+   "id": "HL1",
+   "title": "health end to end",
    "run": null,
    "version": null,
    "tier": "small",
@@ -321,13 +316,11 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/orchestrator/health_stub.go",
      "internal/orchestrator/tick.go",
      "internal/cli/orchestrator_run.go",
      "internal/cli/orchestrator_health_e2e_test.go"
     ]
-   },
-   "kind": "integration"
+   }
   },
   {
    "id": "SG1",
@@ -443,7 +436,7 @@
      "internal/orchestrator/validate.go",
      "schemas/orchestrator-state.schema.json",
      "internal/orchestrator/state_v8_test.go",
-     "docs/orchestrator-reliability/contract-state.md",
+     "docs/orchestrator-reliability/state-v8.md",
      "internal/orchestrator/planimport.go",
      "internal/cli/update.go"
     ]
@@ -451,7 +444,7 @@
   },
   {
    "id": "ST1",
-   "title": "every kind of run can be committed and launched",
+   "title": "the daemon commits every kind of run",
    "run": null,
    "version": null,
    "tier": "large",
@@ -462,12 +455,27 @@
      "internal/orchestrator/patch.go",
      "internal/orchestrator/intent.go",
      "internal/orchestrator/launch.go",
-     "internal/cli/orchestrator_launcher.go",
-     "internal/credsvc/identity_orchestrated.go",
-     "internal/cli/orchestrator_intent_kinds_test.go",
      "internal/orchestrator/runview.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_intent_kinds_test.go"
+    ]
+   }
+  },
+  {
+   "id": "ST2",
+   "title": "the service holds a run to its intent",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_orchestrated.go",
      "internal/credsvc/launch.go",
-     "internal/identitywire/wire.go"
+     "internal/identitywire/wire.go",
+     "internal/cli/credentials_serve.go",
+     "internal/credsvc/identity_intent_test.go"
     ]
    }
   },
@@ -527,6 +535,7 @@
      "internal/identitywire/wire.go",
      "internal/runner/runner.go",
      "internal/runner/task_digest_test.go",
+     "internal/cli/orchestrator_verify.go",
      "internal/credsvc/launch_start.go",
      "internal/runner/reviewartifact.go",
      "internal/budget/token/token.go"
@@ -568,7 +577,9 @@
      "internal/gitproxy/rules.go",
      "SECURITY.md",
      "website/content/security.md",
-     ".claude/rules/credentials-service.md"
+     ".claude/rules/credentials-service.md",
+     "internal/gitprov/github/installcheck.go",
+     "docs/git-providers.md"
     ]
    }
   },
@@ -734,8 +745,8 @@
    }
   },
   {
-   "id": "C-move",
-   "title": "contract: the judge's brief and answer",
+   "id": "MV0",
+   "title": "the judge's brief and answer",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -745,15 +756,10 @@
     "paths": [
      "schemas/next-move.schema.json",
      "internal/runstore/nextmove.go",
-     "internal/runstore/nextmove_stub.go",
      "internal/runstore/nextmove_test.go",
-     "docs/orchestrator-reliability/contract-move.md"
+     "docs/orchestrator-reliability/next-move.md"
     ]
-   },
-   "kind": "contract",
-   "stubs": [
-    "internal/runstore/nextmove_stub.go"
-   ]
+   }
   },
   {
    "id": "MV1",
@@ -836,7 +842,8 @@
     "paths": [
      "internal/orchestrator/move_land.go",
      "internal/orchestrator/landgate.go",
-     "internal/orchestrator/move_land_test.go"
+     "internal/orchestrator/move_land_test.go",
+     "internal/orchestrator/land.go"
     ]
    }
   },
@@ -851,13 +858,15 @@
     "prediction": true,
     "paths": [
      "internal/orchestrator/move_split.go",
-     "internal/orchestrator/move_split_test.go"
+     "internal/orchestrator/move_split_test.go",
+     "internal/orchestrator/landgate.go",
+     "internal/orchestrator/intent.go"
     ]
    }
   },
   {
-   "id": "I-move",
-   "title": "integration: a stalled pull request moves",
+   "id": "MV11",
+   "title": "a stalled pull request moves",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -865,15 +874,13 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/runstore/nextmove_stub.go",
      "internal/orchestrator/tick.go",
      "internal/orchestrator/intent.go",
      "internal/cli/orchestrator_run.go",
      "internal/cli/orchestrator_move_e2e_test.go",
      "internal/orchestrator/landreview.go"
     ]
-   },
-   "kind": "integration"
+   }
   },
   {
    "id": "MV7",
@@ -1048,12 +1055,12 @@
   },
   {
    "task": "BR5",
-   "needs": "C-health",
+   "needs": "HL0",
    "reason": "the node it writes"
   },
   {
    "task": "BR6",
-   "needs": "C-health",
+   "needs": "HL0",
    "reason": "the node it reads"
   },
   {
@@ -1072,32 +1079,32 @@
    "reason": "it names the reset command; and cli-reference.md"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "BR3",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "BR4",
    "reason": "one file: tick.go"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "BR7",
    "reason": "one file: orchestrator_run.go"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "BR5",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "BR6",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-health",
+   "task": "HL1",
    "needs": "AI1",
    "reason": "it wires the real side"
   },
@@ -1108,7 +1115,7 @@
   },
   {
    "task": "SG2",
-   "needs": "I-health",
+   "needs": "HL1",
    "reason": "one file: tick.go"
   },
   {
@@ -1192,7 +1199,12 @@
    "reason": "the fields"
   },
   {
-   "task": "ST1",
+   "task": "ST2",
+   "needs": "ST0",
+   "reason": "the fields"
+  },
+  {
+   "task": "ST2",
    "needs": "LD3",
    "reason": "one file: credsvc/launch.go; and the digest it compares"
   },
@@ -1302,6 +1314,11 @@
    "reason": "a signature with no task binding must never count"
   },
   {
+   "task": "LD8",
+   "needs": "ST2",
+   "reason": "the service must admit the review run"
+  },
+  {
    "task": "LD12",
    "needs": "LD8",
    "reason": "the finished step"
@@ -1342,13 +1359,13 @@
    "reason": "one file: SECURITY.md"
   },
   {
-   "task": "C-move",
+   "task": "MV0",
    "needs": "OW1",
    "reason": "spec \u00a714"
   },
   {
    "task": "MV1",
-   "needs": "C-move",
+   "needs": "MV0",
    "reason": "the shapes it reads and writes"
   },
   {
@@ -1358,7 +1375,7 @@
   },
   {
    "task": "MV2",
-   "needs": "C-move",
+   "needs": "MV0",
    "reason": "the move names"
   },
   {
@@ -1378,7 +1395,7 @@
   },
   {
    "task": "MV5",
-   "needs": "C-move",
+   "needs": "MV0",
    "reason": "the move it acts on"
   },
   {
@@ -1387,18 +1404,23 @@
    "reason": "the limit it spends"
   },
   {
+   "task": "MV5",
+   "needs": "ST2",
+   "reason": "the service must admit each kind of run"
+  },
+  {
    "task": "MV10",
-   "needs": "C-move",
+   "needs": "MV0",
    "reason": "the move it acts on"
   },
   {
    "task": "MV10",
-   "needs": "LD7",
-   "reason": "the landing step it reuses"
+   "needs": "LD8",
+   "reason": "the finished landing step; and land.go"
   },
   {
    "task": "MV6",
-   "needs": "C-move",
+   "needs": "MV0",
    "reason": "the pieces' shape"
   },
   {
@@ -1407,48 +1429,53 @@
    "reason": "the limit it divides"
   },
   {
-   "task": "I-move",
+   "task": "MV6",
+   "needs": "MV10",
+   "reason": "one file: landgate.go"
+  },
+  {
+   "task": "MV11",
    "needs": "OW1",
    "reason": "spec \u00a714"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV1",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV2",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV4",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV5",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV6",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "MV10",
    "reason": "it wires the real side"
   },
   {
-   "task": "I-move",
+   "task": "MV11",
    "needs": "LD8",
    "reason": "one file: landreview.go"
   },
   {
    "task": "MV7",
-   "needs": "I-move",
+   "needs": "MV11",
    "reason": "the replacement must work first; and tick.go"
   },
   {
@@ -1468,7 +1495,7 @@
   },
   {
    "task": "AI1",
-   "needs": "C-health",
+   "needs": "HL0",
    "reason": "the node it reads"
   },
   {
@@ -1532,79 +1559,6 @@
    "reason": "the last behaviour"
   }
  ],
- "decoupling": [
-  {
-   "contract": "C-health",
-   "was": {
-    "task": "AI1",
-    "needs": "BR3"
-   },
-   "integration": "I-health",
-   "reason": "the command reads the node's shape"
-  },
-  {
-   "contract": "C-health",
-   "was": {
-    "task": "BR6",
-    "needs": "BR3"
-   },
-   "integration": "I-health",
-   "reason": "watch needs the node's shape, not the daemon that writes it"
-  },
-  {
-   "contract": "C-health",
-   "was": {
-    "task": "BR5",
-    "needs": "BR3"
-   },
-   "integration": "I-health",
-   "reason": "the reset writes the node's shape"
-  },
-  {
-   "contract": "C-move",
-   "was": {
-    "task": "MV1",
-    "needs": "OW1"
-   },
-   "integration": "I-move",
-   "reason": "the judge implements the contract, which now carries its wait on the gate"
-  },
-  {
-   "contract": "C-move",
-   "was": {
-    "task": "MV2",
-    "needs": "MV1"
-   },
-   "integration": "I-move",
-   "reason": "the list needs the move names, not the judge"
-  },
-  {
-   "contract": "C-move",
-   "was": {
-    "task": "MV5",
-    "needs": "MV4"
-   },
-   "integration": "I-move",
-   "reason": "a launch needs the move, not how it was chosen"
-  },
-  {
-   "contract": "C-move",
-   "was": {
-    "task": "MV6",
-    "needs": "MV4"
-   },
-   "integration": "I-move",
-   "reason": "a split needs the pieces, not how they were chosen"
-  },
-  {
-   "contract": "C-move",
-   "was": {
-    "task": "MV10",
-    "needs": "MV4"
-   },
-   "integration": "I-move",
-   "reason": "a landing needs the move, not how it was chosen"
-  }
- ],
+ "decoupling": [],
  "contract_changes": []
 }

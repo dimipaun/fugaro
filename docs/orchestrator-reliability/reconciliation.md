@@ -72,6 +72,8 @@ Evidence: the daemon log (about 2026-12-17 to 2026-12-23), the audit log, the st
 - **F25 (Gap). Another run of the repository can tamper with a review.** It can rewrite the review's `task.json` before the service reads it, move the pull request to another base, or overwrite the judge's brief and answer. A forged record can also name a pull request the run never opened.
 - **F28 (Gap). A finished review or judge run would finish the item.** The fold moves the phase for every intent that is not a bump, and reads "succeeded, no pull request" as done.
 - **F29 (Gap). A publish drops a policy key it does not copy by name** (`buildProjectPolicy`), and an unset key passes the loosening check.
+- **F30 (Gap). The merge permission has a hidden half.** The merge mint reads the branch rules first, with Administration: read, and refuses every merge without it. `docs/git-providers.md` does not list it and `doctor` does not check it. Check 542, which covers it, has not run.
+- **F31 (Gap). GitHub does not merge a draft**, and only the ladder's code marks one ready.
 - **F26 (Wrong). A job can already merge where the host lets it.** A coding run's GitHub token and the daemon's come from one App with the same two write permissions. A branch rule that stops one stops the other. Signed reviews limit what the daemon merges, not what a hijacked job could merge directly. This plan neither adds nor removes that. See O2.
 - **F27 (Gap). The phases have no way back.** `failed` and `blocked` cannot reach `review`, and `review` cannot reach `queued`, so neither a judged landing nor a rework could be recorded.
 - **F21 (Gap). The only notification sink is the log**, and `fugaro watch` shows nothing about the orchestrator.
@@ -90,7 +92,7 @@ All answered by the owner on 2026-12-23.
 | D4975 | Ready pull requests on security paths | Land with no person. **Amended by D4980** after F12 was found |
 | D4976 | State store | The Realtime Database stays. As recommended |
 | D4977 | What one approval covers | Up to a per-task limit, 5 runs by default, split pieces included, inside the project's caps. As recommended |
-| D4978 | No engines defined | The default engine is used. Where engines exist, `strength` ranks them; "higher" is the next strength |
+| D4978 | No engines defined | The default engine is used. Where engines exist, `strength` ranks them; "higher" is the next strength, and a run with no engine counts as below the lowest (D4573) |
 | D4979 | Split pieces | Inherit the original approval, within its scope and what is left of its limit |
 | D4980 | How far to trust a ready pull request | A project setting, the **landing policy** (below). The owner's proposal |
 | D4981 | Bitbucket | Re-check the head, then merge, accepting a gap of about a second. **Not the recommendation** (which was to ask a person) |
@@ -120,6 +122,7 @@ Code settles these with no judge:
 | Credential, budget or policy stop | ask a person, naming the fix |
 | Merge conflict | a rebase run |
 | Ready | the landing gates |
+| Failed with no pull request | restart on the next engine, or the same one where there is none, while the limit allows; then ask a person |
 
 Everything else goes to the judge, which picks one of the moves the daemon offers:
 
@@ -149,6 +152,8 @@ One defensible answer each; not put to the owner.
 - R10. `land` by a person supplies the person's word under `manual`. It skips no other gate, and the patch layer refuses it from an agent session.
 - R11. State version 8 is raised by `fugaro update`, after the credentials service is deployed. Until then the daemon keeps version 7.
 - R12. Until `next-move` ships, a conflict, or a signed review that does not ship, goes to a person.
+- R13. A pull request opened before the upgrade has no recorded base. It goes to a person once, naming why.
+- R14. The old triage and the decision agent's failed-item cases stop when `next-move` ships, so one thing decides.
 
 ## Open tensions
 
@@ -160,7 +165,9 @@ One defensible answer each; not put to the owner.
 
 - O1. Five cloud runs on finished tasks started on 2026-12-23 between 18:25 and 18:32 UTC. Answering the breaker question at that time relaunched items of 12-09 and 12-12. That is the likely cause, not a proven one.
 - O2. **A job's token can merge what the daemon can (F26).** The usual answer is a second GitHub App that only the daemon uses, with branch rules that let only it merge. Outside this spec; the owner's to decide.
-- O3. LD2 and LD11 widen what the orchestrator may ask of the credentials service. `.claude/rules/credentials-service.md` asks for the owner's go; approving each task is that go.
+- O3. LD2, LD5 and LD11 widen what the orchestrator may ask of the credentials service; LD11 includes read access to a repository's whole contents on GitHub. `.claude/rules/credentials-service.md` asks for the owner's go; approving each task is that go.
+- O4. The restart of a failed run with no pull request is this document's choice, not a question the owner was asked. The judge cannot take it: its answer is signed only for a pull request.
+- O5. The round 3 fixes have had no fourth review; three rounds is the limit.
 
 ## UNVERIFIED
 

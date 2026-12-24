@@ -24,10 +24,10 @@ Answers that shaped it: D4970 (module order), D4971 (old breaker removed), D4972
 | --- | --- |
 | Work outcomes never trip a breaker | BR2, BR3 |
 | One project's outage never touches another | BR3 |
-| Nothing merges at a head other than the one judged | LD5, LD7, LD9 |
+| Nothing merges at a head other than the one judged, except the gap of D4981 | LD5, LD7, LD9 |
 | Exactly one merge across a restart | LD9 |
 | No job gains a merge right from this plan (F26) | LD5 |
-| A pull request moved to another base never lands | LD5, LD6, LD12 |
+| A pull request moved to another base does not land, except the gap of T3 | LD5, LD6, LD12 |
 | Checks that cannot be read never land | LD4, LD6 |
 | A review or judge brief rewritten by another run never counts | LD2, LD3, MV4, LD12 |
 | A record cannot point the daemon at another pull request | LD5, LD6 |
@@ -39,7 +39,7 @@ Answers that shaped it: D4970 (module order), D4971 (old breaker removed), D4972
 | A forged record never lands a security path under the default policy | LD6, LD12 |
 | The landing policy cannot be loosened by a pull request or an agent | LD1 |
 | An unreadable or late judge answer never lands | MV1, MV4 |
-| The judge can pick only an offered move | C-move, MV2 |
+| The judge can pick only an offered move | MV0, MV2 |
 | Rigor is never changed by a move | MV2 |
 | A label failure never holds dependents | LD7 |
 | An upstream-pinned pull request is not landed early | LD6 |
@@ -137,7 +137,7 @@ Ships alone: labels land, one bad task cannot stop a project, the log can be rea
 - Reviewer tier: standard.
 
 ### CK1: write the owner's checks
-- Acceptance: Checks 1620 to 1623 have a section each, with exact commands and what passes.
+- Acceptance: Checks 1620 to 1623 have a section each, with exact commands and what passes. Check 542, the merge permission, comes first in Check 1621.
 - Files: `docs/gcp-live-checklist.md`.
 - Interfaces: read by OW1 and OW2.
 - Tests: the documents tests.
@@ -151,9 +151,9 @@ Ships alone: labels land, one bad task cannot stop a project, the log can be rea
 
 Ships alone: outages recover by themselves and `fugaro watch` shows them.
 
-### C-health: contract: the health node
-- Acceptance: Types for `orchestrator/<id>/health` (last cycle, breakers by dependency, counts, items that need a person with reason and suggested action, last error, refused re-issues per item), its path, the reset request beside it, a reader and a stub writer. An unknown field is ignored on read (R1).
-- Files: `internal/orchestrator/health.go` (new), `internal/orchestrator/health_stub.go` (new), `internal/orchestrator/health_test.go` (new), `docs/orchestrator-reliability/contract-health.md` (new).
+### HL0: the health node's shape
+- Acceptance: Types for `orchestrator/<id>/health` (last cycle, breakers by dependency, counts, items that need a person with reason and suggested action, last error, refused re-issues per item), its path, the reset request beside it, a reader and a writer interface. An unknown field is ignored on read (R1).
+- Files: `internal/orchestrator/health.go` (new), `internal/orchestrator/health_test.go` (new), `docs/orchestrator-reliability/health-node.md` (new).
 - Interfaces: produces `Health`, `HealthPath`, `ReadHealth`, `HealthWriter`.
 - Tests: `TestHealthRoundTrip*`, `TestHealthIgnoresUnknown*`.
 - Command: `go test ./internal/orchestrator/ -run 'HealthRoundTrip|HealthIgnoresUnknown' -count=1`.
@@ -185,7 +185,7 @@ Ships alone: outages recover by themselves and `fugaro watch` shows them.
 - Reviewer tier: standard.
 
 ### BR3: the daemon uses the breaker
-- Acceptance: Each outside call goes through its dependency's breaker, one set per project. Open: the call is held and the work stays queued. The set is saved and restored through a store seam, so it survives a restart; I-health puts the real node behind the seam. A project's open breaker changes nothing in another. A GitHub outage seen only by reads opens the breaker too.
+- Acceptance: Each outside call goes through its dependency's breaker, one set per project. Open: the call is held and the work stays queued. The set is saved and restored through a store seam, so it survives a restart; HL1 puts the real node behind the seam. A project's open breaker changes nothing in another. A GitHub outage seen only by reads opens the breaker too.
 - Files: `internal/orchestrator/tick.go`, `internal/orchestrator/depbreaker_wire.go` (new), `internal/cli/orchestrator_run.go`, `internal/orchestrator/depbreaker_wire_test.go` (new).
 - Interfaces: consumes BR1, BR2; produces the breaker store seam.
 - Tests: `TestBreakerHoldsOnlyItsDependency*`, `TestBreakerSurvivesRestart*`, `TestBreakerIsPerProject*`, `TestWorkFailureNeverTrips*`.
@@ -209,22 +209,22 @@ Ships alone: outages recover by themselves and `fugaro watch` shows them.
 ### BR5: reset a breaker by hand
 - Acceptance: `fugaro orchestrator breaker reset <dependency>` writes a reset request beside the health node, which a running daemon reads at its next cycle, so the next call is a probe. It asks nothing, answers in `--json`, and nothing depends on it.
 - Files: `internal/cli/orchestrator_breaker.go` (new), `internal/cli/orchestrator_cmd.go`, `schemas/orchestrator-output.schema.json`, `website/content/cli-reference.md`, `internal/cli/orchestrator_breaker_test.go` (new).
-- Interfaces: consumes C-health.
+- Interfaces: consumes HL0.
 - Tests: `TestOrchestratorBreakerReset*`.
 - Command: `go test ./internal/cli/ -run 'OrchestratorBreakerReset' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: the command does not exist.
-- Depends on: C-health (the node it writes).
+- Depends on: HL0 (the node it writes).
 - Commit: `feat(cli): orchestrator breaker reset`.
 - Reviewer tier: standard.
 
 ### BR6: the health line in watch
 - Acceptance: `fugaro watch` opens with one line for its project: healthy, degraded (which breaker, how long, retry in, last error) or down (lease beat older than 3 min, or no lease while the health node or open items exist). Absent means neither exists. Items that need a person or are blocked follow, with reason and action. `--json` carries the same. Healthy needs a finished cycle in the last 3 minutes, not only a beat.
 - Files: `internal/watch/health.go` (new), `internal/watch/source.go`, `internal/watch/render.go`, `internal/watch/build.go`, `internal/watch/json.go`, `internal/cli/watch.go`, `internal/watch/health_test.go` (new).
-- Interfaces: consumes C-health.
+- Interfaces: consumes HL0.
 - Tests: `TestWatchHealthLine*`, `TestWatchDeadDaemonIsDown*`, `TestWatchNeedsYou*`.
 - Command: `go test ./internal/watch/ ./internal/cli/ -run 'WatchHealthLine|WatchDeadDaemonIsDown|WatchNeedsYou' -count=1`.
 - Red step: a stale beat shows nothing in watch.
-- Depends on: C-health (the node it reads).
+- Depends on: HL0 (the node it reads).
 - Commit: `feat(watch): the orchestrator health line`.
 - Reviewer tier: standard.
 
@@ -250,13 +250,13 @@ Ships alone: outages recover by themselves and `fugaro watch` shows them.
 - Commit: `docs(orchestrator): describe the new breaker`.
 - Reviewer tier: opus, independent review.
 
-### I-health: integration: health end to end
-- Acceptance: The stub is deleted; the daemon writes the node each cycle, breaker set included, and reads it at start; `TestHealthEndToEnd` drives a fake 502, then recovery, then a dead daemon, and reads all three from watch. A reset request written while the daemon runs takes effect at its next cycle.
-- Files: `internal/orchestrator/health_stub.go`, `internal/orchestrator/tick.go`, `internal/cli/orchestrator_run.go`, `internal/cli/orchestrator_health_e2e_test.go` (new).
+### HL1: health end to end
+- Acceptance: The daemon writes the node each cycle, breaker set included, and reads it at start; `TestHealthEndToEnd` drives a fake 502, then recovery, then a dead daemon, and reads all three from watch. A reset request written while the daemon runs takes effect at its next cycle.
+- Files: `internal/orchestrator/tick.go`, `internal/cli/orchestrator_run.go`, `internal/cli/orchestrator_health_e2e_test.go` (new).
 - Interfaces: joins BR3, BR5, BR6 and AI1.
 - Tests: `TestHealthEndToEnd*`.
 - Command: `go test ./internal/cli/ -run 'HealthEndToEnd' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
-- Red step: the stub writes nothing, so watch shows no line.
+- Red step: nothing writes the node, so watch shows no line.
 - Depends on: BR3 (it wires the real side); BR4 (one file: tick.go); BR7 (one file: orchestrator_run.go); BR5 (it wires the real side); BR6 (it wires the real side); AI1 (it wires the real side).
 - Commit: `feat(orchestrator): write health every cycle`.
 - Reviewer tier: standard.
@@ -283,7 +283,7 @@ Ships alone: nothing waits for ever.
 - Tests: `TestSweepAbandonsAfterThreeReissues*`, `TestSweepUnreadableExecution*`, `TestSweepReviewOnlyReports*`, `TestSweepReachesPlanNodes*`, `TestSweepHeldWorkIsNotOverdue*`, `TestSweepCountSurvivesRestart*`.
 - Command: `go test ./internal/orchestrator/ -run 'SweepAbandonsAfterThreeReissues|SweepUnreadableExecution|SweepReviewOnlyReports|SweepReachesPlanNodes|SweepHeldWorkIsNotOverdue|SweepCountSurvivesRestart' -count=1`.
 - Red step: an item whose re-issue is refused for ever stays `running`.
-- Depends on: SG1 (the durations); I-health (one file: tick.go).
+- Depends on: SG1 (the durations); HL1 (one file: tick.go).
 - Commit: `feat(orchestrator): deadlines and a sweep`.
 - Reviewer tier: standard.
 
@@ -337,8 +337,8 @@ Ships alone: nothing waits for ever.
 Starts only after OW1. Ready pull requests land.
 
 ### ST0: the state for landing and moves
-- Acceptance: State version 8: an intent has a `kind` (run, follow-up, rebase, review, judge, land) and an engine; an intent also keeps the base branch and the digest of the task the daemon wrote; an item has its landing step, last move, runs left, `split_from`, the person's `land` word, and the footprint of its plan task. The new fields move no approval digest. New edges: failed or blocked to review, review to queued. `fugaro update` raises the version after it has deployed the credentials service; until then the daemon reads and writes version 7 and the older service keeps working. Every approval survives (F23).
-- Files: `internal/orchestrator/state.go`, `internal/orchestrator/validate.go`, `schemas/orchestrator-state.schema.json`, `internal/orchestrator/state_v8_test.go` (new), `docs/orchestrator-reliability/contract-state.md` (new), `internal/orchestrator/planimport.go`, `internal/cli/update.go`.
+- Acceptance: State version 8: an intent has a `kind` (run, follow-up, rebase, review, judge, land) and an engine; an intent also keeps the base branch and the digest of the task the daemon wrote; an item has its landing step, last move, runs left, `split_from`, the person's `land` word with the head it was given for, and the footprint of its plan task. The new fields move no approval digest. New edges: failed or blocked to review, review to queued, blocked to done. `fugaro update` raises the version after it has deployed the credentials service; until then the daemon reads and writes version 7 and the older service keeps working. No approval other than 2, no new intent kind and no move is written while the version is 7. Every approval survives (F23).
+- Files: `internal/orchestrator/state.go`, `internal/orchestrator/validate.go`, `schemas/orchestrator-state.schema.json`, `internal/orchestrator/state_v8_test.go` (new), `docs/orchestrator-reliability/state-v8.md` (new), `internal/orchestrator/planimport.go`, `internal/cli/update.go`.
 - Interfaces: produces the fields every later task stores.
 - Tests: `TestMigrateV7KeepsApprovals*`, `TestDaemonKeepsV7UntilUpdate*`, `TestStateV8*`, `TestOrchestratorState*`.
 - Command: `go test ./internal/orchestrator/ ./schemas/ -run 'MigrateV7KeepsApprovals|DaemonKeepsV7UntilUpdate|StateV8|OrchestratorState' -count=1`.
@@ -347,15 +347,26 @@ Starts only after OW1. Ready pull requests land.
 - Commit: `feat(orchestrator): state version 8`.
 - Reviewer tier: opus, independent review.
 
-### ST1: every kind of run can be committed and launched
-- Acceptance: The patch layer commits each intent kind under its own rule, a bump unchanged. The resident launcher and the credentials service admit a review, judge, follow-up or rebase run only when the open intent names exactly that kind, pull request, recipe, engine, base and task digest, whoever asks. A finished review or judge run never changes the item's phase.
-- Files: `internal/orchestrator/patch.go`, `internal/orchestrator/intent.go`, `internal/orchestrator/launch.go`, `internal/cli/orchestrator_launcher.go`, `internal/credsvc/identity_orchestrated.go`, `internal/cli/orchestrator_intent_kinds_test.go` (new), `internal/orchestrator/runview.go`, `internal/credsvc/launch.go`, `internal/identitywire/wire.go`.
-- Interfaces: consumes ST0; used by LD8, MV4, MV5.
-- Tests: `TestIntentKind*`, `TestResidentAdmitsOnlyTheIntent*`, `TestOrchestratedTicketMatchesTheKind*`, `TestJudgeRunNeverFinishesTheItem*`, `TestLauncherCannotTakeTheDaemonsRunID*`.
-- Command: `go test ./internal/orchestrator/ ./internal/cli/ ./internal/credsvc/ -run 'IntentKind|ResidentAdmitsOnlyTheIntent|OrchestratedTicketMatchesTheKind|JudgeRunNeverFinishesTheItem|LauncherCannotTakeTheDaemonsRunID' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
+### ST1: the daemon commits every kind of run
+- Acceptance: The patch layer commits each intent kind under its own rule, a bump unchanged. The task is prepared before the intent is committed, so base and digest are in it from the start, and a crash between the two starts nothing. The resident launcher starts a run only as its intent says: kind, pull request, recipe, engine, base and digest. A finished review or judge run never changes the item's phase (F28).
+- Files: `internal/orchestrator/patch.go`, `internal/orchestrator/intent.go`, `internal/orchestrator/launch.go`, `internal/orchestrator/runview.go`, `internal/cli/orchestrator_launcher.go`, `internal/cli/orchestrator_intent_kinds_test.go` (new).
+- Interfaces: consumes ST0; used by LD7, LD8, MV4, MV5.
+- Tests: `TestIntentKind*`, `TestResidentAdmitsOnlyTheIntent*`, `TestJudgeRunNeverFinishesTheItem*`, `TestCrashBeforeTheIntent*`.
+- Command: `go test ./internal/orchestrator/ ./internal/cli/ -run 'IntentKind|ResidentAdmitsOnlyTheIntent|JudgeRunNeverFinishesTheItem|CrashBeforeTheIntent' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: a review run is refused by `residentRunIsTheItems`.
-- Depends on: ST0 (the fields); LD3 (one file: credsvc/launch.go; and the digest it compares).
+- Depends on: ST0 (the fields).
 - Commit: `feat(orchestrator): intents for every kind of run`.
+- Reviewer tier: opus, independent review.
+
+### ST2: the service holds a run to its intent
+- Acceptance: The credentials service looks an intent up in every node. A run ID that an open intent names starts only as that intent says, whoever asks. The orchestrator always needs an intent; a person's own run needs none.
+- Files: `internal/credsvc/identity_orchestrated.go`, `internal/credsvc/launch.go`, `internal/identitywire/wire.go`, `internal/cli/credentials_serve.go`, `internal/credsvc/identity_intent_test.go` (new).
+- Interfaces: consumes ST0.
+- Tests: `TestTicketMatchesTheIntent*`, `TestLauncherCannotTakeTheDaemonsRunID*`, `TestServiceSeesPlanNodeIntents*`, `TestPersonsOwnReviewNeedsNoIntent*`.
+- Command: `go test ./internal/credsvc/ ./internal/cli/ -run 'TicketMatchesTheIntent|LauncherCannotTakeTheDaemonsRunID|ServiceSeesPlanNodeIntents|PersonsOwnReviewNeedsNoIntent' -count=1`.
+- Red step: a plan item's intent is not found.
+- Depends on: ST0 (the fields); LD3 (one file: credsvc/launch.go; and the digest it compares).
+- Commit: `feat(credsvc): hold a run to its intent`.
 - Reviewer tier: opus, independent review.
 
 ### LD1: the landing policy setting
@@ -370,7 +381,7 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### LD2: the daemon can verify a signed review
-- Acceptance: The daemon calls the existing `/v1/review/verify`, which now also admits the orchestrator identity. It is admitted as the orchestrator, not added to the verifier list. A signature counts only when the run is the one the intent names and repository, pull request, head, base and task digest all match. **Approving this task is the owner's go for the wider route**.
+- Acceptance: The daemon calls the existing `/v1/review/verify`, which now also admits the orchestrator identity. It is admitted as the orchestrator, not added to the verifier list. A signature counts only when the run is the one the intent names and repository, pull request, head and base all match. **Approving this task is the owner's go for the wider route**.
 - Files: `internal/credsvc/verdict.go`, `internal/cli/orchestrator_verify.go` (new), `internal/credsvc/verdict_orchestrator_test.go` (new), `internal/cli/orchestrator_verify_test.go` (new), `internal/runner/reviewartifact.go`, `.claude/rules/credentials-service.md`.
 - Interfaces: reuses `runner.VerifyReviewArtifact`.
 - Tests: `TestVerifyAdmitsTheOrchestrator*`, `TestDaemonRefusesAnotherRunsReview*`, `TestDaemonRefusesAnotherBase*`.
@@ -381,8 +392,8 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### LD3: a task cannot change after its launch
-- Acceptance: The service puts the digest of the `task.json` it checked into the run identity; the runner refuses a task with another digest at bootstrap, and the signed artifact carries the digest, which the daemon compares with the bytes it wrote: a rewrite before the service's read is caught there. A run launched by the release behind carries none and still runs (F25).
-- Files: `internal/credsvc/launch.go`, `internal/credsvc/verdict.go`, `internal/identitywire/wire.go`, `internal/runner/runner.go`, `internal/runner/task_digest_test.go` (new), `internal/credsvc/launch_start.go`, `internal/runner/reviewartifact.go`, `internal/budget/token/token.go`.
+- Acceptance: The service puts the digest of the `task.json` it checked into the run identity; the runner refuses a task with another digest at bootstrap, and the signed artifact carries the digest, which `orchestrator_verify.go` compares with the bytes the daemon wrote: a rewrite before the service's read is caught there. A run launched by the release behind carries none and still runs (F25).
+- Files: `internal/credsvc/launch.go`, `internal/credsvc/verdict.go`, `internal/identitywire/wire.go`, `internal/runner/runner.go`, `internal/runner/task_digest_test.go` (new), `internal/cli/orchestrator_verify.go`, `internal/credsvc/launch_start.go`, `internal/runner/reviewartifact.go`, `internal/budget/token/token.go`.
 - Interfaces: none.
 - Tests: `TestTaskDigest*`, `TestArtifactCarriesTaskDigest*`.
 - Command: `go test ./internal/runner/ ./internal/credsvc/ -run 'TaskDigest|ArtifactCarriesTaskDigest' -count=1`.
@@ -403,11 +414,11 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### LD11: the service allows the reads landing needs
-- Acceptance: The orchestrator may read a pull request's files, base, conflict state and checks on both hosts, and `fugaro.yaml` at the base branch, and nothing more. **Approving this task is the owner's go for the wider reads**. A GitHub App without the checks permission is named by `doctor` and `fugaro update` in one line (F24).
-- Files: `internal/credsvc/githubread.go`, `internal/credsvc/bitbucketproxy_person.go`, `internal/cli/doctor_render.go`, `internal/credsvc/landread_route_test.go` (new), `internal/gitproxy/rules.go`, `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md`.
+- Acceptance: The orchestrator may read a pull request's files, base, conflict state and checks on both hosts, and `fugaro.yaml` at the base branch. On GitHub this is a permission set of the orchestrator's own: read access to pull requests, checks, commit statuses and **the whole repository's contents**, which the last two reads need. The coordinator's set does not change. **Approving this task is the owner's go for the wider reads**. A GitHub App without checks, commit statuses or administration read is named by `doctor` and `fugaro update` in one line, and `docs/git-providers.md` lists all three (F24, F30).
+- Files: `internal/credsvc/githubread.go`, `internal/credsvc/bitbucketproxy_person.go`, `internal/cli/doctor_render.go`, `internal/credsvc/landread_route_test.go` (new), `internal/gitproxy/rules.go`, `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md`, `internal/gitprov/github/installcheck.go`, `docs/git-providers.md`.
 - Interfaces: used at run time by LD4's read.
-- Tests: `TestLandReadRoute*`, `TestDoctorNamesMissingChecks*`.
-- Command: `go test ./internal/credsvc/ ./internal/cli/ -run 'LandReadRoute|DoctorNamesMissingChecks' -count=1 && go test ./internal/cli/ -run Docs -count=1`.
+- Tests: `TestLandReadRoute*`, `TestDoctorNamesMissingPermissions*`, `TestCoordinatorReadSetUnchanged*`.
+- Command: `go test ./internal/credsvc/ ./internal/cli/ -run 'LandReadRoute|DoctorNamesMissingPermissions|CoordinatorReadSetUnchanged' -count=1 && go test ./internal/cli/ -run Docs -count=1`.
 - Red step: the file list is refused on Bitbucket.
 - Depends on: OW1 (spec §14); LD2 (one file: the credentials rule).
 - Commit: `feat(credsvc): reads for landing`.
@@ -425,7 +436,7 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### MV3: an approval covers a task, up to a limit
-- Acceptance: A new approval stores the project's limit; an earlier one keeps its two. Every kind of run counts, and a parent and its split pieces share one count. A piece inherits the parent's approval through its own op, which only the daemon's split may use. The blind retry after a failure stays at one, whatever the limit. At the limit the item goes to a person (D4977).
+- Acceptance: A new approval stores the project's limit; an earlier one, and any written while the state is version 7, keeps two. Every kind of run counts, and a parent and its split pieces share one count. A piece inherits the parent's approval through its own op, which only the daemon's split may use. The blind retry after a failure stays at one, whatever the limit. At the limit the item goes to a person (D4977).
 - Files: `internal/orchestrator/validate.go`, `internal/orchestrator/patch.go`, `internal/orchestrator/patch_plan.go`, `internal/orchestrator/intent.go`, `internal/orchestrator/launch.go`, `internal/orchestrator/approval_limit_test.go` (new), `internal/cli/orchestrator_patch.go`.
 - Interfaces: produces the limit MV5 and MV6 spend.
 - Tests: `TestApprovalLimit*`, `TestOldApprovalKeepsTwo*`, `TestBlindRetryStaysAtOne*`, `TestPiecesShareOneCount*`, `TestOnlyASplitInherits*`.
@@ -436,7 +447,7 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### LD5: merge on Bitbucket
-- Acceptance: One service call re-reads head and base and then merges; a moved head or base, a fork, a branch that is not the run's or an author that is not Fugaro merges nothing. It is rate-limited per repository and audited, as the GitHub mint is. Only the orchestrator identity may make it: job, review, build, person, coordinator and verifier callers are refused. The gap is stated in `SECURITY.md` (D4981).
+- Acceptance: One service call re-reads head and base and then merges; a moved head or base, a fork, a branch that is not the run's or an author that is not Fugaro merges nothing. It is rate-limited per repository and audited, as the GitHub mint is. Only the orchestrator identity may make it: job, review, build, person, coordinator and verifier callers are refused. The gap is stated in `SECURITY.md` (D4981). **Approving this task is the owner's go for the new route**.
 - Files: `internal/gitprov/bitbucket/escalation.go`, `internal/gitprov/bitbucket/escalation_test.go`, `internal/credsvc/bitbucketmerge.go` (new), `internal/credsvc/bitbucketmerge_test.go` (new), `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md`.
 - Interfaces: implements `Provider.Merge` for Bitbucket.
 - Tests: `TestBitbucketMergeRechecksHeadAndBase*`, `TestBitbucketMergeRefusesEveryOtherCaller*`.
@@ -447,22 +458,22 @@ Starts only after OW1. Ready pull requests land.
 - Reviewer tier: opus, independent review.
 
 ### LD6: the landing gates
-- Acceptance: A pure function of the host's read, the record's outcome (`ready`, not the phase), the policy, the signed review and the dependencies answers land, wait, needs-review, conflict or needs-person, with one reason. The base must be the one the intent stored, and the pull request's branch, author and fork state must be the run's. Checks "none" count as the run's recorded pass only where the base branch has none either; otherwise wait, then a person. Checks unreadable: never lands. Security paths are `sensitivity.Floor` plus the project's and the repository's `security:` rows read at the base; rows that cannot be read count as a security path. `Floor` gains the landing code itself. The person's `land` word is an input, which AI2 writes. An unreleased upstream never lands (R7).
+- Acceptance: A pure function of the host's read, the record's outcome (`ready`, not the phase), the policy, the signed review and the dependencies answers land, wait, needs-review, conflict or needs-person, with one reason. `ready` counts only at the head the run pushed (`PushedHead`), and the `land` word only at the head it was given for. The base must be the one the intent stored; an intent from before version 8 has none, so its pull request goes to a person once, naming why. The pull request's branch, author and fork state must be the run's. Checks "none" count as the run's recorded pass only where the base branch has none either; otherwise wait, then a person. Checks unreadable: never lands. Security paths are `sensitivity.Floor` plus the project's and the repository's `security:` rows read at the base; rows that cannot be read count as a security path. `Floor` gains `bitbucket-pipelines.yml` and the landing code itself: `internal/gitprov/**`, `internal/projectpolicy/**`, `internal/identitywire/**`, the orchestrator's command files, the review artifact and the judge stage. The person's `land` word is an input, which AI2 writes. An unreleased upstream never lands (R7).
 - Files: `internal/orchestrator/landgate.go` (new), `internal/orchestrator/landgate_test.go` (new), `internal/orchestrator/sensitivity/floor.go`.
 - Interfaces: consumes LD4's read, LD1's value.
-- Tests: `TestLandGate*`, `TestLandGateUnreadableChecks*`, `TestLandGateRetargetedBase*`, `TestLandGateStrangersPR*`, `TestLandGateNoneWhereBaseHasChecks*`, `TestLandGateUnreadableSecurityRows*`, `TestLandGateDraftInReview*`.
-- Command: `go test ./internal/orchestrator/ -run 'LandGate|LandGateUnreadableChecks|LandGateRetargetedBase|LandGateStrangersPR|LandGateNoneWhereBaseHasChecks|LandGateUnreadableSecurityRows|LandGateDraftInReview' -count=1`.
+- Tests: `TestLandGate*`, `TestLandGateUnreadableChecks*`, `TestLandGateRetargetedBase*`, `TestLandGateStrangersPR*`, `TestLandGateHeadPushedAfterTheRun*`, `TestLandGateWordAtAnotherHead*`, `TestLandGateMigratedIntent*`, `TestLandGateNoneWhereBaseHasChecks*`, `TestLandGateUnreadableSecurityRows*`, `TestLandGateDraftInReview*`.
+- Command: `go test ./internal/orchestrator/ -run 'LandGate|LandGateUnreadableChecks|LandGateRetargetedBase|LandGateStrangersPR|LandGateHeadPushedAfterTheRun|LandGateWordAtAnotherHead|LandGateMigratedIntent|LandGateNoneWhereBaseHasChecks|LandGateUnreadableSecurityRows|LandGateDraftInReview' -count=1`.
 - Red step: the function does not exist.
 - Depends on: ST0 (the stored base and word); LD1 (the policy type); LD4 (the read's type); LD2 (the verified review's type).
 - Commit: `feat(orchestrator): the landing gates`.
 - Reviewer tier: opus, independent review.
 
 ### LD7: the daemon lands
-- Acceptance: A ready item of any node is landed in steps: intent, gates, head and base re-read, merge at that head, `done`. One landing at a time per repository and base. After a restart the host is asked first, so a merged pull request is never merged twice. A label failure is retried and never undoes `done`. A host refusal goes to a person with the host's reason (R3), and so does a conflict until I-move. The landing and review deadlines now act; a pending check is not overdue. Each step writes its audit entry.
+- Acceptance: A ready item of any node is landed in steps: intent, gates, head and base re-read, merge at that head, `done`. One landing at a time per repository and base. After a restart the host is asked first, so a merged pull request is never merged twice. A label failure is retried and never undoes `done`. A host refusal goes to a person with the host's reason (R3), and so does a conflict until MV11. The landing and review deadlines now act; a pending check is not overdue. A merge token refused by its own rate limit waits; one refused for a missing permission goes to a person naming it. The old triage and the decision agent skip an item this step handles. Each step writes its audit entry.
 - Files: `internal/orchestrator/land.go` (new), `internal/orchestrator/tick.go`, `internal/cli/orchestrator_land.go` (new), `internal/cli/orchestrator_run.go`, `internal/orchestrator/land_test.go` (new), `internal/orchestrator/sweep.go`.
 - Interfaces: consumes LD6, the merge mint; produces the landing step.
-- Tests: `TestLandMergesOnceAtTheHead*`, `TestLandReachesPlanNodes*`, `TestLandHeadMoved*`, `TestLandOneAtATime*`, `TestLandLabelFailureKeepsDone*`, `TestLandHostRefusal*`, `TestLandHeadAwayAndBack*`, `TestSweepLandingDeadline*`.
-- Command: `go test ./internal/orchestrator/ -run 'LandMergesOnceAtTheHead|LandReachesPlanNodes|LandHeadMoved|LandOneAtATime|LandLabelFailureKeepsDone|LandHostRefusal|LandHeadAwayAndBack|SweepLandingDeadline' -count=1`.
+- Tests: `TestLandMergesOnceAtTheHead*`, `TestLandReachesPlanNodes*`, `TestLandHeadMoved*`, `TestLandOneAtATime*`, `TestLandLabelFailureKeepsDone*`, `TestLandHostRefusal*`, `TestLandMintRateLimitWaits*`, `TestTriageSkipsLandingItems*`, `TestLandHeadAwayAndBack*`, `TestSweepLandingDeadline*`.
+- Command: `go test ./internal/orchestrator/ -run 'LandMergesOnceAtTheHead|LandReachesPlanNodes|LandHeadMoved|LandOneAtATime|LandLabelFailureKeepsDone|LandHostRefusal|LandMintRateLimitWaits|TriageSkipsLandingItems|LandHeadAwayAndBack|SweepLandingDeadline' -count=1`.
 - Red step: a ready item stays in `review`.
 - Depends on: LD6 (it acts on the gates' answer); LD11 (the service must serve the reads); ST1 (the landing intent).
 - Commit: `feat(orchestrator): land ready pull requests`.
@@ -475,7 +486,7 @@ Starts only after OW1. Ready pull requests land.
 - Tests: `TestLandReviewLaunchedOnce*`, `TestLandReviewCountsAgainstTheLimit*`.
 - Command: `go test ./internal/orchestrator/ -run 'LandReviewLaunchedOnce|LandReviewCountsAgainstTheLimit' -count=1`.
 - Red step: a security-path pull request waits for ever.
-- Depends on: LD7 (it extends the landing step; and land.go); MV3 (a review run spends the limit); LD3 (a signature with no task binding must never count).
+- Depends on: LD7 (it extends the landing step; and land.go); MV3 (a review run spends the limit); LD3 (a signature with no task binding must never count); ST2 (the service must admit the review run).
 - Commit: `feat(orchestrator): ask for a signed review`.
 - Reviewer tier: opus, independent review.
 
@@ -516,9 +527,9 @@ Starts only after OW1. Ready pull requests land.
 
 Not-ready pull requests move forward.
 
-### C-move: contract: the judge's brief and answer
+### MV0: the judge's brief and answer
 - Acceptance: A new document, `next-move`, beside `merge-judge`, which stays as it is: the brief (facts, offered moves, findings, last failure, diff), the answer (move, engine step, reason, blocking issues, follow-ups, split pieces). The decoder refuses a move that was not offered.
-- Files: `schemas/next-move.schema.json` (new), `internal/runstore/nextmove.go` (new), `internal/runstore/nextmove_stub.go` (new), `internal/runstore/nextmove_test.go` (new), `docs/orchestrator-reliability/contract-move.md` (new).
+- Files: `schemas/next-move.schema.json` (new), `internal/runstore/nextmove.go` (new), `internal/runstore/nextmove_test.go` (new), `docs/orchestrator-reliability/next-move.md` (new).
 - Interfaces: produces `MoveBrief`, `MoveAnswer`, `DecodeMove`.
 - Tests: `TestNextMove*`.
 - Command: `go test ./internal/runstore/ ./schemas/ -run 'NextMove' -count=1`.
@@ -530,29 +541,29 @@ Not-ready pull requests move forward.
 ### MV1: the judge answers with a move
 - Acceptance: The `merge-judge` stage given a `next-move` brief judges at the task's rigor, within the stage's time and token limits, with no tools, and has its answer, with the digest of its brief, signed by the existing sign route; a run with no pull request is still refused a signature. Pull request text is marked untrusted. The record holds the answer; an unreadable one is recorded as such and is never a landing. Its cost is an ordinary run's.
 - Files: `internal/runner/mergejudge.go`, `internal/runner/prompts.go`, `internal/credsvc/verdict.go`, `internal/recipe/catalog/merge-judge.yaml`, `internal/runstore/runstore.go`, `schemas/result.schema.json`, `internal/runner/nextmove_stage_test.go` (new).
-- Interfaces: consumes C-move.
+- Interfaces: consumes MV0.
 - Tests: `TestNextMoveStage*`, `TestJudgeHasNoTools*`, `TestJudgeUnreadableNeverLands*`, `TestJudgeAnswerIsSigned*`.
 - Command: `go test ./internal/runner/ ./internal/credsvc/ -run 'NextMoveStage|JudgeHasNoTools|JudgeUnreadableNeverLands|JudgeAnswerIsSigned' -count=1`.
 - Red step: a `next-move` brief is refused.
-- Depends on: C-move (the shapes it reads and writes); LD3 (one file: verdict.go).
+- Depends on: MV0 (the shapes it reads and writes); LD3 (one file: verdict.go).
 - Commit: `feat(runner): the merge judge picks the next move`.
 - Reviewer tier: opus, independent review.
 
 ### MV2: which moves are allowed
-- Acceptance: A pure function answers either a move that needs no judge, or the list offered to it (reconciliation, "The next move"). A higher engine is the next `strength` in the project's catalog; with none, or for a run on the default engine whose strength is not known, that option is absent (D4978). A stage timeout is a failure of the work, so it goes to the judge. A reached cap offers only a person. Rigor never changes.
+- Acceptance: A pure function answers either a move that needs no judge, or the list offered to it (reconciliation, "The next move"). A higher engine is the next `strength` in the project's catalog; a run with no engine, or one with no strength, counts as below the lowest (D4573); with no engine defined, that option is absent (D4978). A failed run that left no pull request has nothing to judge: code restarts it on the next engine, or the same one where there is none, while the limit allows, then asks a person. A stage timeout is a failure of the work, so it goes to the judge. A reached cap offers only a person. Rigor never changes.
 - Files: `internal/orchestrator/moves.go` (new), `internal/orchestrator/moves_test.go` (new).
-- Interfaces: consumes C-move.
-- Tests: `TestMoves*`.
-- Command: `go test ./internal/orchestrator/ -run 'Moves' -count=1`.
+- Interfaces: consumes MV0.
+- Tests: `TestMoves*`, `TestMovesWithNoPullRequest*`, `TestMovesNoEngineIsBelowTheLowest*`.
+- Command: `go test ./internal/orchestrator/ -run 'Moves|MovesWithNoPullRequest|MovesNoEngineIsBelowTheLowest' -count=1`.
 - Red step: the function does not exist.
-- Depends on: C-move (the move names); RC7 (the failure classes it reads).
+- Depends on: MV0 (the move names); RC7 (the failure classes it reads).
 - Commit: `feat(orchestrator): compute the allowed moves`.
 - Reviewer tier: opus, independent review.
 
 ### MV4: the daemon asks the judge
 - Acceptance: For an item of any node with no code-only move, the daemon writes the brief from host-read facts, launches one judge run per head, and accepts only an answer signed for that run, over the brief it wrote, naming a move on its own stored list. None, or one it cannot verify: one retry, then a person. A job image too old for the brief is not a failure: the item waits for the next rebuild and health says so. Answer and facts are stored.
 - Files: `internal/orchestrator/judge.go` (new), `internal/cli/orchestrator_judge.go` (new), `internal/orchestrator/judge_test.go` (new).
-- Interfaces: consumes C-move, MV2.
+- Interfaces: consumes MV0, MV2.
 - Tests: `TestJudgeAskedOncePerHead*`, `TestJudgeRetriesOnceThenPerson*`, `TestJudgeForgedAnswerRefused*`, `TestJudgeRewrittenBriefRefused*`, `TestJudgeOldImageWaits*`, `TestJudgeReachesPlanNodes*`.
 - Command: `go test ./internal/orchestrator/ -run 'JudgeAskedOncePerHead|JudgeRetriesOnceThenPerson|JudgeForgedAnswerRefused|JudgeRewrittenBriefRefused|JudgeOldImageWaits|JudgeReachesPlanNodes' -count=1`.
 - Red step: a stalled item waits with nobody asked.
@@ -563,55 +574,55 @@ Not-ready pull requests move forward.
 ### MV5: rework, restart, rebase, retry
 - Acceptance: Each move becomes one launch under the item's approval: a follow-up with the blocking issues and last failure, a fresh run, a `rebase` run, or the same run again. The judge's words enter a brief quoted as untrusted and bounded in length. Every attempt records its engine and cost.
 - Files: `internal/orchestrator/move_launch.go` (new), `internal/cli/orchestrator_move.go` (new), `internal/cli/orchestrator_followup.go`, `internal/orchestrator/followup_launch.go`, `internal/cli/orchestrator_move_launch_test.go` (new).
-- Interfaces: consumes C-move, ST1, MV3.
+- Interfaces: consumes MV0, ST1, MV3.
 - Tests: `TestMoveLaunch*`, `TestMoveBriefQuotesTheJudge*`.
 - Command: `go test ./internal/cli/ ./internal/orchestrator/ -run 'MoveLaunch|MoveBriefQuotesTheJudge' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: no move is ever launched.
-- Depends on: C-move (the move it acts on); MV3 (the limit it spends).
+- Depends on: MV0 (the move it acts on); MV3 (the limit it spends); ST2 (the service must admit each kind of run).
 - Commit: `feat(orchestrator): launch the chosen move`.
 - Reviewer tier: opus, independent review.
 
 ### MV10: land with follow-ups
-- Acceptance: A `land` answer moves the item to review and through the landing gates, where the judge's answer stands in for `ready` and for nothing else. Each follow-up is filed once in the project backlog, unapproved. Never on a security path or under `manual`.
-- Files: `internal/orchestrator/move_land.go` (new), `internal/orchestrator/landgate.go`, `internal/orchestrator/move_land_test.go` (new).
-- Interfaces: consumes C-move, LD7.
-- Tests: `TestMoveLandPassesTheGates*`, `TestMoveLandFilesFollowUpsOnce*`, `TestMoveLandNeverOnASecurityPath*`.
-- Command: `go test ./internal/orchestrator/ -run 'MoveLandPassesTheGates|MoveLandFilesFollowUpsOnce|MoveLandNeverOnASecurityPath' -count=1`.
+- Acceptance: A `land` answer moves the item to review and through the landing gates, where the judge's answer stands in for `ready`, at the head it judged and for nothing else. A draft is marked ready at that head once the gates pass, read again, and merged; a restart between the two calls ends in one merge. Each follow-up is filed once in the project backlog, unapproved. Never on a security path or under `manual`.
+- Files: `internal/orchestrator/move_land.go` (new), `internal/orchestrator/landgate.go`, `internal/orchestrator/move_land_test.go` (new), `internal/orchestrator/land.go`.
+- Interfaces: consumes MV0, LD7.
+- Tests: `TestMoveLandPassesTheGates*`, `TestMoveLandFilesFollowUpsOnce*`, `TestMoveLandNeverOnASecurityPath*`, `TestMoveLandDraft*`, `TestMoveLandHeadMoved*`.
+- Command: `go test ./internal/orchestrator/ -run 'MoveLandPassesTheGates|MoveLandFilesFollowUpsOnce|MoveLandNeverOnASecurityPath|MoveLandDraft|MoveLandHeadMoved' -count=1`.
 - Red step: a judged landing stays `failed`.
-- Depends on: C-move (the move it acts on); LD7 (the landing step it reuses).
+- Depends on: MV0 (the move it acts on); LD8 (the finished landing step; and land.go).
 - Commit: `feat(orchestrator): land with follow-ups`.
 - Reviewer tier: opus, independent review.
 
 ### MV6: split a task
-- Acceptance: A split files 2 to 5 pieces that share the parent's approval and what is left of its limit, and cannot split again (D4979). A dependent waits for all pieces through `split_from`; its own `depends_on` and approval are untouched. Their text is quoted as untrusted. A piece whose changed files, read from the host, leave the parent's footprint is not landed and goes to a person; a parent with no footprint is not offered a split.
-- Files: `internal/orchestrator/move_split.go` (new), `internal/orchestrator/move_split_test.go` (new).
-- Interfaces: consumes C-move, MV3.
+- Acceptance: A split files 2 to 5 pieces that share the parent's approval and what is left of its limit, and cannot split again (D4979). The parent is `blocked` while its pieces run and `done` when all are. A dependent waits for that; its own `depends_on` and approval are untouched. Their text is quoted as untrusted. A piece whose changed files, read from the host, leave the parent's footprint is stopped by the landing gate and goes to a person; a parent with no footprint is not offered a split.
+- Files: `internal/orchestrator/move_split.go` (new), `internal/orchestrator/move_split_test.go` (new), `internal/orchestrator/landgate.go`, `internal/orchestrator/intent.go`.
+- Interfaces: consumes MV0, MV3.
 - Tests: `TestSplitInheritsTheApproval*`, `TestSplitOnce*`, `TestSplitKeepsDependentsApproved*`, `TestSplitStaysInScope*`.
 - Command: `go test ./internal/orchestrator/ -run 'SplitInheritsTheApproval|SplitOnce|SplitKeepsDependentsApproved|SplitStaysInScope' -count=1`.
 - Red step: the pieces wait for an approval.
-- Depends on: C-move (the pieces' shape); MV3 (the limit it divides).
+- Depends on: MV0 (the pieces' shape); MV3 (the limit it divides); MV10 (one file: landgate.go).
 - Commit: `feat(orchestrator): split a task under its approval`.
 - Reviewer tier: opus, independent review.
 
-### I-move: integration: a stalled pull request moves
-- Acceptance: The stub is deleted and the step is wired into the cycle; once it is, the blind retry is gone and a failure of the work, a conflict and a signed review that does not ship go only through a move. `TestStalledItemMoves` drives each move against fakes, and one chain from a failed first run to `done`.
-- Files: `internal/runstore/nextmove_stub.go`, `internal/orchestrator/tick.go`, `internal/orchestrator/intent.go`, `internal/cli/orchestrator_run.go`, `internal/cli/orchestrator_move_e2e_test.go` (new), `internal/orchestrator/landreview.go`.
+### MV11: a stalled pull request moves
+- Acceptance: The step is wired into the cycle; the old triage step and the decision agent's failed-item cases are switched off, so one thing decides; once it is, the blind retry is gone and a failure of the work, a conflict and a signed review that does not ship go only through a move. `TestStalledItemMoves` drives each move against fakes, one chain from a failed first run to `done`, and a split with a piece outside its scope.
+- Files: `internal/orchestrator/tick.go`, `internal/orchestrator/intent.go`, `internal/cli/orchestrator_run.go`, `internal/cli/orchestrator_move_e2e_test.go` (new), `internal/orchestrator/landreview.go`.
 - Interfaces: joins MV1, MV2, MV4, MV5, MV6 and MV10.
 - Tests: `TestStalledItemMoves*`.
 - Command: `go test ./internal/cli/ -run 'StalledItemMoves' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
-- Red step: the stub always answers "ask a person".
+- Red step: nothing acts on a stalled item.
 - Depends on: OW1 (spec §14); MV1 (it wires the real side); MV2 (it wires the real side); MV4 (it wires the real side); MV5 (it wires the real side); MV6 (it wires the real side); MV10 (it wires the real side); LD8 (one file: landreview.go).
 - Commit: `feat(orchestrator): the next-move step`.
 - Reviewer tier: opus, independent review.
 
 ### MV7: delete the ladder
-- Acceptance: `Tick.Ladder`, `Tick.Stalled`, the triage's merge path and what only they use are gone; the engine picker and `upstreamHolds` stay. Stored `escalation` data still reads (R6). The whole tree builds and vets.
+- Acceptance: `Tick.Ladder`, `Tick.Stalled`, the triage step and what only they use are gone; the engine picker and `upstreamHolds` stay. Stored `escalation` data still reads (R6). The whole tree builds and vets.
 - Files: `internal/orchestrator/escalate_*.go`, `internal/orchestrator/stalled_tick.go`, `internal/orchestrator/triage.go`, `internal/orchestrator/tick.go`, `internal/orchestrator/runview.go`, `internal/orchestrator/state.go`, `internal/orchestrator/intent.go`, `internal/orchestrator/adopt.go`, `internal/orchestrator/patch.go`, `internal/orchestrator/launch.go`, `internal/cli/orchestrator_triage.go`, `internal/stalled/**`, `internal/orchestrator/validate.go`, `internal/orchestrator/notify.go`, `internal/orchestrator/upstream.go`.
 - Interfaces: none.
 - Tests: `TestTickHasNoLadder*`, `TestOldEscalationStillReads*`, `TestUpstreamStillHolds*`.
-- Command: `go test ./internal/orchestrator/ -run 'TickHasNoLadder|OldEscalationStillReads|UpstreamStillHolds' -count=1`.
+- Command: `go build ./... && go vet ./... && go test ./internal/orchestrator/ -run 'TickHasNoLadder|OldEscalationStillReads|UpstreamStillHolds' -count=1`.
 - Red step: the fields still exist.
-- Depends on: I-move (the replacement must work first; and tick.go); AI2 (one file: patch.go); LD5 (it ends the use of the ladder's adapter file).
+- Depends on: MV11 (the replacement must work first; and tick.go); AI2 (one file: patch.go); LD5 (it ends the use of the ladder's adapter file).
 - Commit: `refactor(orchestrator): delete the unused ladder`.
 - Reviewer tier: opus, independent review.
 
@@ -620,7 +631,7 @@ Not-ready pull requests move forward.
 - Files: `internal/cli/escalation.go`, `internal/localcfg/escalation.go`, `internal/digest/escalation.go`, `internal/settings/registry.go`, `schemas/settings.schema.json`, `plugin/skills/working/reference/escalation.md`, `website/content/cli-reference.md`, `internal/cli/escalation_retired_test.go` (new), `internal/cli/update.go`, `internal/cli/settings_set.go`, `internal/localcfg/localcfg.go`.
 - Interfaces: none.
 - Tests: `TestEscalationSettingsRetired*`.
-- Command: `go test ./internal/cli/ ./internal/localcfg/ ./plugin/ -run 'EscalationSettingsRetired' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1 && go test ./internal/cli/ -run Docs -count=1`.
+- Command: `go build ./... && go vet ./... && go test ./internal/cli/ ./internal/localcfg/ ./plugin/ -run 'EscalationSettingsRetired' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1 && go test ./internal/cli/ -run Docs -count=1`.
 - Red step: update keeps the keys.
 - Depends on: MV7 (nothing may read them).
 - Commit: `refactor(settings): retire the ladder's settings`.
@@ -633,20 +644,20 @@ AI1 can ship with slice 2.
 ### AI1: health for agents
 - Acceptance: `fugaro orchestrator health --json` answers healthy, degraded, down or absent, with breakers, last error and items that need a person. Down and absent mean what they mean in watch: a daemon that stopped cleanly while it holds work is down. It returns in seconds and exits 0 whenever it could read.
 - Files: `internal/cli/orchestrator_health.go` (new), `internal/cli/orchestrator_health_test.go` (new), `internal/cli/orchestrator_cmd.go`, `schemas/orchestrator-output.schema.json`, `website/content/cli-reference.md`.
-- Interfaces: consumes C-health.
+- Interfaces: consumes HL0.
 - Tests: `TestOrchestratorHealthJSON*`.
 - Command: `go test ./internal/cli/ -run 'OrchestratorHealthJSON' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: the command does not exist.
-- Depends on: C-health (the node it reads); BR5 (one file: orchestrator_cmd.go); BR8 (one file: cli-reference.md).
+- Depends on: HL0 (the node it reads); BR5 (one file: orchestrator_cmd.go); BR8 (one file: cli-reference.md).
 - Commit: `feat(cli): orchestrator health`.
 - Reviewer tier: standard.
 
 ### AI2: submit, pause, resume, land
-- Acceptance: `fugaro orchestrator submit`, `pause`, `resume` and `land` take a task, return at once with its ID in `--json`, and wait for nothing. Pause and resume are the existing hold; submit files an item keyed by repository and brief digest, so the same task twice is one item; it is approved when the owner's session submits it, as `patch` does today, and says so. `land` is the person's word for a `manual` project or a pull request that waits on them: it is refused in an agent session by the patch layer itself, so `orchestrator patch` cannot give it either, and every other gate still applies.
+- Acceptance: `fugaro orchestrator submit`, `pause`, `resume` and `land` take a task of any node, return at once with its ID in `--json`, and wait for nothing. Pause and resume are the existing hold; submit files an item keyed by repository and brief digest, so the same task twice is one item; it is approved when the owner's session submits it, as `patch` does today, and says so. `land` is the person's word for a `manual` project or a pull request that waits on them: it is refused in an agent session by the patch layer itself, so `orchestrator patch` cannot give it either, and every other gate still applies.
 - Files: `internal/cli/orchestrator_tasks.go` (new), `internal/cli/orchestrator_tasks_test.go` (new), `internal/cli/orchestrator_cmd.go`, `internal/orchestrator/patch.go`, `schemas/orchestrator-patch.schema.json`, `website/content/cli-reference.md`, `internal/cli/orchestrator_patch.go`.
 - Interfaces: writes typed patches; LD6 reads the word.
-- Tests: `TestOrchestratorSubmitTwice*`, `TestOrchestratorLandIsThePersonsWord*`, `TestOrchestratorPauseResume*`, `TestPatchRefusesTheWordFromAnAgent*`.
-- Command: `go test ./internal/cli/ -run 'OrchestratorSubmitTwice|OrchestratorLandIsThePersonsWord|OrchestratorPauseResume|PatchRefusesTheWordFromAnAgent' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
+- Tests: `TestOrchestratorSubmitTwice*`, `TestOrchestratorLandIsThePersonsWord*`, `TestOrchestratorPauseResume*`, `TestPatchRefusesTheWordFromAnAgent*`, `TestLandReachesAPlanItem*`.
+- Command: `go test ./internal/cli/ -run 'OrchestratorSubmitTwice|OrchestratorLandIsThePersonsWord|OrchestratorPauseResume|PatchRefusesTheWordFromAnAgent|LandReachesAPlanItem' -count=1 && go test ./internal/testlabels/ -run OptedIn -count=1`.
 - Red step: the commands do not exist.
 - Depends on: AI1 (one file: orchestrator_cmd.go); MV3 (one file: patch.go); LD7 (`land` needs the landing step).
 - Commit: `feat(cli): hand tasks to the orchestrator`.
@@ -681,31 +692,31 @@ Tasks in one level can run at once. Six slices, 21 levels; the two long waits ar
 
 | Level | Tasks |
 | --- | --- |
-| 1 | RC1, RC3, RC5, RC6, RC7, CK1, C-health, BR1, SG1 |
+| 1 | RC1, RC3, RC5, RC6, RC7, CK1, HL0, BR1, SG1 |
 | 2 | RC2, RC4, BR5, BR6 |
 | 3 | RC8, BR2 |
 | 4 | BR3 |
 | 5 | BR4 |
 | 6 | BR7, BR8 |
 | 7 | AI1 |
-| 8 | I-health, SG3 |
+| 8 | HL1, SG3 |
 | 9 | SG2 |
 | 10 | SG4, SG5 |
 | 11 | OW1 |
-| 12 | ST0, LD1, LD2, LD4, C-move |
-| 13 | LD3, LD11, MV9, LD6, MV2 |
-| 14 | ST1, LD5, MV1 |
-| 15 | MV3, LD7 |
-| 16 | LD8, MV5, MV10, MV6, AI2 |
-| 17 | LD12, LD9, MV4, AI3 |
-| 18 | LD10, I-move |
+| 12 | ST0, LD1, LD2, LD4, MV0 |
+| 13 | ST1, LD3, LD11, MV9, LD6, MV2 |
+| 14 | ST2, MV3, LD5, LD7, MV1 |
+| 15 | LD8, MV5, AI2 |
+| 16 | LD12, LD9, MV4, MV10, AI3 |
+| 17 | LD10, MV6 |
+| 18 | MV11 |
 | 19 | MV7 |
 | 20 | MV8 |
 | 21 | OW2 |
 
-**Critical path.** The heaviest chain weighs 50: RC1 → RC2 → BR2 → BR3 → BR4 → BR8 → AI1 → I-health → SG2 → SG4 → OW1 → LD2 → LD3 → ST1 → LD7 → LD8 → MV4 → I-move → MV7 → MV8 → OW2. The graph read reports 8 edges broken, 82 kept between ordinary tasks and 4 tasks added; the longest path goes from 20 tasks and weight 51 to 21 tasks and weight 50. `tick.go` and the owner's gate set the pace; the contracts mostly widen the levels.
+**Critical path.** The heaviest chain weighs 49: RC1 → RC2 → BR2 → BR3 → BR4 → BR8 → AI1 → HL1 → SG2 → SG4 → OW1 → ST0 → ST1 → LD7 → LD8 → MV10 → MV6 → MV11 → MV7 → MV8 → OW2. The graph has 111 edges. `tick.go` and the owner's gate set the pace.
 
-**Must be sequential:** `tick.go` is one file with many writers, so RC2, RC8, BR3, BR4, I-health, SG2, SG4, LD7, I-move and MV7 follow one another. OW1 separates slices 1 to 3 from the rest by the owner's rule.
+**Must be sequential:** `tick.go` is one file with many writers, so RC2, RC8, BR3, BR4, HL1, SG2, SG4, LD7, MV11 and MV7 follow one another. OW1 separates slices 1 to 3 from the rest by the owner's rule.
 
 ### Shared files
 
@@ -720,32 +731,31 @@ No level holds two writers of one file.
 | `internal/cli/orchestrator_cmd.go` | BR5 → AI1 → AI2 |
 | `internal/cli/orchestrator_launcher.go` | RC1 → RC2 → BR2 → ST1 |
 | `internal/cli/orchestrator_patch.go` | BR8 → SG4 → MV3 → AI2 |
-| `internal/cli/orchestrator_run.go` | RC6 → BR3 → BR4 → BR7 → I-health → SG2 → LD7 → LD8 → I-move |
+| `internal/cli/orchestrator_run.go` | RC6 → BR3 → BR4 → BR7 → HL1 → SG2 → LD7 → LD8 → MV11 |
+| `internal/cli/orchestrator_verify.go` | LD2 → LD3 |
 | `internal/cli/project_cmd.go` | SG1 → LD1 → MV9 |
 | `internal/cli/settings_set.go` | SG1 → LD1 → MV9 → MV8 |
 | `internal/cli/testdata/writer_gaps.golden` | SG1 → LD1 → MV9 |
 | `internal/cli/update.go` | ST0 → MV8 |
 | `internal/credsvc/labelroute.go` | RC3 → RC4 |
-| `internal/credsvc/launch.go` | LD3 → ST1 |
+| `internal/credsvc/launch.go` | LD3 → ST2 |
 | `internal/credsvc/verdict.go` | LD2 → LD3 → MV1 |
-| `internal/identitywire/wire.go` | LD3 → ST1 |
-| `internal/orchestrator/health_stub.go` | C-health → I-health |
-| `internal/orchestrator/intent.go` | ST1 → MV3 → I-move → MV7 |
-| `internal/orchestrator/land.go` | LD7 → LD8 |
-| `internal/orchestrator/landgate.go` | LD6 → MV10 |
-| `internal/orchestrator/landreview.go` | LD8 → I-move |
+| `internal/identitywire/wire.go` | LD3 → ST2 |
+| `internal/orchestrator/intent.go` | ST1 → MV3 → MV6 → MV11 → MV7 |
+| `internal/orchestrator/land.go` | LD7 → LD8 → MV10 |
+| `internal/orchestrator/landgate.go` | LD6 → MV10 → MV6 |
+| `internal/orchestrator/landreview.go` | LD8 → MV11 |
 | `internal/orchestrator/launch.go` | RC2 → ST1 → MV3 → MV7 |
 | `internal/orchestrator/notify.go` | RC6 → MV7 |
 | `internal/orchestrator/patch.go` | BR4 → ST1 → MV3 → AI2 → MV7 |
 | `internal/orchestrator/runview.go` | ST1 → MV7 |
 | `internal/orchestrator/state.go` | ST0 → MV7 |
 | `internal/orchestrator/sweep.go` | SG2 → LD7 |
-| `internal/orchestrator/tick.go` | RC2 → RC8 → BR3 → BR4 → I-health → SG2 → SG4 → LD7 → I-move → MV7 |
+| `internal/orchestrator/tick.go` | RC2 → RC8 → BR3 → BR4 → HL1 → SG2 → SG4 → LD7 → MV11 → MV7 |
 | `internal/orchestrator/validate.go` | ST0 → MV3 → MV7 |
 | `internal/projectpolicy/policy.go` | SG1 → LD1 → MV9 → LD10 |
 | `internal/runner/reviewartifact.go` | LD2 → LD3 |
 | `internal/runner/runner.go` | RC7 → LD3 |
-| `internal/runstore/nextmove_stub.go` | C-move → I-move |
 | `internal/settings/registry.go` | SG1 → LD1 → MV9 → MV8 |
 | `plugin/skills/orchestrator/SKILL.md` | BR8 → AI3 |
 | `schemas/orchestrator-output.schema.json` | BR5 → AI1 → SG3 → SG4 |
@@ -756,20 +766,17 @@ No level holds two writers of one file.
 
 ### Dependencies broken
 
-| Contract | Instead of | Re-joined by |
-| --- | --- | --- |
-| C-health | BR5, BR6 and AI1 waiting for BR3 | I-health |
-| C-move | MV2 waiting for MV1; MV5, MV6 and MV10 waiting for MV4 | I-move |
+None by a contract with stubs. The pass was run and its eight breaks left the longest path at the same weight, so none was kept. Instead the shared shapes come first as ordinary tasks: HL0 (the health node), ST0 (the state) and MV0 (the judge's brief and answer). Their dependents then run side by side.
 
 ### Dependencies kept
 
-Every kept edge has its reason in its task. They are of three kinds: one file with two writers; behaviour the next task tests or acts on (the breaker before the old one goes, the sweep before its restart test, the gates before the landing step); and the owner's gate, OW1.
+Each has its reason in its task. They are of four kinds: a shape the next task compiles against; one file with two writers; behaviour the next task tests or acts on; and the owner's gate, OW1.
 
-No contract change is anticipated. A change to C-move would reach MV1, MV2, MV4, MV5, MV6 and MV10; to C-health, BR5, BR6 and AI1.
+A change to HL0 would reach BR5, BR6 and AI1; to ST0, ST1, ST2 and LD6; to MV0, MV1, MV2, MV5, MV6 and MV10.
 
 ## The estimate
 
-`ready in 1015–4060 min, no history yet for 55 tasks (55 tasks; seeds for 55; from the seeds: no history is cached on this machine yet)`
+`ready in 1015–4060 min, no history yet for 56 tasks (56 tasks; seeds for 56; from the seeds: no history is cached on this machine yet)`
 
 It is informational and reserves no budget.
 
@@ -788,15 +795,16 @@ Run by the owner. No agent runs any step.
 
 `fugaro update`. It deploys the credentials service, then raises the state to version 8 (ST0), closes an open breaker question (BR4) and drops the ladder's settings (MV8).
 
-Two permissions only the owner can grant on the host. `fugaro update` and `doctor` name each in one line, and until it is granted the affected pull requests wait for a person:
+Permissions only the owner can grant on the host. `fugaro update` and `doctor` name each in one line, and until it is granted the affected pull requests wait for a person:
 
-- **GitHub:** read access to checks and commit statuses for the Fugaro App (LD11). Without it nothing lands on GitHub.
+- **GitHub:** read access to checks, commit statuses and **administration** for the Fugaro App (LD11, F30). Without them nothing lands on GitHub.
 - **Bitbucket:** the permission to merge, if the credential lacks it (U3, LD5).
 
 ## Considered and declined
 
 - **Connecting the ladder as built**: it decides by hours and counts, not by cause (D4972).
 - **Signing the in-job review**: the agent shares the runner's user, so it could sign too (F12).
+- **A breaker for the model provider** (spec §7): the daemon makes no model call; each run's gateway handles its own.
 - **A new signing route**: the service already signs reviews (F13).
 - **A move to Firestore**: a rewrite that fixes nothing here (D4976).
 - **A desktop notification when the daemon is down**: nothing suitable is running to send it (R2).
