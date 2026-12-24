@@ -3848,7 +3848,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				if e.credentialsErr != nil {
 					e.credentialsRead = false // the remote repository exists by now
 					if _, err := e.credentialsResolve(ctx); err != nil {
-						e.r.warn(oneLineCLI("the credentials service is not deployed: " + err.Error()))
+						e.r.warn(oneLineCLI("the credentials service is not deployed; run `fugaro update` to retry: " + err.Error()))
 						return nil
 					}
 				}
