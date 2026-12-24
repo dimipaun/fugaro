@@ -138,6 +138,7 @@ func (t *Ticket) Done(err error) {
 	b := t.b
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	defer t.handBack()
 	if err == nil {
 		for _, d := range t.deps {
 			b.succeed(d)
@@ -152,19 +153,42 @@ func (t *Ticket) Done(err error) {
 		}
 	case f.Dependency == "":
 		b.logf("an error names no dependency, so no breaker counts it: %s", safetext.OneLine(err.Error()))
+	case f.Kind == FailurePermission:
+		// One repository's 403 must not hold the whole project's dependency.
+		b.logf("%s refused a call, so fix its access: %s", f.Dependency, safetext.OneLine(err.Error()))
 	default:
 		e := b.entry(f.Dependency)
 		if e.State == DepHalfOpen && e.probe != t.probe[f.Dependency] {
 			return
 		}
 		now, was := b.now(), e.State
-		e.Fail(now, f.RetryAt, f.Kind == FailurePermission)
+		e.Fail(now, f.RetryAt, false)
 		e.kind, e.lastError, b.dirty = f.Kind, safetext.OneLine(err.Error()), true
 		if was == DepClosed {
 			e.openedAt = now
 		}
 		if was != DepOpen {
 			b.logf("the %s breaker is open until %s: %s", f.Dependency, e.RetryAt.UTC().Format("15:04:05Z"), e.lastError)
+		}
+	}
+}
+
+// Release is Done for a call that never went out.
+func (t *Ticket) Release() {
+	if t == nil {
+		return
+	}
+	t.b.mu.Lock()
+	defer t.b.mu.Unlock()
+	t.handBack()
+}
+
+// handBack returns each probe this ticket took and nothing answered, so the
+// next call is the probe at once. The caller holds the lock.
+func (t *Ticket) handBack() {
+	for _, d := range t.deps {
+		if e := t.b.entry(d); e.State == DepHalfOpen && e.probe == t.probe[d] {
+			e.RetryAt, t.b.dirty = t.b.now(), true
 		}
 	}
 }
@@ -300,7 +324,9 @@ func (g gatedMergeReader) ListOpen(ctx context.Context, repo string) (map[int]bo
 	}
 	open, supported, err := g.r.ListOpen(ctx, repo)
 	// A host with no listing was not called.
-	if err != nil || supported {
+	if err == nil && !supported {
+		t.Release()
+	} else {
 		t.Done(err)
 	}
 	return open, supported, err

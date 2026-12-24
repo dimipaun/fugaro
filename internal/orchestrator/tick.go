@@ -1976,8 +1976,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
+				ticket.Done(err)
 				if errors.Is(err, ErrContextPin) {
-					ticket.Done(err)
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
 					c.rep.Skipped++
@@ -2007,12 +2007,14 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// (requirement 3).
 				_, moved, cerr := c.compactNode(ctx, c.at)
 				if cerr != nil {
+					ticket.Done(cerr)
 					return cerr
 				}
 				if moved {
 					next, err = starter.Start(ctx, c.state, a, c.now)
 				}
 				if errors.Is(err, ErrTooLarge) {
+					ticket.Release()
 					c.overflow()
 					return nil
 				}
@@ -2021,6 +2023,8 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			// about any dependency.
 			if w, ok := next.Item(a.ItemID); err != nil || !ok || w.Phase != PhaseBlocked {
 				ticket.Done(err)
+			} else {
+				ticket.Release()
 			}
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
@@ -2112,6 +2116,11 @@ func (c *cycle) resume(ctx context.Context) error {
 	}
 	c.rep.Resumed += out.Resumed
 	c.rep.Closed += out.Closed
+	for _, err := range out.Refused {
+		if errors.Is(err, ErrHeld) {
+			c.rep.Held++
+		}
+	}
 	if len(out.Refused) > 0 {
 		c.rep.ResumeErr = errors.Join(out.Refused...)
 	}

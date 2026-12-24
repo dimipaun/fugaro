@@ -1,8 +1,11 @@
 package orchestrator
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"google.golang.org/api/googleapi"
 )
 
 var depT0 = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
@@ -134,3 +137,18 @@ func TestDepBreakerJitters(t *testing.T) {
 	}
 	t.Fatal("no wait was shorter than the cool-off")
 }
+
+// A spec label held by a breaker was not refused by the host.
+func TestDepBreakerHeldLabelIsNotRefused(t *testing.T) {
+	b := &Breakers{}
+	_ = b.Call(func() error { return TagDep(DepGitHub, &googleapi.Error{Code: 502}) }, DepGitHub)
+	seams := &LabelSeams{Log: discardLabelLog{}}
+	createLabels(context.Background(), seams, seams.memory(), "owner/repo", gatedLabeler{b, nil, []Dependency{DepGitHub}}, []string{"spec:x"})
+	if seams.memory().didRefuse("owner/repo", "spec:x") {
+		t.Error("a held label was marked refused")
+	}
+}
+
+type discardLabelLog struct{}
+
+func (discardLabelLog) Warn(context.Context, string) {}

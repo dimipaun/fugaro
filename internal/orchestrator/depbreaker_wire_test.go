@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 func github502() error {
@@ -162,5 +163,107 @@ func TestWorkFailureNeverTrips(t *testing.T) {
 		if got := h.tick.Breakers.Snapshot(); len(got) != 0 || rep.Held != 0 {
 			t.Errorf("%s: breakers %v, held %d", name, got, rep.Held)
 		}
+	}
+}
+
+// halfOpenGitHub is breakers whose github breaker is past its retry time.
+func halfOpenGitHub(dep orchestrator.Dependency) *orchestrator.Breakers {
+	now := time.Now()
+	b := &orchestrator.Breakers{Now: func() time.Time { return now }}
+	_ = b.Call(func() error { return orchestrator.TagDep(dep, &googleapi.Error{Code: 502}) }, dep)
+	now = now.Add(time.Hour)
+	return b
+}
+
+// One repository's 403 once opened the project's breaker, and the issue sync
+// reopened it on every probe, so nothing launched again.
+func TestWorkFailureNeverTripsOnPermission(t *testing.T) {
+	h := twoItems(t, nil)
+	h.launcher.refuseRepos = nil
+	b := &orchestrator.Breakers{}
+	h.tick.Breakers = b
+	_ = b.Call(func() error {
+		return orchestrator.TagDep(orchestrator.DepGitHub, &googleapi.Error{Code: 403})
+	}, orchestrator.DepGitHub)
+	if rep := h.step(); rep.Held != 0 || len(h.launcher.started) != 2 {
+		t.Errorf("a 403 held %d launches; started %v, breakers %v", rep.Held, h.launcher.started, b.Snapshot())
+	}
+}
+
+type oneClaimedElsewhere struct{}
+
+func (oneClaimedElsewhere) Take(_ context.Context, ref orchestrator.ItemRef) (bool, error) {
+	return ref.Item != "wi-1", nil
+}
+
+func (oneClaimedElsewhere) Refresh(context.Context, []orchestrator.Held) error { return nil }
+
+// A probe taken by a launch that never reached anything goes to the next one.
+func TestBreakerHandsBackAnUnusedProbe(t *testing.T) {
+	for name, set := range map[string]func(*harness){
+		"a blocked item": func(*harness) {},
+		"another's claim": func(h *harness) {
+			h.launcher.refuseRepos = nil
+			h.tick.Claims = oneClaimedElsewhere{}
+		},
+	} {
+		h := twoItems(t, &orchestrator.ItemRefused{Err: errors.New("no title")})
+		set(h)
+		h.tick.Breakers = halfOpenGitHub(orchestrator.DepGitHub)
+		rep := h.step()
+		if rep.Held != 0 || len(h.launcher.started) != 1 || len(h.tick.Breakers.Snapshot()) != 0 {
+			t.Errorf("%s: held %d, started %v, breakers %v", name, rep.Held, h.launcher.started, h.tick.Breakers.Snapshot())
+		}
+	}
+}
+
+func TestBreakerHandsBackTheDatabaseProbe(t *testing.T) {
+	h := twoItems(t, nil)
+	h.tick.Breakers = halfOpenGitHub(orchestrator.DepDatabase)
+	h.reader.err = errors.New("the bucket said no")
+	if _, err := h.tick.Step(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	if _, ok := h.tick.Breakers.Admit(orchestrator.DepDatabase); !ok {
+		t.Errorf("the probe was not handed back: %v", h.tick.Breakers.Snapshot())
+	}
+}
+
+func TestBreakerHoldsTheCycleOnTheDatabase(t *testing.T) {
+	h := twoItems(t, nil)
+	h.tick.Breakers = &orchestrator.Breakers{}
+	_ = h.tick.Breakers.Call(func() error {
+		return orchestrator.TagDep(orchestrator.DepDatabase, &googleapi.Error{Code: 503})
+	}, orchestrator.DepDatabase)
+	if rep := h.step(); rep.Held != 1 || len(h.reader.asked) != 0 || len(h.launcher.asked) != 0 {
+		t.Errorf("held %d, read %v, launched %v", rep.Held, h.reader.asked, h.launcher.asked)
+	}
+}
+
+func TestBreakerDatabaseFailureEndsTheCycle(t *testing.T) {
+	down := orchestrator.TagDep(orchestrator.DepDatabase, &googleapi.Error{Code: 503})
+	h := twoItems(t, down)
+	h.tick.Breakers = &orchestrator.Breakers{}
+	if _, err := h.tick.Step(context.Background()); !errors.Is(err, down) {
+		t.Fatalf("Step = %v, want the database's error", err)
+	}
+	if got := h.tick.Breakers.Snapshot()["database"]; got.State != "open" || len(h.launcher.asked) != 1 {
+		t.Errorf("breaker %+v, launches asked %d", got, len(h.launcher.asked))
+	}
+}
+
+func TestBreakerHoldsOnlyItsDependencyResume(t *testing.T) {
+	now := o6Now()
+	h, _, launcher := pauseHarness(t, now, []orchestrator.PausedRun{
+		pauseOf(t, "acme/web", "20261107-090000-abcd", dueNode(now), runstore.StatusPaused, ""),
+	}, "20261107-120000-abcd")
+	h.reader.reports = []orchestrator.RunReport{{RunID: "20261107-090000-abcd", Started: true}}
+	h.tick.Breakers = &orchestrator.Breakers{}
+	_ = h.tick.Breakers.Call(func() error {
+		return orchestrator.TagDep(orchestrator.DepCloudRun, &googleapi.Error{Code: 503})
+	}, orchestrator.DepCloudRun)
+	rep := h.step()
+	if rep.Held != 1 || len(launcher.asked) != 0 || rep.Outcome != orchestrator.CycleInFlight {
+		t.Errorf("held %d, resumed %v, %s", rep.Held, launcher.asked, rep.Outcome)
 	}
 }
