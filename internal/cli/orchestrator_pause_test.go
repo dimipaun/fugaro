@@ -757,16 +757,20 @@ func (f *daemonFixture) pausesBucket(t *testing.T) *blob.Bucket {
 }
 
 // The daemon resumes on the pool the pause recorded, so it asks for the slip as
-// itself; a service account's pause has no slip to be granted and starts without
-// one.
+// itself. Where the service would refuse the grant, or the launch after it, no
+// grant is asked: the grant is what spends the pause.
 func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
 	const daemonToken = "fake-daemon-identity-token-not-a-real-credential"
 	for name, tc := range map[string]struct {
-		launcher string
-		slips    int
+		launcher   string
+		noIdentity bool
+		contexts   []string
+		slips      int
 	}{
-		"another person's":    {"100000000000000000002", 1},
-		"a service account's": {"ci@proj-1234.iam.gserviceaccount.com", 0},
+		"another person's":                    {launcher: "100000000000000000002", slips: 1},
+		"a service account's":                 {launcher: "ci@proj-1234.iam.gserviceaccount.com"},
+		"a daemon with no identity":           {launcher: "100000000000000000002", noIdentity: true},
+		"a run that reads another repository": {launcher: "100000000000000000002", contexts: []string{"acme/lib"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDaemonFixture(t)
@@ -777,6 +781,17 @@ func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
 			}
 			t.Cleanup(func() { slipGrant = prev })
 			p := f.seedPausedRun(t, "20261109-101500-abcd", 9, time.Now().Add(-time.Hour))
+			if len(tc.contexts) > 0 {
+				s := f.runStore(t, p.run)
+				ts, err := s.ReadTask(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				ts.ContextRepos = tc.contexts
+				if err := s.WriteTask(context.Background(), ts); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			var asked []credsvc.SlipGrantRequest
 			slipGrant = func(ctx context.Context, url string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
@@ -792,6 +807,9 @@ func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
 			d, _ := f.daemon(t, "")
 			l := &orchestratorPauseLauncher{env: d.env, warn: d.warn, now: time.Now,
 				identity: func(context.Context, string) (string, error) { return daemonToken, nil }}
+			if tc.noIdentity {
+				l.identity = nil
+			}
 			if _, err := l.Resume(context.Background(), orchestrator.ResumeRequest{Slug: appSlug, Run: p.run, Node: runstore.PauseNode{Launcher: tc.launcher}}); err != nil {
 				t.Fatal(err)
 			}
