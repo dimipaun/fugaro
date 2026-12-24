@@ -36,7 +36,7 @@
 # by hand with the syntax pin; images/credentials_test.go asserts both FROMs
 # carry one, so a tag cannot come back by accident.
 
-FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:972b4110ba0f47539a975c31e52c64765e1ff19f2d74469ae4a595c6676e80a5 AS fugaro
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS fugaro
 ARG TARGETOS
 ARG TARGETARCH
 ARG FUGARO_VERSION=dev
