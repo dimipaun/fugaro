@@ -50,6 +50,15 @@ func (r *run) recordTestHistory(ctx context.Context) {
 			h.res.Changed = append(h.res.Changed, h.redact(p))
 		}
 	}
+	h.res.Selection, h.res.CostUSD, h.registry = r.testSelectionResult()
+	if h.res.Selection != nil {
+		for _, picks := range [][]testreg.Pick{h.res.Selection.Loop, h.res.Selection.End} {
+			for i := range picks {
+				p := picks[i]
+				picks[i] = testreg.Pick{Path: h.redact(p.Path), Rule: p.Rule, Reason: h.redact(p.Reason), Seconds: p.Seconds}
+			}
+		}
+	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 	defer cancel()
 	done := make(chan error, 1)
@@ -80,13 +89,15 @@ type testHistory struct {
 	log            *slog.Logger
 	store          testreg.BucketStore
 	res            testreg.RunResult
+	// registry is what the selection was made from, for the time it saved.
+	registry testreg.Registry
 }
 
 func (h testHistory) warn(err error) {
 	h.log.Warn("test history not saved", "err", safetext.OneLine(h.redact(err.Error())))
 }
 
-func (h testHistory) save(ctx context.Context) error {
+func (h *testHistory) save(ctx context.Context) error {
 	records, err := h.records()
 	if err != nil {
 		return err
@@ -111,9 +122,10 @@ func (h testHistory) save(ctx context.Context) error {
 		}
 		if len(cases) > 0 {
 			runs = append(runs, verifyCases{rec: rec, cases: cases})
+			h.split(rec, cases)
 		}
 	}
-	if len(runs) == 0 {
+	if len(runs) == 0 && h.res.Selection == nil {
 		return nil
 	}
 	files, unmapped := fileResults(h.root, runs)
@@ -125,6 +137,33 @@ func (h testHistory) save(ctx context.Context) error {
 	}
 	h.res.Files = files
 	return h.store.Record(ctx, h.res)
+}
+
+// split adds a selected verify's time to the loop's or the end's share. What
+// its cases do not account for is compile time.
+func (h *testHistory) split(rec verify.Record, cases []verify.TestCase) {
+	sel := rec.TestSelection
+	if sel == nil || !rec.Runner {
+		return
+	}
+	into := &h.res.Loop
+	if sel.End {
+		into = &h.res.End
+	}
+	files, _ := fileResults(h.root, []verifyCases{{rec: rec, cases: cases}})
+	seconds := 0.0
+	for _, f := range files {
+		seconds += f.Seconds
+		if path := h.redact(f.Path); f.Failed && !slices.Contains(into.Caught, path) {
+			into.Caught = append(into.Caught, path)
+		}
+	}
+	into.Seconds += seconds
+	into.CompileSeconds += max(0, rec.DurationS-seconds)
+	// A rerun is handed no list to measure the saving against.
+	if !rec.Rerun {
+		into.SavedSeconds += testreg.Saved(h.registry, sel.Files)
+	}
 }
 
 // verifyCases is one test verify and the cases its reports held.

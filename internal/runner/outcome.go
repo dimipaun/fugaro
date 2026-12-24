@@ -52,6 +52,11 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 			// The tests that failed alone: clearing them leaves the rest of
 			// the change unmeasured.
 			continue
+		case r.TestSelection != nil && r.TestSelection.Covered:
+		case r.TestSelection != nil && !r.TestSelection.End:
+			// A loop selection is less than the last verify's, whatever its
+			// scope says.
+			continue
 		case r.Scope == verify.ScopeSince:
 			if recordChain(records, r, base) == nil {
 				continue
@@ -119,7 +124,9 @@ func verifiedChainOn(records []verify.Record, head, base string) []verify.Record
 // linkRecord says whether a record can be a link of a chain (recordChain).
 func linkRecord(r verify.Record) bool {
 	return r.Kind == verify.KindTest && r.Passed && r.CleanTree && !r.Picked &&
-		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r)
+		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r) &&
+		// A selected record ran its files, never the whole change (D5006).
+		r.TestSelection == nil
 }
 
 // selfBased says whether a `since` record measured from its own head: an empty

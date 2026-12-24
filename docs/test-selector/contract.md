@@ -11,6 +11,8 @@ The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/
 - Documents only gain fields. A reader skips a field it does not know.
 - A fold by an older release rewrites the registry without the newer fields, so a later field must be one the history can rebuild or lose.
 - `FUGARO_TEST_SELECTION` names a file of the selected test files' paths, one per line, relative to the checkout root (D5013). It is not a `Selection` document.
+- The runner reads `test_selection` from the base branch's `fugaro.yaml`, never the branch's.
+- A verify record that carries `test_selection` ran those files only: it never stands for the whole change. The last verify is skipped only when such records passed every file of its list on the same commit.
 - `Store.Fold` may call its edit more than once. An edit changes only the registry it is handed, and reports what it found on its last call.
 - `CIRuns.Artifacts` wraps `ErrBadArtifact` when a retry would fail the same way; ingest then remembers the run.
 - `CIRuns.MergedPRs` and `CIRuns.ChangedFiles` are answered from the run's clone, not by the CI host.

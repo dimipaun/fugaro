@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -52,6 +53,25 @@ func (r *Repo) ChangedPathsBetween(ctx context.Context, from, to string) ([]stri
 		}
 	}
 	return paths, nil // git lists paths in sorted order
+}
+
+// WorktreePaths is ChangedPaths from from to the working tree: committed,
+// uncommitted and untracked alike.
+func (r *Repo) WorktreePaths(ctx context.Context, from string) ([]string, error) {
+	if !IsFullSHA(from) {
+		return nil, fmt.Errorf("refusing to read the changed paths from %q: not a full commit SHA", from)
+	}
+	changed, err := r.gitRaw(ctx, "-c", "core.commitGraph=false", "--no-replace-objects", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--end-of-options", from)
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := r.gitRaw(ctx, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	paths := append(nulPaths(changed), nulPaths(untracked)...)
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 // MergeBase returns the merge base of a and b as a full commit SHA — the best

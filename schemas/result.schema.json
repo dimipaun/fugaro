@@ -111,6 +111,18 @@
           "retried": { "type": "array", "items": { "type": "string" }, "description": "What a `failed` or `retry` verify re-ran: the failed test IDs of the record it follows, in that record's order. Absent on every other kind of verify." },
           "selection": { "type": "string", "description": "In words, how far the test verify measured the change it ran (\"the whole change against the base branch\", \"the change since <commit>\", or \"the tests that failed\"); a record written before the `failed` scope existed may also carry \"the tests that failed, then the change since <commit>\" for the between-rounds verify that is now `failed`. The counts do not carry this: a `failed` or `retry` verify counts a whole earlier selection's tests while running a few of them. Absent on a build, which selects nothing, and in every record written before the field existed." },
           "scope_filter": { "type": "string", "description": "The launch's verify scope, in one line: the -run expression and the packages it applies to (docs/test-level-selection/verify-scope.md, `fugaro run --verify-run --verify-packages`). It says a run's tests were narrowed by the launcher, and by what, which the counts do not. Absent on a build and a lint, which select nothing, on a test verify whose task named no scope, and in every record written before the field existed." },
+          "test_selection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["selected", "total"],
+            "description": "The test files the runner selected for this test verify and handed its command in FUGARO_TEST_SELECTION (docs/test-selector). A record with it ran its selection, not the whole change. Absent on a verify handed no selection.",
+            "properties": {
+              "selected": { "type": "integer", "minimum": 0 },
+              "total": { "type": "integer", "minimum": 0, "description": "How many test files the checkout has." },
+              "end": { "type": "boolean", "description": "The run's last verify." },
+              "covered": { "type": "boolean", "description": "This record and those before it on its commit passed every file of the last verify's selection, so the last verify was not run." }
+            }
+          },
           "shards": {
             "type": "array",
             "description": "The workflow's shards at this verify, each whether it ran and why (`changed`, `env`, `always`, `picked`, `failed`, `all`), with its own result beside the record's flat `failed` list (test-shards R5); a build record has them too. A skipped shard is recorded with `ran: false`. Absent for a workflow without shards, and in every record written before the field existed.",
