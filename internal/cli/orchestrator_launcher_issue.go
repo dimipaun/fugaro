@@ -99,7 +99,7 @@ func (r *orchestratorIssueReads) issue(ctx context.Context, repo string, number 
 		return creds.Issue{}, err
 	}
 	iss, err := c.Issue(ctx, number)
-	return iss, orchestrator.TagCall(orchestrator.DepGitHub, err, err)
+	return iss, tagServiceCall(orchestrator.DepGitHub, err)
 }
 
 func (r *orchestratorIssueReads) open(repo string) (*creds.ServiceIssues, error) {

@@ -123,6 +123,9 @@ type WatchDeps struct {
 	// carries and without the two). A paused run it does not name keeps the
 	// word alone.
 	Paused func() watch.Pauses
+	// Orchestrator is the latest read of the project's orchestrator, nil
+	// func in degraded mode, which has no database to read it from.
+	Orchestrator func() *watch.OrchestratorSnapshot
 	// Filter bounds which finished rows the interactive and plain views
 	// show (design generic-tool §10.3); --json stays unfiltered.
 	Filter watch.Filter
@@ -159,7 +162,7 @@ var runTUI = func(ctx context.Context, d *WatchDeps) error {
 func watchTUIOptions(ctx context.Context, d *WatchDeps, by string) watch.TUIOptions {
 	return watch.TUIOptions{
 		In: d.In, Out: d.Out, Project: d.LC.Name, Updates: d.Sup.Updates(), Config: d.Config,
-		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, PRState: d.PRState,
+		RepoKey: d.RepoKey, Repo: d.Repo, Queued: d.Queued, Facts: d.Facts, Paused: d.Paused, Orchestrator: d.Orchestrator, PRState: d.PRState,
 		RunFilter: d.RunFilter,
 		All:       d.Filter.All, Keep: d.Filter.Keep, KeepCount: d.Filter.KeepCount, AckPath: watch.AckPath(os.Getenv),
 		ASCII:   watch.UseASCII(d.ASCII, os.Getenv),
@@ -228,6 +231,10 @@ func newWatchCmd() *cobra.Command {
 			"most one per --interval, 10s) or, with --json, one JSON document per change\n" +
 			"(at most one a second); --once prints one snapshot and exits. Those modes have\n" +
 			"no kill keys: fugaro budget kill and resume are the script path.\n\n" +
+			"The first line says how the project's orchestrator is: healthy, degraded (a\n" +
+			"breaker is open, or no cycle has finished in 3 minutes) or down (no heartbeat\n" +
+			"for 3 minutes), then the items that need you or are blocked. A project with\n" +
+			"no orchestrator has no such line.\n\n" +
 			"A project with no budget backend shows its run records only (as fugaro runs ls\n" +
 			"does, for the last 24 hours) and says so; fugaro runs ls --watch stays for the\n" +
 			"question \"did my runs finish\".\n\n" +
@@ -356,6 +363,15 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 			pauses = watch.PausesOf(nodes, facts)
 		}
 		d.Paused = func() watch.Pauses { return pauses }
+		if id, err := orchestratorID(lc); err == nil {
+			now, ok := db.ServerNow()
+			if !ok {
+				now = budgetNow().UTC()
+			}
+			if snap, err := watch.ReadOrchestrator(ctx, db, id, now); err == nil {
+				d.Orchestrator = func() *watch.OrchestratorSnapshot { return &snap }
+			}
+		}
 		return watchOnce(ctx, d, o)
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -369,6 +385,12 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 	psrc := startPauseSource(ctx, db, qsrc.Facts)
 	defer psrc.Wait()
 	d.Paused = psrc.Get
+	if id, err := orchestratorID(lc); err == nil {
+		osrc := watch.StartOrchestrator(ctx, db, id)
+		// Cancel here too: this defer runs before the cancel above.
+		defer func() { cancel(); osrc.Wait() }()
+		d.Orchestrator = osrc.Get
+	}
 	sup := watch.Start(ctx, db, watch.Options{Poll: o.poll, Interval: o.interval})
 	d.Sup = sup
 	if !o.json && !o.plain && stdinIsTerminal(d.In) && watchStdoutTTY(d.Out) {
@@ -525,6 +547,9 @@ func watchOnce(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	if d.Paused != nil {
 		v = watch.MergePaused(v, d.Paused())
 	}
+	if d.Orchestrator != nil {
+		v = watch.MergeOrchestrator(v, d.LC.Name, d.Orchestrator())
+	}
 	return d.emit(o, v, false)
 }
 
@@ -552,6 +577,7 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 	var lastQueuedNote string
 	var lastFacts watch.Facts
 	var lastPauses watch.Pauses
+	var lastOrch string
 	var lastPR uint64
 	dirty := false
 	for {
@@ -609,6 +635,12 @@ func watchStream(ctx context.Context, d *WatchDeps, o *watchOptions) error {
 				dirty, lastPauses = true, pauses
 			}
 			v = watch.MergePaused(v, pauses)
+		}
+		if d.Orchestrator != nil {
+			v = watch.MergeOrchestrator(v, d.LC.Name, d.Orchestrator())
+			if k := v.Orchestrator.Key(); k != lastOrch {
+				dirty, lastOrch = true, k
+			}
 		}
 		if !last.IsZero() && v.Conn.Kind != lastConn {
 			dirty = true

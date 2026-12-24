@@ -6435,6 +6435,7 @@ Flags:
 Subcommands:
 
 - `fugaro orchestrator answer` -- Answer one open decision, such as the breaker's question
+- `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
@@ -6465,6 +6466,49 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for answer |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator breaker`
+
+Act on the daemon's breakers
+
+Usage: `fugaro orchestrator breaker`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for breaker |
+
+Subcommands:
+
+- `fugaro orchestrator breaker reset` -- Ask the daemon to probe a breaker again
+
+## `fugaro orchestrator breaker reset`
+
+Ask the daemon to probe a breaker again
+
+Ask a running daemon to probe one dependency again at its next cycle,
+without waiting out the breaker's cool-off. The dependency is one of
+github, bitbucket, cloud-run, database, credentials-service.
+A breaker recovers by itself, so nothing depends on this command.
+
+Usage: `fugaro orchestrator breaker reset <dependency>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for reset |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
@@ -12465,6 +12509,11 @@ At a terminal watch opens the interactive screen. With --plain, --json or
 most one per --interval, 10s) or, with --json, one JSON document per change
 (at most one a second); --once prints one snapshot and exits. Those modes have
 no kill keys: fugaro budget kill and resume are the script path.
+
+The first line says how the project's orchestrator is: healthy, degraded (a
+breaker is open, or no cycle has finished in 3 minutes) or down (no heartbeat
+for 3 minutes), then the items that need you or are blocked. A project with
+no orchestrator has no such line.
 
 A project with no budget backend shows its run records only (as fugaro runs ls
 does, for the last 24 hours) and says so; fugaro runs ls --watch stays for the

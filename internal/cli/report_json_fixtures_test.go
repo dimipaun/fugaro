@@ -449,6 +449,12 @@ var jsonCases = map[string]jsonCase{
 			return []string{"models", "search", "deepseek"}
 		},
 	},
+	"orchestrator breaker reset": {
+		run: func(t *testing.T) []string {
+			newOrchestratorFixture(t)
+			return []string{"orchestrator", "breaker", "reset", "github"}
+		},
+	},
 	"orchestrator compact": {
 		run: func(t *testing.T) []string {
 			f := newOrchestratorFixture(t)

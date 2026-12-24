@@ -418,7 +418,7 @@ func (s *Server) issueRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	slug, owner, name := br.slug, br.owner, br.name
 	write := req.Action == creds.IssueActionOpen
 	if !s.issues.allow(slug, write) {
-		s.refuseIssue(ctx, w, caller, slug, credential, StatusUnavailable, ErrorStateUnavailable, issueRateRefusal(write))
+		s.refuseIssueReason(ctx, w, caller, slug, credential, issueRateRefusal(write), reasonRateLimited)
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
@@ -428,12 +428,13 @@ func (s *Server) issueRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	key, err := appKey(b)
 	if err != nil {
+		reason := reasonBadAppKey
 		if errors.Is(err, ErrMintNoAppKey) {
-			err = ErrIssueNoAppKey
+			err, reason = ErrIssueNoAppKey, reasonNoAppKey
 		} else {
 			err = ErrIssueBadAppKey
 		}
-		s.refuseIssue(ctx, w, caller, slug, credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseIssueReason(ctx, w, caller, slug, credential, err.Error(), reason)
 		return
 	}
 	provider, err := github.New(github.Options{
@@ -614,6 +615,15 @@ func (s *Server) refuseIssue(ctx context.Context, w http.ResponseWriter, caller,
 		s.log.Error("credsvc: a refused issue call could not be audited", "error", err)
 	}
 	s.refuse(w, status, typ, message)
+}
+
+// refuseIssueReason is an unavailable refusal that names its reason, so a
+// daemon can tell one repository's trouble from an outage of this service.
+func (s *Server) refuseIssueReason(ctx context.Context, w http.ResponseWriter, caller, repository, credential, message string, reason labelReason) {
+	if err := s.auditIssue(ctx, caller, repository, credential, ErrorStateUnavailable); err != nil {
+		s.log.Error("credsvc: a refused issue call could not be audited", "error", err)
+	}
+	WriteWireError(w, StatusUnavailable, WireError{Error: ErrorStateUnavailable, Message: message, Reason: string(reason)})
 }
 
 // auditIssue writes one issue route's line: the daemon as its caller, the

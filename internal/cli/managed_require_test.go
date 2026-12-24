@@ -240,6 +240,7 @@ func TestFencedCommandRefusesUnmanaged(t *testing.T) {
 			{"issue dismiss", []string{"1"}},
 			{"issue sync", nil},
 			{"orchestrator import", []string{"-f", patch}},
+			{"orchestrator breaker reset", []string{"github"}},
 			{"orchestrator answer", []string{"q-1234", "resume"}},
 			{"orchestrator patch", []string{"-f", patch}},
 			{"pair", nil},

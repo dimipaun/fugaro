@@ -16,6 +16,10 @@
 // Usage:
 //
 //	gotestjunit --junitfile reports/tree.xml go test -json -timeout 15m ./...
+//	gotestjunit --junitfile junit.xml --from test.json
+//
+// The second form runs nothing: it converts a stream already saved to a file,
+// which is what CI has.
 //
 // The command runs with its stdout read as `go test -json` events and every
 // line of test output written through unchanged, so the verify log holds what
@@ -51,21 +55,44 @@ import (
 
 func main() {
 	junitfile := flag.String("junitfile", "", "the JUnit XML report to write")
+	from := flag.String("from", "", "a saved `go test -json` stream to convert, instead of running a command")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: gotestjunit --junitfile FILE <command> [args...]\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: gotestjunit --junitfile FILE (--from STREAM | <command> [args...])\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	args := flag.Args()
-	if *junitfile == "" || len(args) == 0 {
+	if *junitfile == "" || (*from == "") == (len(args) == 0) {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *from != "" {
+		if err := convert(*from, *junitfile); err != nil {
+			fmt.Fprintf(os.Stderr, "gotestjunit: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 	code, err := execute(*junitfile, args, os.Stdout, os.Stderr)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gotestjunit: %v\n", err)
 	}
 	os.Exit(code)
+}
+
+// convert writes the report of the saved stream at path. It echoes nothing and
+// succeeds whatever the tests did: the run that saved the stream already did both.
+func convert(path, junitfile string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	rep, err := read(f, io.Discard)
+	if err != nil {
+		return err
+	}
+	return rep.write(junitfile)
 }
 
 // execute runs args with its stdout read as `go test -json` events, echoes the

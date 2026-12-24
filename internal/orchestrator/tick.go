@@ -101,6 +101,10 @@ type Tick struct {
 	// on the node for the loop to re-arm it over (breaker.go). A nil one
 	// counts nothing and asks nothing.
 	Breaker *Breaker
+	// Breakers is the project's dependency breakers (depbreaker_wire.go): a
+	// cycle holds the calls of a dependency whose breaker is open, and the
+	// work stays queued. A nil one holds nothing.
+	Breakers *Breakers
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -271,6 +275,9 @@ type Report struct {
 	// unclaimed items too, over a daemon doing exactly what the deployment asks
 	// of it (D1228).
 	Skipped int
+	// Held is how many calls an open dependency breaker kept from going out, or
+	// failed on a dependency: that work waits, and the cycle does not fail.
+	Held int
 	// Resumed is how many paused runs the cycle started again (PR4, D3185): the
 	// pauses the credentials service recorded whose resume time had passed, that
 	// nothing had resumed and whose run really ended `paused`. It is a launch
@@ -416,7 +423,15 @@ func (t *Tick) Step(ctx context.Context) (Report, error) {
 		return Report{Outcome: CycleFailed}, err
 	}
 	c := &cycle{tick: t}
+	t.Breakers.Restore(ctx)
+	defer t.Breakers.Save(ctx)
+	// The database is every cycle's first call: held, the cycle does nothing.
+	ticket, ok := t.Breakers.Admit(DepDatabase)
+	if !ok {
+		return Report{Outcome: CycleInFlight, Held: 1}, nil
+	}
 	err := c.run(ctx)
+	ticket.Done(err)
 	if err != nil {
 		c.rep.Outcome = CycleFailed
 	}
@@ -1941,8 +1956,27 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// about the repository and not about each item of it.
 				continue
 			}
+			var ticket *Ticket
+			if a.Kind != ActionAbandon {
+				w, _ := c.state.Item(a.ItemID)
+				t, ok := c.tick.Breakers.Admit(c.tick.Breakers.launchDeps(w.Repo)...)
+				if !ok {
+					// Held before the intent: the item stays queued and its
+					// slot goes to work that can start.
+					c.rep.Held++
+					asked[a.ItemID] = true
+					c.held[claimKey(c.state.AgentID, w)] = true
+					if slot {
+						c.planned--
+					}
+					skipped = true
+					continue
+				}
+				ticket = t
+			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
+				ticket.Done(err)
 				if errors.Is(err, ErrContextPin) {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
@@ -1973,15 +2007,24 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// (requirement 3).
 				_, moved, cerr := c.compactNode(ctx, c.at)
 				if cerr != nil {
+					ticket.Done(cerr)
 					return cerr
 				}
 				if moved {
 					next, err = starter.Start(ctx, c.state, a, c.now)
 				}
 				if errors.Is(err, ErrTooLarge) {
+					ticket.Release()
 					c.overflow()
 					return nil
 				}
+			}
+			// A start that only blocked its item (ItemRefused) says nothing
+			// about any dependency.
+			if w, ok := next.Item(a.ItemID); err != nil || !ok || w.Phase != PhaseBlocked {
+				ticket.Done(err)
+			} else {
+				ticket.Release()
 			}
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
@@ -2013,6 +2056,18 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// within one cycle (repoIsUnreadable).
 				c.state = next
 				if c.skipUnreadableRepo(err) {
+					continue
+				}
+				// A dependency's failure holds this work and not the cycle: an
+				// intent already committed is re-issued later. A database
+				// failure still ends the cycle, which cannot write without it.
+				if f := classify(err); c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
+					c.rep.Held++
+					asked[a.ItemID] = true
+					if w, ok := c.state.Item(a.ItemID); ok {
+						c.held[claimKey(c.state.AgentID, w)] = true
+					}
+					skipped = true
 					continue
 				}
 				return err
@@ -2055,12 +2110,17 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 // — the same reading the plan is handed, over the same nodes — so a cycle that
 // is stopped resumes nothing, whatever stopped it.
 func (c *cycle) resume(ctx context.Context) error {
-	out, err := ResumePauses(ctx, c.tick.Pauses, c.tick.Resume, c.tick.Caps, c.paused, c.now)
+	out, err := ResumePauses(ctx, c.tick.Pauses, c.tick.Breakers.resumeLauncher(c.tick.Resume), c.tick.Caps, c.paused, c.now)
 	if err != nil {
 		return err
 	}
 	c.rep.Resumed += out.Resumed
 	c.rep.Closed += out.Closed
+	for _, err := range out.Refused {
+		if errors.Is(err, ErrHeld) {
+			c.rep.Held++
+		}
+	}
 	if len(out.Refused) > 0 {
 		c.rep.ResumeErr = errors.Join(out.Refused...)
 	}
@@ -2109,7 +2169,7 @@ func (c *cycle) outcome() CycleOutcome {
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
-	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
+	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0 || c.rep.Held > 0:
 		return CycleInFlight
 	case c.rep.ResumeErr == nil && !c.anyActionable():
 		return CycleIdle

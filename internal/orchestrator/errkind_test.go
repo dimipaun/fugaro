@@ -48,6 +48,8 @@ func TestErrKindSorts(t *testing.T) {
 		"no app id":        {answer(503, `{"class":"app_id"}`), FailureWork},
 		"one repo's cap":   {answer(503, `{"reason":"rate-limited"}`), FailureWork},
 		"no token":         {answer(503, `{"reason":"no-token"}`), FailureWork},
+		"no app key":       {answer(503, `{"reason":"no-app-key"}`), FailureWork},
+		"bad app key":      {answer(503, `{"reason":"bad-app-key"}`), FailureWork},
 		"cancelled call":   {fmt.Errorf("%w", httpjson.Unreachable(cancelled())), FailureWork},
 		"read of upstream": {&httpjson.StatusError{Status: 503, Body: `{"class":"upstream","upstream_status":403}`}, FailurePermission},
 	} {

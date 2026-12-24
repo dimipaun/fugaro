@@ -252,6 +252,9 @@ func (f *issueFake) serve(w http.ResponseWriter, r *http.Request) {
 		f.listQ = append(f.listQ, r.URL.RawQuery)
 		f.mu.Unlock()
 		if listStatus != 0 && listStatus/100 != 2 {
+			if listStatus == http.StatusTooManyRequests {
+				w.Header().Set("Retry-After", "120")
+			}
 			w.WriteHeader(listStatus)
 			return
 		}
@@ -1266,6 +1269,8 @@ func TestIssueRouteRateLimitedPerRepo(t *testing.T) {
 	}
 	if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
 		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
+	} else if e.Reason != string(reasonRateLimited) {
+		t.Errorf("the refusal's reason is %q: with none a daemon reads the service as out", e.Reason)
 	}
 	if after := gh.count(); after != before {
 		t.Errorf("the rate-limited read reached GitHub %d times, want none: the rate is checked before the credential is read", after-before)
@@ -1441,4 +1446,15 @@ func TestIssueRouteAdmitsByThePublishedPolicy(t *testing.T) {
 			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)
 		}
 	})
+}
+
+// The host's wait reaches the daemon, whose breaker waits that long.
+func TestIssueRouteRelaysRetryAfter(t *testing.T) {
+	s, _ := issueRouteSvcWith(t, func(_ *testing.T, _ *svc, _ *Config, gh *issueFake) {
+		gh.listStatus = http.StatusTooManyRequests
+	})
+	resp, body := s.issueCall(t, issueBody(testRepoPath, creds.IssueActionList, 0, "", ""))
+	if got := resp.Header.Get("Retry-After"); resp.StatusCode != StatusUnavailable || got != "120" {
+		t.Errorf("HTTP %d with Retry-After %q, want the host's 120: %s", resp.StatusCode, got, body)
+	}
 }

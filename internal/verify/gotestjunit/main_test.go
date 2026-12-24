@@ -274,3 +274,38 @@ func writeFixture(t *testing.T) string {
 	}
 	return path
 }
+
+// TestConvertStream: CI saves the stream to a file and converts it afterwards,
+// so the report must come out of the file alone, failures included.
+func TestConvertStream(t *testing.T) {
+	dir := t.TempDir()
+	saved, out := filepath.Join(dir, "test.json"), filepath.Join(dir, "junit.xml")
+	if err := os.WriteFile(saved, []byte(stream), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := convert(saved, out); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cases, err := verify.ParseJUnit(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range cases {
+		names = append(names, c.ID)
+	}
+	got := strings.Join(names, " ")
+	for _, want := range []string{"TestPass", "TestFail", "TestHang", "[build failed]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the report holds %s, without %s", got, want)
+		}
+	}
+	if err := convert(filepath.Join(dir, "absent.json"), out); err == nil {
+		t.Error("a stream that is not there converted")
+	}
+}
