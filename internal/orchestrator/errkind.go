@@ -106,6 +106,8 @@ const (
 	classAppID              = "app_id"
 	reasonRateLimited       = "rate-limited"
 	reasonNoToken           = "no-token"
+	reasonNoAppKey          = "no-app-key"
+	reasonBadAppKey         = "bad-app-key"
 	reasonProjectUnreadable = "project-unreadable"
 )
 
@@ -124,7 +126,8 @@ func failureKind(err error, now time.Time) (FailureKind, time.Time) {
 	case errors.As(err, &a):
 		switch {
 		// One repository's cap or missing token is no outage of the service.
-		case a.Class == classAppID, a.Reason == reasonRateLimited, a.Reason == reasonNoToken:
+		case a.Class == classAppID, a.Reason == reasonRateLimited, a.Reason == reasonNoToken,
+			a.Reason == reasonNoAppKey, a.Reason == reasonBadAppKey:
 			return FailureWork, time.Time{}
 		case a.Class == classUpstream && a.UpstreamStatus == 0:
 			return FailureInfrastructure, time.Time{}

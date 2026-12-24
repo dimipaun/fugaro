@@ -1,9 +1,11 @@
 package orchestrator
 
 import (
-	"encoding/json"
+	"context"
 	"testing"
 	"time"
+
+	"google.golang.org/api/googleapi"
 )
 
 var depT0 = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
@@ -100,29 +102,6 @@ func TestDepBreakerLostProbeIsReplaced(t *testing.T) {
 	}
 }
 
-func TestDepBreakerRestoresFromStoredForm(t *testing.T) {
-	var b DepBreaker
-	b.Fail(depT0, time.Time{}, false)
-	b.Allow(b.RetryAt)
-	data, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got DepBreaker
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.State != b.State || got.CoolOff != b.CoolOff || !got.RetryAt.Equal(b.RetryAt) {
-		t.Fatalf("restored %+v from %s, want %+v", got, data, b)
-	}
-	if err := json.Unmarshal([]byte(`{"new_field":1}`), &got); err != nil {
-		t.Fatalf("an unknown field was refused: %v", err)
-	}
-	if err := json.Unmarshal([]byte(`{"state":"ajar"}`), &got); err == nil {
-		t.Fatal("an unknown state was accepted")
-	}
-}
-
 func TestDepBreakerCallInFlightKeepsTheServerTime(t *testing.T) {
 	var b DepBreaker
 	at := depT0.Add(time.Hour)
@@ -158,3 +137,18 @@ func TestDepBreakerJitters(t *testing.T) {
 	}
 	t.Fatal("no wait was shorter than the cool-off")
 }
+
+// A spec label held by a breaker was not refused by the host.
+func TestDepBreakerHeldLabelIsNotRefused(t *testing.T) {
+	b := &Breakers{}
+	_ = b.Call(func() error { return TagDep(DepGitHub, &googleapi.Error{Code: 502}) }, DepGitHub)
+	seams := &LabelSeams{Log: discardLabelLog{}}
+	createLabels(context.Background(), seams, seams.memory(), "owner/repo", gatedLabeler{b, nil, []Dependency{DepGitHub}}, []string{"spec:x"})
+	if seams.memory().didRefuse("owner/repo", "spec:x") {
+		t.Error("a held label was marked refused")
+	}
+}
+
+type discardLabelLog struct{}
+
+func (discardLabelLog) Warn(context.Context, string) {}

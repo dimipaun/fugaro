@@ -744,7 +744,7 @@ func tagLaunchError(err error) error {
 	switch {
 	case errors.As(err, &db):
 		return orchestrator.TagDep(orchestrator.DepDatabase, err)
-	case errors.As(err, &unanswered):
+	case errors.As(err, &unanswered) && !unanswered.mint:
 		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, err)
 	}
 	return err

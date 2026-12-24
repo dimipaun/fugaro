@@ -66,6 +66,8 @@ type orchestratorRunLister struct {
 	lc   *localcfg.Config
 	env  *cloudEnv
 	warn io.Writer
+	// breakers is fed by the execution reads, whose failures are only warned.
+	breakers *orchestrator.Breakers
 	// now is the machine's clock, read for the listing's window and for nothing
 	// else: no stamp is written from it (D1230 keeps every stamp the server's),
 	// and a clock minutes out of step lists a few runs more or fewer than it
@@ -206,7 +208,11 @@ func (l *orchestratorRunLister) executionOver(ctx context.Context, slug, runID s
 	if launch == nil || launch.Execution == "" {
 		return false, nil
 	}
-	x, err := l.env.checkExecution(ctx, nil, launch.Execution, slug, runID)
+	var x *backend.Execution
+	err := l.breakers.Call(func() (err error) {
+		x, err = l.env.checkExecution(ctx, nil, launch.Execution, slug, runID)
+		return err
+	}, orchestrator.DepCloudRun)
 	if err != nil || x == nil {
 		return false, err
 	}
