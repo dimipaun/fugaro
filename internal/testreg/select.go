@@ -188,21 +188,9 @@ const rankSystem = preamble + `Answer with only {"picks":[{"path":"...","likelih
 func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string) (picks []modelPick, cost float64, err error) {
 	prompt := modelPrompt{Brief: truncate(req.Brief, maxBrief), Changed: changed[:min(len(changed), maxPromptChanged)]}
 	ask := func(system string, p modelPrompt, answer any) error {
-		data, err := json.Marshal(p)
-		if err != nil {
-			return err
-		}
-		a, err := b.Model(ctx, system, string(data))
-		cost += a.CostUSD
-		if err != nil {
-			return err
-		}
-		// Models wrap JSON in a fence or a sentence.
-		from, to := strings.Index(a.Text, "{"), strings.LastIndex(a.Text, "}")
-		if from < 0 || to < from {
-			return errors.New("the selector's answer holds no JSON object")
-		}
-		return json.Unmarshal([]byte(a.Text[from:to+1]), answer)
+		spent, err := ask(ctx, b.Model, system, p, answer)
+		cost += spent
+		return err
 	}
 
 	if len(files) > batchSize {
@@ -260,6 +248,25 @@ func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string
 	// A path listed twice keeps its highest likelihood.
 	slices.SortStableFunc(picks, func(a, b modelPick) int { return cmp.Compare(b.Likelihood, a.Likelihood) })
 	return picks, cost, nil
+}
+
+// ask sends prompt as JSON and decodes the JSON object the model answers with.
+// The cost is spent even when the answer is refused or unusable.
+func ask(ctx context.Context, model Model, system string, prompt, answer any) (float64, error) {
+	data, err := json.Marshal(prompt)
+	if err != nil {
+		return 0, err
+	}
+	a, err := model(ctx, system, string(data))
+	if err != nil {
+		return a.CostUSD, err
+	}
+	// Models wrap JSON in a fence or a sentence.
+	from, to := strings.Index(a.Text, "{"), strings.LastIndex(a.Text, "}")
+	if from < 0 || to < from {
+		return a.CostUSD, errors.New("the selector's answer holds no JSON object")
+	}
+	return a.CostUSD, json.Unmarshal([]byte(a.Text[from:to+1]), answer)
 }
 
 func names(root, file string, e Entry) []string {
