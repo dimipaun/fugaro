@@ -185,6 +185,14 @@ func CoordinatorTokenPermissions() map[string]string {
 // holds it to these two and to the body the mint sends with them.
 var settleTokenPermissions = map[string]string{"pull_requests": "write", "metadata": "read"}
 
+// actionsTokenPermissions is the token a run reads its repository's full CI
+// with (D5001): workflow runs, logs and artifacts, read only. It is a set of its
+// own so no run or build token ever carries it.
+var actionsTokenPermissions = map[string]string{"actions": "read"}
+
+// ActionsTokenPermissions is a copy of actionsTokenPermissions.
+func ActionsTokenPermissions() map[string]string { return maps.Clone(actionsTokenPermissions) }
+
 // RunTokenPermissions are the permissions of a run's installation token, a
 // copy the caller may keep. It is the exported spelling of tokenPermissions,
 // which is the set the in-process provider mints with: a caller that mints a
@@ -703,6 +711,9 @@ const (
 	// whole subject is the repositories the run asks to read — which are the
 	// ones its own identity's claim names, and nothing a caller can widen.
 	ServiceContextTokenPath = "/v1/github/context-tokens"
+	// ServiceActionsTokenPath is where the service mints a run's read-only
+	// Actions token (D5001).
+	ServiceActionsTokenPath = "/v1/github/actions-token"
 	// ServiceHeaderRunIdentity carries the run's own Firebase ID token: the
 	// identity the service verifies the run by (credsvc.HeaderRunIdentity).
 	ServiceHeaderRunIdentity = "X-Fugaro-Run-Identity"
@@ -847,6 +858,9 @@ type ServiceTokens struct {
 	token   string
 	expires time.Time
 	slug    string
+	// The Actions token is cached apart: it is never the run's token.
+	actions        string
+	actionsExpires time.Time
 }
 
 // AppSlug is the App's name as the last mint answered it, "" where it named
@@ -881,12 +895,35 @@ func (s *ServiceTokens) Token(ctx context.Context, minValid time.Duration) (stri
 	if s.token != "" && s.expires.Sub(s.now()) >= minValid {
 		return s.token, s.expires, nil
 	}
-	tok, exp, err := s.mint(ctx, minValid)
+	tok, exp, err := s.mint(ctx, ServiceTokenPath, minValid)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	s.token, s.expires = tok, exp
 	return s.token, s.expires, nil
+}
+
+// Actions is the source of the run's read-only Actions token (D5001), which
+// the runner holds and never puts in the agent's environment. A service of an
+// earlier release, or an installation without the permission, is one error
+// line: the caller carries on without full CI history.
+func (s *ServiceTokens) Actions() gitprov.TokenSource { return actionsSource{s} }
+
+type actionsSource struct{ s *ServiceTokens }
+
+func (a actionsSource) Token(ctx context.Context, minValid time.Duration) (string, time.Time, error) {
+	s := a.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.actions != "" && s.actionsExpires.Sub(s.now()) >= minValid {
+		return s.actions, s.actionsExpires, nil
+	}
+	tok, exp, err := s.mint(ctx, ServiceActionsTokenPath, minValid)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("no Actions token, so full CI is not read (see `fugaro doctor --check-github-app`): %w", err)
+	}
+	s.actions, s.actionsExpires = tok, exp
+	return tok, exp, nil
 }
 
 // mint makes one write-mint call and returns its token.
@@ -896,12 +933,12 @@ func (s *ServiceTokens) Token(ctx context.Context, minValid time.Duration) (stri
 // with a value: a token that is missing, or that could not satisfy minValid,
 // is refused rather than returned, and no field of the answer is ever
 // formatted into the refusal.
-func (s *ServiceTokens) mint(ctx context.Context, minValid time.Duration) (string, time.Time, error) {
+func (s *ServiceTokens) mint(ctx context.Context, path string, minValid time.Duration) (string, time.Time, error) {
 	body, err := json.Marshal(serviceMintRequest{AppID: s.AppID})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("%w: the mint's request could not be built", ErrServiceTokens)
 	}
-	data, err := s.call(ctx, ServiceTokenPath, body)
+	data, err := s.call(ctx, path, body)
 	if err != nil {
 		return "", time.Time{}, err
 	}

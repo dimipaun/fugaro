@@ -169,7 +169,7 @@ func TestCheckInstallationNamesEachGap(t *testing.T) {
 	if !slices.Equal(rep.Forbidden, []string{"Workflows: Write"}) {
 		t.Errorf("forbidden = %v: Fugaro must never hold Workflows: Write", rep.Forbidden)
 	}
-	if !slices.Equal(rep.Extra, []string{"Actions: Read", "Administration: Write"}) {
+	if !slices.Equal(rep.Extra, []string{"Administration: Write"}) {
 		t.Errorf("extra = %v", rep.Extra)
 	}
 }
