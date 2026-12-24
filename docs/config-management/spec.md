@@ -335,6 +335,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `bucket_url` | `--runs-bucket` |
 | `budget_pending.amount` | — |
 | `budget_pending.currency` | — |
+| `budget_pending.currency_chosen` | — |
 | `build.machine_type` | — |
 | `build.region` | — |
 | `build.service_account` | — |

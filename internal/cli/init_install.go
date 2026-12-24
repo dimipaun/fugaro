@@ -19,6 +19,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -148,7 +149,8 @@ func (e *initEngine) markCreated(ctx context.Context) {
 		bucket = r.res.Outputs.RunsBucket
 	}
 	if bucket == "" {
-		r.warn(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
+		// The failed step and the rerun line already say what is left.
+		r.detailOnly(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
 		return
 	}
 	// The bucket must be the project's own, under the default name, for the
@@ -1180,7 +1182,11 @@ func (r *initRun) managedProject(ctx context.Context, c *infra.Clients) (bool, e
 // read this program could not make.
 func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec) (infra.InstallationSpec, error) {
 	if spec.Budget != nil {
-		return r.explicitBudgetAccount(ctx, c, spec)
+		spec, err := r.explicitBudgetAccount(ctx, c, spec)
+		if err != nil {
+			return spec, err
+		}
+		return spec, r.accountCurrency(ctx, c, spec.Budget)
 	}
 	account, found, err := infra.InstallationBudgetAccount(ctx, c, spec.StateBucket)
 	if err != nil {
@@ -1213,6 +1219,30 @@ func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infr
 	spec.CarriedBudget = &infra.Budget{BillingAccount: account, Amount: budget.Amount, CurrencyCode: budget.Currency}
 	r.budgetAccount = account
 	return spec, nil
+}
+
+// accountCurrency puts the budget in its billing account's currency. It asks
+// again here because the wizard's read is billed to the credentials' quota
+// project, where the Cloud Billing API may be off; this one is the project's own.
+func (r *initRun) accountCurrency(ctx context.Context, c *infra.Clients, b *infra.Budget) error {
+	currency := r.currencies[b.BillingAccount]
+	if currency == "" && c.Billing != nil {
+		var err error
+		if currency, err = billing.CurrencyOf(ctx, c.Billing, b.BillingAccount); err != nil {
+			fmt.Fprintln(r.progress(), err)
+			r.warn(fmt.Sprintf("billing account %s's currency could not be read; the budget uses %s (--budget-currency changes it)", b.BillingAccount, safetext.Field(b.CurrencyCode)))
+			return nil
+		}
+		if r.currencies == nil {
+			r.currencies = map[string]string{}
+		}
+		r.currencies[b.BillingAccount] = currency
+	}
+	if err := r.settleCurrency(b.BillingAccount, currency); err != nil {
+		return err
+	}
+	_, b.CurrencyCode = r.o.budgetFigures()
+	return nil
 }
 
 // explicitBudgetAccount completes a run's own budget: a --budget with no
@@ -1726,7 +1756,7 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 // and the local config.
 func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) (written bool, err error) {
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
-	if err != nil || stop {
+	if err != nil || stop || r.o.planOnly {
 		return false, err
 	}
 	// 8. The local config.
@@ -1851,14 +1881,8 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// read held. It is nil when the step found no node (no budget backend, a
 	// database this installation never adopted), and the lists are then the
 	// local config's, as they were before this release.
-	if r.accessDerive != nil {
-		operators, admins, ok, err := r.accessDerive(ctx)
-		if err != nil {
-			return spec, infra.Imports{}, nil, nil, err
-		}
-		if ok {
-			spec.Launchers, spec.Operators = operators, admins
-		}
+	if err := r.rosterOfNow(ctx, &spec); err != nil {
+		return spec, infra.Imports{}, nil, nil, err
 	}
 	return spec, im, verifiers, retiredCopies, nil
 }
@@ -1910,7 +1934,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if err := infra.CreateStateBucket(ctx, c, spec.Project, spec.Region, spec.StateBucket); err != nil {
 			return outs, false, initErr(err)
 		}
-		fmt.Fprintf(r.w, "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
+		fmt.Fprintf(r.stageDetail(), "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
 	} else {
 		// A removal that failed after the bucket was created is retried,
 		// since the state holds every name, account and condition.
@@ -2056,8 +2080,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if retrying {
 			// The wait is long enough for a revoke made elsewhere, and the
 			// tfvars hold the lists of before it.
-			var err error
-			if spec.Launchers, spec.Operators, err = r.rosterForRetry(ctx, wd, spec.Launchers, spec.Operators); err != nil {
+			if err := r.rosterForRetry(ctx, wd, &spec); err != nil {
 				return nil, err
 			}
 		}
@@ -2262,24 +2285,35 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	return outs, false, nil
 }
 
-// rosterForRetry derives the two lists again and puts them in the tfvars the
-// retry plans. The lists it was given come back when there is no roster to read.
-func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, launchers, operators []string) ([]string, []string, error) {
+// rosterOfNow puts the two lists the node holds now in spec, and leaves it as it
+// is when the run has no roster to read.
+func (r *initRun) rosterOfNow(ctx context.Context, spec *infra.InstallationSpec) error {
 	if r.accessDerive == nil {
-		return launchers, operators, nil
+		return nil
 	}
-	nowLaunchers, nowOperators, ok, err := r.accessDerive(ctx)
+	operators, admins, ok, err := r.accessDerive(ctx)
 	if err != nil || !ok {
-		return launchers, operators, err
+		return err
+	}
+	spec.Launchers, spec.Operators = operators, admins
+	r.appliedRoster = &infra.InstallationSpec{Launchers: operators, Operators: admins}
+	return nil
+}
+
+// rosterForRetry is rosterOfNow for a root whose tfvars are already written: the
+// lists are put in them too.
+func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, spec *infra.InstallationSpec) error {
+	if err := r.rosterOfNow(ctx, spec); err != nil {
+		return err
 	}
 	vars, err := wd.Vars()
 	if err != nil {
-		return nil, nil, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if vars, err = infra.SetRoster(vars, nowLaunchers, nowOperators); err != nil {
-		return nil, nil, userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
+	if vars, err = infra.SetRoster(vars, spec.Launchers, spec.Operators); err != nil {
+		return userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
 	}
-	return nowLaunchers, nowOperators, wd.WriteVars(vars)
+	return wd.WriteVars(vars)
 }
 
 // keepVoiceHop re-composes the voice hop's block in the installation root's
@@ -2613,7 +2647,19 @@ func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	case outs.ProjectName != lc.Name:
 		return userErr("the installation's project name is %s; renaming isn't supported (design §2.5): project config %s names it %s", outs.ProjectName, path, lc.Name)
 	}
-	return r.writeConfig(ctx, lc, spec, outs, path, old, false)
+	if err := r.writeConfig(ctx, lc, spec, outs, path, old, false); err != nil {
+		return err
+	}
+	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" &&
+		!(slices.Equal(sortedMembers(spec.Operators), sortedMembers(outs.Operators)) &&
+			slices.Equal(sortedMembers(slices.Concat(spec.Launchers, spec.Operators)), sortedMembers(slices.Concat(outs.Launchers, outs.Operators)))) {
+		why := accessListsUnapplied // a new machine's config
+		if r.o.configOnly {
+			why = accessListsConfigOnly
+		}
+		r.warn(why)
+	}
+	return nil
 }
 
 // errNoState is a state bucket that doesn't exist yet.
@@ -2782,11 +2828,15 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	next.BudgetPending = nil
 	next.LogView = outs.LogView
 	next.Terraform.StateBucket = spec.StateBucket
+	r.listsWritten = r.listsWritten || r.o.operatorsChanged || r.o.adminsChanged
 	if r.o.operatorsChanged {
 		next.Terraform.Operators = slices.Clone(spec.Launchers)
 	}
 	if r.o.adminsChanged {
 		next.Terraform.Admins = slices.Clone(spec.Operators)
+	}
+	if r.appliedRoster != nil {
+		next.Terraform.Operators, next.Terraform.Admins = slices.Clone(r.appliedRoster.Launchers), slices.Clone(r.appliedRoster.Operators)
 	}
 	if r.o.alertEmailChanged {
 		next.Terraform.AlertEmail = r.o.alertEmail

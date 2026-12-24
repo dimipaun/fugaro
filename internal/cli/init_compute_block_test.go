@@ -424,7 +424,7 @@ func TestComputeStageRerunRecordsNothing(t *testing.T) {
 	// whenever the run keeps one (init_compute_test.go's no-changes case reads
 	// it there), while the step's line is on the screen on both paths.
 	// A stage that found nothing to write ends unchanged, not ticked (D3474).
-	if !strings.Contains(out, markUnchanged+" "+initflow.DisplayName(initflow.Compute)+" No changes") {
+	if !strings.Contains(out, markUnchanged+" "+initflow.Compute+" No changes") {
 		t.Errorf("the second run did not report the compute stage's no-changes path:\n%s", out)
 	}
 	if after := readFileString(t, r.cfg); after != before {

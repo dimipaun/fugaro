@@ -83,6 +83,7 @@ budget.rtdb_url	open:no-writer
 budget.token_signer	open:no-writer
 budget_pending.amount	label:plumbing
 budget_pending.currency	label:plumbing
+budget_pending.currency_chosen	label:plumbing
 build.machine_type	label:file
 build.region	label:file
 build.service_account	label:plumbing

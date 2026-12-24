@@ -51,7 +51,7 @@ func TestAdoptModeWritesConfigOnly(t *testing.T) {
 	r := newInitRig(t)
 	r.installationState(t)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"launchers": []string{"group:eng@example.com"}, "operators": []string{"user:ann@example.com"}})}
+		"launchers": []string{"group:admins@example.com", "group:eng@example.com"}, "operators": []string{"group:admins@example.com", "user:ann@example.com"}})}
 	r.save(t)
 	e := newMachineEngine(t, r, &initOptions{yes: true})
 	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
@@ -72,6 +72,9 @@ func TestAdoptModeWritesConfigOnly(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the local config lacks %q:\n%s", want, data)
 		}
+	}
+	if n := strings.Count(string(data), "group:admins@example.com"); n != 1 {
+		t.Errorf("the admin group is in %d lists, want the admins' alone:\n%s", n, data)
 	}
 	// The same rerun, now with the config there, is the ordinary converge:
 	// the plan is empty and the stage says "No changes".
@@ -100,7 +103,7 @@ func TestAdoptModeNamesMissingRole(t *testing.T) {
 	r := newInitRig(t)
 	r.installationState(t)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"launchers": []string{"group:eng@example.com"}, "operators": []string{}})}
+		"launchers": []string{"group:admins@example.com", "group:eng@example.com"}, "operators": []string{"group:admins@example.com"}})}
 	r.save(t)
 	e := newMachineEngine(t, r, &initOptions{yes: true})
 	var out strings.Builder
@@ -112,10 +115,10 @@ func TestAdoptModeNamesMissingRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"operator role, held by: group:eng@example.com",
+		"operator role, held by: group:admins@example.com, group:eng@example.com",
 		"ask an owner to run: fugaro setup --operator group:eng@example.com --operator user:<your-email>",
-		"admin role, held by: nobody",
-		"ask an owner to run: fugaro setup --admin user:<your-email>",
+		"admin role, held by: group:admins@example.com",
+		"ask an owner to run: fugaro setup --admin group:admins@example.com --admin user:<your-email>",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the output lacks %q:\n%s", want, out.String())

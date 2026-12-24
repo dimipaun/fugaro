@@ -96,16 +96,22 @@ var moduleAccountIDs = []string{BuildIdentityAccountID, tf.CatalogCheckAccountID
 	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
 
 // neverLaunches reports whether member can be on no list of launchers: an
-// account of Fugaro's own, a job or build account of an earlier release, or a
-// member of a form the config refuses (allUsers, say). A name that ends in
-// a date is not taken for a job's, whose hash is rarely one.
-func neverLaunches(member, project string) bool {
+// account of Fugaro's own, a job or build account of an earlier release, both of
+// this installation or another, or a member of a form the config refuses
+// (allUsers, say). This installation's orchestrator does start runs, and
+// installationWriteGrant reads its grant first. A name that ends in a date is not
+// taken for a job's, whose hash is rarely one.
+func neverLaunches(member string) bool {
 	account, ok := strings.CutPrefix(member, "serviceAccount:")
 	if !ok {
 		return !strings.HasPrefix(member, "user:") && !strings.HasPrefix(member, "group:") && !strings.HasPrefix(member, "domain:")
 	}
-	return fugaroAccountRE(project).MatchString(member) && retiredJobAccountRE.MatchString(member) && !datedAccountRE.MatchString(member) ||
-		slices.ContainsFunc(moduleAccountIDs, func(id string) bool { return account == serviceAccountEmail(id, project) })
+	id, host, _ := strings.Cut(account, "@")
+	if !strings.HasSuffix(host, ".iam.gserviceaccount.com") {
+		return false
+	}
+	return retiredJobAccountRE.MatchString(member) && !datedAccountRE.MatchString(member) ||
+		slices.Contains(moduleAccountIDs, id)
 }
 
 var datedAccountRE = regexp.MustCompile(`-20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])@`)
@@ -280,11 +286,22 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 	// here names. fugaro update is named for a person only: it takes a group or
 	// a service account from this same config, so it would not bring one back.
 	stray := func(m string, bd *storage.PolicyBindings) string {
-		if neverLaunches(m, project) || firebaseProject != "" && CheckFirebaseMembers(project, firebaseProject, map[string][]string{"": {m}}) != nil {
+		if neverLaunches(m) || firebaseProject != "" && CheckFirebaseMembers(project, firebaseProject, map[string][]string{"": {m}}) != nil {
 			return remove(m, bd)
 		}
 		if strings.HasPrefix(m, "user:") {
-			return "if they start runs, add them (fugaro user grant with --scope project; with no Firebase budget, fugaro user add), then run fugaro update; if not: " + remove(m, bd)
+			if removeBindingCommand(bucket, m, bd) == "" {
+				return remove(m, bd)
+			}
+			who, not := shellword.Quote(m), remove(m, bd)
+			if firebaseProject == "" {
+				// The lists are this config's, and an update before the add would
+				// take the grants of a person another machine added.
+				return "if they start runs, fugaro user add " + who + " --role operator (every repository), then run fugaro update; if not: " + not
+			}
+			// The update first: an admin raised on another machine is a stray to
+			// this config, and the grant would lower them.
+			return "run fugaro update first; if this stays and they start runs, fugaro user grant " + who + " --role operator --scope project (every repository), then update again; if they do not: " + not
 		}
 		return "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: " + remove(m, bd)
 	}

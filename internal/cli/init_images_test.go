@@ -321,7 +321,11 @@ func TestHistoryJobAppliedAfterMirror(t *testing.T) {
 	// stage, and the count of steps is not what it used to be.
 	account := reportLines(out)
 	for stage, want := range map[string]string{"installation": markSkipped, "firebase": markDone, "images": markDone, "installation-2": markDone} {
-		if l := stepLineOf(account, stage); l == "" || !strings.HasPrefix(l, want+" "+initflow.DisplayName(stage)) {
+		name := initflow.DisplayName(stage)
+		if want == markSkipped {
+			name = stage // log only
+		}
+		if l := stepLineOf(account, stage); l == "" || !strings.HasPrefix(l, want+" "+name) {
 			t.Errorf("%s: %q, want the %q line (%q)", stage, l, want, out)
 		}
 	}
@@ -554,6 +558,7 @@ func TestImagesStageNeedsItsOwnConfirmation(t *testing.T) {
 	// A log name is the command, the second and the pid: the first run's log is
 	// in the way, and a run with no log keeps the full line on the screen.
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	screenOnly(t)
 	out, _, err := executeStdin(t, "", "setup", "--base", "base")
 	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "needs a real terminal: "+initflow.NoTerminalAdvice) {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out)

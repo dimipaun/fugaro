@@ -795,6 +795,7 @@ func TestInitRefusesUnsupportedTerraform(t *testing.T) {
 }
 
 func TestInitWritesLocalConfigAndBackup(t *testing.T) {
+	screenOnly(t)
 	r := newInitRig(t)
 	r.stateBucket()
 	fakeTerminal(t)

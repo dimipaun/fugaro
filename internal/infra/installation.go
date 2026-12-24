@@ -87,7 +87,7 @@ var flagHints = []struct {
 		"the alert is declared by --alert-email (or terraform.alert_email in the local config): pass it again"},
 	{[]string{"module.installation.google_project_iam_member.", "module.installation.google_storage_bucket_iam_member.",
 		"module.installation.google_artifact_registry_repository_iam_member.", "module.installation.google_service_account_iam_member."},
-		"operators' and admins' grants are declared by --operator and --admin (or terraform.operators and terraform.admins in the local config): pass every member again"},
+		"operators' and admins' grants are declared by --operator and --admin, each a whole list: pass every member again"},
 	{[]string{"module.firebase.google_project_iam_member.admin[", "module.firebase.google_project_iam_member.viewer[", "module.firebase.google_service_account_iam_member.minter["},
 		"the Firebase project's grants follow the GCP project's owners and editors (read from its IAM policy when init runs) and the operators, admins and budget admins you pass: a removed grant is a removed owner or editor, or a member left out of --operator, --admin or --budget-admin (terraform.budget_admins); pass them again"},
 	{[]string{"module.installation.google_service_account.history", "module.installation.google_cloud_run_v2_job.history", "module.installation.google_cloud_scheduler_job.history_sweep", "module.installation.google_project_iam_member.history_launcher",

@@ -45,7 +45,7 @@
     "budget_currency": {
       "type": "string",
       "pattern": "^[A-Z]{3}$",
-      "description": "The currency `budget` is in: the wizard's --budget-currency, as three ASCII uppercase letters (the ISO 4217 code shape, such as USD). It is optional, and a document that leaves it out answers the run's default, USD (D2211)."
+      "description": "The currency `budget` is in: the wizard's --budget-currency, as three ASCII uppercase letters (the ISO 4217 code shape, such as USD). It is optional, and a document that leaves it out takes the billing account's own currency, or USD (D2211) where that is not known. One that differs from the account's is refused."
     },
     "bake_repos": {
       "type": "boolean",

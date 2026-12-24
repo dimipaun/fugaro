@@ -1734,9 +1734,12 @@ const (
 )
 
 // BudgetPending is the amount and currency of the wizard's budget answer.
+// CurrencyChosen is whether a person named the currency, so a resumed setup
+// refuses another one instead of replacing it.
 type BudgetPending struct {
-	Amount   float64 `yaml:"amount"`
-	Currency string  `yaml:"currency"`
+	CurrencyChosen bool    `yaml:"currency_chosen,omitempty"`
+	Amount         float64 `yaml:"amount"`
+	Currency       string  `yaml:"currency"`
 }
 
 // Budget is the project's per-run model spend guard.

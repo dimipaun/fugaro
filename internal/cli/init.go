@@ -70,18 +70,21 @@ type initOptions struct {
 	// jobs are composed from the effective catalog and repo_images, and a spec
 	// built without it would deploy a job set the launcher does not resolve a
 	// launch against (F13). nil: the node was not read or its read failed.
-	publishedPolicy                 *projectpolicy.Policy
-	cloud                           cloudOptions
-	schedulerRegion                 string
-	runsBucket, stateBucket         string
-	baseImages                      []string
-	baseKinds                       []string // --base: base kinds to mirror now
-	imageSource                     string   // --image-source: a fork's own release registry/owner
-	expectDigests                   []string // --expect-digest KIND=sha256:...: the digest a release tag must resolve to
-	replaceImages                   []string // --replace-image KIND: kinds (history) whose tag in your registry may be replaced, each an ordinary covered step (askCovered: D12's answer of 2026-10-20 covers it in both doors, and a person at a real terminal confirms it there, typing nothing); a base kind is refused there, since nothing is copied for it any more
-	operators, admins               []string
-	budget                          int64
-	budgetCurrency, billingAccount  string
+	publishedPolicy                *projectpolicy.Policy
+	cloud                          cloudOptions
+	schedulerRegion                string
+	runsBucket, stateBucket        string
+	baseImages                     []string
+	baseKinds                      []string // --base: base kinds to mirror now
+	imageSource                    string   // --image-source: a fork's own release registry/owner
+	expectDigests                  []string // --expect-digest KIND=sha256:...: the digest a release tag must resolve to
+	replaceImages                  []string // --replace-image KIND: kinds (history) whose tag in your registry may be replaced, each an ordinary covered step (askCovered: D12's answer of 2026-10-20 covers it in both doors, and a person at a real terminal confirms it there, typing nothing); a base kind is refused there, since nothing is copied for it any more
+	operators, admins              []string
+	budget                         int64
+	budgetCurrency, billingAccount string
+	// currencyAnswered: the answers file, or the paused run, names the currency itself, so it is
+	// refused where it is wrong, as the flag is, and never replaced.
+	currencyAnswered                bool
 	alertEmail                      string
 	noLogIsolation                  bool
 	registryCleanup                 string
@@ -658,8 +661,8 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// the run that creates the installation, which is the one whose answer is
 	// a project's own.
 	f.BoolVar(&o.bakeRepos, "bake-repos", false, "answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt")
-	f.StringArrayVar(&o.operators, "operator", nil, "an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the local config's, and for a new config you, the authenticated user)")
-	f.StringArrayVar(&o.admins, "admin", nil, "an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the local config's, and for a new config you, the authenticated user)")
+	f.StringArrayVar(&o.operators, "operator", nil, "an IAM member who may start and watch runs (the operator role; repeatable: replaces the whole list, so name every operator; default: the current list, and for a new config you, the authenticated user)")
+	f.StringArrayVar(&o.admins, "admin", nil, "an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable: replaces the whole list, so name every admin; default: the current list, and for a new config you, the authenticated user)")
 	f.Int64Var(&o.budget, "budget", 0, budgetFlagHelp(d))
 	f.StringVar(&o.budgetCurrency, "budget-currency", "", "the budget's currency, such as USD")
 	f.StringVar(&o.billingAccount, "billing-account", "", "the billing account the budget is on")
@@ -1018,7 +1021,7 @@ func (o *initOptions) budgetFigures() (int64, string) {
 	if o.budget > 0 {
 		return o.budget, o.budgetCurrency
 	}
-	return managed.DefaultBudgetAmount, managed.DefaultBudgetCurrency
+	return managed.DefaultBudgetAmount, cmp.Or(o.budgetCurrency, managed.DefaultBudgetCurrency)
 }
 
 // takeLinkedBudgetAccount points a creating run's budget at the account it

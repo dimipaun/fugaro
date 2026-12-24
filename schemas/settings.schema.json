@@ -577,6 +577,9 @@
         "budget_pending.currency": {
           "default": "unset = none: the wizard's budget answer has been applied"
         },
+        "budget_pending.currency_chosen": {
+          "default": "unset = none: the wizard's budget answer has been applied"
+        },
         "build.machine_type": {
           "$comment": "localcfg.DefaultBuildMachineType",
           "default": "E2_HIGHCPU_8"
