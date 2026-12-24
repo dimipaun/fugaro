@@ -318,7 +318,7 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 	if base == nil {
 		st.Unpublished = true
 		if d.name == docLayer {
-			d.executable, err = layerChangesExecutable(nil, d.ours)
+			d.executable, err = layerChangesExecutable(s.lc.Name, nil, d.ours)
 		}
 		return st, err
 	}
@@ -332,7 +332,7 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 	}
 	st.Unpublished = len(changes) > 0
 	if st.Unpublished && d.name == docLayer {
-		d.executable, err = layerChangesExecutable(base, ours)
+		d.executable, err = layerChangesExecutable(s.lc.Name, base, ours)
 	}
 	return st, err
 }
@@ -340,7 +340,7 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 // layerChangesExecutable is publish's gate over two layer documents; a base
 // that does not parse counts every executable key as changed, as publish does.
 // A working copy that does not parse cannot be judged, so it is an error.
-func layerChangesExecutable(base, ours []byte) (bool, error) {
+func layerChangesExecutable(project string, base, ours []byte) (bool, error) {
 	var prev *config.ProjectRepos
 	if base != nil {
 		if p, bad := config.ParseProjectRepos(base, config.ReposAnchor{}); len(bad) == 0 {
@@ -349,15 +349,29 @@ func layerChangesExecutable(base, ours []byte) (bool, error) {
 	}
 	next, ps := config.ParseProjectRepos(ours, config.ReposAnchor{})
 	if len(ps) > 0 {
-		// Capped so the line stays under 140 characters behind apply's own prefix.
-		why := []rune(pluginwire.Printable(oneLineCLI(ps[0].String())))
-		if len(why) > 60 {
-			why = append(why[:57], []rune("...")...)
-		}
-		return false, userErr("fix %s, it is invalid: %s", filepath.Base(config.ReposKey), string(why))
+		return false, invalidReposFile(project, ps)
 	}
 	changes, err := executableChanges(prev, next)
 	return err != nil || len(changes) > 0, nil
+}
+
+// invalidReposFile is why project's working copy of the repo settings cannot
+// be judged, and what to do.
+func invalidReposFile(project string, ps []config.Problem) error {
+	file, err := localcfg.ReposFile(os.Getenv, project)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	why := ps[0].String()
+	if paths, ok := onlyRetiredPaths(ps); ok {
+		why = "run " + selfCommand() + " update, or delete retired " + paths
+	}
+	// 99 keeps the line under 140 characters behind apply's own prefix.
+	msg := []rune(pluginwire.Printable(oneLineCLI("fix " + filepath.Base(file) + ": " + why)))
+	if len(msg) > 99 {
+		msg = append(msg[:96], []rune("...")...)
+	}
+	return userErr("%s", string(msg))
 }
 
 // unpublishedDocs names the config documents whose working copy differs from

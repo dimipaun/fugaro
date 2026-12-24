@@ -458,16 +458,26 @@ func TestConflictKeysAreCapped(t *testing.T) {
 
 // An invalid working copy is named, never a panic and never "no executable change".
 func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
-	_, b := newCfgMachines(t)
-	b.writeLayer(belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n")
-	neverPublished := newPubRig(t, projProjectKeys+projPersonalKeys)
-	c := &cfgMachine{r: neverPublished, cfg: neverPublished.path, xdg: t.TempDir()}
-	c.writeLayer(belongLayer() + "bogus: 1\n")
-	for name, m := range map[string]*cfgMachine{"published": b, "never published": c} {
-		_, err := m.run("config", "status")
-		if err == nil || ExitCode(err) != ExitUserError || !strings.HasPrefix(err.Error(), "fix project-repos.yaml, it is invalid: bogus") ||
-			strings.Contains(err.Error(), "\n") || len(err.Error()) >= 140 {
-			t.Errorf("%s: %v", name, err)
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	check := func(name string, m *cfgMachine, text, want string) {
+		t.Helper()
+		m.writeLayer(text)
+		for _, args := range [][]string{{"config", "status"}, {"config", "status", "--json"}} {
+			out, err := m.run(args...)
+			if err == nil || ExitCode(err) != ExitUserError || err.Error() != want || out != "" {
+				t.Errorf("%s %v: %v\n%s\nwant %q", name, args, err, out, want)
+			}
 		}
 	}
+	bogus := belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n"
+	long := "fix belong.repos.yaml: bogus_" + strings.Repeat("k", 67) + "..."
+	_, b := newCfgMachines(t)
+	check("published", b, bogus, long)
+	check("retired key", b, strings.Replace(belongLayer(), "agent: { ", "agent: { auth: api-key, ", 1),
+		"fix belong.repos.yaml: run fugaro update, or delete retired defaults.agent.auth")
+	// The next rig replaces the fake bucket, so it comes after the cases above.
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	check("never published", &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir()}, bogus, long)
 }

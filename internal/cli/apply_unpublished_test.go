@@ -77,12 +77,11 @@ func TestApplyUnpublishedReadFailureSaysItsCause(t *testing.T) {
 func TestApplySaysAnInvalidWorkingCopy(t *testing.T) {
 	_, b := newCfgMachines(t)
 	b.writeLayer(belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n")
+	want := "Could not check for unpublished config: fix belong.repos.yaml: bogus_" + strings.Repeat("k", 67) + "...\n"
 	for _, args := range [][]string{{"apply"}, {"apply", "--status"}} {
 		out, err := b.run(args...)
-		_, line, found := strings.Cut(out, "Could not check for unpublished config: fix project-repos.yaml, it is invalid: ")
-		line, _, _ = strings.Cut(line, "\n")
-		if err != nil || !found || len("Could not check for unpublished config: fix project-repos.yaml, it is invalid: "+line) >= 140 {
-			t.Errorf("%v = %v\n%s", args, err, out)
+		if err != nil || !strings.Contains(out, want) || len(want) > 140 {
+			t.Errorf("%v = %v\n%s, want %q", args, err, out, want)
 		}
 	}
 }
