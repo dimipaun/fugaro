@@ -51,7 +51,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/testlabels/testlabels.go",
+     "internal/testlabels/select.go",
      "internal/testreg/cases.go",
      "internal/testreg/cases_test.go"
     ]
@@ -156,7 +156,10 @@
      "schemas/project-repos.schema.json",
      "schemas/settings.schema.json",
      "internal/cli/testdata/writer_gaps.golden",
-     "internal/config/scope_test.go"
+     "internal/config/scope_test.go",
+     "internal/settings/meta_agent.go",
+     "internal/settings/meta_layer.go",
+     "internal/settings/meta_single.go"
     ]
    }
   },
@@ -199,7 +202,8 @@
      "internal/credsvc/audit.go",
      "internal/cli/githubapp.go",
      "SECURITY.md",
-     "website/content/security.md"
+     "website/content/security.md",
+     "internal/credsvc/scope_workspace.go"
     ]
    }
   },
@@ -324,7 +328,10 @@
      "internal/digest/tests.go",
      "internal/digest/render.go",
      "internal/digest/digest.go",
-     "internal/digest/tests_test.go"
+     "internal/digest/tests_test.go",
+     "internal/cli/runs_reports.go",
+     "internal/cli/runs_digest.go",
+     "internal/runner/digest.go"
     ]
    }
   },
@@ -363,7 +370,11 @@
      "scripts/live-checks/check1700.sh",
      "scripts/live-checks/check1701.sh",
      "docs/gcp-live-checklist.md",
-     "docs/releases/*.md"
+     "docs/releases/*.md",
+     "internal/testreg/testreg_test.go",
+     "scripts/live-checks/check1700_test.sh",
+     "scripts/live-checks/check1701_test.sh",
+     "scripts/live_checks_test.go"
     ]
    },
    "kind": "integration"
@@ -384,7 +395,10 @@
      "docs/in-run-targeted-verify/README.md",
      "CLAUDE.md",
      "scripts/live-checks/check1702.sh",
-     "docs/gcp-live-checklist.md"
+     "docs/gcp-live-checklist.md",
+     "scripts/live-checks/check1702_test.sh",
+     "scripts/live_checks_test.go",
+     "scripts/verify_select_test.go"
     ]
    }
   }

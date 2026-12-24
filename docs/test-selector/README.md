@@ -9,8 +9,8 @@ A run tests what is likely to break, within a time budget (10m in the loop, 30m 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1-F21, decisions D5000-D5015. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1-F23, decisions D5000-D5017. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | Tasks C1, T1-T18, I1 |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan as `fugaro plan graph` reads it |
 
-**Numbers taken:** decisions D5000-D5029 (D5000-D5015 used), Checks 1700-1709 (1700-1702 used). The only change to the pasted spec: its leading `document:` label is not part of it and was left out.
+**Numbers taken:** decisions D5000-D5029 (D5000-D5017 used), Checks 1700-1709 (1700-1702 used). The only change to the pasted spec: its leading `document:` label is not part of it and was left out.
