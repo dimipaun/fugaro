@@ -1,8 +1,11 @@
 package runner
 
 import (
+	"math"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // taskSummaryHeading is the section of pr.md that holds the agent's summary
@@ -17,8 +20,8 @@ const (
 // description it wrote: the first paragraph of the first `## Task` section,
 // as one safe line. rest is body without that heading and paragraph and
 // otherwise unchanged, because an agent may start its account right after
-// the summary with no heading between them (F29). With no summary, rest is
-// body.
+// the summary with no heading between them (F29). With no summary, or one
+// that had to be cut, rest is body, so nothing the agent wrote is lost.
 //
 // body must be the agent's own text: rawPRText's fallback puts the whole
 // brief under the same heading.
@@ -43,18 +46,27 @@ func splitTaskSummary(body string) (summary, rest string) {
 	for end < len(lines) && !endsParagraph(lines[end]) {
 		end++
 	}
-	summary = clippedInlineText(strings.Join(lines[start:end], "\n"), maxTaskSummary)
+	paragraph := strings.Join(lines[start:end], "\n")
+	summary = clippedInlineText(paragraph, math.MaxInt)
 	if summary == "" {
 		return "", body
+	}
+	if utf8.RuneCountInString(summary) > maxTaskSummary {
+		return clippedInlineText(paragraph, maxTaskSummary), body
 	}
 	return summary, strings.Join(slices.Delete(lines, heading, end), "\n")
 }
 
-// endsParagraph reports whether line is not prose: blank, a fence, or a
-// heading of any level. handBackHeading knows only the first two levels, and
-// a `### ` heading must not be read as the summary.
+// blockStart matches what opens a Markdown block handBackFence and
+// handBackBullet do not know: a heading of any level, an ordered item, a
+// quote, a table row, a tilde fence or a rule.
+var blockStart = regexp.MustCompile(`^(#+(\s|$)|[0-9]+[.)](\s|$)|>|\||~~~|(-{3,}|\*{3,}|_{3,})$)`)
+
+// endsParagraph reports whether line is blank or opens a block of its own:
+// an agent may write its account right under the summary with no blank line,
+// and that must stay in the account.
 func endsParagraph(line string) bool {
-	text := strings.TrimSpace(line)
-	hashes := len(text) - len(strings.TrimLeft(text, "#"))
-	return text == "" || handBackFence(line) || hashes > 0 && (hashes == len(text) || text[hashes] == ' ')
+	line = strings.TrimSpace(line)
+	_, _, bullet := handBackBullet(line)
+	return line == "" || bullet || handBackFence(line) || blockStart.MatchString(line)
 }
