@@ -5,29 +5,7 @@
     "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
-     "completion": "0.00000041574",
-     "discount": 0.877,
-     "input_cache_read": "0.00000001722",
-     "prompt": "0.00000020787"
-    },
-    "tag": "baidu/fp8"
-   },
-   {
-    "context_length": 1024000,
-    "max_completion_tokens": 384000,
-    "pricing": {
-     "completion": "0.0000004176",
-     "discount": 0.88,
-     "input_cache_read": "0.0000000174",
-     "prompt": "0.0000002088"
-    },
-    "tag": "streamlake/fp8"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 393216,
-    "pricing": {
-     "completion": "0.0000015069",
+     "completion": "0.0000015016",
      "discount": 0,
      "input_cache_read": "0.0000002",
      "prompt": "0.00000089"
@@ -88,6 +66,17 @@
      "prompt": "0.00000156"
     },
     "tag": "alibaba/fp8/us-east-1"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 393216,
+    "pricing": {
+     "completion": "0.00000338",
+     "discount": 0,
+     "input_cache_read": "0.00000014",
+     "prompt": "0.00000169"
+    },
+    "tag": "baidu/fp8"
    },
    {
     "context_length": 1048576,
