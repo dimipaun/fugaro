@@ -693,6 +693,7 @@ func stagesNamed(e *initEngine, names ...string) (stages []initflow.Stage, unans
 func (e *initEngine) converge(ctx context.Context) error {
 	e.openEarly()
 	defer e.endEarly()
+	e.reposState.count, e.reposState.countEnd = e.readingRepos, e.readingDone
 	// TN1's stop, at the head of the engine and before anything of this run
 	// touches the installation (F16): a project the managed read answers is not
 	// managed is refused here, with the one command that flags it, and the

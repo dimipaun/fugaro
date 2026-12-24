@@ -287,6 +287,8 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 		sub.SetContext(ctx)
 		subs[i] = sub
 	}
+	// The builds are waited for, and before the first stage the early line says so.
+	defer e.showEarly("Building images")()
 	errs := make([]error, len(fresh))
 	slots := make(chan struct{}, catalogRebuildAtOnce)
 	var wg sync.WaitGroup
@@ -308,41 +310,60 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 	}
 }
 
-// jobModelViews reads the project's enrolled repositories, and reads again with
-// the Dockerfiles their workflows name: naming an entry by content (D3608,
+// jobModelViews reads the project's enrolled repositories, then asks each for
+// the Dockerfiles its own workflows name: naming an entry by content (D3608,
 // D3614) needs the file's bytes, and a workflow's dockerfile: is known only
-// once its fugaro.yaml is parsed.
+// once its fugaro.yaml is parsed. A repository that read fails is unread, as a
+// stage sees one.
 //
 // It reads without the run's list memo, so that the stages' list is built with
 // their own extra paths; what it fetches is shared with them (Reads).
 func (e *initEngine) jobModelViews(ctx context.Context) []repoView {
 	in := enrolledIn{LC: e.lc, Reads: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true}
 	views, _ := enrolledRepos(ctx, in)
-	paths := jobModelDockerfilePaths(views)
-	if len(paths) == 0 {
+	want := map[string][]string{}
+	at := map[string]int{}
+	for i, v := range views {
+		missing := slices.DeleteFunc(jobModelDockerfilePaths(v), func(path string) bool {
+			_, ok := v.Files[path]
+			return ok
+		})
+		if len(missing) > 0 {
+			want[v.Repo], at[v.Repo] = missing, i
+		}
+	}
+	if len(want) == 0 {
 		return views
 	}
-	in.ExtraPaths = append(slices.Clone(updateExtraPaths), paths...)
-	withFiles, _ := enrolledRepos(ctx, in)
-	if len(withFiles) != len(views) {
-		return views
+	got, err := e.reposState.readPathsOnce(ctx, want, enrolledReadOpener(&cloudEnv{lc: e.lc, enrolledInRun: true}))
+	if err != nil {
+		// The caller's own cancellation: nothing was read.
+		return nil
 	}
-	return withFiles
-}
-
-// jobModelDockerfilePaths is every Dockerfile path the migration has to read,
-// sorted and deduplicated: one read of one repository answers every workflow's
-// file.
-func jobModelDockerfilePaths(views []repoView) []string {
-	var out []string
-	for _, v := range views {
-		if !v.Read() || v.Cfg == nil {
+	for _, r := range got {
+		v := &views[at[r.Repo]]
+		if r.Unread != "" {
+			*v = enrolledView(r, nil, nil)
 			continue
 		}
-		for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
-			if w := v.Cfg.Workflows[name]; jobModelWorkflow(w) && w.Dockerfile != "" {
-				out = append(out, w.Dockerfile)
-			}
+		if v.Files == nil {
+			v.Files = map[string][]byte{}
+		}
+		maps.Copy(v.Files, enrolledFiles(r.Extra))
+	}
+	return views
+}
+
+// jobModelDockerfilePaths is every Dockerfile path v's workflows name, sorted
+// and deduplicated: one read of one file answers every workflow that names it.
+func jobModelDockerfilePaths(v repoView) []string {
+	if !v.Read() || v.Cfg == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
+		if w := v.Cfg.Workflows[name]; jobModelWorkflow(w) && w.Dockerfile != "" {
+			out = append(out, w.Dockerfile)
 		}
 	}
 	slices.Sort(out)
