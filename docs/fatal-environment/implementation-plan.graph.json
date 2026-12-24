@@ -53,6 +53,7 @@
         "paths": [
           "internal/runner/nodocker.go",
           "internal/runner/nodocker_stop_test.go",
+          "internal/runner/nodocker_stop_internal_test.go",
           "internal/runner/export_test.go",
           "internal/runner/yield.go",
           "internal/runner/runner.go",

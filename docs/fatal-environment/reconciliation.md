@@ -23,7 +23,7 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 
 ## Findings
 
-- **F1 Gap.** The run's last verify still runs after a failed stage: `Run` calls `finalVerify` unless the run halted, set `skipPR` or spent its budget, and a recorded failure is none of these. A stopped run would pay for one more whole suite → R1.
+- **F1 Gap.** The run's last verify still runs after a failed stage: `Run` calls `finalVerify` unless the run halted, set `skipPR`, spent its budget, or is a report or replay run, and a recorded failure is none of these. A stopped run would pay for one more whole suite → R1.
 - **F2 Wrong.** Cancelling the stage is not enough to stop the run. `review_first` and `triage` are `Skippable`: `stageOnce` turns their error into `skippedError` and the run goes on. The sidecar's stop has the same hole, filed as #6719 → R1.
 - **F3 Gap.** The check gate, the digest step and the commit-reports step verify outside any stage, so there is no stage to cancel → R1.
 - **F4 Wrong.** "The work so far pushed, the pull request a draft" does not hold for every run. A rebase run pushes nothing when its own tests fail (`rebaseStep`, `endRebase`). A first run with no commit pushes an empty one, its subject the reason, and opens a draft (`finalize`, `CommitEmpty`; `TestNoCommitsStillOpensDraft`) → R2.
@@ -48,6 +48,7 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 - **F23 Gap.** `serveVerify` gives an unfenced stage no socket (`agentFence`: no gateway, or a stage on an account of its own), `executeShards` runs every shard, and `verify.Run` returns an error and no record for a report it cannot parse → R8.
 - **F24 Gap.** A stage with no fence can time out on Docker before the runner's own verify sees it. The first failure is kept (`failWithClass`), so the class would stay `stage_timeout`, on which `Decide` launches a follow-up → R1.
 - **F25 Gap.** After the autofix's, the digest's and the commit-reports step's verify, `agentLoop` does more before the next stage: it can take queued messages, and `beforeReview` can record a governance halt → R1.
+- **F26 Gap.** By the spec's rule the whole output counts when no test failed. A Maven build whose one module skips its Docker tests, and says so, while another has a compile error would stop as `environment` → D5072.
 
 ## Decisions
 
@@ -55,34 +56,36 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 | --- | --- | --- |
 | D5070 | Stop at the first match, or tell the agent and stop at the second? | **Stop at the first** (not the recommendation, which was the second). An agent told to work around it would do so in run after run, and nobody would fix the repository |
 | D5071 | One class for this and preflight, or two? | **Two** (not the recommendation, which was one): `environment` here, `preflight_failed` for the preflight check |
+| D5072 | When no test failed, when does the output count? | **Only when the command wrote no test result at all** (the recommendation; it narrows the spec's rule). A Docker failure that comes after some tests have reported is missed |
 
 ## Resolutions
 
 Each has one defensible answer.
 
-- **R1 (F1, F2, F3, F17, F18, F19, F24, F25).** The fault is held on the run, like a halt. It is recorded, with the reason and the class, in one step under `r.mu`. That step does nothing when a halt or a cancel is already there, replaces a failure whose class is `stage_timeout`, and keeps any other earlier failure's reason and class. A halt or a cancel that lands later still wins, as it does over any failed stage today. The fault is read at six points:
+- **R1 (F1, F2, F3, F17, F18, F19, F24, F25).** The fault is held on the run, like a halt. It is recorded, with the reason and the class, in one step under `r.mu`. That step does nothing when a halt or a cancel is already there, replaces a failure whose class is `stage_timeout`, and keeps any other earlier failure's reason and class. A halt or a cancel that lands later still wins, as it does over any failed stage today: a halt with its own reason, a cancel with status and class `cancelled` and Docker's reason kept. The fault is read at six points:
   - `stageOnce`, beside the halt check before a stage starts;
-  - `stageOnce` after the agent returns, directly after the halt check there, so ahead of the stage's own timeout, a pause and the `Skippable` case;
+  - `stageOnce` after the agent returns, directly after the halt check there, so ahead of the stage's own timeout, a pause and the `Skippable` case, with an error that is not a `skippedError`;
   - `runGate`, which returns at the match; `agentLoop` then returns, before it reads the gate's error;
-  - `agentLoop`, which returns after the autofix's verify, the digest step and the commit-reports step;
+  - `agentLoop`, which returns after the autofix's verify, the digest step and the commit-reports step, before it reads the step's error;
   - `pauseAtStageBoundary`, which leaves the pause unanswered as it does for a halt;
   - `Run`, before `finalVerify`. `finalVerify` itself makes no second attempt after a match.
 - **R2 (F4).** Each run ends the way it ends today when it fails, the empty commit of a first run included. Only the class and the reason are new. In `rebaseStep`'s own verify the class is `environment` in place of `tests_failed`, and nothing is pushed.
-- **R3 (F5, F6, F7, F20, F21, F22).** The match is made inside `internal/verify`, per command, for a command that itself failed: a non-zero exit, a timeout, or a failed case in the reports it just wrote.
+- **R3 (F5, F6, F7, F20, F21, F22, F26).** The match is made inside `internal/verify`, per command, for a command that itself failed: a non-zero exit, a timeout, or a failed case in the reports it just wrote.
   - If any case failed, only the failed cases' failure and error text counts, as the spec says.
-  - If none did, the command's whole output counts, matched as it streams, unless the command timed out. That covers every build and lint. Each of the two streams has its own matcher.
+  - If the command wrote no test result at all, its whole output counts, matched as it streams, unless it timed out (D5072). That covers every build and lint. Each of the two streams has its own matcher.
+  - If it wrote results and none failed, nothing counts.
   - The text is matched and dropped while the report is decoded, every `failure` and `error` of a case included. The record carries the answer in one in-memory field (`json:"-"`): matched or not, and the test's name.
 - **R4 (F8).** The stop needs only what the spec says: no `DOCKER_HOST` in the job's environment. On a person's machine a match still means Docker could not be reached. The prompt line also needs the run not to be a local invocation (`Deps.Local`).
 - **R5 (F9, F10).** The signature list is: `Could not find a valid Docker environment`, `Previous attempts to find a Docker environment failed`, `Could not find a working container runtime strategy`, `rootless Docker not found`, `Error while fetching server API version`, `Docker is either not running or misconfigured`, `Cannot connect to the Docker daemon`, `failed to connect to the docker API`. The bare class name, which the spec lists, is dropped.
 - **R6 (F11).** The test name goes through the runner's redaction, then `pluginwire.Printable`, then a clip that keeps the whole line within 140 characters, as `verifySummaryLine` already does for the registry.
 - **R7 (F16).** A timed-out command matches only by a failed case's text, and then gets no rerun. Its output does not count: a slow suite that prints a Docker skip is a `verify_timeout`.
-- **R8 (F23).** Accepted: a coder stage with no fence is stopped only by the runner's next verify; the shards after a matching one still run; a report that cannot be parsed gives no record, as today, so no match. A review stage is served a verify too, and a match there ends the run the same way.
+- **R8 (F23, F24).** Accepted: a run whose unfenced coder failed first for another reason keeps that class, so one follow-up may still launch; a coder stage with no fence is stopped only by the runner's next verify; the shards after a matching one still run; a report that cannot be parsed gives no record, as today, so no match. A review stage is served a verify too, and a match there ends the run the same way.
 - **R9 (F20).** The converter writes the package's own output, its last 64 KiB, into the `[no test results]` case. `[build failed]` stays as it is.
 
 ## Hard questions
 
-- **Can a hostile agent use it?** It can write a report that matches, and so end its own run as failed. That also calls a failing test an environment fault and stops the automatic follow-up. The effect is only ever a stop in front of a person: a match never makes a run ready.
-- **Can it stop a run that was fine?** Only a command that failed can match, and a failed test is judged by its own text. What is left is a repository that tests this very error text, and a command with no failed case in a report that prints the error and fails for another reason. Both accepted.
+- **Can a hostile agent use it?** It can write a report that matches, and so end its own run as failed. That also calls a failing test an environment fault and stops the automatic follow-up. The effect is only ever a stop in front of a person: a match never makes a run ready. A pull request's code can do the same to an independent review of it, which then ends with no verdict.
+- **Can it stop a run that was fine?** Only a command that failed can match, and a failed test is judged by its own text. What is left is a repository that tests this very error text, and a command that writes no test result, prints the error and fails for another reason. Both accepted.
 
 ## Open tensions
 
