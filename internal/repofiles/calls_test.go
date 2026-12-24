@@ -6,6 +6,7 @@ package repofiles
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/recipe"
 )
 
@@ -184,5 +186,30 @@ func TestReadCommitGoneIsNotAnAbsentFile(t *testing.T) {
 	r := readRepo(t, context.Background(), "acme/web", "bitbucket", f.provider(t))
 	if !strings.Contains(r.Unread, "its "+YAML+" could not be read") {
 		t.Errorf("Unread = %q, want the file named as not read", r.Unread)
+	}
+}
+
+// TestReadUnconfirmedBitbucket404IsNotAnAbsentFile: the adapter could not
+// confirm the file's 404, so nothing is known about the file.
+func TestReadUnconfirmedBitbucket404IsNotAnAbsentFile(t *testing.T) {
+	f := newBitServer(t, "acme/web")
+	f.repo(nil, nil)
+	f.fail(f.at("/commit/"+bitSHA), http.StatusInternalServerError, `{}`)
+	r := readRepo(t, context.Background(), "acme/web", "bitbucket", f.provider(t))
+	if !strings.Contains(r.Unread, "its "+YAML+" could not be read") {
+		t.Errorf("Unread = %q, want the file named as not read", r.Unread)
+	}
+}
+
+// TestAbsentIsNotGitHubsMissingRef: GitHub answers 404 for both.
+func TestAbsentIsNotGitHubsMissingRef(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"message":"Not Found"}`:                       true,
+		`{"message":"No commit found for the ref abc"}`: false,
+	} {
+		err := fmt.Errorf("reading x: %w", &httpjson.StatusError{Method: "GET", URL: "/x", Status: http.StatusNotFound, Body: body})
+		if got := absent(err); got != want {
+			t.Errorf("absent(%s) = %v, want %v", body, got, want)
+		}
 	}
 }
