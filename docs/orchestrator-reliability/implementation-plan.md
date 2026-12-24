@@ -137,14 +137,14 @@ Ships alone: labels land, one bad task cannot stop a project, the log can be rea
 - Reviewer tier: standard.
 
 ### CK1: write the owner's checks
-- Acceptance: Checks 1620 to 1623 have a section each, with exact commands and what passes. Check 542, the merge permission, comes first in Check 1621.
+- Acceptance: Checks 1620 to 1625 have a section each, with exact commands and what passes. Check 542, the merge permission, comes first in Check 1621.
 - Files: `docs/gcp-live-checklist.md`.
 - Interfaces: read by OW1 and OW2.
 - Tests: the documents tests.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`.
 - Red step: n/a: documents.
 - Depends on: none.
-- Commit: `docs(checklist): Checks 1620 to 1623`.
+- Commit: `docs(checklist): Checks 1620 to 1625`.
 - Reviewer tier: standard.
 
 ## Slice 2: breaker and health line
@@ -675,16 +675,16 @@ AI1 can ship with slice 2.
 - Reviewer tier: opus, independent review.
 
 ### OW2: owner: a chain of three lands by itself
-- Acceptance: Checks 1621 to 1623 are recorded as passed.
+- Acceptance: Checks 1621 to 1625 are recorded as passed.
 - Files: `docs/gcp-live-checklist.md`.
 - Interfaces: closes spec §13.
 - Tests: the documents tests.
 - Command: `go test ./internal/cli/ -run Docs -count=1`.
 - Red step: n/a.
 - Depends on: LD12 (the last behaviour); AI3 (the last behaviour); MV8 (the last behaviour); LD9 (the last behaviour); LD10 (the last behaviour).
-- Commit: `docs(checklist): Checks 1621 to 1623 recorded`.
+- Commit: `docs(checklist): Checks 1621 to 1625 recorded`.
 - Reviewer tier: standard.
-- Owner-run: After the release that carries slices 4 to 6: `brew upgrade fugaro && fugaro update`, then the steps of Checks 1621 to 1623.
+- Owner-run: After the release that carries slices 4 to 6: `brew upgrade fugaro && fugaro update`, then the steps of Checks 1621 to 1625.
 
 ## Parallel execution
 
@@ -790,6 +790,8 @@ Run by the owner. No agent runs any step.
 | 1621 | A chain of three tasks goes from start to landed with nobody acting | OW2 |
 | 1622 | A pull request on a security path lands only after a signed review | OW2 |
 | 1623 | A ready pull request on Bitbucket is merged by the daemon | OW2 |
+| 1624 | A pull request that is not ready moves on with nobody acting | OW2 |
+| 1625 | An agent is a client of the daemon; only a person's word lands | OW2 |
 
 ## After a deploy
 
