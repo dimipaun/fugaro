@@ -20,12 +20,25 @@ func TestStateNamesTheBlockingItem(t *testing.T) {
 	}
 	s := seedOrchestratorState(t, f,
 		workItemUpsert("stuck", "stuck"), workItemUpsert("fine", "fine"),
+		workItemUpsert("blockedok", "blockedok"), workItemUpsert("failed", "failed"), workItemUpsert("failedok", "failedok"),
 		dependent("waiting", "stuck", "fine"), dependent("free", "fine"), dependent("behind", "waiting"),
-		dependent("gone", "stuck"))
+		dependent("gone", "stuck"), dependent("onfailed", "failed"), dependent("onapproved", "blockedok", "failedok"))
+	// An approval still holding an attempt: the item starts without a person.
+	approve := func(w *orchestrator.WorkItem) {
+		w.Approved = &orchestrator.Approval{SpecDigest: orchestrator.SpecDigest(*w), Attempts: orchestrator.ApprovalAttempts, At: orchestratorTestNow}
+	}
 	for i := range s.WorkItems {
 		switch s.WorkItems[i].ID {
 		case "stuck":
 			s.WorkItems[i].Phase = orchestrator.PhaseBlocked
+		case "blockedok":
+			s.WorkItems[i].Phase = orchestrator.PhaseBlocked
+			approve(&s.WorkItems[i])
+		case "failed":
+			s.WorkItems[i].Phase = orchestrator.PhaseFailed
+		case "failedok":
+			s.WorkItems[i].Phase = orchestrator.PhaseFailed
+			approve(&s.WorkItems[i])
 		case "gone":
 			s.WorkItems[i].Phase = orchestrator.PhaseCancelled
 		}
@@ -47,21 +60,24 @@ func TestStateNamesTheBlockingItem(t *testing.T) {
 	}
 	for _, item := range doc.Items {
 		var want []string
-		if item.ID == "waiting" {
+		switch item.ID {
+		case "waiting":
 			want = []string{"stuck"}
+		case "onfailed":
+			want = []string{"failed"}
 		}
 		if !slices.Equal(item.BlockedBy, want) {
 			t.Errorf("%s: blocked_by %v, want %v", item.ID, item.BlockedBy, want)
 		}
 	}
 
-	const line = "waiting is blocked by stuck, which needs a person\n"
+	const lines = "waiting is blocked by stuck, which needs a person\nonfailed is blocked by failed, which needs a person\n"
 	text, _, err := runOrchestrator(t, "", "orchestrator", "state")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, text)
 	}
-	if !strings.HasSuffix(text, line) || strings.Count(text, "is blocked by") != 1 {
-		t.Errorf("want one closing line %q:\n%s", line, text)
+	if !strings.HasSuffix(text, lines) || strings.Count(text, "is blocked by") != 2 {
+		t.Errorf("want the closing lines %q:\n%s", lines, text)
 	}
 	brief, _, err := runOrchestrator(t, "", "orchestrator", "state", "--brief")
 	if err != nil {

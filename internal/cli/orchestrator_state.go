@@ -192,8 +192,8 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 	return items
 }
 
-// orchestratorBlockedBy names the dependencies of a queued item that are
-// blocked, the phase only a person moves an item out of.
+// orchestratorBlockedBy names the dependencies of a queued item that need a
+// person (State.NeedsPerson).
 //
 // shortcut: direct dependencies in the state node alone; a reference into
 // another node (`<orchestrator>/<item>`) is not followed. Read the other nodes
@@ -204,7 +204,7 @@ func orchestratorBlockedBy(s orchestrator.State, w orchestrator.WorkItem) []stri
 	}
 	var out []string
 	for _, id := range slices.Concat(w.DependsOn, w.Upstreams()) {
-		if dep, ok := s.Item(id); ok && dep.Phase == orchestrator.PhaseBlocked && !slices.Contains(out, id) {
+		if dep, ok := s.Item(id); ok && s.NeedsPerson(dep) && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}
