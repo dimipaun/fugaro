@@ -124,7 +124,7 @@ func TestSecretsSetWritesExpiryAndRotation(t *testing.T) {
 		{Key: "secret_expires", Store: settings.StoreLocal},
 		{Key: "secret_rotation_days", Store: settings.StoreLocal},
 	}
-	if !slices.Equal(*hooked, want) {
+	if !slices.EqualFunc(*hooked, want, func(a, b afterWriteChange) bool { return a.Key == b.Key && a.Store == b.Store }) {
 		t.Fatalf("the write told the hook %v, want %v", *hooked, want)
 	}
 }
@@ -168,7 +168,7 @@ func TestSecretsSetWritesTheAimedConfig(t *testing.T) {
 		{Key: "secret_rotation_days", Store: settings.StoreLocal},
 		{Key: "bitbucket_api_roots", Store: settings.StoreLocal},
 	}
-	if !slices.Equal(*hooked, want) {
+	if !slices.EqualFunc(*hooked, want, func(a, b afterWriteChange) bool { return a.Key == b.Key && a.Store == b.Store }) {
 		t.Fatalf("the aimed writes told the hook %v, want %v", *hooked, want)
 	}
 }
@@ -272,7 +272,7 @@ func TestSecretsBitbucketAPIRootsFlagWritesTheRow(t *testing.T) {
 	if got := secretsLocalConfig(t).BitbucketAPIRoots; !slices.Equal(got, []string{root}) {
 		t.Fatalf("bitbucket_api_roots = %v, want [%s]", got, root)
 	}
-	if want := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.Equal(*hooked, want) {
+	if want := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.EqualFunc(*hooked, want, sameWrite) {
 		t.Fatalf("the write told the hook %v, want %v", *hooked, want)
 	}
 
@@ -971,7 +971,7 @@ func TestSecretsRemoveBitbucketAPIRootTakesItBackOut(t *testing.T) {
 		if got := secretsLocalConfig(t).BitbucketAPIRoots; len(got) != 0 {
 			t.Fatalf("bitbucket_api_roots = %v, want the last root gone", got)
 		}
-		if want := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.Equal(*hooked, want) {
+		if want := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.EqualFunc(*hooked, want, sameWrite) {
 			t.Fatalf("the write told the hook %v, want %v", *hooked, want)
 		}
 		// The key is gone rather than left empty: the loader tells the two
@@ -1014,7 +1014,7 @@ func TestSecretsBitbucketAPIRootsFlagReachesAFlowList(t *testing.T) {
 	if got := secretsLocalConfig(t).BitbucketAPIRoots; !slices.Equal(got, want) {
 		t.Fatalf("bitbucket_api_roots = %v, want %v", got, want)
 	}
-	if wantHook := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.Equal(*hooked, wantHook) {
+	if wantHook := []afterWriteChange{{Key: "bitbucket_api_roots", Store: settings.StoreLocal}}; !slices.EqualFunc(*hooked, wantHook, sameWrite) {
 		t.Fatalf("the write told the hook %v, want %v", *hooked, wantHook)
 	}
 	// The reformatting is not silent: the block style is what the diff shows.
@@ -1110,3 +1110,5 @@ func TestSecretsAPIRootRefusalHoldsTheNodesRule(t *testing.T) {
 		}
 	}
 }
+
+func sameWrite(a, b afterWriteChange) bool { return a.Key == b.Key && a.Store == b.Store }

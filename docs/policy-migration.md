@@ -59,7 +59,9 @@ deleting it:
    line naming `fugaro update` at a terminal, which publishes the rest; if the
    migrated node needs a block only the local config can derive, it writes
    nothing. A grant, and the account the owner just chose with the command they
-   typed, are written either way. **In a managed project** a person at a real
+   typed, are written either way; but a command with no terminal, outside a
+   coding agent's session, publishes only the grant or the account choice it
+   names (D4960). **In a managed project** a person at a real
    terminal reads one note line instead, and the member that loosens is read
    in the diff above it — the owner's ruling of 2026-11-06. A project's
    **first** node is that case too: the write replaces and deletes nothing, its
@@ -72,8 +74,27 @@ deleting it:
    `settings set` makes decides what loosens, so a ceiling raised is judged the
    same way whichever of the two doors writes it.
 
-   A raised craft or engine effort (an unset one counts as `high`) loosens too:
-   with no terminal it is cut, by the effort publish as well.
+   Every other member that differs from the published node, put through the
+   release's migrations alone, loosens too: a member with no comparison of its
+   own (`model_prices`, `routing`, `review_floor`, `verifier_accounts`, a new
+   one) fails closed, derived members included. The image members
+   (`image_catalog`, `image_map`, `repo_images`, `workflow_images`) are exempt.
+
+   With no terminal and outside a coding agent's session, a command publishes
+   its own edit of such a member (D4960): what differs between the node the
+   config it wrote over would publish and the one it now would, entry by entry,
+   and a list is the node's, plus what the command adds, minus what it removes.
+   What was already waiting is cut beside it, grants and the other fields of a
+   waiting entry it edits included (but a new provider keeps its
+   `allow_data_to`: an absent one admits every repository), and a ceiling
+   or anything else a comparison reads is not waived, except the account choice
+   for the command that makes it (D2097). In a coding agent's
+   session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
+   of the kind is published: `fugaro update` at a terminal does. The project layer's
+   publish is also cut with no terminal (`apply` and `--json` runs still
+   publish). On an unmanaged project, `--ask` with no terminal writes.
+   A raised craft effort (an unset one counts as `high`) is cut the same way,
+   by the effort publish too.
 
 ## Who publishes the node
 

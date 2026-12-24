@@ -1027,7 +1027,7 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 	if err != nil {
 		return userErr("reading %s: %v", plan.path, err)
 	}
-	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, cur, plan.remote != nil)
+	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, cur, plan.old, plan.remote != nil)
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one of
 		// them, and the sentence that finishes them goes beside the stage's own
@@ -1157,8 +1157,8 @@ const reposAddDoorName = "project repos add"
 // pointed at stderr for the length of the run, so a stage that prints to
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
 // answer.
-func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
-	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true}
+func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
+	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true, wroteOver: before, wrote: old}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
 	// each through the reporter this command opened, and the run's own output —

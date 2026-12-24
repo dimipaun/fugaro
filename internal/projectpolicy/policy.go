@@ -1001,9 +1001,9 @@ type Policy struct {
 	UnknownKeys []string `json:"-"`
 }
 
-// knownTopLevelKeys are the keys Decode reads. Every other key is tolerated
+// KnownTopLevelKeys are the keys Decode reads. Every other key is tolerated
 // and listed in Policy.UnknownKeys.
-var knownTopLevelKeys = map[string]bool{
+var KnownTopLevelKeys = map[string]bool{
 	"version": true, "budget": true, "allow_repos": true,
 	"providers": true, "model_prices": true, "routing": true,
 	"profiles": true, "clone_urls": true, "accounts": true,
@@ -2141,7 +2141,7 @@ const MaxPolicyBytes = 64 << 10
 // DecodeStrict is the other half of the pair, and it is the half the writer
 // reads.
 func Decode(raw []byte) (*Policy, bool, error) {
-	return decodeWithKeys(raw, knownTopLevelKeys)
+	return decodeWithKeys(raw, KnownTopLevelKeys)
 }
 
 // DecodeStrict is the node as a WRITER must read it: the bytes a command is
@@ -2160,14 +2160,14 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // rule the pair states is the one every wire this tree writes is held to — a
 // reader tolerates what it does not know, a writer lands only what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
-	return decodePolicy(raw, knownTopLevelKeys, true)
+	return decodePolicy(raw, KnownTopLevelKeys, true)
 }
 
 // decodeWithKeys is Decode under a named key set: the top-level keys the reader
 // being modelled knows. It is a parameter rather than the constant so that a
 // test can decode one node twice — once under this binary's keys and once under
 // the set a reader that predates a key carried — because no fixture can reach
-// the older reader's answer any other way: knownTopLevelKeys holds every key
+// the older reader's answer any other way: KnownTopLevelKeys holds every key
 // this release writes, so a key spelled here is never one this reader does not
 // know.
 func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
@@ -4027,7 +4027,7 @@ func checkTopLevelNames(names []string) error {
 		return fmt.Errorf("projectpolicy: %w", err)
 	}
 	for _, n := range names {
-		for known := range knownTopLevelKeys {
+		for known := range KnownTopLevelKeys {
 			if n != known && strings.EqualFold(n, known) {
 				return fmt.Errorf("projectpolicy: the policy node spells %s as %q: this Fugaro reads the key %s, and the value under %q is not read at all — write it as %s", known, n, known, n, known)
 			}

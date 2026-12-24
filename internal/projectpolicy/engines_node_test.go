@@ -116,8 +116,8 @@ func TestPolicyNodeWithoutEnginesReads(t *testing.T) {
 		t.Errorf("an empty block is not no block: %+v %+v", blank.Engines, blank.Engine)
 	}
 
-	preKey := make(map[string]bool, len(knownTopLevelKeys))
-	for k, v := range knownTopLevelKeys {
+	preKey := make(map[string]bool, len(KnownTopLevelKeys))
+	for k, v := range KnownTopLevelKeys {
 		preKey[k] = v
 	}
 	delete(preKey, "engines")

@@ -91,6 +91,25 @@ The four issues share no code and no consumer: each is its own module, and the p
 | D4852 | `project-destroy` | O4: Fugaro's own data in the Realtime Database and Firestore destroy leaves | Delete only the paths Fugaro writes; the databases and other data stay | **As recommended** (2026-12-22) |
 | D4853 | `project-destroy` | O5: another machine's orchestrator daemon | A follow-up | **As recommended** (2026-12-22): issue #6355 |
 | D4854 | `project-destroy` | O1: NP's amendment of `CLAUDE.md` and the no-prompt policy | One `CLAUDE.md` sentence plus a dated amendment in `docs/no-prompt-policy/` | **As recommended** (2026-12-22); the owner sees the exact text in NP's pull request |
+| D4960 | `policy-fail-closed` | With no terminal, outside an agent session, what may a command publish? (amends D4845, 2026-12-23) | The member(s) it names or edits | **As recommended.** Entry by entry. A list is the node's, plus what the command adds, minus what it removes (owner, 2026-12-23); what was already waiting is cut, waiting grants included (owner, 2026-12-23: this narrows D1542's "grants are written either way" for such a command); no classifier is waived; `update`, `apply` and agent sessions stay fail-closed |
+
+### D4960: what each command publishes
+
+With no terminal and outside an agent session, beside the release's migration and the image members, a grant command included:
+
+| Command | Its own edit |
+|---|---|
+| `models provider add`, `set`, `rm`; `models price set`; `models add`, `rm` | its provider, price and routing entries |
+| `accounts add`, `rm` | its account and pool entries, and what derives from them |
+| `accounts craft`, `access`, `cascade`, `pool` writes | its edit; a classified raise is cut |
+| `accounts alias set`, `rm`; `accounts switch` | the account choice it makes; a waiting choice or grant is cut beside it, and no classifier but the account choice's own is waived (D2097) |
+| `project binaries allow`, `deny`, `max-bytes` | `binaries` |
+| `secrets set` (API root, expiry, rotation) | `bitbucket_api_roots` and what derives from it |
+| `settings set`, `unset` (local layer); `project repos set` | the key it set |
+| `project repos add` | its entries |
+| `image add`, `set`, `rm`; `workspace project add`, `rm`; `workspace cap set` | its edit |
+| `models use`, any `--layer project` write | nothing |
+| `update`, `setup`, `upgrade`, `apply` | nothing |
 
 ## Resolutions
 
@@ -101,7 +120,6 @@ The four issues share no code and no consumer: each is its own module, and the p
 - R5. Destroy ends with the git credentials to revoke, by name (F19), and the GitHub App by ID.
 - R6. #5928's missing tests (F28), the banner (F29) and the `--ask` sentence (F30) have one answer each and are tasks, not decisions.
 - R7. Owner ruling, 2026-12-22 (amends D4845): reach added to `provider-key`, `anthropic-key` or `bitbucket_token.allow_repos` is no loosening when the published `allow_repos` already admits the repository, so an enrolment does not stall the next unattended update. Named accounts, and a block the node does not carry, stay strict.
-- R8. D4845 is out of 0.47.0 (#6475): with no terminal it also cut `models`, `accounts`, `binaries` and API-root commands, which it does not name. D4847 ships; #5928 stays open.
 
 - R7 (the owner's ruling of 2026-12-22, amending F8 and D4841). On the installed-into path destroy also deletes the secrets Fugaro created through the API, which no Terraform state holds: only those whose name and labels are what the creating code writes for this project. Any other that looks like Fugaro's is named as left in place. They go after the roots and before the state buckets; no value is read. On the created path the project's deletion takes them.
 

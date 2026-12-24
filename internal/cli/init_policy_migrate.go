@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -174,6 +173,14 @@ type policyMigration struct {
 	// raw is the published node as read, before anything is derived into it:
 	// what withoutEdit migrates for a caller the access gate refuses.
 	raw []byte
+	// before is what the config a command wrote over would have published, set
+	// only where that command may publish its own edit: no terminal and no
+	// agent session (#5928).
+	before, after []byte
+	named         bool
+	// partial is set where the write was narrowed to that edit, so the node
+	// does not state all the config does.
+	partial bool
 	// refused is the access gate's cause when this run was cut to withoutEdit.
 	refused string
 	// detail takes the generation record's line in an update, whose screen keeps
@@ -1062,7 +1069,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 	if m.generations != nil {
 		// A re-seed's migration writes too: with no terminal, a loosening is cut
 		// from it like any other write's.
-		if !admitted && !stdinIsTerminal(cmd.InOrStdin()) && m.writesNode() && m.takesFromThisFile() {
+		if !admitted && !stdinIsTerminal(cmd.InOrStdin()) && m.writesNode() && len(m.loosening()) > 0 {
 			fix := "run " + selfCommand() + " update at a terminal"
 			if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
 				return nil
@@ -1162,8 +1169,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// is the widening the settings commands keep for the project's own hand.
 		// At a terminal it is said and written; with none (cron, CI) only the
 		// release's migration is written, and the owner's own update publishes
-		// the rest. A grant, and the account the owner just chose with the
-		// command they typed, are written either way (D1542, D2097).
+		// the rest. The account the owner just chose with the command they typed
+		// is written either way (D2097), and so is a grant (D1542), except that
+		// a command with no terminal publishes only what it names (D4960).
 		if loosening := m.loosening(); len(loosening) > 0 {
 			// Only the --json the person typed is no person: the internal runs of
 			// settings set, accounts add and repos add set c.JSON themselves and
@@ -1177,14 +1185,14 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 						return err
 					}
 				}
-			} else if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
+			} else if narrow := !terminal && c.Agent == "" && m.named; narrow || !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
 				fix := "run " + selfCommand() + " update at a terminal"
 				cause, cc := "a widening needs a terminal", c
 				if terminal {
 					cause = "a widening needs no --json"
 					cc.Terminal, cc.JSON, cc.Ask = false, false, false
 				}
-				if !m.cutTo(w, cause, fix, fix+" to publish them") {
+				if !(narrow && m.cutToNamed(w, cause, fix, ownerHand)) && !m.cutTo(w, cause, fix, fix+" to publish them") {
 					return nil
 				}
 				if err := quietly(cmd, logTo, func() error {
@@ -1393,6 +1401,8 @@ func (m *policyMigration) doneDetail() string {
 		return "left the policy node as it is: " + m.refused
 	case m.refused != "":
 		return fmt.Sprintf("migrated the published policy from version %d to %d in place, without the local edits: %s", m.from, projectpolicy.Version, m.refused)
+	case m.partial:
+		return "published only what this command changed"
 	case m.firstPublish:
 		return "published the project's first policy node, carrying what the local config states"
 	case m.sameVersion() && m.pub != nil:
@@ -1566,21 +1576,9 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	if m.moved == nil || m.raw == nil {
 		return nil
 	}
-	node := m.raw
-	for _, member := range []struct {
-		key string
-		v   any
-	}{
-		{mobileKey, projectpolicy.DefaultMobile()},
-		{projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)},
-	} {
-		if b, was, err := jsonMember(node, member.key); err == nil && was && !projectpolicy.IsNull(b) {
-			continue
-		}
-		var err error
-		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
-			return nil
-		}
+	node, err := releaseConstants(m.raw)
+	if err != nil {
+		return nil
 	}
 	moved, changes, err := projectpolicy.Migrate(node)
 	if err != nil || len(changes) == 0 || policyNodeNeedsDerived(moved, m.from) {
@@ -1594,11 +1592,25 @@ func (m *policyMigration) withoutEdit() *policyMigration {
 	return out
 }
 
-// takesFromThisFile is whether the write holds more than the release's
-// migration of the published node.
-func (m *policyMigration) takesFromThisFile() bool {
-	next := m.withoutEdit()
-	return next == nil || !bytes.Equal(next.moved, m.moved)
+// releaseConstants is the published node with the members a release adds from no
+// config: the two mobile constants, where the node lacks them.
+func releaseConstants(node []byte) ([]byte, error) {
+	for _, member := range []struct {
+		key string
+		v   any
+	}{
+		{mobileKey, projectpolicy.DefaultMobile()},
+		{projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)},
+	} {
+		if b, was, err := jsonMember(node, member.key); err == nil && was && !projectpolicy.IsNull(b) {
+			continue
+		}
+		var err error
+		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
+			return nil, err
+		}
+	}
+	return node, nil
 }
 
 // policyNodeNeedsDerived is whether a node, judged from the node alone, needs a
@@ -2449,6 +2461,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 		}
 	}
+	s.nameOwnEdit(ctx, m)
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
 	// (confirmEmptyAllowList, confirmStageWrite), which hold
@@ -2580,7 +2593,7 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the published policy was written but cannot be read back: %w", err)
 	}
-	if s.m.pub != nil {
+	if s.m.pub != nil && !s.m.partial {
 		// A publish that landed is a node the config states what it says: the
 		// write is the whole of the fix, and a node that still differs is a
 		// publish this Fugaro would make again on every run.

@@ -97,6 +97,7 @@ func TestTheSwitchIsPublishedByUpdate(t *testing.T) {
 // row and this test fails while the test above still passes: the stage reports
 // nothing to do and the member's own act stays in a file no service reads.
 func TestUpdateCarriesTheSwitchToAnExistingPolicyNode(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	f := newProjectFixture(t, "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)

@@ -136,7 +136,7 @@ func runModelsRm(cmd *cobra.Command, id string, o *modelsRmOptions) error {
 	// redeploy, which is per checkout (D1574) and so is never queued by a
 	// project-wide change (apply's ResourceModel row).
 	return chainApply(cmd.Context(), cmd, lc, sel, modelsRmDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceModel}}, *o.noApply)
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceModel}}, old, *o.noApply)
 }
 
 // modelsRmRefuseID refuses an ID the config cannot carry, the shapes

@@ -218,6 +218,7 @@ func TestUpdateCopyIsIdempotent(t *testing.T) {
 }
 
 func TestUpdateCopyBeforePublish(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	h := newGitCopyRig(t, copyBundleSeed(t), "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
@@ -288,6 +289,7 @@ func TestUpdateCopyDifferentBundleValueGetsNoRecord(t *testing.T) {
 // An installation at the previous release holds only the containers: one
 // update converges it, a second changes nothing.
 func TestUpdateCopyPreviousVersionConverges(t *testing.T) {
+	fakeTerminal(t) // a changed or newly derived member needs a terminal (D4845)
 	h := newGitCopyRig(t, copyBundleSeed(t), "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)

@@ -21,9 +21,9 @@ func TestBulkEnrolmentRunsTheStagesOnTheJoinedFile(t *testing.T) {
 	addLocalKeys(t, w.cfg, "commit_name: Local Me\n")
 	var got []byte
 	was := bulkRunStages
-	bulkRunStages = func(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
+	bulkRunStages = func(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
 		got = old
-		return was(ctx, cmd, run, lc, path, old, noCheckout)
+		return was(ctx, cmd, run, lc, path, old, before, noCheckout)
 	}
 	t.Cleanup(func() { bulkRunStages = was })
 	if out, _, err := w.bulk(t, names...); err != nil {

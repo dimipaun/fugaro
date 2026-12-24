@@ -342,7 +342,7 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 		chainSavedLine(cmd.OutOrStdout(), names)
 		return nil
 	}
-	return accountsRmConverge(cmd.Context(), cmd, after, next, sel.Path, plan, secret, queued, names)
+	return accountsRmConverge(cmd.Context(), cmd, after, next, old, sel.Path, plan, secret, queued, names)
 }
 
 // accountsRmUndeclared is the refusal for a name the config does not declare
@@ -1306,13 +1306,13 @@ func sameConfig(path string, current, wrote []byte) bool {
 // A stage that FAILED ends the run here instead, with the record holding every
 // step: the change is saved and nothing about it is live, which is what the
 // sentence beside the stage's own error says.
-func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, wrote []byte, path string, plan accountsRmPlan, secret string, queued *apply.Pending, names []string) error {
+func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, wrote, before []byte, path string, plan accountsRmPlan, secret string, queued *apply.Pending, names []string) error {
 	// The removal's own account (CL7a), filed under the removal's own name: the
 	// block below is stdout, so the run's steps go to stderr, which is where
 	// this command's converge already accounted for itself.
 	run := stepRunFor(cmd, "accounts-rm", cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, lc, path, wrote, "accounts rm")
+	stages, err := accountsAddRunStages(ctx, cmd, run, lc, path, wrote, before, "accounts rm")
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one
 		// of them, and the sentence that finishes them goes beside the stage's

@@ -222,7 +222,7 @@ func workspaceChain(cmd *cobra.Command, lc *localcfg.Config, path string, old, n
 	if !yamledit.Changed(old, next) {
 		return nil
 	}
-	return chainApply(cmd.Context(), cmd, lc, localcfg.Selection{Path: path}, door, changes, noApply)
+	return chainApply(cmd.Context(), cmd, lc, localcfg.Selection{Path: path}, door, changes, old, noApply)
 }
 
 // workspaceOwnerHalf is the change the owner's own declarations owe: the two

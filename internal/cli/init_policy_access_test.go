@@ -132,6 +132,8 @@ func TestUpdatePolicyStageRefusedCallerWritesNothingWhenABlockIsNeeded(t *testin
 		t.Errorf("verify after writing nothing: %v", err)
 	}
 
+	// A derived member is a loosening, so the admin needs a terminal.
+	fakeTerminal(t)
 	f = newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), node())
 	h = policyGateRig(t, f, policyGateAdmin)
@@ -178,6 +180,7 @@ func TestUpdatePolicyStageReseedIsGated(t *testing.T) {
 // TestUpdatePolicyStagePublishesForAProjectAdmin: an admitted caller's edit and
 // derived members land as before.
 func TestUpdatePolicyStagePublishesForAProjectAdmin(t *testing.T) {
+	fakeTerminal(t)
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 9}}))
 	h := policyGateRig(t, f, policyGateAdmin)
@@ -304,6 +307,7 @@ func TestUpdatePolicyStageBitbucketNeedIsForANodeBelowTheFloor(t *testing.T) {
 	star := []string{"*"}
 	current := currentPolicyNode()
 	current["allow_repos"] = star
+	delete(current, "bitbucket_token")
 	raw, err := json.Marshal(current)
 	if err != nil {
 		t.Fatal(err)
