@@ -207,7 +207,8 @@ func Read(ctx context.Context, in Input, open gitprov.Opener) ([]Repo, []string,
 // ReadPaths reads each want's paths at its repository's Head, and answers the
 // repositories in want's order, each with those paths appended to Extra. One
 // that was unread, or wants no path, is answered as it came. A failed read
-// answers that repository unread, so the caller keeps what it held. Of in, only
+// answers that repository unread, so the caller keeps what it held; a GitHub
+// directory at a commit since gone answers no files instead. Of in, only
 // Progress and StopOnThrottle apply.
 func ReadPaths(ctx context.Context, in Input, want []Want, open gitprov.Opener) ([]Repo, error) {
 	out := make([]Repo, len(want))
@@ -689,16 +690,11 @@ func cannotRead(kind, what string) string {
 // paths, which a repository need not hold either. Neither is a repository
 // nobody could read.
 //
-// The two adapters answer it differently, and only one of them types it:
-// GitHub's calls and Bitbucket's listing carry httpjson.StatusError, while
-// Bitbucket's src file read answers a plain error whose first field is the
-// status ("GET: HTTP 404: ..."), which is the only handle that read gives. So
-// the status is read off the error when it is typed and off that field when it
-// is not — the same thing internal/gitprov/github's launcher reader does with
-// GitHub's own untyped "Not Found" body (fileread.go's confirmAbsent), and for
-// the same reason that reader confirms the repository first: a repository this
-// credential cannot reach was refused by the repository read the caller has
-// already made, so what is left here is a path this repository does not hold.
+// The two adapters answer it differently. GitHub's calls and Bitbucket's
+// listing carry httpjson.StatusError, and GitHub's 404 about the ref ("No
+// commit found for the ref") says nothing about the path. Bitbucket's src file
+// read answers ErrFileNotFound once it has confirmed the repository and the
+// ref, and marks a 404 it could not confirm with ErrUnconfirmed.
 //
 // Which way a mistake would fall is why it is worth deciding at all. A failure
 // read as absence leaves a repository's own keys unlifted, which is D3306's
@@ -708,12 +704,12 @@ func cannotRead(kind, what string) string {
 // launches refused by R16's gate with no `fugaro update` able to clear them.
 func absent(err error) bool {
 	// Also a 404: a commit gone since it was resolved says nothing about a path.
-	if errors.Is(err, bitbucket.ErrRefNotFound) {
+	if errors.Is(err, bitbucket.ErrRefNotFound) || errors.Is(err, bitbucket.ErrUnconfirmed) {
 		return false
 	}
 	var se *httpjson.StatusError
 	if errors.As(err, &se) {
-		return se.Status == http.StatusNotFound
+		return se.Status == http.StatusNotFound && !strings.Contains(se.Body, "No commit found")
 	}
-	return strings.Contains(err.Error(), "HTTP 404:")
+	return errors.Is(err, bitbucket.ErrFileNotFound)
 }
