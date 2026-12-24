@@ -714,6 +714,9 @@ func runOrchestratorEvents(cmd *cobra.Command, o *orchestratorEventsOptions) err
 	}
 	for _, e := range doc.Events {
 		fmt.Fprintf(w, "%s %s %s", e.At.UTC().Format(time.RFC3339), safetext.Field(e.Subject), safetext.Field(e.Transition))
+		if e.Actor != "" {
+			fmt.Fprintf(w, " by %s", safetext.Field(e.Actor))
+		}
 		if e.Text != "" {
 			fmt.Fprintf(w, ": %s", safetext.OneLine(e.Text))
 		}

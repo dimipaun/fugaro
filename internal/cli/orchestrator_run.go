@@ -208,6 +208,9 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(db, id, node, warn); err != nil {
+		return nil, err
+	}
 	d = &orchestratorDaemon{
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: holder,
 		interval: o.interval, beat: orchestrator.LeaseBeat,
@@ -296,6 +299,8 @@ type orchestratorDaemon struct {
 	breakers *orchestrator.Breakers
 	// desktop notifies a Mac's user of what needs them.
 	desktop *orchestrator.DesktopSink
+	// deadlines are the project's, as the last policy read left them.
+	deadlines *projectpolicy.OrchestratorDeadlines
 	// launcher is the launcher the tick starts runs through, kept here because
 	// the list of nodes it finds an item in moves with the plans (nodes,
 	// refreshNodes): the tick is built once and the launcher inside it must be
@@ -843,7 +848,22 @@ func (d *orchestratorDaemon) shardNode(shard orchestrator.Shard) (*orchestrator.
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(d.db, d.id, node, d.warn); err != nil {
+		return nil, err
+	}
 	return node, nil
+}
+
+// auditNode has a node the daemon writes log each phase change (SG4).
+func auditNode(db *rtdb.Client, id string, node *orchestrator.Node, warn io.Writer) error {
+	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
+	if err != nil {
+		return err
+	}
+	node.SetAudit(log, func(err error) {
+		fmt.Fprintf(warn, "orchestrator %s: a phase change was not logged: %s\n", safetext.Field(id), safetext.OneLine(err.Error()))
+	})
+	return nil
 }
 
 // newTick builds the one tick this daemon runs every cycle: the node (with the
@@ -925,6 +945,10 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		Mint:     func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
 		Caps:     caps,
 		Breakers: d.breakers,
+		// The clocks and counts are written with the cycle's health write.
+		SweepStore: orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow),
+		Deadlines:  d.deadlines,
+		Executions: launchedExecutions{env: d.env},
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
 		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
@@ -1224,6 +1248,11 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 	if found, err := d.db.Get(ctx, budget.PathKillGlobal, &kg); err == nil {
 		killOn = found && kg.On
 	}
+	var deadlines *projectpolicy.OrchestratorDeadlines
+	if published != nil {
+		deadlines = published.OrchestratorDeadlines
+	}
+	d.deadlines = d.lc.OrchestratorDeadlinesEffective(deadlines)
 	on := published.OrchestratorOn()
 	d.noteOrchestratorSwitch(on)
 	return orchestrator.CapsOf(d.orchestratorBlockOf(published), killOn, on), nil
@@ -1279,7 +1308,7 @@ func (d *orchestratorDaemon) refreshCaps(ctx context.Context) {
 		caps = d.tick.Caps
 		caps.KillSwitch = true
 	}
-	d.tick.Caps = caps
+	d.tick.Caps, d.tick.Deadlines = caps, d.deadlines
 }
 
 // loop is the daemon's life after start-up: beat, tick, write the cache, check
@@ -1399,7 +1428,7 @@ func (d *orchestratorDaemon) writeHealth(ctx context.Context, cycleErr error) {
 		return
 	}
 	h := orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow)
-	if err := h.Cycle(ctx, cycleErr, d.tick.States(), d.breakers.Known()); err != nil && !errors.Is(err, orchestrator.ErrLeaseLost) {
+	if err := h.Cycle(ctx, cycleErr, d.tick.States(), d.breakers.Known(), d.tick.Sweep()); err != nil && !errors.Is(err, orchestrator.ErrLeaseLost) {
 		fmt.Fprintf(d.warn, "orchestrator %s: the health node was not written: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 	}
 }
@@ -1893,8 +1922,11 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			// ending it would otherwise read: the run neither finished the work
 			// nor failed at it, and which outcome a record saying `paused`
 			// means is the fold's own work (PR11, PR12) and not this reader's.
-			rep.Pause = v.pauseNode(ctx, slug, run)
+			if rep.Pause = v.pauseNode(ctx, slug, run); rep.Pause == nil {
+				rep.ExecutionErr = errors.New("it paused, and nothing readable says when it resumes")
+			}
 		}
+		rep.Deadline = runDeadline(launch, rec, rep.Pause)
 		if rec != nil && rec.PR != nil && rec.PR.Number > 0 {
 			// The pull request the run left, which is the record's own answer
 			// (F25) and the whole of what tells a fold of a succeeded run that
@@ -1951,7 +1983,11 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 		case done:
 			rep.Finished, rep.Outcome = true, outcome
 		default:
-			if state, over := v.executionOver(ctx, slug, run, launch); rep.Started && over {
+			state, over, err := v.executionOver(ctx, slug, run, launch)
+			if rep.Started || rec != nil {
+				rep.ExecutionErr = err
+			}
+			if rep.Started && over {
 				// The record said the run was still going when it was read, and
 				// the platform says the execution is over. The runner may have
 				// written its last record in between: result.json is the runner's
@@ -2154,9 +2190,12 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 // place that says so; folded as a failure it would be a failure a standing
 // approval still covers, and the next cycle would start the second execution
 // for the run the person just stopped.
-func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID string, l *runstore.Launch) (backend.State, bool) {
+//
+// The error is why it could not say, which the sweep reads once the run is past
+// its deadline.
+func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID string, l *runstore.Launch) (backend.State, bool, error) {
 	if l == nil || l.Execution == "" {
-		return "", false
+		return "", false, errors.New("no launch record names its execution")
 	}
 	var x *backend.Execution
 	err := v.breakers.Call(func() (err error) {
@@ -2169,12 +2208,12 @@ func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID str
 		// it (spec.md §1, D1705).
 		fmt.Fprintf(v.warn, "run %s/%s: the state of its execution could not be read: %s\n",
 			slug, task.ShortRun(oneLine(runID)), safetext.OneLine(err.Error()))
-		return "", false
+		return "", false, err
 	}
 	if x == nil {
-		return "", false
+		return "", false, errors.New("the platform no longer has its execution")
 	}
-	return x.State, x.State.Terminal()
+	return x.State, x.State.Terminal(), nil
 }
 
 // orchestratorOutcome is what one run means to the state, and whether the run

@@ -112,7 +112,7 @@ func TestHealthEndToEndNeedsThePerson(t *testing.T) {
 		Decisions: []orchestrator.Decision{{ID: "20261002-090000-abcd-triage", WaitingOn: orchestrator.OnPerson,
 			Question: "token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 " + strings.Repeat("why ", 80)}},
 	}}
-	if err := h.Cycle(ctx, nil, states, nil); !errors.Is(err, orchestrator.ErrLeaseLost) {
+	if err := h.Cycle(ctx, nil, states, nil, nil); !errors.Is(err, orchestrator.ErrLeaseLost) {
 		t.Fatalf("a write without the lease: %v", err)
 	}
 	if _, found, err := orchestrator.ReadHealth(ctx, d.db, d.id); err != nil || found {
@@ -121,11 +121,11 @@ func TestHealthEndToEndNeedsThePerson(t *testing.T) {
 	if _, err := d.lease.Acquire(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Cycle(ctx, nil, states, nil); err != nil {
+	if err := h.Cycle(ctx, nil, states, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A failed cycle keeps the last finished one and what it listed.
-	if err := h.Cycle(ctx, errors.New("boom"), nil, nil); err != nil {
+	if err := h.Cycle(ctx, errors.New("boom"), nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := orchestrator.ReadHealth(ctx, d.db, d.id)
@@ -163,7 +163,7 @@ func TestHealthEndToEndTakeover(t *testing.T) {
 	h := orchestrator.NewDaemonHealth(d.db, d.id, takenOver{func() {
 		f.db.Set("orchestrator/aurora/health", map[string]any{"last_error": "the new holder's"})
 	}}, d.db.ServerNow)
-	if err := h.Cycle(ctx, errors.New("stale"), nil, nil); !errors.Is(err, rtdb.ErrPrecondition) {
+	if err := h.Cycle(ctx, errors.New("stale"), nil, nil, nil); !errors.Is(err, rtdb.ErrPrecondition) {
 		t.Fatalf("the stale write: %v", err)
 	}
 	got, _, err := orchestrator.ReadHealth(ctx, d.db, d.id)

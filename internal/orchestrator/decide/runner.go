@@ -291,6 +291,7 @@ func (r *Runner) audit(ctx context.Context, d *Decision, text string) {
 		Subject:    d.ItemID,
 		Transition: "decision-" + d.At.UTC().Format("20060102-150405"),
 		Text:       text,
+		Actor:      orchestrator.ActorJudge,
 	})
 }
 

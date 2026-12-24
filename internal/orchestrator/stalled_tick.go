@@ -320,6 +320,7 @@ func (c *cycle) stalledFollowUp(ctx context.Context, w WorkItem, read StalledRea
 		// Another orchestrator holds the item: the same skip the plan's own
 		// actions take (carry), counted the same way and spending no room.
 		c.rep.Skipped++
+		c.note(w.ID, err)
 		c.held[claimKey(c.state.AgentID, w)] = true
 		return nil
 	}

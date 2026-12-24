@@ -163,6 +163,7 @@ The reader's own judgement, so a dead daemon reads `down`.
 | `breakers` | array | each not closed: `dependency`, `state`, `kind`, `opened_at`, `retry_at`, `last_error` |
 | `active`, `landing`, `needs_person` | number | the daemon's last counts |
 | `items` | array | each: `id`, `kind` (`needs_person` or `blocked`), `reason`, `action`; quoted text, untrusted |
+| `waiting` | array | each held or overdue item: `id`, `state` (`ready`, `starting`, `running`, `review`), `held_by`, `overdue`, `reason`, `since`; quoted text, untrusted |
 
 ### `JSONConn` (`internal/watch/json.go`) — the connectivity state
 

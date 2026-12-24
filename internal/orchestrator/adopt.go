@@ -655,11 +655,15 @@ func adoptNotCarriedValue(runs []string) string {
 // checked where the path is built, so this is where a plan task naming
 // something that is not a plan folder is found — which is what shardOf asks.
 func newShardNode(from *Node, shard Shard) (*Node, error) {
-	return NewNode(NodeOptions{
+	n, err := NewNode(NodeOptions{
 		DB:      from.db,
 		AgentID: from.agentID,
 		Role:    from.role,
 		Lease:   from.lease,
 		Shard:   shard,
 	})
+	if err == nil {
+		n.SetAudit(from.audit, from.auditWarn)
+	}
+	return n, err
 }
