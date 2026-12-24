@@ -26,7 +26,7 @@ It reports ranked findings, each with its location in the documents and its evid
 | Missing | A spec requirement with no plan part, or a decision with no consequence in the plan |
 | Unordered | A task needs something a later task builds, or a level holds two writers of one file, or a contract waits on one of the sides it separates |
 | Untestable | A task with no acceptance line or no runnable verification |
-| Ambiguous | A task a run would have to guess at: a line that decides nothing, a name no task defines, or one two tasks spell differently |
+| Ambiguous | A task a run would have to guess at: a line that decides nothing, a name neither the repository nor a task defines, or one two tasks spell differently |
 | Convention | The plan violates a rules file or a ruling of the user |
 
 ## Then fix
