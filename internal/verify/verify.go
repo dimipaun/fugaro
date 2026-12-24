@@ -26,6 +26,9 @@ const (
 	settingsFile = "workflow.json"
 	recordsDir   = "verify"
 	logsDir      = "verify-logs" // output tails, kept apart so recordsDir holds only records
+	casesDir     = "verify-cases"
+	// maxCasesBytes caps reading a cases file back: the agent can write it.
+	maxCasesBytes = 64 << 20
 
 	// commandGrace is how long a timed-out or cancelled verify command's
 	// group gets between SIGTERM and SIGKILL. It is shorter than the agent
@@ -83,6 +86,9 @@ type Settings struct {
 	// own environment, where a workflow secret's variable would make a shard
 	// always run.
 	ShardEnv map[string]string `json:"shard_env,omitempty"`
+	// TestHistory keeps each test verify's cases for the run's test history
+	// (the workflow's test_selection).
+	TestHistory bool `json:"test_history,omitempty"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -110,7 +116,7 @@ const mtimeSlack = 100 * time.Millisecond
 // ClearState removes the settings and records an earlier run left in
 // stateDir, and nothing else there.
 func ClearState(stateDir string) error {
-	for _, name := range []string{settingsFile, recordsDir, logsDir} {
+	for _, name := range []string{settingsFile, recordsDir, logsDir, casesDir} {
 		if err := os.RemoveAll(filepath.Join(stateDir, name)); err != nil {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -441,6 +447,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	var command string
 	var prev *Record
 	var retried []string
+	var cases []TestCase
 	// recBase is what the record says it measured: the commit its command was
 	// handed, or for a rerun the base of the record it clears the failures of.
 	var recBase *string
@@ -555,7 +562,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			recBase = &b
 		}
 		rec.BaseSHA = recBase
-		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
+		cases, err = ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
 		}
@@ -589,7 +596,53 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	if err := writeLog(o.StateDir, rec.N, tail.String()); err != nil {
 		return Record{}, err
 	}
+	if s.TestHistory && len(cases) > 0 {
+		// History is a by-product: losing it never changes the verify.
+		if err := writeCases(o.StateDir, rec.N, cases); err != nil && o.Stderr != nil {
+			fmt.Fprintf(o.Stderr, "warning: test history not kept: %v\n", err)
+		}
+	}
 	return rec, nil
+}
+
+func casesPath(stateDir string, n int) string {
+	return filepath.Join(stateDir, casesDir, fmt.Sprintf("%04d.json", n))
+}
+
+func writeCases(stateDir string, n int, cases []TestCase) error {
+	data, err := json.Marshal(cases)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, casesDir), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(casesPath(stateDir, n), data, 0o644)
+}
+
+// Cases returns the test cases verify record n kept (Settings.TestHistory),
+// nil when it kept none. The agent can write the file: nothing may trust it.
+func Cases(stateDir string, n int) ([]TestCase, error) {
+	path := casesPath(stateDir, n)
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxCasesBytes {
+		return nil, fmt.Errorf("%s is not a cases file", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var cases []TestCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return cases, nil
 }
 
 // tee returns a writer that copies to w (which may be nil) and to tail.
