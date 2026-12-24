@@ -502,6 +502,10 @@ type initRun struct {
 	// changed nothing, "" when nothing was deferred: the job a run is executing
 	// on, which is what its reader has to wait for (initRun.guard).
 	rootDeferredLine string
+	// fenceHeld is whether an accounts command left a plan of the installation
+	// root to `fugaro update` because it removes something (fenced). Unlike the
+	// pair above it outlives the stage: the command's last line reads it.
+	fenceHeld bool
 	// rootTFVars is, per root, the digest of the tfvars this run last computed a
 	// fingerprint from. A stage that plans the same root again inside one run
 	// reads it to say WHICH input moved rather than planning it blind (D3477):

@@ -617,8 +617,7 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 // T2: `accounts add` declares a new job and converges the installation through
 // the prepare-time refresh, which only ever unions the job tables (D3472, F7).
 // The filter that drops a retired job's row runs in forgetRetiredJobAccounts,
-// which this door never reaches (retiresProjectJobs names the update and the
-// account switch alone), so the row of the job the command just declared must
+// which this door never reaches (retiresProjectJobs names the update alone), so the row of the job the command just declared must
 // be in the table when it is done: a row dropped here would leave a live job
 // the credentials service refuses until the next update.
 func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {

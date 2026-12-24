@@ -470,11 +470,10 @@ func TestAccountsSwitchSaysWhenNoKeyNamesTheAccount(t *testing.T) {
 	}
 }
 
-// TestAccountsSwitchAdmitsAJobItCanRetire: a per-account job an older release
-// deployed, with nothing running on it, is one the switch's own converge
-// retires: the document no longer declares it, so the assertion is on the
-// delete, not on the switch merely tolerating it.
-func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
+// TestAccountsSwitchLeavesAnOldJobToUpdate: a per-account job an older release
+// deployed is `fugaro update`'s to retire, even with nothing running on it: an
+// accounts command never destroys (D5035).
+func TestAccountsSwitchLeavesAnOldJobToUpdate(t *testing.T) {
 	r := newAddRigWith(t, switchRigLocal)
 	r.db.Set(projectpolicy.PathShared(), switchNode(switchCraftTail...))
 	job := testutil.ProjectJobNamed("standard", "github", "team-a")
@@ -490,7 +489,10 @@ func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a switch of a quiet job was refused: %v\n%s\n%s", err, out, errOut)
 	}
-	if d := r.run.JobDeletes(); !slices.Contains(d, job) {
-		t.Errorf("deleted jobs = %v; want %s: the switch's own converge retires the job of the account it moved off", d, job)
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; want none", d)
+	}
+	if n := r.ran(t, "state rm"); len(n) != 0 {
+		t.Errorf("the switch took %v out of the state", n)
 	}
 }

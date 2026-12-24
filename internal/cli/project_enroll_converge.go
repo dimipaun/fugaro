@@ -1056,7 +1056,7 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 	// printed over a step the run did not answer — a line that says the change is
 	// still owed belongs above it, or nowhere (D1563, and the settle is what
 	// clears the record the run above answered).
-	if err := chainSettle(cmd, lc, plan.path, queued, names, stages); err != nil {
+	if err := chainSettle(cmd, lc, plan.path, queued, names, stages, false); err != nil {
 		return err
 	}
 	reposEnrolmentReport(cmd, lc, plan, stages)

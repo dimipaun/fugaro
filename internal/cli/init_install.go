@@ -932,6 +932,23 @@ func (r *initRun) guardDeferred(err error) (string, bool) {
 	return r.rootDeferredLine, true
 }
 
+// fenced reports whether plan is one an accounts command leaves to `fugaro
+// update`: it removes something of the installation root, a replace included, and
+// no allow-list exempts it (D5030, D5032). The root is then deferred like the
+// guard's own deferral, with this line as its reason.
+func (r *initRun) fenced(plan *tf.Plan) bool {
+	n := infra.CountPlan(plan).Deletes
+	if n == 0 || !r.o.leavesRemovals() {
+		return false
+	}
+	r.rootDeferred, r.fenceHeld = true, true
+	r.rootDeferredLine = fmt.Sprintf("nothing was applied: the plan removes %d %s; run `fugaro update`", n, plural(n, "resource", "resources"))
+	if r.rootApplied {
+		r.rootDeferredLine = fmt.Sprintf("applied, except %d %s; run `fugaro update`", n, plural(n, "removal", "removals"))
+	}
+	return true
+}
+
 // deferredLine is the one line such a root reports to the step, "" for every
 // other root. The engines' own deferral handlers return no line of their own,
 // so this is where the step reads it: the retirement paths set the same flag
@@ -1847,7 +1864,7 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 }
 
 // installRoot is the installation root's discovery, plan, guard, confirmation
-// and apply, and its outputs. stop means the run ends here (--plan-only).
+// and apply, and its outputs. stop means the run ends here (--plan-only, or fenced).
 // fugaro update --firebase-project runs it twice more, as the first and third of its
 // applies.
 func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) (outs infra.InstallationOutputs, stop bool, err error) {
@@ -1855,7 +1872,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// pair (update_orchestrator.go's orchestratorApplied) asks about THIS call,
 	// and a value left over from the stage before it would answer for a plan
 	// that stage made.
-	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred = false, false, false, false
+	r.rootPlanEmpty, r.rootApplied, r.rootSkipped, r.rootDeferred, r.fenceHeld = false, false, false, false, false
 	// Taken here so a call that returns before its apply (an empty plan, a
 	// skip, a deferred guard) never leaves it for a later root's apply.
 	first := r.beforeFirstApply
@@ -2033,7 +2050,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// afresh, so a retry after an API Google has not caught up with applies
 	// what the new plan holds and never the saved plan of the failed attempt.
 	// stop (the caller's own) is a cycle that ended without applying:
-	// --plan-only's two ways out.
+	// --plan-only's two ways out, and the accounts commands' fence.
 	cycle := func(ctx context.Context) (*tf.Plan, error) {
 		changed, err := t.Plan(ctx, infra.PlanFile)
 		if err != nil {
@@ -2061,6 +2078,12 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 			return nil, remote(err)
 		}
 		r.planBlock(plan)
+		// Before every allow-list, the gate and the guard. stop, so no config is
+		// written from a root that was not applied.
+		if r.fenced(plan) {
+			stop = true
+			return plan, nil
+		}
 		// The 0.7.0 bucket hardening deletes launchers' old objectAdmin
 		// grants; exactly those are allowed, and named (bucket-iam.md H7).
 		// A delete is never covered, so the step still asks its own name.
