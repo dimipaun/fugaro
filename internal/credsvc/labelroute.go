@@ -161,6 +161,30 @@ var (
 	ErrLabelUnaudited = errors.New("credsvc: the label call could not be audited")
 )
 
+// labelReason is why one label call was refused: a closed set of words, and
+// never text of a caller's, a host's or a credential's.
+type labelReason string
+
+const (
+	reasonRunIdentity       labelReason = "run-identity"
+	reasonBadRequest        labelReason = "bad-request"
+	reasonStopped           labelReason = "stopped"
+	reasonStateUnreadable   labelReason = "state-unreadable"
+	reasonPolicyUnreadable  labelReason = "policy-unreadable"
+	reasonUnknownRepository labelReason = "unknown-repository"
+	reasonAppID             labelReason = "app-id"
+	reasonUnsupported       labelReason = "unsupported"
+	reasonRateLimited       labelReason = "rate-limited"
+	reasonBundleUnreadable  labelReason = "bundle-unreadable"
+	reasonNoAppKey          labelReason = "no-app-key"
+	reasonBadAppKey         labelReason = "bad-app-key"
+	reasonNoToken           labelReason = "no-token"
+	reasonNotCorroborated   labelReason = "not-corroborated"
+	reasonUpstream          labelReason = "upstream"
+	reasonInternal          labelReason = "internal"
+	reasonUnaudited         labelReason = "unaudited"
+)
+
 // The route's rate limits (F22): this many acts for one repository in this long
 // a window, with the reads counted apart from the writes. They are fixed numbers
 // rather than configuration, for the merge mint's reason — the number the owner
@@ -547,42 +571,49 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 		return
 	}
 	if id := r.Header.Get(HeaderRunIdentity); id != "" {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseLabel(ctx, w, caller, "", credential, reasonRunIdentity, StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it performs label calls for the orchestrator daemon, and a caller presenting a run is a call of a shape it does not have")
 		return
 	}
 	if job := r.Header.Get(HeaderRunJob); job != "" {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusUnverified, ErrorUnverifiedRunIdentity,
+		s.refuseLabel(ctx, w, caller, "", credential, reasonRunIdentity, StatusUnverified, ErrorUnverifiedRunIdentity,
 			"this route takes no run identity: it performs label calls for the orchestrator daemon, and a caller naming a job is a call of a shape it does not have")
 		return
 	}
 	cl, err := readCall(r, []string{tok})
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseLabel(ctx, w, caller, "", credential, reasonBadRequest, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
 	call, err := readLabelCall(cl.body)
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
+		s.refuseLabel(ctx, w, caller, "", credential, reasonBadRequest, StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
+	// The App ID picks the slug's host, as it does in labelHostOf, so a refusal
+	// taken before the host is resolved still names its repository.
+	kind := gitprov.KindBitbucket
+	if call.req.AppID != "" {
+		kind = gitprov.KindGitHub
+	}
+	named, _ := bodyRepoOf(kind, call.req.Repository)
 	on, which, err := s.cfg.Kills.Stop(ctx, "")
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
+		s.refuseLabel(ctx, w, caller, named.slug, credential, reasonStateUnreadable, StatusUnavailable, ErrorStateUnavailable, "the operator's stop switches could not be read")
 		return
 	}
 	if on {
-		s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable,
+		s.refuseLabel(ctx, w, caller, named.slug, credential, reasonStopped, StatusUnavailable, ErrorStateUnavailable,
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
 	host, err := s.labelHostOf(ctx, s.cfg.Policy, call.req.Repository, call.req.AppID)
 	if err != nil {
 		if bodyRepoFault(err) != nil {
-			s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
+			s.refuseLabel(ctx, w, caller, named.slug, credential, reasonPolicyUnreadable, StatusUnavailable, ErrorStateUnavailable, err.Error())
 			return
 		}
-		s.refuseLabel(ctx, w, caller, "", credential, StatusRequestRefused, ErrorRequestRefused,
+		s.refuseLabel(ctx, w, caller, named.slug, credential, reasonUnknownRepository, StatusRequestRefused, ErrorRequestRefused,
 			readRefusalMessage(err, call.req.Repository))
 		return
 	}
@@ -595,15 +626,15 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	// answer, and it is the right one only while the host is still unknown.
 	credential = labelCredential(host.bitbucket)
 	if err := host.checkAppID(call.req.AppID); err != nil {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusRequestRefused, ErrorRequestRefused, err.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonAppID, StatusRequestRefused, ErrorRequestRefused, err.Error())
 		return
 	}
 	if host.bitbucket && call.req.Action != creds.LabelActionGet {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnsupported.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUnsupported, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnsupported.Error())
 		return
 	}
 	if !s.labels.allow(host.slug, call.write) {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, labelRateRefusal(call.write))
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonRateLimited, StatusUnavailable, ErrorStateUnavailable, labelRateRefusal(call.write))
 		return
 	}
 	if host.bitbucket {
@@ -614,17 +645,18 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonBundleUnreadable, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
 	key, err := appKey(b)
 	if err != nil {
+		reason := reasonBadAppKey
 		if errors.Is(err, ErrMintNoAppKey) {
-			err = ErrLabelNoAppKey
+			err, reason = ErrLabelNoAppKey, reasonNoAppKey
 		} else {
 			err = ErrLabelBadAppKey
 		}
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reason, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
 	provider, err := github.New(github.Options{
@@ -633,7 +665,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	})
 	if err != nil {
 		s.log.Warn("credsvc: the label route's provider could not be built", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
 		return
 	}
 	provider.UseServiceTokens(&labelTokenSource{
@@ -643,7 +675,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	case creds.LabelActionAdd, creds.LabelActionRemove:
 		if err := s.labelCorroborate(ctx, provider, call.req.Number, call.req.RunID, host.owner+"/"+host.name); err != nil {
 			if errors.Is(err, ErrLabelNotCorroborated) {
-				s.refuseLabel(ctx, w, caller, host.slug, credential, StatusRequestRefused, ErrorRequestRefused, err.Error())
+				s.refuseLabel(ctx, w, caller, host.slug, credential, reasonNotCorroborated, StatusRequestRefused, ErrorRequestRefused, err.Error())
 				return
 			}
 			s.labelUpstreamRefusal(ctx, w, caller, host.slug, purpose, credential, "the label call's pull request could not be read", err)
@@ -653,7 +685,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	ans, err := s.labelPerform(ctx, provider, call)
 	if err != nil {
 		if errors.Is(err, ErrLabelUnsupported) {
-			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnsupported.Error())
+			s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUnsupported, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnsupported.Error())
 			return
 		}
 		s.labelUpstreamRefusal(ctx, w, caller, host.slug, purpose, credential, "the label call was not performed", err)
@@ -673,7 +705,7 @@ func (s *Server) labelUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 		attrs = append(attrs, "status", se.Status)
 	}
 	s.log.Warn("credsvc: "+what, attrs...)
-	s.refuseLabel(ctx, w, caller, repository, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
+	s.refuseLabel(ctx, w, caller, repository, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
 }
 
 // labelCorroborate is F17's whole answer, and it is why a write carries a run
@@ -835,12 +867,12 @@ func (s *Server) answerLabel(ctx context.Context, w http.ResponseWriter, caller,
 	body, err := json.Marshal(ans)
 	if err != nil {
 		s.log.Error("credsvc: the label route's answer could not be built", "error", err)
-		s.refuseLabel(ctx, w, caller, repository, credential, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
+		s.refuseLabel(ctx, w, caller, repository, credential, reasonInternal, StatusUnavailable, ErrorStateUnavailable, readAnswerRefusal)
 		return
 	}
-	if err := s.auditLabel(ctx, caller, repository, credential, StatusOK); err != nil {
+	if err := s.auditLabel(ctx, caller, repository, credential, StatusOK, ""); err != nil {
 		s.log.Error("credsvc: the label route's audit line was not written", "error", err)
-		s.refuseLabel(ctx, w, caller, repository, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnaudited.Error())
+		s.refuseLabel(ctx, w, caller, repository, credential, reasonUnaudited, StatusUnavailable, ErrorStateUnavailable, ErrLabelUnaudited.Error())
 		return
 	}
 	writeReadAnswer(w, body)
@@ -854,11 +886,11 @@ func (s *Server) answerLabel(ctx context.Context, w http.ResponseWriter, caller,
 // It is reached only once the caller IS verified — the refusals above that
 // point are answered by refuseVerifier alone, with no line, because an
 // unverified caller has no name for one.
-func (s *Server) refuseLabel(ctx context.Context, w http.ResponseWriter, caller, repository, credential string, status int, typ, message string) {
-	if err := s.auditLabel(ctx, caller, repository, credential, typ); err != nil {
+func (s *Server) refuseLabel(ctx context.Context, w http.ResponseWriter, caller, repository, credential string, reason labelReason, status int, typ, message string) {
+	if err := s.auditLabel(ctx, caller, repository, credential, typ, reason); err != nil {
 		s.log.Error("credsvc: a refused label call could not be audited", "error", err)
 	}
-	s.refuse(w, status, typ, message)
+	WriteWireError(w, status, WireError{Error: typ, Message: message, Reason: string(reason)})
 }
 
 // auditLabel writes one label route's line: the daemon as its caller, the
@@ -876,7 +908,7 @@ func (s *Server) refuseLabel(ctx context.Context, w http.ResponseWriter, caller,
 // GitHub repository answers, and a Bitbucket `get` is the one line that names
 // the bundle's Bitbucket token instead (labelCredential), because that is the credential
 // the act really used.
-func (s *Server) auditLabel(ctx context.Context, caller, repository, credential, status string) error {
+func (s *Server) auditLabel(ctx context.Context, caller, repository, credential, status string, reason labelReason) error {
 	purpose, _ := routeAct(LabelPath)
 	return s.audit.Write(ctx, AuditEvent{
 		Caller:     caller,
@@ -884,5 +916,6 @@ func (s *Server) auditLabel(ctx context.Context, caller, repository, credential,
 		Credential: credential,
 		Purpose:    purpose,
 		Status:     status,
+		Reason:     string(reason),
 	})
 }
