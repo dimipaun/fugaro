@@ -89,7 +89,7 @@ fugaro accounts add <name> --shared
 
 Without `--shared`, `fugaro accounts add <name>` stores a token of your own in your own pool (`mine`
 by default), served to the runs you launch and to nobody else; it writes no config and converges
-nothing. The rest of this page is the project's account, which is `--shared`.
+nothing, and in a checkout whose `fugaro.yaml` has `gcp_project:` it needs no local config. The rest of this page is the project's account, which is `--shared`.
 
 That one command is the whole of it, and it is the path this page is about. It writes both
 declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one

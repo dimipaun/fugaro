@@ -78,7 +78,8 @@ type accountsPoolReadOptions struct {
 // Neither takes --config/--project, exactly as `models add` and `accounts rm`
 // take none: the file they edit is the selected project's own config, which
 // those commands resolve through settingsSelection and not through the cloud
-// flags a read carries. Nor does either take --ask: that flag puts back a
+// flags a read carries. Without --shared there is no file to edit, and the
+// project is selected as `fugaro run` selects it (personalPoolConfig). Nor does either take --ask: that flag puts back a
 // confirmation a managed project's gate would otherwise have stood in for
 // (accounts add registers it because it reads that gate), and neither of these
 // reads one.
@@ -620,16 +621,16 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	} else if err := poolAddSharedOnly(o); err != nil {
 		return err
 	}
-	sel, lc, err := settingsSelection()
-	if err != nil {
-		return err
-	}
 	// A personal pool is not this project's config entry, so it is not the
 	// admin gate's act and not this file's write: it is recorded at the
 	// installation's credentials service, keyed on the person's own verified
 	// subject (PL9, R26).
 	if !o.shared {
-		return runAccountsPoolAddPersonal(cmd, name, members, o, lc)
+		return runAccountsPoolAddPersonal(cmd, name, members, o)
+	}
+	sel, lc, err := settingsSelection()
+	if err != nil {
+		return err
 	}
 	if err := accessGateProject(cmd.Context(), lc, nil, "nothing was written", "declaring a model pool"); err != nil {
 		return err
@@ -879,11 +880,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 		if cmd.Flags().Changed("layer") {
 			return sharedOnly("--layer")
 		}
-		_, lc, err := settingsSelection()
-		if err != nil {
-			return err
-		}
-		return runAccountsPoolRmPersonal(cmd, name, lc)
+		return runAccountsPoolRmPersonal(cmd, name)
 	}
 	sel, lc, err := settingsSelection()
 	if err != nil {

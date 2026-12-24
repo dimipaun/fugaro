@@ -251,6 +251,9 @@ func (s *selector) run() (Selection, *Config, error) {
 			return Selection{}, nil, nil
 		}
 		msg := "no project config; see `fugaro setup --config-only`"
+		if in.Shared != nil {
+			msg = "no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project"
+		}
 		if p := legacyPath(in.Getenv); p != "" {
 			if _, err := os.Stat(p); err == nil {
 				msg += fmt.Sprintf(" (the old %s isn't read any more: see docs/m9-budget-and-dashboard/spec.md §13.1)", p)
