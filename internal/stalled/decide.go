@@ -136,7 +136,8 @@ const (
 // any differently, and it is spec point 3's list: a missing credential, a
 // budget cap, a policy refusal — and the two ways a person stops a run
 // themselves, the kill switch and a cancel, which a follow-up must not undo by
-// starting the run again.
+// starting the run again. A failed preflight joins them
+// (docs/preflight/spec.md): a follow-up would meet the same broken environment.
 //
 // Until SF1 lands, the class a missing credential's halt carries is
 // halted_credential and not no_credential (internal/failure's own table), so
@@ -150,6 +151,7 @@ var needsAPerson = []failure.Class{
 	failure.HaltedGovernance,
 	failure.HaltedKillSwitch,
 	failure.Cancelled,
+	failure.PreflightFailed,
 }
 
 // settings is the one thing a person changes for a class to stop happening.
