@@ -21,10 +21,10 @@ import (
 func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration) {
 	o := s.e.r.o
 	terminal := stdinIsTerminal(s.e.r.cmd.InOrStdin())
-	if o.wroteOver == nil || terminal || agentMarker(os.Getenv, terminal) != "" || m.raw == nil || !m.writesNode() {
+	if o.wroteOver == nil || o.wrote == nil || terminal || agentMarker(os.Getenv, terminal) != "" || m.raw == nil || !m.writesNode() {
 		return
 	}
-	m.named = true
+	m.named, m.pool = true, o.named
 	node, err := m.releaseNode()
 	if err != nil {
 		return
@@ -82,7 +82,7 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 			return false
 		}
 	}
-	body, rest, err := ownEdit(base, m.before, m.after, m.payload())
+	body, rest, err := ownEdit(base, m.before, m.after, m.payload(), m.pool)
 	if err != nil {
 		return false
 	}
@@ -120,7 +120,7 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand b
 // own edit, entry by entry. A list is the node's, plus what the command adds,
 // minus what it removes. What was already waiting stays out. The image members
 // always follow after (D4850). rest says after holds more than body.
-func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err error) {
+func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, rest bool, err error) {
 	var docs [4]map[string]any
 	for i, raw := range [][]byte{base, before, after, whole} {
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -234,6 +234,7 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 			p["allow_data_to"] = q["allow_data_to"]
 		}
 	}
+	named.into(merged, now)
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
 		if v, ok := all[k]; ok {
 			merged[k] = v
@@ -243,6 +244,46 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 	}
 	body, err = json.Marshal(merged)
 	return body, !reflect.DeepEqual(merged, all), err
+}
+
+// namedPool is a pool the command line states, and which of its fields.
+type namedPool struct {
+	name string
+	keys []string
+}
+
+// into takes the stated fields as written, so that one already waiting in the
+// file goes too. A pool the node does not hold is left to the merge: half of a
+// waiting one is not invented here.
+func (n *namedPool) into(merged, now map[string]any) {
+	if n == nil {
+		return
+	}
+	find := func(doc map[string]any, path []string) map[string]any {
+		var v any = doc
+		for _, k := range path {
+			m, _ := v.(map[string]any)
+			v = m[k]
+		}
+		l, _ := v.([]any)
+		for _, e := range l {
+			if m, ok := e.(map[string]any); ok && m["name"] == n.name {
+				return m
+			}
+		}
+		return nil
+	}
+	for _, path := range [][]string{{"craft_pools"}, {"model_routing", "pools"}} {
+		have, want := find(merged, path), find(now, path)
+		if have == nil || want == nil {
+			continue
+		}
+		for _, k := range n.keys {
+			if v, ok := want[k]; ok {
+				have[k] = v
+			}
+		}
+	}
 }
 
 // jsonList reads v as a list, an absent one as empty.

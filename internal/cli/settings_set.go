@@ -3341,7 +3341,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		printSettingsDetails(cmd.OutOrStdout(), details)
 		return err
 	}
-	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old)
+	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old, newData)
 }
 
 // settingsShownValue is what the What line shows after the arrow: the item a
@@ -3534,7 +3534,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	if err := gate.recorded(cmd.Context()); err != nil {
 		return err
 	}
-	return settingsChain(cmd, lc, sel, target, row.Key, o, old)
+	return settingsChain(cmd, lc, sel, target, row.Key, o, old, newData)
 }
 
 // settingsChain is what a settings write owes once its change has landed
@@ -3559,13 +3559,13 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 // A checkout's `fugaro.yaml` is the one target that owes nothing and says so
 // (D1564): the branch's merge is what makes it live, no step of this machine's
 // can run before it, and nothing is pending.
-func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, before []byte) error {
-	return settingsChainDetails(cmd, lc, sel, target, key, o, "", before)
+func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, before, wrote []byte) error {
+	return settingsChainDetails(cmd, lc, sel, target, key, o, "", before, wrote)
 }
 
 // settingsChainDetails is settingsChain for a write that collected its detail
 // lines: the hook takes them, and every path that does not reach it prints them.
-func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, details string, before []byte) error {
+func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, details string, before, wrote []byte) error {
 	out := cmd.OutOrStdout()
 	if target.layer == settingsLayerRepo {
 		fmt.Fprint(out, details)
@@ -3609,7 +3609,7 @@ func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.
 		applyKeptLine(out, steps)
 		return nil
 	}
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer), Details: details, Before: before}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer), Details: details, Before: before, After: wrote}); err != nil {
 		// The steps stay queued, and the hook's own sentence says what
 		// happened: the change is saved and it is not live. Its wording is the
 		// contract's one helper (afterWriteNotLive, D2614), which every other
