@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testreg"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 var registryKey = "cache2/" + repoSlug + "/_tests/registry.json"
@@ -405,6 +407,25 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// edit rewrites run id's record.
+	edit := func(t *testing.T, h *fuHarness, id string, f func(rec map[string]any)) {
+		key := "runs/" + repoSlug + "/" + id + "/result.json"
+		data, err := h.bucket.ReadAll(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(data, &rec); err != nil {
+			t.Fatal(err)
+		}
+		f(rec)
+		if data, err = json.Marshal(rec); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.bucket.WriteAll(ctx, key, data, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// middle is a follow-up in between that touches nothing of the suite.
 	middle := func(t *testing.T, h *fuHarness, reason string) string {
 		h.followUp(t, followID, runID, "Tidy up.")
@@ -424,6 +445,25 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 	forgotten := func(t *testing.T, h *fuHarness) string {
 		forget(t, h, runID)
 		return runID
+	}
+	// narrower is a run between whose last verify passed at scope, selecting
+	// nothing: it did not measure the whole change.
+	narrower := func(scope verify.Scope) func(*testing.T, *fuHarness) string {
+		return func(t *testing.T, h *fuHarness) string {
+			forget(t, h, runID)
+			middle(t, h, runner.ReasonUnplacedFailures)
+			edit(t, h, followID, func(rec map[string]any) {
+				all := rec["verify"].([]any)
+				last := maps.Clone(all[len(all)-1].(map[string]any))
+				if last["passed"] != true || last["runner"] != true || last["test_selection"] == nil {
+					t.Fatalf("last verify = %v", last)
+				}
+				delete(last, "test_selection")
+				last["scope"] = string(scope)
+				rec["verify"] = append(all, last)
+			})
+			return followID
+		}
 	}
 	for name, tc := range map[string]struct {
 		// attr and broken are suiteCommand's.
@@ -445,22 +485,7 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 			middle(t, h, "tests failing")
 			forget(t, h, followID)
 			remove(t, h, results(followID))
-			key := "runs/" + repoSlug + "/" + followID + "/result.json"
-			data, err := h.bucket.ReadAll(ctx, key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var rec map[string]any
-			if err := json.Unmarshal(data, &rec); err != nil {
-				t.Fatal(err)
-			}
-			delete(rec, "verify")
-			if data, err = json.Marshal(rec); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.bucket.WriteAll(ctx, key, data, nil); err != nil {
-				t.Fatal(err)
-			}
+			edit(t, h, followID, func(rec map[string]any) { delete(rec, "verify") })
 			return followID
 		}},
 		"unreadable results": {attr: attr, reason: runner.ReasonUnreadFailures, prep: func(t *testing.T, h *fuHarness) string {
@@ -487,6 +512,24 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 			forget(t, h, runID)
 			return middle(t, h, runner.ReasonUnplacedFailures)
 		}},
+		"a pass of the failures alone": {reason: runner.ReasonUnplacedFailures, prep: narrower(verify.ScopeFailed)},
+		"a pass since a selected one":  {reason: runner.ReasonUnplacedFailures, prep: narrower(verify.ScopeSince)},
+		"unplaced, no verify in record": {reason: runner.ReasonUnplacedFailures, prep: func(t *testing.T, h *fuHarness) string {
+			edit(t, h, runID, func(rec map[string]any) { delete(rec, "verify") })
+			return forgotten(t, h)
+		}},
+		"unplaced, record deleted": {reason: runner.ReasonUnplacedFailures, prep: func(t *testing.T, h *fuHarness) string {
+			forget(t, h, runID)
+			middle(t, h, runner.ReasonUnplacedFailures)
+			remove(t, h, "runs/"+repoSlug+"/"+runID+"/result.json")
+			return followID
+		}},
+		// The rerun reports the placed failure again and not the other.
+		"a failure the rerun left out": {attr: attr, broken: `if [ $# = 0 ]; then
+    echo '<testsuite><testcase classname="x" name="lost"><failure message="x"/></testcase>' > $out
+    echo '<testcase ` + attr + ` classname="s" name="suite" time="2"><failure message="broken"/></testcase></testsuite>' >> $out
+    exit 1
+  fi`, reason: runner.ReasonUnplacedFailures, prep: forgotten},
 	} {
 		for _, fixed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, fixed %v", name, fixed), func(t *testing.T) {
@@ -518,7 +561,8 @@ func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
 				if ready := rec.Outcome == runstore.OutcomeReady; ready != (fixed && tc.reason == "") {
 					t.Errorf("outcome = %s (%s)", rec.Outcome, rec.Reason)
 				}
-				if tc.reason != "" && rec.Reason != tc.reason {
+				// A broken suite that did run again fails for itself.
+				if tc.reason != "" && rec.Reason != tc.reason && (fixed || !strings.Contains(rec.Reason, "tests failing")) {
 					t.Errorf("reason = %q", rec.Reason)
 				}
 			})

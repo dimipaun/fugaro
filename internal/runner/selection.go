@@ -198,6 +198,7 @@ func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced b
 			break
 		}
 		if res != nil {
+			unplaced = unplaced || res.Unplaced
 			for _, f := range res.Files {
 				if _, ok := newest[f.Path]; !ok {
 					newest[f.Path] = f.Failed || slices.Contains(res.Failing, f.Path)
@@ -224,7 +225,7 @@ func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced b
 				// pass does not say so: it may have run none of it.
 				break
 			}
-			if ran && !passed && (res == nil || res.Unplaced) {
+			if res == nil && ran && !passed {
 				unplaced = true
 			}
 			if rec.FollowUp != nil {
@@ -240,12 +241,17 @@ func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced b
 // and whether it was of the whole command. A rerun of the failed tests is the
 // end of the verify it completes.
 func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
+	selected := false
 	for _, v := range records {
 		if v.Kind != verify.KindTest || !v.Runner {
 			continue
 		}
+		selected = selected || v.TestSelection != nil
 		if !v.Rerun {
-			whole = v.TestSelection == nil && v.ScopeFilter == ""
+			// Between rounds the failures alone run again, and a verify since a
+			// selected pass measures from a commit that was not whole.
+			whole = v.TestSelection == nil && v.ScopeFilter == "" && v.Scope != verify.ScopeFailed &&
+				!(v.Scope == verify.ScopeSince && selected)
 		}
 		passed, ran = v.Passed, true
 	}
@@ -256,16 +262,31 @@ func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
 // it failed something no test file holds: a build, a timeout, or a report that
 // names no file.
 func (r *run) lastFailures() (files []string, unplaced bool) {
+	byID := map[string]verify.TestCase{}
 	for _, v := range r.runnerVerifyRecords() {
 		if v.Kind != verify.KindTest {
 			continue
+		}
+		for _, c := range v.FailedCases {
+			byID[c.ID] = c
 		}
 		files, unplaced = nil, false
 		if v.Passed {
 			continue
 		}
-		placed, missing := testreg.MapCases(r.d.WorkDir, v.FailedCases)
-		unplaced = v.TimedOut || missing > 0 || len(v.FailedCases) == 0
+		// A failure a rerun did not report again is in Failed alone.
+		cases := slices.Clone(v.FailedCases)
+		for _, id := range v.Failed {
+			if !slices.ContainsFunc(cases, func(c verify.TestCase) bool { return c.ID == id }) {
+				c, ok := byID[id]
+				if !ok {
+					c = verify.TestCase{ID: id}
+				}
+				cases = append(cases, c)
+			}
+		}
+		placed, missing := testreg.MapCases(r.d.WorkDir, cases)
+		unplaced = v.TimedOut || missing > 0 || len(cases) == 0
 		for _, f := range slices.Sorted(maps.Keys(placed)) {
 			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") {
 				// A report's `file` may name the source under test.
