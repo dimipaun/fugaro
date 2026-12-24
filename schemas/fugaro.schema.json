@@ -66,13 +66,14 @@
         "crafts": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Each craft's credential or pool and, in a project layer, its model (docs/model-crafts/spec.md §3). A repository's file states the access alone from release B: a craft's model is the project's (D3237), stated in the project layer's defaults.agent.crafts.<craft>.model. A craft that sets nothing takes the model and the access of the craft it follows — review and merge-judge follow coder, security-review follows senior-review — and the two halves inherit separately. No key here turns a review level on: level 3 stays the review levels' and the recipe's switch, not the security-review craft's.",
+          "description": "Each craft's credential or pool and, in a project layer, its model (docs/model-crafts/spec.md §3). A repository's file states the access alone from release B: a craft's model is the project's (D3237), stated in the project layer's defaults.agent.crafts.<craft>.model. A craft that sets nothing takes the model and the access of the craft it follows — review, merge-judge and test-selector follow coder, security-review follows senior-review — and the two halves inherit separately. No key here turns a review level on: level 3 stays the review levels' and the recipe's switch, not the security-review craft's.",
           "properties": {
             "coder": { "$ref": "#/$defs/craft", "description": "implement and fix" },
             "review": { "$ref": "#/$defs/craft", "description": "review, level 1" },
             "senior-review": { "$ref": "#/$defs/craft", "description": "senior review, level 2" },
             "security-review": { "$ref": "#/$defs/craft", "description": "security review, level 3; setting it does not turn the level on" },
-            "merge-judge": { "$ref": "#/$defs/craft", "description": "the merge judge, the escalation ladder's rung 3 (docs/outer-loop-escalation E6); it follows the coder, whose role slot its stage runs, and answers whether a handed-over pull request may merge" }
+            "merge-judge": { "$ref": "#/$defs/craft", "description": "the merge judge, the escalation ladder's rung 3 (docs/outer-loop-escalation E6); it follows the coder, whose role slot its stage runs, and answers whether a handed-over pull request may merge" },
+            "test-selector": { "$ref": "#/$defs/craft", "description": "the test selector's one call (docs/test-selector); it follows the coder" }
           }
         },
         "max_output_tokens": {

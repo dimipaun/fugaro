@@ -276,6 +276,9 @@ type run struct {
 	// judgeModel is the merge-judge craft's model when the recipe judges and a
 	// layer named one, "" otherwise: the judge then runs the coder slot.
 	judgeModel string
+	// selectorModel is judgeModel for the test-selector craft, set only for a
+	// workflow with test_selection.
+	selectorModel string
 	// rebase is whether the resolved recipe's one step is the rebase step
 	// (recipe.UsesRebase, E5): the run puts its branch on its base, resolves
 	// the conflicts, runs the workflow's tests again and pushes — with no

@@ -51,7 +51,8 @@
             "review",
             "senior-review",
             "security-review",
-            "merge-judge"
+            "merge-judge",
+            "test-selector"
           ],
           "description": "The craft this row is about (config.CraftNames)."
         },

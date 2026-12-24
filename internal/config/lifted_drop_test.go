@@ -50,6 +50,7 @@ func liftRows() []liftRow {
 		{"agent.crafts.review.model", "agent: {crafts: {review: {model: repo-9}}}", craftModelRead(CraftReview), "repo-9", "defaults: {agent: {crafts: {review: {model: proj-5}}}}"},
 		{"agent.crafts.security-review.model", "agent: {crafts: {security-review: {model: repo-9}}}", craftModelRead(CraftSecurityReview), "repo-9", "defaults: {agent: {crafts: {security-review: {model: proj-5}}}}"},
 		{"agent.crafts.senior-review.model", "agent: {crafts: {senior-review: {model: repo-9}}}", craftModelRead(CraftSeniorReview), "repo-9", "defaults: {agent: {crafts: {senior-review: {model: proj-5}}}}"},
+		{"agent.crafts.test-selector.model", "agent: {crafts: {test-selector: {model: repo-9}}}", craftModelRead(CraftTestSelector), "repo-9", "defaults: {agent: {crafts: {test-selector: {model: proj-5}}}}"},
 		{"agent.levels.l1.model", "agent: {levels: {l1: {model: repo-9}}}", levelModelRead("l1"), "repo-9", "defaults: {agent: {levels: {l1: {model: proj-5}}}}"},
 		{"agent.levels.l2.model", "agent: {levels: {l2: {model: repo-9}}}", levelModelRead("l2"), "repo-9", "defaults: {agent: {levels: {l2: {model: proj-5}}}}"},
 		{"agent.levels.l3.model", "agent: {levels: {l3: {model: repo-9}}}", levelModelRead("l3"), "repo-9", "defaults: {agent: {levels: {l3: {model: proj-5}}}}"},

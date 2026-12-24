@@ -527,8 +527,8 @@ Point a craft at the credential or pool its calls go out on
 
 Point one craft of this installation at the credential or pool its stages spend.
 
-The five crafts are coder, review, senior-review, security-review and
-merge-judge (fugaro craft ls lists what each one resolves to today). The two
+The six crafts are coder, review, senior-review, security-review,
+merge-judge and test-selector (fugaro craft ls lists what each one resolves to today). The two
 halves of a craft inherit separately: a craft that sets no access of its own
 keeps the one it follows, and the project's default credential when nothing sets
 one, so this command writes the one half and leaves the craft's model alone.
@@ -3298,7 +3298,7 @@ This command has no subcommands.
 Show the model each craft runs and the chain it goes out on
 
 Show the crafts: the coder, the first-line review, the senior review,
-the security review and the merge judge.
+the security review, the merge judge and the test selector.
 
 Each craft runs a model, and the chain the project's routing table resolves that
 model to is where its calls go out: the sources of the entry that matches it, in
@@ -3306,9 +3306,9 @@ order, first usable one wins. A model no entry matches has no chain and no run
 can call it. A project that publishes no routing table is served the release-1
 way, so its crafts have no chain to show.
 
-A craft's model inherits separately from the chain: the first-line review and
-the merge judge follow the coder, and the security review follows the senior
-review, so a craft that names only a model keeps the model of the craft it
+A craft's model inherits separately from the chain: the first-line review, the
+merge judge and the test selector follow the coder, and the security review
+follows the senior review, so a craft that names only a model keeps the model of the craft it
 follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.

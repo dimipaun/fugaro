@@ -34,7 +34,8 @@ func TestCraftMaxOutputFirstSetIsALoosening(t *testing.T) {
 	checkMaxOutputLoosening(t, &projectpolicy.Policy{}, maxOutputNode(maxOutputCrafts(1000, 0)),
 		"crafts coder.max_output_tokens (not set) -> 1000",
 		"crafts review.max_output_tokens (not set) -> 1000",
-		"crafts merge-judge.max_output_tokens (not set) -> 1000")
+		"crafts merge-judge.max_output_tokens (not set) -> 1000",
+		"crafts test-selector.max_output_tokens (not set) -> 1000")
 }
 
 func TestCraftMaxOutputRaiseIsALoosening(t *testing.T) {
@@ -48,6 +49,7 @@ func TestCraftMaxOutputRemovalIsALoosening(t *testing.T) {
 		"crafts coder.max_output_tokens 1000 -> (not set)",
 		"crafts review.max_output_tokens 1000 -> (not set)",
 		"crafts merge-judge.max_output_tokens 1000 -> (not set)",
+		"crafts test-selector.max_output_tokens 1000 -> (not set)",
 	}
 	old := maxOutputNode(maxOutputCrafts(1000, 0))
 	checkMaxOutputLoosening(t, old, maxOutputNode(config.Crafts{}), want...)

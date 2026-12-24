@@ -189,6 +189,7 @@ var singleMeta = map[string]Meta{
 	"crafts.senior-review.max_output_tokens":   craftOutputMeta("Senior review"),
 	"crafts.security-review.max_output_tokens": craftOutputMeta("Security review"),
 	"crafts.merge-judge.max_output_tokens":     craftOutputMeta("Merge judge"),
+	"crafts.test-selector.max_output_tokens":   craftOutputMeta("Test selector"),
 	"subscription_spread": {
 		Label:       "Spread across subscriptions",
 		Description: "Whether a run may spread across two or more Claude subscriptions.",

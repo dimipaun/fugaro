@@ -781,7 +781,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 	}
 	for _, want := range []string{
 		"| `crafts`, `craft_credentials`, `craft_pools` | **applied**",
-		"the credential or pool each of a run's five crafts sends its calls out on",
+		"the credential or pool each of a run's six crafts sends its calls out on",
 		"the credentials service reads `craft_credentials` and `craft_pools` on every call",
 		"so the pool a craft's `access` names is the list that serves it, in the order the node lists its members",
 		"**A pool naming a member of each half of a run is refused here**",

@@ -952,7 +952,7 @@ func craftLimitNotes(data []byte, cfg *config.Config, lc *localcfg.Config) []con
 		limit  int64
 		crafts []string
 	}{
-		{"coder", agent.MaxOutputTokens.Coder, []string{config.CraftCoder, config.CraftReview, config.CraftMergeJudge}},
+		{"coder", agent.MaxOutputTokens.Coder, []string{config.CraftCoder, config.CraftReview, config.CraftMergeJudge, config.CraftTestSelector}},
 		{"reviewer", agent.MaxOutputTokens.Reviewer, []string{config.CraftSeniorReview, config.CraftSecurityReview}},
 	} {
 		var over []string

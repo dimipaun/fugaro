@@ -399,7 +399,7 @@ func (r *run) pinSlots() []pinSlot {
 		// exactly as it moves the slot the level sits in.
 		slots = append(slots, r.levelSlot(s.level))
 	}
-	slots = append(slots, r.judgeSlot())
+	slots = append(slots, r.judgeSlot(), r.selectorSlot())
 	if r.shadow {
 		// The champion's coder is pinned nowhere in a challenger arm, but the
 		// plan is derived from it (bootstrap): the switch rewrites it as it
@@ -446,6 +446,11 @@ func (r *run) visionSlot() pinSlot {
 // the coder's slot, which routeModel leaves alone.
 func (r *run) judgeSlot() pinSlot {
 	return pinSlot{get: func() string { return r.judgeModel }, set: func(m string) { r.judgeModel = m }}
+}
+
+// selectorSlot is judgeSlot for the test selector's own model.
+func (r *run) selectorSlot() pinSlot {
+	return pinSlot{get: func() string { return r.selectorModel }, set: func(m string) { r.selectorModel = m }}
 }
 
 // levelSlot is the pin slot of a review level's own model (L4.5): the model the
@@ -617,6 +622,8 @@ func stageCraft(stage string) string {
 		return config.CraftSecurityReview
 	case stageMergeJudge:
 		return config.CraftMergeJudge
+	case selectorStage:
+		return config.CraftTestSelector
 	}
 	return ""
 }
@@ -634,6 +641,9 @@ func (r *run) stageModel(stage string) string {
 	}
 	if stage == stageMergeJudge && r.judgeModel != "" {
 		return r.judgeModel
+	}
+	if stage == selectorStage && r.selectorModel != "" {
+		return r.selectorModel
 	}
 	if level, ok := stageLevel(stage); ok {
 		if m := r.levelModel(level); m != "" {

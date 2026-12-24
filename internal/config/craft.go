@@ -37,20 +37,24 @@ const (
 	// names none it inherits the coder's, so a project that sets nothing here
 	// runs the judge as the coder.
 	CraftMergeJudge = "merge-judge"
+	// CraftTestSelector is the test selector's one side call
+	// (docs/test-selector D5004): unset, it runs the coder's model and access.
+	CraftTestSelector = "test-selector"
 )
 
-// CraftNames are the five crafts, in the order a reader meets them.
-var CraftNames = []string{CraftCoder, CraftReview, CraftSeniorReview, CraftSecurityReview, CraftMergeJudge}
+// CraftNames are the six crafts, in the order a reader meets them.
+var CraftNames = []string{CraftCoder, CraftReview, CraftSeniorReview, CraftSecurityReview, CraftMergeJudge, CraftTestSelector}
 
 // craftParent is the craft a craft follows when it sets no model or access of
-// its own: the first-line review and the merge judge follow the coder, and the
-// security review follows the senior review. The coder and the senior review
+// its own: the first-line review, the merge judge and the test selector follow
+// the coder, and the security review follows the senior review. The coder and the senior review
 // follow nobody — the spec makes both required — and a craft no key of this
 // table names is no craft at all, so an unknown name inherits nothing.
 var craftParent = map[string]string{
 	CraftReview:         CraftCoder,
 	CraftSecurityReview: CraftSeniorReview,
 	CraftMergeJudge:     CraftCoder,
+	CraftTestSelector:   CraftCoder,
 }
 
 // CraftParent is the craft name follows: the craft whose model and access it
@@ -96,6 +100,7 @@ type Crafts struct {
 	SeniorReview   Craft `yaml:"senior-review,omitempty" json:"senior-review,omitempty"`
 	SecurityReview Craft `yaml:"security-review,omitempty" json:"security-review,omitempty"`
 	MergeJudge     Craft `yaml:"merge-judge,omitempty" json:"merge-judge,omitempty"`
+	TestSelector   Craft `yaml:"test-selector,omitempty" json:"test-selector,omitempty"`
 }
 
 // Of is the craft name's own settings, with nothing inherited: the zero Craft
@@ -112,6 +117,8 @@ func (c Crafts) Of(name string) Craft {
 		return c.SecurityReview
 	case CraftMergeJudge:
 		return c.MergeJudge
+	case CraftTestSelector:
+		return c.TestSelector
 	}
 	return Craft{}
 }

@@ -261,6 +261,7 @@ var settingsScopeRefusedRows = []string{
 	"layer.defaults.agent.crafts.review.access",
 	"layer.defaults.agent.crafts.security-review.access",
 	"layer.defaults.agent.crafts.senior-review.access",
+	"layer.defaults.agent.crafts.test-selector.access",
 }
 
 func TestSettingsRowsNeverWriteWhereTheLayerRefusesAtReread(t *testing.T) {

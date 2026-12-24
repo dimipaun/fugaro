@@ -239,5 +239,7 @@ func setCraft(c *config.Crafts, craft string, v config.Craft) {
 		c.SecurityReview = v
 	case config.CraftMergeJudge:
 		c.MergeJudge = v
+	case config.CraftTestSelector:
+		c.TestSelector = v
 	}
 }

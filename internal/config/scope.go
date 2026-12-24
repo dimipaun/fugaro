@@ -154,7 +154,9 @@ var Scopes = []ScopeRow{
 	{Key: "agent.crafts.security-review.model", In: InProject},
 	{Key: "agent.crafts.security-review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	{Key: "agent.crafts.merge-judge.model", In: InProject},
+	{Key: "agent.crafts.test-selector.model", In: InProject},
 	{Key: "agent.crafts.merge-judge.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
+	{Key: "agent.crafts.test-selector.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	// The retired grades' models (docs/grade-engines D4577) stay lifted keys: a
 	// repository's entry is dropped and named, its note pointing at an engine's
 	// strength (whyGradeModel).
