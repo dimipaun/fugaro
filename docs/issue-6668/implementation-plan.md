@@ -17,16 +17,18 @@ Nothing is implemented. **No task is approved**: each needs the owner's explicit
 - An agent's session is refused before anything is fetched (T1).
 - In a checkout of project B with only A configured, nothing reaches A (T1).
 - The CLI fence and the address fence both run on the shared path (T1, T2).
+- Both published files: the project document (with `intake:` and `pools:`) and the legacy file (T1, T2).
 - `--shared` still selects as before, and never writes on a shared config (T1).
 - A failed shared read is an error, never an empty list (T2).
 
 ## Tasks
 
 ### T1: the personal writes select as `fugaro run` does
-- Acceptance: with no local config, in a checkout with `project:` and `gcp_project:`, `accounts add`, `accounts pool add` and `accounts pool rm` reach the services the shared config names and write no local config. With only A configured, in B's checkout, they act on B. An agent's session is refused with no fetch. A shared config whose service address is not the installation's is refused before any call. `--shared` answers as today.
-- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_pool_personal.go`, `internal/localcfg/select.go`, `internal/localcfg/select_shared_test.go`, `internal/cli/accounts_teammate_test.go` (new), `internal/cli/testdata/laconic_allowlist.txt` (one line out), `docs/how-to/teammates.md` and `docs/project-claude-accounts.md` (one sentence each). Over five files: the last three are one-line edits.
+- Acceptance: with no local config, in a checkout with `project:` and `gcp_project:`, `accounts add`, `accounts pool add` and `accounts pool rm` reach the services the shared config names and write no local config. With only A configured, in B's checkout, they act on B. An agent's session is refused with no fetch. Where the caller can read the installation's own service, a published `credentials_service.url` that is not it is refused before any call; where they cannot, one note prints and the command goes on (F7). `--shared` answers as today.
+- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_pool_personal.go`, `internal/localcfg/select.go`, `internal/localcfg/select_shared_test.go`, `internal/cli/accounts_teammate_test.go` (new), `internal/cli/testdata/laconic_allowlist.txt` (one line out), `internal/cli/laconic_census_test.go` (`laconicAllowlistMax` down by one), `docs/how-to/teammates.md` and `docs/project-claude-accounts.md` (one sentence each). Over five files: the last four are one-line edits.
 - Interfaces: consumes `selectProject`; produces nothing new.
-- Tests: `TestTeammateStoresTheirOwnToken` (one case per command, on the `sharedFetch` seam with `fakeIntakeCalls` and `fakePersonalPool`), `TestPersonalAddFollowsTheCheckout` (F5), `TestTeammateAgentSessionFetchesNothing`, `TestTeammateTamperedAddressIsRefused`, `TestSelectSharedCallerWithNoConfig`.
+- Tests: `TestTeammateStoresTheirOwnToken` (one case per command and published file; the project-document case writes `infra.ProjectConfigObject` with `intake:` and asserts that address is used), `TestPersonalAddFollowsTheCheckout` (F5), `TestTeammateAgentSessionFetchesNothing`, `TestTeammateTamperedAddressIsRefused`, `TestSelectSharedCallerWithNoConfig`.
+  The rig is `sharedEnd2EndWith`, `f.run.AddServiceURI(infra.CredentialsServiceName, ...)` (without it the fence refuses the good case), `fakeIntakeCalls` and `fakePersonalPool`. `sharedEnd2EndWith` writes the legacy file alone, so the project document is written by the test.
 - Command: `go test ./internal/localcfg/ -run TestSelect -count=1 && go test ./internal/cli/ -run 'TestTeammate|TestPersonalAdd|TestAccountsAdd|TestAPerson|TestNobodyElse|TestSharedOnly|TestSharedPool|TestPoolRm|TestLaconic|Docs' -count=1`
 - Red step: `TestTeammateStoresTheirOwnToken` fails with "no project config".
 - Depends on: none.
@@ -34,10 +36,10 @@ Nothing is implemented. **No task is approved**: each needs the owner's explicit
 - Reviewer tier: opus with a mandatory independent review (it decides where a person's token is sent).
 
 ### T2: `accounts pool ls` reads the shared config
-- Acceptance: with no local config, in such a checkout, `accounts pool ls` lists the person's own pools and prints the D5052 line; `--json` carries `personal_pools` and puts the line on stderr. A failed shared read exits non-zero. With nothing selected outside a checkout it answers as today.
+- Acceptance: with no local config, in such a checkout, `accounts pool ls` lists the person's own pools and the shared pools the published config carries, or prints the D5052 line where it carries none; `--json` carries both and puts the line on stderr. A failed shared read exits non-zero. With nothing selected outside a checkout it answers as today.
 - Files: `internal/cli/accounts_pool.go`, `internal/cli/accounts_teammate_test.go`, `website/content/cli-reference.md` (generated: `go run ./ee/clidoc`), `docs/gcp-live-checklist.md` (Check 1710).
 - Interfaces: consumes `selectProject`; produces nothing new.
-- Tests: `TestTeammateListsTheirOwnPools` (table and `--json`), `TestPoolLsSaysAFailedSharedRead`; `TestPoolLsSaysWhenNobodySelectedAProject` passes unchanged.
+- Tests: `TestTeammateListsTheirOwnPools` (table and `--json`, for a project document with `pools:` and for the legacy file), `TestPoolLsSaysAFailedSharedRead`; `TestPoolLsSaysWhenNobodySelectedAProject` passes unchanged.
 - Command: `go test ./internal/cli/ -run 'TestTeammate|TestPoolLs|TestAccountsPool|Docs' -count=1 && go test ./ee/clidoc -run TestCliReferenceIsCurrent -count=1`
 - Red step: `TestTeammateListsTheirOwnPools` finds an empty project.
 - Depends on: T1, for `internal/cli/accounts_pool.go` and the new test file, which both write.
@@ -53,7 +55,7 @@ Nothing is implemented. **No task is approved**: each needs the owner's explicit
 
 ## Checks
 
-- **Check 1710**, run by the owner or a teammate, after the release: on a machine or user account with no Fugaro config, signed in as a launcher or operator, in a checkout with `gcp_project:`, `fugaro accounts add claude-a1 --claude` stores the token, `fugaro accounts pool ls` shows `mine` walking it, and no project config was written. Restore: `fugaro accounts pool rm mine`. The token's container stays.
+- **Check 1710**, run by the owner or a teammate, after the release: on a machine or user account with no Fugaro config, signed in as a launcher or operator, in a checkout with `gcp_project:`, `fugaro accounts add claude-a1 --claude` stores the token, `fugaro accounts pool ls` shows `mine` walking it and the project's shared pools (an installation still on the legacy `fugaro/config.yaml` prints the D5052 line instead; the check records which file it has), and no project config was written. Restore: `fugaro accounts pool rm mine`. The token's container stays.
 
 ## After deploy
 
@@ -64,5 +66,6 @@ None. The change is in the CLI: `brew upgrade` is enough.
 - Falling back to the shared config only where there is no local one (D5050).
 - `--project` and `--gcp-project` on the personal commands (D5051).
 - Changing `settingsSelection` itself: its other callers write the local config (F12).
-- Publishing `intake.url`: the address is derived without it (F6).
-- Listing the shared pools from the policy node: a new read, and nobody asked for it.
+- Fencing `intake.url` against the installation's own service (D5053, O2).
+- Listing the shared pools from the policy node on an installation with the legacy file alone: a new read for a state `fugaro update` ends.
+- Rewording two more refusals: `$FUGARO_PROJECT` outside a checkout names `--gcp-project`, which these commands lack, and a checkout with no `gcp_project:` ends on `fugaro setup --config-only`, after naming the line to add. Every cloud command prints both.

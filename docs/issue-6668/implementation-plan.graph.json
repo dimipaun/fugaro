@@ -4,7 +4,7 @@
  "stream": "cli",
  "nodes": [
   {"id": "T1", "title": "the personal writes select as fugaro run does", "run": null, "version": null, "tier": "small", "size": 2,
-   "footprint": {"prediction": true, "paths": ["internal/cli/accounts_add.go", "internal/cli/accounts_pool.go", "internal/cli/accounts_pool_personal.go", "internal/localcfg/select.go", "internal/localcfg/select_shared_test.go", "internal/cli/accounts_teammate_test.go", "internal/cli/testdata/laconic_allowlist.txt", "docs/how-to/teammates.md", "docs/project-claude-accounts.md"]}},
+   "footprint": {"prediction": true, "paths": ["internal/cli/accounts_add.go", "internal/cli/accounts_pool.go", "internal/cli/accounts_pool_personal.go", "internal/localcfg/select.go", "internal/localcfg/select_shared_test.go", "internal/cli/accounts_teammate_test.go", "internal/cli/testdata/laconic_allowlist.txt", "internal/cli/laconic_census_test.go", "docs/how-to/teammates.md", "docs/project-claude-accounts.md"]}},
   {"id": "T2", "title": "accounts pool ls reads the shared config", "run": null, "version": null, "tier": "small", "size": 1,
    "footprint": {"prediction": true, "paths": ["internal/cli/accounts_pool.go", "internal/cli/accounts_teammate_test.go", "website/content/cli-reference.md", "docs/gcp-live-checklist.md"]}}
  ],
