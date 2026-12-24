@@ -261,7 +261,7 @@ func TestRunsBucketAdviceEndsInOneCommand(t *testing.T) {
 		{"roles/other.viewer", "user:l@example.com", launchers},
 	} {
 		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: tc.role, Members: []string{tc.member}, Condition: tc.condition}}}
-		f := infra.RunsBucketFindings(p, b, "proj-1234", []string{"user:l@example.com"}, nil)[0]
+		f := infra.RunsBucketFindings(p, b, "proj-1234", "", []string{"user:l@example.com"}, nil)[0]
 		_, cmd, ok := strings.Cut(f.Fix, "gcloud ")
 		if got := doctorTailCommand(f.Fix); !ok || got != "gcloud "+cmd && f.Fix != "gcloud "+cmd {
 			t.Errorf("%s held by %s: the command of %q is %q", tc.role, tc.member, f.Fix, got)
