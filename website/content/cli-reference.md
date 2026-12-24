@@ -12475,6 +12475,11 @@ most one per --interval, 10s) or, with --json, one JSON document per change
 (at most one a second); --once prints one snapshot and exits. Those modes have
 no kill keys: fugaro budget kill and resume are the script path.
 
+The first line says how the project's orchestrator is: healthy, degraded (a
+breaker is open, or no cycle has finished in 3 minutes) or down (no heartbeat
+for 3 minutes), then the items that need you or are blocked. A project with
+no orchestrator has no such line.
+
 A project with no budget backend shows its run records only (as fugaro runs ls
 does, for the last 24 hours) and says so; fugaro runs ls --watch stays for the
 question "did my runs finish".
