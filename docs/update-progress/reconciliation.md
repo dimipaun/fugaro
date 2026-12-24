@@ -36,10 +36,13 @@ One capability, so no capability map.
 | F9 | Exists | `policyReadOnce` and `personMintTokens` lock, `borrowedAppID` copies | The openers need no lock of their own; the `-race` tests check it |
 | F10 | Gap | Reads repeat inside stages and tail steps after `forget`, where a step is already drawn | The count is then a second line in the block (R6). `Step.Abandon` takes the whole block down and never redraws it, so T1 fixes that |
 | F11 | Rule | A new test file in `internal/cli` needs `//fugaro:labels`; new screen text must pass `TestMessagesAreLaconic` | Plan conventions |
-| F12 | Gap | `personMintTokens` caches neither its alternate nor a failure, so sharing it alone still allows 8 `gcloud` mints, or 8 timeouts in a row | R3 covers both |
+| F12 | Gap | `personMintTokens` caches neither its alternate nor a failure, so sharing it alone still allows 8 `gcloud` mints, or 8 timeouts in a row | R3 covers both, for the openers alone: `watch`, the local relay and `project_job.go` share that function and must keep retrying |
 | F13 | Gap | Bitbucket's `Entries` answers an empty body as an empty listing, with no error | An empty root listing counts as a failed one (T2) |
 | F14 | Gap | GitHub resolves the empty ref as `HEAD` in one call; a name there could also match a tag | Only Bitbucket is asked by name (T2) |
 | F15 | Gap | The job-model migration can wait for image builds before the first stage (`startJobModelBuilds`) | The line then says `Building images` (R2) |
+| F16 | Gap | Five stages print their plan straight to the command's stdout (`policyMigrateStage`, `copyStage`, `routeStage`, `workspaceStage`, `versionStampStage`), which takes no spinner down | T9 |
+| F17 | Gap | After the runs-in-flight count, `inFlightSteps` and `holdUpdateLease` still read the cloud with no step open | T5 covers both |
+| F18 | Gap | `project repos add` runs the same migration and read (`runsUpdatePreamble`) with a live reporter | The count is drawn at the `update` door alone (R5) |
 
 ## Decisions
 
@@ -56,13 +59,13 @@ Approved with this document on 2026-12-24.
 - **R2.** From the moment the reporter opens until the first stage starts, a step is always in flight. After that the screen is as today. While the migration waits for image builds, the text is `Building images`.
 - **R3.** An opener mints the person's token once per service address and shares it across the repositories it opens; its alternate and a failed mint are shared the same way. No token is kept past the opener, logged or written.
 - **R4.** `repofiles.Read` reads 8 repositories at a time and reports progress to an optional callback. **Amended after review (2026-12-24):** after a throttle the read goes on, as today, unless its caller asks it to stop, which only lift does. The spec's rule rested on not knowing the merged one (F8).
-- **R5.** `setup` and `apply` draw what they draw today. Their reads get faster all the same.
+- **R5.** Every door but `update` (`setup`, `apply`, `project repos add`) draws what it draws today, the count included. Their reads get faster all the same.
 - **R6.** While `Reading the installation` is in flight, the count replaces its text and then gives it back. Anywhere else, a read that fetches something opens its own step.
 
 ## Limits
 
 - A repository with files in `docs/backlog/` or `.fugaro/recipes/` still fetches up to 8 of them at once, so the worst case is 64 requests in flight.
-- At a person's terminal lift keeps its own loop: the run's memo already holds what it reads. Under `--plan-only` the migration does not run, so lift may be the first reader and read one at a time.
+- At a person's terminal lift keeps its own loop: the run's memo already holds what it reads. A repository the memo lacks is read alone.
 
 ## Open tensions
 

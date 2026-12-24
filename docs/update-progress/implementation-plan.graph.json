@@ -80,6 +80,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_stages.go",
+          "internal/cli/update_in_flight.go",
           "internal/cli/update_progress.go",
           "internal/cli/update_progress_test.go",
           "internal/initflow/loop.go",
@@ -135,6 +136,25 @@
           "website/data/release-summaries.yaml"
         ]
       }
+    },
+    {
+      "id": "T9",
+      "title": "a printed plan takes the spinner down",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_keys.go",
+          "internal/cli/update_route.go",
+          "internal/cli/update_workspace.go",
+          "internal/cli/update_version_stamp.go",
+          "internal/cli/update_plan_print_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -187,6 +207,11 @@
       "task": "T8",
       "needs": "T7",
       "reason": "the note describes what shipped"
+    },
+    {
+      "task": "T5",
+      "needs": "T9",
+      "reason": "without it a plan prints over the new line"
     }
   ],
   "decoupling": [],
