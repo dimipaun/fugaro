@@ -250,6 +250,8 @@ func Currency(ctx context.Context, creds Credentials, id string) (string, error)
 	return CurrencyOf(ctx, svc, id)
 }
 
+var currencyRE = regexp.MustCompile(`^[A-Z]{3}$`)
+
 // CurrencyOf is Currency on a client the caller already holds.
 func CurrencyOf(ctx context.Context, svc *cloudbilling.APIService, id string) (string, error) {
 	if !billingAccountIDRE.MatchString(id) {
@@ -258,6 +260,9 @@ func CurrencyOf(ctx context.Context, svc *cloudbilling.APIService, id string) (s
 	a, err := svc.BillingAccounts.Get("billingAccounts/" + id).Context(ctx).Do()
 	if err != nil {
 		return "", fmt.Errorf("reading billing account %s: %w", id, err)
+	}
+	if !currencyRE.MatchString(a.CurrencyCode) {
+		return "", fmt.Errorf("billing account %s has no three-letter currency code: %q", id, a.CurrencyCode)
 	}
 	return a.CurrencyCode, nil
 }

@@ -70,18 +70,21 @@ type initOptions struct {
 	// jobs are composed from the effective catalog and repo_images, and a spec
 	// built without it would deploy a job set the launcher does not resolve a
 	// launch against (F13). nil: the node was not read or its read failed.
-	publishedPolicy                 *projectpolicy.Policy
-	cloud                           cloudOptions
-	schedulerRegion                 string
-	runsBucket, stateBucket         string
-	baseImages                      []string
-	baseKinds                       []string // --base: base kinds to mirror now
-	imageSource                     string   // --image-source: a fork's own release registry/owner
-	expectDigests                   []string // --expect-digest KIND=sha256:...: the digest a release tag must resolve to
-	replaceImages                   []string // --replace-image KIND: kinds (history) whose tag in your registry may be replaced, each an ordinary covered step (askCovered: D12's answer of 2026-10-20 covers it in both doors, and a person at a real terminal confirms it there, typing nothing); a base kind is refused there, since nothing is copied for it any more
-	operators, admins               []string
-	budget                          int64
-	budgetCurrency, billingAccount  string
+	publishedPolicy                *projectpolicy.Policy
+	cloud                          cloudOptions
+	schedulerRegion                string
+	runsBucket, stateBucket        string
+	baseImages                     []string
+	baseKinds                      []string // --base: base kinds to mirror now
+	imageSource                    string   // --image-source: a fork's own release registry/owner
+	expectDigests                  []string // --expect-digest KIND=sha256:...: the digest a release tag must resolve to
+	replaceImages                  []string // --replace-image KIND: kinds (history) whose tag in your registry may be replaced, each an ordinary covered step (askCovered: D12's answer of 2026-10-20 covers it in both doors, and a person at a real terminal confirms it there, typing nothing); a base kind is refused there, since nothing is copied for it any more
+	operators, admins              []string
+	budget                         int64
+	budgetCurrency, billingAccount string
+	// currencyAnswered: the answers file names the currency itself, so it is
+	// refused where it is wrong, as the flag is, and never replaced.
+	currencyAnswered                bool
 	alertEmail                      string
 	noLogIsolation                  bool
 	registryCleanup                 string

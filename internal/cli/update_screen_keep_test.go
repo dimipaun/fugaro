@@ -40,6 +40,8 @@ func TestScreenLineKeepsWhatAPersonMustRead(t *testing.T) {
 		"removed deploy-token from the credentials service's bundle; revoke it in Bitbucket",
 		"adds the resident orchestrator: fugaro-orch will run the service, holding the launcher's grants and iam.serviceAccounts.signJwt",
 		"wrote the default profile standard to the local config: a workflow that names no profile runs on it; it admits acme/api",
+		"this publish loosens the published policy: limits.max_run_usd 5 -> 50",
+		"this widens the workspace, which is the owner's own step",
 		"the policy was refused: its generation is older than the published one",
 	}
 	for _, l := range kept {

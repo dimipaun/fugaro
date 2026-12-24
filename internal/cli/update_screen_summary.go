@@ -228,7 +228,7 @@ var screenKeeps = []string{
 	"not finished", "failed", "error", "could not", "couldn't", "cannot", "can't",
 	"not deployed", "not published", "not written", "in flight:", "retire", "delet", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
 	"billable", "git diff", "grant", "it admits", "agent.auth",
-	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission",
+	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission", "loosens", "owner's own step",
 }
 
 // screenLine is whether the update screen keeps the line (see screenKeeps).

@@ -11454,10 +11454,9 @@ installation, the Firebase root, the history job and the repository, the state
 bucket, the Cloud Resource Manager API, the Viewer-read removal, image copies
 and base-image pins that only add tags, the Firestore marks and rules, the
 local config) share one
-review screen and one confirmation, taken by the person at the terminal and
-shown when the first of them has something to change (nothing is typed, so a
-rerun with nothing to do shows nothing). Each step
-still prints its own exact plan. It never covers creating a project, linking
+review and one confirmation, taken by the person at the terminal when the first
+of them has something to change (nothing is typed). The review, who gets access
+and each step's exact plan are in the run's log; --verbose shows them. It never covers creating a project, linking
 billing, a Cloud Build, replacing
 a registry tag (--replace-image), an unlisted repository or a secret. Those are
 their own steps: the build, the tag and onboarding an unlisted repository are

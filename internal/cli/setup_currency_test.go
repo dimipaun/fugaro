@@ -4,7 +4,9 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,5 +114,50 @@ func TestSetupQuestionLinesAreQuiet(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "note: this raises") || !strings.Contains(log.String(), "+ defaults:") {
 		t.Errorf("the log lacks the hidden lines: %q", log.String())
+	}
+}
+
+// A currency the answers file names is refused where it is wrong; one it left
+// out takes the account's.
+func TestSetupAnswersCurrencyIsNeverReplaced(t *testing.T) {
+	for doc, refused := range map[string]bool{`{"version":1,"rigor":"pro","budget":7,"budget_currency":"EUR"}`: true, `{"version":1,"rigor":"pro","budget":7}`: false} {
+		r := &initRun{o: &initOptions{createProject: true, answersFile: "-"}, w: &strings.Builder{}, cmd: NewRootCmd(), in: strings.NewReader(doc)}
+		if err := r.applySetupAnswers(); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.settleCurrency(billingAcc, "CAD"); (err != nil) != refused {
+			t.Errorf("%s: err = %v", doc, err)
+		}
+		if got := r.o.budgetCurrency; (got == "CAD") == refused {
+			t.Errorf("%s: the budget is in %s", doc, got)
+		}
+	}
+}
+
+// Only a first run's review covers the operators' grant on the state bucket.
+func TestCoverNamesTheStateBucketOnAFirstRunOnly(t *testing.T) {
+	r := newInitRig(t)
+	e := freshEngine(t, r, &initOptions{})
+	e.spec.StateBucket, e.spec.Operators = initStateBucket, []string{"user:op@example.com"}
+	e.r.o.adminsChanged = true
+	if c := e.cover(); c.StateBucket != initStateBucket || !slices.Equal(c.StateMembers, e.spec.Operators) {
+		t.Errorf("a first run covers %q for %v", c.StateBucket, c.StateMembers)
+	}
+	e.old = []byte("name: aurora\n")
+	if c := e.cover(); c.StateBucket != "" || len(c.StateMembers) != 0 {
+		t.Errorf("an update covers %q for %v", c.StateBucket, c.StateMembers)
+	}
+}
+
+// A setup that stops before it takes the default accounts' roles back says so.
+func TestAFailedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
+	for _, risks := range [][]string{nil, {"1-compute@developer.gserviceaccount.com (roles/editor)"}} {
+		e := freshEngine(t, newInitRig(t), &initOptions{})
+		var out strings.Builder
+		e.r.w, e.r.defaultRisks = &out, risks
+		_ = e.outcome(t.Context(), nil, errors.New("stopped"))
+		if got := strings.Contains(strings.Join(e.r.res.Warnings, "\n"), "still hold a primitive role"); got != (risks != nil) {
+			t.Errorf("risks %v: warned = %v: %q", risks, got, e.r.res.Warnings)
+		}
 	}
 }

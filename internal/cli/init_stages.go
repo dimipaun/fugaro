@@ -1011,6 +1011,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	}
 	e.markCreated(ctx)
 	if e.envErr != nil || runErr != nil || res.Failed != nil {
+		if len(r.defaultRisks) > 0 {
+			r.warn("Google's default service accounts still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+		}
 		r.flushShared(ctx)
 	}
 	switch {

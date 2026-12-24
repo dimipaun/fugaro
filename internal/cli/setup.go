@@ -199,10 +199,9 @@ installation, the Firebase root, the history job and the repository, the state
 bucket, the Cloud Resource Manager API, the Viewer-read removal, image copies
 and base-image pins that only add tags, the Firestore marks and rules, the
 local config) share one
-review screen and one confirmation, taken by the person at the terminal and
-shown when the first of them has something to change (nothing is typed, so a
-rerun with nothing to do shows nothing). Each step
-still prints its own exact plan. It never covers creating a project, linking
+review and one confirmation, taken by the person at the terminal when the first
+of them has something to change (nothing is typed). The review, who gets access
+and each step's exact plan are in the run's log; --verbose shows them. It never covers creating a project, linking
 billing, a Cloud Build, replacing
 a registry tag (--replace-image), an unlisted repository or a secret. Those are
 their own steps: the build, the tag and onboarding an unlisted repository are
@@ -872,8 +871,8 @@ func (r *initRun) currencyOf(account string) string {
 
 // settleCurrency holds this run's budget to the currency its billing account is
 // billed in: Cloud Billing refuses a budget in any other with a bare "invalid
-// argument". A creating run takes it. A --budget-currency that differs is
-// refused, and so is a run on an installation that is already there, whose
+// argument". A creating run takes it. One that was asked for (--budget-currency,
+// the answers file) and differs is refused, and so is a run on an installation that is already there, whose
 // recorded currency only the flag rewrites (settleExplicitBudget).
 func (r *initRun) settleCurrency(account, currency string) error {
 	o := r.o
@@ -881,7 +880,7 @@ func (r *initRun) settleCurrency(account, currency string) error {
 	if currency == "" || currency == had {
 		return nil
 	}
-	if !o.createProject || r.cmd.Flags().Changed("budget-currency") {
+	if !o.createProject || o.currencyAnswered || r.cmd.Flags().Changed("budget-currency") {
 		return userErr("billing account %s is billed in %s, not %s: pass --budget-currency %s", account, currency, safetext.Field(had), currency)
 	}
 	o.budgetCurrency = currency
