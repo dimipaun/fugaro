@@ -1656,6 +1656,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedReportsCommit = old.ReportsCommit
 	}
 	pol.ReportsCommit = lc.ReportsCommitEffective(publishedReportsCommit)
+	var publishedDeadlines *projectpolicy.OrchestratorDeadlines
+	if old != nil {
+		publishedDeadlines = old.OrchestratorDeadlines
+	}
+	pol.OrchestratorDeadlines = lc.OrchestratorDeadlinesEffective(publishedDeadlines)
 	var publishedConfigMirror *projectpolicy.ConfigMirror
 	if old != nil {
 		publishedConfigMirror = old.ConfigMirror
