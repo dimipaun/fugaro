@@ -452,6 +452,79 @@ func TestAShortListWithNoBackendSaysWhomItDrops(t *testing.T) {
 	}
 }
 
+// TestAShortListNamesThoseThisMachineDoesNotKnow: someone granted elsewhere is
+// only in the node, a group added elsewhere only in the installation's outputs,
+// and someone revoked elsewhere is only on this machine. The last was not left
+// out by this run, and is not said to be.
+func TestAShortListNamesThoseThisMachineDoesNotKnow(t *testing.T) {
+	noAgentSession(t)
+	const group = "group:new@example.com"
+	_, db := accessRig(t, nil, []string{"user:root@example.com", "user:revoked@example.com"}, nil, []string{"user:root@example.com", group})
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:granted@example.com", accesslib.RoleAdmin)))
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--admin", "user:root@example.com")
+	all := accessOut(out, errOut, err)
+	if err != nil {
+		t.Fatal(all)
+	}
+	for _, w := range []string{
+		"leave out user:granted@example.com as admin",
+		"leave out " + group + " as admin",
+		"the grants node lacks user:revoked@example.com as admin",
+	} {
+		if !strings.Contains(all, w) {
+			t.Errorf("the run does not say %q:\n%s", w, all)
+		}
+	}
+	if strings.Contains(all, "leave out user:revoked") || strings.Contains(all, "lacks user:granted") {
+		t.Errorf("the run gives the wrong cause:\n%s", all)
+	}
+}
+
+// TestANamedListLandsOnceARun: the installation root runs more than once in a
+// run, and a change another admin makes in between stands: the list is not
+// folded in again, and what is applied next is what the node then says.
+func TestANamedListLandsOnceARun(t *testing.T) {
+	a, b := projectGrant("user:a@example.com", accesslib.RoleAdmin), projectGrant("user:b@example.com", accesslib.RoleAdmin)
+	for name, now := range map[string][]accesslib.Grant{"one revoked": {a}, "all revoked": nil, "one granted": {a, b, projectGrant("user:c@example.com", accesslib.RoleAdmin)}} {
+		t.Run(name, func(t *testing.T) {
+			_, db := accessRig(t, nil, nil, nil, nil)
+			db.Set(accesslib.PathNode, accessNodeDoc(a))
+			cl, err := newBudgetClient(t.Context(), db.URL, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := &initEngine{accessDB: cl, accessRoster: &accesslib.Node{}, lc: &localcfg.Config{},
+				r: &initRun{w: &strings.Builder{}, o: &initOptions{admins: []string{a.User, b.User}, adminsChanged: true}}}
+			if _, admins, _, err := e.deriveAccessAgain(t.Context()); err != nil || !slices.Equal(admins, []string{a.User, b.User}) {
+				t.Fatalf("the first entry applies %v, %v", admins, err)
+			}
+			if err := e.landFlagLists(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := grantLines(accessGrants(t, db)); !slices.Equal(got, grantLines([]accesslib.Grant{a, b})) {
+				t.Fatalf("the list did not land: %v", got)
+			}
+			db.Set(accesslib.PathMigrated, true)
+			if now == nil {
+				db.Set(accesslib.PathNode, nil)
+			} else {
+				db.Set(accesslib.PathNode, accessNodeDoc(now...))
+			}
+			_, admins, ok, err := e.deriveAccessAgain(t.Context())
+			if err != nil || !ok || len(admins) != len(now) {
+				t.Errorf("the second entry applies %v (%v, %v), want what the node says: %v", admins, ok, err, now)
+			}
+			if err := e.landFlagLists(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := grantLines(accessGrants(t, db)); !slices.Equal(got, grantLines(now)) {
+				t.Errorf("the second entry left the node at %v, want %v", got, grantLines(now))
+			}
+		})
+	}
+}
+
 // TestAShortListSaysWhomItDrops: a named list replaces the roster, so everyone
 // it leaves out is named at each role they lose, groups and service accounts
 // included, and nobody who stays is.
@@ -466,7 +539,7 @@ func TestAShortListSaysWhomItDrops(t *testing.T) {
 			operators: []string{"user:old@example.com", "user:root@example.com"},
 			admins:    []string{"user:old@example.com", group, "user:root@example.com"},
 			args:      []string{"--admin", "user:root@example.com"},
-			want:      []string{"leave out " + group + ", user:old@example.com as admin", "leave out user:old@example.com as operator"},
+			want:      []string{"leave out " + group + ", user:old@example.com as admin", "leave out " + group + ", user:old@example.com as operator"},
 			not:       []string{"user:root@example.com as"},
 		},
 		"a service account with no node": {
@@ -474,6 +547,11 @@ func TestAShortListSaysWhomItDrops(t *testing.T) {
 			args: []string{"--admin", "user:root@example.com"},
 			want: []string{"leave out " + robot + " as admin"},
 			not:  []string{group + " as operator"},
+		},
+		"an admin left out of the operators": {
+			operators: []string{group, "user:root@example.com"}, admins: []string{group, "user:root@example.com"},
+			args: []string{"--operator", "user:x@example.com"},
+			not:  []string{"leave out", "lose that role"},
 		},
 		"the same person spelled another way": {
 			operators: []string{"user:root@Example.com"}, admins: []string{"user:root@Example.com"},

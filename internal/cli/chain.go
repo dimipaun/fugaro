@@ -127,7 +127,10 @@ func chainSave(lc *localcfg.Config, changes []apply.Change, names []string) (*ap
 // queued is the record chainSave answered: the document as this command left
 // it, its own entries included. What the settle clears is the entries still
 // equal to those, and nothing else (ClearUnchanged's own rule).
-func chainSettle(cmd *cobra.Command, lc *localcfg.Config, path string, queued *apply.Pending, names []string, states map[string]initflow.StageResult) error {
+//
+// held is a run whose installation was left to `fugaro update` (D5033): its
+// steps are answered, but the config is not stamped as applied.
+func chainSettle(cmd *cobra.Command, lc *localcfg.Config, path string, queued *apply.Pending, names []string, states map[string]initflow.StageResult, held bool) error {
 	after, afterRecorded, err := applyRecordRead(lc)
 	if err != nil {
 		return userErr("%v", err)
@@ -147,7 +150,7 @@ func chainSettle(cmd *cobra.Command, lc *localcfg.Config, path string, queued *a
 	// that did not. A machine that had no record and answered nothing is not
 	// given one: nothing was ever owed here, and a write would be this command
 	// inventing state.
-	if len(kept) == 0 && len(after.Steps) == 0 {
+	if len(kept) == 0 && len(after.Steps) == 0 && !held {
 		after.LastApply = applyConfigStamp(path)
 	}
 	if afterRecorded || len(ran) > 0 {

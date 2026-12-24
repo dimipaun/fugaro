@@ -89,13 +89,11 @@ import (
 // plan still produces, and a retirement asking the config instead would
 // delete what a release is keeping (infra.ProjectJobRetirements).
 
-// retiresProjectJobs is whether this door retires a project job at all: the
-// upgrade and the account switch, which are the two ways a config stops
-// declaring a job's triple — the owner edits the profile, or the switch moves
-// its account. Both converge the same installation root, and both leave the
-// installation with nothing half-done, which is what the retirement is for.
+// retiresProjectJobs is whether this door retires a project job at all: only
+// the upgrade does. An accounts command never destroys, so `accounts switch`
+// leaves the job of the account it moved off to it (D5035).
 func retiresProjectJobs(door string) bool {
-	return door == updateDoor.name || door == accountsSwitchDoor
+	return door == updateDoor.name
 }
 
 // dropLegacyJobAxes takes the two legacy axes out of the installation's tfvars,

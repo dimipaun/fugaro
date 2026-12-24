@@ -198,6 +198,21 @@ type initEngine struct {
 	// gates would then never run on it. Cleared by the landing, as accessSeed is.
 	accessMark bool
 
+	// accessRoster is the grants node as last read, before this run's flags are
+	// folded in; nil when the run derives from no node. accessInstalled is the
+	// installation's own outputs, when read. Both are what warnLeftOut compares
+	// with, and accessTold is who it has named.
+	accessRoster    *accesslib.Node
+	accessInstalled *infra.InstallationOutputs
+	accessTold      map[string]bool
+
+	// accessLanded is whether the flags' lists are in the node: from then on the
+	// node is the roster, so a change made elsewhere during this run stands.
+	accessLanded bool
+
+	// accessGrantOwed is whether the marker landed and no admin's grant has.
+	accessGrantOwed bool
+
 	// jobModelSwitched is whether this run's job-model gate kept the
 	// workflow-to-entry mapping and the policy stage will publish it
 	// (update_job_model.go, J4): a launch after this update targets a profile
@@ -3128,9 +3143,13 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 	// wrote a few steps before — and because a person the roster gains between
 	// two runs changes no URL at all: a step gated on the audience alone would
 	// leave them refused until the next release.
-	vars, peopleChanged, err := e.renderIntakePeople(ctx, vars)
-	if err != nil {
-		return false, err
+	// An accounts command leaves the roster to `fugaro update`: a person it
+	// dropped would hold this apply's URL back (F17).
+	peopleChanged := false
+	if !r.o.leavesRemovals() {
+		if vars, peopleChanged, err = e.renderIntakePeople(ctx, vars); err != nil {
+			return false, err
+		}
 	}
 	if current == url && currentIntake == intakeURL && !peopleChanged {
 		if e.audienceFirst {
@@ -3176,6 +3195,12 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, remote(err)
 	}
 	r.planBlock(plan)
+	if r.fenced(plan) {
+		if err := e.wd.WriteVars(vars); err != nil {
+			return false, userErr("putting the installation's %s back: %v", infra.VarsFile, err)
+		}
+		return false, nil
+	}
 	// The managed gate judges this plan exactly as it judges the installation
 	// root's own: it is a second apply inside the same stage, and a session the
 	// gate let through may not make one it never read. It is handed no imports
@@ -3397,6 +3422,11 @@ func newInstallationStage(e *initEngine) *engineStage {
 			written, err := e.r.install(ctx, e.c, e.t, e.wd, lc, e.spec, e.path, e.old)
 			if err != nil {
 				return err
+			}
+			// The fill plans the same root again, and would apply what the fence
+			// held or refuse a service that was never created (F11).
+			if e.r.fenceHeld {
+				return nil
 			}
 			if pinFirst && written {
 				e.adoptFirstApplyPin(next, pin)

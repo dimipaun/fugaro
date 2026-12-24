@@ -96,8 +96,9 @@ declarations of §3 — the account's `claude_accounts.<name>` entry and the nam
 profile's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
 as a new version of `claude-oauth-token-<name>`, and the installation is converged on the account —
 the policy node published, the account's job deployed, this checkout's repository root moved —
-through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left,
-which is a `fugaro run` and never an update.
+through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left: a
+`fugaro run`, or `fugaro update` where the installation's plan would remove something. No `accounts`
+command applies such a plan; the policy is published all the same.
 
 The rules §4 states are applied to the config this would write, before anything is written.
 
@@ -786,8 +787,8 @@ fugaro accounts alias rm <alias>
 
 `set` declares the alias or repoints it and then converges in the same command — the policy node with
 the account the keys now resolve to, the job set, and this checkout's repository root, through the
-stages `fugaro update` runs (§5) — so its last line is what is left, which is nothing. It **adds** the
-new target's job and **never deletes** the old target's (D2095): the account may still be served by
+stages `fugaro update` runs (§5) — so its last line is what is left: nothing, or `fugaro update` (§5). It
+**adds** the new target's job and **never deletes** the old target's (D2095): the account may still be served by
 another profile or named by another alias, and a job delete takes the executions on it. It asks nothing
 — no typed name and no confirmation — and a coding agent's session is refused before it reads anything
 (D2097), as `fugaro accounts add`'s token step is, because a repoint decides which credential this
@@ -859,8 +860,8 @@ fugaro accounts switch <from> <to> --dry-run
 in `default_claude_account: belong -> bmb` — and writes them in one edit. Then it converges, in the
 same command and after the write, exactly as `fugaro accounts alias set` does (§15): the policy node,
 the job set and this checkout's repository root, through the stages `fugaro update` runs, so its last
-line is what is left, which is nothing. It asks nothing, and a coding agent's session is refused
-before it reads anything, as every command that decides which credential this project's stages spend
+line is what is left: nothing, or `fugaro update` (§5). It asks nothing, and a coding agent's session is
+refused before it reads anything, as every command that decides which credential this project's stages spend
 is. `--dry-run` prints the keys and the diff and writes nothing.
 
 **The two blocks that are not the choice are left alone.** `claude_accounts` keeps both names and

@@ -409,7 +409,7 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 		if err != nil {
 			return dbErr(lc, err, false)
 		}
-		if err := userPairDrift(lc, node); err != nil {
+		if err := userPairDrift(ctx, lc, db, node); err != nil {
 			return err
 		}
 		if grant && userHoldsPair(node.Grants, member, role, scope) {
@@ -493,13 +493,23 @@ func userPairTakesIAM(held, next []accesslib.Grant, member string, role accessli
 //
 // A machine whose lists hold nobody has nothing to lose, and is written: its
 // roles are entirely the node's, whether the node is absent because it has no
-// grants or because nothing has derived them yet.
-func userPairDrift(lc *localcfg.Config, node accesslib.Node) error {
+// grants or because nothing has derived them yet. So has an installation marked
+// as migrated (access.PathMigrated): its roster is nobody, the next update drops
+// the people these lists name whatever is written here, and it carries their
+// groups and service accounts forward.
+func userPairDrift(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, node accesslib.Node) error {
 	if node.Found {
 		return nil
 	}
 	held := append(slices.Clone(lc.Terraform.Operators), lc.Terraform.Admins...)
 	if len(held) == 0 {
+		return nil
+	}
+	migrated, err := accesslib.Migrated(ctx, db)
+	if err != nil {
+		return dbErr(lc, err, false)
+	}
+	if migrated {
 		return nil
 	}
 	return userErr("nothing was written: project %s has no grants node at %s yet, and this machine's own lists still hold %d member(s) — %s. Their roles are the installation's IAM lists, and the next fugaro update derives those lists FROM the node: a node written now would hold this change and nobody else, so that update would derive the lists from it and drop every member it does not name. Run fugaro update first — it migrates this installation's lists into the node — then run this again",

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
@@ -79,6 +80,58 @@ func TestAMigrationThatNamesAPersonOwesNoGrant(t *testing.T) {
 	}
 	if strings.Contains(all, "need a grant in the node") || strings.Contains(all, "grant a role in the grants node") {
 		t.Errorf("the run asks for the grant it just made:\n%s", all)
+	}
+}
+
+// TestAGrantStillOwedIsSaid: an operator is not the admin the To do asks for, and
+// a list that failed to land made no grant at all.
+func TestAGrantStillOwedIsSaid(t *testing.T) {
+	legacy := []string{"group:eng@example.com"}
+	for name, c := range map[string]struct {
+		flag string
+		deny bool
+	}{"only an operator is named": {flag: "--operator"}, "the list cannot be written": {flag: "--admin", deny: true}} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			_, db := accessRig(t, legacy, legacy, legacy, legacy)
+			if c.deny {
+				db.Deny(accesslib.PathNode)
+			}
+			fakeTerminal(t)
+			out, errOut, err := executeStdin(t, "", "update", c.flag, "user:new@example.com", c.flag, legacy[0])
+			all := accessOut(out, errOut, err)
+			if (err != nil) != c.deny {
+				t.Fatal(all)
+			}
+			if !strings.Contains(all, "now need a grant in the node") {
+				t.Errorf("the run does not say a grant is still needed:\n%s", all)
+			}
+		})
+	}
+}
+
+// TestAGroupOnlyInstallationTakesItsFirstGrant: after a marker-only migration
+// `fugaro user grant` writes the node, and the next update keeps the groups.
+func TestAGroupOnlyInstallationTakesItsFirstGrant(t *testing.T) {
+	noAgentSession(t)
+	legacy := []string{"group:eng@example.com"}
+	r, db := accessRig(t, legacy, legacy, legacy, legacy)
+	userPairAs(t, accessMember(t, "owner@example.com"))
+	fakeTerminal(t)
+	grant := []string{"user", "grant", "user:new@example.com", "--role", "admin", "--scope", "project"}
+	if out, errOut, err := executeStdin(t, "", grant...); err == nil || !strings.Contains(ErrorText(err), "Run fugaro update first") {
+		t.Fatalf("an installation nobody has migrated took a grant: %v\n%s%s", err, out, errOut)
+	}
+	for _, args := range [][]string{{"update"}, grant, {"update"}} {
+		if out, errOut, err := executeStdin(t, "", args...); err != nil {
+			t.Fatalf("fugaro %v: %v\n%s", args, err, accessOut(out, errOut, err))
+		}
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
+		t.Errorf("the node holds %v", got)
+	}
+	if got := members(r.tfvars(t)["operators"]); !slices.Equal(got, []string{legacy[0], "user:new@example.com"}) {
+		t.Errorf("the plan's admins are %v, want the group and the person", got)
 	}
 }
 

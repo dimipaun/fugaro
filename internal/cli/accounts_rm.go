@@ -1313,7 +1313,7 @@ func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Co
 	// this command's converge already accounted for itself.
 	run := stepRunFor(cmd, "accounts-rm", cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, lc, path, wrote, before, "accounts rm")
+	stages, held, err := accountsAddRunStages(ctx, cmd, run, lc, path, wrote, before, accountsRmDoor)
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one
 		// of them, and the sentence that finishes them goes beside the stage's
@@ -1327,8 +1327,8 @@ func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Co
 	// block that claimed the node had dropped the account without reading it
 	// would be the one sentence this command may not print.
 	carried, why := accountsRmNode(ctx, lc, plan.name)
-	accountsRmReport(cmd, stages, plan, secret, carried, why)
-	return chainSettle(cmd, lc, path, queued, names, stages)
+	accountsRmReport(cmd, stages, plan, secret, carried, why, held)
+	return chainSettle(cmd, lc, path, queued, names, stages, held)
 }
 
 // accountsRmChanges is the change `accounts rm` makes, as apply's table is
@@ -1409,7 +1409,7 @@ func publishedPolicyUses(ctx context.Context, lc *localcfg.Config, name string) 
 // rather than a silent "gone" — and the two states that would mean the removal
 // did not reach the installation (a node that still carries the account, a node
 // the reader could not reach) are named as what they are.
-func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, carried bool, why string) {
+func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, carried bool, why string, held bool) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
@@ -1425,6 +1425,10 @@ func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult
 	// it ("credential-team-a-keydeleted: …").
 	row("secret", plan.name, plan.secretName+" "+secret)
 	row("publish", "policy node", accountsRmPublishLine(plan, stages[initflow.Policy], carried, why))
+	if held {
+		fmt.Fprintln(w, accountsUpdateLeftLine)
+		return
+	}
 	fmt.Fprintln(w, accountsRmLastLine(plan))
 }
 
