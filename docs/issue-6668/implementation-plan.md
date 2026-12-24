@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. **No task is approved**: each needs the owner's explicit go, and T1 waits for O2 of the reconciliation. D5050 to D5052 shaped the plan.
+Nothing is implemented. **No task is approved**: each needs the owner's explicit go. D5050 to D5052 shaped the plan.
 
 ## Conventions
 
@@ -66,6 +66,6 @@ None. The change is in the CLI: `brew upgrade` is enough.
 - Falling back to the shared config only where there is no local one (D5050).
 - `--project` and `--gcp-project` on the personal commands (D5051).
 - Changing `settingsSelection` itself: its other callers write the local config (F12).
-- Fencing `intake.url` against the installation's own service (D5053, O2).
+- Fencing `intake.url` against the installation's own service (D5053): #6691.
 - Listing the shared pools from the policy node on an installation with the legacy file alone: a new read for a state `fugaro update` ends.
 - Rewording two more refusals: `$FUGARO_PROJECT` outside a checkout names `--gcp-project`, which these commands lack, and a checkout with no `gcp_project:` ends on `fugaro setup --config-only`, after naming the line to add. Every cloud command prints both.

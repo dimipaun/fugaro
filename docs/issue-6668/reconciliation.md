@@ -20,7 +20,7 @@ One capability, so no capability map.
 | F4 | Wrong | `accounts pool ls` does not either: `craftLsConfig` reads offline and drops the refusal. **Reproduced**: it prints an empty list, no project and exit 0. | D5052 |
 | F5 | Gap | `selectSettingsProject` asks the checkout only where several local configs leave the choice open. In a checkout of project B on a machine whose one config is project A, the token is stored in A, silently. | D5050 fixes it |
 | F6 | Exists | The published config is `fugaro/project-config.yaml`, read first (`readBootstrap`), or the legacy `fugaro/config.yaml` where there is none. The first carries `intake.url` (D4484). The second refuses it, and `intakeURLOf` derives the address from `credentials_service.url`. Both work with no change; the derived one was **run** in a discarded prototype. | No change to what is published |
-| F7 | Rule | The token and the person's ID token go to an address read from the runs bucket. Three limits, all of which `secrets user set` has today: (a) `verifyInstallationServiceAddress` compares `credentials_service.url` alone; `intake.url` is held only to `fugaro-intake-<id>.run.app` (D4487, a limit `SECURITY.md` states). (b) A caller without `run.services.get`, which no Fugaro role grants, gets a note and goes on. (c) The checkout's `gcp_project:` chooses the bucket, so a hostile clone, or a hostile pull request's branch checked out in the real repository, can name its author's project and pass both fences. The sign of it is the `project: X (GCP Y)` line. No prompt stands in front: `accounts add` sends the ID token to read the pool before it asks for the value, and `pool add`, `pool rm` and `pool ls` have no prompt. For a user login that token has gcloud's own audience (`personIdentityArgs`), so its receiver can replay it. Only operators write the published files. | Same fence (D5053). (c) is new for all four commands, which never read a checkout's `gcp_project:`; see O2 |
+| F7 | Rule | The token and the person's ID token go to an address read from the runs bucket. Three limits, all of which `secrets user set` has today: (a) `verifyInstallationServiceAddress` compares `credentials_service.url` alone; `intake.url` is held only to `fugaro-intake-<id>.run.app` (D4487, a limit `SECURITY.md` states). (b) A caller without `run.services.get`, which no Fugaro role grants, gets a note and goes on. (c) The checkout's `gcp_project:` chooses the installation: #6691. Only operators write the published files. | Same fence (D5053). (c) is an accepted security limit, tracked in #6691 |
 | F14 | Gap | `fetchSharedConfig` uses a cached copy for 24 hours (`SharedFreshFor`) with no note, so after an operator's `fugaro update` a teammate can still read "no credentials service" or "no shared pools" for a day. | Accepted: every shared-config command does. Check 1710 starts with an empty cache |
 | F15 | Gap | `docs/project-claude-accounts.md` §13 says the three pool commands are "**offline**". | T2 corrects it, and the same comment in `accounts_pool.go` |
 | F8 | Gap | The personal functions refuse an agent's session only after the selection, which may now read the network. | Refusals first (D5054) |
@@ -34,9 +34,9 @@ One capability, so no capability map.
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| D5050 | How do the personal commands pick the project? | As `fugaro run` does. Cost: in a checkout of another project the token now goes to that project, and a checkout with no `project:` is refused. Alternative: fall back only where there is no local config, which keeps F5 | 2026-12-24, Dimi: as recommended. Added after review, not part of the question asked: F7 (c) |
+| D5050 | How do the personal commands pick the project? | As `fugaro run` does. Cost: in a checkout of another project the token now goes to that project, and a checkout with no `project:` is refused. Alternative: fall back only where there is no local config, which keeps F5 | 2026-12-24, Dimi: as recommended. F7 (c) was found after this answer; accepted the same day, tracked in #6691 |
 | D5051 | Do they get `--project` and `--gcp-project`? | No: a teammate works in a checkout. Alternative: the cloud flags on three commands, and a rule for `--shared` | 2026-12-24, Dimi: as recommended |
-| D5052 | Is `accounts pool ls` fixed here? | Yes: it reads the shared config, lists the person's own pools, and says the shared pools are not in it. Alternative: a later issue | 2026-12-24, Dimi: as recommended. **Amended after review**: the premise was wrong, since the project document carries the shared pools (F11). They are listed where the config has them; the line prints only where it has none |
+| D5052 | Is `accounts pool ls` fixed here? | Yes: it reads the shared config, lists the person's own pools, and says the shared pools are not in it. Alternative: a later issue | 2026-12-24, Dimi: as recommended. **Amended after review**: the premise was wrong, since the project document carries the shared pools (F11). They are listed where the config has them; the line prints only where it has none. 2026-12-24, Dimi: confirmed as amended |
 
 ## Resolutions
 
@@ -59,9 +59,7 @@ None.
 
 ## Open items
 
-- O1. The owner to confirm D5052 as amended.
-- O2. **Before T1 is approved**, the owner to accept F7 (c) or ask for more. D5050 was answered without it. It holds today for `secrets user set` and `accounts pool designate`; T1 and T2 add four commands, `pool ls` among them, which looks like a plain read. F7 (a) could go in the same issue.
-- O3. The corrections made after the second review round have had no review of their own.
+- O1. The corrections made after the second review round have had no review of their own.
 
 ## UNVERIFIED
 

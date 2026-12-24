@@ -1,6 +1,6 @@
 # A teammate stores their own token with no local config (#6668)
 
-Status: plan only; nothing is implemented; no task approved. T1 waits for open item O2.
+Status: plan only; nothing is implemented; no task approved.
 
 Owner: Dimi Paun. Filed by paulkore. Reconciled and planned on 2026-12-24.
 
