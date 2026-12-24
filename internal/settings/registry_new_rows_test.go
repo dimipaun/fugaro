@@ -22,6 +22,7 @@ const maxOutputIgnored = "a craft's output limit is the local config's alone (D4
 
 var registryFieldExemptions = map[string]string{
 	"local_runs.repos":                                              "written one repository at a time: the row is local_runs.repos.*",
+	"layer.profiles.*.commands.preflight":                           "a profile may not set it (a repository's list would replace it); the project's own list is the top-level preflight",
 	"ab.challengers":                                                "the project layer's alone (validateRepoAB refuses every leaf but rate in a repository's file), so the key a person can set is layer.ab.challengers and no repository has this one",
 	"ab.exchange_rate":                                              "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.exchange_rate",
 	"ab.judge_model":                                                "the project layer's alone (validateRepoAB), so the key a person can set is layer.ab.judge_model",

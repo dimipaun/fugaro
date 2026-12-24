@@ -455,6 +455,7 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.commands.fix` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.render` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.probe` | profile, repo | the owner kept it settable in a repository |
+| `workflows.*.commands.preflight` | repo | a repository's list replaces its profile's, so a profile's checks could be dropped; the project's own list is the top-level preflight |
 | `workflows.*.commands.rerun_failed` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.reports` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. An entry may also set `shards` (the test shards that use it): it is restored just before the first of them runs, in test verifies only, and its `warm` runs then too, only while the agent has changed nothing. On a local run, `warm` and `mise install` reach the network only through an HTTP proxy: SSH does not work there. Run `fugaro update` before a profile uses `rollover`, `warm` or `shards` |
@@ -625,7 +626,7 @@ It also reports the project's policy, for any installation with a budget backend
 
 One exception: a **managed** project, whose gate exists so that the same session that runs `fugaro update` can also publish the layer that update writes. There an agent's session reaches the deterministic gate instead of this refusal, and the gate admits a layer only on the terms [managed-agent-converge/spec.md](managed-agent-converge/spec.md) §4.2 lists — among them that **no executable key changes, whatever `--executable-changes` says**, because a flag the session itself can pass is not the owner's consent (D1015(e)). The flag below is unchanged for a person's own publish at their terminal, which is the only place an executable change is made.
 
-**`--executable-changes`.** `fugaro update`, `fugaro apply` and a `settings` write's after-steps take no such flag; their refusal names `fugaro config publish --executable-changes`. A profile may set the keys of `config.ExecutableKeys`:
+**`--executable-changes`.** `fugaro update`, `fugaro apply` and a `settings` write's after-steps take no such flag; their refusal names `fugaro config publish --executable-changes`. The keys of `config.ExecutableKeys` (a profile may set all but `commands.preflight`):
 
 <!-- executable-keys:start -->
 - `workflows.*.commands.build`
@@ -634,6 +635,7 @@ One exception: a **managed** project, whose gate exists so that the same session
 - `workflows.*.commands.fix`
 - `workflows.*.commands.render`
 - `workflows.*.commands.probe`
+- `workflows.*.commands.preflight`
 - `workflows.*.commands.rerun_failed`
 - `workflows.*.image.apt`
 - `workflows.*.image.setup`

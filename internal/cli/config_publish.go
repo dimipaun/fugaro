@@ -846,6 +846,9 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["commands.render"] = strconv.Quote(p.Commands.Render)
 	case "workflows.*.commands.probe":
 		out["commands.probe"] = strconv.Quote(p.Commands.Probe)
+	case "workflows.*.commands.preflight":
+		// A profile may not set it, so this is always empty here.
+		out["commands.preflight"] = fmt.Sprintf("%q", p.Commands.Preflight)
 	case "workflows.*.commands.rerun_failed":
 		var cmd, each string
 		if rf := p.Commands.RerunFailed; rf != nil {

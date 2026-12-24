@@ -2040,6 +2040,9 @@
         "workflows.*.commands.lint": {
           "default": "unset = none"
         },
+        "workflows.*.commands.preflight": {
+          "default": "unset = none"
+        },
         "workflows.*.commands.probe": {
           "default": "unset = none"
         },

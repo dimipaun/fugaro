@@ -370,6 +370,7 @@ var yamlMeta = map[string]Row{
 	"workflows.*.commands.build":           {Default: unset("none")},
 	"workflows.*.commands.test":            {Default: unset("none")},
 	"workflows.*.commands.lint":            {Default: unset("none")},
+	"workflows.*.commands.preflight":       {Default: unset("none")},
 	"workflows.*.commands.fix":             {Default: unset("none")},
 	"workflows.*.commands.render":          {Default: unset("none")},
 	"workflows.*.commands.probe":           {Default: unset("none")},

@@ -256,6 +256,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.fix", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.render", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.probe", In: InProfile | InRepo, Why: whyKept},
+	{Key: "workflows.*.commands.preflight", In: InRepo, Why: "a repository's list replaces its profile's, so a profile's checks could be dropped; the project's own list is the top-level preflight"},
 	{Key: "workflows.*.commands.rerun_failed", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
@@ -342,7 +343,7 @@ var Scopes = []ScopeRow{
 	{Key: "security.patterns", In: InProject | InRepo, Why: whyKept},
 }
 
-// ExecutableKeys are the profile keys whose values run as shell, or control
+// ExecutableKeys are the profile and repository keys whose values run as shell, or control
 // whether shell a profile already describes runs, in the job or in the
 // image build (decision L7): a publish that changes one needs
 // --executable-changes. image.skip_build_scripts going from true to false
@@ -369,6 +370,9 @@ var Scopes = []ScopeRow{
 // build; going from false to true is reported too (the owner's ruling: a
 // direction being safer is not a reason to leave it ungated).
 //
+// commands.preflight is a repository's key alone; it is listed because this
+// list gates a repository's own write too.
+//
 // commands.test covers a sharded test twice: its value is the shards' run
 // joined (so a change to a shard's run moves it), and each shard's own
 // rerun_failed is reported under its own label beside it (ShardRerunExecutableKey),
@@ -376,7 +380,7 @@ var Scopes = []ScopeRow{
 // shard's when: alone adds no executable and is not here.
 var ExecutableKeys = []string{
 	"workflows.*.commands.build", "workflows.*.commands.test", "workflows.*.commands.lint", "workflows.*.commands.fix",
-	"workflows.*.commands.render", "workflows.*.commands.probe",
+	"workflows.*.commands.render", "workflows.*.commands.probe", "workflows.*.commands.preflight",
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
 	"workflows.*.cache.warm",

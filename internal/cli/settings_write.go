@@ -590,18 +590,19 @@ func settingsRewriteList(old []byte, block, name string, values []string, proxy 
 	return next, nil
 }
 
-// settingsCommandKeys are the six keys of a commands: block whose value is a
+// settingsCommandKeys are the keys of a commands: block whose value is a
 // command — a list at version 2, a string at version 1 — mirroring
 // config.commandKeys. The block's other two keys (rerun_failed, reports) keep
 // the shapes R2 leaves them, so they are not commands: the read prints them as
 // the text they are.
 var settingsCommandKeys = map[string]bool{
 	"build": true, "test": true, "lint": true, "fix": true, "render": true, "probe": true,
+	"preflight": true,
 }
 
 // settingsCommandLeaf is the command a path names, and whether it names one: the
-// twelve keys R5 gives the list form — a workflow's six commands and a profile's
-// six, in the two spellings a path has (workflows.<name>.commands.<key> in a
+// keys R5 gives the list form — a workflow's commands and a profile's, in the
+// two spellings a path has (workflows.<name>.commands.<key> in a
 // repository's file, profiles.<name>.commands.<key> in the project layer, which
 // a registry row spells layer.profiles.<key>). The key is the answer and not a
 // membership of settingsGenericKeys: that allowlist also holds rerun_failed and

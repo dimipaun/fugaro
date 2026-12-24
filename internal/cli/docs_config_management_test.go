@@ -506,9 +506,11 @@ const (
 //
 // T7 of docs/test-selector/ is the last mover, by eight rows and by one: the
 // test-selector craft's keys, `crafts.test-selector.max_output_tokens` named.
+//
+// The preflight work adds one row, named: `workflows.*.commands.preflight`.
 const (
-	cfmRegistryRows   = 620
-	cfmAllowlistNamed = 145
+	cfmRegistryRows   = 621
+	cfmAllowlistNamed = 146
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

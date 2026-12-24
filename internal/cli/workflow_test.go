@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -728,5 +729,29 @@ func TestWorkflowAddWritesTheCheckoutThePathNames(t *testing.T) {
 	}
 	if readFileString(t, filepath.Join(remembered, "fugaro.yaml")) != rememberedBefore {
 		t.Error("the write landed in a remembered clone of the repository that was not the one named")
+	}
+}
+
+// TestSettingsSetRepoPreflightNeedsExecutableChanges: preflight runs as shell in
+// every run, so a repository write of it is the owner's, and lands as a list.
+func TestSettingsSetRepoPreflightNeedsExecutableChanges(t *testing.T) {
+	settingsWriteHome(t)
+	path := settingsWriteCheckout(t, "version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web:\n    commands:\n      test: [make test]\n")
+	before := readFileString(t, path)
+	args := []string{"settings", "set", "workflows.web.commands.preflight", "java -version", "--layer", "repo"}
+
+	out, _, err := execute(t, args...)
+	if err == nil || !strings.Contains(err.Error(), "--executable-changes") || !strings.Contains(out, "workflows.web.commands.preflight") {
+		t.Fatalf("err = %v, output:\n%s", err, out)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the refused write changed fugaro.yaml")
+	}
+	if out, _, err := execute(t, append(args, "--executable-changes")...); err != nil {
+		t.Fatalf("refused with the flag: %v\n%s", err, out)
+	}
+	cfg, ps := config.Parse([]byte(readFileString(t, path)))
+	if len(ps) != 0 || !slices.Equal(cfg.Workflows["web"].Commands.Preflight, []string{"java -version"}) {
+		t.Errorf("problems %v, file:\n%s", ps, readFileString(t, path))
 	}
 }
