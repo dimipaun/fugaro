@@ -221,8 +221,14 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 		warn:     warn,
 		launched: &launchInFlight{},
 		// One set for this project's daemon, so one project's outage holds
-		// nothing of another's. HL1 gives it a store.
-		breakers: &orchestrator.Breakers{Forge: func(repo string) orchestrator.Dependency {
+		// nothing of another's. It runs on the database's clock, which the
+		// health node's times and a reset request are read against.
+		breakers: &orchestrator.Breakers{Now: func() time.Time {
+			if now, ok := db.ServerNow(); ok {
+				return now
+			}
+			return time.Now()
+		}, Store: orchestrator.NewDaemonHealth(db, id, lease, db.ServerNow), Forge: func(repo string) orchestrator.Dependency {
 			if env.repoProvider(repo, nil) == gitprov.KindBitbucket {
 				return orchestrator.DepBitbucket
 			}
@@ -1343,8 +1349,10 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			fmt.Fprintf(d.warn, "orchestrator %s: the plans could not be listed, so this cycle works the nodes it worked last: %s\n",
 				safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
+		d.resetBreakers(ctx)
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
+		d.writeHealth(ctx, err)
 		if err := d.desktop.Breakers(ctx, d.breakers.Snapshot()); err != nil {
 			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
@@ -1371,6 +1379,28 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			}
 			return err
 		}
+	}
+}
+
+// resetBreakers applies what `orchestrator breaker reset` asked for.
+func (d *orchestratorDaemon) resetBreakers(ctx context.Context) {
+	req, err := orchestrator.ReadHealthReset(ctx, d.db, d.id)
+	if err != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the reset requests could not be read: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		return
+	}
+	d.breakers.Reset(req)
+}
+
+// writeHealth says what the cycle came to in the health node. A lost lease is
+// the loop's to say, and a stopping daemon writes nothing.
+func (d *orchestratorDaemon) writeHealth(ctx context.Context, cycleErr error) {
+	if ctx.Err() != nil || errors.Is(cycleErr, orchestrator.ErrLeaseLost) {
+		return
+	}
+	h := orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow)
+	if err := h.Cycle(ctx, cycleErr, d.tick.States(), d.breakers.Known()); err != nil && !errors.Is(err, orchestrator.ErrLeaseLost) {
+		fmt.Fprintf(d.warn, "orchestrator %s: the health node was not written: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 	}
 }
 

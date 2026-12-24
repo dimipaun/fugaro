@@ -373,6 +373,9 @@
               "state": {
                 "type": "string"
               },
+              "kind": {
+                "type": "string"
+              },
               "opened_at": {
                 "type": "string"
               },

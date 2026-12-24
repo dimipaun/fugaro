@@ -353,9 +353,10 @@ func (s *Supervisor) haltPhase(day *int64) phase {
 	}
 }
 
-// orchestratorPoll is how often the orchestrator is read: well inside the three
-// minutes its line turns on, and a whole-state read is not cheap.
-const orchestratorPoll = 30 * time.Second
+// OrchestratorPoll is how often the orchestrator is read: well inside the three
+// minutes its line turns on, and a whole-state read is not cheap. A var so a
+// test need not wait it out.
+var OrchestratorPoll = 30 * time.Second
 
 // OrchestratorSource reads the orchestrator on its own goroutine, so no frame
 // waits on the network. A failed read keeps the last good one, which
@@ -372,10 +373,10 @@ func StartOrchestrator(ctx context.Context, db *rtdb.Client, id string) *Orchest
 	o.wg.Add(1)
 	go func() {
 		defer o.wg.Done()
-		t := time.NewTicker(orchestratorPoll)
+		t := time.NewTicker(OrchestratorPoll)
 		defer t.Stop()
 		for {
-			rctx, cancel := context.WithTimeout(ctx, orchestratorPoll/3)
+			rctx, cancel := context.WithTimeout(ctx, max(OrchestratorPoll/3, 5*time.Second))
 			now, ok := db.ServerNow()
 			if !ok {
 				now = time.Now().UTC()

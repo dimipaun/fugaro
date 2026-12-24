@@ -267,3 +267,24 @@ func TestBreakerHoldsOnlyItsDependencyResume(t *testing.T) {
 		t.Errorf("held %d, resumed %v, %s", rep.Held, launcher.asked, rep.Outcome)
 	}
 }
+
+// TestBreakerRestoreAndSave: a stored retry time cannot hold a dependency past
+// the longest cool-off, and a saved set is not written again.
+func TestBreakerRestoreAndSave(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	store := &memBreakers{}
+	_ = store.SaveBreakers(context.Background(), orchestrator.BreakerSet{"github": {State: "open", RetryAt: now.Add(24 * time.Hour), CoolOffSeconds: -5}})
+	b := &orchestrator.Breakers{Store: store, Now: func() time.Time { return now }}
+	b.Restore(context.Background())
+	got := b.Snapshot()["github"]
+	if !got.RetryAt.Equal(now.Add(15*time.Minute)) || got.CoolOffSeconds != 0 {
+		t.Fatalf("%+v", got)
+	}
+	b.Reset(orchestrator.HealthReset{Requested: map[string]time.Time{"github": now}})
+	b.Save(context.Background())
+	store.data = nil
+	b.Save(context.Background())
+	if store.data != nil {
+		t.Errorf("a saved set was written again: %s", store.data)
+	}
+}
