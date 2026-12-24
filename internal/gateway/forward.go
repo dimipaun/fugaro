@@ -639,7 +639,7 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request, rt route
 		refuse(http.StatusBadRequest, "invalid_request_error", "fugaro: "+err.Error())
 		return
 	}
-	st := s.enterStage()
+	st := s.enterStage(rt.side)
 	if st == nil {
 		refuse(http.StatusBadRequest, "invalid_request_error", "fugaro: no stage is running, so no model is allowed")
 		return
@@ -792,7 +792,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 
 	first, firstSent, err := s.upstreamRequest(ctx, r, rt, body)
 	if err != nil {
-		if s.serviceCall(rt) && errors.Is(err, errServiceUnidentified) {
+		if s.serviceCall(rt) && rt.side == "" && errors.Is(err, errServiceUnidentified) {
 			// C1.15 (service.go), D143: a service call this job cannot
 			// present its own identity on is a run the service cannot serve
 			// at all. The metadata server is the only place the job's ID
@@ -811,7 +811,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		return s.upstreamRequest(ctx, r, rt, body)
 	}, p.model, rt.provider != nil && !rt.provider.Served)
 	if err != nil {
-		if s.serviceCall(rt) && s.serviceUnreachable(w, s.base, r.Context()) {
+		if s.serviceCall(rt) && rt.side == "" && s.serviceUnreachable(w, s.base, r.Context()) {
 			// C1.15 (service.go), D2983: the call could not reach the
 			// credentials service. The run waits for it -- the answer written
 			// above ends the stage in flight -- and halts only once the bound
@@ -848,7 +848,26 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		return zeroOutcome(p.model, true), lost
 	}
 	*status = resp.StatusCode
-	if s.serviceCall(rt) {
+	if s.serviceCall(rt) && rt.side != "" {
+		// A side call never halts the run or ends the live stage on the
+		// service's answer: it is refused, and the next stage call meets
+		// whatever the service has to say.
+		if resp.StatusCode/100 != 2 {
+			*status = http.StatusBadGateway
+			writeError(w, http.StatusBadGateway, "api_error", "fugaro: the credentials service refused the side call ("+resp.Status+")")
+			return zeroOutcome(p.model, true), lost
+		}
+		served, probes, a, err := s.sideAnswer(resp.Header, rt.provider == nil)
+		if err != nil {
+			reserved.unparsed = true
+			s.logUsageUnparsed(p.model, rt.provider, "no_tier", nil)
+			*status = http.StatusBadGateway
+			writeError(w, http.StatusBadGateway, "api_error", "fugaro: the credentials service's answer to the side call is unreadable")
+			return reserved, lost
+		}
+		chain, *tier, *probed = a, served, probes
+		reserved.chain = chain
+	} else if s.serviceCall(rt) {
 		// C1.15 (service.go): what the service said about this call is read
 		// here, where it leaves the upstream and before a byte of it reaches
 		// the agent -- the tier the call settles by, the credential's name,

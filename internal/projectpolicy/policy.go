@@ -109,6 +109,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -989,6 +990,11 @@ type Policy struct {
 	// and the Version does not move: an older service refuses a local ticket.
 	LocalRuns *LocalRuns `json:"local_runs,omitempty"`
 
+	// OrchestratorDeadlines is how long the orchestrator's daemon lets an item
+	// stay in a state; nil is every default. A top-level key and not a member of
+	// the orchestrator block, which an older reader refuses whole (F23).
+	OrchestratorDeadlines *OrchestratorDeadlines `json:"orchestrator_deadlines,omitempty"`
+
 	// UnknownKeys lists the top-level keys of the node this Fugaro does not
 	// know, sorted. Decode fills it in and never writes it back (json:"-"):
 	// the keys are tolerated so that a policy a newer Fugaro wrote does not
@@ -1103,6 +1109,8 @@ var KnownTopLevelKeys = map[string]bool{
 	// credentials block is therefore left byte for byte what it decodes.
 	"pause":      true,
 	"local_runs": true,
+	// The orchestrator's deadlines: top-level for the reason pause is.
+	"orchestrator_deadlines": true,
 }
 
 // Budget is the ceiling a run is held to. An absent field is zero and means
@@ -2319,6 +2327,32 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		}
 		if !z.SetsNothing() {
 			p.Pause = &z
+		}
+	}
+
+	if draw, ok := doc["orchestrator_deadlines"]; ok && !IsNull(draw) {
+		names, err := objectMemberNames(draw)
+		if err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: orchestrator_deadlines: %w", err)
+		}
+		if err := checkMemberNames("orchestrator_deadlines", names, deadlineMembers); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: %w", err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(draw))
+		// The pause block's pair: a reader skips a member a later release
+		// added, a writer (DecodeStrict) refuses it.
+		if strict {
+			dec.DisallowUnknownFields()
+		}
+		var d OrchestratorDeadlines
+		if err := dec.Decode(&d); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: orchestrator_deadlines: %w", err)
+		}
+		if err := ValidOrchestratorDeadlines(&d); err != nil {
+			return nil, true, err
+		}
+		if d != (OrchestratorDeadlines{}) {
+			p.OrchestratorDeadlines = &d
 		}
 	}
 
@@ -4489,4 +4523,85 @@ func sortedKeys(m map[string]Price) []string {
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+// OrchestratorDeadlines is one duration per state of an orchestrator item; an
+// absent member is its default. Ask through the accessors, which are nil-safe.
+type OrchestratorDeadlines struct {
+	Ready string `json:"ready,omitempty" yaml:"ready,omitempty"`
+	// Running is added to the run's own time limit.
+	Running string `json:"running,omitempty" yaml:"running,omitempty"`
+	Review  string `json:"review,omitempty" yaml:"review,omitempty"`
+	Landing string `json:"landing,omitempty" yaml:"landing,omitempty"`
+}
+
+// The deadline of each state where the project states none.
+const (
+	DefaultReadyDeadline   = 15 * time.Minute
+	DefaultRunningGrace    = 15 * time.Minute
+	DefaultReviewDeadline  = 30 * time.Minute
+	DefaultLandingDeadline = 15 * time.Minute
+)
+
+var deadlineMembers = carrierMembers(reflect.TypeOf(OrchestratorDeadlines{}))
+
+// ReadyDeadline is how long an item may stay ready.
+func (d *OrchestratorDeadlines) ReadyDeadline() time.Duration {
+	if d == nil {
+		return DefaultReadyDeadline
+	}
+	return deadline(d.Ready, DefaultReadyDeadline)
+}
+
+// RunningDeadline is how long an item may stay running, for a run whose own
+// time limit is limit; a sum past the largest duration is that duration.
+func (d *OrchestratorDeadlines) RunningDeadline(limit time.Duration) time.Duration {
+	grace := DefaultRunningGrace
+	if d != nil {
+		grace = deadline(d.Running, DefaultRunningGrace)
+	}
+	if limit > math.MaxInt64-grace {
+		return math.MaxInt64
+	}
+	return limit + grace
+}
+
+// ReviewDeadline is how long an item may stay in review.
+func (d *OrchestratorDeadlines) ReviewDeadline() time.Duration {
+	if d == nil {
+		return DefaultReviewDeadline
+	}
+	return deadline(d.Review, DefaultReviewDeadline)
+}
+
+// LandingDeadline is how long an item may stay landing.
+func (d *OrchestratorDeadlines) LandingDeadline() time.Duration {
+	if d == nil {
+		return DefaultLandingDeadline
+	}
+	return deadline(d.Landing, DefaultLandingDeadline)
+}
+
+func deadline(value string, def time.Duration) time.Duration {
+	if v, err := config.ParseDuration(value); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+// ValidOrchestratorDeadlines refuses a written member that is not a positive
+// duration.
+func ValidOrchestratorDeadlines(d *OrchestratorDeadlines) error {
+	if d == nil {
+		return nil
+	}
+	for _, m := range []struct{ name, value string }{{"ready", d.Ready}, {"running", d.Running}, {"review", d.Review}, {"landing", d.Landing}} {
+		if m.value == "" {
+			continue
+		}
+		if v, err := config.ParseDuration(m.value); err != nil || v <= 0 {
+			return fmt.Errorf("projectpolicy: orchestrator_deadlines.%s: %q is not a positive duration such as 15m", m.name, m.value)
+		}
+	}
+	return nil
 }

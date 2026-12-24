@@ -634,6 +634,14 @@ type Server struct {
 	granted       pricing.Micros // lease: the sum of what the lease granted, less what was released
 	flight        *topUp         // lease: the top-up in flight, if any
 	stage         *stageState
+	// side is the side call's stage, if one is open (BeginSide). It lives
+	// beside stage and never replaces it.
+	side *stageState
+	// sideTokens is every side token issued: one that is no longer open is
+	// refused, never served as the live stage.
+	sideTokens map[string]bool
+	// sideReserved is the part of reserved that side calls hold under a lease.
+	sideReserved pricing.Micros
 	// unreachableSince is when the outage the run is in began, for the service
 	// its calls go to (D2983): the first call that could not reach it. An
 	// answer of the service's own clears it (noteServiceReached, service.go) —
@@ -674,6 +682,11 @@ type stageState struct {
 	// agents is the agent IDs the stage's calls carried so far, so the
 	// report can count them distinctly; the report's Agents is its size.
 	agents map[string]struct{} // guarded by Server.mu
+	// side marks BeginSide's stage, and token is the credential its calls
+	// carry. No budget or service refusal of such a call halts the run or
+	// stops a stage.
+	side  bool
+	token string
 }
 
 // Start listens on 127.0.0.1 on a free port and serves until Close. The
@@ -693,9 +706,9 @@ func Start(ctx context.Context, o Options) (*Server, error) {
 		o.Upstream = o.Workspace.upstream()
 	}
 	o.Routes = copyRoutes(o.Routes)
-	var tok [32]byte
-	if _, err := rand.Read(tok[:]); err != nil {
-		return nil, fmt.Errorf("gateway: token: %w", err)
+	tok, err := newToken()
+	if err != nil {
+		return nil, err
 	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
@@ -706,7 +719,7 @@ func Start(ctx context.Context, o Options) (*Server, error) {
 		o:       o,
 		wsModel: wsModel,
 		log:     o.Log,
-		token:   hex.EncodeToString(tok[:]),
+		token:   tok,
 		url:     "http://" + ln.Addr().String(),
 		client:  upstreamClient(o.Client),
 		ln:      ln,
@@ -1042,7 +1055,17 @@ func copyMicros(by map[string]pricing.Micros) map[string]pricing.Micros {
 func (s *Server) BeginStage(st Stage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.stage = &stageState{st: st, agents: map[string]struct{}{}, rep: StageReport{
+	s.stage = newStageState(st)
+	// The stage is begun before a limit sees it: a limit that keeps per-stage
+	// state of its own is told which stage it is now about, and the reports
+	// of the stages before it are handed over as the gateway holds them.
+	if l := s.o.StageLimit; l != nil {
+		l.Begin(StageLimitView{Stage: st, Ended: s.ended, Ledger: s.ledgerLocked()})
+	}
+}
+
+func newStageState(st Stage) *stageState {
+	return &stageState{st: st, agents: map[string]struct{}{}, rep: StageReport{
 		ByTier:     map[string]pricing.Micros{},
 		ByModel:    map[string]pricing.Micros{},
 		ByRoute:    map[string]pricing.Micros{},
@@ -1052,12 +1075,47 @@ func (s *Server) BeginStage(st Stage) {
 		TableHiBy:  map[string]pricing.Micros{},
 		TokensBy:   map[string]pricing.Usage{},
 	}}
-	// The stage is begun before a limit sees it: a limit that keeps per-stage
-	// state of its own is told which stage it is now about, and the reports
-	// of the stages before it are handed over as the gateway holds them.
-	if l := s.o.StageLimit; l != nil {
-		l.Begin(StageLimitView{Stage: st, Ended: s.ended, Ledger: s.ledgerLocked()})
+}
+
+func newToken() (string, error) {
+	var tok [32]byte
+	if _, err := rand.Read(tok[:]); err != nil {
+		return "", fmt.Errorf("gateway: token: %w", err)
 	}
+	return hex.EncodeToString(tok[:]), nil
+}
+
+// BeginSide opens a stage for one side call beside the running stage, which
+// keeps its models, cap and report. Calls carrying the returned token, and no
+// others, belong to it. It spends from the same cap as every stage, and a
+// refusal refuses the call alone: it never halts the run (a kill switch still
+// does) and never stops a stage. end waits for its calls, reports it to the
+// lease and returns its report. One side stage is open at a time.
+func (s *Server) BeginSide(st Stage) (token string, end func() StageReport, err error) {
+	token, err = newToken()
+	if err != nil {
+		return "", nil, err
+	}
+	state := newStageState(st)
+	state.side, state.token = true, token
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.side != nil {
+		return "", nil, errors.New("gateway: a side call is already open")
+	}
+	s.side = state
+	if s.sideTokens == nil {
+		s.sideTokens = map[string]bool{}
+	}
+	s.sideTokens[token] = true
+	return token, sync.OnceValue(func() StageReport {
+		s.mu.Lock()
+		s.side = nil
+		s.mu.Unlock()
+		rep := s.finishStage(state)
+		s.reportStage(rep)
+		return rep
+	}), nil
 }
 
 // EndStage stops allowing calls, waits (at most 30 s) for the stage's
@@ -1076,6 +1134,16 @@ func (s *Server) EndStage() StageReport {
 			TokensBy: map[string]pricing.Usage{},
 		}
 	}
+	rep := s.finishStage(st)
+	s.mu.Lock()
+	s.ended[st.st.Name] = rep
+	s.mu.Unlock()
+	s.reportStage(rep)
+	return rep
+}
+
+// finishStage waits for a closed stage's calls and returns its report.
+func (s *Server) finishStage(st *stageState) StageReport {
 	done := make(chan struct{})
 	go func() { st.calls.Wait(); close(done) }()
 	wait := endStageWait
@@ -1089,12 +1157,7 @@ func (s *Server) EndStage() StageReport {
 	case <-timer.C:
 		s.log.Warn("budget: stage ended with calls still in flight", "stage", st.st.Name)
 	}
-	rep := s.stageReport(st)
-	s.mu.Lock()
-	s.ended[st.st.Name] = rep
-	s.mu.Unlock()
-	s.reportStage(rep)
-	return rep
+	return s.stageReport(st)
 }
 
 func (s *Server) stageReport(st *stageState) StageReport {
@@ -1123,14 +1186,38 @@ func (s *Server) stageReport(st *stageState) StageReport {
 	return rep
 }
 
-// enterStage returns the running stage with one more call held, or nil.
-func (s *Server) enterStage() *stageState {
+// enterStage returns the running stage, or the open side stage, with one more
+// call held, or nil.
+func (s *Server) enterStage(side string) *stageState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stage != nil {
-		s.stage.calls.Add(1)
+	st := s.stage
+	if side != "" {
+		st = s.side
+		if st != nil && st.token != side {
+			st = nil
+		}
 	}
-	return s.stage
+	if st != nil {
+		st.calls.Add(1)
+	}
+	return st
+}
+
+// sideToken reads r's credential once against the side tokens: token is the
+// open side stage's when r carries it, and ended says r carries one that is
+// no longer open.
+func (s *Server) sideToken(r *http.Request) (token string, ended bool) {
+	got := r.Header.Values("x-api-key")
+	if len(got) != 1 {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.side != nil && subtle.ConstantTimeCompare([]byte(got[0]), []byte(s.side.token)) == 1 {
+		return got[0], false
+	}
+	return "", s.sideTokens[got[0]]
 }
 
 // violationNow records what a stage asked for that isn't allowed, on the
@@ -1202,6 +1289,7 @@ type route struct {
 	// provider model can be sent to its own base instead (see withRoute).
 	path, query string
 	provider    *Route // the provider the model is routed to; nil: Options.Upstream
+	side        string // the side stage's token the call carries (BeginSide); "": a stage call
 }
 
 // ServeHTTP routes on URL.Path only; the raw query is forwarded as is.
@@ -1210,6 +1298,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.handlers.Done()
 	if r.URL.Path == "/api/hello" && r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
+		return
+	}
+	side, ended := s.sideToken(r)
+	if ended {
+		writeError(w, http.StatusUnauthorized, "authentication_error", "fugaro: the side call is over")
 		return
 	}
 	var rt route
@@ -1227,7 +1320,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found_error", "fugaro: the budget gateway doesn't serve "+r.Method+" "+logValue(p))
 			return
 		}
-		if !s.authorized(r) {
+		if !s.authorized(r) && side == "" {
 			writeError(w, http.StatusUnauthorized, "authentication_error", "fugaro: the gateway token is missing or wrong")
 			return
 		}
@@ -1239,6 +1332,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found_error", "fugaro: "+why)
 			return
 		}
+	}
+	rt.side = side
+	if side != "" && rt.count {
+		writeError(w, http.StatusNotFound, "not_found_error", "fugaro: a side call has no token count")
+		return
 	}
 	if msg, halted := s.refusalNow(); halted {
 		writeHalt(w, msg)

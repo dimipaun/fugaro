@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -710,7 +712,45 @@ func (s *Server) labelUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 		attrs = append(attrs, "status", se.Status)
 	}
 	s.log.Warn("credsvc: "+what, attrs...)
-	s.refuseLabel(ctx, w, caller, repository, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelGitHub.Error())
+	s.refuseLabelUpstream(ctx, w, caller, repository, credential, ErrLabelGitHub.Error(), err)
+}
+
+// refuseLabelUpstream is refuseLabel for a failed call to the code host.
+func (s *Server) refuseLabelUpstream(ctx context.Context, w http.ResponseWriter, caller, repository, credential, message string, err error) {
+	if aerr := s.auditLabel(ctx, caller, repository, credential, ErrorStateUnavailable, reasonUpstream); aerr != nil {
+		s.log.Error("credsvc: a refused label call could not be audited", "error", aerr)
+	}
+	we := upstreamWireError(err, message)
+	we.Reason = string(reasonUpstream)
+	relayRetryAfter(w, err)
+	WriteWireError(w, StatusUnavailable, we)
+}
+
+// relayRetryAfter passes the code host's wait on: a count of seconds only, so
+// no text of the host's leaves this service.
+func relayRetryAfter(w http.ResponseWriter, err error) {
+	var se *httpjson.StatusError
+	if errors.As(err, &se) {
+		if n, perr := strconv.Atoi(se.RetryAfter); perr == nil && n > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(n))
+		}
+	}
+}
+
+// upstreamWireError classes a refusal as the code host's only where the host
+// answered or the call to it failed, so a caller can tell it from this
+// service's own state.
+func upstreamWireError(err error, message string) WireError {
+	we := WireError{Error: ErrorStateUnavailable, Message: message}
+	var se *httpjson.StatusError
+	var ue *url.Error
+	switch {
+	case errors.As(err, &se):
+		we.Class, we.UpstreamStatus = ClassUpstream, se.Status
+	case errors.As(err, &ue):
+		we.Class = ClassUpstream
+	}
+	return we
 }
 
 // labelCorroborate is F17's whole answer, and it is why a write carries a run

@@ -36,6 +36,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // Issues is the issue capability as the daemon's own library holds it: the open
@@ -225,7 +227,7 @@ func (s *ServiceIssues) call(ctx context.Context, req IssueRequest) (IssueAnswer
 	httpReq.Header.Set("Authorization", "Bearer "+id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
-		return IssueAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrIssue)
+		return IssueAnswer{}, fmt.Errorf("%w: %w", ErrIssue, httpjson.Unreachable(ctx))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIssueAnswerBytes+1))
@@ -248,7 +250,7 @@ func (s *ServiceIssues) call(ctx context.Context, req IssueRequest) (IssueAnswer
 		if req.Action == IssueActionGet && resp.StatusCode == IssueGoneStatus {
 			return IssueAnswer{}, fmt.Errorf("%w: the service answered %d%s", ErrIssueGone, resp.StatusCode, refusalCode(data))
 		}
-		return IssueAnswer{}, fmt.Errorf("%w: the service answered %d%s", ErrIssue, resp.StatusCode, refusalCode(data))
+		return IssueAnswer{}, fmt.Errorf("%w: the service answered %w%s", ErrIssue, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data))
 	}
 	var ans IssueAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {

@@ -202,7 +202,7 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	info, err := provider.PullRequest(ctx, call.req.Number)
 	if err != nil {
 		s.log.Warn("credsvc: the Bitbucket pull request of a label read could not be read", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
+		s.refuseLabelUpstream(ctx, w, caller, host.slug, credential, ErrLabelBitbucket.Error(), err)
 		return
 	}
 	// No labels, and the field is present and empty rather than absent: "this

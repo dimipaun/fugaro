@@ -1709,6 +1709,18 @@
         "orchestrator_daemon": {
           "default": "unset = false: this machine's daemon does not drive this project"
         },
+        "orchestrator_deadlines.ready": {
+          "default": "unset = 15m: how long an item may stay ready (projectpolicy.DefaultReadyDeadline)"
+        },
+        "orchestrator_deadlines.running": {
+          "default": "unset = 15m: added to the run's own time limit (projectpolicy.DefaultRunningGrace)"
+        },
+        "orchestrator_deadlines.review": {
+          "default": "unset = 30m: how long an item may stay in review (projectpolicy.DefaultReviewDeadline)"
+        },
+        "orchestrator_deadlines.landing": {
+          "default": "unset = 15m: how long an item may stay landing (projectpolicy.DefaultLandingDeadline)"
+        },
         "orchestrator_enabled": {
           "default": "unset = true: the project's daemon launches runs, and a written false hands orchestration back to the person and their agent"
         },
@@ -2050,6 +2062,15 @@
         },
         "workflows.*.inputs.max_total_bytes": {
           "default": "unset = the built-in cap"
+        },
+        "workflows.*.test_selection.final_budget": {
+          "default": "unset = 30m or loop_budget if longer, when test_selection is set"
+        },
+        "workflows.*.test_selection.full_ci.workflow": {
+          "default": "unset = none"
+        },
+        "workflows.*.test_selection.loop_budget": {
+          "default": "unset = 10m, when test_selection is set"
         },
         "workflows.*.job_profile": {
           "default": "unset = the project policy's default job profile"

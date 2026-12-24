@@ -394,6 +394,10 @@ var yamlMeta = map[string]Row{
 	"workflows.*.inputs.max_bytes":          {Default: unset("the built-in cap")},
 	"workflows.*.inputs.max_total_bytes":    {Default: unset("the built-in cap")},
 
+	"workflows.*.test_selection.loop_budget":      {Default: unset("10m, when test_selection is set")},
+	"workflows.*.test_selection.final_budget":     {Default: unset("30m or loop_budget if longer, when test_selection is set")},
+	"workflows.*.test_selection.full_ci.workflow": {Default: unset("none")},
+
 	"followup.trusted":      {Default: unset("nobody")},
 	"followup.allow_public": {Default: unset("false")},
 
@@ -637,6 +641,8 @@ const (
 	// the model `fugaro troubleshoot` starts, so it is where the key that
 	// chooses that model is stated (D1607).
 	docDiagnose = "docs/troubleshooting-for-agents.md"
+	// docReliability states the orchestrator's deadlines.
+	docReliability = "docs/orchestrator-reliability/spec.md"
 	// docOrchestrator is the document that states the orchestrator daemon's
 	// guardrails. It is the work's plan rather than a spec because the guardrail
 	// keys are stated there and nowhere else yet (D1239, D1234): a spec of the
@@ -1437,6 +1443,12 @@ var localRows = []Row{
 	locLocal("pause.wait_in_job", "5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)", "settings set", docRouting),
 	locLocal("pause.min_pause", "30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)", "settings set", docRouting),
 	locLocal("pause.max_pause", "6h: the longest one chain may stay paused in total, and a reset beyond it halts the run at once (projectpolicy.DefaultMaxPause, D3187)", "settings set", docRouting),
+	// How long the orchestrator's daemon lets an item stay in a state: local-only
+	// for the pause rows' reason, and copied onto the node by the publish.
+	locLocal("orchestrator_deadlines.ready", "15m: how long an item may stay ready (projectpolicy.DefaultReadyDeadline)", "settings set", docReliability),
+	locLocal("orchestrator_deadlines.running", "15m: added to the run's own time limit (projectpolicy.DefaultRunningGrace)", "settings set", docReliability),
+	locLocal("orchestrator_deadlines.review", "30m: how long an item may stay in review (projectpolicy.DefaultReviewDeadline)", "settings set", docReliability),
+	locLocal("orchestrator_deadlines.landing", "15m: how long an item may stay landing (projectpolicy.DefaultLandingDeadline)", "settings set", docReliability),
 
 	loc("project_secrets.*.allow_data_to", "nobody", "secrets", docSetup),
 	loc("project_secrets.*.proxy", "none: an entry that says nothing about the switch is the state `fugaro update` turns on, and a written false is a hold it never lifts", "secrets", docSetup),
