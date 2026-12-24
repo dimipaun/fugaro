@@ -79,6 +79,7 @@ var Indexes = []string{
 	"slug_pr_updated_at",
 	"slug_requested_by_updated_at",
 	"slug_batch_updated_at",
+	"__name__",
 }
 
 // IndexAddress is one of Indexes' addresses in the Firebase root's state
