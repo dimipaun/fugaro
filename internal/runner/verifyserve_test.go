@@ -43,6 +43,18 @@ func (f *servedFixture) seen() string {
 	return strings.Join(f.events, ",")
 }
 
+// socketDir is a temp dir with a short path: a unix socket's is limited to 104
+// bytes on macOS, and t.TempDir holds the test's name.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func newServed(t *testing.T, test string, shards ...verify.Shard) *servedFixture {
 	t.Helper()
 	testutil.IsolateGit(t)
@@ -50,12 +62,7 @@ func newServed(t *testing.T, test string, shards ...verify.Shard) *servedFixture
 	parent := t.TempDir()
 	repoDir := filepath.Join(parent, "repo")
 	testutil.Git(t, parent, "clone", "--quiet", remote, repoDir)
-	// Short: a unix socket path has a small limit.
-	state, err := os.MkdirTemp("", "vs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(state) })
+	state := socketDir(t)
 	if err := os.MkdirAll(filepath.Join(state, "verify"), 0o755); err != nil {
 		t.Fatal(err)
 	}
