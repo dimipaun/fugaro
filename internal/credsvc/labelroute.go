@@ -517,7 +517,7 @@ func labelCallNamed(req creds.LabelRequest) (labelCall, error) {
 //   - the repository, resolved through the installation's two inventories, which
 //     is also where the host is decided and where the credential the line names
 //     is (labelHostOf, labelCredential): the GitHub inventory first and the
-//     Bitbucket one after it, an ambiguous name refused, and the App ID's
+//     Bitbucket one after it, a name both hold settled by the App ID, whose
 //     presence held to what the host takes (a GitHub call names one, a
 //     Bitbucket call names none, D2736).
 //   - the acts a Bitbucket repository cannot answer, refused as unsupported
@@ -576,7 +576,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	host, err := s.labelHostOf(ctx, s.cfg.Policy, call.req.Repository)
+	host, err := s.labelHostOf(ctx, s.cfg.Policy, call.req.Repository, call.req.AppID)
 	if err != nil {
 		if bodyRepoFault(err) != nil {
 			s.refuseLabel(ctx, w, caller, "", credential, StatusUnavailable, ErrorStateUnavailable, err.Error())
