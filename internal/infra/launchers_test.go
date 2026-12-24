@@ -381,3 +381,29 @@ func TestIntakeClassIsTheLaunchersAndThePeoplesListAsOne(t *testing.T) {
 		t.Errorf("LauncherAccountsOf on a document with no key = %v, want none", none)
 	}
 }
+
+// TestSetRosterWritesWhatInstallationVarsDoes: a retry's document with the lists
+// replaced is the one a fresh render of those lists gives.
+func TestSetRosterWritesWhatInstallationVarsDoes(t *testing.T) {
+	render := func(launchers, operators []string) []byte {
+		t.Helper()
+		vars, err := InstallationVars(InstallationSpec{Launchers: launchers, Operators: operators})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vars
+	}
+	before := render([]string{"user:ops@example.com"}, []string{"user:root@example.com"})
+	for _, l := range []struct{ launchers, operators []string }{
+		{[]string{"group:eng@example.com"}, []string{"user:root@example.com"}},
+		{nil, nil},
+	} {
+		got, err := SetRoster(before, l.launchers, l.operators)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := render(l.launchers, l.operators); string(got) != string(want) {
+			t.Errorf("SetRoster(%v, %v) = %s, want %s", l.launchers, l.operators, got, want)
+		}
+	}
+}

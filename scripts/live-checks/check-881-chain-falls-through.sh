@@ -32,9 +32,8 @@
 #                  pattern beats a prefix, a longer prefix beats a shorter
 #                  (D3172) — and the row names every pattern that matched, so
 #                  you can see the choice. A chain that does not start with the
-#                  launcher's pool, or that names no source after it (D3180
-#                  refuses such a chain), is a STOP: there is no fall-through
-#                  to measure.
+#                  launcher's pool, or that names no source after it, is a
+#                  STOP: there is no fall-through to measure.
 #   budget         `fugaro budget show --json`: the project's mode is `enforce`
 #                  and the repository has an effective per-run cap. R17 requires
 #                  both before a chain that names a paid source after a pool may
@@ -716,7 +715,7 @@ step_table() {
     stop "the chain for ${MODEL} does not start with the launcher's pool"
   fi
   if [ -z "$second" ]; then
-    fact table FAIL "the entry that wins for ${MODEL} is '${pattern}' and its chain names no source after the launcher's pool${between}: D3180 refuses such a chain (a chain of only the launcher's pool is refused with the fix), so there is no key to fall through to and nothing this check could measure. Put a source after it: 'fugaro routing set <pattern> launcher-pool anthropic'"
+    fact table FAIL "the entry that wins for ${MODEL} is '${pattern}' and its chain names no source after the launcher's pool${between}: there is no key to fall through to and nothing this check could measure. Put a source after it: 'fugaro routing set <pattern> launcher-pool anthropic'"
     stop "the chain for ${MODEL} names no source after the launcher's pool"
   fi
   if [ -n "$FIRST_POOL" ]; then

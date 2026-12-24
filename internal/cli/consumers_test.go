@@ -165,6 +165,16 @@ func TestEveryReaderDropsLiftedKeys(t *testing.T) {
 			}
 			return cfg, nil
 		}},
+		{"forgeRefConfig (a launch with no checkout)", func(t *testing.T) (*config.Config, []config.RetiredKeyNote) {
+			prev := readRepoConfigAtRef
+			readRepoConfigAtRef = func(context.Context, *cloudEnv, string, string) ([]byte, error) { return []byte(body), nil }
+			t.Cleanup(func() { readRepoConfigAtRef = prev })
+			cfg := forgeRefConfig(withoutCheckout(ctx), env, spec)
+			if cfg == nil {
+				t.Fatal("forgeRefConfig read no document at the forge")
+			}
+			return cfg, nil
+		}},
 		{"launchLevelsConfig (the launch's level gates)", func(t *testing.T) (*config.Config, []config.RetiredKeyNote) {
 			cfg := launchLevelsConfig(ctx, env, spec)
 			if cfg == nil {

@@ -3824,11 +3824,29 @@ func cascadeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *conf
 	if err != nil {
 		return nil
 	}
+	return resolvedRefConfig(env, spec, data)
+}
+
+func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Config {
 	out := runner.ResolveConfig(data, spec.ProjectLayer, env.lc.Name, spec.BaseBranch)
 	if out.LayerErr != nil || len(out.Problems) > 0 {
 		return nil
 	}
 	return out.Cfg
+}
+
+// forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
+// document, read at the forge as the job decision reads it. Only
+// slipCredentialNames asks it.
+func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
+	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
+		return nil
+	}
+	data, err := readRepoConfigAtRef(ctx, env, spec.Repo, spec.Ref)
+	if err != nil {
+		return nil
+	}
+	return resolvedRefConfig(env, spec, data)
 }
 
 // defaultBranchPolicyLayer is the default branch's policy as the run reads it:
@@ -6522,6 +6540,11 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
+// grantIdentityKey carries the identity a grant call presents in place of
+// slipIdentity's: a daemon's resume, whose ask is its own and not its operator's
+// (D3189).
+type grantIdentityKey struct{}
+
 // maxSlipRefusalBytes holds a whole refusal: the multiple-pool one lists every
 // pool name beside a message of up to 8 KiB, and a cut body does not decode.
 const maxSlipRefusalBytes = 1 << 20
@@ -6544,13 +6567,19 @@ type noPoolError struct{ line string }
 
 func (e *noPoolError) Error() string { return e.line }
 
-// noSlipRefusal refuses a launch that requires a pool and cannot have a slip.
+// noSlipError refuses a launch that requires a pool and cannot have a slip.
+type noSlipError struct{ cause string }
+
+func (e *noSlipError) Error() string {
+	return "this run can only use your own pool and got no slip: " + e.cause
+}
+
 func noSlipRefusal(cause string) error {
-	return userErr("this run can only use your own pool and got no slip: %s", oneLine(cause))
+	return userErr("%w", &noSlipError{oneLine(cause)})
 }
 
 // slipGrantOverService is the grant call: it presents the launcher's own
-// identity token to the grant route and reads the slip's id out of the answer.
+// identity token (or grantIdentityKey's) to the grant route and reads the slip's id out of the answer.
 //
 // Nothing here can put a value a caller sent into an error: the identity token
 // is never formatted into one, the request body is the launcher's own names,
@@ -6562,7 +6591,11 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if err := checkSlipServiceURL(serviceURL); err != nil {
 		return credsvc.SlipGrantResponse{}, err
 	}
-	identity, err := slipIdentity(ctx, serviceURL)
+	mint, ok := ctx.Value(grantIdentityKey{}).(func(context.Context, string) (personMint, error))
+	if !ok {
+		mint = slipIdentity
+	}
+	identity, err := mint(ctx, serviceURL)
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, err
 	}
@@ -6763,6 +6796,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	}
 	sctx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
 	defer cancel()
+	if spec.Resumes != "" && env.identity != nil {
+		sctx = context.WithValue(sctx, grantIdentityKey{}, env.presentedIdentity())
+	}
 	ans, err := slipGrant(sctx, serviceURL, req)
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
@@ -6837,7 +6873,8 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 // when it can: the repository's own document could not be read at the run's ref
 // (only a file that exists there is a set of accesses, and this one is read
 // exactly as the run reads it — cascadeRefConfig, the ref out of the launcher's
-// checkout, which is the document the run clones and resolves its crafts from),
+// checkout, or forgeRefConfig where there is none, which is the document the run
+// clones and resolves its crafts from),
 // or it names an access no layer of this installation holds (craft.Resolve's
 // own verdict, which its caller here keeps rather than drops). The caller asks
 // for no slip then, because the names it would send are the slip's allow-list
@@ -6856,7 +6893,18 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 // about which of a pool's members to skip (D1626, MC5), and it changes no
 // access.
 func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([]string, string) {
+	if env.noSlip != "" {
+		return nil, env.noSlip
+	}
 	co := cascadeRefConfig(ctx, env, spec)
+	if co == nil {
+		if co = forgeRefConfig(ctx, env, spec); co != nil &&
+			len(chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
+			// The service refuses every call of a slip that covers no source,
+			// where a run with no slip is served the project's own.
+			return nil, "no source of its models can be named without a checkout"
+		}
+	}
 	if co == nil {
 		return nil, "fugaro.yaml cannot be read at this run's ref: run from a checkout of the repository that has it"
 	}

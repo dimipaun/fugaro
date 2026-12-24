@@ -1024,6 +1024,15 @@ func TestTheDaemonLogsASkippedRepository(t *testing.T) {
 	}
 }
 
+func TestTheDaemonLogsAHeldPool(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+	d.report(orchestrator.Report{Outcome: orchestrator.CycleInFlight, HeldErrs: []error{errors.New("you have no pool")}}, nil)
+	if !strings.Contains(out.String(), "orchestrator fugaro~night: launches wait: you have no pool\n") {
+		t.Errorf("the daemon printed %q, want the cause of the hold", out.String())
+	}
+}
+
 // claimPathOf is one claim node's path, through the package's own builder: a
 // path a test spelled itself could name a node the package never writes.
 func claimPathOf(t *testing.T, ref orchestrator.ItemRef) string {
