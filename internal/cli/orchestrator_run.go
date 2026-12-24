@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -294,9 +295,8 @@ type orchestratorDaemon struct {
 	orchestratorOff bool
 	out             io.Writer
 	warn            io.Writer
-	// outputLock is what keeps the two a single stream once the local endpoint
-	// is up: see sealOutput.
-	outputLock *sync.Mutex
+	// log is what the two streams write through: see sealOutput.
+	log *daemonLog
 	// endpoint is the local endpoint this daemon serves and the registry file
 	// that tells a reader on this machine where it is, nil while none is
 	// running: the daemon is the process that starts and stops it (CG13b).
@@ -337,37 +337,22 @@ func (d *orchestratorDaemon) close() {
 	}
 }
 
-// sealOutput gives the daemon's two streams one lock, once, for the daemon's
-// life.
-//
-// From the moment the local endpoint is served the warning stream has a second
-// writer: the endpoint reports a request it refused from that connection's own
-// goroutine, while this daemon writes its lines from its loop (CG13b). An
-// io.Writer promises nothing about two goroutines at once, and a test's own
-// buffer promises even less. The streams are wrapped here rather than where the
-// endpoint is started because the run view and the launcher capture these two
-// writers when the first tick is built, before any endpoint exists, and a line
-// they write must be serialised against the endpoint's as well.
+// sealOutput puts the daemon's two streams behind its log, once, for the
+// daemon's life: every line is stamped, a repeat is counted, and one lock
+// serialises the loop with the endpoint's connection goroutines (CG13b). It runs
+// before the first tick is built, because the run view and the launcher capture
+// these two writers then.
 func (d *orchestratorDaemon) sealOutput() {
-	if d.outputLock != nil {
+	if d.log != nil {
 		return
 	}
-	d.outputLock = new(sync.Mutex)
-	d.out = syncWriter{mu: d.outputLock, w: d.out}
-	d.warn = syncWriter{mu: d.outputLock, w: d.warn}
-}
-
-// syncWriter serialises writes to w, so the daemon's loop and the endpoint's
-// connection goroutines can share one stream.
-type syncWriter struct {
-	mu *sync.Mutex
-	w  io.Writer
-}
-
-func (s syncWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.w.Write(p)
+	project := d.id
+	if d.lc != nil && d.lc.Name != "" {
+		project = d.lc.Name
+	}
+	d.log = newDaemonLog(safetext.Field(project), time.Now)
+	d.out = d.log.writer(d.out)
+	d.warn = d.log.writer(d.warn)
 }
 
 // errLeaseHeld is "another daemon holds this project's lease", as a caller can
@@ -1232,7 +1217,13 @@ func (d *orchestratorDaemon) noteOrchestratorSwitch(on bool) {
 	if !off || was {
 		return
 	}
-	fmt.Fprintf(d.out, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	var line strings.Builder
+	fmt.Fprintf(&line, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	// A person turning it off again is news, not a repeat.
+	if d.log != nil {
+		d.log.forget(strings.TrimSuffix(line.String(), "\n"))
+	}
+	_, _ = io.WriteString(d.out, line.String())
 }
 
 // refreshCaps re-reads the daemon's guardrails before every cycle.
@@ -1543,7 +1534,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 			fmt.Fprintf(d.warn, "orchestrator %s: a cycle failed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
 	default:
-		fmt.Fprintf(d.out, "orchestrator %s: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
+		fmt.Fprintf(d.out, "orchestrator %s: cycle: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
 		// A judgement that failed is said and not raised: the cycle it was part
 		// of still folded its runs and still carries its items, and what a
 		// person reads here is that one case went unanswered — the fence was not
@@ -1588,7 +1579,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		// left them out and served every other repository. The line is short
 		// and carries no token — the read's own refusal is what a launch makes
 		// of it, not this log.
-		fmt.Fprintf(d.warn, "orchestrator %s: a repository was skipped, its fugaro.yaml could not be read: %s (%s)\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the repository %s was skipped, its fugaro.yaml could not be read: %s\n",
 			safetext.Field(d.id), safetext.Field(r.Repo), safetext.OneLine(r.Why))
 	}
 }

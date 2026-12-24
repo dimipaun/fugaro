@@ -150,9 +150,9 @@ type ServiceLabeler struct {
 	// installation with no GitHub App ask for the read at all.
 	//
 	// The host is this client's own fact and not something the call states: the
-	// service tells the two hosts apart by its two inventories and refuses a
-	// name both resolve, so a client that sent an App ID for a repository on
-	// this host would be refusing itself the read it exists for.
+	// service tells the two hosts apart by the project's policy, and by the App
+	// ID where it admits a name on both, so a client that sent an App ID for a
+	// repository on this host would be read as GitHub's or refused.
 	Bitbucket bool
 	// HTTP is the client the calls are made with; nil means this package's own
 	// hardened one (serviceCallClient: no redirects, no jar, a bounded
@@ -351,13 +351,28 @@ func (s *ServiceLabeler) call(ctx context.Context, req LabelRequest) (LabelAnswe
 		return LabelAnswer{}, fmt.Errorf("%w: the service's answer is larger than a label call's", ErrLabel)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return LabelAnswer{}, fmt.Errorf("%w: the service answered %w%s", ErrLabel, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data))
+		return LabelAnswer{}, fmt.Errorf("%w: the service answered %w%s%s", ErrLabel, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data), labelReason(data))
 	}
 	var ans LabelAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
 		return LabelAnswer{}, fmt.Errorf("%w: the service's answer is not a label call's", ErrLabel)
 	}
 	return ans, nil
+}
+
+// labelReasonRE is the shape of the route's refusal code. The words are not
+// listed, so a newer service's reason still shows, and anything else is dropped.
+var labelReasonRE = regexp.MustCompile(`^[a-z][a-z-]{0,31}$`)
+
+// labelReason is a refusal's reason code as the error carries it, or nothing.
+func labelReason(data []byte) string {
+	var e struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(data, &e) != nil || !labelReasonRE.MatchString(e.Reason) {
+		return ""
+	}
+	return " (" + e.Reason + ")"
 }
 
 // checkLabelCall refuses a call this client will not send, respelled from the

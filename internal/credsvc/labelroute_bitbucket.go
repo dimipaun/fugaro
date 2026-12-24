@@ -14,7 +14,7 @@ package credsvc
 //
 // Four things are the whole of this half's design:
 //
-//   - The repository's HOST is decided here, and never stated by the caller
+//   - The repository's HOST is decided here, from the project's policy
 //     (labelHostOf): the name the call carries is resolved against the GitHub
 //     inventory and then the Bitbucket one, because the two inventories are two
 //     slugs of one table and a name may be held by both. The App ID settles a
@@ -170,12 +170,12 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	credential := labelCredential(true)
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonBundleUnreadable, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
 	shared, found, err := s.cfg.Policy.Shared(ctx)
 	if err != nil || !found {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the project's published policy could not be read")
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonPolicyUnreadable, StatusUnavailable, ErrorStateUnavailable, "the project's published policy could not be read")
 		return
 	}
 	repo, _ := bodyRepoOf(gitprov.KindBitbucket, call.req.Repository)
@@ -184,10 +184,10 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	if err != nil {
 		var refusal *bbtokens.Refusal
 		if errors.As(err, &refusal) {
-			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
+			s.refuseLabel(ctx, w, caller, host.slug, credential, reasonNoToken, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
 			return
 		}
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonStateUnreadable, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
 		return
 	}
 	credential = string(name)
@@ -196,13 +196,13 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	})
 	if err != nil {
 		s.log.Warn("credsvc: the Bitbucket provider for a label read could not be built", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
 		return
 	}
 	info, err := provider.PullRequest(ctx, call.req.Number)
 	if err != nil {
 		s.log.Warn("credsvc: the Bitbucket pull request of a label read could not be read", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
+		s.refuseLabelUpstream(ctx, w, caller, host.slug, credential, ErrLabelBitbucket.Error(), err)
 		return
 	}
 	// No labels, and the field is present and empty rather than absent: "this

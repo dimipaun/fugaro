@@ -851,6 +851,9 @@ type WireError struct {
 	// and the message is another writer's sentence, written for an operator's
 	// log, which a command's output does not relay.
 	Class string `json:"class,omitempty"`
+	// Reason is the label route's refusal code (labelReason), also the one its
+	// audit line carries.
+	Reason string `json:"reason,omitempty"`
 	// UpstreamStatus is the status the code host answered with when the class
 	// is ClassUpstream, and absent when it answered nothing at all. It is a
 	// number and not a sentence: what the host said never leaves this service,
