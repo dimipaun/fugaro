@@ -1011,8 +1011,9 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	}
 	e.markCreated(ctx)
 	if e.envErr != nil || runErr != nil || res.Failed != nil {
-		if len(r.defaultRisks) > 0 {
-			r.warn("Google's default service accounts still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+		if r.madeTheProject() {
+			// Only a finished setup takes the roles back (removeDefaultAccountRoles).
+			r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
 		}
 		r.flushShared(ctx)
 	}
@@ -3993,7 +3994,7 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 		r.warn("the token signer's issuer_minter grant is missing: it takes an account that may change the IAM of project " + fp)
 		return nil
 	}
-	fmt.Fprintln(r.stageDetail(), "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
+	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
 	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
 	if err != nil {
 		return initErr(err)

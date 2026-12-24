@@ -283,9 +283,6 @@ type initRun struct {
 	// resumesOwnSetup is whether the project stage read this machine's config
 	// recording an unfinished setup over that project (setup_pending).
 	resumesOwnSetup bool
-	// defaultRisks are the default service accounts' primitive roles this
-	// setup takes back at its end, and warns about if it stops before.
-	defaultRisks []string
 
 	// pending is the paused config a resumed first run selected, where the
 	// answers the pause carried are read from (askRigor, askBudget).
@@ -899,7 +896,7 @@ func (w questionWriter) Write(p []byte) (int, error) {
 	// setup shares its helpers with doors that print to stdout: its notes and
 	// additions are the log's, a warning, a question or a removed value stays.
 	if s := string(p); w.r.o.door == setupDoor.name && !strings.HasPrefix(s, "⚠") && !settingRemoved.MatchString(s) &&
-		(strings.HasPrefix(s, "note: ") || w.r.logOnly(p)) && w.r.quietScreen() && w.r.teeLog(p, w.out, true) {
+		(strings.HasPrefix(s, "note: ") && !strings.Contains(s, "loosens") || w.r.logOnly(p)) && w.r.quietScreen() && w.r.teeLog(p, w.out, true) {
 		w.r.divert(p)
 		return len(p), nil
 	}

@@ -372,7 +372,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 			fmt.Fprintf(r.progress(), "default service account with a primitive role, removed at the end of this run: %s\n", a)
 			skipped = slices.DeleteFunc(skipped, func(s string) bool { return s == "serviceAccount:"+a })
 		}
-		r.defaultRisks, risks = risks, nil
+		risks = nil
 	}
 	for _, s := range skipped {
 		r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin): " + s)

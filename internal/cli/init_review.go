@@ -612,10 +612,29 @@ func (e *initEngine) previewDetail(name string) string {
 // step this project's owner asked not to be prompted for.
 func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	r, o := e.r, e.r.o
-	w := r.w
+	w, warnTo := r.w, r.w
 	todo := e.todo()
 	managed := r.gateStandsIn()
-	if (managed || r.o.door == setupDoor.name && r.quietScreen()) && !o.planOnly {
+	quiet := !managed && !o.planOnly && o.door == setupDoor.name && r.quietScreen()
+	if quiet {
+		// The review is the log's; who gets access beside the person is not.
+		warnTo = r.screen()
+		for _, a := range e.accessLists(ctx) {
+			if a.what == "budget viewers" {
+				continue // the operators and admins again
+			}
+			var others []string
+			for _, m := range a.members {
+				if m != e.defaulted {
+					others = append(others, pluginwire.Printable(m))
+				}
+			}
+			if len(others) > 0 {
+				fmt.Fprintf(r.screen(), "access as %s: %s\n", a.what, strings.Join(others, ", "))
+			}
+		}
+	}
+	if (managed && !o.planOnly) || quiet {
 		// Under the gate nobody is asked anything, so this screen is the run's
 		// own account of what it does and not a thing a person has to read
 		// before answering: it goes where the rest of the account does, and -v
@@ -624,6 +643,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 		w = r.stageDetail()
 	}
 	if managed {
+		warnTo = w
 		fmt.Fprintf(w, "\nReview: project %s (GCP %s) is a managed project, so its steps take no confirmation: the deterministic gate judges each document before it writes.\n",
 			pluginwire.Printable(r.projectName), pluginwire.Printable(r.gcpProject))
 	} else {
@@ -696,7 +716,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	for _, a := range e.accessLists(ctx) {
 		for _, m := range a.members {
 			if strings.HasPrefix(m, "domain:") || m == "allUsers" || m == "allAuthenticatedUsers" {
-				fmt.Fprintf(w, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
+				fmt.Fprintf(warnTo, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
 			}
 		}
 	}

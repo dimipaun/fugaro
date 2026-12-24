@@ -82,7 +82,7 @@ type initOptions struct {
 	operators, admins              []string
 	budget                         int64
 	budgetCurrency, billingAccount string
-	// currencyAnswered: the answers file names the currency itself, so it is
+	// currencyAnswered: the answers file, or the paused run, names the currency itself, so it is
 	// refused where it is wrong, as the flag is, and never replaced.
 	currencyAnswered                bool
 	alertEmail                      string

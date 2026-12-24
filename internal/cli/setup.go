@@ -814,7 +814,7 @@ func (s *wizardStage) askBudget() error {
 		// A hand-edited pair is judged as the marker will judge it, here and not
 		// after the apply.
 		if a == math.Trunc(a) && (managed.Budget{Amount: int64(a), Currency: c}).Check() == nil {
-			o.budget, o.budgetCurrency = int64(a), c
+			o.budget, o.budgetCurrency, o.currencyAnswered = int64(a), c, p.BudgetPending.CurrencyChosen
 			s.took = append(s.took, fmt.Sprintf("budget %d %s", int64(a), c))
 			return nil
 		}
@@ -876,15 +876,21 @@ func (r *initRun) currencyOf(account string) string {
 // recorded currency only the flag rewrites (settleExplicitBudget).
 func (r *initRun) settleCurrency(account, currency string) error {
 	o := r.o
-	_, had := o.budgetFigures()
+	amount, had := o.budgetFigures()
 	if currency == "" || currency == had {
 		return nil
 	}
-	if !o.createProject || o.currencyAnswered || r.cmd.Flags().Changed("budget-currency") {
-		return userErr("billing account %s is billed in %s, not %s: pass --budget-currency %s", account, currency, safetext.Field(had), currency)
+	if !o.createProject || r.currencyChosen() {
+		return userErr("billing account %s is billed in %s, not %s: pass --budget %d --budget-currency %s", account, currency, safetext.Field(had), amount, currency)
 	}
 	o.budgetCurrency = currency
 	return nil
+}
+
+// currencyChosen is whether a person named the budget's currency: the flag, the
+// answers file, or either in the paused run this one resumes.
+func (r *initRun) currencyChosen() bool {
+	return r.o.currencyAnswered || r.cmd != nil && r.cmd.Flags().Changed("budget-currency")
 }
 
 // sayResumed names the answers a resumed run took rather than asked for.

@@ -38,7 +38,7 @@ func TestSetupRefusesAnotherCurrencyThanTheAccounts(t *testing.T) {
 	r, _ := newManagedCreateRig(t)
 	r.bill.SetCurrency(billingAcc, "CAD")
 	out, errOut, err := r.run(t, true, createStdin, "--create-project", "--link-billing", billingAcc, "--budget", "7", "--budget-currency", "USD")
-	if s := refusalText(out, errOut, err); err == nil || !strings.Contains(s, "billed in CAD, not USD: pass --budget-currency CAD") {
+	if s := refusalText(out, errOut, err); err == nil || !strings.Contains(s, "billed in CAD, not USD: pass --budget 7 --budget-currency CAD") {
 		t.Fatalf("err %v:\n%s", err, s)
 	}
 }
@@ -104,12 +104,12 @@ func TestSetupQuestionLinesAreQuiet(t *testing.T) {
 	log := detailSink{&bytes.Buffer{}}
 	r.rep, r.repLog = report.New(report.Options{Out: &screen, Sink: log}), log
 	_ = r.asking(func() error {
-		for _, l := range []string{"note: this raises the CLI: every older one is refused\n", "/x.yaml\n  + defaults:\n", "⚠ no repository\n", "/x.yaml\n  - default: pro\n  + default: poc\n"} {
+		for _, l := range []string{"note: this raises the CLI: every older one is refused\n", "note: this publish loosens a cap\n", "/x.yaml\n  + defaults:\n", "⚠ no repository\n", "/x.yaml\n  - default: pro\n  + default: poc\n"} {
 			_, _ = io.WriteString(cmd.OutOrStdout(), l)
 		}
 		return nil
 	})
-	if got, want := screen.String(), "⚠ no repository\n/x.yaml\n  - default: pro\n  + default: poc\n"; got != want {
+	if got, want := screen.String(), "note: this publish loosens a cap\n⚠ no repository\n/x.yaml\n  - default: pro\n  + default: poc\n"; got != want {
 		t.Errorf("the screen is %q, want %q", got, want)
 	}
 	if !strings.Contains(log.String(), "note: this raises") || !strings.Contains(log.String(), "+ defaults:") {
@@ -149,15 +149,80 @@ func TestCoverNamesTheStateBucketOnAFirstRunOnly(t *testing.T) {
 	}
 }
 
-// A setup that stops before it takes the default accounts' roles back says so.
+// A setup that made the project and stops, at any stage, names the default
+// accounts' roles, which only a finished one takes back.
 func TestAFailedSetupNamesTheDefaultAccountsRoles(t *testing.T) {
-	for _, risks := range [][]string{nil, {"1-compute@developer.gserviceaccount.com (roles/editor)"}} {
-		e := freshEngine(t, newInitRig(t), &initOptions{})
+	for _, made := range []bool{false, true} {
+		e := freshEngine(t, newInitRig(t), &initOptions{door: setupDoor.name})
 		var out strings.Builder
-		e.r.w, e.r.defaultRisks = &out, risks
+		e.r.w = &out
+		if made {
+			e.r.res.Created = e.r.gcpProject
+		}
 		_ = e.outcome(t.Context(), nil, errors.New("stopped"))
-		if got := strings.Contains(strings.Join(e.r.res.Warnings, "\n"), "still hold a primitive role"); got != (risks != nil) {
-			t.Errorf("risks %v: warned = %v: %q", risks, got, e.r.res.Warnings)
+		if got := strings.Contains(strings.Join(e.r.res.Warnings, "\n"), "may still hold a primitive role"); got != made {
+			t.Errorf("made %v: warned = %v: %q", made, got, e.r.res.Warnings)
+		}
+	}
+}
+
+// A currency a person chose survives a pause: the rerun refuses another one.
+// One nobody chose takes the account's.
+func TestAChosenCurrencySurvivesAPause(t *testing.T) {
+	for _, chosen := range []bool{true, false} {
+		paused := &initRun{o: &initOptions{budget: 50, budgetCurrency: "EUR", currencyAnswered: chosen}, cmd: NewRootCmd()}
+		var saved localcfg.Config
+		paused.carryPauseAnswers(&saved)
+		r := &initRun{o: &initOptions{createProject: true}, w: &strings.Builder{}, cmd: NewRootCmd(), pending: &saved}
+		if err := (&wizardStage{r: r}).askBudget(); err != nil {
+			t.Fatal(err)
+		}
+		err := r.settleCurrency(billingAcc, "CAD")
+		if chosen && (err == nil || !strings.Contains(err.Error(), "pass --budget 50 --budget-currency CAD")) || !chosen && err != nil {
+			t.Errorf("chosen %v: err = %v", chosen, err)
+		}
+	}
+}
+
+// Setup keeps its review in the log, but not who else gets access.
+func TestSetupScreenNamesWhoElseGetsAccess(t *testing.T) {
+	tr := newTeeRun(t, setupDoor.name)
+	tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
+	tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
+	e := &initEngine{r: tr.r, lc: &localcfg.Config{Name: initProjectName}, defaulted: "user:me@example.com", spec: infra.InstallationSpec{RunsBucket: initRunsBucket, StateBucket: initStateBucket,
+		Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com", "user:other@example.com", "domain:example.com"}}, adminsRead: true}
+	tr.open(t)
+	e.reviewScreen(t.Context(), "created by this run")
+	got := tr.screen.String()
+	if !strings.Contains(got, "access as admins: user:other@example.com, domain:example.com\n") || !strings.Contains(got, "WARNING: admins lists domain:example.com") {
+		t.Errorf("the screen does not name the others or warn of the domain:\n%s", got)
+	}
+	if strings.Contains(got, "Review:") || strings.Contains(got, "access as operators") {
+		t.Errorf("the screen shows more than the others:\n%s", got)
+	}
+}
+
+// Setup is silent on an undeployed service only until its first apply and its
+// database are there.
+func TestSetupSaysNotDeployedOnceItCouldBe(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  *infra.InstallationOutputs
+		lc   *localcfg.Config
+		says bool
+	}{
+		"before the first apply": {nil, &localcfg.Config{Budget: &localcfg.Budget{FirebaseProject: initProject}}, false},
+		"before the database":    {&infra.InstallationOutputs{}, &localcfg.Config{}, false},
+		"after both":             {&infra.InstallationOutputs{}, &localcfg.Config{Budget: &localcfg.Budget{FirebaseProject: initProject}}, true},
+	} {
+		tr := newTeeRun(t, setupDoor.name)
+		tr.open(t)
+		tr.r.res.Outputs = tc.out
+		e := &initEngine{r: tr.r, lc: tc.lc}
+		if err := e.notDeployed("the credentials service", false, "no image"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(tr.screen.String(), "is not deployed"); got != tc.says {
+			t.Errorf("%s: on the screen = %v", name, got)
 		}
 	}
 }

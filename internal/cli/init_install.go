@@ -303,7 +303,7 @@ func (e *initEngine) markCreated(ctx context.Context) {
 	// binding exists for is theirs (the whole-project inventory, Task 4.5),
 	// and a run that bound them silently would leave the operator who later
 	// sees the fallback with nothing to trace it to.
-	fmt.Fprintf(r.stageDetail(), "set up the managed state bucket gs://%s and bound the deployer (%s) and the operators (%s) to it\n",
+	fmt.Fprintf(r.w, "set up the managed state bucket gs://%s and bound the deployer (%s) and the operators (%s) to it\n",
 		managedmode.ManagedStateBucketName(created), managedmode.DeployerStateRole, managedmode.OperatorStateRole)
 }
 

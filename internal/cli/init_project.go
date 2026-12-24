@@ -846,7 +846,7 @@ func (s *projectStage) pauseBecause(did []string, why string) error {
 func (r *initRun) carryPauseAnswers(next *localcfg.Config) {
 	r.carryRigorAnswer(next)
 	if r.o.budget > 0 {
-		next.BudgetPending = &localcfg.BudgetPending{Amount: float64(r.o.budget), Currency: r.o.budgetCurrency}
+		next.BudgetPending = &localcfg.BudgetPending{Amount: float64(r.o.budget), Currency: r.o.budgetCurrency, CurrencyChosen: r.currencyChosen()}
 	}
 }
 
