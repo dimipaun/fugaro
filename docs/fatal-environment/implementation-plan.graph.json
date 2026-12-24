@@ -53,6 +53,8 @@
         "paths": [
           "internal/runner/nodocker.go",
           "internal/runner/nodocker_stop_test.go",
+          "internal/runner/export_test.go",
+          "internal/runner/yield.go",
           "internal/runner/runner.go",
           "internal/runner/gate.go",
           "internal/runner/verifyserve.go",
@@ -93,7 +95,7 @@
     {
       "task": "T3",
       "needs": "T4",
-      "reason": "the predicate, and one shared file: internal/runner/runner.go"
+      "reason": "the predicate, and two shared files: internal/runner/nodocker.go, internal/runner/runner.go"
     }
   ],
   "decoupling": [],

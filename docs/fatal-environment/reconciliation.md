@@ -6,7 +6,7 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 
 ## Assumptions
 
-- A1. "The job has no Docker daemon" is a fact the runner reads from its own job environment, never from the repository or the agent.
+- A1. "The job has no Docker daemon" is a fact the runner reads from its own job environment, never from the checkout or the agent. The image's own `ENV` is part of that environment, so whoever writes the image can switch the rule off; they could change the tests too.
 - A2. "Every verify the runner makes" means every call of `verify.Run` in `internal/runner`: `serveVerify`'s, `runGate`'s, `verifyRecord`'s (`verifyOnce`, `verifyAttempt`) and `rebaseStep`'s.
 - A3. The rule is Fugaro's own and has no setting, so no config key, schema of a config file or project layer changes.
 
@@ -26,19 +26,26 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 - **F1 Gap.** The run's last verify still runs after a failed stage: `Run` calls `finalVerify` unless the run halted, set `skipPR` or spent its budget, and a recorded failure is none of these. A stopped run would pay for one more whole suite → R1.
 - **F2 Wrong.** Cancelling the stage is not enough to stop the run. `review_first` and `triage` are `Skippable`: `stageOnce` turns their error into `skippedError` and the run goes on. The sidecar's stop has the same hole → R1.
 - **F3 Gap.** The check gate, the digest step and the commit-reports step verify outside any stage, so there is no stage to cancel → R1.
-- **F4 Wrong.** "The work so far pushed, the pull request a draft" does not hold for every run. A rebase run pushes nothing when its tests fail (`rebaseStep`, `endRebase`), and a run stopped at its check gate may have no commit, so no pull request → R2.
+- **F4 Wrong.** "The work so far pushed, the pull request a draft" does not hold for every run. A rebase run pushes nothing when its own tests fail (`rebaseStep`, `endRebase`). A first run with no commit pushes an empty one, its subject the reason, and opens a draft (`finalize`, `CommitEmpty`; `TestNoCommitsStillOpensDraft`) → R2.
 - **F5 Gap.** `verify.TestCase` holds no failure text: `junitCase` decodes `failure` and `error` as empty structs. The text has to be read in `ParseJUnit` → R3.
-- **F6 Gap.** A verify can run several commands: `executeShards` and `runBuildShards` run one per shard and read each shard's reports apart. "The reports name failed tests" must be asked per command, or one shard's failed test would hide another's Docker error → R3.
+- **F6 Gap.** A verify can run several commands, one per shard. `executeShards` reads each test shard's reports apart, so "the reports name failed tests" must be asked per command, or one shard's failed test would hide another's Docker error. A build and a lint read no reports at all → R3.
 - **F7 Gap.** `verify.TestCase` is written to disk for the test history (`writeCases`), so a new field on it must be left out of its JSON → R3.
 - **F8 Wrong.** "No `DOCKER_HOST`" also describes `fugaro exec` on a person's machine, where a daemon can be up at the default socket. The prompt line would be false there → R4.
-- **F9 Exists.** The signatures are the tools' own words, read in their sources on 2026-12-24: testcontainers-java (`DockerClientProviderStrategy`: the first two), testcontainers-node (`Could not find a working container runtime strategy`), and the Docker client (`Cannot connect to the Docker daemon`; `failed to connect to the docker API` in the newer one). testcontainers-go says `rootless Docker not found`, which the list lacks → R5.
+- **F9 Exists.** The signatures are the tools' own words, read in their sources on 2026-12-24: testcontainers-java (the first two), testcontainers-node (`Could not find a working container runtime strategy`), and the Docker client (`Cannot connect to the Docker daemon`; `failed to connect to the docker API` in the newer one). Three more tools have words the list lacks: testcontainers-go (`rootless Docker not found`), docker-py (`Error while fetching server API version`) and testcontainers-dotnet (`Docker is either not running or misconfigured`) → R5.
 - **F10 Gap.** The bare name `DockerClientProviderStrategy` is a class name. It is in the stack trace of the two Java messages, which already match, and in any other failure that passes through that class → R5.
 - **F11 Gap.** The test name in the message comes from a report the repository's code writes. It can hold control characters or a secret → R6.
-- **F12 Exists.** `Retryable` is printed and never acted on. What stops a relaunch is `needsAPerson`, which `Decide` asks first.
+- **F12 Exists.** `Retryable` is printed and never acted on. What stops a relaunch is `needsAPerson`, which `Decide` reads before it can land or launch anything.
 - **F13 Gap.** A daemon older than the job image reads `environment` as `unclassified` (`internal/runview`), so it may launch one follow-up before `MaxAttempts` stops it. `fugaro update` moves both; no gate is added, by CLAUDE.md's "A writer never judges a reader's release".
 - **F14 Rule.** The vocabulary is pinned in one sweep: `failure.Classes()`, both schemas, the table and the count sentence in `docs/failure-classes/design.md`, and `fcCountWord` (`internal/cli/docs_pr_state_test.go`), whose words end at Twenty-Five → T1 does all of it. The preflight plan's Task 3 edits the same lines: whichever lands second rebases and takes the next count.
 - **F15 Rule.** The prompt and the plugin skills are security paths, so the tasks that touch them get an Opus review.
 - **F16 Gap.** `verify.Run` returns a record on a timeout, with `Passed` false. A suite that hangs on Docker until its clock runs out is still this fault → R7.
+- **F17 Gap.** `runGate` runs every check step and only collects the failures, so a match in the first would still pay for the second's fix and verify → R1.
+- **F18 Gap.** `pauseAtStageBoundary` runs before each stage and before `finalVerify`, and asks only about a halt. A pause a launcher queued would suspend the run, lose the reason, and pay for the same verify on resume → R1. An ordinary failed stage has the same hole today.
+- **F19 Gap.** `markCancelled` sets a flag and the reason comes later, so a match in between would end a cancelled run with Docker's sentence. A stage's own timeout, read after the agent returns, would turn a match into a governance halt → R1.
+- **F20 Gap.** This repository's Go converter writes one failed case with an empty body when `TestMain` dies (`results`, `internal/verify/gotestjunit/main.go`). By the spec's rule that case hides the output that holds the signature → R3.
+- **F21 Gap.** One test case can hold several `failure` elements, and decoding into one field keeps only the last. Keeping every body would also hold a whole report's text in memory → R3.
+- **F22 Gap.** A verify can be failed by an earlier failure that did not run again (`compareRerun`), with exit 0. "The command failed" needs its own meaning → R3.
+- **F23 Gap.** `serveVerify` gives an unfenced stage no socket (`agentFence`: no gateway, or a stage on an account of its own), `executeShards` runs every shard, and `verify.Run` returns an error and no record for a report it cannot parse → R8.
 
 ## Decisions
 
@@ -51,18 +58,27 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 
 Each has one defensible answer.
 
-- **R1 (F1, F2, F3).** The fault is held on the run, like a halt, and read at four points: `stageOnce` before a stage starts, `stageOnce` after the agent returns and ahead of the `Skippable` case, the agent loop after `runGate`, and `Run` before `finalVerify`. `finalVerify` itself makes no second attempt after a match.
-- **R2 (F4).** Each run ends the way it ends today when it fails: a coding run with commits pushes them to a draft; one with none opens nothing; a rebase run pushes nothing. Only the class and the reason are new. A rebase run's class is `environment` in place of `tests_failed`.
-- **R3 (F5, F6, F7).** The match is made inside `internal/verify`, per command: if that command failed and its reports name failed tests, only their failure and error text counts; otherwise its whole output, matched as it streams. The record carries the answer in one in-memory field (`json:"-"`): matched or not, and the test's name. The failure text itself is not kept.
+- **R1 (F1, F2, F3, F17, F18, F19).** The fault is held on the run, like a halt. It is recorded, with the reason and the class, in one step under `r.mu`, and that step does nothing when a halt or a cancel is already there. It is read at five points:
+  - `stageOnce`, beside the halt check before a stage starts;
+  - `stageOnce` after the agent returns, directly after the halt check there, so ahead of the stage's own timeout, a pause and the `Skippable` case;
+  - `runGate`, which returns at the match and runs no later step; the agent loop then returns, before it reads the gate's error;
+  - `pauseAtStageBoundary`, which leaves the pause unanswered as it does for a halt;
+  - `Run`, before `finalVerify`. `finalVerify` itself makes no second attempt after a match.
+- **R2 (F4).** Each run ends the way it ends today when it fails, the empty commit of a first run included. Only the class and the reason are new. In `rebaseStep`'s own verify the class is `environment` in place of `tests_failed`, and nothing is pushed.
+- **R3 (F5, F6, F7, F20, F21, F22).** The match is made inside `internal/verify`, per command, for a command that itself failed: a non-zero exit, a timeout, or a failed case in the reports it just wrote.
+  - The failure and error text of each failed case counts.
+  - The command's whole output, matched as it streams, counts when no case failed or a failed case carries no text. That covers every build and lint.
+  - The text is matched and dropped while the report is decoded, every `failure` and `error` of a case included. The record carries the answer in one in-memory field (`json:"-"`): matched or not, and the test's name.
 - **R4 (F8).** The stop needs only what the spec says: no `DOCKER_HOST` in the job's environment. On a person's machine a match still means Docker could not be reached. The prompt line also needs the run not to be a local invocation (`Deps.Local`).
-- **R5 (F9, F10).** The signature list is: `Could not find a valid Docker environment`, `Previous attempts to find a Docker environment failed`, `Could not find a working container runtime strategy`, `rootless Docker not found`, `Cannot connect to the Docker daemon`, `failed to connect to the docker API`. The bare class name is dropped.
+- **R5 (F9, F10).** The signature list is: `Could not find a valid Docker environment`, `Previous attempts to find a Docker environment failed`, `Could not find a working container runtime strategy`, `rootless Docker not found`, `Error while fetching server API version`, `Docker is either not running or misconfigured`, `Cannot connect to the Docker daemon`, `failed to connect to the docker API`. The bare class name, which the spec lists, is dropped.
 - **R6 (F11).** The test name goes through the runner's redaction, then `pluginwire.Printable`, then a clip that keeps the whole line within 140 characters, as `verifySummaryLine` already does for the registry.
 - **R7 (F16).** A verify that timed out counts as failed for this rule, and gets no rerun.
+- **R8 (F23).** Accepted, in one line each: a coder stage with no fence is stopped only by the runner's next verify; the shards after a matching one still run; a report that cannot be parsed gives no record, as today, so no match.
 
 ## Hard questions
 
-- **Can a hostile agent use it?** It can write a report that matches, and so end its own run as failed, with a draft. It gains nothing: it can already fail the tests, and a match never makes a run ready.
-- **Can it stop a run that was fine?** Only a verify that failed can match, and with reports only a failed test's own text. What is left is a repository that tests this very error text, and a command with no reports that prints the error and fails for another reason. Both accepted.
+- **Can a hostile agent use it?** It can write a report that matches, and so end its own run as failed. That also calls a failing test an environment fault and stops the automatic follow-up. The effect is only ever a stop in front of a person: a match never makes a run ready.
+- **Can it stop a run that was fine?** Only a command that failed can match, and a failed test with its own text is judged by that text alone. What is left is a repository that tests this very error text, and a command that prints the error and fails with no text for another reason. Both accepted.
 
 ## Open tensions
 

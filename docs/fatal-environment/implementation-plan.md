@@ -8,16 +8,17 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Conventions
 
-- `CLAUDE.md` and `.claude/rules/tests.md`. Hermetic tests, no secret-shaped literal. A test name below that is not in the code today is a new test.
+- `CLAUDE.md` and `.claude/rules/tests.md`. Hermetic tests, no secret-shaped literal. A test name below that is not in the code today is a new test. A red step assumes the bare new symbol exists, so that the test compiles.
 - **Always:** the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs -count=1` when a doc or skill changes. **Ask first:** a new dependency, any `--json` or run-record field. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a launch gate for an older reader (F13), a setting or off switch.
 - The decoupling pass is on (`planning.decoupling: true`); the repository's rigor is `pro` with no area rules.
 
 ## Global constraints and review focus
 
-- A verify that passes never matches (T2's `TestDockerMissingNeedsAFailure`).
-- With failed tests in the reports, a signature elsewhere in the output does not count (T2's `TestDockerMissingReadsOnlyFailedTests`).
+- A command that passes never matches (T2's `TestDockerMissingNeedsAFailure`).
+- When every failed test carries its own text, a signature elsewhere in the output does not count (T2's `TestDockerMissingReadsOnlyFailedTests`).
 - The verify record and the test history on disk are byte for byte what they are today (T2's `TestDockerMissingIsNotStored`).
-- After a match no stage and no verify starts, skippable stages included (T3's `TestNoDockerStopsASkippableStage`, `TestNoDockerSkipsTheLastVerify`).
+- After a match no stage and no verify starts, skippable stages and later gate steps included, and a queued pause does not suspend the run (T3's `TestNoDockerStopsASkippableStage`, `TestNoDockerAtTheGate`, `TestNoDockerSkipsTheLastVerify`, `TestNoDockerOutranksAPause`).
+- Every place the runner makes a verify applies the rule (T3's `TestEveryRunnerVerifyReadsNoDocker`).
 - A halt or a cancel recorded first keeps its ending (T3's `TestNoDockerYieldsToAHaltAndACancel`).
 
 ## Tasks
@@ -26,7 +27,7 @@ One slice. T1 and T2 are inert until T3; T4 is useful alone.
 
 ### T1: the `environment` class
 - Acceptance: `failure.Environment` (`environment`) is in the vocabulary after `ConfigInvalid`, with `{Kind: KindInfra, Retryable: false, NeedsOwner: true}`; both schemas and the design's table and count agree with it; the stalled rule stops on it with `needs_a_person` and names no setting.
-- Files: `internal/failure/failure.go`, `internal/stalled/decide.go` (`needsAPerson`), `internal/stalled/decide_test.go`, `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `docs/failure-classes/design.md` (§3's table and every count of the values), `internal/cli/docs_pr_state_test.go` (`fcCountWord`).
+- Files: `internal/failure/failure.go` (its two counts too), `internal/stalled/decide.go` (`needsAPerson`), `internal/stalled/decide_test.go`, `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `docs/failure-classes/design.md` (§3's table and its three counts of the values), `internal/cli/docs_pr_state_test.go` (`fcCountWord`).
 - Size: seven files, past the five-file guide on purpose: the pins of F14 fail together, and each edit is a line or two.
 - Interfaces: produces `failure.Environment`, used by T3.
 - Tests: a `TestDecideTable` row for the class; the existing `TestFailureClassesAreClosedAndPropertyComplete`, `TestResultSchemaFailureClassesAgreeWithGo`, `TestSummarySchemaFailureClassesAgreeWithGo`, `TestDocsFailureClassDesignPinsTheVocabulary`.
@@ -37,10 +38,10 @@ One slice. T1 and T2 are inert until T3; T4 is useful alone.
 - Reviewer tier: standard.
 
 ### T2: a verify says when Docker is what is missing
-- Acceptance: a failed `verify.Run` of any kind, sharded or not, sets `Record.NoDocker` when a command of it failed on one of R5's signatures by R3's rule. `NoDocker` is a pointer to the matched test's name, empty when the output matched instead; it is `json:"-"`. The match ignores case, holds across two writes, and does not depend on the stored tail or on the caller's writer.
-- Files: `internal/verify/nodocker.go` (new: the signatures and the matching writer), `internal/verify/nodocker_test.go` (new), `internal/verify/junit.go` (match the `message` attribute and the body of `failure` and `error`; the answer goes on `TestCase`, `json:"-"`), `internal/verify/verify.go`, `internal/verify/shards.go` (`executeShards`, `runBuildShards`).
+- Acceptance: `verify.Run` of any kind, sharded or not, sets `Record.NoDocker` when a command of it failed and matches one of R5's signatures by R3's rule. `NoDocker` is a pointer to the matched test's name, empty when the output matched instead; it is `json:"-"`. The match ignores case, holds across two writes, and does not depend on the stored tail or on the caller's writer.
+- Files: `internal/verify/nodocker.go` (new: the signatures and the matching writer), `internal/verify/nodocker_test.go` (new), `internal/verify/junit.go` (match the `message` attribute and the body of every `failure` and `error` while decoding; `TestCase` keeps two `json:"-"` flags, matched and has text), `internal/verify/verify.go`, `internal/verify/shards.go` (`executeShards`, `runBuildShards`).
 - Interfaces: produces `Record.NoDocker *string`, used by T3.
-- Tests: `TestDockerMissingSignatures` (each one, and in other case), `TestDockerMissingNeedsAFailure`, `TestDockerMissingReadsOnlyFailedTests`, `TestDockerMissingInOutput` (no reports, past the first 1 MiB, before the last stored line, split across writes), `TestDockerMissingPerShard` (one shard fails a plain test, another prints a signature and has no reports), `TestDockerMissingInBuildAndLint`, `TestDockerMissingAfterATimeout`, `TestDockerMissingIgnoresAConnectionRefused` (`Connection refused: localhost:4566`), `TestDockerMissingIsNotStored`.
+- Tests: `TestDockerMissingSignatures` (each one, and in other case), `TestDockerMissingNeedsAFailure`, `TestDockerMissingReadsOnlyFailedTests`, `TestDockerMissingTwoFailuresInOneCase` (the signature in the first), `TestDockerMissingEmptyFailureReadsTheOutput` (F20's `[no test results]` case), `TestDockerMissingNeedsAFreshFailure` (F22), `TestDockerMissingInOutput` (no reports, past the first 1 MiB, before the last stored line, split across writes), `TestDockerMissingPerShard` (one shard fails a plain test, another prints a signature and has no reports), `TestDockerMissingInBuildAndLint`, `TestDockerMissingAfterATimeout`, `TestDockerMissingIgnoresAConnectionRefused` (`Connection refused: localhost:4566`), `TestDockerMissingIsNotStored`.
 - Command: `go test ./internal/verify/ -run 'DockerMissing|ParseJUnit' -count=1`
 - Red step: `TestDockerMissingSignatures` finds `NoDocker` nil.
 - Depends on: none.
@@ -48,14 +49,18 @@ One slice. T1 and T2 are inert until T3; T4 is useful alone.
 - Reviewer tier: standard.
 
 ### T3: the run stops there
-- Acceptance: when `noDockerDaemon()` holds and a verify the runner made returns `NoDocker`, the run records the reason and `failure.Environment`, cancels the running stage if there is one, and starts no further stage, verify or rerun (R1). It ends as R2 says. The reason is one line within 140 characters (R6): `FooTest needs Docker, which this job does not have: make the repository's tests run without it.`, or `The tests need Docker, …`, `The build needs Docker, …`, `The lint needs Docker, …` with no test name. The setup skill's "No Docker daemon" rule says a run that meets one stops.
-- Files: `internal/runner/nodocker.go` (the stop and the message, beside T4's predicate), `internal/runner/nodocker_stop_test.go` (new), `internal/runner/runner.go` (`stageOnce` twice, the gate's switch in `runAgentLoop`, the condition before `finalVerify`), `internal/runner/gate.go` (`runGate`, `verifyRecord`, `finalVerify`), `internal/runner/verifyserve.go`, `internal/runner/rebase.go`, `plugin/skills/setup/SKILL.md`.
-- Size: seven files on purpose: one rule, with a line or two at each place a verify returns. Splitting it would ship a run that stops at some verifies and not at others.
+- Acceptance: when `noDockerDaemon()` holds and a verify the runner made returns `NoDocker`, the run records the reason and `failure.Environment`, cancels the running stage if there is one, and starts no further stage, verify or rerun (R1). It ends as R2 says. The four readers of the rule outside a stage (gate, digest, commit-reports, rebase) stop there too. The reason is one line within 140 characters (R6): `FooTest needs Docker, which this job does not have: make the repository's tests run without it.`, or `The tests need Docker, …`, `The build needs Docker, …`, `The lint needs Docker, …` with no test name. The setup skill's "No Docker daemon" rule says a run that meets one stops.
+- Files: `internal/runner/nodocker.go` (the stop and the message, beside T4's predicate), `internal/runner/nodocker_stop_test.go` (new), `internal/runner/export_test.go` (a `RunHandle` method that records the fault, beside `HaltNow`), `internal/runner/runner.go` (`stageOnce` twice, after `runGate` in `runAgentLoop`, the condition before `finalVerify`), `internal/runner/yield.go` (`pauseAtStageBoundary`), `internal/runner/gate.go` (`runGate`, `verifyRecord`, `finalVerify`), `internal/runner/verifyserve.go`, `internal/runner/rebase.go`, `plugin/skills/setup/SKILL.md`.
+- Size: nine files on purpose: one rule, with a line or two at each place a verify returns or a stage starts. Splitting it would ship a run that stops at some verifies and not at others.
 - Interfaces: consumes T1's `failure.Environment`, T2's `Record.NoDocker`, T4's `noDockerDaemon()`.
-- Tests: `TestNoDockerStopsTheStage` (a served verify: no later stage, class, reason, draft with the commits pushed), `TestNoDockerStopsASkippableStage`, `TestNoDockerSkipsTheLastVerify`, `TestNoDockerAtTheLastVerify` (class `environment`, no rerun), `TestNoDockerAtTheGate` (no agent starts), `TestNoDockerInARebaseRun` (nothing pushed), `TestNoDockerAfterTheDigestStep` (no review starts), `TestNoDockerWithADaemon` (`DOCKER_HOST` set: the run goes on), `TestNoDockerYieldsToAHaltAndACancel`, `TestNoDockerReasonIsOneShortLine` (a long name, a control character, a secret value of the run's).
-- Command: `go test ./internal/runner/ -run 'NoDocker|ServedVerify|FinalVerify' -count=1 && go test ./plugin/ -count=1 && go test ./internal/cli/ -run Docs -count=1`
-- Red step: `TestNoDockerStopsTheStage` ends with a review stage run and class `tests_failed`.
-- Depends on: T1 (the class), T2 (the match), T4 (the predicate, and `internal/runner/runner.go`).
+- Tests, in three kinds, because the harness runs as a local invocation and serves no verify:
+  - a served verify, on `verifyserve_test.go`'s `newServed` with a cancel spy as `haltStage`: `TestNoDockerServedVerifyStopsTheStage` (reason, class, the stage's cancel; a pass, and a job with `DOCKER_HOST`, cancel nothing);
+  - whole runs that record the fault from the agent's step through `RunHandle`: `TestNoDockerStopsTheRun` (no later stage, class, reason, commits pushed to a draft), `TestNoDockerStopsASkippableStage`, `TestNoDockerSkipsTheLastVerify`, `TestNoDockerOutranksAPause`, `TestNoDockerOutranksTheStageTimeout`, `TestNoDockerYieldsToAHaltAndACancel` (status, class and reason);
+  - whole runs whose own command prints a signature and fails: `TestNoDockerAtTheLastVerify` (class `environment`, one attempt), `TestNoDockerAtTheGate` (two steps: the second's fix and verify do not run, no agent starts, a draft on the empty commit), `TestNoDockerAfterTheAutofix`, `TestNoDockerInARebaseRun` (nothing pushed), `TestNoDockerAfterTheDigestStep` and `TestNoDockerAfterCommitReports` (no review starts), `TestNoDockerWithADaemon` (`DOCKER_HOST` set: the run goes on).
+  - And `TestNoDockerReason` (test, build and lint; a long name, a control character, a secret value of the run's: one line within 140 characters), `TestEveryRunnerVerifyReadsNoDocker` (over the source, as `TestEveryRunnerVerifyCallsTheHook` does).
+- Command: `go test ./internal/runner/ -run 'NoDocker|RunnerVerify|ServedVerify|FinalVerify|RebaseVerify|DigestStep|CommitReports|LauncherPauses|NoCommitsStill' -count=1 && go test ./plugin/ -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- Red step: `TestNoDockerAtTheLastVerify` ends with class `tests_failed`.
+- Depends on: T1 (the class), T2 (the match), T4 (the predicate, and two files: `internal/runner/nodocker.go`, `internal/runner/runner.go`).
 - Commit: `feat(runner): stop a run whose tests need Docker`
 - Reviewer tier: opus, with a mandatory independent review: it decides how a run ends and edits a plugin skill.
 
@@ -63,7 +68,7 @@ One slice. T1 and T2 are inert until T3; T4 is useful alone.
 - Acceptance: `noDockerDaemon()` is true when the job's environment (`jobEnv`) has no `DOCKER_HOST`. When it holds and the run is not a local invocation (R4), `SystemPrompt` carries one rule line, `- This job has no Docker daemon: do not add tests that need one.`; otherwise the prompt is byte for byte today's. Review stages' prompts do not change.
 - Files: `internal/runner/nodocker.go` (new: the predicate), `internal/runner/nodocker_test.go` (new), `internal/runner/prompts.go` (`PromptData`, `SystemPrompt`), `internal/runner/runner.go` (`systemPromptData`).
 - Interfaces: produces `(*run).noDockerDaemon() bool`, used by T3.
-- Tests: `TestPromptSaysNoDocker`, `TestPromptUnchangedWithADaemon` (`DOCKER_HOST` set, and a local invocation).
+- Tests: `TestPromptSaysNoDocker`, `TestPromptUnchangedWithADaemon` (`DOCKER_HOST` set, and a local invocation), `TestPromptNoDockerIsTheCodersOnly` (no review prompt carries it).
 - Command: `go test ./internal/runner/ -run 'TestPrompt|TestSystemPrompt' -count=1`
 - Red step: `TestPromptSaysNoDocker` finds no such line.
 - Depends on: none.
@@ -75,7 +80,7 @@ One slice. T1 and T2 are inert until T3; T4 is useful alone.
 ### The dependencies broken and kept
 
 - **None broken.** T3 needs one constant from T1, one field from T2 and one method from T4. A contract holding the three would be most of T1 and T4, and T3's tests need T2's matching to be real, so it would add two tasks and a level.
-- **Kept:** T3 on T1 (the class), T3 on T2 (its behaviour), T3 on T4 (the predicate and one shared file).
+- **Kept:** T3 on T1 (the class), T3 on T2 (its behaviour), T3 on T4 (the predicate and two shared files).
 
 ### Levels
 
@@ -101,7 +106,7 @@ None: there is no contract.
 
 ## Checks the plan takes
 
-None. The harness drives a real `verify.Run` in every test of T3, and the signatures are read from the tools' sources (F9). Checks 1720–1729 stay reserved.
+None. T3's last kind of test drives a real `verify.Run` end to end, and the signatures are read from the tools' sources (F9). Checks 1720–1729 stay reserved.
 
 ## After-deploy steps
 
@@ -112,6 +117,7 @@ None: the release's `### For operators` stays "run `fugaro update`". Its Highlig
 - Telling the agent first and stopping at the second match (D5070).
 - One class shared with preflight (D5071).
 - Matching a refused connection on LocalStack's port, a per-project pattern list, and an off switch (spec, "Not in scope").
-- Fixing the sidecar's own skippable-stage hole (F2): a separate bug, to be filed as an issue.
+- Fixing two holes this found in today's code: a dead sidecar under a skippable stage (F2), and a queued pause that hides an ordinary failed stage (F18). Separate bugs, each to be filed as an issue.
+- Stopping the shards after a matching one, and a match for an unparsable report (R8).
 - A field on the verify record or the run record for the match: the class and the reason already say it.
 - An owner-run live check: see "Checks the plan takes".
