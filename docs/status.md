@@ -51,7 +51,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | craft-effort | 17/17 | owner-run Check 1460, after the release; effort is the node's alone (D4643–D4645); D4630–D4645 answered; docs/craft-effort |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
-| doctor-output | 11/11 | owner-run Checks 1400 and 1401 (both run 2026-12-21 on 0.44.0: FAIL; rerun owed); D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
@@ -124,7 +123,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | update-after-0-39-0 | 15/15 | owner Check 1141 and the image rehearsal, still owed (Check 1141: a Bitbucket catalog entry over 100 context entries; Check 1140 passed 2026-12-12 on 0.39.2, run bb47 opened PR #8 on dimipaun/fugarosandbox); 0.39.1 and 0.39.2 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
 | update-after-0-41-0 | 6/6 | owner Check 1200, the image rehearsal, `brew upgrade` then `fugaro update` on 0.41.2; D4170 to D4173 answered by the owner 2026-12-14; docs/update-after-0-41-0 |
 | update-base-branch | 2/2 | owner decision U2: an entry 0.41.2 already rewrote is restored by hand, or `update` repairs it; docs/update-base-branch |
-| update-output | 19/19 | owner-run Checks 1410 and 1411 (run 2026-12-21 on 0.44.0: INCOMPLETE; rerun owed); P2b landed (the root is planned twice on a version change, D4443 amended) and is released in 0.45.0; docs/update-output |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
 | upstream-handoff | 14/14 | owner-run Checks 1570 to 1572, after 0.47.0 and `fugaro update`; docs/upstream-handoff |
@@ -193,6 +191,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | desktop-console | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | desktop-console-v2 | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | diagnose-agent | none (Checks 410 and 411 passed 2026-12-06, 412 on 2026-12-01) |
+| doctor-output | none (Checks 1400 and 1401 waived 2026-12-24) |
 | ee-reorg | owner E3.4 (Checks 200 and 201, scripts on main, not yet run); E4.1 deferred |
 | failure-classes | none (not counted; Check 350 steps 1 to 4 passed 2026-12-23, steps 5 and 6 waived) |
 | feature-matrix | CR1 is not raised, so it is not counted; D2440–D2449 answered; no check taken; no after-deploy step |
@@ -260,6 +259,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | troubleshoot-issue | none |
 | update-executable-changes | none (1/1; T1 merged, #5890, ships in the release after 0.43.0; D4360–D4364 answered); docs/update-executable-changes |
 | update-from-anywhere | none (21/22 merged; Check 930 passed 2026-11-30; R-view-files only if raised, never raised; U11 is cancelled, not counted) |
+| update-output | none (Checks 1410 and 1411 waived 2026-12-24) |
 | update-summary | none (9/9; Check 1575 passed 2026-12-23); docs/update-summary |
 | upgrade | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | voice | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
