@@ -152,7 +152,17 @@ type serviceLabelHost struct {
 	forge orchestrator.Dependency
 }
 
-func (h serviceLabelHost) tag(err error) error { return orchestrator.TagCall(h.forge, err, err) }
+func (h serviceLabelHost) tag(err error) error { return tagServiceCall(h.forge, err) }
+
+// tagServiceCall is TagCall for a daemon's call to the credentials service. A
+// call with no identity token never left this machine, so it names no
+// dependency.
+func tagServiceCall(forge orchestrator.Dependency, err error) error {
+	if errors.Is(err, creds.ErrLabelIdentity) || errors.Is(err, creds.ErrIssueIdentity) {
+		return err
+	}
+	return orchestrator.TagCall(forge, err, err)
+}
 
 var _ gitprov.Labeler = serviceLabelHost{}
 

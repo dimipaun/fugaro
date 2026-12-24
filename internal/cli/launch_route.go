@@ -30,6 +30,9 @@ const launchRouteTimeout = 3*time.Minute + 30*time.Second
 
 const maxLaunchAnswerBytes = 64 << 10
 
+// errLaunchRouteNoMint is a call that never left, so no outage of the service.
+var errLaunchRouteNoMint = errors.New("the launch could not mint the identity it presents to the credentials service")
+
 // launchRouteCall is the one POST to the launch route, and a package variable
 // for the reason launchAskTicket is one: TestMain answers it with a service
 // that does not serve the route, so no other test reaches a service.
@@ -42,7 +45,7 @@ func postLaunchRoute(ctx context.Context, i *launchIssuer, req identitywire.Laun
 	defer cancel()
 	identity, err := i.identity(actx, i.service)
 	if err != nil {
-		return 0, nil, errors.New("the launch could not mint the identity it presents to the credentials service")
+		return 0, nil, errLaunchRouteNoMint
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -167,6 +170,9 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	req := e.routeLaunchRequest(slug, spec, job, routeRunTimeout(spec, job), nil, nil)
 	req.Probe = true
 	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
+	if errors.Is(err, errLaunchRouteNoMint) {
+		return false, remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
+	}
 	if err != nil {
 		return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand())))
 	}
@@ -189,6 +195,9 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
 	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
+	if errors.Is(cerr, errLaunchRouteNoMint) {
+		return ref, "", cerr
+	}
 	if cerr != nil {
 		return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), cerr)
 	}

@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 )
@@ -97,29 +96,6 @@ func TestDepBreakerLostProbeIsReplaced(t *testing.T) {
 	b.Allow(now)
 	if !b.Allow(now.Add(30 * time.Second)) {
 		t.Fatal("a probe that never reported holds the breaker for good")
-	}
-}
-
-func TestDepBreakerRestoresFromStoredForm(t *testing.T) {
-	var b DepBreaker
-	b.Fail(depT0, time.Time{}, false)
-	b.Allow(b.RetryAt)
-	data, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got DepBreaker
-	if err := json.Unmarshal(data, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.State != b.State || got.CoolOff != b.CoolOff || !got.RetryAt.Equal(b.RetryAt) {
-		t.Fatalf("restored %+v from %s, want %+v", got, data, b)
-	}
-	if err := json.Unmarshal([]byte(`{"new_field":1}`), &got); err != nil {
-		t.Fatalf("an unknown field was refused: %v", err)
-	}
-	if err := json.Unmarshal([]byte(`{"state":"ajar"}`), &got); err == nil {
-		t.Fatal("an unknown state was accepted")
 	}
 }
 

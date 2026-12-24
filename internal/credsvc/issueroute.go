@@ -418,7 +418,11 @@ func (s *Server) issueRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	slug, owner, name := br.slug, br.owner, br.name
 	write := req.Action == creds.IssueActionOpen
 	if !s.issues.allow(slug, write) {
-		s.refuseIssue(ctx, w, caller, slug, credential, StatusUnavailable, ErrorStateUnavailable, issueRateRefusal(write))
+		// The reason says this is one repository's cap, not an outage.
+		if err := s.auditIssue(ctx, caller, slug, credential, ErrorStateUnavailable); err != nil {
+			s.log.Error("credsvc: a refused issue call could not be audited", "error", err)
+		}
+		WriteWireError(w, StatusUnavailable, WireError{Error: ErrorStateUnavailable, Message: issueRateRefusal(write), Reason: string(reasonRateLimited)})
 		return
 	}
 	b, err := s.cfg.Bundles.Load(ctx)

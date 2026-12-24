@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"fmt"
 	"math/rand/v2"
 	"time"
 )
@@ -32,22 +31,12 @@ const (
 	DepHalfOpen DepState = "half-open"
 )
 
-// UnmarshalText refuses a state this release cannot act on.
-func (s *DepState) UnmarshalText(text []byte) error {
-	switch v := DepState(text); v {
-	case DepClosed, DepOpen, DepHalfOpen:
-		*s = v
-		return nil
-	}
-	return fmt.Errorf("unknown breaker state %q", text)
-}
-
-// DepBreaker is one dependency's breaker. It is its own stored form.
+// DepBreaker is one dependency's breaker. BreakerHealth is its stored form.
 type DepBreaker struct {
-	State DepState `json:"state,omitempty"`
+	State DepState
 	// CoolOff is kept without jitter, so that doubling does not drift.
-	CoolOff time.Duration `json:"cool_off_ns,omitempty"`
-	RetryAt time.Time     `json:"retry_at,omitzero"`
+	CoolOff time.Duration
+	RetryAt time.Time
 }
 
 // Allow reports whether a call may go out at now. Past the retry time it lets

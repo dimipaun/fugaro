@@ -255,7 +255,12 @@ type launchIssuer struct {
 // thing a retry is for. It carries the sentence the launch fails with once the
 // waits are spent, so the reason a person reads is the same after one attempt
 // and after four.
-type ticketUnanswered struct{ err error }
+type ticketUnanswered struct {
+	err error
+	// mint is an attempt that never left: no identity token, so no outage of
+	// the service.
+	mint bool
+}
 
 func (u *ticketUnanswered) Error() string { return u.err.Error() }
 func (u *ticketUnanswered) Unwrap() error { return u.err }
@@ -643,7 +648,7 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		// as the slip's is read per call: a metadata server that was not there
 		// yet is an attempt nothing answered (the runner's own reading of its
 		// claim's mint).
-		return out, i.unanswered(remote(fmt.Errorf("%w: this launch could not mint the identity it presents to the installation's credentials service, so no ticket was asked for: %s. '%s doctor' reads the installation's service, and '%s update' re-applies it; then launch again", errLaunchTicketAnswer, oneLine(err.Error()), selfCommand(), selfCommand())))
+		return out, &ticketUnanswered{mint: true, err: remote(fmt.Errorf("%w: this launch could not mint the identity it presents to the installation's credentials service, so no ticket was asked for: %s. '%s doctor' reads the installation's service, and '%s update' re-applies it; then launch again", errLaunchTicketAnswer, oneLine(err.Error()), selfCommand(), selfCommand()))}
 	}
 	body, err := json.Marshal(req)
 	if err != nil {

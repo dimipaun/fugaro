@@ -9,6 +9,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -25,13 +26,33 @@ type Health struct {
 	// LastCycle is when the last cycle finished, by the database's clock.
 	LastCycle time.Time `json:"last_cycle,omitzero"`
 	// Breakers is keyed by dependency.
-	Breakers    map[string]BreakerHealth `json:"breakers,omitempty"`
-	Counts      HealthCounts             `json:"counts"`
-	NeedsPerson []HealthItem             `json:"needs_person,omitempty"`
-	LastError   string                   `json:"last_error,omitempty"`
+	Breakers    BreakerSet   `json:"breakers,omitempty"`
+	Counts      HealthCounts `json:"counts"`
+	NeedsPerson []HealthItem `json:"needs_person,omitempty"`
+	LastError   string       `json:"last_error,omitempty"`
 	// Refused is a list, not a map: the database reads numeric keys back as an
 	// array, and an item's id may be a number.
 	Refused []RefusedReissues `json:"refused_reissues,omitempty"`
+}
+
+// BreakerSet is the stored breakers by dependency. Each entry is decoded on its
+// own, so one a reader cannot read costs that dependency and no other.
+type BreakerSet map[string]BreakerHealth
+
+// UnmarshalJSON drops the entries that do not decode.
+func (s *BreakerSet) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*s = BreakerSet{}
+	for dep, v := range raw {
+		var b BreakerHealth
+		if json.Unmarshal(v, &b) == nil {
+			(*s)[dep] = b
+		}
+	}
+	return nil
 }
 
 // BreakerHealth is one dependency's breaker: enough to show it and to restore it.

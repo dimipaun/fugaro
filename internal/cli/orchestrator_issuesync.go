@@ -78,7 +78,7 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 			adapters[repo] = serviceIssueAdapter{err: err}
 			continue
 		}
-		adapters[repo] = serviceIssueAdapter{issues: &creds.ServiceIssues{
+		adapters[repo] = serviceIssueAdapter{breakers: d.breakers, issues: &creds.ServiceIssues{
 			URL: id.url, Repository: repo, AppID: appID, IDToken: identity,
 		}}
 		appIDs[repo] = appID
@@ -134,6 +134,13 @@ func (d *orchestratorDaemon) issueAppID(repo string) (string, error) {
 type serviceIssueAdapter struct {
 	issues creds.Issues
 	err    error
+	// breakers hold the two calls while GitHub or the service is failing.
+	breakers *orchestrator.Breakers
+}
+
+func (a serviceIssueAdapter) call(f func() error) error {
+	return a.breakers.Call(func() error { return tagServiceCall(orchestrator.DepGitHub, f()) },
+		orchestrator.DepCredentialsService, orchestrator.DepGitHub)
 }
 
 var _ issuesync.Adapter = serviceIssueAdapter{}
@@ -143,7 +150,11 @@ func (a serviceIssueAdapter) ListOpen(ctx context.Context) ([]issuesync.Issue, e
 	if a.err != nil {
 		return nil, a.err
 	}
-	list, err := a.issues.ListOpen(ctx)
+	var list []creds.Issue
+	err := a.call(func() (err error) {
+		list, err = a.issues.ListOpen(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +170,11 @@ func (a serviceIssueAdapter) Open(ctx context.Context, title, body string) (issu
 	if a.err != nil {
 		return issuesync.Issue{}, a.err
 	}
-	i, err := a.issues.Open(ctx, title, body)
+	var i creds.Issue
+	err := a.call(func() (err error) {
+		i, err = a.issues.Open(ctx, title, body)
+		return err
+	})
 	if err != nil {
 		return issuesync.Issue{}, err
 	}
