@@ -1062,6 +1062,7 @@ case "$SANDBOX" in
 *) SANDBOX="$PWD/$SANDBOX" ;;
 esac
 DOC=${CHECK490_DOC:-${DOC_CLI:-README.md}}
+[ ! -f "$SANDBOX/fugaro.yaml" ] || [ -f "$SANDBOX/$DOC" ] || die "${SANDBOX} has no ${DOC} for the run to edit: commit one, or name a documentation file with --doc. Nothing was launched."
 TASK=${CHECK490_TASK:-${TASK_CLI:-"Read ${DOC} and change exactly ONE word in exactly ONE sentence so that the sentence no longer matches what the code does — a count, a default, a name or a path that is off by one from the code. Change no code, no other sentence and no other file: this is a one-word documentation change, and the pull request should say what the sentence used to claim."}}
 RECIPE=${CHECK490_RECIPE:-${RECIPE_CLI:-}}
 RELEASE=${CHECK490_RELEASE:-0.24.0}

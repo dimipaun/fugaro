@@ -367,6 +367,7 @@ prepare() { # dir
   write_fake_gh "$1"
   write_docs "$1"
   write_checkout "$1/sandbox"
+  : >"$1/sandbox/README.md"
   write_checkout "$1/other"
 }
 
@@ -533,6 +534,16 @@ test_the_launch_is_billable_and_needs_yes() {
   assert_no_run "$dir" "no --yes"
   assert_no_cancel "$dir" "no --yes"
   assert_scratch_removed "$dir" "no --yes"
+}
+
+test_a_missing_doc_launches_nothing() {
+  local dir=$work/nodoc
+  prepare "$dir"
+  rm "$dir/sandbox/README.md"
+  run_check "$dir"
+  expect_status "$status" 2 "a missing doc"
+  expect_contains "$out" "has no README.md" "a missing doc: why"
+  expect_absent "$(cat "$dir/logs/fugaro.calls" 2>/dev/null)" "run --repo" "a missing doc: nothing is launched"
 }
 
 test_a_missing_sandbox_is_refused() {
@@ -920,6 +931,7 @@ t test_help
 t test_dry_run
 t test_happy_path
 t test_the_launch_is_billable_and_needs_yes
+t test_a_missing_doc_launches_nothing
 t test_a_missing_sandbox_is_refused
 t test_a_path_that_is_not_a_checkout_stops_the_check
 t test_xtrace_refused
