@@ -89,7 +89,8 @@ deleting it:
    `allow_data_to`: an absent one admits every repository), and a ceiling
    or anything else a comparison reads is not waived, except the account choice
    for the command that makes it (D2097). `accounts pool add` publishes every member and field
-   its command line states, already in the file or not. In a coding agent's
+   its command line states, already in the file or not; a pool the node does not
+   hold yet, already in the file, waits for `fugaro update` at a terminal. In a coding agent's
    session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
    of the kind is published: `fugaro update` at a terminal does. The project layer's
    publish is also cut with no terminal (`apply` and `--json` runs still

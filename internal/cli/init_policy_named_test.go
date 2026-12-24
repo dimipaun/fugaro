@@ -390,6 +390,37 @@ func TestNoTerminalPoolAddPublishesTheWaitingNamedMember(t *testing.T) {
 	}
 }
 
+// A pool the node does not hold, already in the file, is not published and the
+// command does not report success.
+func TestNoTerminalPoolAddOfAWaitingPoolIsNotLive(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	node["allow_repos"] = []any{"github/acme/app"}
+	node["craft_credentials"] = []any{map[string]any{"name": "a", "type": "claude-oauth"}}
+	db.Set(projectpolicy.PathShared(), node)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\npools:\n  - name: team\n    owner: o@example.com\n    members:\n      - a\n")
+	noAgentSession(t)
+	screen, err := writeCallerRun(t, "accounts", "pool", "add", "--shared", "team", "a")
+	got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if err == nil || !strings.Contains(ErrorText(err), "not live yet") || !strings.Contains(screen, "a widening needs a terminal") || got["craft_pools"] != nil {
+		t.Errorf("err %v, craft_pools %s:\n%s", err, jsonText(got["craft_pools"]), screen)
+	}
+}
+
+// The routing table's pool takes a waiting field too.
+func TestNoTerminalPoolAddPublishesAWaitingPrincipalToTheRoutingPool(t *testing.T) {
+	const pools = `[{"name":"team","members":["b"],"owner":"o@example.com"}]`
+	got, screen := noTerminalNode(t, `,"craft_credentials":[{"name":"b","type":"claude-oauth"}],"craft_pools":`+pools+
+		`,"model_routing":{"migrated_release":2,"entries":[{"match":"claude-*","chain":[{"kind":"pool","pool":"team"}]}],"pools":`+pools+`}`,
+		"credentials:\n  - { name: b, type: claude-oauth }\nmodel_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n"+
+			"pools:\n  - name: team\n    owner: o@example.com\n    principal:\n      kind: service-account\n      id: ci@proj-1234.iam.gserviceaccount.com\n    members:\n      - b\n",
+		"accounts", "pool", "add", "--shared", "team", "--service-account", "ci@proj-1234.iam.gserviceaccount.com")
+	routing, _ := got["model_routing"].(map[string]any)
+	if j := jsonText(routing["pools"]); !strings.Contains(j, "ci@proj-1234") || got["model_prices"] != nil {
+		t.Errorf("model_routing.pools %s, model_prices %s:\n%s", j, jsonText(got["model_prices"]), screen)
+	}
+}
+
 // What another writer put in the file after the command's write is not the
 // command's edit.
 func TestNoTerminalPublishTakesTheWrittenBytesNotTheFile(t *testing.T) {

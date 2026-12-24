@@ -234,7 +234,9 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 			p["allow_data_to"] = q["allow_data_to"]
 		}
 	}
-	named.into(merged, now)
+	if err := named.into(merged, now); err != nil {
+		return nil, false, err
+	}
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
 		if v, ok := all[k]; ok {
 			merged[k] = v
@@ -253,11 +255,12 @@ type namedPool struct {
 }
 
 // into takes the stated fields as written, so that one already waiting in the
-// file goes too. A pool the node does not hold is left to the merge: half of a
-// waiting one is not invented here.
-func (n *namedPool) into(merged, now map[string]any) {
+// file goes too. A written pool the merge could not carry (the node does not
+// hold it, the file already did) is an error: publishing the rest would read
+// as success.
+func (n *namedPool) into(merged, now map[string]any) error {
 	if n == nil {
-		return
+		return nil
 	}
 	find := func(doc map[string]any, path []string) map[string]any {
 		var v any = doc
@@ -275,8 +278,11 @@ func (n *namedPool) into(merged, now map[string]any) {
 	}
 	for _, path := range [][]string{{"craft_pools"}, {"model_routing", "pools"}} {
 		have, want := find(merged, path), find(now, path)
-		if have == nil || want == nil {
+		if want == nil {
 			continue
+		}
+		if have == nil {
+			return fmt.Errorf("the published policy does not hold pool %s yet", n.name)
 		}
 		for _, k := range n.keys {
 			if v, ok := want[k]; ok {
@@ -284,6 +290,7 @@ func (n *namedPool) into(merged, now map[string]any) {
 			}
 		}
 	}
+	return nil
 }
 
 // jsonList reads v as a list, an absent one as empty.
