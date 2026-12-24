@@ -1412,6 +1412,9 @@
         "layer.jobs.reports.paused": {
           "default": "true"
         },
+        "layer.preflight": {
+          "default": "unset = no project checks"
+        },
         "layer.profiles.*.base": {
           "default": "unset = none; the key was removed in 0.7.0"
         },

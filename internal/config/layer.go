@@ -116,6 +116,12 @@ type ProjectRepos struct {
 	// in the union, which keeps the project's first.
 	Security *LayerSecurity `yaml:"security"`
 
+	// Preflight is the project's commands that must pass before a run's first
+	// agent stage (docs/preflight/spec.md). A top-level key on purpose: under
+	// defaults: a repository's list would replace it, and a repository may only
+	// add (Config.Preflight).
+	Preflight []string `yaml:"preflight"`
+
 	// HadModelGrades: the text wrote defaults.model_grades, which the parse
 	// dropped; callers name it so the file gets updated.
 	HadModelGrades bool `yaml:"-"`
@@ -700,7 +706,7 @@ func LayerSum(data []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security"}
+var layerTopKeys = []string{"version", "project", "gcp_project", "defaults", "profiles", "default_profile", "claude_models", "governance", "ab", "jobs", "security", "preflight"}
 
 // layerReserved are keys a later release defines; this one refuses them
 // with a message saying so.
@@ -815,6 +821,14 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		}
 	}
 	ps = append(ps, valueProblems("", doc.Content[0])...)
+	// The decoder drops a null list item, which would drop a check in silence.
+	if items := mappingValue(doc.Content[0], "preflight"); items != nil {
+		for i, v := range items.Content {
+			if v.ShortTag() == "!!null" {
+				ps = append(ps, Problem{Path: fmt.Sprintf("preflight[%d]", i), Message: "must be a non-empty command"})
+			}
+		}
+	}
 	if len(ps) > 0 {
 		return nil, ps
 	}
@@ -1215,6 +1229,11 @@ func validateLayer(l *ProjectRepos, a ReposAnchor) []Problem {
 	ps = append(ps, validateRigor("defaults.rigor", d.Rigor.Default, d.Rigor.Areas, d.Rigor.Repos, true)...)
 	ps = append(ps, validateGovernance("governance", l.Governance)...)
 	ps = append(ps, validateAB("ab", l.AB)...)
+	for i, run := range l.Preflight {
+		if strings.TrimSpace(run) == "" {
+			add(fmt.Sprintf("preflight[%d]", i), "must be a non-empty command")
+		}
+	}
 	if l.Security != nil {
 		// The project's rows, by the rules the repository's own are judged by:
 		// one function, two blocks (D1502, D1506). always_level_3 is a bool and

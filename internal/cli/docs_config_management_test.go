@@ -507,9 +507,10 @@ const (
 // T7 of docs/test-selector/ is the last mover, by eight rows and by one: the
 // test-selector craft's keys, `crafts.test-selector.max_output_tokens` named.
 //
-// The preflight work adds one row, named: `workflows.*.commands.preflight`.
+// The preflight work adds one row, named: `workflows.*.commands.preflight`,
+// and one by none, the project layer's `preflight`.
 const (
-	cfmRegistryRows   = 621
+	cfmRegistryRows   = 622
 	cfmAllowlistNamed = 146
 )
 

@@ -250,6 +250,7 @@ layer.defaults.rigor.areas.src.name	open:writer-unproven
 layer.defaults.rigor.default	open:writer-unproven
 layer.defaults.rigor.repos	open:writer-unproven
 layer.gcp_project	label:file
+layer.preflight	label:file
 layer.profiles.web.base	open:writer-unproven
 layer.profiles.web.cache.conformance.key	open:writer-unproven
 layer.profiles.web.cache.conformance.paths	open:writer-unproven

@@ -773,6 +773,12 @@ func layerRow(key, def, owner, doc string) Row {
 	}
 }
 
+// unionRow marks a row whose layers only add to one another.
+func unionRow(r Row) Row {
+	r.Merge = Union
+	return r
+}
+
 // layerValueRow is layerRow for a layer key whose default is a value the layer
 // reader leaves in place rather than an "unset means" sentence: the two jobs:
 // keys default to paused, and true is what a layer that states nothing has to
@@ -1076,6 +1082,10 @@ var layerRows = []Row{
 	layerRow("security.patterns.*.match", "none", "rigor security", docLayer),
 	layerRow("security.patterns.*.category", "none", "rigor security", docLayer),
 	layerValueRow("security.always_level_3", "false", "rigor security", docLayer),
+
+	// Owner `config`: the layer file is the key's one editor and `fugaro
+	// config publish` carries it.
+	unionRow(layerRow("preflight", "no project checks", "config", docLayer)),
 }
 
 // LocalPrefix marks a local row whose bare name a fugaro.yaml key already

@@ -256,7 +256,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.fix", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.render", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.probe", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.commands.preflight", In: InRepo, Why: "a repository's list replaces its profile's, so a profile's checks could be dropped; the project's own list is the top-level preflight"},
+	{Key: "workflows.*.commands.preflight", In: InRepo, Why: "use the project's top-level preflight"},
 	{Key: "workflows.*.commands.rerun_failed", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
@@ -370,8 +370,8 @@ var Scopes = []ScopeRow{
 // build; going from false to true is reported too (the owner's ruling: a
 // direction being safer is not a reason to leave it ungated).
 //
-// commands.preflight is a repository's key alone; it is listed because this
-// list gates a repository's own write too.
+// commands.preflight is a repository's key alone; it is listed because this list
+// gates a repository's own write too.
 //
 // commands.test covers a sharded test twice: its value is the shards' run
 // joined (so a change to a shard's run moves it), and each shard's own
