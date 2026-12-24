@@ -92,16 +92,31 @@ func (a *Actions) path(suffix string) string {
 	return "/repos/" + url.PathEscape(a.o.Owner) + "/" + url.PathEscape(a.o.Repo) + "/actions" + suffix
 }
 
-// Runs implements testreg.CIRuns, newest first.
+// Runs implements testreg.CIRuns, newest first within each of
+// testreg.FullEvents. Other events are not asked for, so a fork's runs do not
+// use up the cap.
 func (a *Actions) Runs(ctx context.Context, workflow, branch string) ([]testreg.CIRun, error) {
 	// PathEscape leaves dots, and a ".." segment would name another endpoint.
 	if workflow == "" || workflow == "." || workflow == ".." || branch == "" {
 		return nil, errors.New("listing CI runs: a workflow and a branch are required")
 	}
-	q := url.Values{"branch": {branch}, "status": {"completed"}, "per_page": {fmt.Sprint(actionsPageSize)}}
+	var out []testreg.CIRun
+	for _, event := range testreg.FullEvents {
+		runs, err := a.eventRuns(ctx, workflow, branch, event)
+		if err != nil {
+			return nil, fmt.Errorf("listing the runs of workflow %q: %w", workflow, err)
+		}
+		out = append(out, runs...)
+	}
+	return out, nil
+}
+
+func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string) ([]testreg.CIRun, error) {
+	q := url.Values{"branch": {branch}, "event": {event}, "status": {"completed"}, "per_page": {fmt.Sprint(actionsPageSize)}}
 	next := a.path("/workflows/" + url.PathEscape(workflow) + "/runs?" + q.Encode())
 	var out []testreg.CIRun
-	// shortcut: only the newest 300 runs are listed; older history is not read.
+	// shortcut: only the newest 300 runs of an event are listed; older history
+	// is not read.
 	for page := 0; next != "" && page < actionsMaxPages; page++ {
 		var reply struct {
 			Runs []struct {
@@ -118,7 +133,7 @@ func (a *Actions) Runs(ctx context.Context, workflow, branch string) ([]testreg.
 		}
 		var err error
 		if next, err = a.api.DoPage(ctx, "GET", next, nil, &reply); err != nil {
-			return nil, fmt.Errorf("listing the runs of workflow %q: %w", workflow, err)
+			return nil, err
 		}
 		for _, r := range reply.Runs {
 			if r.Status != "completed" || r.Conclusion == "cancelled" {
@@ -140,7 +155,8 @@ type artifactRef struct {
 }
 
 // Artifacts implements testreg.CIRuns. Any artifact past a bound fails the
-// whole read: part of a run's results must not pass for all of them.
+// whole read: part of a run's results must not pass for all of them. An error
+// that would come back wraps testreg.ErrBadArtifact.
 func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]testreg.Artifact, error) {
 	refs, err := a.listArtifacts(ctx, run, prefix)
 	if err != nil {
@@ -151,7 +167,7 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]te
 	for _, ref := range refs {
 		limit := min(downloadLeft, maxZipBytes)
 		if ref.Size > limit {
-			return nil, fmt.Errorf("artifact %d of run %d: %d bytes is over the download limit", ref.ID, run, ref.Size)
+			return nil, fmt.Errorf("artifact %d of run %d: %w: %d bytes is over the download limit", ref.ID, run, testreg.ErrBadArtifact, ref.Size)
 		}
 		data, err := a.fetch(ctx, ref.ID, limit)
 		if err != nil {
@@ -160,7 +176,7 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]te
 		downloadLeft -= int64(len(data))
 		files, n, err := unzip(data, unzippedLeft)
 		if err != nil {
-			return nil, fmt.Errorf("artifact %d of run %d: %w", ref.ID, run, err)
+			return nil, fmt.Errorf("artifact %d of run %d: %w: %w", ref.ID, run, testreg.ErrBadArtifact, err)
 		}
 		unzippedLeft -= n
 		out = append(out, testreg.Artifact{Name: ref.Name, Files: files})
@@ -173,7 +189,7 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 	var out []artifactRef
 	for page := 0; next != ""; page++ {
 		if page == actionsMaxPages {
-			return nil, errors.New("too many pages of artifacts")
+			return nil, fmt.Errorf("%w: too many pages of artifacts", testreg.ErrBadArtifact)
 		}
 		var reply struct {
 			Artifacts []artifactRef `json:"artifacts"`
@@ -187,7 +203,7 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 				continue
 			}
 			if len(out) == maxArtifacts {
-				return nil, fmt.Errorf("more than %d artifacts", maxArtifacts)
+				return nil, fmt.Errorf("%w: more than %d artifacts", testreg.ErrBadArtifact, maxArtifacts)
 			}
 			out = append(out, r)
 		}
@@ -212,6 +228,10 @@ func (a *Actions) fetch(ctx context.Context, id, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	resp.Body.Close()
+	// The listing just worked, so the artifact is gone for good.
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return nil, fmt.Errorf("%w: HTTP %d", testreg.ErrBadArtifact, resp.StatusCode)
+	}
 	if resp.StatusCode < 300 || resp.StatusCode > 399 {
 		return nil, fmt.Errorf("HTTP %d, not a redirect to the file", resp.StatusCode)
 	}
@@ -236,7 +256,7 @@ func (a *Actions) fetch(ctx context.Context, id, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("reading the file: %w", err)
 	}
 	if int64(len(data)) > limit {
-		return nil, errors.New("over the download limit")
+		return nil, fmt.Errorf("%w: over the download limit", testreg.ErrBadArtifact)
 	}
 	return data, nil
 }
