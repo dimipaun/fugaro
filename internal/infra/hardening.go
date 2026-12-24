@@ -72,9 +72,37 @@ var projectWriteRoles = []string{"roles/owner", "roles/editor", "roles/admin", "
 var projectPolicyRoles = []string{"roles/iam.securityAdmin", "roles/resourcemanager.projectIamAdmin",
 	"roles/securedlandingzone.bqdwProjectRemediator"}
 
+// projectActAsRoles write no object, but can act as a service account that
+// does: every role Google's reference lists under
+// iam.serviceAccounts.getAccessToken, .signBlob, .signJwt or .setIamPolicy or
+// iam.serviceAccountKeys.create, less service agents' own roles and the ones in
+// a list above (docs.cloud.google.com/iam/docs/roles-permissions/iam).
+var projectActAsRoles = []string{"roles/iam.admin", "roles/iam.editor", "roles/iam.serviceAccountAdmin",
+	"roles/iam.serviceAccountKeyAdmin", "roles/iam.serviceAccountTokenCreator", "roles/iam.workloadIdentityUser",
+	"roles/assuredoss.admin", "roles/earthengine.appsPublisher", "roles/securitycenter.admin"}
+
 // projectKeyRoles write no object, but create HMAC keys, which act as the
 // service account they are made for.
 var projectKeyRoles = []string{"roles/storage.hmacKeyAdmin", "roles/storage.editor"}
+
+// moduleAccountIDs are the service accounts Fugaro's own modules create. None
+// starts a run but the orchestrator's, whose grant installationWriteGrant reads.
+var moduleAccountIDs = []string{BuildIdentityAccountID, tf.CatalogCheckAccountID, CoordinatorAccountID, CredentialsAccountID,
+	tf.DeployerAccountID, tf.DeviceSignerAccountID, HistoryAccountID, IntakeAccountID, tf.LicenceAccountID, MCPServerAccountID,
+	tf.MobileAccountID, OrchestratorAccountID, PreloadAccountID, tf.ProfileJobAccountID, ReaperAccountID, tf.ReportsAccountID,
+	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
+
+// neverLaunches reports whether member can be on no list of launchers: an
+// account of Fugaro's own, a job or build account of an earlier release, or a
+// member of a form the config refuses (allUsers, say).
+func neverLaunches(member, project string) bool {
+	account, ok := strings.CutPrefix(member, "serviceAccount:")
+	if !ok {
+		return !strings.HasPrefix(member, "user:") && !strings.HasPrefix(member, "group:") && !strings.HasPrefix(member, "domain:")
+	}
+	return fugaroAccountRE(project).MatchString(member) && retiredJobAccountRE.MatchString(member) ||
+		slices.ContainsFunc(moduleAccountIDs, func(id string) bool { return account == serviceAccountEmail(id, project) })
+}
 
 // inMembers is slices.Contains with the case folded: IAM may keep an address
 // in another case than the roster's.
@@ -241,11 +269,14 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 	}
 	var out []BucketFinding
 	// stray is the fix for a member under the launchers' condition that no list
-	// here names. It names no fugaro update: that takes a group or a service
-	// account from this same config, so it would not bring the member back.
+	// here names. fugaro update is named for a person only: it takes a group or
+	// a service account from this same config, so it would not bring one back.
 	stray := func(m string, bd *storage.PolicyBindings) string {
+		if neverLaunches(m, project) {
+			return remove(m, bd)
+		}
 		if strings.HasPrefix(m, "user:") {
-			return "if they start runs, add them (fugaro user grant, or fugaro user add with no Firebase budget); if not: " + remove(m, bd)
+			return "if they start runs, add them (fugaro user grant; with no Firebase budget, fugaro user add), then run fugaro update; if not: " + remove(m, bd)
 		}
 		return "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: " + remove(m, bd)
 	}
@@ -360,12 +391,12 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					Fix:     "an operator runs fugaro update, which gives a launcher the grants it needs; then: " + remove(m, bd)})
 			case inMembers(operators, m):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: "operator " + pm + " holds " + role + " on gs://" + bucket + ", which Fugaro did not grant",
+					Problem: "admin " + pm + " holds " + role + " on gs://" + bucket + ", which Fugaro did not grant",
 					Fix:     remove(m, bd)})
 			case launcherOnly(m):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: "launcher " + pm + " can write anywhere in gs://" + bucket + " (" + role + "): the installation predates the 0.7.0 bucket hardening",
-					Fix:     "an operator runs fugaro update (0.7.0 or later), which replaces the grant"})
+					Fix:     "an operator runs fugaro update (0.7.0 or later), which replaces the grant; if this stays, somebody added it: " + remove(m, bd)})
 			default:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " is neither a launcher nor an operator and can write anywhere in gs://" + bucket + " (" + role + ")",
@@ -504,16 +535,26 @@ func ProjectStorageWriters(p *crm.Policy, launchers, operators []string) []Bucke
 			does = "can grant a write to fugaro/"
 		case slices.Contains(projectKeyRoles, bd.Role):
 			does = "can make a key for a service account that writes fugaro/,"
+		case slices.Contains(projectActAsRoles, bd.Role):
+			does = "can act as a service account that writes fugaro/,"
+		case bd.Role == "roles/iam.roleAdmin":
+			does = "can add a write to a custom role they hold,"
+		case bd.Role == "roles/cloudmigration.inframanager":
+			does = "can change the bucket's settings, such as when objects are deleted,"
 		case strings.HasPrefix(bd.Role, "roles/storage.") && unclearRole(bd.Role):
 			does = "may write fugaro/ (doctor does not know the role)"
 		default:
 			continue
 		}
+		on := " on the project"
+		if bd.Condition != nil {
+			on += " (under a condition doctor does not read)"
+		}
 		for _, m := range bd.Members {
 			if inMembers(launchers, m) && !inMembers(operators, m) {
 				pm := pluginwire.PrintableUnticked(m)
 				out = append(out, BucketFinding{Severity: "warning", Member: m, Role: bd.Role,
-					Problem: "launcher " + pm + " holds " + pluginwire.PrintableUnticked(bd.Role) + " on the project, which " + does + " whatever the bucket's policy says",
+					Problem: "launcher " + pm + " holds " + pluginwire.PrintableUnticked(bd.Role) + on + ", which " + does + " whatever the bucket's policy says",
 					Fix:     "make " + pm + " an admin (fugaro update --admin), or remove the project role"})
 			}
 		}
