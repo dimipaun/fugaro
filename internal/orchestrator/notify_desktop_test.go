@@ -44,15 +44,18 @@ func TestDesktopNotifyOncePerIncident(t *testing.T) {
 		{Kind: NotifyMergedNeedsReview, Subject: "r1"},
 		{Kind: NotifyRunPaused, Subject: "r1"},
 		{Kind: NotifyDecisionNeeded, Subject: "q1"},
+		// The same id again is a new incident: an item blocked again, or the
+		// same id in two plan nodes.
 		{Kind: NotifyDecisionNeeded, Subject: "q1"},
-		{Kind: NotifyCycleBlocked, Subject: "item"},
+		{Kind: NotifyCycleBlocked, Subject: "item", Text: "in plan a"},
+		{Kind: NotifyCycleBlocked, Subject: "item", Text: "in plan b"},
 		{Kind: NotifyPauseHalted, Subject: "r2"},
 	} {
 		if err := s.Notify(ctx, n); err != nil {
 			t.Fatal(err)
 		}
 	}
-	count(5, "items that need a person")
+	count(7, "items that need a person")
 
 	var other [][]string
 	off := desktopSink("linux", &other)

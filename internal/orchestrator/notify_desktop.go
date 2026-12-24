@@ -22,9 +22,11 @@ type DesktopSink struct {
 	// Run runs the command; nil is the real one.
 	Run func(ctx context.Context, name string, args ...string) error
 
-	// shortcut: incidents told are kept in memory, so a restarted daemon may
-	// repeat a breaker still open once the set is stored (HL1); keep them in
-	// the store then if that is noticed.
+	// Breaker incidents only: a cycle says each other event once, and the same
+	// id again is a new one.
+	// shortcut: kept in memory, so a restarted daemon may repeat a breaker
+	// still open once the set is stored (HL1); keep them in the store then if
+	// that is noticed.
 	told map[string]bool
 }
 
@@ -36,7 +38,7 @@ func (s *DesktopSink) Notify(ctx context.Context, n Notification) error {
 	}
 	switch n.Kind {
 	case NotifyDecisionNeeded, NotifyCycleBlocked, NotifyPauseHalted:
-		return errors.Join(next, s.show(ctx, string(n.Kind)+"/"+n.Subject, n.Line()))
+		return errors.Join(next, s.show(ctx, "", n.Line()))
 	}
 	return next
 }
@@ -59,15 +61,18 @@ func (s *DesktopSink) Breakers(ctx context.Context, set BreakerSet) error {
 	return errors.Join(errs...)
 }
 
-// show posts one notification per key. A post that failed is not tried again.
+// show posts a notification, once per key unless it is empty. A post that
+// failed is not tried again.
 func (s *DesktopSink) show(ctx context.Context, key, text string) error {
 	if s.GOOS != "darwin" || s.told[key] {
 		return nil
 	}
-	if s.told == nil {
-		s.told = map[string]bool{}
+	if key != "" {
+		if s.told == nil {
+			s.told = map[string]bool{}
+		}
+		s.told[key] = true
 	}
-	s.told[key] = true
 	run := s.Run
 	if run == nil {
 		run = func(ctx context.Context, name string, args ...string) error {
