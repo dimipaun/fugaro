@@ -367,7 +367,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		return initErr(err)
 	}
 	for _, s := range skipped {
-		r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin): " + s)
+		r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin, naming every budget admin): " + s)
 	}
 	if fp == lc.GCPProject && len(risks) > 0 {
 		r.warn(fmt.Sprintf("the Firebase project is the installation's own project, and its default service account(s) hold a primitive role: %s. Anything that runs as one of them (a Cloud Build build submitted without a serviceAccount, a job or function deployed without one) can reach the database, Firestore and Identity Toolkit, which nothing else in the project should reach. Remove the role (gcloud projects remove-iam-policy-binding %s --member=serviceAccount:<account> --role=roles/editor) and set the organization policy iam.automaticIamGrantsForDefaultServiceAccounts. The converge changes nothing here", strings.Join(risks, ", "), lc.GCPProject))

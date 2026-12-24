@@ -4,6 +4,7 @@ package cli
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,16 +42,22 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 	screenOnly(t)
 	noAgentSession(t)
 	legacy := []string{"group:eng@example.com", "domain:example.com"}
-	accessRig(t, legacy, legacy, legacy, legacy)
+	_, db := accessRig(t, legacy, legacy, legacy, legacy)
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
 		t.Fatalf("update failed: %v\n%s\n%s", err, out, errOut)
 	}
-	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --budget-admin$`)
+	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --admin user:<email>, naming every admin$`)
 	screen := screenOf(out)
 	if i := strings.Index(screen, "To do"); i < 0 || !item.MatchString(screen[i:]) {
 		t.Errorf("the screen's To do list lacks the grant item:\n%s", screen)
+	}
+	if out, errOut, err := executeStdin(t, "", "update", "--admin", "user:new@example.com", "--admin", legacy[0], "--admin", legacy[1]); err != nil {
+		t.Errorf("the To do item's command fails right after the update: %v\n%s", err, accessOut(out, errOut, err))
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
+		t.Errorf("the node holds %v after the To do item's command", got)
 	}
 }
 

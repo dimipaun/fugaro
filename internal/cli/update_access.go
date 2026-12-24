@@ -121,6 +121,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		// Firebase stage's own lines, which are about this run's backend.
 		if !e.firstRun() {
 			e.r.warn(accessNoBackend)
+			e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
 		}
 		return nil
 	}
@@ -188,6 +189,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 				// marker the first of the two has to leave is not written here
 				// either: it is a cloud write like the node, and it lands with it,
 				// past the run's confirmation and the guard (landSeed).
+				e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
 				return nil
 			}
 		}
@@ -414,14 +416,19 @@ func (e *initEngine) landFlagLists(ctx context.Context) error {
 		return remote(err)
 	}
 	if !node.Found {
-		// There is no node to fold into, and this run may not make one out of
-		// its own flags alone: the write above has said what happened to the
-		// migration's (refused by the caller's IAM, accessNeedsAdmin, or there
-		// was nothing to hold), the roster this run applies is the installation's,
-		// and a node written from the flags alone would be every other member's
-		// revocation on the next converge — the fold replaces a role's whole
-		// project-scope list.
-		return nil
+		// An absent node is one of two states (accesslib.PathMigrated). Unmarked,
+		// the installation's members are in no node yet — the migration's write
+		// was refused (accessNeedsAdmin) — and one written from the flags alone
+		// would revoke all of them on the next converge. Marked, the roster is
+		// nobody, so the flags are the whole of it: left unwritten, this run
+		// would grant their IAM and the next converge would take it away.
+		migrated, err := accesslib.Migrated(ctx, e.accessDB)
+		if err != nil {
+			return remote(err)
+		}
+		if !migrated {
+			return nil
+		}
 	}
 	_, err = e.foldFlagLists(ctx, e.accessDB, node)
 	return err
@@ -459,7 +466,7 @@ const accessNeedsAdmin = "cannot write the grants node (needs roles/firebasedata
 // it cannot be landed: unlike the migration, this one is not a step the run may
 // carry on without. An operator who named a list asked for a change to a role,
 // and a change that cannot be written may not look applied.
-const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): a project Owner's fugaro update --budget-admin"
+const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): have a project Owner run this"
 
 // accessNoOutputs is the warning a migration gets when the installation's own
 // outputs cannot be read: the migration has no roster to write the node from,
@@ -659,7 +666,7 @@ func (e *initEngine) landMark(ctx context.Context) error {
 	switch {
 	case err == nil:
 		e.r.noteShown(accessMigratedNoGrants)
-		e.r.owe("grant a role in the grants node: fugaro update --budget-admin")
+		e.r.owe("grant a role in the grants node: fugaro update --admin user:<email>, naming every admin")
 		return nil
 	case errors.Is(err, rtdb.ErrPermission):
 		e.r.warn(accessMarkNeedsAdmin)
@@ -685,7 +692,7 @@ const accessMarkNeedsAdmin = "member lists: not recorded (needs roles/firebaseda
 // are named because they hold admin at project scope without a stored pair
 // (F17.3, resolve.go's Input.Implicit): they, and a grant in the node, are who
 // reaches those commands at all.
-const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node (`fugaro update --budget-admin`)"
+const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node (`fugaro update --admin`, naming every admin)"
 
 // accessNodeMoved is what a run says when another writer got to the node first.
 const accessNodeMoved = "another run wrote the grants node first: this run's migration was not written, so the next fugaro update derives the roles from that node"
@@ -947,18 +954,28 @@ func (e *initEngine) deriveAccess(node accesslib.Node) {
 	}
 	e.spec.Launchers = sortedMembers(operators)
 	e.spec.Operators = sortedMembers(admins)
+	e.warnLeftOut(e.spec.Launchers, e.spec.Operators)
 	e.lc.Terraform.Operators = slices.Clone(e.spec.Launchers)
 	e.lc.Terraform.Admins = slices.Clone(e.spec.Operators)
+}
+
+// warnLeftOut names everyone this machine's lists or this run's flags hold at a
+// role that the lists the run applies do not. It reads the config's lists as
+// well as the flags', because a flag replaces a list and names nobody it drops.
+func (e *initEngine) warnLeftOut(operators, admins []string) {
+	why := accessDropped
+	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
+		why = accessLeftOut
+	}
 	for _, l := range []struct {
-		role string
-		ran  []string
-		now  []string
+		role      accesslib.Role
+		held, now []string
 	}{
-		{"operator", ranOperators, e.spec.Launchers},
-		{"admin", ranAdmins, e.spec.Operators},
+		{accesslib.RoleOperator, e.lc.Terraform.Operators, operators},
+		{accesslib.RoleAdmin, e.lc.Terraform.Admins, admins},
 	} {
-		if gone := droppedUsers(l.ran, l.now); len(gone) > 0 {
-			e.r.warn(fmt.Sprintf(accessDropped, safetext.FieldListLine(gone), l.role))
+		if gone := leftOut(slices.Concat(l.held, e.runList(l.role)), l.now); len(gone) > 0 {
+			e.r.warn(fmt.Sprintf(why, safetext.FieldListLine(gone), l.role))
 		}
 	}
 }
@@ -1024,6 +1041,10 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 // file alone, and a change written there is exactly what this sentence is about.
 const accessDropped = "the grants node lacks %s as %s, so they lose that role; `fugaro update --operator/--admin` with the whole list keeps it"
 
+// accessLeftOut is the same loss in a run that named a list: a flag replaces
+// its role's list, so whoever it does not name loses the role.
+const accessLeftOut = "this run's lists leave out %s as %s: they lose that role; to keep it, name the whole list"
+
 // accessAdded is what the roles step says when the grants node holds a member at
 // a role this installation's own outputs do not: either a member the outputs hold
 // at no role, or one they hold at the other role — an operator the node raised
@@ -1041,13 +1062,19 @@ const accessAdded = "the grants node holds %s, whom the installation's outputs d
 // the screen's lists are the node's and not the installation's.
 const accessAddsUnknown = "the installation's outputs could not be read, so the review lists the node's whole roster, not the members it added"
 
-// droppedUsers is the `user:` members of ran that now does not hold.
-func droppedUsers(ran, now []string) []string {
+// leftOut is the members of held that now does not hold, two spellings of one
+// person's address being the same person.
+func leftOut(held, now []string) []string {
+	spelled := installedSpellings(now)
 	var gone []string
-	for _, m := range ran {
-		if isUserMember(m) && !slices.Contains(now, m) {
-			gone = append(gone, m)
+	for _, m := range held {
+		if slices.Contains(now, m) {
+			continue
 		}
+		if user, err := accesslib.Member(strings.TrimPrefix(m, "user:")); isUserMember(m) && err == nil && spelled[user] != "" {
+			continue
+		}
+		gone = append(gone, m)
 	}
 	return sortedMembers(gone)
 }
