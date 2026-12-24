@@ -347,8 +347,8 @@ func reportsWriteRepository(ctx context.Context, b *blobx.Bucket, slug string, p
 			fmt.Fprintf(out, "warning: %s's runs bucket listing holds more than %d runs; %s's report reads its newest %d\n", slug, digestMaxRuns, p.Key, digestMaxRuns)
 		}
 		d := digest.Build(recs, p)
-		if d.Tests, err = digest.LoadTests(ctx, b, slug, recs, p); err != nil {
-			return remote(err)
+		if left := d.AddTests(ctx, b, slug, recs, p); left != "" {
+			fmt.Fprintf(out, "warning: %s %s: %s\n", slug, p.Key, left)
 		}
 		cur = d.Summary()
 		head = digest.Markdown(d)

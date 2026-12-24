@@ -13,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
@@ -25,6 +26,7 @@ func TestTestsSection(t *testing.T) {
 		corrupt = "20261021-110000-cccc"
 		outside = "20261001-090000-dddd"
 		planted = "person-1@example.invalid"
+		shadow  = "20261021-120000-eeee"
 	)
 	ctx := context.Background()
 	b := blobx.Wrap(memblob.OpenBucket(nil))
@@ -51,6 +53,7 @@ func TestTestsSection(t *testing.T) {
 	}
 	result(sel, full)
 	result(outside, full)
+	result(shadow, full)
 	result(plain, testreg.RunResult{})
 	put(corrupt, []byte("{"))
 
@@ -62,6 +65,9 @@ func TestTestsSection(t *testing.T) {
 		}
 		recs = append(recs, runstore.Record{RunID: id, FinishedAt: &fin, Status: runstore.StatusSucceeded})
 	}
+	// A challenger arm is no run of the period (D568).
+	fin := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	recs = append(recs, runstore.Record{RunID: shadow, FinishedAt: &fin, AB: &task.AB{Arm: task.ABArmChallenger}})
 	p := week43(t)
 	d := Build(recs, p)
 	var err error
@@ -90,5 +96,18 @@ func TestTestsSection(t *testing.T) {
 	got, err := LoadTests(ctx, b, "app", recs[1:2], p)
 	if err != nil || got != nil {
 		t.Errorf("a period with no selection: %+v, %v, want nil", got, err)
+	}
+
+	// A read that fails leaves the section out and says why.
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	d = Build(recs, p)
+	left := d.AddTests(ctx, b, "app", recs, p)
+	if !strings.HasPrefix(left, "tests section left out: reading runs/app/") || d.Tests != nil {
+		t.Errorf("a failed read: line %q, tests %+v", left, d.Tests)
+	}
+	if out := string(Markdown(d)); strings.Contains(out, "## Tests") || !strings.Contains(out, "## Summary") {
+		t.Errorf("a failed read changed more than the section:\n%s", out)
 	}
 }

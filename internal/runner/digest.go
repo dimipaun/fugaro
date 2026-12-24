@@ -599,9 +599,8 @@ func (r *run) digestReport(ctx context.Context, p digest.Period, recs []runstore
 	d := digest.Build(recs, p)
 	// No bucket, no section: a run without one has no tests.json to read.
 	if r.d.Bucket != nil {
-		var err error
-		if d.Tests, err = digest.LoadTests(ctx, r.d.Bucket, r.d.Store.Slug(), recs, p); err != nil {
-			return nil, digest.Summary{}, false, err
+		if left := d.AddTests(ctx, r.d.Bucket, r.d.Store.Slug(), recs, p); left != "" {
+			r.d.Log.Warn(left, "period", p.Key)
 		}
 	}
 	cur := d.Summary()

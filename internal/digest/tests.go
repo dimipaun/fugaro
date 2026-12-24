@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,9 @@ import (
 	"sync"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testreg"
 )
@@ -23,6 +26,18 @@ type Tests struct {
 	testreg.Report
 	// Unreadable counts the tests.json left out as corrupt or oversized.
 	Unreadable int
+}
+
+// AddTests sets d.Tests. The section is optional, so a failed read leaves it
+// out instead of failing the report: the returned line says why, "" when
+// nothing was left out.
+func (d *Digest) AddTests(ctx context.Context, b *blobx.Bucket, slug string, recs []runstore.Record, p Period) string {
+	t, err := LoadTests(ctx, b, slug, recs, p)
+	if err != nil {
+		return "tests section left out: " + pluginwire.PrintableN(safetext.OneLine(err.Error()), 200)
+	}
+	d.Tests = t
+	return ""
 }
 
 // LoadTests reads the tests.json of the period's runs from runs/<slug>/ alone
@@ -49,26 +64,33 @@ func LoadTests(ctx context.Context, b *blobx.Bucket, slug string, recs []runstor
 		sem <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			found[i], errs[i] = store.Result(ctx, id)
+			found[i], errs[i] = store.ResultMax(ctx, id, runstore.MaxRecordBytes)
+			if res := found[i]; res != nil {
+				// Unused by the report, and the bulk of a record.
+				res.Files, res.Changed = nil, nil
+			}
 		})
 	}
 	wg.Wait()
 
 	var t Tests
 	var results []testreg.RunResult
-	var failed []error
+	var failed error
 	for i, res := range found {
 		switch {
+		case errors.Is(errs[i], blobx.ErrForbidden):
+			// The jobs' accounts cannot list, so GCS answers 403 for a run
+			// that left no tests.json.
 		case errors.Is(errs[i], runstore.ErrCorrupt), errors.Is(errs[i], blobx.ErrTooLarge):
 			t.Unreadable++
 		case errs[i] != nil:
-			failed = append(failed, errs[i])
+			failed = cmp.Or(failed, errs[i])
 		case res != nil:
 			results = append(results, *res)
 		}
 	}
-	if err := errors.Join(failed...); err != nil {
-		return nil, fmt.Errorf("reading the period's test records: %w", err)
+	if failed != nil {
+		return nil, failed
 	}
 	t.Report = testreg.BuildReport(results, testreg.Registry{})
 	if t.Selections == 0 {

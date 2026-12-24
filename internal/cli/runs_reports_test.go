@@ -217,6 +217,8 @@ func TestRunsReportsWritesEachRepositorysReportIntoTheBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	f.gcs.AnswerMissingAs403(reportsBucket, "runs/")
+
 	out, errOut, err := execute(t, "runs", "reports", "--job")
 	if err != nil {
 		t.Fatalf("fugaro runs reports --job: %v\nstderr: %s", err, errOut)

@@ -245,6 +245,7 @@ func TestDigestStepWritesDueFiles(t *testing.T) {
 	h := newHarnessFiles(t, "", spec, nil)
 	clk := digestClock(h)
 	g := digestGCSBucket(t, h, spec)
+	g.AnswerMissingAs403(digestBucket, "runs/"+repoSlug)
 	h.deps.Bucket = blobx.Wrap(h.bucket)
 	var logs bytes.Buffer
 	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
