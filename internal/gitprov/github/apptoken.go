@@ -920,7 +920,7 @@ func (a actionsSource) Token(ctx context.Context, minValid time.Duration) (strin
 	}
 	tok, exp, err := s.mint(ctx, ServiceActionsTokenPath, minValid)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("no Actions token, so full CI is not read (see `fugaro doctor`): %w", err)
+		return "", time.Time{}, fmt.Errorf("no Actions token, so full CI is not read (see `fugaro doctor --check-github-app`): %w", err)
 	}
 	s.actions, s.actionsExpires = tok, exp
 	return tok, exp, nil

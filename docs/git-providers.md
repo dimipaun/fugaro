@@ -120,7 +120,7 @@ Issues is the one Fugaro needs at write because it is not a run that reads and o
 These four are all a run needs. One more is optional, for [test selection](test-selector/spec.md) only:
 - **Actions: Read**
 
-With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor` names it.
+With it, a run reads its own repository's Actions runs, logs and artifacts, through a token of its own that can write nothing. Without it a run says so in one line and carries on, and `fugaro doctor --check-github-app` names it.
 
 Never add **Workflows** (below). Then **install the App on each repository Fugaro serves** (the App's settings page, Install App). When you later change an installed App's permissions, GitHub asks the installation's owner to **accept the change**; until it is accepted the installation keeps the old permissions and runs fail with permission errors.
 

@@ -1272,7 +1272,9 @@ func (s *Server) actionsToken(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	_, err := mintPermissions(id, scope)
-	if err == nil && scope.Purpose.ReadOnly() {
+	// The identity's own claim too: a scope read off an identity with no
+	// run-scope claim set says `code` whatever the identity says.
+	if err == nil && (scope.Purpose.ReadOnly() || id.Purpose == string(identitywire.PurposeReview)) {
 		err = fmt.Errorf("%w: a review run is served no Actions token", ErrUnverified)
 	}
 	if err != nil {

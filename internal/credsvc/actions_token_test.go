@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 )
 
@@ -67,6 +68,33 @@ func TestActionsTokenRefusals(t *testing.T) {
 	t.Run("a review run", func(t *testing.T) {
 		s, gh := reviewMintSvc(t)
 		resp, body := s.actionsCall(t, s.reviewRunToken(), s.reviewJobToken())
+		refused(t, s, resp, body)
+		if gh.count() != 0 {
+			t.Errorf("GitHub saw %d requests, want none", gh.count())
+		}
+	})
+	// An identity that says `review` and carries no run-scope claim set.
+	t.Run("a review identity on a coding job", func(t *testing.T) {
+		s, gh := mintSvc(t, nil)
+		resp, body := s.actionsCall(t, s.runToken(func(c map[string]any) { c[token.ClaimPurpose] = "review" }), s.jobToken())
+		refused(t, s, resp, body)
+		if gh.count() != 0 {
+			t.Errorf("GitHub saw %d requests, want none", gh.count())
+		}
+	})
+	t.Run("the kill switch", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, _ *Config) { s.kills.global = true })
+		resp, body := s.actionsCall(t, s.runToken(), s.jobToken())
+		refused(t, s, resp, body)
+		if gh.count() != 0 {
+			t.Errorf("GitHub saw %d requests, want none", gh.count())
+		}
+	})
+	t.Run("outside allow_repos", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, _ *Config) {
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testOtherRepo))
+		})
+		resp, body := s.actionsCall(t, s.runToken(), s.jobToken())
 		refused(t, s, resp, body)
 		if gh.count() != 0 {
 			t.Errorf("GitHub saw %d requests, want none", gh.count())

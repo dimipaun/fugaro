@@ -23,7 +23,7 @@ func TestActionsTokenSetAndTheOthers(t *testing.T) {
 // The permission is optional: absent it is not missing, held it is not extra,
 // and a write is extra.
 func TestActionsTokenPermissionIsOptional(t *testing.T) {
-	for level, want := range map[string]struct{ optional, extra int }{"": {1, 0}, "read": {0, 0}, "write": {0, 1}} {
+	for level, want := range map[string]struct{ optional, extra int }{"": {1, 0}, "read": {0, 0}, "write": {0, 1}, "triage": {1, 1}} {
 		perms := map[string]string{"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}
 		if level != "" {
 			perms["actions"] = level
@@ -70,7 +70,7 @@ func TestActionsTokenSource(t *testing.T) {
 	old.status = http.StatusNotFound
 	s = &ServiceTokens{URL: old.srv.URL, RunIDToken: s.RunIDToken, IDToken: s.IDToken}
 	_, _, err := s.Actions().Token(context.Background(), time.Minute)
-	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), "fugaro doctor") {
-		t.Errorf("error %v, want one line naming fugaro doctor", err)
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), "fugaro doctor --check-github-app") {
+		t.Errorf("error %v, want one line naming doctor --check-github-app", err)
 	}
 }

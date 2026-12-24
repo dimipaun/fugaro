@@ -209,7 +209,7 @@ func CheckInstallation(ctx context.Context, o Options) (InstallationReport, erro
 		switch forbidden, isForbidden := forbiddenPermissions[name]; {
 		case isForbidden && permissionLevels[level] >= permissionLevels[forbidden]:
 			rep.Forbidden = append(rep.Forbidden, displayName(name)+": "+displayLevel(level))
-		case need[name] == "" && permissionLevels[level] > permissionLevels[optionalPermissions[name]]:
+		case need[name] == "" && level != "" && level != optionalPermissions[name]:
 			rep.Extra = append(rep.Extra, displayName(name)+": "+displayLevel(level))
 		}
 	}
