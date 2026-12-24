@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
@@ -160,8 +161,14 @@ func writeTestsReport(w io.Writer, d testsReportDoc, since string) {
 	if n := len(d.Selected); n > 0 {
 		fmt.Fprintln(w, "\nselected test files (loop, end, of the suite):")
 		// Run IDs start with their time and arrive newest first.
-		for _, s := range d.Selected[:min(n, testsReportRunRows)] {
-			fmt.Fprintf(w, "  %s  %d, %d of %d\n", s.Run, s.Loop, s.End, s.Total)
+		rows := d.Selected[:min(n, testsReportRunRows)]
+		refs := make([]task.Ref, len(rows))
+		for i, s := range rows {
+			refs[i] = task.Ref{RunID: s.Run}
+		}
+		endings := task.DisplayRuns(refs)
+		for i, s := range rows {
+			fmt.Fprintf(w, "  %s  %d, %d of %d\n", endings[refs[i]], s.Loop, s.End, s.Total)
 		}
 		if n > testsReportRunRows {
 			fmt.Fprintf(w, "  %d more in --json\n", n-testsReportRunRows)
