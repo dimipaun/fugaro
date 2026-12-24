@@ -359,7 +359,7 @@ func (r *run) writeDueReports(ctx context.Context) ([]string, error) {
 		if held {
 			continue
 		}
-		body, summary, ok, err := r.digestReport(p, recs, rows)
+		body, summary, ok, err := r.digestReport(ctx, p, recs, rows)
 		if err != nil {
 			return nil, err
 		}
@@ -584,7 +584,7 @@ func (r *run) digestHeld(ctx context.Context, base, rel string, open []string) (
 // so it is its twelve monthly reports added up, and a year whose months are
 // not committed yet is left to the next report run rather than written as a
 // year of nothing.
-func (r *run) digestReport(p digest.Period, recs []runstore.Record, rows []digest.Row) ([]byte, digest.Summary, bool, error) {
+func (r *run) digestReport(ctx context.Context, p digest.Period, recs []runstore.Record, rows []digest.Row) ([]byte, digest.Summary, bool, error) {
 	if p.Dim == digest.ByYear {
 		months := digest.MonthsOf(rows, p.Key)
 		if len(months) == 0 {
@@ -597,6 +597,12 @@ func (r *run) digestReport(p digest.Period, recs []runstore.Record, rows []diges
 		return digest.FileBody(digest.YearMarkdown(p, months, cur), rows, p, cur), cur, true, nil
 	}
 	d := digest.Build(recs, p)
+	// No bucket, no section: a run without one has no tests.json to read.
+	if r.d.Bucket != nil {
+		if left := d.AddTests(ctx, r.d.Bucket, r.d.Store.Slug(), recs, p); left != "" {
+			r.d.Log.Warn(left, "period", p.Key)
+		}
+	}
 	cur := d.Summary()
 	return digest.FileBody(digest.Markdown(d), rows, p, cur), cur, true, nil
 }

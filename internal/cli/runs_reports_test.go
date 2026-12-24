@@ -212,6 +212,12 @@ func TestRunsReportsWritesEachRepositorysReportIntoTheBucket(t *testing.T) {
 	f.seed(t, "acme/app", "20261101-090000-aaaa", time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC))
 	f.seed(t, "acme/other", "20261101-100000-bbbb", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC))
 	f.seed(t, "acme/other", "20261101-110000-cccc", time.Date(2026, 11, 1, 11, 0, 0, 0, time.UTC))
+	if err := f.gcs.Bucket(t, reportsBucket).WriteAll(context.Background(), "runs/"+f.slugs["acme/app"]+"/20261101-090000-aaaa/tests.json",
+		[]byte(`{"selection":{"total":3}}`), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	f.gcs.AnswerMissingAs403(reportsBucket, "runs/")
 
 	out, errOut, err := execute(t, "runs", "reports", "--job")
 	if err != nil {
@@ -229,6 +235,10 @@ func TestRunsReportsWritesEachRepositorysReportIntoTheBucket(t *testing.T) {
 		body := string(data)
 		if !strings.Contains(body, "# Run digest: 2026-11-01") {
 			t.Errorf("%s does not hold the day's report:\n%s", key, body)
+		}
+		// Only the repository that selected has the section.
+		if got := strings.Contains(body, "## Tests"); got != (repo == "acme/app") {
+			t.Errorf("%s: tests section present = %v", key, got)
 		}
 		// The figures are the records under the repository's own prefix, so the
 		// two repositories' reports are not the same one written twice.

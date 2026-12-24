@@ -105,6 +105,11 @@ func TestRunsDigestWritesPeriodFile(t *testing.T) {
 	digestClock(t, "2026-10-27")
 	seedDigestRun(t, f, "20261025-120000-abcd", time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC), "acme/app")
 
+	if err := statsBucket(t, f).WriteAll(context.Background(), "runs/"+appSlug+"/20261025-120000-abcd/tests.json",
+		[]byte(`{"selection":{"total":3}}`), nil); err != nil {
+		t.Fatal(err)
+	}
+
 	out, errOut, err := execute(t, "runs", "digest", "--period", "day", "--date", "2026-10-25", "--dir", dir)
 	if err != nil {
 		t.Fatalf("runs digest: %v (%s)", err, errOut)
@@ -114,6 +119,7 @@ func TestRunsDigestWritesPeriodFile(t *testing.T) {
 		"# Run digest: 2026-10-25",
 		// The run table names the period's runs by their short IDs (D1706).
 		"| `abcd` | succeeded |",
+		"## Tests",
 		"## Summary",
 		`"period":"2026-10-25"`,
 		`"end":"2026-10-25"`,

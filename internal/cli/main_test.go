@@ -80,6 +80,7 @@ var repoSecretsOffShipped bool
 func TestMain(m *testing.M) {
 	runner.IsolationOff = true // hermetic runs go end to end on kernels that refuse the fence (runner/isolation.go)
 	toolpath.Mark = ""         // a suite run inside a job image starts its own fake tools
+	desktopGOOS = ""           // no test posts a real notification
 	// The test binary's own flags are not a session's arguments. The commands
 	// that leave an audit trail take theirs from the process (managed_gate.go's
 	// Argv, os.Args[1:]), so a `-run` naming a shard's tests would put the whole
