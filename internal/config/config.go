@@ -1095,6 +1095,10 @@ type Workflow struct {
 	// Inputs caps what a launcher may attach to a run of this workflow
 	// (design artifact-runs.md §4). Binaries before 0.8.0 refuse the key.
 	Inputs Inputs `yaml:"inputs"`
+	// TestSelection turns on budgeted test selection (docs/test-selector);
+	// nil is off. A pointer so `{}` turns it on with the defaults, and
+	// omitempty so a file without it hashes as before.
+	TestSelection *TestSelection `yaml:"test_selection,omitempty" json:"test_selection,omitempty"`
 	// AB is the A/B reviewer arm this workflow asks for (WorkflowAB, the
 	// owner's ruling of 2026-11-16, docs/review-levels-ab-jobmax O12): the
 	// review level a second run replays over this workflow's champion.
@@ -1600,6 +1604,26 @@ func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
 	}
 	*p = JobProfile(v)
 	return nil
+}
+
+// The default budgets of a test_selection block (D5000).
+const (
+	DefaultTestLoopBudget  = 10 * time.Minute
+	DefaultTestFinalBudget = 30 * time.Minute
+)
+
+// TestSelection bounds the test time a run selects for: LoopBudget for each
+// verify in the loop, FinalBudget for the last one.
+type TestSelection struct {
+	LoopBudget  Duration `yaml:"loop_budget"`
+	FinalBudget Duration `yaml:"final_budget"`
+	FullCI      FullCI   `yaml:"full_ci"`
+}
+
+// FullCI names the CI workflow whose runs on the base branch feed the test
+// history; "" is none.
+type FullCI struct {
+	Workflow string `yaml:"workflow"`
 }
 
 // Timeouts bound a run (design §4.5).

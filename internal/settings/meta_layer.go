@@ -795,6 +795,21 @@ func registerLayerMeta() {
 		Min:         "0",
 		Max:         "4294967296",
 	})
+	for to, label := range map[string]string{"loop_budget": "Profile loop test budget", "final_budget": "Profile final test budget"} {
+		each("layer.profiles.*.test_selection."+to, Meta{
+			Label:       label,
+			Description: "The test time a run of this profile's workflows selects for, a positive duration such as 10m.",
+			Group:       GroupProfiles,
+			Type:        TypeDuration,
+			Format:      FormatDuration,
+		})
+	}
+	each("layer.profiles.*.test_selection.full_ci.workflow", Meta{
+		Label:       "Profile full CI workflow",
+		Description: "The CI workflow whose base-branch runs feed the test history.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
 	each("layer.profiles.*.checkout", Meta{
 		Label:       "Profile checkout kind",
 		Description: "Retired: the key decides nothing — the runner fetches a usable baked copy or clones fresh, and the job's image is its catalog entry's.",

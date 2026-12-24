@@ -608,6 +608,20 @@
             "finalize_reserve": { "$ref": "#/$defs/duration" }
           }
         },
+        "test_selection": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Turns on budgeted test selection (docs/test-selector); absent is off. Not with a sharded commands.test. Add it only after `fugaro update`: an older release refuses the key.",
+          "properties": {
+            "loop_budget": { "$ref": "#/$defs/duration", "description": "Test time per verify in the loop; default 10m." },
+            "final_budget": { "$ref": "#/$defs/duration", "description": "Test time of the last verify; default 30m, or loop_budget if longer." },
+            "full_ci": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "workflow": { "type": "string", "description": "The CI workflow whose base-branch runs feed the test history." } }
+            }
+          }
+        },
         "inputs": {
           "type": "object",
           "additionalProperties": false,

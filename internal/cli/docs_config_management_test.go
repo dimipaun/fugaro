@@ -501,8 +501,8 @@ const (
 // B1 of docs/prerelease-wait/ is the last mover, by one row and by none:
 // `profiles.*.publications.*.released`, written by hand.
 const (
-	cfmRegistryRows   = 605
-	cfmAllowlistNamed = 137
+	cfmRegistryRows   = 611
+	cfmAllowlistNamed = 143
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -798,6 +798,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // K5 is the last mover, by no row and by five named: those five keys join the
 // generic path's list.
+//
+// T6 of docs/test-selector/ is the last mover, by six rows and by six: the
+// three `test_selection` keys in both spellings, named.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

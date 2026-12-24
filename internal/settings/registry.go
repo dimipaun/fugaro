@@ -394,6 +394,10 @@ var yamlMeta = map[string]Row{
 	"workflows.*.inputs.max_bytes":          {Default: unset("the built-in cap")},
 	"workflows.*.inputs.max_total_bytes":    {Default: unset("the built-in cap")},
 
+	"workflows.*.test_selection.loop_budget":      {Default: unset("10m, when test_selection is set")},
+	"workflows.*.test_selection.final_budget":     {Default: unset("30m or loop_budget if longer, when test_selection is set")},
+	"workflows.*.test_selection.full_ci.workflow": {Default: unset("none")},
+
 	"followup.trusted":      {Default: unset("nobody")},
 	"followup.allow_public": {Default: unset("false")},
 
@@ -1003,6 +1007,9 @@ var layerRows = []Row{
 	layerRow("profiles.*.inputs.max_files", "the built-in cap", "settings set", docLayer),
 	layerRow("profiles.*.inputs.max_bytes", "the built-in cap", "settings set", docLayer),
 	layerRow("profiles.*.inputs.max_total_bytes", "the built-in cap", "settings set", docLayer),
+	layerRow("profiles.*.test_selection.loop_budget", "the workflow's own", "settings set", docLayer),
+	layerRow("profiles.*.test_selection.final_budget", "the workflow's own", "settings set", docLayer),
+	layerRow("profiles.*.test_selection.full_ci.workflow", "the workflow's own", "settings set", docLayer),
 	layerRow("profiles.*.checkout", "baked", "settings set", docLayer),
 
 	layerRow("governance.review_ratio", "every review", "settings set", docLayer),

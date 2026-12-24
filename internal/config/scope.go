@@ -274,6 +274,9 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.inputs.max_files", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.inputs.max_bytes", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.inputs.max_total_bytes", In: InProfile | InRepo, Why: whyKept},
+	{Key: "workflows.*.test_selection.loop_budget", In: InProfile | InRepo},
+	{Key: "workflows.*.test_selection.final_budget", In: InProfile | InRepo},
+	{Key: "workflows.*.test_selection.full_ci.workflow", In: InProfile | InRepo},
 	// The tags a job of the workflow needs (D1155, spec project-image-catalog
 	// §Repo configuration item 3), beside image_name: the catalog's entries are
 	// the project's policy and a repository chooses among them, so only its own
