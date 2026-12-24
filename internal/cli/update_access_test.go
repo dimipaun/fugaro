@@ -468,8 +468,7 @@ func TestAShortListNamesThoseThisMachineDoesNotKnow(t *testing.T) {
 		t.Fatal(all)
 	}
 	for _, w := range []string{
-		"leave out user:granted@example.com as admin",
-		"leave out " + group + " as admin",
+		"leave out " + group + ", user:granted@example.com as admin",
 		"the grants node lacks user:revoked@example.com as admin",
 	} {
 		if !strings.Contains(all, w) {
@@ -478,6 +477,100 @@ func TestAShortListNamesThoseThisMachineDoesNotKnow(t *testing.T) {
 	}
 	if strings.Contains(all, "leave out user:revoked") || strings.Contains(all, "lacks user:granted") {
 		t.Errorf("the run gives the wrong cause:\n%s", all)
+	}
+}
+
+// TestAPlainUpdateCarriesTheInstalledGroups: groups and service accounts come
+// from what the installation holds and not from this machine's copy, so a stale
+// one neither drops a group another admin added nor brings back one they
+// removed. A named list still takes one away, at both roles.
+func TestAPlainUpdateCarriesTheInstalledGroups(t *testing.T) {
+	const eng, robot, gone, root = "group:eng@example.com", "serviceAccount:auto@proj-1234.iam.gserviceaccount.com", "group:gone@example.com", "user:root@example.com"
+	for name, c := range map[string]struct {
+		localOps, localAdmins   []string
+		installedOps, installed []string
+		noNode, noList          bool
+		args                    []string
+		launchers, admins       []string
+		says, not               string
+	}{
+		"a group this machine does not list": {
+			localAdmins:  []string{root},
+			installedOps: []string{robot, eng, root}, installed: []string{eng, root},
+			launchers: []string{eng, robot, root}, admins: []string{eng, root}, not: "lose that role",
+		},
+		"a group removed elsewhere": {
+			localAdmins:  []string{gone, root},
+			installedOps: []string{root}, installed: []string{root},
+			launchers: []string{root}, admins: []string{root}, says: "leave out " + gone + " as admin",
+		},
+		"a named list without the group": {
+			localAdmins:  []string{root},
+			installedOps: []string{eng, root}, installed: []string{eng, root},
+			args:      []string{"--admin", root},
+			launchers: []string{root}, admins: []string{root}, says: "leave out " + eng + " as admin",
+		},
+		"a named list for the other role": {
+			localAdmins:  []string{root},
+			installedOps: []string{eng, robot, root}, installed: []string{eng, root},
+			args:      []string{"--operator", root},
+			launchers: []string{eng, root}, admins: []string{eng, root}, says: "leave out " + robot + " as operator",
+		},
+		"no person holds a role": {
+			installedOps: []string{eng, robot}, installed: []string{eng}, noNode: true,
+			launchers: []string{eng, robot}, admins: []string{eng}, not: "lose that role",
+		},
+		"outputs without the lists": {
+			localAdmins: []string{eng, root}, noList: true,
+			launchers: []string{eng, root}, admins: []string{eng, root}, not: "lose that role",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, c.localOps, c.localAdmins, c.installedOps, c.installed)
+			if c.noList {
+				r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"launchers": nil, "operators": nil})}
+				r.save(t)
+			}
+			if !c.noNode {
+				db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+			}
+			fakeTerminal(t)
+			out, errOut, err := executeStdin(t, "", append([]string{"update"}, c.args...)...)
+			all := accessOut(out, errOut, err)
+			if err != nil {
+				t.Fatal(all)
+			}
+			v := r.tfvars(t)
+			if got := members(v["launchers"]); !slices.Equal(got, c.launchers) {
+				t.Errorf("the plan's launchers are %v, want %v", got, c.launchers)
+			}
+			if got := members(v["operators"]); !slices.Equal(got, c.admins) {
+				t.Errorf("the plan's operators are %v, want %v", got, c.admins)
+			}
+			if !strings.Contains(all, c.says) || c.not != "" && strings.Contains(all, c.not) {
+				t.Errorf("the run says the wrong thing (want %q, not %q):\n%s", c.says, c.not, all)
+			}
+		})
+	}
+}
+
+// TestUnreadOutputsCarryThisMachinesGroups: a run that cannot read what the
+// installation holds goes on with this machine's own groups, and says so.
+func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
+	r, _ := accessRig(t, nil, []string{"group:eng@example.com"}, nil, nil)
+	r.script["output"] = map[string]any{"exit": 1, "stderr": "no outputs"}
+	r.save(t)
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
+	out := &syncBuf{}
+	e.r.w = out
+	e.readInstalled(t.Context())
+	e.deriveAccess(accesslib.Node{})
+	if !slices.Equal(e.spec.Operators, []string{"group:eng@example.com"}) {
+		t.Errorf("the run applies %v, want this machine's group", e.spec.Operators)
+	}
+	if !strings.Contains(out.String(), "applied from this machine's own lists") {
+		t.Errorf("the run does not say whose groups it applies: %q", out.String())
 	}
 }
 
