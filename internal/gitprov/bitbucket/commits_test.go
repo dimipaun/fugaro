@@ -551,6 +551,25 @@ func TestEntriesFollowsACursorPage(t *testing.T) {
 	}
 }
 
+// TestEntriesRefusesAPageWithNoValues: a page that answers nothing is not the
+// end of the listing, on the first page or a later one.
+func TestEntriesRefusesAPageWithNoValues(t *testing.T) {
+	for _, body := range []string{"", "{}", "null"} {
+		f := newCommitsServer(t)
+		page2 := srcBase + "?pagelen=100&page=2"
+		f.routes[page2] = commitsReply{status: 200, ctype: "application/json", body: body}
+		f.routes[srcBase+"?pagelen=100"] = commitsReply{status: 200, ctype: "application/json",
+			body: `{"values": [{"path": "a", "type": "commit_file"}]` +
+				f.srcNext("/repositories/acme/web/src/"+commitSHA+"/?pagelen=100&page=2") + `}`}
+		f.routes[srcBase+"ci/?pagelen=100"] = f.routes[page2]
+		for _, dir := range []string{"", "ci"} {
+			if got, err := f.provider(t).Entries(ctx, dir, commitSHA); err == nil {
+				t.Errorf("Entries(%q) with a page %q = %v, want an error", dir, body, got)
+			}
+		}
+	}
+}
+
 // TestEntriesReadsNoFile: only listing requests are made, whatever the
 // listing holds.
 func TestEntriesReadsNoFile(t *testing.T) {
