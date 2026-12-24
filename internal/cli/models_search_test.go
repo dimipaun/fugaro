@@ -557,8 +557,8 @@ func TestModelsSearchJSONCarriesTheEndpointCounts(t *testing.T) {
 			continue
 		}
 		rows++
-		if m.Source != modelsSourceCatalog || (m.Tier != "all" && m.Tier != "zdr") {
-			t.Errorf("%s: the hit is %s/%s, and the catalog prices it on the all and zdr tiers", m.ID, m.Source, m.Tier)
+		if m.Source != modelsSourceCatalog || m.Tier != "all" {
+			t.Errorf("%s: the hit is %s/%s, and the catalog prices it on the all tier alone", m.ID, m.Source, m.Tier)
 		}
 		if m.Endpoints == nil || *m.Endpoints < 1 {
 			t.Errorf("%s: endpoints = %v, and the catalog counts the endpoints that serve it", m.ID, m.Endpoints)
@@ -567,12 +567,12 @@ func TestModelsSearchJSONCarriesTheEndpointCounts(t *testing.T) {
 			t.Errorf("%s: the hit carries no zdr_endpoints member, so its 0 ZDR endpoints read as a row the catalog does not price", m.ID)
 			continue
 		}
-		if *m.ZDREndpoints != 1 {
-			t.Errorf("%s: zdr_endpoints = %d, and the shipped row has one ZDR-eligible endpoint", m.ID, *m.ZDREndpoints)
+		if *m.ZDREndpoints != 0 {
+			t.Errorf("%s: zdr_endpoints = %d, and no endpoint of the row is ZDR-eligible", m.ID, *m.ZDREndpoints)
 		}
 	}
-	if rows != 2 {
-		t.Fatalf("the shipped catalog prices qwen/qwen3.8-flash on %d hits, and it carries one row per tier:\n%s", rows, out)
+	if rows != 1 {
+		t.Fatalf("the shipped catalog prices qwen/qwen3.8-flash on %d hits, and it carries one all-tier row:\n%s", rows, out)
 	}
 
 	// A row the catalog does not price carries neither member.
