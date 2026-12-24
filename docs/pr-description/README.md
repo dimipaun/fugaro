@@ -1,6 +1,6 @@
 # The pull request description is Fugaro's
 
-**Status: plan only; nothing is implemented; no task approved.**
+**Status: plan only; nothing is implemented. All seven tasks approved by the owner on 2026-12-24, to be built by local agents.**
 
 Issue [#6690](https://github.com/dimipaun/fugaro/issues/6690). Owner: Dimi Paun. Written 2026-12-24.
 

@@ -1,6 +1,6 @@
 # The pull request description is Fugaro's: reconciliation
 
-Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F22, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findings F1–F22, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 ## Assumptions
 
