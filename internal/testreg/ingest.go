@@ -68,7 +68,9 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 		return nil, err
 	}
 	todo := slices.DeleteFunc(all, func(r CIRun) bool {
-		return !strings.EqualFold(r.HeadRepo, in.Repo) || !slices.Contains(FullEvents, r.Event) || slices.Contains(reg.Ingested, r.ID)
+		return !strings.EqualFold(r.HeadRepo, in.Repo) || !slices.Contains(FullEvents, r.Event) || slices.Contains(reg.Ingested, r.ID) ||
+			// An ID trimmed off the full list was counted too.
+			len(reg.Ingested) >= maxIngested && r.ID < reg.Ingested[0]
 	})
 	slices.SortFunc(todo, func(a, b CIRun) int { return cmp.Compare(a.ID, b.ID) })
 	todo = last(todo, maxIngestRuns)
@@ -79,6 +81,10 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 		cases, err := in.read(ctx, r.ID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("reading CI run %d: %w", r.ID, err))
+			// One older than the last full run is history only: it blocks nothing.
+			if !errors.Is(err, ErrBadArtifact) && reg.LastFull != nil && r.ID < reg.LastFull.ID {
+				continue
+			}
 			// A later run must not be judged before this one is read.
 			if !errors.Is(err, ErrBadArtifact) {
 				break
@@ -210,7 +216,8 @@ func (in Ingest) count(ctx context.Context, reg *Registry, run ciRun) ([]Miss, e
 		}
 		if failed {
 			e.Failures++
-			if e.LastFailure == nil || !run.At.Before(e.LastFailure.At) {
+			// A failure with no changed files must not erase the ones known.
+			if e.LastFailure == nil || !run.At.Before(e.LastFailure.At) && (len(changed) > 0 || len(e.LastFailure.Changed) == 0) {
 				e.LastFailure = &Failure{At: run.At, Changed: changed}
 			}
 		}

@@ -23,6 +23,7 @@ type fakeCI struct {
 	merged    []int
 	mergedErr error
 	reads     []int64
+	onRead    func()
 }
 
 func (f *fakeCI) Runs(context.Context, string, string) ([]CIRun, error) {
@@ -31,13 +32,21 @@ func (f *fakeCI) Runs(context.Context, string, string) ([]CIRun, error) {
 
 func (f *fakeCI) Artifacts(_ context.Context, id int64, _ string) ([]Artifact, error) {
 	f.reads = append(f.reads, id)
+	if f.onRead != nil {
+		f.onRead()
+	}
 	if err := f.errs[id]; err != nil {
 		return nil, err
 	}
 	if f.reports[id] == "" {
 		return nil, nil
 	}
-	return []Artifact{{Name: ArtifactPrefix, Files: [][]byte{[]byte(f.reports[id])}}}, nil
+	// A NUL separates the reports of a run's legs.
+	var files [][]byte
+	for _, leg := range strings.Split(f.reports[id], "\x00") {
+		files = append(files, []byte(leg))
+	}
+	return []Artifact{{Name: ArtifactPrefix, Files: files}}, nil
 }
 
 func (f *fakeCI) MergedPRs(context.Context, string, string) ([]int, error) {
@@ -224,5 +233,84 @@ func TestIngestBacklogAndHugeTimes(t *testing.T) {
 	}
 	if slices.Min(e.Durations) <= 9e9 {
 		t.Errorf("durations = %v, want a saturated sum", e.Durations)
+	}
+}
+
+func TestIngestTrimmedRunNotRecounted(t *testing.T) {
+	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
+	in, s := ingestFixture(t, ci)
+	if _, err := s.Fold(context.Background(), func(reg *Registry) {
+		for id := range int64(maxIngested) {
+			reg.Ingested = append(reg.Ingested, id+2)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Run(context.Background()); err != nil || len(ci.reads) != 0 {
+		t.Fatal(ci.reads, err)
+	}
+}
+
+func TestIngestSameCommitKeepsChanged(t *testing.T) {
+	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA"), 2: report("!TestA"), 3: report("!TestA")}}
+	in, s := ingestFixture(t, ci)
+	for id := range int64(3) {
+		r := ciOf(id + 1)
+		if r.ID == 3 {
+			r.SHA = "sha2"
+		}
+		ci.runs = []CIRun{r}
+		if _, err := in.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f := load(t, s).Files["pkg/a_test.go"].LastFailure; !slices.Equal(f.Changed, []string{"pkg/x.go"}) {
+		t.Errorf("last failure = %+v", f)
+	}
+}
+
+func TestIngestOldUnreadRunBlocksNothing(t *testing.T) {
+	ci := &fakeCI{runs: []CIRun{ciOf(2)}, reports: map[int64]string{2: report("TestA"), 3: report("TestA")}, errs: map[int64]error{1: errors.New("HTTP 500")}}
+	in, s := ingestFixture(t, ci)
+	if _, err := in.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ci.runs = []CIRun{ciOf(1), ciOf(2), ciOf(3)}
+	if _, err := in.Run(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	if reg := load(t, s); !slices.Equal(reg.Ingested, []int64{2, 3}) {
+		t.Errorf("ingested = %v", reg.Ingested)
+	}
+}
+
+func TestIngestCountedMeanwhile(t *testing.T) {
+	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
+	in, s := ingestFixture(t, ci)
+	ci.onRead = func() {
+		ci.onRead = nil
+		if _, err := in.Run(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := in.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if reg := load(t, s); reg.Files["pkg/a_test.go"].Runs != 1 || !slices.Equal(reg.Ingested, []int64{1}) {
+		t.Errorf("counted twice: %+v", reg)
+	}
+}
+
+func TestIngestLegsMerge(t *testing.T) {
+	for _, legs := range []string{report("!TestA") + "\x00" + report("TestA"), report("TestA") + "\x00" + report("!TestA")} {
+		ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: legs}}
+		in, s := ingestFixture(t, ci)
+		if _, err := in.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		reg := load(t, s)
+		if e := reg.Files["pkg/a_test.go"]; e.Runs != 1 || e.Failures != 1 || len(reg.LastFull.Passed) != 0 {
+			t.Errorf("entry %+v, passed %v", e, reg.LastFull.Passed)
+		}
 	}
 }
