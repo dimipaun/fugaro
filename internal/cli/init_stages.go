@@ -1039,6 +1039,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		// The closing line the loop left here (DeferClosingLine): a stopped run
 		// has no tail steps to wait for, and the line that says what it stopped
 		// at is the run's last word as it always was.
+		r.warnListsUnapplied()
 		e.endScreen(res)
 		if res.PlanOnly {
 			return res.Cause
@@ -1190,6 +1191,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
 	r.flushShared(ctx)
+	r.warnListsUnapplied()
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err

@@ -490,6 +490,11 @@ type initRun struct {
 	// extraCounts is what a stage's applies changed outside res.Changes, which
 	// is --json's and stays the installation root's: the summary adds the two.
 	extraCounts infra.PlanCounts
+	// listsWritten and listsReached are whether the config was given this run's
+	// --operator/--admin, and whether a root got as far as applying them
+	// (warnListsUnapplied).
+	listsWritten, listsReached bool
+
 	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
 	// taken down (D3450, D3456), or a plan the guard left because a run is

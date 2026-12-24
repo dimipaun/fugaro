@@ -51,7 +51,7 @@ func TestAdoptModeWritesConfigOnly(t *testing.T) {
 	r := newInitRig(t)
 	r.installationState(t)
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"launchers": []string{"group:eng@example.com"}, "operators": []string{"user:ann@example.com"}})}
+		"launchers": []string{"group:admins@example.com", "group:eng@example.com"}, "operators": []string{"group:admins@example.com", "user:ann@example.com"}})}
 	r.save(t)
 	e := newMachineEngine(t, r, &initOptions{yes: true})
 	res, err := initflow.Run(t.Context(), []initflow.Stage{&preflightStage{e}, newInstallationStage(e)}, e.options())
@@ -72,6 +72,10 @@ func TestAdoptModeWritesConfigOnly(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the local config lacks %q:\n%s", want, data)
 		}
+	}
+	// An admin group is an operator in the outputs too, and is not copied as one.
+	if n := strings.Count(string(data), "group:admins@example.com"); n != 1 {
+		t.Errorf("the admin group is in %d lists, want the admins' alone:\n%s", n, data)
 	}
 	// The same rerun, now with the config there, is the ordinary converge:
 	// the plan is empty and the stage says "No changes".

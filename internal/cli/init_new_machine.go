@@ -132,7 +132,11 @@ func (r *initRun) newMachineConfig(ctx context.Context, e *initEngine) error {
 		next.Terraform.Coordinator = true
 	}
 	if !r.o.operatorsChanged && len(next.Terraform.Operators) == 0 {
-		next.Terraform.Operators = slices.Clone(outs.Launchers)
+		// The outputs' launchers hold every admin too. Copied as an operator, an
+		// admin group would keep that role past a later --admin without it.
+		next.Terraform.Operators = slices.DeleteFunc(slices.Clone(outs.Launchers), func(m string) bool {
+			return !isUserMember(m) && slices.Contains(outs.Operators, m)
+		})
 	}
 	if !r.o.adminsChanged && len(next.Terraform.Admins) == 0 {
 		next.Terraform.Admins = slices.Clone(outs.Operators)

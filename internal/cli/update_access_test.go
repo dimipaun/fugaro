@@ -473,7 +473,7 @@ func TestAShortListNamesThoseThisMachineDoesNotKnow(t *testing.T) {
 	}
 	for _, w := range []string{
 		"leave out " + group + ", user:granted@example.com as admin",
-		"the grants node lacks user:revoked@example.com as admin",
+		"the roster lacks user:revoked@example.com as admin",
 	} {
 		if !strings.Contains(all, w) {
 			t.Errorf("the run does not say %q:\n%s", w, all)
@@ -620,7 +620,7 @@ func TestAPlainUpdateCarriesTheInstalledGroups(t *testing.T) {
 		"a group removed elsewhere": {
 			localAdmins:  []string{gone, root},
 			installedOps: []string{root}, installed: []string{root},
-			launchers: []string{root}, admins: []string{root}, says: "leave out " + gone + " as admin",
+			launchers: []string{root}, admins: []string{root}, says: "the roster lacks " + gone + " as admin", not: "leave out",
 		},
 		"a named list without the group": {
 			localAdmins:  []string{root},
@@ -684,11 +684,103 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 	e.r.w = out
 	e.readInstalled(t.Context())
 	e.deriveAccess(accesslib.Node{})
+	if got := e.accessLists(t.Context())[1].source; got != "from the local config" {
+		t.Errorf("with no roster the admins come %q", got)
+	}
+	e.accessRoster = &accesslib.Node{}
+	if got := e.accessLists(t.Context())[1].source; got != "from the installation" {
+		t.Errorf("with a roster the admins come %q", got)
+	}
 	if !slices.Equal(e.spec.Operators, []string{"group:eng@example.com"}) {
 		t.Errorf("the run applies %v, want this machine's group", e.spec.Operators)
 	}
-	if !strings.Contains(out.String(), "applied from this machine's own lists") {
-		t.Errorf("the run does not say whose groups it applies: %q", out.String())
+	if !strings.Contains(out.String(), "no outputs") || !strings.Contains(out.String(), "come from this machine's lists") {
+		t.Errorf("the run does not say why, and whose groups it applies: %q", out.String())
+	}
+	out = &syncBuf{}
+	e.r.w, e.r.o.operatorsChanged, e.r.o.adminsChanged = out, true, true
+	e.readInstalled(t.Context())
+	if !strings.Contains(out.String(), "no outputs") || strings.Contains(out.String(), "come from this machine's lists") {
+		t.Errorf("with both lists named the flags decide: %q", out.String())
+	}
+}
+
+// TestAListNotAppliedSaysSo: a named list whose run applies nothing is in the
+// config alone, which no later update reads it from.
+func TestAListNotAppliedSaysSo(t *testing.T) {
+	const eng, root, job = "group:eng@example.com", "user:root@example.com", "fugaro-p-acme-standard-github-0123456789ab"
+	for name, c := range map[string]struct {
+		args     []string
+		deferred bool
+		says     int
+	}{
+		"deferred":             {args: []string{"update", "--admin", root}, deferred: true, says: 2},
+		"deferred, no list":    {args: []string{"update", "--alert-email", "ops@example.com"}, deferred: true},
+		"applied":              {args: []string{"update", "--admin", root}},
+		"the config alone":     {args: []string{"update", "--config-only", "--admin", root}, says: 1},
+		"the config, no list":  {args: []string{"update", "--config-only"}},
+		"a plan is not a loss": {args: []string{"update", "--plan-only", "--admin", root}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			both := []string{eng, root}
+			r, db := accessRig(t, nil, both, both, both)
+			db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+			if c.deferred {
+				mod := `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"]`
+				happyInstallation(t, r, planChange{"address": mod + ".google_cloud_run_v2_job.this", "type": "google_cloud_run_v2_job",
+					"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"name": job}, "after": map[string]any{}}})
+				r.run.Project, r.run.Region = initProject, "us-east5"
+				r.run.SetJob(job, nil, "")
+				r.run.Start(job)
+			}
+			fakeTerminal(t)
+			out, errOut, err := executeStdin(t, "", c.args...)
+			all := accessOut(out, errOut, err)
+			if err != nil {
+				t.Fatal(all)
+			}
+			if c.deferred && !strings.Contains(all, "nothing was applied") {
+				t.Fatalf("the run was not deferred:\n%s", all)
+			}
+			if got := strings.Count(all, "name them again"); (got > 0) != (c.says > 0) || got < c.says {
+				t.Errorf("says it %d times, want %d (the warning, and the To do of a full run):\n%s", got, c.says, all)
+			}
+		})
+	}
+}
+
+// TestPlanOnlyPreviewsAnEmptiedRoster: the preview plans what the update would,
+// and writes nothing.
+func TestPlanOnlyPreviewsAnEmptiedRoster(t *testing.T) {
+	noAgentSession(t)
+	const eng, gone = "group:eng@example.com", "user:gone@example.com"
+	both := []string{eng, gone}
+	r, db := accessRig(t, nil, both, both, both)
+	db.Set(accesslib.PathMigrated, true)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--plan-only")
+	if err != nil {
+		t.Fatal(accessOut(out, errOut, err))
+	}
+	if got := members(r.tfvars(t)["operators"]); !slices.Equal(got, []string{eng}) {
+		t.Errorf("the preview plans the admins %v, want the group alone", got)
+	}
+	if accessNode(t, db).Found {
+		t.Error("a preview wrote the node")
+	}
+}
+
+// TestUserAddTakesAConfigWhoseAdminsAreNoOperators: the outputs' launchers hold
+// every admin too, which is no difference between the two rosters.
+func TestUserAddTakesAConfigWhoseAdminsAreNoOperators(t *testing.T) {
+	const eng, ops = "group:eng@example.com", "user:ops@example.com"
+	lc := &localcfg.Config{Terraform: localcfg.Terraform{Operators: []string{ops}, Admins: []string{eng}}}
+	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops}, Operators: []string{eng}}); err != nil {
+		t.Error(err)
+	}
+	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops, "user:new@example.com"}, Operators: []string{eng}}); err == nil {
+		t.Error("an operator this machine has not seen is a stale config")
 	}
 }
 
@@ -852,7 +944,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 	if got := lc.Terraform.Admins; !slices.Equal(got, wantAdmins) {
 		t.Errorf("the local config's admins are %v, want %v:\n%s", got, wantAdmins, all)
 	}
-	if strings.Contains(all, "accessDropped") || strings.Contains(all, "the grants node lacks") {
+	if strings.Contains(all, "accessDropped") || strings.Contains(all, "the roster lacks") {
 		t.Errorf("the run says a member lost the role, and a legacy member keeps its grants:\n%s", all)
 	}
 }
@@ -991,7 +1083,7 @@ func TestUpdateDoesNotRebuildARevokedRoster(t *testing.T) {
 	if strings.Contains(all, "migrated the member lists into the grants node") {
 		t.Errorf("the run says it migrated the lists into the node although the marker says the installation's roles have already moved there:\n%s", all)
 	}
-	if !strings.Contains(all, "the grants node lacks user:root@example.com as admin") {
+	if !strings.Contains(all, "the roster lacks user:root@example.com as admin") {
 		t.Errorf("the run does not say the members its own list holds are not the node's, so a revocation the node records is applied without a word:\n%s", all)
 	}
 }
