@@ -3263,6 +3263,9 @@ func endClassOf(err error) failure.Class {
 	if errors.As(err, &ec) {
 		return ec.class
 	}
+	if errors.Is(err, agent.ErrNoClaudeToken) {
+		return failure.NoClaudeToken
+	}
 	return failure.InfraError
 }
 
@@ -7011,7 +7014,7 @@ func (r *run) checkInstalls() error {
 // C1.17, including its own failure handling.
 func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opts stageOpts) (agent.Result, bool, error) {
 	if ctx.Err() != nil {
-		r.fail(r.stageReason(ctx, name, StageError(name, ctx, r.budget, ctx.Err())))
+		r.failWithClass(clockClass(ctx, r.budget), r.stageReason(ctx, name, StageError(name, ctx, r.budget, ctx.Err())))
 		if errors.Is(context.Cause(ctx), ErrCancelled) {
 			r.markCancelled()
 		}
@@ -7032,7 +7035,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		return agent.Result{}, false, err
 	}
 	if r.budget.Exhausted() {
-		r.fail("time budget exhausted before stage " + name)
+		r.failWithClass(failure.TimeBudgetExhausted, "time budget exhausted before stage "+name)
 		return agent.Result{}, false, nil
 	}
 	// The stage's own account (accountchoice.go, D874): with the switch on
@@ -7102,7 +7105,11 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// refusal is one of the run's own errors, redacted like any other.
 	stageEnv, envErr := r.stageEnv(name, pins)
 	if envErr != nil {
-		r.fail("stage " + name + ": " + envErr.Error())
+		var class failure.Class
+		if errors.Is(envErr, agent.ErrNoClaudeToken) {
+			class = failure.NoClaudeToken
+		}
+		r.failWithClass(class, "stage "+name+": "+envErr.Error())
 		return agent.Result{}, false, envErr
 	}
 	log.Info("stage started", "n", n)
@@ -7504,7 +7511,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		if w := r.lastWaited(); w > 0 && r.gw != nil {
 			reason += fmt.Sprintf(" (the budget gateway told the agent to retry %d call(s) with a 429 because calls in flight held the run's budget; the run cap may be too small for parallel work)", w)
 		}
-		r.fail(reason)
+		r.failWithClass(clockClass(stageCtx, r.budget), reason)
 		if errors.Is(context.Cause(stageCtx), ErrCancelled) {
 			r.markCancelled()
 		}
