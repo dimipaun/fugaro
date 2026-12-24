@@ -149,6 +149,7 @@ func TestAuditVocabulary(t *testing.T) {
 		{ErrorWorkflowSecretUnmarked, "workflow_secret_unmarked"},
 		{ErrorWorkflowSecretsOff, "workflow_secrets_off"},
 		{ErrorMultiplePersonalPools, "multiple_personal_pools"},
+		{ErrorNoPool, "no_pool"},
 	} {
 		if c.got != c.want {
 			t.Errorf("the audit vocabulary changed: %q, want %q", c.got, c.want)
