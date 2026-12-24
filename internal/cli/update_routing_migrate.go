@@ -153,7 +153,12 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 		// than hiding behind them in a silence (#5147's review).
 		names := slices.Sorted(maps.Keys(cfgs))
 		// The screen says it once, under To do; the log and --json name them all.
-		r.detailOnly(fmt.Sprintf(routingNoAccountWarn, strings.Join(names, ", ")))
+		// A run with no log draws no summary, so there the warning is the screen's.
+		say := r.detailOnly
+		if r.rep != nil && r.repLog == nil {
+			say = r.warn
+		}
+		say(fmt.Sprintf(routingNoAccountWarn, strings.Join(names, ", ")))
 		r.owe(fmt.Sprintf(routingNoAccountTodo, upToThree(names)))
 		if len(unseen) > 0 {
 			r.warn(fmt.Sprintf(routingNoCheckoutWarn, strings.Join(unseen, ", ")))

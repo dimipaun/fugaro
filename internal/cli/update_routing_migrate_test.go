@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
@@ -456,6 +457,25 @@ repos:
 	}
 	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
 		t.Errorf("the migration wrote a table with no account to serve it: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateWithNoLogStillSaysNoAccountServes: a reporter with no log draws no
+// summary, so no To do would carry the message.
+func TestUpdateWithNoLogStillSaysNoAccountServes(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateNoModelYAML)
+	e.lc = parseLocalConfig(t, `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+repos:
+  acme/api: {}
+`)
+	e.r.rep = report.New(report.Options{Out: out, NoColor: true, Getenv: func(string) string { return "" }})
+	convergeTail(t, e, path, nil)
+	if got := out.String(); !strings.Contains(got, "no account serves the calls of acme/api") {
+		t.Errorf("the screen says nothing of the repository no account serves:\n%s", got)
 	}
 }
 
