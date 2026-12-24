@@ -455,3 +455,19 @@ func TestConflictKeysAreCapped(t *testing.T) {
 		t.Errorf("conflictKeys = %q", got)
 	}
 }
+
+// An invalid working copy is named, never a panic and never "no executable change".
+func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.writeLayer(belongLayer() + "bogus_" + strings.Repeat("k", 200) + ": 1\n")
+	neverPublished := newPubRig(t, projProjectKeys+projPersonalKeys)
+	c := &cfgMachine{r: neverPublished, cfg: neverPublished.path, xdg: t.TempDir()}
+	c.writeLayer(belongLayer() + "bogus: 1\n")
+	for name, m := range map[string]*cfgMachine{"published": b, "never published": c} {
+		_, err := m.run("config", "status")
+		if err == nil || ExitCode(err) != ExitUserError || !strings.HasPrefix(err.Error(), "fix project-repos.yaml, it is invalid: bogus") ||
+			strings.Contains(err.Error(), "\n") || len(err.Error()) >= 140 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

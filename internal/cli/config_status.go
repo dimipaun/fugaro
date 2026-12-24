@@ -317,8 +317,10 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 	}
 	if base == nil {
 		st.Unpublished = true
-		d.executable = d.name == docLayer && layerChangesExecutable(nil, d.ours)
-		return st, nil
+		if d.name == docLayer {
+			d.executable, err = layerChangesExecutable(nil, d.ours)
+		}
+		return st, err
 	}
 	ours, err := s.workingCopy(d, base)
 	if err != nil {
@@ -329,22 +331,33 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 		return st, userErr("the working copy is not a document this release reads: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	st.Unpublished = len(changes) > 0
-	d.executable = st.Unpublished && d.name == docLayer && layerChangesExecutable(base, ours)
-	return st, nil
+	if st.Unpublished && d.name == docLayer {
+		d.executable, err = layerChangesExecutable(base, ours)
+	}
+	return st, err
 }
 
 // layerChangesExecutable is publish's gate over two layer documents; a base
 // that does not parse counts every executable key as changed, as publish does.
-func layerChangesExecutable(base, ours []byte) bool {
+// A working copy that does not parse cannot be judged, so it is an error.
+func layerChangesExecutable(base, ours []byte) (bool, error) {
 	var prev *config.ProjectRepos
 	if base != nil {
 		if p, bad := config.ParseProjectRepos(base, config.ReposAnchor{}); len(bad) == 0 {
 			prev = p
 		}
 	}
-	next, _ := config.ParseProjectRepos(ours, config.ReposAnchor{})
+	next, ps := config.ParseProjectRepos(ours, config.ReposAnchor{})
+	if len(ps) > 0 {
+		// Capped so the line stays under 140 characters behind apply's own prefix.
+		why := []rune(pluginwire.Printable(oneLineCLI(ps[0].String())))
+		if len(why) > 60 {
+			why = append(why[:57], []rune("...")...)
+		}
+		return false, userErr("fix %s, it is invalid: %s", filepath.Base(config.ReposKey), string(why))
+	}
 	changes, err := executableChanges(prev, next)
-	return err != nil || len(changes) > 0
+	return err != nil || len(changes) > 0, nil
 }
 
 // unpublishedDocs names the config documents whose working copy differs from
