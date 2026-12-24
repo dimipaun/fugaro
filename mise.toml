@@ -4,7 +4,7 @@
 # and tflint at ci.yml's versions, and trivy at the version images/scan.sh
 # pins, so a run and CI lint and scan with one version of each.
 [tools]
-go = "1.27.1"
+go = "1.27.5"
 terraform = "1.16.4"
 tflint = "0.64.0"
 trivy = "0.76.2"
