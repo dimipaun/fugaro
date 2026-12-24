@@ -6522,6 +6522,11 @@ var slipIdentity = func(ctx context.Context, serviceURL string) (personMint, err
 	return personIdentity(ctx, serviceURL, "a run's slip is asked for")
 }
 
+// grantIdentityKey carries the identity a grant call presents in place of
+// slipIdentity's: a daemon's resume, whose ask is its own and not its operator's
+// (D3189).
+type grantIdentityKey struct{}
+
 // maxSlipRefusalBytes holds a whole refusal: the multiple-pool one lists every
 // pool name beside a message of up to 8 KiB, and a cut body does not decode.
 const maxSlipRefusalBytes = 1 << 20
@@ -6556,7 +6561,7 @@ func noSlipRefusal(cause string) error {
 }
 
 // slipGrantOverService is the grant call: it presents the launcher's own
-// identity token to the grant route and reads the slip's id out of the answer.
+// identity token (or grantIdentityKey's) to the grant route and reads the slip's id out of the answer.
 //
 // Nothing here can put a value a caller sent into an error: the identity token
 // is never formatted into one, the request body is the launcher's own names,
@@ -6568,7 +6573,11 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if err := checkSlipServiceURL(serviceURL); err != nil {
 		return credsvc.SlipGrantResponse{}, err
 	}
-	identity, err := slipIdentity(ctx, serviceURL)
+	mint, ok := ctx.Value(grantIdentityKey{}).(func(context.Context, string) (personMint, error))
+	if !ok {
+		mint = slipIdentity
+	}
+	identity, err := mint(ctx, serviceURL)
 	if err != nil {
 		return credsvc.SlipGrantResponse{}, err
 	}
@@ -6769,6 +6778,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	}
 	sctx, cancel := context.WithTimeout(ctx, slipGrantTimeout)
 	defer cancel()
+	if spec.Resumes != "" && env.identity != nil {
+		sctx = context.WithValue(sctx, grantIdentityKey{}, env.presentedIdentity())
+	}
 	ans, err := slipGrant(sctx, serviceURL, req)
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this

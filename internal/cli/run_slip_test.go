@@ -699,3 +699,44 @@ func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
 		t.Errorf("the launch made %d grant calls, want none: the run reads the file at the ref it clones and never the working tree's", r.calls)
 	}
 }
+
+// A resume is granted to the pause's own launcher or to the orchestrator's
+// class, so a daemon that presented its operator's token would be refused
+// another person's pause.
+func TestAResumeTheDaemonMakesPresentsTheDaemon(t *testing.T) {
+	const paused = "20261110-090000-abcd"
+	const daemonToken = "fake-daemon-identity-token-not-a-real-credential"
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		if r.Header.Get("Authorization") != "Bearer "+daemonToken || r.Header.Get(credsvc.HeaderPersonIdentity) != daemonToken {
+			w.WriteHeader(credsvc.StatusRequestRefused)
+			_, _ = w.Write([]byte(`{"error":"request_refused","message":"refused: another launcher's pause"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: 1 << 20})
+	}))
+	t.Cleanup(srv.Close)
+	r := newSlipLaunchRig(t)
+	prevIdentity, prevGrant := slipIdentity, slipGrant
+	slipIdentity = func(context.Context, string) (personMint, error) { return personMint{Token: fakeLauncherToken}, nil }
+	slipGrant = slipGrantOverService
+	t.Cleanup(func() { slipIdentity, slipGrant = prevIdentity, prevGrant })
+	ask := func() ([]string, error) {
+		return runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", srv.URL)
+	}
+
+	r.spec.Resumes = paused
+	if env, err := ask(); err == nil {
+		t.Errorf("a resume by hand of another person's pause was handed %v, want the service's refusal", env)
+	}
+	r.env.identity = func(context.Context, string) (string, error) { return daemonToken, nil }
+	if env, err := ask(); err != nil || !slices.Equal(env, []string{envSlip + "=" + fakeSlipID}) || path != credsvc.PauseResumePath {
+		t.Errorf("the daemon's resume was handed %v, %v at %q, want the slip from the resume route", env, err, path)
+	}
+	// A new run is the launcher's own, whatever identity its ticket presents.
+	r.spec.Resumes = ""
+	if env, err := ask(); err != nil || len(env) != 0 {
+		t.Errorf("an ordinary launch was handed %v, %v, want the launcher's own token presented", env, err)
+	}
+}
