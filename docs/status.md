@@ -144,7 +144,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `dc02b2196d` (after release 0
 | issues-6115-6138-6154-5928 | 14/15 | P1 (#5928, the policy publish fails closed): being redone on the owner's ruling of 2026-12-23 (with no terminal, outside an agent session, a command publishes what it names), open #6534; owner-run Check 1590, after the release fixing `setup` on a fresh project (1591 passed 2026-12-23); docs/issues-6115-6138-6154-5928 |
 | job-model | 67/68 | J5d-a follow-up, draft #6520 (run 6a67, last seen running); R-JOBNAME-default is conditional; owner-run Checks 980 (run 2026-12-18 on `sandbox`: incomplete) and 981 (run 2026-12-17: aborted); docs/job-model |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| release-safety-audit | 16/19 | SB0 done (Check 990 PASS 2026-12-24); not started: CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
+| release-safety-audit | 16/19 | SB0 done (2026-12-24); not started: CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 | update-summary | 9/9 | #6531 open (the fixes for #6528) |
 
 ## Work in progress (WIP)

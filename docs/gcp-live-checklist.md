@@ -30372,7 +30372,7 @@ bash scripts/live-checks/check1600.sh --checkout /Users/dimi/git.lattica/fugaros
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1600_test.sh`, run by `go test ./scripts`.
 
-## Check 990: the sandbox installation is ready for the release canary (`fugaro-sandbox`, project `sandbox`; run by you; RUN 2026-12-24: PASS)
+## SB0: the sandbox installation is ready for the release canary (`fugaro-sandbox`, project `sandbox`; run by you; RUN 2026-12-24: PASS)
 
 [`docs/release-safety-audit/`](release-safety-audit/implementation-plan.md) task **SB0**'s gate: `fugaro-sandbox` holds a managed installation, this machine has its project config `sandbox`, and `dimipaun/fugaro-rehearsal` is enrolled with a model credential. Run in your terminal, outside a checkout of another project:
 
