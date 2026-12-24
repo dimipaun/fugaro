@@ -25,7 +25,7 @@ func TestStateNamesTheBlockingItem(t *testing.T) {
 		dependent("gone", "stuck"), dependent("onfailed", "failed"), dependent("onapproved", "blockedok", "failedok"))
 	// An approval still holding an attempt: the item starts without a person.
 	approve := func(w *orchestrator.WorkItem) {
-		w.Approved = &orchestrator.Approval{SpecDigest: orchestrator.SpecDigest(*w), Attempts: orchestrator.ApprovalAttempts, At: orchestratorTestNow}
+		w.Approved = &orchestrator.Approval{By: "dimi", SpecDigest: orchestrator.SpecDigest(*w), Attempts: orchestrator.ApprovalAttempts, At: orchestratorTestNow}
 	}
 	for i := range s.WorkItems {
 		switch s.WorkItems[i].ID {
