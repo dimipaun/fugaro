@@ -133,15 +133,12 @@ type labelGroup struct {
 // request number.
 //
 // Two runs can name one pull request — an item's own run beside an attempt that
-// shares its branch, or a second item the daemon adopted for a run on a pull
-// request an earlier item opened — and the state a pull request shows is its
-// NEWEST run's: the run a person launched after a failure, or the retry that
-// replaced it, is what the label must follow, not the failure it superseded
-// (R8). The newer run is the later one in the order the node records the
-// attempts, and the later item's phase is taken over the earlier's at one number
-// rather than being added beside it. Its run id is not: see replaceLabelItem —
-// the identity a write carries has to be the run the pull request's branch
-// belongs to.
+// shares its branch, or a second item, in this node or another, for a run on a
+// pull request an earlier item opened — and the state a pull request shows is
+// its NEWEST run's: the run a person launched after a failure, or the retry
+// that replaced it, is what the label must follow, not the failure it
+// superseded (R8). The identity a write carries is the opener's: see
+// replaceLabelItem.
 func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, states []State) []labelGroup {
 	var (
 		out []labelGroup
@@ -162,7 +159,7 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, state
 				if !ok {
 					continue
 				}
-				it := labelItem{repo: w.Repo, number: number, runID: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
+				it := labelItem{repo: w.Repo, number: number, runID: r.runID, newest: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
 				if i, seen := at[w.Repo]; seen {
 					out[i].items = replaceLabelItem(out[i].items, it)
 					continue
@@ -175,35 +172,34 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, state
 	return out
 }
 
-// replaceLabelItem adds it to items, and for a number already there it takes the
-// newer item's phase in place of the older one's and keeps everything else.
+// replaceLabelItem adds it to items, and a number already there is merged: the
+// phase follows the newest run, and the run id and spec stay the opener's.
 //
-// The phase is what follows the newest run: a pull request's label must show
+// The phase follows the newest run because a pull request's label must show
 // what the run on it now ended with, not the failure a later run superseded
-// (R8). The run id is NOT the newest one's, and that is the whole point of this
-// function being a merge rather than a replacement: the credentials service
-// refuses a write whose pull request's head branch does not carry
-// the run id the write carries (`fugaro/<run id>[--<slug>]`) (F17, O3), and the branch is the one
-// the run that OPENED the pull request pushed. A newer run that names the same
-// pull request — a follow-up, whose push goes to its parent's branch (F21) — is
-// by construction not the opener, so a write sent with its id is refused and the
-// stale status label would stay. The opener's id is the entry already here. Its
-// spec label goes with it: the pull request is for the plan the opener's item
-// came from, and a follow-up's item need not carry that name at all.
+// (R8). The run id is NOT the newest one's: the credentials service refuses a
+// write whose pull request's head branch does not carry the run id the write
+// carries (`fugaro/<run id>[--<slug>]`) (F17, O3), and the branch is the one the
+// run that OPENED the pull request pushed. A follow-up, whose push goes to its
+// parent's branch (F21), is by construction not the opener, so a write sent with
+// its id is refused and the stale status label would stay. The spec label goes
+// with the opener: the pull request is for the plan the opener's item came from.
 //
-// Across nodes the order met is not the order launched, so which run is newer
-// is read from the run ids, which begin with their mint time.
+// Across nodes the order met is not the order launched, so older and newer are
+// read from the run ids, which begin with their mint time.
 func replaceLabelItem(items []labelItem, it labelItem) []labelItem {
 	for i := range items {
-		if items[i].number == it.number {
-			if it.runID < items[i].runID {
-				it.phase = items[i].phase
-				items[i] = it
-				return items
-			}
-			items[i].phase = it.phase
-			return items
+		cur := &items[i]
+		if cur.number != it.number {
+			continue
 		}
+		if it.runID < cur.runID {
+			cur.runID, cur.spec = it.runID, it.spec
+		}
+		if it.newest >= cur.newest {
+			cur.newest, cur.phase = it.newest, it.phase
+		}
+		return items
 	}
 	return append(items, it)
 }
