@@ -131,6 +131,7 @@ cmd	orchestrator breaker
 cmd	orchestrator breaker reset
 cmd	orchestrator compact
 cmd	orchestrator events
+cmd	orchestrator health
 cmd	orchestrator import
 cmd	orchestrator install
 cmd	orchestrator ls
@@ -990,6 +991,13 @@ flag	orchestrator events	value		--name
 flag	orchestrator events	value		--project
 flag	orchestrator events	value		--region
 flag	orchestrator events	value		--since
+flag	orchestrator health	bool		--json
+flag	orchestrator health	bool	-h	--help
+flag	orchestrator health	value		--config
+flag	orchestrator health	value		--gcp-project
+flag	orchestrator health	value		--name
+flag	orchestrator health	value		--project
+flag	orchestrator health	value		--region
 flag	orchestrator import	bool		--json
 flag	orchestrator import	bool	-h	--help
 flag	orchestrator import	value		--config

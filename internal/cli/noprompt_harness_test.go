@@ -687,6 +687,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro orchestrator ls":      "lists what this world's database and this machine's cache directory hold: no orchestrator node here, and the cache files are the machine's own",
 	"fugaro orchestrator compact": "reads project aurora's state node out of the fixture's database, which holds none yet, and finds nothing to drop",
 	"fugaro orchestrator state":   "reads project aurora's state node out of the fixture's database, which holds none yet, and prints what an empty state is",
+	"fugaro orchestrator health":  "reads project aurora's lease, health and state nodes out of the fixture's database, which holds none yet, and says the orchestrator is absent",
 	"fugaro orchestrator events":  "reads project aurora's audit node out of the fixture's database, which holds none yet: there are no events to print",
 	"fugaro orchestrator import":  "refuses its missing -f: a dump is one patch document, and the closed stdin is no document",
 	// The resident service's own entry point, hidden like the credentials

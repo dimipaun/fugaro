@@ -193,6 +193,7 @@ var exemptListings = map[string]exemptListing{
 	"models ls":                {"a listing: the project's routes, its models and what each repository runs", true},
 	"models search":            {"a listing: the models the built-in price catalog and the Claude table know", true},
 	"orchestrator events":      {"a listing: the orchestrator's audit log, as a table or a document", true},
+	"orchestrator health":      {"a listing: whether the orchestrator is healthy, as text or a document", true},
 	"orchestrator ls":          {"a listing: the installation's orchestrators, as a table or a document", true},
 	"orchestrator state":       {"a listing: the generated summary of the orchestrator's live node", true},
 	"orchestrator status":      {"a listing: the login unit's file, and whether it is this release's template, printed whole", false},

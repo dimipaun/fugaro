@@ -206,7 +206,8 @@ func newOrchestratorCmd() *cobra.Command {
 			"database's own roles decide what it may read and write.\n\n" +
 			"state prints the generated summary of the live node; --brief prints only\n" +
 			"that summary, and --brief --offline prints the brief the daemon cached at\n" +
-			"session start instead, reaching no network at all. events reads the audit\n" +
+			"session start instead, reaching no network at all. health says whether\n" +
+			"the daemon is healthy, degraded, down or absent. events reads the audit\n" +
 			"log. patch applies one document from -f: a session lands every op of the\n" +
 			"vocabulary — approving a work item or a plan's items, setting the goal,\n" +
 			"closing a decision — on the person's behalf, and it asks nothing.\n" +
@@ -226,6 +227,6 @@ func newOrchestratorCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorAnswerCmd(), newOrchestratorCompactCmd(),
 		newOrchestratorImportCmd(), newOrchestratorRunCmd(), newOrchestratorInstallCmd(), newOrchestratorUninstallCmd(), newOrchestratorStatusCmd(),
-		newOrchestratorServeCmd(), newOrchestratorBreakerCmd())
+		newOrchestratorServeCmd(), newOrchestratorBreakerCmd(), newOrchestratorHealthCmd())
 	return cmd
 }

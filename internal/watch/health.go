@@ -130,6 +130,8 @@ type OrchestratorLine struct {
 	Breakers []OrchestratorBreaker
 	Counts   orchestrator.HealthCounts
 	Items    []OrchestratorItem
+	// LastError is the daemon's last error, whatever the state.
+	LastError string
 }
 
 // OrchestratorBreaker is one breaker that is not closed.
@@ -157,7 +159,7 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 		return nil
 	}
 	h := s.Health
-	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts}
+	l := &OrchestratorLine{State: OrchHealthy, Counts: h.Counts, LastError: field(h.LastError)}
 	listed := map[string]bool{}
 	for _, it := range h.NeedsPerson {
 		listed[it.ID] = true
@@ -230,6 +232,15 @@ func (l *OrchestratorLine) Key() string {
 		k += fmt.Sprint(b.Dependency, b.State, b.LastError, b.RetryAt)
 	}
 	return k
+}
+
+// Lines is the line and its items as plain watch prints them.
+func (l *OrchestratorLine) Lines(ascii bool) []string {
+	out := []string{l.head(ascii)}
+	for _, it := range l.Items {
+		out = append(out, it.line())
+	}
+	return out
 }
 
 // head is the line itself.
