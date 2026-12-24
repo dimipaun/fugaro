@@ -500,6 +500,26 @@ func TestTickIdleNodeNeverTrips(t *testing.T) {
 	}
 }
 
+// TestTickEscalatedItemKeepsTheBreaker: an escalated, unheld item whose ladder
+// question is not open is still the daemon's, so a cycle that does nothing for
+// it is empty and trips the breaker.
+func TestTickEscalatedItemKeepsTheBreaker(t *testing.T) {
+	now := o6Now()
+	w := workItemOf("wi-1")
+	w.Phase = orchestrator.PhaseBlocked
+	w.Escalation = rebased(now, headA, 1)
+	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
+	h.tick.Breaker = &orchestrator.Breaker{}
+	for i := range orchestrator.BreakerThreshold {
+		if o := h.step().Outcome; o != orchestrator.CycleEmpty {
+			t.Fatalf("cycle %d ended %q", i+1, o)
+		}
+	}
+	if !orchestrator.BreakerOpen(h.state(), now) {
+		t.Fatalf("the breaker did not trip: %+v", h.state().Decisions)
+	}
+}
+
 // TestTickLeavesAPersonDecisionOpen is the class fence as the daemon meets it:
 // a question a person has to answer is answered by a person, so a tick neither
 // closes it nor acts as if it were closed — it reads the node, finds nothing it

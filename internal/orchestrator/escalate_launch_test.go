@@ -459,6 +459,27 @@ func TestTickCostCeilingEscalates(t *testing.T) {
 	}
 }
 
+// TestTickLadderRunInFlight: a ladder run that has not reported is a wait, so
+// however long it runs its cycles are not the breaker's.
+func TestTickLadderRunInFlight(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
+	h.tick.Breaker = &orchestrator.Breaker{}
+	running := reading(rigor.Pro, time.Hour, headA)
+	running.Running = "20261107-120000-c0de"
+	l.reads["wi-1"] = running
+
+	for i := range orchestrator.BreakerThreshold + 1 {
+		if rep := h.step(); rep.Outcome != orchestrator.CycleInFlight || rep.Waited != 1 {
+			t.Fatalf("cycle %d reports %+v", i+1, rep)
+		}
+	}
+	if d := h.state().Decisions; len(d) != 0 {
+		t.Fatalf("a running ladder run raised %+v", d)
+	}
+}
+
 // TestTickWritesTransitionMarker is E8 read back: every move ends a comment
 // with the marker naming the run that wrote it and the rung the item moved to,
 // and the log keeps one line per move under the id the move derives.

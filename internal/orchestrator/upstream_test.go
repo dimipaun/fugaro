@@ -75,6 +75,37 @@ func TestReadyUnlock(t *testing.T) {
 	}
 }
 
+// TestUpstreamWaitsAreKeptPerNode: a later node's upstream step must not drop
+// an earlier node's waits, nor lend its own to an item of the same id.
+func TestUpstreamWaitsAreKeptPerNode(t *testing.T) {
+	now := o6Now()
+	pending := upRecord(runstore.Publication{Name: "lib", Status: "later"})
+	a := workItemOf("a")
+	a.Phase, a.RunID = orchestrator.PhaseDone, upRun
+	b := workItemOf("b")
+	byPublication(&b)
+	waiting := []orchestrator.WorkItem{a, o6ApprovedBy(b, now)}
+	ready := []orchestrator.WorkItem{o6ApprovedBy(workItemOf("b"), now)}
+	for name, tc := range map[string]struct {
+		main, shard []orchestrator.WorkItem
+		want        orchestrator.CycleOutcome
+	}{
+		"an earlier node waits":        {waiting, nil, orchestrator.CycleIdle},
+		"one id, the later node waits": {ready, waiting, orchestrator.CycleEmpty},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tickState(t, now, tc.main, nil), now)
+			h.withShard(t, orchestrator.ShardBacklog, tickState(t, now, tc.shard, nil))
+			h.tick.Upstream = func(context.Context, string, []string) (*runstore.Record, error) { return pending, nil }
+			// Nothing launches, so the outcome is read off what is left to start.
+			h.tick.Caps.KillSwitch = true
+			if rep := h.step(); rep.Outcome != tc.want {
+				t.Fatalf("the cycle ended %q, want %q", rep.Outcome, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlainDependsStillWaitsForMerge(t *testing.T) {
 	h := upHarness(t, orchestrator.PhaseReview, upRecord(), func(w *orchestrator.WorkItem) { w.DependsOn = []string{"a"} })
 	h.step()
