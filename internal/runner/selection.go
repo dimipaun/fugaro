@@ -156,12 +156,12 @@ func selectionKey(dir string, changed []string) string {
 func (r *run) failedTestFiles() []string {
 	var out []string
 	for _, rec := range r.runnerVerifyRecords() {
-		if rec.Kind != verify.KindTest || rec.Passed || rec.TimedOut {
+		if rec.Kind != verify.KindTest || rec.Passed {
 			continue
 		}
 		files, unmapped := testreg.MapCases(r.d.WorkDir, rec.FailedCases)
 		out = slices.AppendSeq(out, maps.Keys(files))
-		if (unmapped > 0 || len(rec.FailedCases) == 0) && rec.TestSelection != nil {
+		if (rec.TimedOut || unmapped > 0 || len(rec.FailedCases) == 0) && rec.TestSelection != nil {
 			out = append(out, rec.TestSelection.Files...)
 		}
 	}

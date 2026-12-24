@@ -370,3 +370,32 @@ func TestSelectionKeepsUnplacedFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestSelectionKeepsTimedOutFailures: a verify that timed out keeps both the
+// failure its report named and the files it was handed.
+func TestSelectionKeepsTimedOutFailures(t *testing.T) {
+	f, _ := selectedServed(t)
+	// Names a failure in an unchanged test file, then runs out of time.
+	f.write(t, "named_test.go", "package x\n")
+	testutil.Git(t, f.repo, "add", "-A")
+	testutil.Git(t, f.repo, "commit", "-qm", "named")
+	f.r.verifySettings.BaseSHA = strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+	f.r.verifySettings.Test = `mkdir -p r; echo '<testsuite><testcase classname="x" name="t" file="named_test.go"><failure message="boom"/></testcase></testsuite>' > r/x.xml; sleep 30`
+	f.r.verifySettings.Reports = []string{"r/*.xml"}
+	f.r.verifySettings.TimeoutS = 1
+	commit := func(body string) {
+		f.write(t, "other_test.go", body)
+		testutil.Git(t, f.repo, "add", "other_test.go")
+		testutil.Git(t, f.repo, "commit", "-qm", "other")
+	}
+	commit("package x // edited\n")
+	if rec := f.verify(t); !rec.TimedOut || len(rec.FailedCases) != 1 {
+		t.Fatalf("record = %+v", rec)
+	}
+	// Back to the base's content: nothing else selects either file now.
+	commit("package x\n")
+	got := f.r.selectTests(context.Background(), f.r.verifySettings.BaseSHA, true)
+	if !slices.Contains(got.Files, "named_test.go") || !slices.Contains(got.Files, "other_test.go") {
+		t.Fatalf("files = %v", got.Files)
+	}
+}
