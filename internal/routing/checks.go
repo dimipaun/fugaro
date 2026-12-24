@@ -19,8 +19,7 @@ import (
 //
 // **Two kinds of question, asked of two different things.** The table's own
 // structure is judged once, entry by entry, because it is true of an entry
-// whatever model it answers: a chain with no source at all (D3180), a chain
-// whose only source is the launcher's pool (D3180), a paid source after a pool
+// whatever model it answers: a chain with no source at all (D3180), a paid source after a pool
 // with no enforcing budget behind it (R17), and a pool or a provider the
 // project does not declare. The rest is judged
 // once per model a run can call (R22): whether an entry matches it at all, and
@@ -91,9 +90,6 @@ const (
 	// CodeEmptyChain is an entry naming no source at all, so every model it
 	// matches is routed to nothing (D3180).
 	CodeEmptyChain = "empty_chain"
-	// CodeLauncherPoolOnly is a chain whose only source is the launcher's pool
-	// (D3180).
-	CodeLauncherPoolOnly = "launcher_pool_only"
 	// CodePaidAfterPool is a paid source after a pool with no enforcing budget
 	// and per-run cap behind it (R17).
 	CodePaidAfterPool = "paid_after_pool"
@@ -196,7 +192,7 @@ func tableProblems(in Checks) []Problem {
 }
 
 // chainProblems are one entry's own problems: a chain with no source at all
-// (D3180), a chain of only the launcher's pool (D3180), a paid source after a
+// (D3180), a paid source after a
 // pool (R17), and a source naming a pool or a provider the project does not
 // declare.
 //
@@ -219,14 +215,6 @@ func chainProblems(in Checks, i int, e Entry) []Problem {
 			Entry:   i,
 			Code:    CodeEmptyChain,
 			Message: fmt.Sprintf("the entry %q names no source at all, so every model it matches is routed to nothing: a run cannot be served by it and there is no source for the walk to fall through to. Name the source that serves this model — a pool, the project's Anthropic key, a provider key or Vertex (D3180)", e.Match),
-		})
-	}
-	if len(e.Chain) == 1 && e.Chain[0].Kind == KindLauncherPool {
-		ps = append(ps, Problem{
-			Path:    fmt.Sprintf("model_routing[%d].chain", i),
-			Entry:   i,
-			Code:    CodeLauncherPoolOnly,
-			Message: fmt.Sprintf("the entry %q goes out on the launcher's pool and nothing else, and a run's launcher has not always designated one: the pool is then skipped and the chain has nothing left, which is a run that cannot start. Add the source that serves when no pool is designated — a project pool, the project's Anthropic key, a provider key or Vertex — after the launcher's pool (D3180)", e.Match),
 		})
 	}
 	// R17: a paid source is reached only once the pool before it is exhausted,
@@ -411,9 +399,16 @@ func sourceProblem(in Checks, i, j int, s Source, asked string) (Problem, bool) 
 	}
 	switch s.Kind {
 	case KindLauncherPool:
-		// Nothing to judge: which pool the launcher designated is a per-run
-		// fact, and the walk skips an empty one rather than refusing the call
-		// (D3180). What a chain of only that source costs is chainProblems'.
+		// Which pool is a per-run fact, but a person's pool holds Claude tokens
+		// alone, so a chain of nothing else cannot serve another model.
+		if len(in.Table[i].Chain) == 1 && !config.IsClaudeModel(served) {
+			return Problem{
+				Path:    at,
+				Entry:   i,
+				Code:    CodeNoReach,
+				Message: fmt.Sprintf("the launcher's pool holds Claude tokens, and %q is not a Claude model: add a source that serves it", served),
+			}, true
+		}
 	case KindPool:
 		pool, ok := poolNamed(in.Pools, s.Pool)
 		if !ok {
