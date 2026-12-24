@@ -587,7 +587,7 @@ func userLastProjectAdmin(lc *localcfg.Config, grants, next []accesslib.Grant, i
 	if len(implicit) > 0 || userProjectAdmins(grants) == 0 || userProjectAdmins(next) > 0 {
 		return nil
 	}
-	remedy := "a project Owner can also do it from outside the grants node, or add themselves to terraform.budget_admins (fugaro update --budget-admin)"
+	remedy := "a project Owner can also do it from outside the grants node, or join terraform.budget_admins (fugaro update --budget-admin, naming all)"
 	if lc == nil {
 		remedy = "a workspace admin puts the admin who is to take over on it with " + installationMemberDoor("grant") + " (D2813, R11), and the member's own update is what derives its IAM lists from the record it then holds"
 	}
@@ -866,5 +866,5 @@ func userPairDenied(lc *localcfg.Config, grant bool) error {
 		return userErr("nothing was %s: this member's grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin on the member's own Firebase project, which its GCP owners and editors and its terraform.budget_admins hold. An admin stored in the member's grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner on the member runs fugaro update there, or adds you to the member's terraform.budget_admins; and the change itself is made through %s, the workspace's door, which writes this member's record with exactly those credentials (D2813, R11)",
 			pairPast(grant), installationMemberDoor("grant"))
 	}
-	return userErr("nothing was %s: the grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin, which the GCP project's owners and editors and terraform.budget_admins hold. An admin stored in the grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner runs fugaro update on this installation, or adds you to terraform.budget_admins (fugaro update --budget-admin)", pairPast(grant))
+	return userErr("nothing was %s: the grants node cannot be written with your credentials, and writing it needs roles/firebasedatabase.admin, which the GCP project's owners and editors and terraform.budget_admins hold. An admin stored in the grants node derives no database write of its own (finding F22, D1592), so it cannot grant either: a project Owner runs fugaro update on this installation, or adds you to terraform.budget_admins (fugaro update --budget-admin, naming every budget admin)", pairPast(grant))
 }

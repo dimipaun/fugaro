@@ -30,7 +30,7 @@ func TestOperatorWriteErr(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("exit %d", ExitCode(err))
 	}
-	for _, want := range []string{"fugaro/recipes/review.yaml", "gs://fugaro-runs-acme", "admin role", "since 0.7.0", "write only runs/; the reach has since widened to tokens/ and issues/", "fugaro update --admin"} {
+	for _, want := range []string{"fugaro/recipes/review.yaml", "gs://fugaro-runs-acme", "admin role", "since 0.7.0", "write only runs/; the reach has since widened to tokens/ and issues/", "fugaro update --admin (name every admin)"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal lacks %q: %v", want, err)
 		}
@@ -108,5 +108,21 @@ func TestWriteStateForbiddenNamesTheBuildAccountsGrant(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "admin role") || strings.Contains(err.Error(), "fugaro update --admin") {
 		t.Errorf("error points at the admin role, not the build account's Terraform grant: %v", err)
+	}
+}
+
+// The three member flags replace a list, and their help says so: run with one
+// new person alone, each drops everybody else.
+func TestMemberFlagsSayTheyReplaceTheList(t *testing.T) {
+	for _, door := range []string{"setup", "update"} {
+		cmd, _, err := NewRootCmd().Find([]string{door})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flag := range []string{"operator", "admin", "budget-admin"} {
+			if f := cmd.Flags().Lookup(flag); f == nil || !strings.Contains(f.Usage, "replaces the whole list") {
+				t.Errorf("fugaro %s --%s does not say it replaces the list: %+v", door, flag, f)
+			}
+		}
 	}
 }
