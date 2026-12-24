@@ -33,7 +33,7 @@ Number each `F1`..., cite the path and the symbol (never line numbers: they drif
 
 A spec that cannot be built from is a finding, not a plan input. Read it against these areas and turn each hole into a Gap or an Open item:
 
-1. **Objective and success criteria**: who it is for and what done looks like, as criteria a test can fail. "Fast" and "intuitive" are not criteria; each one the spec leaves vague is an Open item asking for a number or an observable.
+1. **Objective and success criteria**: who it is for and what done looks like, as criteria a test can fail, with its non-goals and what would make it a failure even if it works. "Fast" and "intuitive" are not criteria; each one the spec leaves vague is an Open item asking for a number or an observable.
 2. **Commands**: the full build, test and check commands, with flags. The repository's own rules files usually answer this: cite them rather than ask.
 3. **Where things live**: the source, test and document folders the work belongs in.
 4. **Style**: an existing file the new code should look like, so the plan can name it.
@@ -50,6 +50,7 @@ The factual mismatches are the easy part. Look for what the spec leaves open:
 - Legal or policy exposure, stated neutrally as the user's to confirm.
 - Migration of what exists, and what an installation at the previous version needs to converge.
 - Which parts can ship first, and the smallest useful first slice.
+- A cheaper path: a simpler design that meets the spec's objective. Say so plainly, as a decision with its cost beside the spec's own.
 - **Where two parts meet.** Every interface between parts the spec describes loosely is a candidate contract: note it here as an open item so the plan can settle it first.
 
 ## UNVERIFIED
