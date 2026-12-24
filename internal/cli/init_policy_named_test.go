@@ -3,6 +3,8 @@ package cli
 //fugaro:labels secrets
 
 import (
+	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -113,6 +115,31 @@ func TestNoTerminalNamedEditLeavesAPlantedAPIRootOut(t *testing.T) {
 	}
 }
 
+// A grant command with no terminal publishes its own grant, not the ones
+// waiting in the file (D4960).
+func TestNoTerminalGrantPublishesOnlyTheNamedOne(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	var published map[string]any
+	if err := json.Unmarshal([]byte(`{"allow_repos":["github/acme/app"],"budget":{"mode":"enforce","per_run_usd":5},
+		"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],"version":15}`), &published); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(node, published)
+	db.Set(projectpolicy.PathShared(), node)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"+
+		"pools:\n  - name: waiting\n    owner: w@example.com\n    members:\n      - a\n")
+	noAgentSession(t)
+	screen, err := writeCallerRun(t, "accounts", "pool", "add", "--shared", "team", "b", "--owner", "o@example.com")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if pools := jsonText(got["craft_pools"]); pools != `[{"members":["b"],"name":"team","owner":"o@example.com"}]` {
+		t.Errorf("craft_pools %s:\n%s", pools, screen)
+	}
+}
+
 func TestOwnEdit(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, before, after, want string
@@ -121,6 +148,7 @@ func TestOwnEdit(t *testing.T) {
 		{"an unrelated member stays", `{}`, `{"a":1}`, `{"a":1,"b":2}`, `{"b":2}`, true},
 		{"an unrelated entry stays", `{}`, `{"p":{"x":{"u":1}}}`, `{"p":{"x":{"u":1},"y":{"u":2}}}`, `{"p":{"y":{"u":2}}}`, true},
 		{"a new entry goes whole", `{}`, `{"p":{"x":{"u":1,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, `{"p":{"x":{"u":2,"v":1}}}`, false},
+		{"a new entry's untouched lists stay", `{}`, `{"p":{"x":{"u":1,"l":["w"],"s":{"l":["w"],"v":1}}}}`, `{"p":{"x":{"u":2,"l":["w"],"s":{"l":["w"],"v":1}}}}`, `{"p":{"x":{"s":{"v":1},"u":2}}}`, true},
 		{"a removal goes", `{"p":{"x":1,"y":2}}`, `{"p":{"x":1,"y":2}}`, `{"p":{"y":2}}`, `{"p":{"y":2}}`, false},
 		{"a list takes what is added", `{"l":["n"]}`, `{"l":["w"]}`, `{"l":["w","c"]}`, `{"l":["n","c"]}`, true},
 		{"a list the node lacks takes what is added", `{}`, `{"m":{"l":["w"]}}`, `{"m":{"l":["w","c"]}}`, `{"m":{"l":["c"]}}`, true},

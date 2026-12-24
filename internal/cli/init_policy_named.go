@@ -85,8 +85,8 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string) bool {
 	if m.pub != nil && m.pub.pol != nil {
 		pol.SecretRuleRepos, pol.SecretRulesUnread = m.pub.pol.SecretRuleRepos, m.pub.pol.SecretRulesUnread
 	}
-	// Only grants are written without a terminal (D1542); the classifiers keep
-	// everything else they read.
+	// Grants pass (D1542, the named one only); the classifiers keep everything
+	// else they read.
 	if len(policyLoosening(old, pol))+len(policyAccountWidening(old, pol))+len(policyFollowupWidening(old, pol))+
 		len(effortWidening(old, pol))+len(craftMaxOutputWidening(old, pol)) > 0 {
 		return false
@@ -164,10 +164,17 @@ func ownEdit(base, before, after []byte) (body []byte, rest bool, err error) {
 	}
 	merge = func(b, was, now any, depth int, whole bool) any {
 		if reflect.DeepEqual(was, now) {
-			if whole {
-				return now
+			// In a new entry, what was waiting comes along, but never a list:
+			// its items are grants nobody named.
+			if _, l := now.([]any); whole && !l {
+				if m, ok := now.(map[string]any); !ok {
+					return now
+				} else if len(m) == 0 {
+					return m
+				}
+			} else {
+				return b
 			}
-			return b
 		}
 		bl, ok1 := jsonList(b)
 		wl, ok2 := jsonList(was)

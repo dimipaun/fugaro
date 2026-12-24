@@ -1168,8 +1168,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// is the widening the settings commands keep for the project's own hand.
 		// At a terminal it is said and written; with none (cron, CI) only the
 		// release's migration is written, and the owner's own update publishes
-		// the rest. A grant, and the account the owner just chose with the
-		// command they typed, are written either way (D1542, D2097).
+		// the rest. The account the owner just chose with the command they typed
+		// is written either way (D2097), and so is a grant (D1542), except that
+		// a command with no terminal publishes only the one it names (D4960).
 		if loosening := m.loosening(); len(loosening) > 0 {
 			// Only the --json the person typed is no person: the internal runs of
 			// settings set, accounts add and repos add set c.JSON themselves and
@@ -1183,14 +1184,14 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 						return err
 					}
 				}
-			} else if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
+			} else if narrow := !terminal && c.Agent == "" && m.before != nil; !(ownerHand && m.accountChoiceOnly(loosening)) && (narrow || !m.grantOnly(loosening)) {
 				fix := "run " + selfCommand() + " update at a terminal"
 				cause, cc := "a widening needs a terminal", c
 				if terminal {
 					cause = "a widening needs no --json"
 					cc.Terminal, cc.JSON, cc.Ask = false, false, false
 				}
-				if !(!terminal && c.Agent == "" && m.cutToNamed(w, cause, fix)) && !m.cutTo(w, cause, fix, fix+" to publish them") {
+				if !(narrow && m.cutToNamed(w, cause, fix)) && !m.cutTo(w, cause, fix, fix+" to publish them") {
 					return nil
 				}
 				if err := quietly(cmd, logTo, func() error {
