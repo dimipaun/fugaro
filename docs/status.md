@@ -147,6 +147,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| issue-6658 | 0/2 | T1: being built by the 0.49.0 session; T2 (the delete fence): approved 2026-12-24, waits for T1; docs/issue-6658 |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
