@@ -1986,7 +1986,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		r.rootPlanEmpty, r.rootSkipped = true, true
 		r.res.Changes = &infra.PlanCounts{}
 		if r.o.planOnly {
-			return outs, false, nil
+			return outs, true, nil // as a preview that planned: no config is written
 		}
 		// A root that is not planned still lands the roles step's writes, as an
 		// empty plan does: a list naming someone just revoked is the list the

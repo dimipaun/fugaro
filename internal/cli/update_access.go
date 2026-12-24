@@ -1250,7 +1250,7 @@ const accessListsUnrecorded = "the --operator/--admin lists are not in the roste
 const accessListsConfigOnly = "--config-only applies no --operator/--admin list: name them on fugaro update too"
 
 // accessListsUnapplied is a run that wrote a named list into the config alone.
-const accessListsUnapplied = "the --operator/--admin lists were not applied, and the next fugaro update will not apply them: name them again"
+const accessListsUnapplied = "the --operator/--admin lists were not applied to the installation, and the next fugaro update will not apply them: name them again"
 
 // accessLeftOut is the same loss in a run that named a list: a flag replaces
 // its role's list, so whoever it does not name loses the role.
