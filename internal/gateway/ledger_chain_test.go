@@ -30,7 +30,7 @@ import (
 // did with the call, as the run reads it.
 func settleChain(t *testing.T, h *harness, c charge) {
 	t.Helper()
-	st := h.gw.enterStage()
+	st := h.gw.enterStage(false)
 	defer st.calls.Done()
 	if msg, status := h.gw.reserve(context.Background(), st, c.amount); status != 0 {
 		t.Fatalf("reserve refused: %d %s", status, msg)

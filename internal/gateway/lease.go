@@ -78,6 +78,7 @@ type topUp struct {
 	done chan struct{}
 	err  error          // set before done closes
 	got  pricing.Micros // what the grant added, set before done closes
+	side bool           // a side call asked for it, so its failure is not a stage's
 }
 
 // freeLocked is what the lease still holds unspent and unreserved.
@@ -123,7 +124,7 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 		shortfall := w - free
 		f := s.flight
 		if f == nil {
-			f = &topUp{done: make(chan struct{})}
+			f = &topUp{done: make(chan struct{}), side: st.side}
 			s.flight = f
 			s.grants.Add(1)
 			go s.runTopUp(f, shortfall)
@@ -137,6 +138,10 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 			return "fugaro: the call was cancelled", http.StatusServiceUnavailable
 		}
 		if f.err != nil {
+			if f.side && !st.side {
+				// The side call's need was refused, not this one's: ask again.
+				continue
+			}
 			return s.leaseFailure(st, w, f.err)
 		}
 		if f.got < shortfall {
@@ -201,7 +206,7 @@ func (s *Server) leaseFailure(st *stageState, w pricing.Micros, err error) (stri
 		// A cap never refuses in observe, and an observe lease isn't
 		// supposed to say so. The call can't be served unbacked, so it
 		// waits, and the gap is counted.
-		s.wouldHalted = true
+		s.wouldHalted = s.wouldHalted || !st.side
 		st.rep.WouldHalt++
 		s.log.Warn("budget: would halt (observe)", "stage", st.st.Name, "reason", logValue(ref.Reason), "detail", logValue(ref.Detail),
 			"granted_micros", int64(s.granted), "used_micros", int64(s.used), "reserved_micros", int64(s.reserved), "needed_micros", int64(w))
@@ -214,6 +219,9 @@ func (s *Server) leaseFailure(st *stageState, w pricing.Micros, err error) (stri
 		s.log.Info("budget: call waits for calls in flight", "stage", st.st.Name, "reason", logValue(ref.Reason),
 			"granted_micros", int64(s.granted), "used_micros", int64(s.used), "reserved_micros", int64(s.reserved), "needed_micros", int64(w))
 		return "fugaro: the run's budget is held by calls still in flight; retry shortly", http.StatusTooManyRequests
+	case capR && st.side:
+		s.log.Warn("budget: side call refused", "stage", st.st.Name, "reason", logValue(ref.Reason), "detail", logValue(ref.Detail))
+		return "fugaro: the budget refuses this call: " + haltText(Halt{Reason: ref.Reason, Detail: ref.Detail}), http.StatusForbidden
 	}
 	h := Halt{Reason: ref.Reason, Scope: ref.Scope, Detail: ref.Detail, At: time.Now().UTC()}
 	s.haltLocked(h, "fugaro: budget halted: "+haltText(h), st.st.Name, true)

@@ -1410,7 +1410,7 @@ func TestDollarsShowsSubCentAmounts(t *testing.T) {
 // clamped, and said loudly.
 func TestSettleBeyondReservedIsLogged(t *testing.T) {
 	h := newHarness(t)
-	st := h.gw.enterStage()
+	st := h.gw.enterStage(false)
 	defer st.calls.Done()
 	h.gw.settle(st, 5, charge{})
 	var warned bool

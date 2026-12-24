@@ -587,7 +587,11 @@ func (s *Server) serviceUpstream(ctx context.Context, rt route, in http.Header) 
 		// handleMessages refuses a call with no stage before it is forwarded.
 		// A token count needs no stage (forwardFree), so one made with none
 		// running meets that same pre-contract answer and records nothing.
-		if stage := s.stageName(); stage != "" {
+		stage := s.stageName()
+		if rt.side {
+			stage = s.sideName()
+		}
+		if stage != "" {
 			h.Set(HeaderStage, stage)
 		}
 	}
@@ -1882,6 +1886,51 @@ func (s *Server) noteServiceReached() time.Time {
 	since := s.unreachableSince
 	s.unreachableSince = time.Time{}
 	return since
+}
+
+// sideAnswer is serviceAnswer for a side call's 2xx: what the call settles by
+// and nothing that touches the run. Only a credential switch is passed on, so
+// the run's record does not lose it.
+func (s *Server) sideAnswer(h http.Header, needTier bool) (tier string, probed []string, chain ChainAnswer, err error) {
+	if s.o.ChainServed {
+		a, present, err := chainAnswerHeaders(h)
+		if err != nil {
+			return "", nil, ChainAnswer{}, err
+		}
+		if present {
+			chain = a
+		}
+	}
+	if !needTier {
+		return "", nil, chain, nil
+	}
+	tier, _, ok, err := credentialHeaders(h)
+	if err == nil && !ok {
+		err = errors.New("the answer carries no tier")
+	}
+	if err != nil {
+		return "", nil, ChainAnswer{}, err
+	}
+	if probed, err = probedTiers(h); err != nil {
+		return "", nil, ChainAnswer{}, err
+	}
+	sw, err := switchValue(h)
+	if err != nil {
+		return "", nil, ChainAnswer{}, err
+	}
+	if sw != "" {
+		s.answer(ServiceAnswer{Tier: tier, Switch: sw, SwitchCost: s.switchCost(tier), Probed: probed})
+	}
+	return tier, probed, chain, nil
+}
+
+func (s *Server) sideName() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.side == nil {
+		return ""
+	}
+	return s.side.st.Name
 }
 
 // keepUnreachable puts an outage clock back where an answer found it: the
