@@ -103,12 +103,11 @@ features:
       - review-levels-ab-jobmax
   - id: model-access
     name: "Choose the model and the account behind every stage"
-    explanation: "Each stage of a run can use a different model and a different account, with named accounts, aliases that can be repointed, and a vision model that reads pictures for a coder that cannot."
+    explanation: "Each stage of a run can use a different model and a different account, with named accounts and a vision model that reads pictures for a coder that cannot."
     plan: community
     specs:
       - models-commands
       - model-crafts
-      - account-aliases
       - accounts-add
       - vision-model
       - craft-effort
@@ -176,10 +175,11 @@ features:
       - local-runs
   - id: prerelease-hand-off
     name: "Build on an unmerged change in another repository"
-    explanation: "A run publishes a prerelease of its work, and a downstream run builds against that version."
+    explanation: "A run publishes a prerelease of its work, a downstream run builds against that version, and its version pin is bumped once the change ships."
     plan: community
     specs:
       - upstream-handoff
+      - prerelease-wait
   - id: bitbucket-project-access
     name: "Admit a whole Bitbucket project"
     explanation: "One pattern admits the repositories of one Bitbucket project and no other."
@@ -370,6 +370,12 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: account-aliases
+    reason: "Whether an account alias still affects any run is being checked, so no row claims it."
+  - spec: issues-5984-6464-6432
+    reason: "A per-craft output limit and hardening of the tools a run uses, not a capability of its own."
+  - spec: orchestrator-reliability
+    reason: "Planned and not built: nothing ships until its tasks merge, and then it extends the orchestrator row."
   - spec: update-after-0-39-0
     reason: "Fixes to fugaro update, the Bitbucket person proxy and the run index after 0.39.0, not a capability of their own."
   - spec: update-after-0-41-0
