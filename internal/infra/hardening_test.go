@@ -787,7 +787,7 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
 	} {
 		const (
-			person  = "if they start runs, add them (fugaro user grant with --scope project; with no Firebase budget, fugaro user add), then run fugaro update; if not: gcloud "
+			person  = "if they start runs, add them (fugaro user add --role operator: every repository), then run fugaro update; if not: gcloud "
 			account = "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: gcloud "
 		)
 		current := title == gcp.LauncherBucketConditionTitle
@@ -867,7 +867,10 @@ func TestRunsBucketStrayIsOfferedOnlyWhatSetupTakes(t *testing.T) {
 		{"serviceAccount:fugaro-ci-20261224@proj-1234" + sa, true, false},
 		{"serviceAccount:fugaro-acme-web-12345678@proj-1234" + sa, false, false},
 		{"serviceAccount:fugaro-acme-web-1a2b3c4d@proj-1234" + sa, false, false},
-		{"serviceAccount:fugaro-acme-web-1a2b3c4d@proj-9999" + sa, true, true},
+		{"serviceAccount:fugaro-acme-web-1a2b3c4d@proj-9999" + sa, false, false},
+		{"serviceAccount:fugaro-verifier@proj-9999" + sa, false, false},
+		{"serviceAccount:fugaro-orch@proj-9999" + sa, true, true},
+		{"serviceAccount:fugaro-ci@proj-9999" + sa, true, true},
 		{"serviceAccount:fugaro-signer@fire-1234" + sa, true, false},
 	} {
 		for fp, offered := range map[string]bool{"": tc.noBudget, "fire-1234": tc.firebase} {
@@ -876,6 +879,9 @@ func TestRunsBucketStrayIsOfferedOnlyWhatSetupTakes(t *testing.T) {
 			fs := RunsBucketFindings(p, b, hardeningProject, fp, nil, []string{"user:a@example.com"})
 			if len(fs) != 1 || !strings.Contains(fs[0].Fix, "gcloud ") || strings.HasPrefix(fs[0].Fix, "if ") != offered {
 				t.Errorf("%s, Firebase project %q: want a place offered %v, and the removal: %+v", tc.member, fp, offered, fs)
+			}
+			if by := map[string]string{"": "fugaro user add --role operator", "fire-1234": "fugaro user grant --role operator --scope project"}[fp]; strings.HasPrefix(tc.member, "user:") && !strings.Contains(fs[0].Fix, by) {
+				t.Errorf("%s, Firebase project %q: the fix does not name %q: %s", tc.member, fp, by, fs[0].Fix)
 			}
 		}
 	}
@@ -901,7 +907,7 @@ func TestModuleAccountIDsAreTheOnesTerraformCreates(t *testing.T) {
 		"var.credentials_service.account_id":     CredentialsAccountID,
 		"var.intake.account_id":                  IntakeAccountID,
 	}
-	block := regexp.MustCompile(`(?ms)^resource "google_service_account" "(\w+)" \{(.*?)^\}`)
+	block := regexp.MustCompile(`(?ms)^resource "google_service_account" "([^"]+)" \{(.*?)^\}`)
 	idRE := regexp.MustCompile(`(?m)^\s*account_id\s*=\s*(\S+)`)
 	var created []string
 	err := filepath.WalkDir("../../deploy/terraform/gcp", func(path string, d fs.DirEntry, err error) error {

@@ -96,16 +96,21 @@ var moduleAccountIDs = []string{BuildIdentityAccountID, tf.CatalogCheckAccountID
 	SchedulerServiceAccountID, SignerAccountID, VerifierAccountID, VoiceAccountID, tf.WorkspaceServiceAccountID, tf.WorkspaceIAMAccountID}
 
 // neverLaunches reports whether member can be on no list of launchers: an
-// account of Fugaro's own, a job or build account of an earlier release, or a
-// member of a form the config refuses (allUsers, say). A name that ends in
+// account of Fugaro's own, a job or build account of an earlier release, both of
+// this installation or another, or a member of a form the config refuses
+// (allUsers, say). Another project's orchestrator may start runs here. A name that ends in
 // a date is not taken for a job's, whose hash is rarely one.
 func neverLaunches(member, project string) bool {
 	account, ok := strings.CutPrefix(member, "serviceAccount:")
 	if !ok {
 		return !strings.HasPrefix(member, "user:") && !strings.HasPrefix(member, "group:") && !strings.HasPrefix(member, "domain:")
 	}
-	return fugaroAccountRE(project).MatchString(member) && retiredJobAccountRE.MatchString(member) && !datedAccountRE.MatchString(member) ||
-		slices.ContainsFunc(moduleAccountIDs, func(id string) bool { return account == serviceAccountEmail(id, project) })
+	id, host, _ := strings.Cut(account, "@")
+	if !strings.HasSuffix(host, ".iam.gserviceaccount.com") {
+		return false
+	}
+	return retiredJobAccountRE.MatchString(member) && !datedAccountRE.MatchString(member) ||
+		slices.Contains(moduleAccountIDs, id) && (id != OrchestratorAccountID || account == serviceAccountEmail(id, project))
 }
 
 var datedAccountRE = regexp.MustCompile(`-20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])@`)
@@ -284,7 +289,11 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 			return remove(m, bd)
 		}
 		if strings.HasPrefix(m, "user:") {
-			return "if they start runs, add them (fugaro user grant with --scope project; with no Firebase budget, fugaro user add), then run fugaro update; if not: " + remove(m, bd)
+			add := "fugaro user add --role operator"
+			if firebaseProject != "" {
+				add = "fugaro user grant --role operator --scope project"
+			}
+			return "if they start runs, add them (" + add + ": every repository), then run fugaro update; if not: " + remove(m, bd)
 		}
 		return "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: " + remove(m, bd)
 	}
