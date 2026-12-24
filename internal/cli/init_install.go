@@ -1756,7 +1756,7 @@ func (r *initRun) settleRootFingerprint(ctx context.Context, c *infra.Clients, b
 // and the local config.
 func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec, path string, old []byte) (written bool, err error) {
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
-	if err != nil || stop {
+	if err != nil || stop || r.o.planOnly {
 		return false, err
 	}
 	// 8. The local config.
@@ -1986,7 +1986,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		r.rootPlanEmpty, r.rootSkipped = true, true
 		r.res.Changes = &infra.PlanCounts{}
 		if r.o.planOnly {
-			return outs, true, nil // as a preview that planned: no config is written
+			return outs, false, nil
 		}
 		// A root that is not planned still lands the roles step's writes, as an
 		// empty plan does: a list naming someone just revoked is the list the
@@ -2200,9 +2200,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 					// so nothing of this root is applied and the next update
 					// makes the removal once that run has finished. The one
 					// line is the step's own (engineStage), and the fingerprint
-					// is withheld either way (settleRootFingerprint). A preview
-					// ends here as it does below: it writes no config.
-					stop = r.o.planOnly
+					// is withheld either way (settleRootFingerprint).
 					return plan, nil
 				}
 				return plan, err
@@ -2655,7 +2653,11 @@ func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" &&
 		!(slices.Equal(sortedMembers(spec.Operators), sortedMembers(outs.Operators)) &&
 			slices.Equal(sortedMembers(slices.Concat(spec.Launchers, spec.Operators)), sortedMembers(slices.Concat(outs.Launchers, outs.Operators)))) {
-		r.warn(accessListsConfigOnly)
+		why := accessListsUnapplied // a new machine's config
+		if r.o.configOnly {
+			why = accessListsConfigOnly
+		}
+		r.warn(why)
 	}
 	return nil
 }

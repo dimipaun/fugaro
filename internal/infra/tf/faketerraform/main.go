@@ -46,6 +46,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -241,7 +242,7 @@ func scriptKey(args []string) string {
 	switch {
 	case key == "state" && len(args) > 1:
 		return "state " + args[1]
-	case key == "show" && len(args) == 2 && args[1] == "-json":
+	case key == "show" && !slices.ContainsFunc(args[1:], func(a string) bool { return !strings.HasPrefix(a, "-") }):
 		return "show -json"
 	}
 	return key

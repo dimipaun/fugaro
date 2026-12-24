@@ -565,7 +565,8 @@ type ImportKey struct{ Address, ID string }
 
 // ShowState reads the current state.
 func (t *TF) ShowState(ctx context.Context) (*State, error) {
-	data, err := t.capture(ctx, "show", "-json")
+	// -no-color, or a failure's first line is the corner of a box.
+	data, err := t.capture(ctx, "show", "-json", "-no-color")
 	if err != nil {
 		return nil, err
 	}

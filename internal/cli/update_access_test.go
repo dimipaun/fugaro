@@ -913,13 +913,13 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 	if !slices.Equal(e.spec.Operators, []string{"group:eng@example.com"}) {
 		t.Errorf("the run applies %v, want this machine's group", e.spec.Operators)
 	}
-	if !strings.Contains(out.String(), "no outputs") || !strings.Contains(out.String(), "come from this machine's lists") {
+	if !strings.Contains(out.String(), "no outputs") || !strings.Contains(out.String(), "groups are this machine's") {
 		t.Errorf("the run does not say why, and whose groups it applies: %q", out.String())
 	}
 	out = &syncBuf{}
 	e.r.w, e.r.o.operatorsChanged, e.r.o.adminsChanged = out, true, true
 	e.readInstalled(t.Context())
-	if !strings.Contains(out.String(), "no outputs") || strings.Contains(out.String(), "come from this machine's lists") {
+	if !strings.Contains(out.String(), "no outputs") || strings.Contains(out.String(), "groups are this machine's") {
 		t.Errorf("with both lists named the flags decide: %q", out.String())
 	}
 }
@@ -1024,6 +1024,42 @@ func TestAStoppedRunsResultSaysTheListWasNotApplied(t *testing.T) {
 			}
 			if !slices.Equal(got.Warnings, want) {
 				t.Errorf("the result warns %q, want %q", got.Warnings, want)
+			}
+			if !slices.Equal(r.owed, want) {
+				t.Errorf("the To do holds %q, want %q", r.owed, want)
+			}
+		})
+	}
+}
+
+// TestConfigOnlySaysNothingWhereTheConfigDecides: with no budget database the next
+// update applies the config's lists, and with no state there is nothing to differ.
+func TestConfigOnlySaysNothingWhereTheConfigDecides(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, rig := range map[string]func(*testing.T) *initRig{
+		"no budget database": func(t *testing.T) *initRig {
+			r := newInitRig(t)
+			r.installationState(t)
+			return r
+		},
+		"no state": func(t *testing.T) *initRig {
+			r, _ := accessRig(t, nil, []string{root}, nil, nil)
+			r.script["output"] = map[string]any{"stdout": "{}"}
+			r.save(t)
+			return r
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			rig(t)
+			fakeTerminal(t)
+			out, errOut, err := executeStdin(t, "", "setup", "--config-only", "--admin", "user:new@example.com")
+			all := accessOut(out, errOut, err)
+			if err != nil || strings.Contains(all, accessListsConfigOnly) {
+				t.Errorf("want no word of the lists:\n%s", all)
+			}
+			if name == "no state" && !strings.Contains(all, "has no state yet") {
+				t.Errorf("the installation has a state:\n%s", all)
 			}
 		})
 	}
