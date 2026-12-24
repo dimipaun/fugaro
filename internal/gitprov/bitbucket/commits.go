@@ -303,6 +303,10 @@ func (p *Provider) srcListing(ctx context.Context, path, rev string, limit gitpr
 		if err := p.api.Do(ctx, http.MethodGet, next, nil, &listing); err != nil {
 			return nil, err
 		}
+		// As in Entries: no values is no answer, and would cut the tree short.
+		if listing.Values == nil {
+			return nil, fmt.Errorf("the reply carries no values")
+		}
 		for _, e := range listing.Values {
 			if e.Type != "commit_file" {
 				continue

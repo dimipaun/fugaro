@@ -886,6 +886,8 @@ func (f *bitServer) repo(yaml []byte, files []ghEntry) {
 	if yaml != nil {
 		f.routes[f.yaml()] = bitReply{status: 200, ctype: "application/octet-stream", body: string(yaml)}
 	}
+	// A 404 on a file is confirmed against the commit before it means absent.
+	f.routes[f.at("/commit/"+bitSHA)] = bitReply{status: 200, ctype: "application/json", body: `{"hash": "` + bitSHA + `"}`}
 	f.routes[f.branch()] = bitReply{status: 200, ctype: "application/json", body: `{"values": [{"name": "main", "target": {"hash": "` + bitSHA + `"}}]}`}
 	var values []string
 	for _, file := range files {

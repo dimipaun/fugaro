@@ -42,6 +42,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -582,6 +583,10 @@ func cannotRead(kind, what string) string {
 // repository without a fugaro.yaml unmigrated, its recipes unrenamed, and its
 // launches refused by R16's gate with no `fugaro update` able to clear them.
 func absent(err error) bool {
+	// Also a 404: a commit gone since it was resolved says nothing about a path.
+	if errors.Is(err, bitbucket.ErrRefNotFound) {
+		return false
+	}
 	var se *httpjson.StatusError
 	if errors.As(err, &se) {
 		return se.Status == http.StatusNotFound

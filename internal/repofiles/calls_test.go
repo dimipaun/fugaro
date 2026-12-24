@@ -175,3 +175,14 @@ func TestReadBitbucketWithNoDefaultBranchIsUnread(t *testing.T) {
 		t.Errorf("Unread = %q, want it to say no default branch is named", r.Unread)
 	}
 }
+
+// TestReadCommitGoneIsNotAnAbsentFile: the file's 404 comes with the commit's.
+func TestReadCommitGoneIsNotAnAbsentFile(t *testing.T) {
+	f := newBitServer(t, "acme/web")
+	f.repo(nil, nil)
+	delete(f.routes, f.at("/commit/"+bitSHA))
+	r := readRepo(t, context.Background(), "acme/web", "bitbucket", f.provider(t))
+	if !strings.Contains(r.Unread, "its "+YAML+" could not be read") {
+		t.Errorf("Unread = %q, want the file named as not read", r.Unread)
+	}
+}
