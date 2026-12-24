@@ -198,8 +198,9 @@ func isFugaros(c gitprov.Comment, markersFromAnyone bool) bool {
 	if !c.Self && !markersFromAnyone {
 		return false
 	}
-	_, ok := gitprov.FugaroRun(c.Body)
-	return ok
+	_, posted := gitprov.FugaroRun(c.Body)
+	_, brief := gitprov.BriefRun(c.Body)
+	return posted || brief
 }
 
 // displayName is c's author as one line of at most 64 runes, falling back
