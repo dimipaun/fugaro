@@ -577,8 +577,12 @@ func (r *run) finalVerify(ctx context.Context) {
 			return
 		}
 	}
+	tests := r.selectTests(ctx, r.frozenBase(), true)
+	if tests != nil && r.coveredEnd(ctx, tests.Files) {
+		return
+	}
 	settings := r.verifySettings
-	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings}, what)
+	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
 	if !ok || rec.Passed {
 		return
 	}
@@ -588,7 +592,7 @@ func (r *run) finalVerify(ctx context.Context) {
 			return
 		}
 		r.d.Log.Info("the final verify timed out; running it once more")
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec}, what+" (rerun after the timeout)")
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec, Tests: tests}, what+" (rerun after the timeout)")
 	case len(rec.Failed) > 0:
 		if !r.canRerunFailed() || ctx.Err() != nil {
 			return

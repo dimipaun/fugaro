@@ -279,6 +279,8 @@ type run struct {
 	// selectorModel is judgeModel for the test-selector craft, set only for a
 	// workflow with test_selection.
 	selectorModel string
+	// tests is the run's test selection (selection.go).
+	tests testSelection
 	// rebase is whether the resolved recipe's one step is the rebase step
 	// (recipe.UsesRebase, E5): the run puts its branch on its base, resolves
 	// the conflicts, runs the workflow's tests again and pushes — with no
@@ -4482,6 +4484,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 				r.baseSHA = sha
 			}
 		}
+	}
+	// A follow-up's and a review run's configuration already is the base's.
+	if r.follow == nil && !r.review && !r.evaluate {
+		wf.TestSelection = r.baseTestSelection(ctx, name, cfg.Git.BaseBranch, wf.TestSelection)
+		r.wf.TestSelection = wf.TestSelection
 	}
 	// The mode this run resolved, read from the base branch and recorded at
 	// D22's first moment (rigor.go). Here, and not earlier: a first run has

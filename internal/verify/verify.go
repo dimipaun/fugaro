@@ -28,6 +28,8 @@ const (
 	recordsDir   = "verify"
 	logsDir      = "verify-logs" // output tails, kept apart so recordsDir holds only records
 	casesDir     = "verify-cases"
+	// selectionPath is the file EnvTestSelection names.
+	selectionPath = "test-selection"
 
 	// commandGrace is how long a timed-out or cancelled verify command's
 	// group gets between SIGTERM and SIGKILL. It is shorter than the agent
@@ -115,7 +117,7 @@ const mtimeSlack = 100 * time.Millisecond
 // ClearState removes the settings and records an earlier run left in
 // stateDir, and nothing else there.
 func ClearState(stateDir string) error {
-	for _, name := range []string{settingsFile, recordsDir, logsDir, casesDir} {
+	for _, name := range []string{settingsFile, recordsDir, logsDir, casesDir, selectionPath} {
 		if err := os.RemoveAll(filepath.Join(stateDir, name)); err != nil {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -202,7 +204,32 @@ const (
 	EnvScope    = "FUGARO_VERIFY_SCOPE"
 	EnvRun      = "FUGARO_VERIFY_RUN"
 	EnvPackages = "FUGARO_VERIFY_PACKAGES"
+	// EnvTestSelection names a file of the test files to run, one path per
+	// line (docs/test-selector D5013). Set only by the runner's verifies.
+	EnvTestSelection = "FUGARO_TEST_SELECTION"
 )
+
+// TestSelection is the test files the runner selected for one test verify.
+type TestSelection struct {
+	Files []string
+	// Total is how many test files the checkout has.
+	Total int
+	// End is the run's last verify.
+	End bool
+}
+
+// RecordSelection is what a record says of its selection. A record that has
+// one never stands for the whole change beyond the files it selected.
+type RecordSelection struct {
+	Selected int  `json:"selected"`
+	Total    int  `json:"total"`
+	End      bool `json:"end,omitempty"`
+	// Covered is set by the runner: this record and those before it on its
+	// commit passed every file of the last verify's selection (D5006).
+	Covered bool `json:"covered,omitempty"`
+	// Files is held by the runner alone, for Covered.
+	Files []string `json:"-"`
+}
 
 // Record is the result of one `fugaro verify` invocation.
 type Record struct {
@@ -250,6 +277,8 @@ type Record struct {
 	// lint, which select nothing, and on a test verify whose task named no
 	// scope — every record written before the field existed.
 	ScopeFilter string `json:"scope_filter,omitempty"`
+	// TestSelection is nil for a verify handed no selection.
+	TestSelection *RecordSelection `json:"test_selection,omitempty"`
 
 	// Shards is the workflow's shards at this verify: each one, whether it ran
 	// and why (changed, env, always, picked, failed, all), and its own result
@@ -363,6 +392,10 @@ type Options struct {
 	// gate checks the repository, not a change (build-shards R4). Only the
 	// runner sets it; neither Request nor a flag carries it.
 	AllShards bool
+	// Tests, when set, is written to a file the test command is handed
+	// (EnvTestSelection). A rerun of failures and a launch's own --verify-run
+	// scope take none.
+	Tests *TestSelection
 	// Held is the runner's own records. With Runner set, a verify reads its
 	// previous record and its last passing head from Held, even when it is
 	// empty, and never from the record files the agent can write (F19).
@@ -450,6 +483,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	// recBase is what the record says it measured: the commit its command was
 	// handed, or for a rerun the base of the record it clears the failures of.
 	var recBase *string
+	var selected *RecordSelection
 	switch o.Kind {
 	case KindBuild:
 		if o.Rerun {
@@ -513,6 +547,21 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			}
 		}
 		env = envWithSelection(env, commandBase(base, s.BaseSHA), scope, s.VerifyRun, s.VerifyPackages)
+		switch {
+		case o.Rerun || scope == ScopeFailed:
+			// The failures alone, by name; a retry of a selected verify is
+			// no more whole than it was.
+			if o.Rerun && prev.TestSelection != nil {
+				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End}
+			}
+		case o.Tests != nil && s.VerifyRun == "":
+			path, err := writeSelection(o.StateDir, o.Tests.Files)
+			if err != nil {
+				return Record{}, err
+			}
+			env = append(env, EnvTestSelection+"="+path)
+			selected = &RecordSelection{Selected: len(o.Tests.Files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(o.Tests.Files)}
+		}
 	case KindLint:
 		if o.Rerun {
 			return Record{}, errors.New("--rerun-failed only applies to test")
@@ -587,6 +636,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
 		}
 		rec.Failures = len(rec.Failed)
+		if rec.TestSelection = selected; selected != nil && selected.Selected == 0 {
+			rec.Warning = "no tests selected"
+		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
 	if err := writeRecord(o.StateDir, &rec); err != nil {
@@ -602,6 +654,31 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		}
 	}
 	return rec, nil
+}
+
+// writeSelection writes the selection file afresh from the runner's memory:
+// the agent can write the state directory, so whatever is there, a link
+// included, is removed and never written through.
+func writeSelection(stateDir string, files []string) (string, error) {
+	path := filepath.Join(stateDir, selectionPath)
+	if err := os.RemoveAll(path); err != nil {
+		return "", fmt.Errorf("replacing the test selection: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("writing the test selection: %w", err)
+	}
+	var b strings.Builder
+	for _, file := range files {
+		if !strings.ContainsAny(file, "\n\r") {
+			b.WriteString(file + "\n")
+		}
+	}
+	_, werr := f.WriteString(b.String())
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return "", fmt.Errorf("writing the test selection: %w", err)
+	}
+	return path, nil
 }
 
 func casesPath(stateDir string, n int) string {
@@ -1005,7 +1082,7 @@ func withoutSelection(env []string) []string {
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
 		switch name {
-		case EnvBase, EnvScope, EnvRun, EnvPackages:
+		case EnvBase, EnvScope, EnvRun, EnvPackages, EnvTestSelection:
 			continue
 		}
 		out = append(out, e)

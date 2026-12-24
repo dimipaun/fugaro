@@ -905,6 +905,14 @@ func testsLine(rec *runstore.Record) string {
 		s += ", flaky: " + strings.Join(last.Flaky, ", ")
 	}
 	s += ")"
+	if sel := last.TestSelection; sel != nil {
+		if sel.Selected == 0 {
+			s += ". Tests: no tests selected"
+		} else {
+			s += fmt.Sprintf(". Tests: %d of %d selected", sel.Selected, sel.Total)
+		}
+		s += "; full CI is the backstop"
+	}
 	return s + "\n\n"
 }
 

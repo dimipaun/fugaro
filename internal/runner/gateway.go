@@ -1491,6 +1491,7 @@ func (r *run) closeGateway() {
 	if gw == nil || closed {
 		return
 	}
+	r.closeTestSelection()
 	ctx, cancel := context.WithTimeout(context.Background(), gatewayCloseTimeout)
 	defer cancel()
 	if err := gw.Close(ctx); err != nil {
