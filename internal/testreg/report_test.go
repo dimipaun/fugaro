@@ -17,7 +17,7 @@ func TestReportSeededMissLowersCatchRate(t *testing.T) {
 	reg := Registry{Files: map[string]Entry{
 		"a_test.go":       {Durations: []float64{1}},
 		"slow_test.go":    {Durations: []float64{40}},
-		"b\x1b\u202e.go":  {Flaky: 2, Runs: 5},
+		"b\x1b\u202e.go":  {Durations: []float64{90}, Flaky: 2, Runs: 5},
 		"c_test.go":       {Flaky: 1, Runs: 5},
 		"no_data_test.go": {},
 	}}
@@ -41,14 +41,14 @@ func TestReportSeededMissLowersCatchRate(t *testing.T) {
 	if got.Loop.SavedSeconds != 8 || got.End.CompileSeconds != 1 || got.CostUSD != 0.5 {
 		t.Errorf("sums: %+v %+v %v", got.Loop, got.End, got.CostUSD)
 	}
-	if got.Slowest[0].Path != "slow_test.go" || len(got.Slowest) != 2 || got.Flakiest[0].Flaky != 2 || len(got.Flakiest) != 2 {
+	if got.Slowest[1].Path != "slow_test.go" || len(got.Slowest) != 3 || got.Flakiest[0].Flaky != 2 || len(got.Flakiest) != 2 {
 		t.Errorf("registry: %+v %+v", got.Slowest, got.Flakiest)
 	}
 	data, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{got.Flakiest[0].Path, got.Misses[1].Test} {
+	for _, s := range []string{got.Flakiest[0].Path, got.Slowest[0].Path, got.Misses[1].Test} {
 		if strings.ContainsAny(s, "\x1b\u202e") {
 			t.Errorf("unprintable text kept: %q in %s", s, data)
 		}

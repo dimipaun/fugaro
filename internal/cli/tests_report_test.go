@@ -33,6 +33,16 @@ func TestTestsReport(t *testing.T) {
 	if err := store.Record(ctx, res); err != nil {
 		t.Fatal(err)
 	}
+	// One run outside --since, and one whose record does not decode.
+	old := res
+	old.Run = time.Now().UTC().Add(-10*24*time.Hour).Format("20060102-150405") + "-abcd"
+	if err := store.Record(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	bad := time.Now().UTC().Add(-2*time.Hour).Format("20060102-150405") + "-abcd"
+	if err := bucket.Put(ctx, "runs/"+appSlug+"/"+bad+"/tests.json", []byte(`{"at":"yesterday"}`), "application/json"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.Fold(ctx, func(reg *testreg.Registry) {
 		reg.Files = map[string]testreg.Entry{"slow_test.go": {Durations: []float64{9}, Flaky: 1, Runs: 4}}
 	}); err != nil {
@@ -43,11 +53,14 @@ func TestTestsReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (%s)", err, errOut)
 	}
+	if !strings.Contains(errOut, "1 unreadable test records left out, first: reading ") {
+		t.Errorf("warning: %s", errOut)
+	}
 	var doc testsReportDoc
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if doc.Version != 1 || doc.Runs != 1 || doc.Caught != 1 || doc.Missed != 1 || *doc.CatchRate != 0.5 || doc.Slowest[0].Path != "slow_test.go" {
+	if doc.Version != 1 || doc.Runs != 1 || doc.Unreadable != 1 || doc.RegistryUnreadable || doc.Caught != 1 || doc.Missed != 1 || *doc.CatchRate != 0.5 || doc.Slowest[0].Path != "slow_test.go" {
 		t.Errorf("document: %s", out)
 	}
 	out, errOut, err = execute(t, "tests", "report")

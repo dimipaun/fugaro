@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ type testsReportDoc struct {
 	// counts records left out.
 	Truncated  bool `json:"truncated"`
 	Unreadable int  `json:"unreadable"`
+	// RegistryUnreadable means Slowest and Flakiest are empty for that reason.
+	RegistryUnreadable bool `json:"registry_unreadable"`
 	testreg.Report
 }
 
@@ -96,10 +99,12 @@ func runTestsReport(cmd *cobra.Command, o *testsReportOptions) error {
 	parallel(len(ids), func(i int) { found[i], errs[i] = store.Result(ctx, ids[i]) })
 	var results []testreg.RunResult
 	var failed []error
+	var corrupt error
 	for i, res := range found {
 		switch {
 		case corruptObject(errs[i]):
 			doc.Unreadable++
+			corrupt = cmp.Or(corrupt, errs[i])
 		case errs[i] != nil:
 			failed = append(failed, errs[i])
 		case res != nil:
@@ -110,10 +115,11 @@ func runTestsReport(cmd *cobra.Command, o *testsReportOptions) error {
 		return remote(err)
 	}
 	if doc.Unreadable > 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %d unreadable test records left out\n", doc.Unreadable)
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %d unreadable test records left out, first: %s\n", doc.Unreadable, oneLine(corrupt.Error()))
 	}
 	reg, err := store.Load(ctx)
 	if err != nil {
+		doc.RegistryUnreadable = true
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: no slowest or flakiest files: %s\n", oneLine(err.Error()))
 	}
 	doc.Report = testreg.BuildReport(results, reg)

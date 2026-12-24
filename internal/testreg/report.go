@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // ReportVersion is the schema of Report.
@@ -31,7 +32,7 @@ func (s BucketStore) Result(ctx context.Context, run string) (*RunResult, error)
 	}
 	var res RunResult
 	if err := json.Unmarshal(data, &res); err != nil {
-		return nil, fmt.Errorf("reading %s: %w", key, err)
+		return nil, fmt.Errorf("reading %s: %w: %w", key, runstore.ErrCorrupt, err)
 	}
 	res.Run = run
 	return &res, nil
