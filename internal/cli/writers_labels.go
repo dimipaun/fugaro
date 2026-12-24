@@ -191,6 +191,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"batch.opt_in", labelFile, reasonBatchOptIn},
 	{"budget_pending.amount", labelPlumbing, "`fugaro setup` writes the wizard's budget answer into it while a creation is paused, and clears it when setup ends: the answer the next run does not ask again"},
 	{"budget_pending.currency", labelPlumbing, "`fugaro setup` writes the wizard's budget answer into it while a creation is paused, and clears it when setup ends: the answer the next run does not ask again"},
+	{"budget_pending.currency_chosen", labelPlumbing, "`fugaro setup` writes the wizard's budget answer into it while a creation is paused, and clears it when setup ends: the answer the next run does not ask again"},
 	{"bucket_url", labelFile, "the bucket address a run's task is written to, stated in the local config: `fugaro setup` writes runs_bucket and no command writes this one"},
 	{"build.machine_type", labelFile, reasonBuild},
 	{"build.region", labelFile, reasonBuild},

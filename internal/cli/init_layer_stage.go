@@ -789,17 +789,19 @@ func (s *layerStage) writeRigor(env initflow.Env, p *layerPlan) error {
 			return userErr("creating %s: %v", p.path, err)
 		}
 	}
-	return applySettingsEdit(r.cmd, p.lc, settingsEdit{
-		Path: p.path,
-		Old:  p.rigor.base,
-		New:  p.rigor.next,
-		What: fmt.Sprintf("this writes the wizard's rigor answer (%s) into %s, the project layer this run publishes: it is the mode every run of project %s resolves against where nothing narrower sets one", p.rigor.mode, p.path, pluginwire.Printable(p.lc.Name)),
-		Kind: settingsDocLayer,
-		// The command the coding-agent refusal names: the same change, from the
-		// door that makes it outside a setup run.
-		Command: "fugaro rigor set " + string(p.rigor.mode),
-		Yes:     env.Yes,
-		Ask:     r.asksBack(),
+	return r.asking(func() error {
+		return applySettingsEdit(r.cmd, p.lc, settingsEdit{
+			Path: p.path,
+			Old:  p.rigor.base,
+			New:  p.rigor.next,
+			What: fmt.Sprintf("this writes the wizard's rigor answer (%s) into %s, the project layer this run publishes: it is the mode every run of project %s resolves against where nothing narrower sets one", p.rigor.mode, p.path, pluginwire.Printable(p.lc.Name)),
+			Kind: settingsDocLayer,
+			// The command the coding-agent refusal names: the same change, from the
+			// door that makes it outside a setup run.
+			Command: "fugaro rigor set " + string(p.rigor.mode),
+			Yes:     env.Yes,
+			Ask:     r.asksBack(),
+		})
 	})
 }
 

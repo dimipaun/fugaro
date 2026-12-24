@@ -366,6 +366,14 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	if err != nil {
 		return initErr(err)
 	}
+	if r.madeTheProject() {
+		// This run takes Google's default accounts' roles back at its end.
+		for _, a := range risks {
+			fmt.Fprintf(r.progress(), "default service account with a primitive role, removed at the end of this run: %s\n", a)
+			skipped = slices.DeleteFunc(skipped, func(s string) bool { return s == "serviceAccount:"+a })
+		}
+		risks = nil
+	}
 	for _, s := range skipped {
 		r.warn("not a budget admin (owners and editors who are users or groups are; a service account can be added with --budget-admin): " + s)
 	}
@@ -946,7 +954,11 @@ func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.T
 	if err != nil || stop {
 		return err
 	}
-	fmt.Fprintf(r.w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
+	w := r.w
+	if len(lc.Repos) == 0 {
+		w = r.stageDetail()
+	}
+	fmt.Fprintf(w, "The budget backend of project %s is in Firebase project %s. Each repository needs fugaro update to pick up the jobs' environment.\n", lc.Name, cmp.Or(r.o.firebaseProject(), lc.GCPProject))
 	return nil
 }
 
@@ -1145,7 +1157,7 @@ func (r *initRun) deployDatabase(ctx context.Context, db *infra.DB, fp string, i
 		fmt.Fprintln(r.w, "  Identity Platform: already initialized, left as it is")
 	}
 	for _, l := range fsLines {
-		fmt.Fprintf(r.w, "  %s\n", l)
+		fmt.Fprintf(r.stageDetail(), "  %s\n", l)
 	}
 	what := "writes the database as listed, as you (project owner, editor or budget admin), and then the local config"
 	if idp.missing {
@@ -1205,7 +1217,7 @@ func (r *initRun) confirmDatabase(what string) error {
 // region itself: the two are different settings, and the location is the one
 // that is permanent.
 func (r *initRun) locationLine(loc string) {
-	fmt.Fprintf(r.w, "the Firestore database is created in %s, and a database's location can NEVER be changed.\n", loc)
+	fmt.Fprintf(r.screen(), "the Firestore database is created in %s, and a database's location can NEVER be changed.\n", loc)
 }
 
 // deployFirestore is the run history's own database, and it is the LAST step of

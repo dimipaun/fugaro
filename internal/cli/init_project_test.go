@@ -73,6 +73,7 @@ func newProjectRig(t *testing.T) *projectRig {
 	fb, bill := gcpfake.NewFirebaseMgmt(t), gcpfake.NewBilling(t)
 	fb.UseCRM(r.crm)
 	bill.UseCRM(r.crm)
+	pickerSources(t, bill)
 	b, err := os.ReadFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +319,7 @@ func TestProjectAndBillingInConfirmationText(t *testing.T) {
 	r := newProjectRig(t)
 	t.Setenv("GOOGLE_CLOUD_QUOTA_PROJECT", "my-quota-proj")
 	out, _, _ := r.run(t, true, "no\n", "--create-project", "--parent", "organizations/123456", "--display-name", "Fugaro New", "--link-billing", billingAcc)
-	for _, want := range []string{newProj, "organizations/123456", "Fugaro New", "my-quota-proj", "permanent", "Billing is linked separately", "CREATES"} {
+	for _, want := range []string{newProj, "organizations/123456", "Fugaro New", "my-quota-proj", "permanent", "CREATES"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the creation's confirmation lacks %q:\n%s", want, out)
 		}
@@ -967,8 +968,9 @@ func TestResumedProjectBannersSayResuming(t *testing.T) {
 
 	// Nothing on stdin: the two banners are the whole of it, and the resume
 	// runs to both of its changes.
+	screenOnly(t)
 	out, _, _ = r.run(t, true, "", "--create-project", "--link-billing", billingAcc)
-	if n := strings.Count(out, "⚠ CONFIRM: resuming project"); n != 2 {
+	if n := strings.Count(out, "⚠ resuming project"); n != 2 {
 		t.Errorf("%d confirmations say existing, want 2 (Firebase, billing):\n%s", n, out)
 	}
 	if len(r.crm.Creates()) != 0 || len(r.fb.Adds()) != 1 || len(r.bill.Links()) != 1 {

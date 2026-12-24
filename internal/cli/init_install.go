@@ -19,6 +19,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -148,7 +149,8 @@ func (e *initEngine) markCreated(ctx context.Context) {
 		bucket = r.res.Outputs.RunsBucket
 	}
 	if bucket == "" {
-		r.warn(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
+		// The failed step and the rerun line already say what is left.
+		r.detailOnly(fmt.Sprintf("project %s was %s but the runs bucket it would be marked in is not known in this run (the installation did not finish): it is not marked, so nothing is skipped for it until it is", created, made))
 		return
 	}
 	// The bucket must be the project's own, under the default name, for the
@@ -1180,7 +1182,11 @@ func (r *initRun) managedProject(ctx context.Context, c *infra.Clients) (bool, e
 // read this program could not make.
 func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec) (infra.InstallationSpec, error) {
 	if spec.Budget != nil {
-		return r.explicitBudgetAccount(ctx, c, spec)
+		spec, err := r.explicitBudgetAccount(ctx, c, spec)
+		if err != nil {
+			return spec, err
+		}
+		return spec, r.accountCurrency(ctx, c, spec.Budget)
 	}
 	account, found, err := infra.InstallationBudgetAccount(ctx, c, spec.StateBucket)
 	if err != nil {
@@ -1213,6 +1219,30 @@ func (r *initRun) carriedBudget(ctx context.Context, c *infra.Clients, spec infr
 	spec.CarriedBudget = &infra.Budget{BillingAccount: account, Amount: budget.Amount, CurrencyCode: budget.Currency}
 	r.budgetAccount = account
 	return spec, nil
+}
+
+// accountCurrency puts the budget in its billing account's currency. It asks
+// again here because the wizard's read is billed to the credentials' quota
+// project, where the Cloud Billing API may be off; this one is the project's own.
+func (r *initRun) accountCurrency(ctx context.Context, c *infra.Clients, b *infra.Budget) error {
+	currency := r.currencies[b.BillingAccount]
+	if currency == "" && c.Billing != nil {
+		var err error
+		if currency, err = billing.CurrencyOf(ctx, c.Billing, b.BillingAccount); err != nil {
+			fmt.Fprintln(r.progress(), err)
+			r.warn(fmt.Sprintf("billing account %s's currency could not be read; the budget uses %s (--budget-currency changes it)", b.BillingAccount, safetext.Field(b.CurrencyCode)))
+			return nil
+		}
+		if r.currencies == nil {
+			r.currencies = map[string]string{}
+		}
+		r.currencies[b.BillingAccount] = currency
+	}
+	if err := r.settleCurrency(b.BillingAccount, currency); err != nil {
+		return err
+	}
+	_, b.CurrencyCode = r.o.budgetFigures()
+	return nil
 }
 
 // explicitBudgetAccount completes a run's own budget: a --budget with no
@@ -1910,7 +1940,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		if err := infra.CreateStateBucket(ctx, c, spec.Project, spec.Region, spec.StateBucket); err != nil {
 			return outs, false, initErr(err)
 		}
-		fmt.Fprintf(r.w, "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
+		fmt.Fprintf(r.stageDetail(), "created gs://%s; project Viewers can't read it\n", spec.StateBucket)
 	} else {
 		// A removal that failed after the bucket was created is retried,
 		// since the state holds every name, account and condition.

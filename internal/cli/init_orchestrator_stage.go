@@ -96,7 +96,7 @@ func (s *orchestratorUnitStage) Apply(ctx context.Context, _ initflow.Env) (init
 	if err != nil {
 		return initflow.Outcome{}, userErr("%v", err)
 	}
-	fmt.Fprintf(s.e.r.w, "%s\n", st.Detail)
+	fmt.Fprintf(s.e.r.stageDetail(), "%s\n", st.Detail)
 	action, err := unitStepFileAction(u)
 	if err != nil {
 		return initflow.Outcome{}, err
@@ -114,7 +114,7 @@ func (s *orchestratorUnitStage) Apply(ctx context.Context, _ initflow.Env) (init
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	fmt.Fprintf(s.e.r.w, "  no confirmation of its own: the login unit is one line of the plan you confirmed with this run\n")
+	fmt.Fprintf(s.e.r.stageDetail(), "  no confirmation of its own: the login unit is one line of the plan you confirmed with this run\n")
 	return initflow.Outcome{Changed: action != "" || opted, Detail: unitStepAppliedDetail(u, action, opted)}, nil
 }
 

@@ -74,6 +74,7 @@ func answersRun(t *testing.T, path, stdin string, o *initOptions) (*initRun, *st
 	// The file's budget on a creating run needs the account the alert is
 	// created with, which no file answers and no fixture's state records.
 	r.o.billingAccount = "000000-000000-000000"
+	r.currencies = map[string]string{r.o.billingAccount: ""} // not readable: these answers are not judged by it
 	r.o.answersFile = path
 	if err := r.applySetupAnswers(); err != nil {
 		t.Fatalf("%s was refused: %v\n%s", path, err, out)
@@ -670,7 +671,7 @@ func TestSetupAnswersFileGrantsNoConsent(t *testing.T) {
 		}
 		after := *r.o
 		after.cloud.gcpProject, after.cloud.region, after.name, after.rigor = "", "", "", ""
-		after.budget, after.budgetCurrency = 0, ""
+		after.budget, after.budgetCurrency, after.currencyAnswered = 0, "", false
 		after.bakeRepos, after.bakeReposChanged = false, false
 		if !reflect.DeepEqual(after, before) {
 			t.Errorf("the document changed something of the run besides the questions it answers:\n%+v\nwant\n%+v", after, before)
