@@ -1,0 +1,186 @@
+{
+  "schema_version": 3,
+  "plan": "docs/personal-tokens-only/queued-pool-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "shared shapes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/queueconsent_wire.go",
+          "internal/credsvc/queueconsent_wire_test.go",
+          "internal/credsvc/slip.go"
+        ]
+      }
+    },
+    {
+      "id": "Q1",
+      "title": "consent route and store",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/queueconsent_route.go",
+          "internal/credsvc/queueconsent_store.go",
+          "internal/credsvc/queueconsent_route_test.go",
+          "internal/credsvc/server.go"
+        ]
+      }
+    },
+    {
+      "id": "Q2",
+      "title": "grant from a consent",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/slip.go",
+          "internal/credsvc/audit.go",
+          "internal/credsvc/queueconsent_grant.go",
+          "internal/credsvc/queueconsent_grant_test.go"
+        ]
+      }
+    },
+    {
+      "id": "Q3",
+      "title": "approving records consent",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/orchestrator_consent.go",
+          "internal/cli/orchestrator_consent_test.go",
+          "internal/cli/orchestrator_patch.go",
+          "internal/cli/run.go"
+        ]
+      }
+    },
+    {
+      "id": "Q4",
+      "title": "orchestrator asks for the approver's pool",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/orchestrator_launcher.go",
+          "internal/cli/run_queued_slip_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/queued_pool_end_to_end_test.go"
+        ]
+      }
+    },
+    {
+      "id": "Q5",
+      "title": "documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/releases/*.md",
+          "scripts/live-checks/check-881-chain-falls-through.sh",
+          "scripts/live-checks/check-881-chain-falls-through_test.sh"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "Q1",
+      "needs": "C1",
+      "reason": "Q1 builds on C1"
+    },
+    {
+      "task": "Q2",
+      "needs": "C1",
+      "reason": "Q2 builds on C1"
+    },
+    {
+      "task": "Q3",
+      "needs": "C1",
+      "reason": "Q3 builds on C1"
+    },
+    {
+      "task": "Q4",
+      "needs": "C1",
+      "reason": "Q4 builds on C1"
+    },
+    {
+      "task": "Q4",
+      "needs": "Q3",
+      "reason": "shared file run.go"
+    },
+    {
+      "task": "I1",
+      "needs": "Q1",
+      "reason": "I1 builds on Q1"
+    },
+    {
+      "task": "I1",
+      "needs": "Q2",
+      "reason": "I1 builds on Q2"
+    },
+    {
+      "task": "I1",
+      "needs": "Q3",
+      "reason": "I1 builds on Q3"
+    },
+    {
+      "task": "I1",
+      "needs": "Q4",
+      "reason": "I1 builds on Q4"
+    },
+    {
+      "task": "Q5",
+      "needs": "Q1",
+      "reason": "Q5 builds on Q1"
+    },
+    {
+      "task": "Q5",
+      "needs": "Q2",
+      "reason": "Q5 builds on Q2"
+    },
+    {
+      "task": "Q5",
+      "needs": "Q4",
+      "reason": "Q5 builds on Q4"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
