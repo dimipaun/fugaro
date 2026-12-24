@@ -319,6 +319,10 @@ type JSONOrchestratorItem struct {
 	Action string `json:"action,omitempty"`
 }
 
+// JSON is the line as `watch --json` and `orchestrator health --json` carry it;
+// nil for a nil line.
+func (l *OrchestratorLine) JSON() *JSONOrchestrator { return jsonOrchestrator(l) }
+
 func jsonOrchestrator(l *OrchestratorLine) *JSONOrchestrator {
 	if l == nil {
 		return nil

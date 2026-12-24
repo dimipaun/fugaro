@@ -6404,7 +6404,8 @@ database's own roles decide what it may read and write.
 
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
-session start instead, reaching no network at all. events reads the audit
+session start instead, reaching no network at all. health says whether
+the daemon is healthy, degraded, down or absent. events reads the audit
 log. patch applies one document from -f: a session lands every op of the
 vocabulary — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
@@ -6438,6 +6439,7 @@ Subcommands:
 - `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
+- `fugaro orchestrator health` -- Say whether the orchestrator is healthy
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
 - `fugaro orchestrator install` -- Install or re-render the login unit that runs the daemon
 - `fugaro orchestrator ls` -- List the installation's orchestrators
@@ -6592,6 +6594,34 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--since` | string | "" | no | only entries newer than this duration, such as 1h or 30m |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator health`
+
+Say whether the orchestrator is healthy
+
+Say whether the project's orchestrator is healthy, degraded, down or
+absent, with its open breakers, its last error and the items that need a
+person or are blocked. The first three are what fugaro watch shows; absent
+means no daemon holds the lease, none ever reported and no item is open.
+It exits 0 whenever it could read, whatever the answer.
+
+Usage: `fugaro orchestrator health`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for health |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 
