@@ -1262,7 +1262,7 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 const accessCarriesLocal = "; groups are this machine's"
 
 // accessUnread is the failed read itself, with its cause.
-const accessUnread = "the installation's outputs are unreadable (%s)"
+const accessUnread = "the installation outputs are unreadable (%s)"
 
 // accessAdded is what the roles step says when the grants node holds a member at
 // a role this installation's own outputs do not: either a member the outputs hold

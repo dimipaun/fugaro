@@ -293,13 +293,15 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 			if removeBindingCommand(bucket, m, bd) == "" {
 				return remove(m, bd)
 			}
-			add := "fugaro user add " + shellword.Quote(m) + " --role operator"
-			if firebaseProject != "" {
-				add = "fugaro user grant " + shellword.Quote(m) + " --role operator --scope project"
+			who, not := shellword.Quote(m), remove(m, bd)
+			if firebaseProject == "" {
+				// The lists are this config's, and an update before the add would
+				// take the grants of a person another machine added.
+				return "if they start runs, fugaro user add " + who + " --role operator (every repository), then run fugaro update; if not: " + not
 			}
 			// The update first: an admin raised on another machine is a stray to
 			// this config, and the grant would lower them.
-			return "run fugaro update first; if this stays and they start runs, " + add + " (every repository), then update again; if they do not: " + remove(m, bd)
+			return "run fugaro update first; if this stays and they start runs, fugaro user grant " + who + " --role operator --scope project (every repository), then update again; if they do not: " + not
 		}
 		return "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: " + remove(m, bd)
 	}
