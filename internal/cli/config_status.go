@@ -364,7 +364,7 @@ func invalidReposFile(project string, ps []config.Problem) error {
 	}
 	why := ps[0].String()
 	if paths, ok := onlyRetiredPaths(ps); ok {
-		why = "run " + selfCommand() + " update, or delete retired " + paths
+		why = "delete retired " + paths
 	}
 	// 99 keeps the line under 140 characters behind apply's own prefix.
 	msg := []rune(pluginwire.Printable(oneLineCLI("fix " + filepath.Base(file) + ": " + why)))

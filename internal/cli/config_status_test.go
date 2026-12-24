@@ -458,9 +458,6 @@ func TestConflictKeysAreCapped(t *testing.T) {
 
 // An invalid working copy is named, never a panic and never "no executable change".
 func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
 	check := func(name string, m *cfgMachine, text, want string) {
 		t.Helper()
 		m.writeLayer(text)
@@ -476,7 +473,7 @@ func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
 	_, b := newCfgMachines(t)
 	check("published", b, bogus, long)
 	check("retired key", b, strings.Replace(belongLayer(), "agent: { ", "agent: { auth: api-key, ", 1),
-		"fix belong.repos.yaml: run fugaro update, or delete retired defaults.agent.auth")
+		"fix belong.repos.yaml: delete retired defaults.agent.auth")
 	// The next rig replaces the fake bucket, so it comes after the cases above.
 	r := newPubRig(t, projProjectKeys+projPersonalKeys)
 	check("never published", &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir()}, bogus, long)
