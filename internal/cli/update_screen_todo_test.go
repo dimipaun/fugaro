@@ -10,6 +10,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // TestUpdateScreenToDoKeepsTheWholeInstruction: an undone step's To do item is
@@ -122,6 +123,17 @@ func TestAGroupOnlyInstallationTakesItsFirstGrant(t *testing.T) {
 	if out, errOut, err := executeStdin(t, "", grant...); err == nil || !strings.Contains(ErrorText(err), "Run fugaro update first") {
 		t.Fatalf("an installation nobody has migrated took a grant: %v\n%s%s", err, out, errOut)
 	}
+	// Asked directly: the fake refuses the parents of a denied path as well, so
+	// the command would stop at an earlier read.
+	cl, err := newBudgetClient(t.Context(), db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.DenyRead(accesslib.PathMigrated)
+	if err := userPairDrift(t.Context(), &localcfg.Config{Terraform: localcfg.Terraform{Operators: legacy}}, cl, accesslib.Node{}); err == nil {
+		t.Error("a marker that cannot be read let the grant through")
+	}
+	db.DenyRead("")
 	for _, args := range [][]string{{"update"}, grant, {"update"}} {
 		if out, errOut, err := executeStdin(t, "", args...); err != nil {
 			t.Fatalf("fugaro %v: %v\n%s", args, err, accessOut(out, errOut, err))
