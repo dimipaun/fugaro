@@ -261,6 +261,30 @@ var singleMeta = map[string]Meta{
 	// the one setting of the decision, and the switch stays only for the
 	// migration that reads an older file's `mode` (T7 of
 	// docs/credsrv-on-exhausted/).
+	"orchestrator_deadlines.ready": {
+		Label:       "Ready deadline",
+		Description: "How long a ready item may wait to start before the orchestrator acts.",
+		Group:       GroupRuns,
+		Type:        TypeDuration,
+	},
+	"orchestrator_deadlines.running": {
+		Label:       "Running grace",
+		Description: "How long past its own time limit a run may go before the orchestrator acts.",
+		Group:       GroupRuns,
+		Type:        TypeDuration,
+	},
+	"orchestrator_deadlines.review": {
+		Label:       "Review deadline",
+		Description: "How long an item may stay in review before the orchestrator acts.",
+		Group:       GroupRuns,
+		Type:        TypeDuration,
+	},
+	"orchestrator_deadlines.landing": {
+		Label:       "Landing deadline",
+		Description: "How long an item may stay landing before the orchestrator acts.",
+		Group:       GroupRuns,
+		Type:        TypeDuration,
+	},
 	"pause.on_exhausted": {
 		Label:       "When a credential runs out",
 		Description: "The steps a run takes, in order, when a credential is exhausted past the in-job floor.",
