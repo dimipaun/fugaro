@@ -174,8 +174,10 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 				// installation at the previous shape leaves the node absent and the
 				// two lists the file's — the state the installation is in, which is
 				// what a plan is a plan of — and the next update that runs migrates
-				// them.
-				e.warnFlagsLeaveOut(ctx)
+				// them. That update starts from the installation's own lists, so
+				// they are what a named one is compared with.
+				e.readForFlags(ctx)
+				e.warnLeftOut(e.previewedLists())
 				return nil
 			}
 			if node, err = e.migrateAccess(ctx, node); err != nil {
@@ -217,10 +219,34 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 // applies this machine's lists as they are. The outputs are read only for a
 // named list, so an ordinary update without a roster pays for no extra read.
 func (e *initEngine) warnFlagsLeaveOut(ctx context.Context) {
+	e.readForFlags(ctx)
+	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
+func (e *initEngine) readForFlags(ctx context.Context) {
 	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
 		e.readInstalled(ctx)
 	}
-	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
+// previewedLists is what the migrating update would leave each role: the flag's
+// list, else what the installation holds. Its launchers hold every admin too,
+// who is an operator only by a list of this machine that says so.
+func (e *initEngine) previewedLists() (operators, admins []string) {
+	operators, admins = e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
+	if e.accessInstalled == nil {
+		return operators, admins
+	}
+	if !e.r.o.operatorsChanged {
+		listed := operators
+		operators = slices.DeleteFunc(slices.Clone(e.accessInstalled.Launchers), func(m string) bool {
+			return slices.Contains(e.accessInstalled.Operators, m) && (isUserMember(m) || !slices.Contains(listed, m))
+		})
+	}
+	if !e.r.o.adminsChanged {
+		admins = e.accessInstalled.Operators
+	}
+	return operators, admins
 }
 
 // readInstalled reads the installation's own outputs, unless the migration has
@@ -473,11 +499,10 @@ func (e *initEngine) landLists(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Someone granted since the root read the node is in neither list the run
-	// has compared so far, and the write has just replaced them.
-	e.accessRoster = &node
-	kept := projectMembers(folded, accesslib.RoleAdmin)
-	e.warnLeftOut(slices.Concat(e.spec.Launchers, projectMembers(folded, accesslib.RoleOperator), kept), slices.Concat(e.spec.Operators, kept))
+	// Someone granted or raised since the root read the node is in neither list
+	// the run has compared so far, so the people are the written node's.
+	e.warnLeftOut(slices.Concat(legacyMembers(e.spec.Launchers), projectMembers(folded, accesslib.RoleOperator)),
+		slices.Concat(legacyMembers(e.spec.Operators), projectMembers(folded, accesslib.RoleAdmin)))
 	e.accessLanded = true
 	return nil
 }
@@ -815,6 +840,10 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		if sameGrants(folded.Grants, node.Grants) {
 			return node, nil
 		}
+		// What this write replaces, for warnLeftOut: another writer's grant may
+		// have come in since the caller read the node.
+		replaced := node
+		e.accessRoster = &replaced
 		err = accesslib.WriteIfMatch(ctx, db, folded.Grants, node.ETag)
 		switch {
 		case err == nil:

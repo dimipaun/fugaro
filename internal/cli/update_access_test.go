@@ -548,17 +548,27 @@ func TestAGrantMadeBeforeTheListLandsIsNamed(t *testing.T) {
 func TestAListWithNoRosterNamesInstalledGroups(t *testing.T) {
 	const group = "group:eng@example.com"
 	for name, unset := range map[string]func(*initEngine){
-		"plan only":  func(e *initEngine) { e.r.o.planOnly = true },
-		"no backend": func(e *initEngine) { e.lc.Budget = nil },
+		"plan only":   func(e *initEngine) { e.r.o.planOnly = true },
+		"no backend":  func(e *initEngine) { e.lc.Budget = nil },
+		"not adopted": nil,
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, _ := accessRig(t, nil, nil, nil, []string{group})
+			r, db := accessRig(t, nil, nil, nil, []string{group})
 			e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{"user:new@example.com"}, adminsChanged: true})
-			unset(e)
+			if unset != nil {
+				unset(e)
+			} else {
+				e.lc.Budget.FirebaseProject = "aurora-fb"
+				db.Set(budget.PathMark, nil)
+				db.Set(budget.PathProject, nil)
+			}
 			out := &syncBuf{}
 			e.r.w = out
 			if err := e.syncAccess(t.Context()); err != nil {
 				t.Fatal(err)
+			}
+			if unset == nil && e.accessDB != nil {
+				t.Fatal("the database was adopted")
 			}
 			if got := out.String(); !strings.Contains(got, "leave out "+group+" as admin") {
 				t.Errorf("the run does not name the installed group:\n%s", got)
@@ -596,6 +606,212 @@ func TestARetryAppliesTheRosterOfNow(t *testing.T) {
 	}
 	if got := members(v["launcher_accounts"]); !slices.Equal(got, []string{"root@example.com"}) {
 		t.Errorf("the retry applied the launcher accounts %v, want the revoked member gone", got)
+	}
+}
+
+// TestARevokeDuringAWaitReachesTheFirebaseRoot: the people of the Firebase root
+// are the roster's when that root is planned, whichever step the revoke came in,
+// and the config records them.
+func TestARevokeDuringAWaitReachesTheFirebaseRoot(t *testing.T) {
+	root, ops := projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:ops@example.com", accesslib.RoleOperator)
+	for _, step := range []string{"installation", "firebase"} {
+		t.Run(step, func(t *testing.T) {
+			noAgentSession(t)
+			noPropagationWaits(t)
+			fakeTerminal(t)
+			r := newFBRigFor(t, initProject)
+			r.historyImage()
+			db, both := r.db, []string{ops.User, root.User}
+			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+			db.Set(budget.PathProject, initProjectName)
+			db.Set(accesslib.PathNode, accessNodeDoc(root, ops))
+			r.appendConfig(t, "budget: { mode: observe, rtdb_url: "+db.URL+", firebase_project: "+initProject+" }\nterraform:\n  launchers: "+yamlList(both)+"\n  operators: "+yamlList([]string{root.User})+"\n")
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"launchers": both, "operators": []string{root.User}, "history_service_account": historyAccount})}
+			r.script["show -json"] = map[string]any{"stdout": userStateJSON}
+			r.script["show -json@firebase"] = map[string]any{"stdout": emptyStateDoc}
+			happyInstallation(t, r.initRig)
+			installationStateRead(r.initRig)
+			r.script["plan@"+step] = map[string]any{"exit": 2}
+			r.script["show@"+step] = map[string]any{"stdout": planJSON(t, credentialsServiceChanges()...)}
+			r.script["apply@"+step] = []any{map[string]any{"exit": 1, "stderr": theReported404s}, map[string]any{"exit": 0}}
+			r.save(t)
+			propagationSleep = func(context.Context, time.Duration) error {
+				db.Set(accesslib.PathNode, accessNodeDoc(root))
+				return nil
+			}
+			out, errOut, err := executeStdin(t, names(4), "update", "--firebase-project", initProject)
+			all := accessOut(out, errOut, err)
+			if !strings.Contains(all, "retrying the ") {
+				t.Fatalf("no step was retried: %v\n%s", err, all)
+			}
+			if got := strs(r.fbVars(t)["launchers"]); !slices.Equal(got, []string{root.User}) {
+				t.Errorf("the Firebase root is planned with %v, want the revoked member gone", got)
+			}
+		})
+	}
+}
+
+// TestTheConfigRecordsTheRosterOfTheRetry: a person this run named, revoked while
+// the step waited, is in neither the plan nor the file.
+func TestTheConfigRecordsTheRosterOfTheRetry(t *testing.T) {
+	noAgentSession(t)
+	noPropagationWaits(t)
+	fakeTerminal(t)
+	root, late := projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:late@example.com", accesslib.RoleAdmin)
+	r, db := accessRig(t, nil, []string{root.User}, []string{root.User}, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root))
+	happyInstallation(t, r)
+	installationStateRead(r)
+	r.script["apply@installation"] = []any{map[string]any{"exit": 1, "stderr": theReported404s}, map[string]any{"exit": 0}}
+	r.save(t)
+	propagationSleep = func(context.Context, time.Duration) error {
+		db.Set(accesslib.PathNode, accessNodeDoc(root))
+		return nil
+	}
+	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root.User, "--admin", late.User)
+	all := accessOut(out, errOut, err)
+	if !strings.Contains(all, "retrying the installation step") {
+		t.Fatalf("the step was not retried: %v\n%s", err, all)
+	}
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(lc.Terraform.Admins, []string{root.User}) {
+		t.Errorf("the config records the admins %v, want the revoked one gone\n%s", lc.Terraform.Admins, all)
+	}
+}
+
+// TestARosterUnreadOnARetryStopsTheRun: the lists of before the wait may name
+// someone revoked since, so they are not applied instead.
+func TestARosterUnreadOnARetryStopsTheRun(t *testing.T) {
+	noAgentSession(t)
+	noPropagationWaits(t)
+	fakeTerminal(t)
+	root := projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	r, db := accessRig(t, nil, []string{root.User}, []string{root.User}, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root))
+	happyInstallation(t, r)
+	installationStateRead(r)
+	r.script["apply@installation"] = []any{map[string]any{"exit": 1, "stderr": theReported404s}, map[string]any{"exit": 0}}
+	r.save(t)
+	propagationSleep = func(context.Context, time.Duration) error {
+		db.DenyRead(accesslib.PathNode)
+		return nil
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	if err == nil {
+		t.Fatalf("the run went on without the roster:\n%s", out+errOut)
+	}
+	if n := len(rootSubs(t, r, "installation", "apply")); n != 1 {
+		t.Errorf("the installation root was applied %d times, want the first alone", n)
+	}
+}
+
+// TestARetryIsAllowedOnlyTheRemovalsOfItsOwnRoster: the bucket hardening may
+// delete a launcher's old grant, and a member revoked during the wait is none.
+func TestARetryIsAllowedOnlyTheRemovalsOfItsOwnRoster(t *testing.T) {
+	root, ops := projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:ops@example.com", accesslib.RoleOperator)
+	for name, revoked := range map[string]bool{"still a launcher": false, "revoked": true} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			noPropagationWaits(t)
+			fakeTerminal(t)
+			both := []string{ops.User, root.User}
+			r, db := accessRig(t, both, []string{root.User}, both, []string{root.User})
+			db.Set(accesslib.PathNode, accessNodeDoc(root, ops))
+			happyInstallation(t, r)
+			installationStateRead(r)
+			grant := func(name, action string) planChange {
+				side := map[string]any{"role": "roles/storage.objectAdmin", "member": ops.User}
+				return planChange{"address": `module.installation.google_storage_bucket_iam_member.` + name + `["` + ops.User + `"]`,
+					"type": "google_storage_bucket_iam_member", "change": map[string]any{"actions": []string{action}, "before": side, "after": side}}
+			}
+			r.script["show@installation"] = []any{
+				map[string]any{"stdout": planJSON(t, credentialsServiceChanges()...)},
+				map[string]any{"stdout": planJSON(t, grant("runs", "delete"), grant("runs_reader", "create"), grant("runs_launcher", "create"))},
+			}
+			r.script["apply@installation"] = []any{map[string]any{"exit": 1, "stderr": theReported404s}, map[string]any{"exit": 0}}
+			r.save(t)
+			propagationSleep = func(context.Context, time.Duration) error {
+				if revoked {
+					db.Set(accesslib.PathNode, accessNodeDoc(root))
+				}
+				return nil
+			}
+			out, errOut, err := executeStdin(t, askYes, "update", "--admin", root.User)
+			all := accessOut(out, errOut, err)
+			if !strings.Contains(all, "retrying the installation step") {
+				t.Fatalf("the step was not retried: %v\n%s", err, all)
+			}
+			if applied := len(rootSubs(t, r, "installation", "apply")) > 1; applied == revoked {
+				t.Errorf("the retry's plan was applied: %v\n%s", applied, all)
+			}
+		})
+	}
+}
+
+// TestAConflictingWriteRemembersWhatItReplaced: the node compared with is the
+// one written over, not the one first read.
+func TestAConflictingWriteRemembersWhatItReplaced(t *testing.T) {
+	root := projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	r, db := accessRig(t, nil, []string{root.User}, nil, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root))
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{root.User}, adminsChanged: true})
+	cl, err := newBudgetClient(t.Context(), db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := accesslib.Read(t.Context(), cl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.Grants = nil // the write is needed, and its ETag is out of date
+	late := projectGrant("user:late@example.com", accesslib.RoleAdmin)
+	db.Set(accesslib.PathNode, accessNodeDoc(root, late))
+	if _, err := e.foldFlagLists(t.Context(), cl, stale); err != nil {
+		t.Fatal(err)
+	}
+	if e.accessRoster == nil || !slices.Contains(projectMembers(*e.accessRoster, accesslib.RoleAdmin), late.User) {
+		t.Errorf("the run remembers %v, want the node it wrote over", e.accessRoster)
+	}
+}
+
+// TestAnOperatorRaisedBeforeTheListLandsLosesBothRoles: and is named at both.
+func TestAnOperatorRaisedBeforeTheListLandsLosesBothRoles(t *testing.T) {
+	root, ops := projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:ops@example.com", accesslib.RoleOperator)
+	r, db := accessRig(t, []string{ops.User}, []string{root.User}, []string{ops.User, root.User}, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root, ops))
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{root.User}, adminsChanged: true})
+	out := &syncBuf{}
+	e.r.w = out
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	db.Set(accesslib.PathNode, accessNodeDoc(root, projectGrant(ops.User, accesslib.RoleAdmin)))
+	if err := e.landFlagLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"admin", "operator"} {
+		if want := "leave out " + ops.User + " as " + role; !strings.Contains(out.String(), want) {
+			t.Errorf("the run does not say %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// TestAPreviewNamesOnlyThoseTheUpdateDrops: before the migration the update
+// starts from the installation's lists, not this machine's stale ones.
+func TestAPreviewNamesOnlyThoseTheUpdateDrops(t *testing.T) {
+	const root, ops, old = "user:root@example.com", "user:ops@example.com", "user:old@example.com"
+	r, _ := accessRig(t, nil, []string{root}, []string{old, ops, root}, []string{old, root})
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, planOnly: true, admins: []string{root}, adminsChanged: true})
+	out := &syncBuf{}
+	e.r.w = out
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); strings.Contains(got, ops) || !strings.Contains(got, "leave out "+old+" as admin") || !strings.Contains(got, "leave out "+old+" as operator") {
+		t.Errorf("the preview does not name exactly the admin its list drops:\n%s", got)
 	}
 }
 

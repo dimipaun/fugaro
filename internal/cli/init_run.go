@@ -493,6 +493,10 @@ type initRun struct {
 	// extraCounts is what a stage's applies changed outside res.Changes, which
 	// is --json's and stays the installation root's: the summary adds the two.
 	extraCounts infra.PlanCounts
+	// appliedRoster is the two lists as a root last derived them, which is what
+	// the config records (rosterOfNow). nil is a run with no roster.
+	appliedRoster *infra.InstallationSpec
+
 	// listsWritten and listsReached are whether the config was given this run's
 	// --operator/--admin, and whether a root got as far as applying them
 	// (warnListsUnapplied).
