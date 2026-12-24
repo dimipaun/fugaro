@@ -28,6 +28,8 @@
 // read only when asked for, and the answer carries the default branch's name
 // and its head commit beside every file, which is what tells a caller which
 // revision it is looking at (R1).
+//
+// Repositories are read atOnce at a time, so an Opener is called concurrently.
 package repofiles
 
 import (
@@ -38,6 +40,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -50,6 +53,9 @@ import (
 
 // YAML is the file a repository writes its own overrides in.
 const YAML = "fugaro.yaml"
+
+// atOnce is how many repositories one read has in flight.
+const atOnce = 8
 
 // MaxRecipeFiles bounds one repository's recipes folder by count, and
 // MaxRecipeFiles*recipe.MaxBytes by size in all: a tree read's ceiling is the
@@ -103,6 +109,18 @@ type Input struct {
 	// None is read when the list is empty, so a caller that needs only L8's
 	// files pays no exchange for them.
 	ExtraPaths []string
+	// Progress, when set, is told how many of the repositories a read fetches
+	// are answered: none before the first, then after each. Calls never overlap.
+	Progress func(answered, total int)
+	// StopOnThrottle starts no further repository once one is throttled: each
+	// is answered unread with that Throttle.
+	StopOnThrottle bool
+}
+
+// Want is a repository already read and the paths still wanted from it.
+type Want struct {
+	Repo  Repo
+	Paths []string
 }
 
 // File is one file of a repository's recipes folder: its path relative to
@@ -173,18 +191,89 @@ type Repo struct {
 // reason to refuse the others.
 func Read(ctx context.Context, in Input, open gitprov.Opener) ([]Repo, []string, error) {
 	named, patterns := listed(in)
-	out := make([]Repo, 0, len(named))
-	for _, n := range named {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		r, err := readOne(ctx, n, in.ExtraPaths, open)
-		if err != nil {
-			return nil, nil, err
-		}
-		out = append(out, r)
+	out := make([]Repo, len(named))
+	todo := make([]int, len(named))
+	for i, n := range named {
+		out[i], todo[i] = Repo{Repo: n.Repo, Provider: n.Provider}, i
+	}
+	if err := each(ctx, in, out, todo, func(i int) (Repo, error) {
+		return readOne(ctx, named[i], in.ExtraPaths, open)
+	}); err != nil {
+		return nil, nil, err
 	}
 	return out, patterns, nil
+}
+
+// ReadPaths reads each want's paths at its repository's Head, and answers the
+// repositories in want's order, each with those paths appended to Extra. One
+// that was unread, or wants no path, is answered as it came. A failed read
+// answers that repository unread, so the caller keeps what it held. Of in, only
+// Progress and StopOnThrottle apply.
+func ReadPaths(ctx context.Context, in Input, want []Want, open gitprov.Opener) ([]Repo, error) {
+	out := make([]Repo, len(want))
+	var todo []int
+	for i, w := range want {
+		out[i] = w.Repo
+		if w.Repo.Unread == "" && len(w.Paths) > 0 {
+			todo = append(todo, i)
+		}
+	}
+	if err := each(ctx, in, out, todo, func(i int) (Repo, error) {
+		return readPaths(ctx, want[i], open)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// each replaces out[i] by read(i) for every i of todo, atOnce at a time. read
+// fails only for a done context.
+func each(ctx context.Context, in Input, out []Repo, todo []int, read func(int) (Repo, error)) error {
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex // held over Progress, so its calls never overlap
+		stopped  *Throttled
+		answered int
+	)
+	report := func() {
+		if in.Progress != nil && len(todo) > 0 {
+			in.Progress(answered, len(todo))
+		}
+	}
+	report()
+	slots := make(chan struct{}, atOnce)
+	for _, i := range todo {
+		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			// Freed last, so the next repository sees this one's throttle.
+			defer func() { <-slots }()
+			mu.Lock()
+			t := stopped
+			mu.Unlock()
+			var r Repo
+			if t != nil {
+				r = Repo{Repo: out[i].Repo, Provider: out[i].Provider, Unread: t.Error(), Throttle: t}
+			} else {
+				var err error
+				if r, err = read(i); err != nil {
+					return
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if in.StopOnThrottle && stopped == nil {
+				stopped = r.Throttle
+			}
+			out[i] = r
+			answered++
+			report()
+		})
+	}
+	wg.Wait()
+	return ctx.Err()
 }
 
 // listed is every repository the reader can name, in the order it can name
@@ -232,26 +321,31 @@ func listed(in Input) ([]Listed, []string) {
 	return out, patterns
 }
 
-// readOne reads one repository's default branch, or answers the reason it
-// could not, and reads the extra paths of its caller when it holds any. The
-// only error it returns is the caller's own cancellation: a read that failed
-// is a field of the answer (surveyRepo's rule).
-func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener) (Repo, error) {
-	r := Repo{Repo: n.Repo, Provider: n.Provider}
+// reads is one opened repository and the three reads it must have.
+type reads struct {
+	gitprov.Provider
+	contents gitprov.ContentsReader
+	tree     gitprov.TreeReader
+	commits  gitprov.CommitReader
+}
+
+// opened opens r's repository. With no reads, the Repo is the answer: r and why.
+func opened(ctx context.Context, r Repo, open gitprov.Opener) (*reads, Repo, error) {
 	switch {
-	case n.Repo == "":
+	case r.Repo == "":
 		r.Unread = "the entry names no repository"
-		return r, nil
-	case n.Provider == "":
+		return nil, r, nil
+	case r.Provider == "":
 		r.Unread = "no git provider is known for it: name one in the local config's repos entry for this repository, or admit it as <provider>/<owner>/<name>"
-		return r, nil
+		return nil, r, nil
 	case open == nil:
 		r.Unread = "no git provider was given to read it with"
-		return r, nil
+		return nil, r, nil
 	}
-	p, _, err := open(ctx, n.Provider, n.Repo)
+	p, _, err := open(ctx, r.Provider, r.Repo)
 	if err != nil {
-		return failed(ctx, r, "its provider could not be opened", err)
+		r, err = failed(ctx, r, "its provider could not be opened", err)
+		return nil, r, err
 	}
 	// A host that cannot answer one of these three reads cannot answer the
 	// repository: a file read is how its fugaro.yaml is read, a commit read is
@@ -261,18 +355,48 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	// would move half a repository (D3306).
 	contents, ok := p.(gitprov.ContentsReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a file")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a file")
+		return nil, r, nil
 	}
 	tree, ok := p.(gitprov.TreeReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a directory")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a directory")
+		return nil, r, nil
 	}
 	commits, ok := p.(gitprov.CommitReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a ref")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a ref")
+		return nil, r, nil
+	}
+	return &reads{p, contents, tree, commits}, r, nil
+}
+
+// readPaths reads w's paths at the commit w's repository was read at.
+func readPaths(ctx context.Context, w Want, open gitprov.Opener) (Repo, error) {
+	p, r, err := opened(ctx, Repo{Repo: w.Repo.Repo, Provider: w.Repo.Provider}, open)
+	if p == nil {
+		return r, err
+	}
+	r = w.Repo
+	r.Extra = slices.Clip(r.Extra)
+	for _, path := range w.Paths {
+		e, err := readExtra(ctx, path, r.Head, p.Provider, p.contents, p.tree)
+		if err != nil {
+			return failed(ctx, r, "its "+path+" could not be read", err)
+		}
+		r.Extra = append(r.Extra, e)
+	}
+	return r, nil
+}
+
+// readOne reads one repository's default branch, or answers the reason it
+// could not, and reads the extra paths of its caller when it holds any. The
+// only error it returns is the caller's own cancellation: a read that failed
+// is a field of the answer (surveyRepo's rule).
+func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener) (Repo, error) {
+	p, r, err := opened(ctx, Repo{Repo: n.Repo, Provider: n.Provider}, open)
+	if p == nil {
+		return r, err
 	}
 	info, err := p.Repository(ctx)
 	if err != nil {
@@ -293,14 +417,14 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	// The commit is resolved before anything is read, so every file is one
 	// revision's: a tree read of a directory is made at a commit, and one asked
 	// for a branch answers nothing or the wrong tree (D1394).
-	commit, err := commits.Commit(ctx, ref)
+	commit, err := p.commits.Commit(ctx, ref)
 	if err != nil {
 		return failed(ctx, r, "its default branch could not be resolved", err)
 	}
 	r.Head = commit
-	lacks := rootLacks(ctx, p, commit)
+	lacks := rootLacks(ctx, p.Provider, commit)
 	if !lacks(YAML) {
-		data, err := contents.Contents(ctx, YAML, commit)
+		data, err := p.contents.Contents(ctx, YAML, commit)
 		if err == nil {
 			err = config.CheckFugaroYAMLSize(int64(len(data)))
 		}
@@ -317,7 +441,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 		}
 	}
 	if !lacks(recipe.RepoDir) {
-		files, err := tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
+		files, err := p.tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
 			MaxFiles: MaxRecipeFiles,
 			MaxBytes: MaxRecipeFiles * recipe.MaxBytes,
 		})
@@ -327,7 +451,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 				r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
 			}
 			slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-		case absent(err), confirmedAbsent(ctx, p, recipe.RepoDir, commit):
+		case absent(err), confirmedAbsent(ctx, p.Provider, recipe.RepoDir, commit):
 			// The folder is not there, which is the ordinary repository: most
 			// keep no recipes of their own.
 		default:
@@ -342,7 +466,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 			r.Extra = append(r.Extra, Extra{Path: path})
 			continue
 		}
-		e, err := readExtra(ctx, path, commit, p, contents, tree)
+		e, err := readExtra(ctx, path, commit, p.Provider, p.contents, p.tree)
 		if err != nil {
 			return failed(ctx, r, "its "+path+" could not be read", err)
 		}
