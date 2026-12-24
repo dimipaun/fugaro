@@ -35,7 +35,8 @@
           "internal/runner/account_test.go",
           "internal/runner/handback_part.go",
           "internal/runner/runner.go",
-          "internal/runner/followup.go"
+          "internal/runner/followup.go",
+          "internal/runner/session.go"
         ]
       }
     },
@@ -50,7 +51,9 @@
         "prediction": true,
         "paths": [
           "internal/cli/diagnose.go",
-          "internal/cli/diagnose_test.go"
+          "internal/cli/diagnose_test.go",
+          "plugin/skills/working/reference/diagnose.md",
+          "console/docs/json-contract.md"
         ]
       }
     },
@@ -67,7 +70,8 @@
           "internal/runner/summary.go",
           "internal/runner/summary_test.go",
           "internal/runner/prompts.go",
-          "internal/runner/prompts_test.go"
+          "internal/runner/prompts_test.go",
+          "internal/runner/prflow.go"
         ]
       }
     },
@@ -85,8 +89,8 @@
           "internal/runner/brief_test.go",
           "internal/runner/prflow.go",
           "internal/runner/runner.go",
-          "internal/runner/followup.go",
-          "internal/runner/*_test.go"
+          "internal/runner/*_test.go",
+          "internal/e2e/*_test.go"
         ]
       }
     },
@@ -105,7 +109,8 @@
           "internal/runstore/runstore.go",
           "schemas/result.schema.json",
           "internal/runner/*_test.go",
-          "internal/runner/testdata/prbody_*.md"
+          "internal/runner/testdata/prbody_*.md",
+          "internal/e2e/*_test.go"
         ]
       }
     },
@@ -122,8 +127,9 @@
           "docs/design/v1.md",
           "docs/git-providers.md",
           "internal/cli/run.go",
-          "website/content/**",
-          "internal/cli/docs_*_test.go"
+          "website/content/cli-reference.md",
+          "internal/cli/docs_*_test.go",
+          "docs/releases/**"
         ]
       }
     }

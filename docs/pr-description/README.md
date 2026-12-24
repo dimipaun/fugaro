@@ -8,4 +8,4 @@ Issue [#6690](https://github.com/dimipaun/fugaro/issues/6690). Owner: Dimi Paun.
 - [reconciliation.md](reconciliation.md): checked against `main`, with the owner's answers. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): seven tasks in four levels.
 
-Numbers taken: decisions **D5070–D5075**. No check.
+Numbers taken: decisions **D5070–D5076**. No check.

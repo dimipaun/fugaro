@@ -1,6 +1,6 @@
 # The pull request description is Fugaro's: reconciliation
 
-Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F13, decisions D5070–D5075. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F22, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 ## Assumptions
 
@@ -14,7 +14,7 @@ Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F13, decisions D
 | --- | --- |
 | Post once per run | `(*run).reportPosted` (`internal/runner/followup.go`): Fugaro's own comments only, and "post anyway" when the listing fails |
 | A second marker kind | `TransitionMarker` and `ReportRun` (`internal/gitprov/marker.go`): a Fugaro comment that is not a report |
-| Storing `followup.md` | `(*run).storeReport` (`internal/runner/runner.go`), which every ending the runner writes goes through, a pause included (`suspendRun` → `storeEnded`) |
+| Storing `followup.md` | `(*run).storeReport` (`internal/runner/runner.go`), which most endings go through, a pause included (`suspendRun` → `storeEnded`), but not all (F14) |
 | Reading `pr.md` safely | `(*run).handBackText` (`internal/runner/handback_part.go`): regular file, no symlink, bounded, redacted |
 | Run title | `(*run).titleLine` (`internal/runner/runner.go`) |
 
@@ -27,12 +27,21 @@ Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F13, decisions D
 - **F5 (Gap).** The spec has a follow-up rebuild the whole description when it finds the pending line. It would have to rebuild the brief line and the `Fixes` line from a task that may carry neither. → D5072
 - **F6 (Wrong).** `rawPRText` reads `pr.md` with `os.ReadFile`, which follows a symlink the agent could plant. The spec's storage rule (regular file only) must cover publishing too: one reader for both.
 - **F7 (Gap).** `followup.Select` drops Fugaro's own comments by author (`isSelf`) only when the host names the author. When it cannot, only the marker tells a brief apart, so `isFugaros` must know the new marker.
-- **F8 (Gap).** `anyMarkerRE` and `openReportRE` (`internal/gitprov/status.go`) sanitise the status section; both must learn the new marker.
-- **F9 (Exists).** A first run's agent on GitHub holds a token that can comment as Fugaro, so it could post a brief marker first and suppress the real one. This is the accepted residual gap in `docs/design/v1.md` §4.2a; the original brief is in the runs bucket.
+- **F8 (Gap).** `anyMarkerRE` and `openReportRE` (the latter in `internal/gitprov/status.go`) sanitise the status section; both must learn the new marker (`anyMarkerRE` is in `internal/gitprov/marker.go`).
+- **F9 (Gap, corrected in review round 1).** A first run's agent on GitHub holds a token that can comment as Fugaro, so it could post a false brief that suppresses the real one or is linked in its place. `docs/design/v1.md` §4.2a accepts only an agent opening a ready pull request, not this. A comment therefore counts as the brief only when its text is the brief's own.
 - **F10 (Rule).** `pr.desc` is in `schemas/result.schema.json`. CLAUDE.md, "A field never changes meaning": removing it bumps the version, so it stays declared and unwritten, and the title digest gets a new name.
 - **F11 (Gap).** Tests pin today's text: `TestOpenedByLineShortID` and its neighbours (`pr_title_internal_test.go`), the digest assertions in `prflow_test.go`, the `prbody_*.md` goldens, and about two dozen comment counts in `internal/runner`. The `fucomment_*` goldens index the comments by position (`posted[1]`).
 - **F12 (Gap, from D5075).** The runner cannot cut a summary out of a brief: committed briefs (`docs/runs-ls-speed/briefs/`) open with "Build task RL1 of …". The agent writes it, in `pr.md`, under a heading the runner reads.
 - **F13 (Exists, from D5075).** `Provider.Comment` returns no URL, but `Provider.Comments` fills `gitprov.Comment.URL`. The link needs no provider change, only a listing after the post.
+- **F14 (Wrong, review round 1).** A first run's plain push failure, a pull request that could not be opened, and any error or panic that reaches `Run`'s deferred ending store no report. These are the endings that lose `pr.md`. It is stored once, from `Run`'s deferred ending, instead of in `storeReport`.
+- **F15 (Wrong, review round 1).** A resume runs `prepareResume` (`internal/runner/session.go`), not `prepareFollowUp`, and reads no previous account today. Both must.
+- **F16 (Gap, review round 1).** After pause, resume and pause again, the newest account can be the middle run's `followup.md`. The previous account is that file, else `pr.md`.
+- **F17 (Gap, review round 1).** Bootstrap can still refuse a follow-up after its comments are selected, and a refused follow-up must leave the pull request as it was. The brief is posted once bootstrap has returned.
+- **F18 (Gap, review round 1).** `withFixes` appends four footers: the closing line, the context repositories, `Waits on` and the read-only paths. The spec names only the first; all four stay.
+- **F19 (Gap, review round 1).** The spec's comment ends with its footer, which an unclosed code fence in the brief would swallow. The footer goes above the brief.
+- **F20 (Gap, review round 1).** Where the host cannot tell Fugaro's comments apart (a Bitbucket repository access token), no URL can be trusted and a retried execution cannot see its first brief. The task line then names the comment without a link, and a retry may post twice, as `reportPosted` already accepts.
+- **F21 (Gap, review round 1).** `inlineText` cuts at `maxStatusText` (200 runes), too short for two sentences: its cut becomes a parameter.
+- **F22 (Gap, review round 1).** Follow-up instructions were never a comment before, so an `@name` in them would start to notify. → D5076
 
 ## Decisions
 
@@ -44,6 +53,7 @@ Checked against `main` at 386e7cc5b3, 2026-12-24. Findings F1–F13, decisions D
 | D5073 | Is the account kept across several pauses in a row? | **Owner, 2026-12-24:** yes. A resume that read an earlier `pr.md` stores it again in its own prefix. |
 | D5074 | The other calls in the spec: the pending line in place of a partial `pr.md`; follow-ups otherwise leave the description alone; 40 lines in `diagnose` | **Owner, 2026-12-24:** approved with the spec. |
 | D5075 | What does the description say about the brief? | **Owner, 2026-12-24 (amends the spec's part 2):** a compact summary with a link to the comment, then the account. While the run works the summary is the run's title; at finalize it is the agent's two sentences, or the title when it wrote none. |
+| D5076 | Does an `@name` in the brief comment notify? | **Owner, 2026-12-24:** no. Each `@` is followed by a zero-width space, as in `inlineText`. |
 
 ## Open tensions and items
 
