@@ -3824,11 +3824,29 @@ func cascadeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *conf
 	if err != nil {
 		return nil
 	}
+	return resolvedRefConfig(env, spec, data)
+}
+
+func resolvedRefConfig(env *cloudEnv, spec *task.Spec, data []byte) *config.Config {
 	out := runner.ResolveConfig(data, spec.ProjectLayer, env.lc.Name, spec.BaseBranch)
 	if out.LayerErr != nil || len(out.Problems) > 0 {
 		return nil
 	}
 	return out.Cfg
+}
+
+// forgeRefConfig is cascadeRefConfig for a launch with no checkout: the same
+// document, read at the forge as the job decision reads it. Only
+// slipCredentialNames asks it.
+func forgeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
+	if spec.Ref == "" || checkoutRoot(ctx, spec.Repo) != "" {
+		return nil
+	}
+	data, err := readRepoConfigAtRef(ctx, env, spec.Repo, spec.Ref)
+	if err != nil {
+		return nil
+	}
+	return resolvedRefConfig(env, spec, data)
 }
 
 // defaultBranchPolicyLayer is the default branch's policy as the run reads it:
@@ -6855,7 +6873,8 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 // when it can: the repository's own document could not be read at the run's ref
 // (only a file that exists there is a set of accesses, and this one is read
 // exactly as the run reads it — cascadeRefConfig, the ref out of the launcher's
-// checkout, which is the document the run clones and resolves its crafts from),
+// checkout, or forgeRefConfig where there is none, which is the document the run
+// clones and resolves its crafts from),
 // or it names an access no layer of this installation holds (craft.Resolve's
 // own verdict, which its caller here keeps rather than drops). The caller asks
 // for no slip then, because the names it would send are the slip's allow-list
@@ -6874,7 +6893,18 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 // about which of a pool's members to skip (D1626, MC5), and it changes no
 // access.
 func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([]string, string) {
+	if env.noSlip != "" {
+		return nil, env.noSlip
+	}
 	co := cascadeRefConfig(ctx, env, spec)
+	if co == nil {
+		if co = forgeRefConfig(ctx, env, spec); co != nil &&
+			len(chainGrantSources(env.lc.ModelRouting, launchRunModels(ctx, env, spec), spec.Repo)) == 0 {
+			// The service refuses every call of a slip that covers no source,
+			// where a run with no slip is served the project's own.
+			return nil, "no source of its models can be named without a checkout"
+		}
+	}
 	if co == nil {
 		return nil, "fugaro.yaml cannot be read at this run's ref: run from a checkout of the repository that has it"
 	}

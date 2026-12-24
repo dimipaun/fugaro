@@ -485,7 +485,13 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	// it carries is the one field that must NOT be copied — a resume is admitted
 	// against the policy as it stands at its own launch, read once for this launch
 	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
-	res, err := launchRun(ctx, l.resumeEnv(lc), slug, &next, l.now())
+	env := l.resumeEnv(lc)
+	if strings.HasSuffix(req.Node.Launcher, ".gserviceaccount.com") {
+		// The service grants no slip on such a pause, and a refused grant would
+		// leave it paused for ever.
+		env.noSlip = "a service account's run took the pause"
+	}
+	res, err := launchRun(ctx, env, slug, &next, l.now())
 	if err != nil {
 		return "", err
 	}

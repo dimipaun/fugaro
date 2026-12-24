@@ -18,6 +18,7 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -753,4 +754,50 @@ func (f *daemonFixture) pausesBucket(t *testing.T) *blob.Bucket {
 	}
 	t.Cleanup(func() { _ = b.Close() })
 	return b
+}
+
+// The daemon resumes on the pool the pause recorded, so it asks for the slip as
+// itself; a service account's pause has no slip to be granted and starts without
+// one.
+func TestAPauseTheDaemonResumesGetsItsSlip(t *testing.T) {
+	const daemonToken = "fake-daemon-identity-token-not-a-real-credential"
+	for name, tc := range map[string]struct {
+		launcher string
+		slips    int
+	}{
+		"another person's":    {"100000000000000000002", 1},
+		"a service account's": {"ci@proj-1234.iam.gserviceaccount.com", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDaemonFixture(t)
+			f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n"+poolOnlyTable)
+			prev := slipGrant
+			slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+				return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+			}
+			t.Cleanup(func() { slipGrant = prev })
+			p := f.seedPausedRun(t, "20261109-101500-abcd", 9, time.Now().Add(-time.Hour))
+
+			var asked []credsvc.SlipGrantRequest
+			slipGrant = func(ctx context.Context, url string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+				asked = append(asked, req)
+				mint, _ := ctx.Value(grantIdentityKey{}).(func(context.Context, string) (personMint, error))
+				if mint == nil {
+					t.Error("the daemon's resume presents its operator")
+				} else if m, err := mint(ctx, url); err != nil || m.Token != daemonToken {
+					t.Errorf("the daemon's resume presents %+v, %v", m, err)
+				}
+				return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+			}
+			d, _ := f.daemon(t, "")
+			l := &orchestratorPauseLauncher{env: d.env, warn: d.warn, now: time.Now,
+				identity: func(context.Context, string) (string, error) { return daemonToken, nil }}
+			if _, err := l.Resume(context.Background(), orchestrator.ResumeRequest{Slug: appSlug, Run: p.run, Node: runstore.PauseNode{Launcher: tc.launcher}}); err != nil {
+				t.Fatal(err)
+			}
+			if len(asked) != tc.slips || len(asked) == 1 && (asked[0].Resumes != p.run || len(asked[0].Sources) != 1) {
+				t.Errorf("the resume asked for the slips %+v, want %d", asked, tc.slips)
+			}
+		})
+	}
 }

@@ -5,9 +5,11 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -57,20 +59,32 @@ func TestLauncherHeldPoolSaysWhatLiftsIt(t *testing.T) {
 	}
 }
 
-func TestLauncherHeldPoolStartsNothing(t *testing.T) {
+func TestLauncherHeldPoolLeavesTheAttemptToStartLater(t *testing.T) {
 	f := newLauncherFixture(t)
 	f.appendConfig(t, "credentials_service:\n  url: "+launchCredsURL+"\n"+poolOnlyTable)
-	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
 	l := f.launcher(t)
+	l.stderr = io.Discard
+	refusal := error(&noPoolError{"you have no pool"})
+	prev := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, refusal
+	}
+	t.Cleanup(func() { slipGrant = prev })
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	const runID = "20261109-101500-abcd"
 	for range 2 {
-		_, err := l.Launch(context.Background(), spec, "20261109-101500-abcd")
+		_, err := l.Launch(context.Background(), spec, runID)
 		var held *orchestrator.LaunchHeld
 		if !errors.As(err, &held) || !held.CycleGoesOn || errors.As(err, new(*orchestrator.ItemRefused)) {
-			t.Fatalf("a launch with no slip answered %v, want it held", err)
+			t.Fatalf("a launch with no pool answered %v, want it held", err)
 		}
 	}
 	if n := len(f.run.Executions()); n != 0 {
-		t.Errorf("%d executions of a held launch", n)
+		t.Fatalf("%d executions of a held launch", n)
+	}
+	refusal = nil
+	if got, err := l.Launch(context.Background(), spec, runID); err != nil || got != runID {
+		t.Fatalf("once the pool exists Launch = %q, %v", got, err)
 	}
 }
 

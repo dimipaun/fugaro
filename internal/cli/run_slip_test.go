@@ -528,10 +528,9 @@ func TestASlipIDIsUsableOnlyAsOneCleanEntry(t *testing.T) {
 }
 
 // TestALaunchThatCannotReadTheRepositoryAsksForNoSlip: the slip names the
-// credentials the run may be served, and only the repository's own file can
-// select a craft's access — so a launch with no checkout of the repository at
-// all cannot name what the run, which will check the file out, is about to ask
-// for. It starts without a slip and says so, rather than claiming a slip that
+// credentials the run may be served, and a launch with no checkout of the
+// repository and no routing table to name a source from cannot say what the run,
+// which will check the file out, is about to ask for. It starts without a slip and says so, rather than claiming a slip that
 // names less than the run asks for: that is the run refused at its next call
 // with no way back (R9), where no slip is the path every run took before the
 // slip existed.
