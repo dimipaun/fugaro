@@ -46,13 +46,21 @@ func doctorExplainProblem(s report.Style, c doctorCheck) string {
 	return doctorWrap(s, c.Problem, 0)
 }
 
-// doctorExplainFix leaves a fix that is one gcloud command unbroken on a line of
-// its own, so it can be pasted; any other fix is prose, and wraps.
+// doctorExplainFix leaves a gcloud command that is the fix, or ends it,
+// unbroken on a line of its own, so it can be pasted; the prose wraps.
 func doctorExplainFix(s report.Style, fix string) string {
-	if strings.HasPrefix(fix, "gcloud ") && !doctorProse.MatchString(fix) {
-		return "\n  " + s.Command(fix)
+	cmd := doctorTailCommand(fix)
+	if strings.HasPrefix(fix, "gcloud ") {
+		cmd = fix
 	}
-	return " " + doctorWrap(s, fix, len("Fix: "))
+	if !strings.HasPrefix(cmd, "gcloud ") || doctorProse.MatchString(cmd) {
+		return " " + doctorWrap(s, fix, len("Fix: "))
+	}
+	lead := strings.TrimSpace(fix[:strings.LastIndex(fix, cmd)])
+	if lead != "" {
+		lead = " " + doctorWrap(s, lead, len("Fix: "))
+	}
+	return lead + "\n  " + s.Command(cmd)
 }
 
 // doctorProse is what marks a fix as going on past its command.

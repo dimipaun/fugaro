@@ -59,19 +59,25 @@ func fugaroAccountRE(project string) *regexp.Regexp {
 // credentials service's write grant.
 const credentialsRunsConditionTitle = "fugaro-credentials-run-roots"
 
-// installationWriteGrant reports whether bd is, byte for byte, one of the two
-// grants beside objectUser the installation module writes on the runs bucket:
-// the credentials service's (credentials.tf) and the build identity's on the
-// mirror (build_identity.tf). Removing either breaks the installation.
-func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project string) bool {
+// installationWriteGrant reads bd against the two grants beside objectUser the
+// installation module writes on the runs bucket: the credentials service's
+// (credentials.tf) and the build identity's on the mirror (build_identity.tf).
+// ours is a conditional grant of that role to that account; exact is that its
+// condition is the module's, byte for byte.
+func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project string) (ours, exact bool) {
 	if bd.Condition == nil {
-		return false
+		return false, false
 	}
-	got := [...]string{bd.Role, member, bd.Condition.Title, bd.Condition.Expression, bd.Condition.Description}
-	return got == [...]string{"roles/storage.objectAdmin", "serviceAccount:" + serviceAccountEmail(CredentialsAccountID, project),
-		credentialsRunsConditionTitle, tf.CredentialsRunsCondition(bucket), ""} ||
-		got == [...]string{"roles/storage.objectCreator", "serviceAccount:" + serviceAccountEmail(BuildIdentityAccountID, project),
-			gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(bucket), ""}
+	var title, expression string
+	switch {
+	case bd.Role == "roles/storage.objectAdmin" && member == "serviceAccount:"+serviceAccountEmail(CredentialsAccountID, project):
+		title, expression = credentialsRunsConditionTitle, tf.CredentialsRunsCondition(bucket)
+	case bd.Role == "roles/storage.objectCreator" && member == "serviceAccount:"+serviceAccountEmail(BuildIdentityAccountID, project):
+		title, expression = gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(bucket)
+	default:
+		return false, false
+	}
+	return true, bd.Condition.Title == title && bd.Condition.Expression == expression && bd.Condition.Description == ""
 }
 
 // RunsBucketFindings reads the runs bucket's policy against the 0.7.0 end
@@ -93,6 +99,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 		write := slices.Contains(bucketWriteRoles, bd.Role) || customRole(bd.Role)
 		for _, m := range bd.Members {
 			pm := pluginwire.Printable(m)
+			ours, exact := installationWriteGrant(bd, m, bucket, project)
 			switch {
 			case bd.Role == "roles/storage.objectViewer" && bd.Condition == nil:
 				reader[m] = true
@@ -132,7 +139,13 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					Fix:     "an operator runs fugaro update (" + sealRelease + " or later), which replaces the grant"})
 			case bd.Condition != nil && fugaroAccountMember.MatchString(m) && bd.Role == "roles/storage.objectUser":
 				// A job or build account under its own prefixes (the guard checks the shape).
-			case installationWriteGrant(bd, m, bucket, project):
+			case exact:
+			case ours:
+				// Never the remove command: its --all takes the account's right
+				// grant of the role with this one, and the installation breaks.
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the one this Fugaro writes",
+					Fix:     "an operator runs `fugaro update` from the newest release; if this stays, review the grant's condition"})
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",

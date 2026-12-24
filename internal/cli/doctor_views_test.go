@@ -142,6 +142,7 @@ func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
 		strings.Repeat("x", 100) + "@fugaro-sandbox.iam.gserviceaccount.com --role=roles/storage.objectAdmin --all"
 	checks := append(findingChecks([]infra.BucketFinding{{Severity: "warning", Problem: strings.Repeat("word ", 60) + "end", Fix: fix}}),
 		doctorCheck{ID: "broken", Problem: "it broke", Fix: "to put it right on this machine, in your own terminal, run `fugaro update --project sandbox`, then look again"},
+		doctorCheck{ID: "tail", Severity: "warning", Problem: "p", Fix: "review the role, or " + fix},
 		doctorCheck{ID: "noted", Severity: "info", Problem: "a note"})
 	explain := func(id string) string {
 		var buf bytes.Buffer
@@ -159,6 +160,9 @@ func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
 	}
 	if got := explain("broken"); !strings.Contains(got, "Error: it broke\n") || !strings.Contains(got, "`fugaro update --project sandbox`,") {
 		t.Errorf("an error lost its label or its command was broken:\n%s", got)
+	}
+	if got := explain("tail"); !strings.Contains(got, "\nFix: review the role, or\n  "+fix+"\n") {
+		t.Errorf("a command that ends its fix was broken:\n%s", got)
 	}
 	if got := explain("noted"); !strings.Contains(got, "]\na note\n") {
 		t.Errorf("an info line carries a label:\n%s", got)
