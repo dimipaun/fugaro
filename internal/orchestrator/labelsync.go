@@ -84,22 +84,32 @@ type LabelLog interface {
 }
 
 // label is one cycle's turn at the labels. Left unset, the seams label nothing
-// at all; and a cycle that no longer holds its node labels nothing either, for
-// the reason the triage and the ladder act on nothing from one: the phases the
+// at all; and a node this cycle no longer holds contributes nothing, for the
+// reason the triage and the ladder act on nothing from one: the phases the
 // desired set is derived from are the state this cycle read.
+//
+// Every node's items are labelled in one pass, so that a repository in several
+// nodes is still read once.
 func (c *cycle) label(ctx context.Context) {
-	if !c.tick.Labels.Set() || !c.fresh {
+	if !c.tick.Labels.Set() {
 		return
 	}
-	syncLabels(ctx, &c.tick.Labels, c.state)
+	c.settle()
+	var states []State
+	for _, n := range c.nodes {
+		if n.fresh {
+			states = append(states, n.state)
+		}
+	}
+	syncLabels(ctx, &c.tick.Labels, states...)
 }
 
 // syncLabels is one tick's whole turn at the labels: the items that have a
 // pull request, in the repositories they are on, each repository read once
 // (D2434, D2435) and each item's difference written through it.
-func syncLabels(ctx context.Context, seams *LabelSeams, s State) {
+func syncLabels(ctx context.Context, seams *LabelSeams, states ...State) {
 	mem := seams.memory()
-	for _, g := range labelGroups(ctx, seams, mem, s) {
+	for _, g := range labelGroups(ctx, seams, mem, states) {
 		syncRepo(ctx, seams, mem, g)
 	}
 }
@@ -116,7 +126,7 @@ type labelGroup struct {
 // (labelRuns). An item whose run has opened no pull request yet is left to the
 // tick after it opens one.
 //
-// The repositories come in the order the node carries their items, and an
+// The repositories come in the order the nodes carry their items, and an
 // item's runs in the order the node records their attempts, so a test reads the
 // calls back in the order it seeded them. A run the reader cannot answer is one
 // line in the log and no item: nothing else about the cycle depends on a pull
@@ -132,32 +142,34 @@ type labelGroup struct {
 // rather than being added beside it. Its run id is not: see replaceLabelItem —
 // the identity a write carries has to be the run the pull request's branch
 // belongs to.
-func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s State) []labelGroup {
+func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, states []State) []labelGroup {
 	var (
 		out []labelGroup
 		at  = map[string]int{}
 	)
-	for _, w := range s.WorkItems {
-		if w.Repo == "" {
-			continue
-		}
-		for _, r := range labelRuns(s, w) {
-			number, ok, err := seams.PRs.PRNumber(ctx, r.runID)
-			if err != nil {
-				warnLabel(ctx, seams, fmt.Sprintf("the pull request of run %s could not be read: %s",
-					r.runID, safetext.OneLine(err.Error())))
+	for _, s := range states {
+		for _, w := range s.WorkItems {
+			if w.Repo == "" {
 				continue
 			}
-			if !ok {
-				continue
+			for _, r := range labelRuns(s, w) {
+				number, ok, err := seams.PRs.PRNumber(ctx, r.runID)
+				if err != nil {
+					warnLabel(ctx, seams, fmt.Sprintf("the pull request of run %s could not be read: %s",
+						r.runID, safetext.OneLine(err.Error())))
+					continue
+				}
+				if !ok {
+					continue
+				}
+				it := labelItem{repo: w.Repo, number: number, runID: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
+				if i, seen := at[w.Repo]; seen {
+					out[i].items = replaceLabelItem(out[i].items, it)
+					continue
+				}
+				at[w.Repo] = len(out)
+				out = append(out, labelGroup{repo: w.Repo, items: []labelItem{it}})
 			}
-			it := labelItem{repo: w.Repo, number: number, runID: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
-			if i, seen := at[w.Repo]; seen {
-				out[i].items = replaceLabelItem(out[i].items, it)
-				continue
-			}
-			at[w.Repo] = len(out)
-			out = append(out, labelGroup{repo: w.Repo, items: []labelItem{it}})
 		}
 	}
 	return out
@@ -178,9 +190,17 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s Sta
 // stale status label would stay. The opener's id is the entry already here. Its
 // spec label goes with it: the pull request is for the plan the opener's item
 // came from, and a follow-up's item need not carry that name at all.
+//
+// Across nodes the order met is not the order launched, so which run is newer
+// is read from the run ids, which begin with their mint time.
 func replaceLabelItem(items []labelItem, it labelItem) []labelItem {
 	for i := range items {
 		if items[i].number == it.number {
+			if it.runID < items[i].runID {
+				it.phase = items[i].phase
+				items[i] = it
+				return items
+			}
 			items[i].phase = it.phase
 			return items
 		}
