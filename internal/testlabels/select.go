@@ -56,6 +56,19 @@ func (s Selection) regex() string {
 	return "^(" + strings.Join(s.Tests, "|") + ")$"
 }
 
+// Split cuts a long list into Selections that each fit the -run bounds, for a
+// reader that may not widen to the whole package.
+func (s Selection) Split() []Selection {
+	var out []Selection
+	for start, end := 0, 1; end <= len(s.Tests); end++ {
+		if end == len(s.Tests) || end-start == maxSelected || len(Selection{Tests: s.Tests[start : end+1]}.regex()) > maxRegex {
+			out = append(out, Selection{Package: s.Package, Tests: s.Tests[start:end]})
+			start = end
+		}
+	}
+	return out
+}
+
 // Lines renders a selection, one line per package.
 func Lines(sels []Selection) []string {
 	out := make([]string, 0, len(sels))
