@@ -563,7 +563,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 	if got := lc.Terraform.Admins; !slices.Equal(got, wantAdmins) {
 		t.Errorf("the local config's admins are %v, want %v:\n%s", got, wantAdmins, all)
 	}
-	if strings.Contains(all, "lose that role") {
+	if strings.Contains(all, "accessDropped") || strings.Contains(all, "the grants node lacks") {
 		t.Errorf("the run says a member lost the role, and a legacy member keeps its grants:\n%s", all)
 	}
 }
@@ -601,7 +601,7 @@ func TestAMigrationWithNoUserMemberWritesNoNode(t *testing.T) {
 	if !strings.Contains(all, "member lists hold no user: member") {
 		t.Errorf("the screen does not say the roster is empty:\n%s", all)
 	}
-	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --admin") {
+	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin") {
 		t.Errorf("the To do list does not carry the grant the person must add:\n%s", all)
 	}
 	if node := accessNode(t, db); node.Found {
@@ -987,7 +987,7 @@ func TestAFlagListThatCannotBeLandedStopsTheRun(t *testing.T) {
 	for _, w := range []string{
 		"the grants node cannot be written with your credentials",
 		"roles/firebasedatabase.admin",
-		"have a project Owner run this",
+		"a project Owner runs this update",
 	} {
 		if !strings.Contains(ErrorText(err), w) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)

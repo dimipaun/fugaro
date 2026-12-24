@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"math"
 	"os"
 	"path/filepath"
@@ -270,14 +271,14 @@ func TestSetupResumeIgnoresABadCarriedBudget(t *testing.T) {
 	}
 }
 
-func TestResumeWithNoTerminalNeedsRigorOnlyWhenNotCarried(t *testing.T) {
+func TestResumeWithNoTerminalTakesTheCarriedRigorOrTheDefault(t *testing.T) {
 	for _, carried := range []string{"critical", ""} {
 		r := &initRun{o: &initOptions{createProject: true, asJSON: true}, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd(), pending: &localcfg.Config{RigorPending: carried}}
 		s := &wizardStage{r: r}
 		if err := s.askRigor(); err != nil {
 			t.Fatal(err)
 		}
-		if got := r.o.rigor; got != carried {
+		if got := r.o.rigor; got != cmp.Or(carried, string(setupDefaultRigor)) {
 			t.Errorf("carried %q: rigor %q", carried, got)
 		}
 	}

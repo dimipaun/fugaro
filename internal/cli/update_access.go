@@ -467,7 +467,7 @@ const accessNeedsAdmin = "cannot write the grants node (needs roles/firebasedata
 // it cannot be landed: unlike the migration, this one is not a step the run may
 // carry on without. An operator who named a list asked for a change to a role,
 // and a change that cannot be written may not look applied.
-const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): have a project Owner run this"
+const accessFlagsNeedAdmin = "the grants node cannot be written with your credentials (needs roles/firebasedatabase.admin): a project Owner runs this update"
 
 // accessNoOutputs is the warning a migration gets when the installation's own
 // outputs cannot be read: the migration has no roster to write the node from,
@@ -671,7 +671,7 @@ func (e *initEngine) landMark(ctx context.Context) error {
 			return nil
 		}
 		e.r.noteShown(accessMigratedNoGrants)
-		e.r.owe("grant a role in the grants node: fugaro update --admin user:<email>, naming every admin")
+		e.r.owe("grant a role in the grants node: fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin")
 		return nil
 	case errors.Is(err, rtdb.ErrPermission):
 		e.r.warn(accessMarkNeedsAdmin)
@@ -693,11 +693,11 @@ const accessMarkNeedsAdmin = "member lists: not recorded (needs roles/firebaseda
 // whose lists name nobody the node can rank: the marker is all it writes, and
 // the line says what the installation reads as from now on and what that costs
 // a caller who holds no grant — the commands this release gates are judged
-// against a roster of nobody rather than left as they were. terraform.budget_admins
-// are named because they hold admin at project scope without a stored pair
-// (F17.3, resolve.go's Input.Implicit): they, and a grant in the node, are who
-// reaches those commands at all.
-const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node (`fugaro update --admin`, naming every admin)"
+// against a roster of nobody rather than left as they were. landMark's To do
+// item names --budget-admin because terraform.budget_admins hold admin at project
+// scope without a stored pair (F17.3, resolve.go's Input.Implicit): they, and a
+// grant in the node, are who reaches those commands at all.
+const accessMigratedNoGrants = "member lists hold no user: member, so role-checked commands now need a grant in the node"
 
 // accessNodeMoved is what a run says when another writer got to the node first.
 const accessNodeMoved = "another run wrote the grants node first: this run's migration was not written, so the next fugaro update derives the roles from that node"

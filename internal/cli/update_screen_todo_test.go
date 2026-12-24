@@ -48,17 +48,17 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update failed: %v\n%s\n%s", err, out, errOut)
 	}
-	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --admin user:<email>, naming every admin$`)
+	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin$`)
 	screen := screenOf(out)
 	if i := strings.Index(screen, "To do"); i < 0 || !item.MatchString(screen[i:]) {
 		t.Errorf("the screen's To do list lacks the grant item:\n%s", screen)
 	}
 	out, errOut, err = executeStdin(t, "", "update", "--admin", "user:new@example.com", "--admin", legacy[0], "--admin", legacy[1])
 	if err != nil {
-		t.Errorf("the To do item's command fails right after the update: %v\n%s", err, accessOut(out, errOut, err))
+		t.Errorf("a list naming a person fails right after the update: %v\n%s", err, accessOut(out, errOut, err))
 	}
 	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
-		t.Errorf("the node holds %v after the To do item's command", got)
+		t.Errorf("the node holds %v, want the person the list named", got)
 	}
 }
 
