@@ -1,13 +1,13 @@
 # The run index's composite indexes (docs/console-fixes/contract-index.md,
-# C-INDEX; plan task RI2). Firestore indexes every single field by itself, so a
-# query ordered by one field needs nothing here; a query that also filters on an
-# equality needs a composite index of its own, and a query Firestore cannot
-# serve FAILS rather than answering slowly — so each row below is one of the
-# reads `runs ls`, `runs stats`, `plan status` and `graph` make.
+# C-INDEX; plan task RI2). Firestore indexes every single field by itself, but
+# the document name ascending only. A query that also filters on an equality
+# needs a composite index, and a query Firestore cannot serve FAILS rather than
+# answering slowly — so each row below is one of the reads `runs ls`,
+# `runs stats`, `plan status` and `graph` make.
 #
 # One document per run in the `runIndex` collection, whose document id is the
 # run id: that is why the sort key is `updated_at` descending and why Firestore
-# appends the document name to every index below as its final key, which is what
+# appends the document name to each composite index as its final key, which is what
 # makes the order total.
 #
 # fugaro update applies these as the operator, and nothing else can: the
@@ -83,6 +83,11 @@ locals {
       { field_path = "batch", order = "ASCENDING" },
       { field_path = "updated_at", order = "DESCENDING" },
     ]
+    # every repository's runs over a window: `runs ls --all --since`. Firestore
+    # indexes the document name ascending only.
+    __name__ = [
+      { field_path = "__name__", order = "DESCENDING" },
+    ]
   }
 }
 
@@ -91,7 +96,7 @@ locals {
 # answer in var.firestore_database_exists (internal/infra's FirestoreStep.
 # DatabaseExists), and it ensures that database as the LAST step of the stage
 # that applies this root (D3027). Without the gate, a fresh installation would
-# plan eleven creates against a database that does not exist yet — the create is
+# plan twelve creates against a database that does not exist yet — the create is
 # refused, the apply fails, the run never reaches the step that creates the
 # database, and every later update fails the same way: `fugaro update` could
 # never converge, which is the one thing it must always do. With it, such an
