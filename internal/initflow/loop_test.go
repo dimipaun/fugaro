@@ -2728,3 +2728,58 @@ func TestAHeldRepositoryDoesNotBlockWhenTheStageNeedsYouAtApply(t *testing.T) {
 		t.Errorf("the stage behind the held repository is %s, want changed", got)
 	}
 }
+
+// screenStage records what is on the screen while its check runs.
+type screenStage struct {
+	*fake
+	out  *bytes.Buffer
+	seen *string
+	err  error
+}
+
+func (s screenStage) Check(ctx context.Context) (Status, error) {
+	if *s.seen == "" {
+		*s.seen = s.out.String()
+	}
+	if s.err != nil {
+		return Status{}, s.err
+	}
+	return s.fake.Check(ctx)
+}
+
+func previewing(t *testing.T, checkErr error) (seen, all string, hooks int) {
+	t.Helper()
+	var out bytes.Buffer
+	var log []string
+	o := yesOpts()
+	o.Out = &out
+	o.Report = report.New(report.Options{Out: &out, IsTerminal: func(io.Writer) bool { return true },
+		Getenv: func(string) string { return "" }})
+	o.OnChecking = func() { hooks++ }
+	_, _ = Run(context.Background(), []Stage{screenStage{fake: &fake{name: Images, log: &log, status: Status{State: Done}}, out: &out, seen: &seen, err: checkErr}}, o)
+	// The line's erase is the last thing done to it.
+	all = out.String()
+	return seen, all, hooks
+}
+
+func TestPreviewNamesTheStageItChecks(t *testing.T) {
+	seen, all, hooks := previewing(t, nil)
+	want := "Checking: " + DisplayName(Images)
+	if !strings.Contains(seen, want) || hooks != 1 {
+		t.Fatalf("during the check the screen is %q and OnChecking ran %d times, want %q and 1", seen, hooks, want)
+	}
+	if rest := all[strings.LastIndex(all, want):]; !strings.Contains(rest, "\x1b[K") {
+		t.Errorf("the line is never taken down: %q", rest)
+	}
+}
+
+func TestPreviewEndsItsLineOnAFailedCheck(t *testing.T) {
+	seen, all, _ := previewing(t, errors.New("boom"))
+	want := "Checking: " + DisplayName(Images)
+	if !strings.Contains(seen, want) {
+		t.Fatalf("no line during the check: %q", seen)
+	}
+	if rest := all[strings.LastIndex(all, want):]; !strings.Contains(rest, "\x1b[K") {
+		t.Errorf("the line outlives a failed check: %q", rest)
+	}
+}

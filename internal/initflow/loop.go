@@ -78,6 +78,10 @@ type Options struct {
 	// first apply of an applying run (the one confirmation's review screen
 	// says what is left to do, and what asks separately, from it).
 	OnPreview func([]StageResult)
+	// OnChecking, when set, has the preview draw a "Checking: <stage>" line on
+	// Report while each stage is checked, and is called before the line goes
+	// up. The line leaves nothing behind.
+	OnChecking func()
 	// Out receives the human-readable account (the plan view and the
 	// closing lines); with --json the CLI points it at stderr.
 	Out io.Writer
@@ -677,8 +681,10 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 		}
 		l.heldTo(s, heldSlugs(l.res.Stages))
 		l.pastStops(s, name, stops)
+		checked := l.checkingLine(name)
 		st, err := checkStage(ctx, s)
 		if err != nil {
+			checked()
 			l.fail(name, err)
 			return nil
 		}
@@ -731,6 +737,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 					if l.o.PlanOnly {
 						p, err := planStage(ctx, s, l.env(name))
 						if err != nil {
+							checked()
 							l.fail(name, err)
 							return nil
 						}
@@ -748,6 +755,7 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 				}
 			}
 		}
+		checked()
 		r = l.reposOf(s, r)
 		l.res.Stages = append(l.res.Stages, r)
 		if l.o.PlanOnly {
@@ -768,6 +776,16 @@ func (l *loop) preview(ctx context.Context, stages []Stage) error {
 		l.res.Stages, l.res.Left = nil, []Left{}
 	}
 	return nil
+}
+
+// checkingLine draws the preview's line for a stage, where OnChecking asks for
+// one, and returns what takes it down.
+func (l *loop) checkingLine(name string) (done func()) {
+	if l.o.OnChecking == nil || l.o.Report == nil {
+		return func() {}
+	}
+	l.o.OnChecking()
+	return l.o.Report.Step("Checking: " + DisplayName(name)).Abandon
 }
 
 // env is what a stage is told. A plan-only run never has --yes: it creates
