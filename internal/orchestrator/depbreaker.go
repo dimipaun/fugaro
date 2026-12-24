@@ -16,6 +16,8 @@ const (
 	DepCredentialsService Dependency = "credentials-service"
 )
 
+var dependencies = []Dependency{DepGitHub, DepBitbucket, DepCloudRun, DepDatabase, DepCredentialsService}
+
 const (
 	depCoolOffFirst = 30 * time.Second
 	depCoolOffMax   = 15 * time.Minute

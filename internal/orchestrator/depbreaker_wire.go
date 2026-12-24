@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -238,7 +239,8 @@ func (b *Breakers) Restore(ctx context.Context) {
 	b.restored = true
 	for name, s := range set {
 		state := DepState(s.State)
-		if state != DepOpen && state != DepHalfOpen {
+		// A name this release does not know is no call's to clear.
+		if state != DepOpen && state != DepHalfOpen || !slices.Contains(dependencies, Dependency(name)) {
 			continue
 		}
 		e := b.entry(Dependency(name))
@@ -251,7 +253,7 @@ func (b *Breakers) Restore(ctx context.Context) {
 		if most := b.now().Add(depCoolOffMax); e.RetryAt.After(most) {
 			e.RetryAt = most
 		}
-		e.kind, e.openedAt, e.lastError = FailureKind(s.Kind), s.OpenedAt, brief(s.LastError)
+		e.kind, e.openedAt, e.lastError, e.reset = FailureKind(s.Kind), s.OpenedAt, brief(s.LastError), s.ResetAt
 	}
 }
 
@@ -269,7 +271,7 @@ func (b *Breakers) Snapshot() BreakerSet {
 		}
 		set[string(d)] = BreakerHealth{
 			State: string(e.State), Kind: string(e.kind), OpenedAt: e.openedAt, RetryAt: e.RetryAt,
-			CoolOffSeconds: int(e.CoolOff / time.Second), LastError: e.lastError,
+			CoolOffSeconds: int(e.CoolOff / time.Second), LastError: e.lastError, ResetAt: e.reset,
 		}
 	}
 	return set

@@ -25,43 +25,41 @@ func brief(s string) string { return safetext.Screen(redact.Text(s, nil)) }
 // DaemonHealth writes one orchestrator's health node, only while its lease is
 // held: a daemon that lost it must not overwrite the new holder's account.
 type DaemonHealth struct {
-	db    healthDB
+	db    CAS
 	id    string
 	lease LeaseGuard
 	now   ServerNow
 }
 
-type healthDB interface {
-	CAS
-	Reader
-}
-
 // NewDaemonHealth builds it.
-func NewDaemonHealth(db healthDB, agentID string, lease LeaseGuard, now ServerNow) *DaemonHealth {
+func NewDaemonHealth(db CAS, agentID string, lease LeaseGuard, now ServerNow) *DaemonHealth {
 	return &DaemonHealth{db: db, id: agentID, lease: lease, now: now}
 }
 
 var _ BreakerStore = (*DaemonHealth)(nil)
 
-// read is the node as it stands. One this release cannot decode reads as empty:
-// the daemon owns the node and writes over it.
-func (d *DaemonHealth) read(ctx context.Context) (h Health, err error) {
-	path, err := HealthPath(d.id)
-	if err != nil {
-		return Health{}, err
+// read is the node as it stands and the ETag a write over it carries. One this
+// release cannot decode reads as empty: the daemon owns the node and writes
+// over it.
+func (d *DaemonHealth) read(ctx context.Context) (h Health, path, etag string, err error) {
+	if path, err = HealthPath(d.id); err != nil {
+		return Health{}, "", "", err
 	}
 	var raw json.RawMessage
-	found, err := d.db.Get(ctx, path, &raw)
-	if err != nil || !found {
-		return Health{}, err
+	etag, found, err := d.db.GetETag(ctx, path, &raw)
+	if err != nil || !found || json.Unmarshal(raw, &h) != nil {
+		return Health{}, path, etag, err
 	}
-	if json.Unmarshal(raw, &h) != nil {
-		return Health{}, nil
-	}
-	return h, nil
+	return h, path, etag, nil
 }
 
+// update is fenced as Node.Save is: the ETag is read before the lease is
+// checked, so a holder that took over in between wins the write.
 func (d *DaemonHealth) update(ctx context.Context, edit func(*Health)) error {
+	h, path, etag, err := d.read(ctx)
+	if err != nil {
+		return err
+	}
 	held, err := d.lease.Held(ctx)
 	if err != nil {
 		return err
@@ -69,21 +67,13 @@ func (d *DaemonHealth) update(ctx context.Context, edit func(*Health)) error {
 	if !held {
 		return ErrLeaseLost
 	}
-	h, err := d.read(ctx)
-	if err != nil {
-		return err
-	}
 	edit(&h)
-	w, err := NewHealthWriter(d.db, d.id, d.now)
-	if err != nil {
-		return err
-	}
-	return w.WriteHealth(ctx, h)
+	return d.db.PutIfMatch(ctx, path, etag, h)
 }
 
 // LoadBreakers reads the stored set.
 func (d *DaemonHealth) LoadBreakers(ctx context.Context) (BreakerSet, error) {
-	h, err := d.read(ctx)
+	h, _, _, err := d.read(ctx)
 	return h.Breakers, err
 }
 

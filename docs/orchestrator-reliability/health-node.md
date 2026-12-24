@@ -14,7 +14,7 @@ The subtree's read rule covers both. Clients cannot write either.
 | Field | Meaning |
 | --- | --- |
 | `last_cycle` | when the last cycle finished, database clock |
-| `breakers.<dependency>` | `state`, `kind`, `opened_at`, `retry_at`, `cool_off_seconds`, `last_error` |
+| `breakers.<dependency>` | `state`, `kind`, `opened_at`, `retry_at`, `cool_off_seconds`, `last_error`, `reset_at` |
 | `counts` | `active`, `landing`, `needs_person` |
 | `needs_person[]` | `id`, `reason`, `action` |
 | `last_error` | the last error, one line |
@@ -32,7 +32,8 @@ The subtree's read rule covers both. Clients cannot write either.
 - A cycle that did not read every node leaves the counts and the list as they were.
 - Nothing is written without the lease.
 - `retry_at` restored at start is capped at 15 minutes from now.
-- A reset request applies once, to a breaker open since before it.
+- A reset request applies once, restarts included (`reset_at`), to a breaker open since before it.
+- A dependency name the daemon does not know is not restored.
 
 ## Rules
 

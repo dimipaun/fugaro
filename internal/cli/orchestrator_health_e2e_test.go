@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
 
@@ -144,5 +145,29 @@ func TestHealthEndToEndLeaseFromALaterRelease(t *testing.T) {
 	out, _, err := execute(t, "watch", "--once", "--json")
 	if err != nil || !strings.Contains(out, `"orchestrator":{"state":"down"`) {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// takenOver is a lease guard whose check passes while another daemon writes the
+// health node, as one that took the lease a moment later would.
+type takenOver struct{ write func() }
+
+func (g takenOver) Held(context.Context) (bool, error) { g.write(); return true, nil }
+
+// TestHealthEndToEndTakeover: the write of a daemon that lost the id between
+// its lease check and its put does not land.
+func TestHealthEndToEndTakeover(t *testing.T) {
+	f := newDaemonFixture(t)
+	ctx := context.Background()
+	d, _ := f.daemon(t, "")
+	h := orchestrator.NewDaemonHealth(d.db, d.id, takenOver{func() {
+		f.db.Set("orchestrator/aurora/health", map[string]any{"last_error": "the new holder's"})
+	}}, d.db.ServerNow)
+	if err := h.Cycle(ctx, errors.New("stale"), nil, nil); !errors.Is(err, rtdb.ErrPrecondition) {
+		t.Fatalf("the stale write: %v", err)
+	}
+	got, _, err := orchestrator.ReadHealth(ctx, d.db, d.id)
+	if err != nil || got.LastError != "the new holder's" {
+		t.Fatalf("%+v, %v", got, err)
 	}
 }

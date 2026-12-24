@@ -288,3 +288,42 @@ func TestBreakerRestoreAndSave(t *testing.T) {
 		t.Errorf("a saved set was written again: %s", store.data)
 	}
 }
+
+// TestBreakerResetNotReplayed: a request applied before a restart is not
+// applied again, one older than the incident never is, and a stored dependency
+// this release does not know is dropped.
+func TestBreakerResetNotReplayed(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	store := &memBreakers{}
+	first := &orchestrator.Breakers{Store: store, Now: clock}
+	first.Restore(ctx)
+	fail := func() error { return github502() }
+	_ = first.Call(fail, orchestrator.DepGitHub)
+	held := func(b *orchestrator.Breakers) bool {
+		tk, ok := b.Admit(orchestrator.DepGitHub)
+		tk.Release()
+		return !ok
+	}
+	first.Reset(orchestrator.HealthReset{Requested: map[string]time.Time{"github": now.Add(-time.Minute)}})
+	if !held(first) {
+		t.Fatal("a request older than opened_at was applied")
+	}
+	req := orchestrator.HealthReset{Requested: map[string]time.Time{"github": now}}
+	first.Reset(req)
+	_ = first.Call(fail, orchestrator.DepGitHub) // the probe fails
+	first.Save(ctx)
+	second := &orchestrator.Breakers{Store: store, Now: clock}
+	second.Restore(ctx)
+	second.Reset(req)
+	if !held(second) {
+		t.Fatal("the restart replayed the request")
+	}
+	_ = store.SaveBreakers(ctx, orchestrator.BreakerSet{"later": {State: "open"}})
+	third := &orchestrator.Breakers{Store: store, Now: clock}
+	third.Restore(ctx)
+	if got := third.Snapshot(); len(got) != 0 {
+		t.Errorf("an unknown dependency was restored: %v", got)
+	}
+}
