@@ -28230,7 +28230,7 @@ copy back. Its last line is the verdict and the exit status:
 - **FAIL** (exit 1): a criterion was measured and failed — a record whose stages carry no `source` at all is
   the finding (**CS8** adds the member).
 - **INCOMPLETE** (exit 2): the run stopped before it could measure everything. A chain that does not start
-  with the launcher's pool, or that lists no source after it (**D3180** refuses such a chain), a pool that
+  with the launcher's pool, or that lists no source after it, a pool that
   could still serve the call, a project that is not on `enforce` or holds no effective per-run cap (**R17**
   requires both), and a refused launch — whose own message names the fix — are all this shape, and all of
   them are STOPs before anything is launched.
