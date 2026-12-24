@@ -75,6 +75,10 @@ func runOrchestratorBreakerReset(cmd *cobra.Command, o *orchestratorBreakerReset
 	if err != nil {
 		return userErr("%v", err)
 	}
+	// Read first, so that a refused read is not reported as a refused write.
+	if _, err := orchestrator.ReadHealthReset(ctx, t.db, t.id); err != nil {
+		return dbErr(t.lc, err, false)
+	}
 	for try := 1; ; try++ {
 		err = w.RequestReset(ctx, dependency)
 		if !errors.Is(err, rtdb.ErrPrecondition) || try == breakerResetTries {

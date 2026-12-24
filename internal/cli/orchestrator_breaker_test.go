@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 )
 
@@ -49,5 +50,80 @@ func TestOrchestratorBreakerResetRefusesAnUnknownDependency(t *testing.T) {
 	}
 	if v := f.db.Value(path); v != nil {
 		t.Errorf("a refused reset wrote %v", v)
+	}
+}
+
+func TestOrchestratorBreakerResetRefusesAnotherInstallationsDatabase(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	path, err := orchestrator.HealthResetPath(orchestratorTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mark := range []any{birchMark(), nil} {
+		f.db.Set(budget.PathMark, mark)
+		_, _, err = execute(t, "orchestrator", "breaker", "reset", "github")
+		refusedByTheOwnershipCheck(t, "orchestrator breaker reset", err, "nothing was written")
+		if v := f.db.Value(path); v != nil {
+			t.Errorf("a refused reset wrote %v", v)
+		}
+	}
+}
+
+func TestOrchestratorBreakerResetRetriesAConflict(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	path, err := orchestrator.HealthResetPath(orchestratorTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The command's requests to the node: the read, then the writer's GET and
+	// PUT. The PUT is held while another reset moves the node under it.
+	stamped, release := f.db.HoldNext(path)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := execute(t, "orchestrator", "breaker", "reset", "github")
+		done <- err
+	}()
+	for range 2 {
+		<-stamped
+		next, releaseNext := f.db.HoldNext(path)
+		release()
+		stamped, release = next, releaseNext
+	}
+	<-stamped
+	f.db.Set(path, map[string]any{"requested": map[string]any{"database": "2026-01-01T00:00:00Z"}})
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	node, _ := f.db.Value(path).(map[string]any)
+	got, _ := node["requested"].(map[string]any)
+	if got["github"] == nil || got["database"] == nil {
+		t.Errorf("reset node = %v", node)
+	}
+}
+
+func TestOrchestratorBreakerResetWordsARefusal(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	path, err := orchestrator.HealthResetPath(orchestratorTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Denied only once the node's own read is in flight: denied from the start,
+	// it would refuse the ownership check's read of the root first.
+	stamped, release := f.db.HoldNext(path)
+	go func() {
+		<-stamped
+		f.db.DenyRead(path)
+		release()
+	}()
+	_, _, err = execute(t, "orchestrator", "breaker", "reset", "github")
+	if err == nil || !strings.Contains(err.Error(), "refused the read") {
+		t.Errorf("a refused read said: %v", err)
+	}
+	f.db.DenyRead("")
+	f.db.Deny(path)
+	_, _, err = execute(t, "orchestrator", "breaker", "reset", "github")
+	if err == nil || strings.Contains(err.Error(), "refused the read") {
+		t.Errorf("a refused write said: %v", err)
 	}
 }
