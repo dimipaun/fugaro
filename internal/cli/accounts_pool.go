@@ -30,10 +30,11 @@ import (
 // grant, exactly as a credential is (F12, D1628).
 //
 // The three commands are D1631's and the plan's MC5: `ls` reads, `add` declares
-// the whole list and the people it is served to, `rm` removes it. They read and
-// write the installation's own config file and reach no bucket, no database and
-// no host — except `ls --json`, whose figures are the credentials service's and
-// are read from the project's database as the person running it (PL10).
+// the whole list and the people it is served to, `rm` removes it. A shared pool
+// lives in the installation's config: the local file or, for `ls` on a machine
+// with none, the published copy. A person's own pools are read and written at the
+// credentials service, and the figures of `ls --json` are read from the project's
+// database as the person running it (PL10).
 //
 // The two writes are the shared settings path's (settings plan F4): they resolve
 // their layer through settingsResolveTarget, are judged by settingsLayerGate,
@@ -61,8 +62,7 @@ func newAccountsPoolCmd() *cobra.Command {
 }
 
 // accountsPoolReadOptions are the flags `accounts pool ls` takes: the same
-// cloud selection `craft ls` takes, because it reads the very same config that
-// command reads. The writes below take none of them.
+// cloud selection flags every cloud read takes. The writes below take none of them.
 type accountsPoolReadOptions struct {
 	cloud cloudOptions
 	// json is --json: the document of C2's contract
@@ -128,8 +128,9 @@ selects by tier, so neither can walk an order that spans them, and a pool that
 names both is refused when it is declared. Name two pools, one per half, and let
 each craft's access name the one its stages need.
 
-The project table is read from the selected project's config file; your own pools
-come from the credentials service, and one line says so when they were not read.
+The project table is read from the selected project's config file or, with none on
+this machine, from the config an operator published; your own pools come from the
+credentials service, and one line says so when they were not read.
 
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
@@ -152,12 +153,29 @@ never a value (F19).`,
 	return cmd
 }
 
-// runAccountsPoolLs reads the same selected project config `fugaro craft ls`
-// reads (craftLsConfig): the pools are the installation's own answer, and the
-// selection rules — an explicit --project/--config, the environment, the
-// checkout's own project — are the same ones every other offline read resolves.
+// accountsPoolLsConfig selects as `fugaro run` does, published config included
+// (published says it is that one). A refusal or a failed read is an error, never
+// an empty list, except where nothing named a project: then there is no config.
+func accountsPoolLsConfig(cmd *cobra.Command, o cloudOptions) (lc *localcfg.Config, published bool, err error) {
+	sel, lc, err := selectProject(cmd.Context(), o)
+	if err == nil {
+		return lc, sel.From == "shared config", nil
+	}
+	if lc != nil || o.config != "" || o.project != "" || os.Getenv("FUGARO_PROJECT") != "" || os.Getenv("FUGARO_CONFIG") != "" {
+		return nil, false, err
+	}
+	if co, cerr := resolveCheckout(cmd.Context(), ""); co != nil || cerr != nil {
+		return nil, false, err
+	}
+	return nil, false, nil
+}
+
+// publishedNoPools stands in for "no pools are defined" on a published config:
+// the legacy file never carries the shared pools, so none there proves nothing.
+const publishedNoPools = "the published config lists no shared pools"
+
 func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
-	lc, err := craftLsConfig(cmd, o.cloud)
+	lc, published, err := accountsPoolLsConfig(cmd, o.cloud)
 	if err != nil {
 		return err
 	}
@@ -172,13 +190,16 @@ func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
 		mine, why = personalPoolsRead(cmd.Context(), lc)
 	}
 	if !o.json {
-		if err := writeAccountsPoolLs(cmd.OutOrStdout(), pools, credentials, lc); err != nil {
+		if err := writeAccountsPoolLs(cmd.OutOrStdout(), pools, credentials, lc, published); err != nil {
 			return err
 		}
 		if lc != nil {
 			writePersonalPoolsLs(cmd.OutOrStdout(), mine, why)
 		}
 		return nil
+	}
+	if published && len(pools) == 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), publishedNoPools)
 	}
 	if why != "" {
 		fmt.Fprintln(cmd.ErrOrStderr(), "your own pools were not read: "+why)
@@ -479,15 +500,19 @@ func personalEntries(mine []credsvc.PersonalPoolRecord, why string) []routing.Po
 
 func writeAccountsPoolLs(w interface {
 	Write([]byte) (int, error)
-}, pools []config.Pool, creds []config.Credential, lc *localcfg.Config) error {
+}, pools []config.Pool, creds []config.Credential, lc *localcfg.Config, published bool) error {
 	if lc == nil {
 		fmt.Fprintln(w, "pools: no project config selected, so no pool is defined")
 		return nil
 	}
-	fmt.Fprintf(w, "pools for project %s (offline)\n", oneLine(lc.Name))
+	source, none := " (offline)", "no pools are defined: declare one with fugaro accounts pool add --shared"
+	if published {
+		source, none = "", publishedNoPools
+	}
+	fmt.Fprintf(w, "pools for project %s%s\n", oneLine(lc.Name), source)
 	fmt.Fprintln(w)
 	if len(pools) == 0 {
-		fmt.Fprintln(w, "no pools are defined: declare one with fugaro accounts pool add --shared")
+		fmt.Fprintln(w, none)
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)

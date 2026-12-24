@@ -701,9 +701,10 @@ func intakeWriteWaitsForService(cmd *cobra.Command, lc *localcfg.Config) {
 // THE RECORDED KEY IS WHAT `fugaro update` WRITES. The installation's intake is
 // its own Cloud Run service and deploys on its own (docs/intake-standalone), so
 // update records its address in the project's own config as intake.url (D3770),
-// and that key is where this reads it. The key is never published (R9), for the
-// reason the swap's comment gives: the address is where a person's token and
-// value go, so it is read only from the project's own config file.
+// and that key is where this reads it. The published project document carries it
+// too (D4484), held to the host shape fugaro-intake-<id>.run.app and not to this
+// installation's own service (D4487); the legacy published file refuses it, and
+// the swap below answers there.
 //
 // THE SWAP IS THE FALLBACK FOR A CONFIG WITHOUT THE KEY: an installation whose
 // update predates the key still has its credentials service's address, and both
