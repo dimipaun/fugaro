@@ -19,7 +19,7 @@ workflows:
     commands:
       preflight:
         - java -version
-        - psql "$DATABASE_URL" -c 'select 1'
+        - FUGARO_SERVICES=postgres fugaro-services start && psql -h localhost -U postgres -c 'select 1'
 ```
 
 ## Why
@@ -33,11 +33,11 @@ A broken environment (a missing tool, a dead service, a bad secret) shows up tod
 - **Union.** The project's commands first, then the workflow's, each in its written order; an exact repeat runs once. A repository can add and never remove: an empty list leaves the project's in force. Both absent or empty: nothing runs.
 - **Which repositories.** Every repository the project layer applies to. A command only some of them can pass belongs in those repositories' files.
 - **Publishing.** The project key runs as shell in every repository, so a change to it needs `--executable-changes`, and an agent's session may not publish one, as for a profile's `commands.build`.
-- **When.** After bootstrap, the declared services and the egress listener; before the first stage. A resumed run runs it again.
+- **When.** After bootstrap and the egress listener; before the first stage. A resumed run runs it again.
 - **Which runs.** Coding runs (`codingRun`): implement, hotfix, follow-up. Review, diagnose, artifact, evaluate and rebase runs skip it.
-- **How.** One `sh -c` per item, in order, in the checkout, stopping at the first failure. `cd` and `export` do not carry over. The environment, secrets and fence are those of the workflow's other commands.
-- **Timeout.** 5 minutes for the whole list, a constant, and never past the finalize reserve.
-- **Checkout.** Changes the commands make to the checkout are undone, pass or fail, with the cache warm's own undo; the git config is checked again after.
+- **How.** One `sh -c` per item, in order, in the checkout, stopping at the first failure. `cd` and `export` do not carry over. The environment, secrets and fence are those of the workflow's other commands. A command starts the service it checks; there is no network beyond the image's `egress` hosts.
+- **Timeout.** 5 minutes for the whole list, a constant, including starting the image's services for each command, and never past the finalize reserve.
+- **Checkout.** Changes the commands make to the checkout are undone, except git-ignored files, pass or fail, with the cache warm's own undo; the git config is checked again after.
 - **Failure.** A non-zero exit, a timeout or a command that cannot start ends the run with status `infra_error` (what every run stopped before its first stage records), outcome `none`, class `preflight_failed`: no agent, commit, push or new pull request. A cancel or a halt during it keeps its own ending.
 - **Message.** One redacted line: whose list it is, the command, the exit code or timeout, the last output line. The log keeps the output's tail.
   `project preflight failed: "git lfs version" exited 1: git: 'lfs' is not a git command.` (`repo preflight failed: …` for the repository's)
@@ -51,7 +51,7 @@ A broken environment (a missing tool, a dead service, a bad secret) shows up tod
 
 ## Constraints
 
-- An older job image refuses either key at bootstrap, before any model call. The project key reaches every repository at once, so one published early fails every run on an image not yet rebuilt. No launch gate is added. The docs say: run `fugaro update`, let every image rebuild, then add the key.
+- An older CLI refuses either key; an older job image refuses it at bootstrap, before any model call. The project key reaches every repository at once, so one published early fails every run on an image not yet rebuilt. No launch gate is added. The docs say: upgrade every CLI, run `fugaro update`, let every job image rebuild, then add the key.
 - A reader that does not know `preflight_failed` shows `unclassified`; no format version moves.
 - The profile job has `max_retries = 0`: a failed preflight is not restarted.
 

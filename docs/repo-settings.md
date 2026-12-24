@@ -364,7 +364,7 @@ workflows:
     commands:
       preflight:
         - java -version
-        - psql "$DATABASE_URL" -c 'select 1'
+        - FUGARO_SERVICES=postgres fugaro-services start && psql -h localhost -U postgres -c 'select 1'
 ```
 
 The project lists commands for every repository in the repo settings (§6):
@@ -375,12 +375,12 @@ preflight:
 ```
 
 - **Union.** The project's commands run first, then the workflow's; an exact repeat runs once. A repository can add to the project's list and never remove from it.
-- **Which runs.** Implement, hotfix and follow-up runs, before the first stage, with the image's declared services up. Review, diagnose, artifact, evaluate and rebase runs skip it.
-- **How.** Each command is its own `sh -c` in the checkout, so `cd` and `export` do not carry over. Changes to the checkout are undone. The whole list has 5 minutes.
+- **Which runs.** Implement, hotfix and follow-up runs, before the first stage. Review, diagnose, artifact, evaluate and rebase runs skip it.
+- **How.** Each command is its own `sh -c` in the checkout, so `cd` and `export` do not carry over. Start a service in the same command that checks it; there is no network beyond the image's `egress` hosts. Changes to the checkout are undone, except git-ignored files. The whole list has 5 minutes, including starting the image's services for each command.
 - **Failure.** The first failing command ends the run with the class `preflight_failed`, and nothing is pushed or opened.
 - **What to list.** Only what every run needs, and in the project's list only what every repository can pass. Not the test suite: a follow-up sent to fix failing tests would be refused. A Docker check always fails, because a Cloud Run job has no Docker.
 - **Changing a list.** These commands run as shell, so a `fugaro` command that changes either list needs `--executable-changes` (§8). Edit the project's in the layer file, then run `fugaro config publish --executable-changes` in your own terminal.
-- **Before adding one.** Run `fugaro update` and let every job image rebuild: an older image refuses the key.
+- **Before adding one.** Upgrade every CLI, run `fugaro update` and let every job image rebuild: an older CLI or image refuses the key.
 
 ## 5. Where each key may be set
 
