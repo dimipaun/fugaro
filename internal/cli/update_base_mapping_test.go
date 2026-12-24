@@ -318,3 +318,18 @@ func TestUpdateKeepsKeysItCannotJudge(t *testing.T) {
 		})
 	}
 }
+
+// A repository this machine still lists is mapped again by the same run, so
+// its key stays rather than being dropped and written back every update.
+func TestUpdateKeepsTheKeysOfAListedRepository(t *testing.T) {
+	e := repoJobImagesEngine(t, newInitRig(t))
+	e.lc.Repos = map[string]localcfg.Repo{"acme/gone": {Provider: "bitbucket"}}
+	e.lc.WorkflowImages = map[string]string{"bitbucket/acme/gone/android": "tools", "bitbucket/acme/old/web": "tools"}
+	e.dropUnenrolledMappings(&projectpolicy.Policy{AllowRepos: []string{"bitbucket/acme/plain"}})
+	if e.lc.WorkflowImages["bitbucket/acme/gone/android"] != "tools" {
+		t.Errorf("the listed repository's key went: %v", e.lc.WorkflowImages)
+	}
+	if _, ok := e.lc.WorkflowImages["bitbucket/acme/old/web"]; ok {
+		t.Errorf("an unlisted, unadmitted repository's key stays: %v", e.lc.WorkflowImages)
+	}
+}

@@ -381,27 +381,6 @@ func reposRemovalEntryWhy(plan reposRemoval) string {
 	return "removes repos." + plan.localKey
 }
 
-// reposRemovalImage is the repository-to-image map step, and it is R8 and R13
-// together: the key it takes out is the repository's own under ITS provider
-// (repo_images), and a file whose map is still the legacy image_map has that map
-// migrated first, by the same write — so the other repositories keep the entries
-// they run, under the providers they run them at, and the file stops holding the
-// member R2 ignores.
-//
-// Which map is this file's to edit is R2's answer, not D1906's alone: any
-// repo_images wins over any image_map, per member and never per key. So a file
-// that names a legacy map while the node publishes repo_images has nothing here
-// to take away — the map the readers serve is the node's, and a write of the
-// file's would be a map no reader reads — and the sentence says so. A published
-// mapping is the published node's, and this command does not edit that node any
-// more than `add` writes one there.
-//
-// The sentence for that case names the door that does exist: `fugaro image map`
-// has only `set` (image_map.go), so there is no verb that unsets an entry, and
-// the map is published from the file that names one — the entry goes out of that
-// file, and `fugaro update` publishes the map. Naming a command that is not there
-// would send the operator to an unknown-command error at the one moment they are
-// cleaning up.
 // withoutRepoWorkflowImages is images less the keys of the repository
 // canonical names, and those keys; nil, nil when it holds none of them, so a
 // file that names no map keeps naming none.
@@ -423,6 +402,27 @@ func withoutRepoWorkflowImages(images map[string]string, canonical string) (map[
 	return next, gone
 }
 
+// reposRemovalImage is the repository-to-image map step, and it is R8 and R13
+// together: the key it takes out is the repository's own under ITS provider
+// (repo_images), and a file whose map is still the legacy image_map has that map
+// migrated first, by the same write — so the other repositories keep the entries
+// they run, under the providers they run them at, and the file stops holding the
+// member R2 ignores.
+//
+// Which map is this file's to edit is R2's answer, not D1906's alone: any
+// repo_images wins over any image_map, per member and never per key. So a file
+// that names a legacy map while the node publishes repo_images has nothing here
+// to take away — the map the readers serve is the node's, and a write of the
+// file's would be a map no reader reads — and the sentence says so. A published
+// mapping is the published node's, and this command does not edit that node any
+// more than `add` writes one there.
+//
+// The sentence for that case names the door that does exist: `fugaro image map`
+// has only `set` (image_map.go), so there is no verb that unsets an entry, and
+// the map is published from the file that names one — the entry goes out of that
+// file, and `fugaro update` publishes the map. Naming a command that is not there
+// would send the operator to an unknown-command error at the one moment they are
+// cleaning up.
 func reposRemovalImage(ctx context.Context, plan *reposRemoval, p *projectpolicy.Policy) {
 	var fromRepoImages bool
 	plan.imageNow, fromRepoImages = plan.local.RepoImagesEffective(p)

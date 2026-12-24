@@ -519,6 +519,14 @@ func (e *initEngine) dropUnenrolledMappings(published *projectpolicy.Policy) {
 			return
 		}
 	}
+	// A repository this machine still lists is read below and mapped again:
+	// dropping its key here would only print a removal the run undoes.
+	listed := map[string]bool{}
+	for name, r := range e.lc.Repos {
+		if c, err := projectpolicy.Canonical(r.Provider, enrolledRepoName(name)); err == nil {
+			listed[strings.ToLower(c)] = true
+		}
+	}
 	cur := e.lc.WorkflowImages
 	if cur == nil {
 		cur = published.WorkflowImages
@@ -526,7 +534,7 @@ func (e *initEngine) dropUnenrolledMappings(published *projectpolicy.Policy) {
 	var gone []string
 	for key := range cur {
 		repo, _, ok := projectpolicy.CutWorkflowImageKey(key)
-		if !ok || projectpolicy.AdmitRepo(published.AllowRepos, repo) {
+		if !ok || projectpolicy.AdmitRepo(published.AllowRepos, repo) || listed[strings.ToLower(repo)] {
 			continue
 		}
 		gone = append(gone, key)
