@@ -134,7 +134,7 @@ The owner approved this map (D4490).
   sentence of the check's own `Fix`. `Fix` keeps its prose for `--json` and `--explain`. `doctorSeeAll` goes: a series whose instances differ
   prints its instances in place (up to 5, then a count and `--explain <id>`).
 - **D4496. `fugaro doctor --explain <id>`** prints that finding's (or series') `Problem` and `Fix` in full, wrapped,
-  and the IDs it matched. No prompt, no network beyond the run itself. The CLI reference
+  under a heading per ID it matched. No prompt, no network beyond the run itself. The CLI reference
   (`website/content/cli-reference.md`) is regenerated for the new flag.
 - **D4497. One renderer.** `--all` and `--security` go through the default renderer: `--security` adds the
   security-class infos and `--all` every info, under the same blocks, folded the same way. `printDoctorChecks` and

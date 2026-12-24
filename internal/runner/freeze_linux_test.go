@@ -270,25 +270,28 @@ func TestFreezeFailsWhenTheRootIsGone(t *testing.T) {
 	}
 }
 
-// A single-threaded process whose timer sends itself SIGCONT and which then
-// spins is on a CPU and never switched out, so the counts alone stay put. The Go
-// runtime's own threads would move them, hence perl.
+// A single-threaded process that was continued and then spins is on a CPU and
+// never switched out, so the counts alone stay put. The Go runtime's own threads
+// would move them, hence perl. The SIGCONT is sent from here, after the freeze:
+// a timer armed by the child can fire before a slow freeze and change nothing.
 func TestFreezeReportsAThreadThatResumedAndIsStillOnACPU(t *testing.T) {
 	perl, err := exec.LookPath("perl")
 	if err != nil {
 		t.Skip("no perl on this machine")
 	}
-	prog := `$|=1; my($c,$s)=@ARGV; my $ev=pack("x8 l l x48",18,0); my $id=pack("l",0);
-syscall($c,0,$ev,$id)==0 or die "timer_create"; $id=unpack("l",$id);
-my $spec=pack("q4",0,0,0,400000000); syscall($s,$id,0,$spec,0)==0 or die "timer_settime";
-print "ready\n"; while(1){}`
-	cmd := exec.Command(perl, "-e", prog, fmt.Sprint(syscall.SYS_TIMER_CREATE), fmt.Sprint(syscall.SYS_TIMER_SETTIME))
-	pid := startReady(t, cmd, "perl spinner")
+	pid := startReady(t, exec.Command(perl, "-e", `$|=1; print "ready\n"; while(1){}`), "perl spinner")
 	resume, err := freezeFence(pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(700 * time.Millisecond)
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); threadStates(t, pid) != "R"; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("thread states after SIGCONT = %q, want R", threadStates(t, pid))
+		}
+	}
 	if err := resume(); !errors.Is(err, errFreezeNotHeld) {
 		t.Fatalf("resume = %v, want errFreezeNotHeld", err)
 	}

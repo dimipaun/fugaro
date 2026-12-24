@@ -1454,12 +1454,17 @@ func doctorOneCommand(fix string) string {
 
 // doctorTailCommand is a bare command that ends a Fix after ": " or ", or "
 // ("review before running: gcloud ..."), or "" when the Fix goes on past it.
-// A bare command that opens a Fix is not taken: nothing marks where it ends.
+// It is the first one: a later one can be text inside the first one's own
+// quoted argument, such as a member name somebody chose. For the same reason a
+// Fix a bare command opens has none; nothing marks where that command ends.
 func doctorTailCommand(fix string) string {
 	at := -1
 	for _, head := range []string{"gcloud ", "fugaro ", selfCommand() + " "} {
+		if strings.HasPrefix(fix, head) {
+			return ""
+		}
 		for _, sep := range []string{": ", ", or "} {
-			if i := strings.LastIndex(fix, sep+head); i != -1 && i+len(sep) > at {
+			if i := strings.Index(fix, sep+head); i != -1 && (at == -1 || i+len(sep) < at) {
 				at = i + len(sep)
 			}
 		}
@@ -1468,11 +1473,20 @@ func doctorTailCommand(fix string) string {
 		return ""
 	}
 	cmd := strings.TrimSuffix(fix[at:], ".")
-	if strings.Contains(cmd, "; ") || strings.Contains(cmd, ". ") || strings.Contains(cmd, ", ") {
+	bare := doctorUnquoted(cmd)
+	if strings.Contains(bare, "; ") || strings.Contains(bare, ". ") || strings.Contains(bare, ", ") {
 		return ""
 	}
 	return cmd
 }
+
+// doctorShellQuoted is a single-quoted argument, or the escaped quote
+// shellword.Quote writes between two of them.
+var doctorShellQuoted = regexp.MustCompile(`\\'|'[^']*'`)
+
+// doctorUnquoted is a command without its quoted arguments, whose punctuation
+// (an IAM condition's) says nothing about where the command ends.
+func doctorUnquoted(cmd string) string { return doctorShellQuoted.ReplaceAllString(cmd, "") }
 
 // doctorIsCommand is a backticked span that is a command a person runs, not a
 // value or a key the prose quotes.

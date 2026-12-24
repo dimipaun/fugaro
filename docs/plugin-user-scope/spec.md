@@ -525,7 +525,7 @@ make the one command true for this reader, and both are U8:
    write that is not the repository's. At user scope the **install half drops the gate**; the gate stays
    for the checkout write U5 adds (the pin's removal), which is also gated by `namesAnotherProject`. The
    same reasoning removes the stage's need for a checkout: outside one it prints the settings snippet and
-   skips (`:51-58`), and **under D949 that snippet has no writer at all** — it was the pin's, offered to a
+   skips (`:81-88`), and **under D949 that snippet has no writer at all** — it was the pin's, offered to a
    repository that wanted it — so the stage drops it and the machine install happens anywhere. **The
    alternative**: keep the gate as it is, and every teammate is sent to `fugaro setup` before their own
    machine's plugin is installed.
