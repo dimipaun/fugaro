@@ -310,6 +310,43 @@ func TestRunsBucketFindingsPassesNoRoleItDoesNotKnow(t *testing.T) {
 	}
 }
 
+// Every project-level role that reaches the bucket, and how: a literal table, so
+// that one leaving its list is seen.
+func TestProjectStorageWritersReadsEveryRole(t *testing.T) {
+	const l, o = "user:l@example.com", "user:o@example.com"
+	want := map[string]string{
+		"roles/iam.roleAdmin": "can add a write to a custom role", "roles/cloudmigration.inframanager": "can change the bucket's settings",
+	}
+	for does, roles := range map[string]string{
+		"writes fugaro/ whatever": `owner editor admin writer backupdr.cloudStorageOperator bigquerymigration.worker cloudbuild.builds.builder
+			clouddeploy.jobRunner cloudmigration.storageaccess cloudtestservice.testAdmin composer.environmentAndStorageObjectAdmin composer.worker
+			config.agent dataflow.admin dataflow.worker dataplex.storageDataOwner dataplex.storageDataWriter dataproc.worker designcenter.admin
+			designcenter.user firebase.admin firebase.developAdmin firebaseapphosting.computeRunner firebaserules.system iam.dataScientist
+			iam.databasesAdmin iam.devOps iam.infrastructureAdmin iam.mlEngineer run.sourceDeveloper`,
+		"can grant a write": "iam.securityAdmin resourcemanager.projectIamAdmin securedlandingzone.bqdwProjectRemediator",
+		"can make a key":    "storage.hmacKeyAdmin storage.editor",
+		"can act as a service account": `iam.admin iam.editor iam.serviceAccountAdmin iam.serviceAccountKeyAdmin iam.serviceAccountTokenCreator
+			iam.workloadIdentityUser assuredoss.admin earthengine.appsPublisher securitycenter.admin`,
+	} {
+		for _, r := range strings.Fields(roles) {
+			want["roles/"+r] = does
+		}
+	}
+	if n := len(projectWriteRoles) + len(projectPolicyRoles) + len(projectKeyRoles) + len(projectActAsRoles) + 2; n != len(want) {
+		t.Errorf("the lists hold %d roles, want %d", n, len(want))
+	}
+	for role, does := range want {
+		p := &crm.Policy{Bindings: []*crm.Binding{{Role: role, Members: []string{l, "user:O@example.com"}}}}
+		if fs := ProjectStorageWriters(p, []string{l, o}, []string{o}); len(fs) != 1 || !strings.Contains(fs[0].Problem, does) {
+			t.Errorf("%s: want one finding that says %q: %+v", role, does, fs)
+		}
+	}
+	p := &crm.Policy{Bindings: []*crm.Binding{{Role: "roles/writer", Members: []string{l}, Condition: &crm.Expr{Title: "t", Expression: "true"}}}}
+	if fs := ProjectStorageWriters(p, []string{l}, nil); len(fs) != 1 || !strings.Contains(fs[0].Problem, "under a condition doctor does not read") {
+		t.Errorf("a conditional grant does not say so: %+v", fs)
+	}
+}
+
 // Google's 21 Cloud Storage roles, as its list had them on 2026-12-24: which
 // ones create, change or delete an object.
 func TestBucketRolesAreGooglesList(t *testing.T) {
@@ -342,9 +379,10 @@ func TestRunsBucketFindingsAdviceFitsTheMember(t *testing.T) {
 		severity           string
 		problem, fix       string
 	}{
-		{"an operator's other role", "roles/storage.admin", a, nil, "warning", "operator " + a + " holds roles/storage.admin", "gcloud "},
+		{"an operator's other role", "roles/storage.admin", a, nil, "warning", "admin " + a + " holds roles/storage.admin", "gcloud "},
 		{"a launcher's hand-made grant", "roles/storage.objectUser", l, nil, "warning", "launcher " + l, "an operator runs fugaro update, which gives a launcher the grants it needs; then: gcloud "},
 		{"a launcher that is a service account", "roles/storage.objectAdmin", sa, nil, "warning", "launcher " + sa, "an operator runs fugaro update"},
+		{"a launcher's objectAdmin", "roles/storage.objectAdmin", l, nil, "warning", "launcher " + l, "an operator runs fugaro update (0.7.0 or later), which replaces the grant; if this stays, somebody added it: gcloud "},
 		{"an unknown role under a condition", "roles/other.viewer", l, odd, "warning", "under a condition", "review the role, or gcloud "},
 		{"a known role under a condition", "roles/storage.objectUser", l, odd, "warning", "under a condition", "gcloud "},
 		{"a deleted account", "roles/storage.objectUser", "deleted:serviceAccount:x@proj-1234.iam.gserviceaccount.com?uid=1", odd, "info", "is deleted", "gcloud "},
@@ -745,7 +783,7 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
 	} {
 		const (
-			person  = "if they start runs, add them (fugaro user grant, or fugaro user add with no Firebase budget); if not: gcloud "
+			person  = "if they start runs, add them (fugaro user grant; with no Firebase budget, fugaro user add), then run fugaro update; if not: gcloud "
 			account = "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: gcloud "
 		)
 		current := title == gcp.LauncherBucketConditionTitle
@@ -759,9 +797,12 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 			{a, "", "", ""},
 			{"serviceAccount:fugaro-ci" + sa, "", "info", account},
 			{"user:x@example.com", "warning", "", person},
-			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", account},
-			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", account},
-			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", account},
+			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", "gcloud "},
+			{"serviceAccount:ci@elsewhere.iam.gserviceaccount.com", "warning", "", account},
+			{"group:g@example.com", "warning", "", account},
+			{"allUsers", "warning", "", "gcloud "},
+			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", "gcloud "},
+			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", "gcloud "},
 		} {
 			p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{tc.member},
 				Condition: &storage.Expr{Title: title, Expression: expression}}}}
@@ -853,7 +894,7 @@ func TestRunsBucketRemovalNamesOneBinding(t *testing.T) {
 		}
 	}
 
-	unsafe := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{"principal://a b"},
+	unsafe := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{"user:a b"},
 		Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}}, {Role: "roles/storage.objectAdmin",
 		Members:   []string{"serviceAccount:" + serviceAccountEmail(CredentialsAccountID, hardeningProject)},
 		Condition: &storage.Expr{Title: "`id`", Expression: "true"}}}}
