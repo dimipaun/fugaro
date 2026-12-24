@@ -53,6 +53,10 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 			// the change unmeasured.
 			continue
 		case r.TestSelection != nil && r.TestSelection.Covered:
+		case r.TestSelection != nil && !r.TestSelection.End:
+			// A loop selection is less than the last verify's, whatever its
+			// scope says.
+			continue
 		case r.Scope == verify.ScopeSince:
 			if recordChain(records, r, base) == nil {
 				continue

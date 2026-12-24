@@ -277,6 +277,8 @@ type Record struct {
 	// lint, which select nothing, and on a test verify whose task named no
 	// scope — every record written before the field existed.
 	ScopeFilter string `json:"scope_filter,omitempty"`
+	// FailedCases is held in memory alone: what the runner selects again.
+	FailedCases []TestCase `json:"-"`
 	// TestSelection is nil for a verify handed no selection.
 	TestSelection *RecordSelection `json:"test_selection,omitempty"`
 
@@ -636,6 +638,11 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
 		}
 		rec.Failures = len(rec.Failed)
+		for _, c := range cases {
+			if c.Failed {
+				rec.FailedCases = append(rec.FailedCases, c)
+			}
+		}
 		if rec.TestSelection = selected; selected != nil && selected.Selected == 0 {
 			rec.Warning = "no tests selected"
 		}

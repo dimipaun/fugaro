@@ -134,24 +134,12 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 	return &reg
 }
 
-// failedTestFiles are the test files of the cases this run's verifies failed.
+// failedTestFiles are the test files of the cases this run's verifies failed,
+// from the records in memory: the agent can write the cases files.
 func (r *run) failedTestFiles() []string {
 	var failed []verify.TestCase
-	left := int64(maxHistoryCaseBytes)
 	for _, rec := range r.runnerVerifyRecords() {
-		if rec.Kind != verify.KindTest || rec.Failures == 0 {
-			continue
-		}
-		cases, n, err := verify.Cases(r.d.StateDir, rec.N, left)
-		left -= n
-		if err != nil {
-			continue
-		}
-		for _, c := range cases {
-			if c.Failed {
-				failed = append(failed, c)
-			}
-		}
+		failed = append(failed, rec.FailedCases...)
 	}
 	if len(failed) == 0 {
 		return nil
@@ -176,7 +164,12 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 	if _, reason := r.checkStagePool(ctx, selectorStage); reason != "" {
 		return refused(reason)
 	}
-	ctx, cancel := context.WithTimeout(ctx, selectorTimeout)
+	// Never into the finalize reserve.
+	deadline, _ := r.budget.StepDeadline(selectorTimeout)
+	if !r.budget.Now().Before(deadline) {
+		return refused("only the finalize reserve is left")
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	start := r.d.Now()
 	answer, err := r.DirectCall(ctx, selectorStage, StepCall{

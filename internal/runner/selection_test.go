@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -194,5 +196,124 @@ func TestSelectionFromBase(t *testing.T) {
 	branch := &config.TestSelection{}
 	if got := f.r.baseTestSelection(context.Background(), "app", "main", branch); got != nil {
 		t.Fatalf("selection = %+v from a base with no fugaro.yaml", got)
+	}
+}
+
+// narrowLoop leaves the loop budget room for one of two files beside changed
+// sources and the last verify's room for both, then verifies the loop as the
+// agent's --final would (scope run).
+func narrowLoop(t *testing.T) (*servedFixture, string, verify.Record) {
+	t.Helper()
+	f, _ := selectedServed(t)
+	dir := t.TempDir()
+	fail := filepath.Join(dir, "fail")
+	f.r.verifySettings.Test = `if [ -f ` + fail + ` ]; then mkdir -p r; echo '<testsuite' > r/x.xml; exit 1; fi`
+	f.r.verifySettings.Reports = []string{"r/*.xml"}
+	f.write(t, ".gitignore", "r/\n")
+	f.write(t, "a_test.go", "package x\n")
+	f.write(t, "b_test.go", "package x\n")
+	testutil.Git(t, f.repo, "add", "-A")
+	testutil.Git(t, f.repo, "commit", "-qm", "tests")
+	f.r.verifySettings.BaseSHA = strings.TrimSpace(testutil.Git(t, f.repo, "rev-parse", "HEAD"))
+	f.write(t, "a.go", "package x\n")
+	f.write(t, "b.go", "package x\n")
+	testutil.Git(t, f.repo, "add", "-A")
+	testutil.Git(t, f.repo, "commit", "-qm", "sources")
+	f.r.wf.TestSelection.LoopBudget.Duration = 5 * time.Second
+	if resp, err := f.ask(verify.Request{Kind: verify.KindTest, Final: true}); err != nil || resp.Error != "" {
+		t.Fatalf("%+v, %v", resp, err)
+	}
+	rec := f.r.runnerVerifyRecords()[0]
+	if !rec.Passed || rec.Scope != verify.ScopeRun || rec.TestSelection.Selected != 1 {
+		t.Fatalf("loop record = %+v, %+v", rec, rec.TestSelection)
+	}
+	return f, fail, rec
+}
+
+// TestSelectionLoopIsNeverTheLastVerify: a passing loop record of scope run
+// verifies nothing when the last verify leaves no record.
+func TestSelectionLoopIsNeverTheLastVerify(t *testing.T) {
+	for name, noEnd := range map[string]func(f *servedFixture, fail string){
+		"only the reserve is left": func(f *servedFixture, _ string) { f.r.budget.Start = time.Now().Add(-2 * time.Hour) },
+		"malformed report": func(_ *servedFixture, fail string) {
+			if err := os.WriteFile(fail, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, fail, rec := narrowLoop(t)
+			noEnd(f, fail)
+			f.r.finalVerify(context.Background())
+			if n := len(f.r.runnerVerifyRecords()); n != 1 || f.r.rec.FinalVerifyReused != 0 {
+				t.Fatalf("records %d, reused %d", n, f.r.rec.FinalVerifyReused)
+			}
+			if got := latestVerifiedTest(f.r.runnerVerifyRecords(), rec.HeadSHA, f.r.frozenBase()); got != nil {
+				t.Fatalf("latest = %+v", got)
+			}
+		})
+	}
+}
+
+// TestSelectionLargerEndListRuns: passing part of the last verify's list on the
+// same commit does not skip it.
+func TestSelectionLargerEndListRuns(t *testing.T) {
+	f, _, loop := narrowLoop(t)
+	f.r.finalVerify(context.Background())
+	recs := f.r.runnerVerifyRecords()
+	if len(recs) != 2 || f.r.rec.FinalVerifyReused != 0 || recs[1].HeadSHA != loop.HeadSHA || recs[1].TestSelection.Selected != 2 {
+		t.Fatalf("reused %d, records %+v", f.r.rec.FinalVerifyReused, recs)
+	}
+}
+
+// TestSelectionStaysOutOfTheReserve: no selector call once only the finalize
+// reserve is left, and the selection is rules 1-3.
+func TestSelectionStaysOutOfTheReserve(t *testing.T) {
+	f, _ := selectedServed(t)
+	f.r.budget.Start = time.Now().Add(-2 * time.Hour)
+	got := f.r.selectTests(context.Background(), f.r.verifySettings.BaseSHA, true)
+	if f.r.tests.calls != 0 || !slices.Equal(got.Files, []string{"new_test.go"}) {
+		t.Fatalf("calls = %d, files %v", f.r.tests.calls, got.Files)
+	}
+}
+
+// TestSelectionKeepsFailuresInMemory: deleting the cases files drops no known
+// failure from the last verify's list.
+func TestSelectionKeepsFailuresInMemory(t *testing.T) {
+	f, _ := selectedServed(t)
+	f.r.verifySettings.Test = `mkdir -p r; echo '<testsuite><testcase classname="x" name="t" file="other_test.go"><failure message="boom"/></testcase></testsuite>' > r/x.xml; exit 1`
+	f.r.verifySettings.Reports = []string{"r/*.xml"}
+	f.r.verifySettings.TestHistory = true
+	if rec := f.verify(t); rec.Passed {
+		t.Fatal("the verify passed")
+	}
+	if err := os.RemoveAll(filepath.Join(f.r.d.StateDir, "verify-cases")); err != nil {
+		t.Fatal(err)
+	}
+	got := f.r.selectTests(context.Background(), f.r.verifySettings.BaseSHA, true)
+	if !slices.Contains(got.Files, "other_test.go") {
+		t.Fatalf("files = %v", got.Files)
+	}
+}
+
+// TestSelectionBaseWins: the base branch's budgets, not the branch's.
+func TestSelectionBaseWins(t *testing.T) {
+	testutil.IsolateGit(t)
+	files := testutil.FixtureFiles(t)
+	files["fugaro.yaml"] = strings.Replace(files["fugaro.yaml"], "    secrets:\n", "    test_selection: { loop_budget: 1m, final_budget: 2m }\n    secrets:\n", 1)
+	remote := testutil.NewRemote(t, files)
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "repo")
+	testutil.Git(t, parent, "clone", "--quiet", remote, dir)
+	repo, err := gitops.Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &run{repo: repo, spec: &task.Spec{}, d: Deps{Log: slog.New(slog.DiscardHandler)}}
+	branch := &config.TestSelection{}
+	branch.LoopBudget.Duration = 9 * time.Minute
+	got := r.baseTestSelection(context.Background(), "app", "main", branch)
+	if got == nil || got.LoopBudget.Duration != time.Minute || got.FinalBudget.Duration != 2*time.Minute {
+		t.Fatalf("selection = %+v", got)
 	}
 }
