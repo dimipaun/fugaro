@@ -5,13 +5,16 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -478,7 +481,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		item, stored, what string
 	}{
 		{spec.Brief, ts.Task, "task text"},
-		{spec.Title, ts.Title, "title"},
+		{launchTitle(spec.Title), ts.Title, "title"},
 		{spec.PlanTask, ts.PlanTask, "plan task"},
 		{spec.RigorTier, string(ts.Tier), "rigor tier"},
 		{spec.External, storedTicket, "external ticket"},
@@ -790,6 +793,15 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	return ts.Task, nil
 }
 
+// launchTitle is an item's title cut to what a task holds: an item keeps more
+// (orchestrator.MaxTitleRunes), and an uncut one is a launch refused for ever.
+func launchTitle(title string) string {
+	if utf8.RuneCountInString(title) <= task.MaxTitleRunes {
+		return title
+	}
+	return strings.TrimSpace(safetext.Clip(title, task.MaxTitleRunes))
+}
+
 // prepare is everything a launch does before it starts anything, and it is a
 // step of its own because that is where a daemon can die: the task is the
 // stored record of the attempt, and a crash between storing it and starting
@@ -814,7 +826,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// the rigor mode: a daemon declares no paths and asks for no mode, so the
 	// run resolves its rigor from the configuration alone, which is what a
 	// launch nobody typed can honestly say.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: spec.Title, planTask: spec.PlanTask}
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask}
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
