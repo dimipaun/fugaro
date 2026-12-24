@@ -787,6 +787,8 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	switch {
 	case errors.Is(err, runstore.ErrNotFound):
 		return "", nil
+	case errors.Is(err, runstore.ErrCorrupt):
+		return "", &orchestrator.ItemRefused{Err: userErr("%v", err)}
 	case err != nil:
 		return "", remote(err)
 	}
@@ -835,9 +837,10 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	if err != nil {
 		return "", nil, err
 	}
+	// The run id is given, so all this can refuse is what the task says.
 	slug, ts, err := buildAttemptSpec(plan, o, brief)
 	if err != nil {
-		return "", nil, err
+		return "", nil, &orchestrator.ItemRefused{Err: err}
 	}
 	// The item's external id, which no flag carries and only this launch
 	// writes: it is the ticket the item came from, and the pull request of a
