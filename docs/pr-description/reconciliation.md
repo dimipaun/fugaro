@@ -1,6 +1,6 @@
 # The pull request description is Fugaro's: reconciliation
 
-Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findings F1–F27, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findings F1–F29, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 ## Assumptions
 
@@ -42,11 +42,13 @@ Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findin
 - **F20 (Gap, review round 1).** Where the host cannot tell Fugaro's comments apart (a Bitbucket repository access token), no URL can be trusted and a retried execution cannot see its first brief. The task line then names the comment without a link, and a retry may post twice, as `reportPosted` already accepts.
 - **F21 (Gap, review round 1).** `inlineText` cuts at `maxStatusText` (200 runes), too short for two sentences: its cut becomes a parameter.
 - **F22 (Gap, review round 1).** Follow-up instructions were never a comment before, so an `@name` in them would start to notify. → D5076
-- **F23 (Gap, review round 2).** Even after bootstrap a follow-up can end with nothing written to its pull request: a release bump still waiting (`releaseBump`, retried every 15 minutes with the item's whole brief), a failed preflight, a rebase run, a clean check gate. A follow-up's brief is posted just before its first agent stage; a run with none leaves it to finalize.
+- **F23 (Gap, review round 2).** Even after bootstrap a follow-up can end with nothing written to its pull request: a release bump still waiting (`releaseBump`, retried every 15 minutes with the item's whole brief), a failed preflight, a rebase run. A follow-up's brief is posted just before its first agent stage; a run with none leaves it to finalize.
 - **F24 (Gap, review round 2).** `runstore.Summary` carries the same `PRRef`, and `schemas/run-summary.schema.json` allows no unknown field in it. The new digest goes in both schemas. `DecodeSummary` is strict, so an older CLI falls back to reading the run's own objects: slower, still correct.
 - **F25 (Gap, review round 2).** `pr.md` from an earlier run can sit in a reused `--state-dir` until `clearStateDir`. Nothing is stored before that.
 - **F26 (Gap, review round 2).** `settleWith` returns early for a follow-up whose description has no status section. The pending line is swapped before that return.
 - **F27 (amends the spec, review round 2).** The spec says a resume whose pull request exists posts no brief. If the paused run's post failed, nobody would ever post it, so a resume posts when it can see that the brief is missing.
+- **F28 (Gap, review round 3).** On Bitbucket a comment listing calls `GET /user` first, which the stand-in API in `internal/cli/shared_job_e2e_test.go` refuses. T2 changes it and runs that package's end-to-end tests.
+- **F29 (Gap, review round 3).** An agent may write its account right after the summary with no heading between them. Only the first paragraph under `## Task` is the summary; the rest stays in the account.
 
 ## Decisions
 

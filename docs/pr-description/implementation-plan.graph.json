@@ -90,7 +90,8 @@
           "internal/runner/prflow.go",
           "internal/runner/runner.go",
           "internal/runner/*_test.go",
-          "internal/e2e/*_test.go"
+          "internal/e2e/*_test.go",
+          "internal/cli/shared_job_e2e_test.go"
         ]
       }
     },
@@ -112,7 +113,8 @@
           "internal/runner/testdata/prbody_*.md",
           "internal/e2e/*_test.go",
           "schemas/run-summary.schema.json",
-          "schemas/schemas_test.go"
+          "schemas/schemas_test.go",
+          "internal/runner/testdata/spend_accuracy_result.golden.json"
         ]
       }
     },
