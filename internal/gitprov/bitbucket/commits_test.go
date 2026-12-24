@@ -463,6 +463,17 @@ func TestTreeRefusesMoreFilesThanItsLimit(t *testing.T) {
 	}
 }
 
+// TestTreeRefusesAPageWithNoValues: an empty body is not a last page.
+func TestTreeRefusesAPageWithNoValues(t *testing.T) {
+	for _, body := range []string{"", "{}"} {
+		f := newCommitsServer(t)
+		f.routes[srcBase+"ci/?pagelen=100&max_depth=100"] = commitsReply{status: 200, ctype: "application/json", body: body}
+		if files, err := f.provider(t).Tree(ctx, "ci", commitSHA, gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 10}); err == nil {
+			t.Errorf("Tree on a page %q = %v, want it refused", body, files)
+		}
+	}
+}
+
 // TestTreeRefusesAPathOutsideTheRepository: a path this read must not carry
 // into an API path is refused before any request — this server holds no route
 // for one, and the record of the requests is what says none was made.
