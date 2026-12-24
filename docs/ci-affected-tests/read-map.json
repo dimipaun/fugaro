@@ -22105,6 +22105,7 @@
         "internal/claudeplugin/**",
         "internal/cli/**",
         "internal/cli/followup.go",
+        "internal/cli/orchestrator_followup.go",
         "internal/cli/orchestrator_launcher.go",
         "internal/cli/orchestrator_runlister.go",
         "internal/cli/plan_status.go",

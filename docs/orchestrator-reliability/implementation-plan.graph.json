@@ -1,6 +1,6 @@
 {
  "schema_version": 3,
- "plan": "orchestrator-reliability",
+ "plan": "docs/orchestrator-reliability/implementation-plan.md",
  "stream": "cli",
  "nodes": [
   {
