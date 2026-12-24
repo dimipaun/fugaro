@@ -246,6 +246,7 @@ var exemptListings = map[string]exemptListing{
 // than hiding them behind the word "listing".
 var exemptAnswers = map[string]string{
 	"tests filter":               "prints the go test package and -run lines a test command reads",
+	"tests report":               "prints one period's test selection figures: the answer itself, as text or a document under --json",
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
 	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
