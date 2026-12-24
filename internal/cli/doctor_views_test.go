@@ -5,12 +5,14 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 )
 
 func emitDoctorText(t *testing.T, o doctorOutput, asJSON bool, v doctorView) (string, error) {
@@ -49,12 +51,12 @@ func TestDoctorExplain(t *testing.T) {
 		t.Errorf("explain printed more than the finding:\n%s", out)
 	}
 
-	// The series name matches every instance, and the IDs it matched are listed.
+	// The series name matches every instance, each under its own heading.
 	out, err = emitDoctorText(t, o, false, doctorView{explain: "runs-bucket-iam"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "runs-bucket-iam-1, runs-bucket-iam-2") || !strings.Contains(out, "second grant") {
+	if !strings.Contains(out, "==> runs-bucket-iam-1  [") || !strings.Contains(out, "==> runs-bucket-iam-2  [") || !strings.Contains(out, "second grant") {
 		t.Errorf("series explain misses an instance:\n%s", out)
 	}
 
@@ -125,12 +127,52 @@ func TestDoctorExplainInAnAgentSessionIsText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out, "matched: cli-version") || json.Valid([]byte(out)) {
+	if !strings.Contains(out, "==> cli-version  [") || json.Valid([]byte(out)) {
 		t.Errorf("explain in an agent session is not the finding's text:\n%s", out)
 	}
 
 	out, _, _ = execute(t, "doctor", "--offline", "--explain", "cli-version", "--json")
 	if !json.Valid([]byte(out)) {
 		t.Errorf("an explicit --json must still print the document:\n%s", out)
+	}
+}
+
+func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
+	fix := "gcloud storage buckets remove-iam-policy-binding gs://fugaro-runs-fugaro-sandbox --member=serviceAccount:" +
+		strings.Repeat("x", 100) + "@fugaro-sandbox.iam.gserviceaccount.com --role=roles/storage.objectAdmin --all"
+	checks := append(findingChecks([]infra.BucketFinding{{Severity: "warning", Problem: strings.Repeat("word ", 60) + "end", Fix: fix}}),
+		doctorCheck{ID: "broken", Problem: "it broke", Fix: "to put it right on this machine, in your own terminal, run `fugaro update --project sandbox`, then look again"},
+		doctorCheck{ID: "noted", Severity: "info", Problem: "a note"})
+	explain := func(id string) string {
+		var buf bytes.Buffer
+		if err := printDoctorExplain(&buf, checks, id); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+
+	series := explain("runs-bucket-iam")
+	for _, want := range []string{"\n==> runs-bucket-iam-1  [security]\nWarning: word", "word end\nFix:\n  " + fix + "\n"} {
+		if !strings.Contains(series, want) {
+			t.Errorf("explain lacks %q:\n%s", want, series)
+		}
+	}
+	if got := explain("broken"); !strings.Contains(got, "Error: it broke\n") || !strings.Contains(got, "`fugaro update --project sandbox`,") {
+		t.Errorf("an error lost its label or its command was broken:\n%s", got)
+	}
+	if got := explain("noted"); !strings.Contains(got, "]\na note\n") {
+		t.Errorf("an info line carries a label:\n%s", got)
+	}
+	if strings.Contains(series, "\x1b") {
+		t.Errorf("a pipe got colour:\n%q", series)
+	}
+
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	old := writerIsTerminal
+	writerIsTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() { writerIsTerminal = old })
+	if got := explain("broken"); !strings.Contains(got, "\x1b[36m`fugaro update --project sandbox`\x1b[0m") {
+		t.Errorf("the command is not coloured on a terminal:\n%q", got)
 	}
 }

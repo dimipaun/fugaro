@@ -2,6 +2,7 @@ package infra
 
 import (
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -477,5 +478,57 @@ func TestJobTokenGrantAdviceIsProjectWide(t *testing.T) {
 				t.Fatalf("fix = %q, want fugaro update with no release, checkout or repository", f)
 			}
 		})
+	}
+}
+
+// The credentials service's and the build identity's own grants are the
+// installation's: a removal printed for one breaks it. Anything that differs
+// from the module's grant is still a finding.
+func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.T) {
+	const b = "fugaro-runs-proj-1234"
+	module, err := os.ReadFile("../../deploy/terraform/gcp/modules/installation/credentials.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(module), `"`+credentialsRunsConditionTitle+`"`) {
+		t.Errorf("credentials.tf does not title its grant %q", credentialsRunsConditionTitle)
+	}
+	type grant struct{ role, member, title, expression, description string }
+	warnings := func(g grant) (n int) {
+		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: g.role, Members: []string{g.member},
+			Condition: &storage.Expr{Title: g.title, Expression: g.expression, Description: g.description}}}}
+		for _, f := range RunsBucketFindings(p, b, hardeningProject, nil, nil) {
+			if f.Severity == "warning" {
+				n++
+			}
+		}
+		return n
+	}
+	creds := grant{"roles/storage.objectAdmin", "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com",
+		"fugaro-credentials-run-roots", tf.CredentialsRunsCondition(b), ""}
+	build := grant{"roles/storage.objectCreator", "serviceAccount:fugaro-build-identity@proj-1234.iam.gserviceaccount.com",
+		"fugaro-mirror-fugaro-build-identity", gcp.MirrorCondition(b), ""}
+	for _, own := range []grant{creds, build} {
+		if n := warnings(own); n != 0 {
+			t.Errorf("the installation's own grant is a finding: %+v", own)
+		}
+		for name, change := range map[string]func(*grant){
+			"another role":      func(g *grant) { g.role = "roles/storage.admin" },
+			"another account":   func(g *grant) { g.member = "serviceAccount:fugaro-acme@proj-1234.iam.gserviceaccount.com" },
+			"another project":   func(g *grant) { g.member = strings.Replace(g.member, "proj-1234", "proj-9999", 1) },
+			"another title":     func(g *grant) { g.title += "x" },
+			"a wider condition": func(g *grant) { g.expression += " || true" },
+			"a description":     func(g *grant) { g.description = "x" },
+		} {
+			g := own
+			change(&g)
+			if n := warnings(g); n != 1 {
+				t.Errorf("%s: %d warnings, want 1: %+v", name, n, g)
+			}
+		}
+	}
+	creds.expression, build.expression = build.expression, creds.expression
+	if warnings(creds) != 1 || warnings(build) != 1 {
+		t.Error("one account's condition is accepted on the other's grant")
 	}
 }

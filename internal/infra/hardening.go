@@ -55,6 +55,25 @@ func fugaroAccountRE(project string) *regexp.Regexp {
 	return regexp.MustCompile(`^serviceAccount:fugaro-[a-z0-9-]+@` + regexp.QuoteMeta(project) + `\.iam\.gserviceaccount\.com$`)
 }
 
+// credentialsRunsConditionTitle is the title credentials.tf gives the
+// credentials service's write grant.
+const credentialsRunsConditionTitle = "fugaro-credentials-run-roots"
+
+// installationWriteGrant reports whether bd is, byte for byte, one of the two
+// grants beside objectUser the installation module writes on the runs bucket:
+// the credentials service's (credentials.tf) and the build identity's on the
+// mirror (build_identity.tf). Removing either breaks the installation.
+func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project string) bool {
+	if bd.Condition == nil {
+		return false
+	}
+	got := [...]string{bd.Role, member, bd.Condition.Title, bd.Condition.Expression, bd.Condition.Description}
+	return got == [...]string{"roles/storage.objectAdmin", "serviceAccount:" + serviceAccountEmail(CredentialsAccountID, project),
+		credentialsRunsConditionTitle, tf.CredentialsRunsCondition(bucket), ""} ||
+		got == [...]string{"roles/storage.objectCreator", "serviceAccount:" + serviceAccountEmail(BuildIdentityAccountID, project),
+			gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(bucket), ""}
+}
+
 // RunsBucketFindings reads the runs bucket's policy against the 0.7.0 end
 // state. With launchers and operators unknown (both empty), an unconditioned
 // writer is info, never a warning. project pins which service accounts this
@@ -113,6 +132,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					Fix:     "an operator runs fugaro update (" + sealRelease + " or later), which replaces the grant"})
 			case bd.Condition != nil && fugaroAccountMember.MatchString(m) && bd.Role == "roles/storage.objectUser":
 				// A job or build account under its own prefixes (the guard checks the shape).
+			case installationWriteGrant(bd, m, bucket, project):
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
