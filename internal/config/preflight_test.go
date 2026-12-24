@@ -49,7 +49,9 @@ func TestPreflightLayerKey(t *testing.T) {
 		t.Error("the schema refuses the key the decoder reads")
 	}
 	for _, tc := range []struct{ text, want string }{
-		{"preflight: git lfs version\n", "cannot unmarshal"},
+		{"preflight: git lfs version\n", "preflight: must be a list of commands"},
+		{"preflight: 1\n", "preflight: must be a list of commands"},
+		{"preflight: {a: ~}\n", "preflight: must be a list of commands"},
 		{"preflight: [a, \"  \"]\n", "preflight[1]"},
 		{"preflight: [a, ~]\n", "preflight[1]"},
 		{"defaults:\n  preflight: [a]\n", "defaults.preflight"},

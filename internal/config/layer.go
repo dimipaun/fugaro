@@ -822,7 +822,12 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 	}
 	ps = append(ps, valueProblems("", doc.Content[0])...)
 	// The decoder drops a null list item, which would drop a check in silence.
-	if items := mappingValue(doc.Content[0], "preflight"); items != nil {
+	// The decoder's own refusal of a non-list names no key.
+	if items := mappingValue(doc.Content[0], "preflight"); items != nil && items.ShortTag() != "!!null" {
+		if items.Kind != yaml.SequenceNode {
+			ps = append(ps, Problem{Path: "preflight", Message: "must be a list of commands"})
+			items = &yaml.Node{}
+		}
 		for i, v := range items.Content {
 			if v.ShortTag() == "!!null" {
 				ps = append(ps, Problem{Path: fmt.Sprintf("preflight[%d]", i), Message: "must be a non-empty command"})
