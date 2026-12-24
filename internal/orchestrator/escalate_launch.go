@@ -294,6 +294,9 @@ func (c *cycle) ladderItem(ctx context.Context, id string, blocked map[string]bo
 		// declared for a run that is not an attempt, so an item with one under
 		// way reads exactly like an idle one — and the same reading covers the
 		// cycle a daemon's crash left with the launch and not the write (G4).
+		// It is counted as a wait, or a long run would read as a cycle that did
+		// nothing and reach the breaker.
+		c.rep.Waited++
 		return nil
 	}
 	step, reason := escalation.Decide(ladderFacts(c.state, w, read, blocked[w.ID]), c.tick.Ladder.Thresholds)

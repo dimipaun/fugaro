@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -169,6 +170,10 @@ func (c *cycle) upstream(ctx context.Context) error {
 			ops = append(ops, Op{Op: OpWorkItemUpsert, WorkItem: &op})
 		}
 	}
+	if c.nodeCross == nil {
+		c.nodeCross = map[int]crossPhases{}
+	}
+	c.nodeCross[c.at] = maps.Clone(c.cross)
 	if len(ops) == 0 {
 		return nil
 	}

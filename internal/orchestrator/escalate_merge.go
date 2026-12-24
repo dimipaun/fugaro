@@ -152,9 +152,9 @@ func (s BeyondSeams) beyond(ctx context.Context, item WorkItem, step escalation.
 		// A run of the ladder's is under way for this item and has not
 		// reported. What it answers with is the next cycle's, and acting over
 		// it would judge a head that run's own push may be about to move. The
-		// wait is the run's and not this hook's — the executor reads a ladder
-		// run that has not reported before it calls any hook at all (ladderItem)
-		// — so there is nothing here for the cycle's count to carry.
+		// wait is the run's and not this hook's — the executor reads and counts a
+		// ladder run that has not reported before it calls any hook at all
+		// (ladderItem) — so there is nothing here for the cycle's count to carry.
 		return LadderIdle, nil
 	}
 	switch step.Rung {
