@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -92,14 +93,7 @@ func TestTestHistoryRealFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := h.bucket.ReadAll(context.Background(), "runs/"+repoSlug+"/"+runID+"/tests.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var res testreg.RunResult
-	if err := json.Unmarshal(data, &res); err != nil {
-		t.Fatal(err)
-	}
+	res := readHistory(t, h)
 	if len(res.Files) != 1 || !res.Files[0].Failed || res.Files[0].Flaky {
 		t.Fatalf("files = %+v, want one real failure", res.Files)
 	}
@@ -140,4 +134,81 @@ func TestTestHistoryWriteFails(t *testing.T) {
 	if !strings.Contains(logs.String(), "test history not saved") {
 		t.Fatalf("no warning:\n%s", logs.String())
 	}
+}
+
+// A report that lists a case failed and then passed is a rerun: flaky, on a
+// dirty tree too.
+func TestTestHistoryRerunInOneReport(t *testing.T) {
+	h := historyHarness(t, true)
+	h.deps.Bucket = blobx.Wrap(h.bucket)
+	_, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, `cp test.sh test.sh.orig && printf '%s\n' 'mkdir -p build/test-results' 'echo "<testsuite><testcase file=\"suite_test.sh\" name=\"a\"><failure/></testcase><testcase file=\"suite_test.sh\" name=\"a\"/></testsuite>" > build/test-results/TEST-suite.xml' > test.sh`)
+		verifyTest(t, ctx, req)
+		shell(t, req, "mv test.sh.orig test.sh")
+		return implement("feature")(t, ctx, req)
+	}, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := readHistory(t, h)
+	if len(res.Files) != 1 || res.Files[0].Failed || !res.Files[0].Flaky {
+		t.Fatalf("files = %+v, want flaky only", res.Files)
+	}
+}
+
+// A cases file the agent forged over the cap warns, and the run ends ready.
+func TestTestHistoryForgedCases(t *testing.T) {
+	h := historyHarness(t, true)
+	h.deps.Bucket = blobx.Wrap(h.bucket)
+	var logs bytes.Buffer
+	h.deps.Log = runner.NewLogger(&logs)
+	start := time.Now()
+	rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := implement("feature")(t, ctx, req)
+		// Sparse: over the cap without the disk.
+		if err := os.Truncate(filepath.Join(envValue(req.Env, "FUGARO_STATE_DIR"), "verify-cases", "0001.json"), 65<<20); err != nil {
+			t.Fatal(err)
+		}
+		return res, err
+	}, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeReady || time.Since(start) > time.Minute {
+		t.Fatalf("outcome = %s (%q) after %s", rec.Outcome, rec.Reason, time.Since(start))
+	}
+	if !strings.Contains(logs.String(), "over the size limit") {
+		t.Fatalf("no warning:\n%s", logs.String())
+	}
+}
+
+// A challenger arm repeats its pair's run: it writes no history.
+func TestTestHistoryShadow(t *testing.T) {
+	cfg := strings.Replace(armCfg(t), "    secrets:\n", "    test_selection: { loop_budget: 1m, final_budget: 2m }\n    secrets:\n", 1)
+	g, _ := armGW(t, cfg, "50", challengerModel, armLayer)
+	g.deps.Bucket = blobx.Wrap(g.bucket)
+	if _, err := g.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if recs, err := verify.Records(g.deps.StateDir); err != nil || len(recs) == 0 {
+		t.Fatalf("no verify ran: %v", err)
+	}
+	for _, key := range []string{"runs/" + repoSlug + "/" + runID + "/tests.json", "cache2/" + repoSlug + "/_tests/pending/" + runID + ".json"} {
+		if ok, err := g.bucket.Exists(context.Background(), key); err != nil || ok {
+			t.Errorf("%s written by a challenger arm (%v, %v)", key, ok, err)
+		}
+	}
+}
+
+func readHistory(t *testing.T, h *harness) testreg.RunResult {
+	t.Helper()
+	data, err := h.bucket.ReadAll(context.Background(), "runs/"+repoSlug+"/"+runID+"/tests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res testreg.RunResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
 }

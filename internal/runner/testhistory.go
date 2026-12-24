@@ -2,38 +2,111 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/testreg"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
+// maxHistoryCaseBytes caps the cases files one run's history reads: the agent
+// can write them, and any number of records.
+const maxHistoryCaseBytes = 64 << 20
+
 // recordTestHistory writes what this run's verifies, the agent's included, saw
 // of each test file (D5008). It only reports: the agent can write every input,
-// and nothing here is trusted by this run. A failure warns and no more.
+// and nothing here is trusted by this run. It waits at most recordWriteTimeout,
+// and a failure warns and no more.
 func (r *run) recordTestHistory(ctx context.Context) {
 	// A challenger arm repeats its pair's run; counting it would count twice.
 	if r.shadow || r.d.Bucket == nil || r.verifySettings == nil || !r.verifySettings.TestHistory {
 		return
 	}
-	records, err := r.verifyRecords()
+	// Everything the goroutine needs is copied here: it may outlive this call.
+	secrets := slices.Clone(r.secretList())
+	h := testHistory{
+		// Reads only the state directory and the mutex-held records.
+		records:  r.verifyRecords,
+		stateDir: r.d.StateDir,
+		root:     r.d.WorkDir,
+		redact:   func(s string) string { return agent.Redact(s, secrets) },
+		log:      r.d.Log,
+		store:    testreg.BucketStore{Bucket: r.d.Bucket, Slug: r.d.Store.Slug()},
+		res:      testreg.RunResult{Run: r.rec.RunID, At: r.d.Now().UTC()},
+	}
+	if r.rec.PR != nil {
+		h.res.PR = r.rec.PR.Number
+	}
+	if r.rec.ChangedFiles != nil {
+		for _, p := range r.rec.ChangedFiles.Paths {
+			h.res.Changed = append(h.res.Changed, h.redact(p))
+		}
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				done <- fmt.Errorf("panic: %v", p)
+			}
+		}()
+		done <- h.save(wctx)
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-wctx.Done():
+		err = wctx.Err()
+	}
 	if err != nil {
-		r.warnTestHistory(err)
-		return
+		h.warn(err)
+	}
+}
+
+// testHistory is what saving a run's history reads, none of it the run itself.
+type testHistory struct {
+	records        func() ([]verify.Record, error)
+	stateDir, root string
+	redact         func(string) string
+	log            *slog.Logger
+	store          testreg.BucketStore
+	res            testreg.RunResult
+}
+
+func (h testHistory) warn(err error) {
+	h.log.Warn("test history not saved", "err", safetext.OneLine(h.redact(err.Error())))
+}
+
+func (h testHistory) save(ctx context.Context) error {
+	records, err := h.records()
+	if err != nil {
+		return err
 	}
 	var runs []verifyCases
+	left := int64(maxHistoryCaseBytes)
+	seen := map[int]bool{}
 	for _, rec := range records {
-		if rec.Kind != verify.KindTest {
+		// A record's number is what its file says, so one may repeat.
+		if rec.Kind != verify.KindTest || seen[rec.N] {
 			continue
 		}
-		cases, err := verify.Cases(r.d.StateDir, rec.N)
+		seen[rec.N] = true
+		cases, n, err := verify.Cases(h.stateDir, rec.N, left)
+		left -= n
 		if err != nil {
-			r.warnTestHistory(err)
+			h.warn(err)
+			if errors.Is(err, verify.ErrCasesTooBig) {
+				break
+			}
 			continue
 		}
 		if len(cases) > 0 {
@@ -41,31 +114,17 @@ func (r *run) recordTestHistory(ctx context.Context) {
 		}
 	}
 	if len(runs) == 0 {
-		return
+		return nil
 	}
-	files, unmapped := fileResults(r.d.WorkDir, runs)
+	files, unmapped := fileResults(h.root, runs)
 	for i := range files {
-		files[i].Path = r.redact(files[i].Path)
+		files[i].Path = h.redact(files[i].Path)
 	}
 	if unmapped > 0 {
-		r.d.Log.Info("test cases that map to no test file are not in the history", "count", unmapped)
+		h.log.Info("test cases that map to no test file are not in the history", "count", unmapped)
 	}
-	res := testreg.RunResult{Run: r.rec.RunID, At: r.d.Now().UTC(), Files: files}
-	if r.rec.PR != nil {
-		res.PR = r.rec.PR.Number
-	}
-	if r.rec.ChangedFiles != nil {
-		res.Changed = r.redactAll(r.rec.ChangedFiles.Paths)
-	}
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
-	defer cancel()
-	if err := (testreg.BucketStore{Bucket: r.d.Bucket, Slug: r.d.Store.Slug()}).Record(wctx, res); err != nil {
-		r.warnTestHistory(err)
-	}
-}
-
-func (r *run) warnTestHistory(err error) {
-	r.d.Log.Warn("test history not saved", "err", safetext.OneLine(r.redact(err.Error())))
+	h.res.Files = files
+	return h.store.Record(ctx, h.res)
 }
 
 // verifyCases is one test verify and the cases its reports held.
@@ -75,8 +134,9 @@ type verifyCases struct {
 }
 
 // fileResults folds every verify's cases into one row per test file. A case
-// that both failed and passed on one commit with a clean tree is flaky; any
-// other failure is real, one a later commit fixed included.
+// is flaky if it failed and then passed within one report, or both failed and
+// passed on one commit with a clean tree; any other failure is real, one a
+// later commit fixed included.
 func fileResults(root string, runs []verifyCases) (out []testreg.FileResult, unmapped int) {
 	type at struct{ sha, id string }
 	passed, failed := map[at]bool{}, map[at]bool{}
@@ -116,6 +176,16 @@ func fileResults(root string, runs []verifyCases) (out []testreg.FileResult, unm
 	for _, v := range runs {
 		// One execution of each case: a report may list a case twice.
 		took := map[string]time.Duration{}
+		bad, rerun := map[string]bool{}, map[string]bool{}
+		for _, c := range v.cases {
+			switch {
+			case c.Skipped:
+			case c.Failed:
+				bad[c.ID] = true
+			case bad[c.ID]:
+				rerun[c.ID] = true
+			}
+		}
 		for _, c := range v.cases {
 			file := fileOf[c.ID]
 			if file == "" || c.Skipped {
@@ -129,7 +199,7 @@ func fileResults(root string, runs []verifyCases) (out []testreg.FileResult, unm
 			took[c.ID] = max(took[c.ID], c.Duration)
 			k := at{v.rec.HeadSHA, c.ID}
 			switch {
-			case v.rec.CleanTree && failed[k] && passed[k]:
+			case rerun[c.ID] || v.rec.CleanTree && failed[k] && passed[k]:
 				row.Flaky = true
 			case c.Failed:
 				row.Failed = true

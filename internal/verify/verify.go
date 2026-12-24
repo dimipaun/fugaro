@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/logtail"
@@ -27,8 +28,6 @@ const (
 	recordsDir   = "verify"
 	logsDir      = "verify-logs" // output tails, kept apart so recordsDir holds only records
 	casesDir     = "verify-cases"
-	// maxCasesBytes caps reading a cases file back: the agent can write it.
-	maxCasesBytes = 64 << 20
 
 	// commandGrace is how long a timed-out or cancelled verify command's
 	// group gets between SIGTERM and SIGKILL. It is shorter than the agent
@@ -620,29 +619,42 @@ func writeCases(stateDir string, n int, cases []TestCase) error {
 	return os.WriteFile(casesPath(stateDir, n), data, 0o644)
 }
 
+// ErrCasesTooBig is Cases' refusal of a file over its limit.
+var ErrCasesTooBig = errors.New("test cases file is over the size limit")
+
 // Cases returns the test cases verify record n kept (Settings.TestHistory),
-// nil when it kept none. The agent can write the file: nothing may trust it.
-func Cases(stateDir string, n int) ([]TestCase, error) {
+// nil when it kept none, and the bytes it read. The agent can write the file:
+// it reads at most limit bytes, and nothing may trust what it says.
+func Cases(stateDir string, n int, limit int64) ([]TestCase, int64, error) {
 	path := casesPath(stateDir, n)
-	fi, err := os.Lstat(path)
+	// No symlink followed and no wait on a FIFO; judged on the open handle.
+	f, err := blobx.OpenSource(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if !fi.Mode().IsRegular() || fi.Size() > maxCasesBytes {
-		return nil, fmt.Errorf("%s is not a cases file", path)
-	}
-	data, err := os.ReadFile(path)
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%s is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(data)) > limit {
+		return nil, 0, ErrCasesTooBig
 	}
 	var cases []TestCase
 	if err := json.Unmarshal(data, &cases); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, int64(len(data)), fmt.Errorf("%s: %w", path, err)
 	}
-	return cases, nil
+	return cases, int64(len(data)), nil
 }
 
 // tee returns a writer that copies to w (which may be nil) and to tail.
