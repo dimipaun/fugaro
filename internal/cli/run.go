@@ -6085,22 +6085,20 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// is the one internal/infra deploys beside
 	// the coding job, so a slip granted for either derivation would be one
 	// that job can never claim.
+	// The same account the run's identity was asked for (account, above), and
+	// not a second derivation of it: the claim is checked against the account
+	// the grant named (slipIsThisRuns, D1937), so a slip naming another account
+	// is one the run can never claim.
+	slipEnv, slipErr := launchSlipEnv(hctx, env, spec, slug, account, lspec.Env, deployedReview)
+	if slipErr != nil {
+		cancel()
+		rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		releaseClaim(rctx, env, s, holder)
+		rcancel()
+		return res, slipErr
+	}
+	lspec.Env = append(lspec.Env, slipEnv...)
 	if !deployedReview {
-		// The same account the run's identity was asked for (account, above),
-		// and not a second derivation of it: the claim is checked against the
-		// account the grant named (slipIsThisRuns, D1937), so a slip naming
-		// another account is one the run can never claim.
-		if url, ok := credentialsServiceURLOf(lspec.Env); ok {
-			slipEnv, err := runSlipEnv(hctx, env, spec, slug, account, url)
-			if err != nil {
-				cancel()
-				rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-				releaseClaim(rctx, env, s, holder)
-				rcancel()
-				return res, err
-			}
-			lspec.Env = append(lspec.Env, slipEnv...)
-		}
 		// The person's own token at the workspace (D3141, D3142, R8): asked for
 		// where this repository's own route record says the workspace serves its
 		// model kind and the member's published policy turns the switch on, and
@@ -6540,6 +6538,17 @@ func (e *multiplePoolsError) Error() string {
 	return "you have " + have + ": pass --pool NAME, or fugaro accounts pool designate NAME"
 }
 
+// noPoolError is the service's refusal of a run that needs the launcher's pool
+// and has none to take; its line is the service's own.
+type noPoolError struct{ line string }
+
+func (e *noPoolError) Error() string { return e.line }
+
+// noSlipRefusal refuses a launch that requires a pool and cannot have a slip.
+func noSlipRefusal(cause string) error {
+	return userErr("this run can only use your own pool and got no slip: %s", oneLine(cause))
+}
+
 // slipGrantOverService is the grant call: it presents the launcher's own
 // identity token to the grant route and reads the slip's id out of the answer.
 //
@@ -6592,8 +6601,16 @@ func slipGrantOverService(ctx context.Context, serviceURL string, req credsvc.Sl
 	if resp.StatusCode != http.StatusOK {
 		// Only the type is acted on, so no body text reaches a warning.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxSlipRefusalBytes))
-		if e, err := credsvc.ReadWireError(resp.StatusCode, body); err == nil && e.Error == credsvc.ErrorMultiplePersonalPools {
-			return credsvc.SlipGrantResponse{}, &multiplePoolsError{pools: e.Pools}
+		if e, err := credsvc.ReadWireError(resp.StatusCode, body); err == nil {
+			switch {
+			case e.Error == credsvc.ErrorMultiplePersonalPools:
+				return credsvc.SlipGrantResponse{}, &multiplePoolsError{pools: e.Pools}
+			case e.Error == credsvc.ErrorNoPool:
+				return credsvc.SlipGrantResponse{}, &noPoolError{oneLine(e.Message)}
+			// An older service's strict decode refuses pool_required with this line.
+			case req.PoolRequired && e.Error == credsvc.ErrorRequestRefused && strings.Contains(e.Message, "this route's fields"):
+				return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: it does not read pool_required", errSlipRouteAbsent)
+			}
 		}
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("the installation's credentials service refused the grant call (%d)", resp.StatusCode)
 	}
@@ -6666,6 +6683,21 @@ func checkSlipServiceURL(raw string) error {
 	return errors.New("the credentials service URL this launch was built with is not https")
 }
 
+// launchSlipEnv is the launch's slip entry: none where there is no service to
+// ask or the job is a review-only one, which refuses a run that requires a pool.
+func launchSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account string, launchEnv []string, deployedReview bool) ([]string, error) {
+	url, served := credentialsServiceURLOf(launchEnv)
+	switch {
+	case served && !deployedReview:
+		return runSlipEnv(ctx, env, spec, slug, account, url)
+	case !env.requiresPool(ctx, spec):
+		return nil, nil
+	case deployedReview:
+		return nil, noSlipRefusal("a review-only job gets none")
+	}
+	return nil, noSlipRefusal("this repository has no credentials service")
+}
+
 // runSlipEnv asks the installation's credentials service for this run's slip
 // and answers the environment entry that hands the job its id, or nothing at
 // all when there is no slip to hand it.
@@ -6685,8 +6717,12 @@ func checkSlipServiceURL(raw string) error {
 // against it and a slip named for any other account is one this run can never
 // claim.
 func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, account, serviceURL string) ([]string, error) {
+	required := env.requiresPool(ctx, spec)
 	names, why := slipCredentialNames(ctx, env, spec)
 	if why != "" {
+		if required {
+			return nil, noSlipRefusal(why)
+		}
 		// No slip rather than a slip that names less than the run will ask
 		// for: the names are the set the service serves this run from (R9),
 		// so one short of the run's own credentials is a run refused at the
@@ -6707,7 +6743,8 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 		// The pause this run continues, for the run that continues one and for
 		// no other: the slip route's own member (runSlipRoute), and what makes
 		// the grant a resume's rather than an ordinary launch's.
-		Resumes: spec.Resumes,
+		Resumes:      spec.Resumes,
+		PoolRequired: required,
 	}
 	// The sources the run's models can reach by the project's table (R4, D3171):
 	// what the walk serves this run from, and a positive list — a grant that
@@ -6730,12 +6767,22 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 	if spec.Resumes == "" {
 		// An ordinary launch's slip is never fatal: the run is the one this
 		// launcher started before the slip existed, and every way this call can
-		// go wrong is a warning that names its own cause. The exception is a
-		// person who has to choose a pool first (D4762).
+		// go wrong is a warning that names its own cause. The exceptions are a
+		// person who has to choose a pool first (D4762), and a run that only
+		// the launcher's pool can serve, which never starts without a slip.
 		var pools *multiplePoolsError
+		var none *noPoolError
 		switch {
 		case errors.As(err, &pools):
 			return nil, userErr("%w", pools)
+		case errors.As(err, &none):
+			return nil, userErr("%w", none)
+		case required && errors.Is(err, errSlipRouteAbsent):
+			return nil, noSlipRefusal("the credentials service is older: run fugaro update")
+		case required && err != nil:
+			return nil, noSlipRefusal(err.Error())
+		case required && !slipIDUsable(ans.Slip):
+			return nil, noSlipRefusal("the credentials service answered with no usable slip id")
 		case errors.Is(err, errSlipRouteAbsent):
 			return nil, nil
 		case err != nil:
@@ -6811,14 +6858,14 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([]string, string) {
 	co := cascadeRefConfig(ctx, env, spec)
 	if co == nil {
-		return nil, "the repository's own fugaro.yaml could not be read at the ref this run will check out — there is no checkout of the repository here, or that ref carries no such file this launcher can resolve — so the credentials the run will ask for cannot be named, and the launcher's own working tree is not the document the run reads; run `fugaro run` from a checkout of the repository with the ref the run will clone to have this run served under a slip"
+		return nil, "fugaro.yaml cannot be read at this run's ref: run from a checkout of the repository that has it"
 	}
 	eff, ps := craft.Resolve(launchCraftModelLayers(env, co), false)
 	if len(ps) > 0 {
 		// The path and not the name an access wrote: that name is what the
 		// slip must not carry, so it stays out of the launcher's output the
 		// way internal/credsvc's own refusals keep it out of theirs.
-		return nil, ps[0].Path + " names a credential or pool no layer of this installation holds, so the credentials the run will ask for cannot be named (`fugaro validate` names every one)"
+		return nil, ps[0].Path + " names a credential or pool nothing here holds (`fugaro validate` names every one)"
 	}
 	names := make([]string, 0, len(config.CraftNames))
 	for _, name := range config.CraftNames {
@@ -6985,6 +7032,22 @@ func chainNamesTheLaunchersPool(table routing.Table, models []string, repo strin
 		return false
 	}
 	return slices.Contains(chainGrantSources(table, models, repo), creds.GrantSource{Kind: string(routing.KindLauncherPool)})
+}
+
+// chainRequiresPool reports whether, for one of the run's models, the only
+// sources of its chain that may serve the repository are the launcher's pool.
+func chainRequiresPool(table routing.Table, models []string, repo string) bool {
+	return slices.ContainsFunc(models, func(model string) bool {
+		g := chainGrantSources(table, []string{model}, repo)
+		return len(g) == 1 && routing.Kind(g[0].Kind) == routing.KindLauncherPool
+	})
+}
+
+// requiresPool is chainRequiresPool for one launch. A resume never does: its
+// pool is the paused run's (D3191).
+func (e *cloudEnv) requiresPool(ctx context.Context, spec *task.Spec) bool {
+	return spec.Resumes == "" && e.lc != nil && len(e.lc.ModelRouting) > 0 &&
+		chainRequiresPool(e.lc.ModelRouting, launchRunModels(ctx, e, spec), spec.Repo)
 }
 
 // poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):

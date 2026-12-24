@@ -682,7 +682,7 @@ func validErrorType(s string) bool {
 		return true
 	case ErrorWorkflowSecretNotAllowed, ErrorWorkflowSecretUnmarked, ErrorWorkflowSecretsOff:
 		return true
-	case ErrorMultiplePersonalPools:
+	case ErrorMultiplePersonalPools, ErrorNoPool:
 		return true
 	}
 	return false
