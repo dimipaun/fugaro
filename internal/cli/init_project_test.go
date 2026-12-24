@@ -1708,28 +1708,3 @@ func TestAdoptAndResumeRunTheQuotaPreflight(t *testing.T) {
 		})
 	}
 }
-
-// A resumed creation with no terminal owes --rigor only when the pause carried
-// no rigor_pending.
-func TestResumeWizardInputsNamesRigorOnlyWhenNotCarried(t *testing.T) {
-	for carried, wantMissing := range map[bool]bool{true: false, false: true} {
-		r := newProjectRig(t)
-		cfg, err := os.ReadFile(r.cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		add := "setup_pending: billing\n"
-		if carried {
-			add += "rigor_pending: critical\n"
-		}
-		if err := os.WriteFile(r.cfg, append(cfg, []byte(add)...), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		o := &initOptions{door: setupDoor.name, asJSON: true, linkBilling: billingAcc, cloud: cloudOptions{gcpProject: newProj}}
-		run := &initRun{o: o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-		_, _, flags, _ := run.wizardInputs(t.Context())
-		if got := len(flags) > 0 && strings.Contains(flags[0], "--rigor"); got != wantMissing {
-			t.Errorf("rigor_pending carried=%v: missing %v, want --rigor missing=%v", carried, flags, wantMissing)
-		}
-	}
-}

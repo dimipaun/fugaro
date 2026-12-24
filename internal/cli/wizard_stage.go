@@ -95,12 +95,6 @@ func newWizardStage(ctx context.Context, r *initRun) *wizardStage {
 func (r *initRun) wizardInputs(ctx context.Context) (name, fromCheckout string, flags []string, creating bool) {
 	name, fromCheckout, missing, creating := r.firstRunMissing(ctx)
 	if !creating {
-		// A still-creating resume owes one question (task W): see
-		// wizardResumesCreation. The rest are settled in the config it selects,
-		// which is why this is not the first-run list above.
-		if r.wizardResumesCreation(ctx) && r.o.rigor == "" && (r.pending == nil || r.pending.RigorPending == "") {
-			return "", "", []string{questionFor("--rigor").missing}, false
-		}
 		return "", "", nil, false
 	}
 	flags = make([]string, len(missing))
@@ -118,15 +112,6 @@ func (r *initRun) wizardInputs(ctx context.Context) (name, fromCheckout string, 
 		if t, _, _ := resolveRepoTarget(ctx, name); t != nil && t.needsAppID(nil, r.o) && sameRepo(r.o.onboardRepo, t.repo) {
 			flags = append(flags, appIDFlag)
 		}
-	}
-	// The rigor question is a first run's, and a run that cannot ask is refused
-	// with the flag that answers it like every other question (task W): the
-	// recommended mode is not taken for the caller, because a scripted setup is
-	// where a default nobody typed would be least visible. It is named after
-	// the flags above, which are the ones the run cannot start without, and the
-	// list comes from the table so the sentence and the row cannot drift.
-	if r.o.setupCreates(creating) && r.o.rigor == "" {
-		flags = append(flags, questionFor("--rigor").missing)
 	}
 	return name, fromCheckout, flags, true
 }

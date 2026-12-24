@@ -1974,7 +1974,13 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		}
 		r.rootPlanEmpty, r.rootSkipped = true, true
 		r.res.Changes = &infra.PlanCounts{}
-		return outs, false, nil
+		if r.o.planOnly {
+			return outs, false, nil
+		}
+		// A root that is not planned still lands the roles step's writes, as an
+		// empty plan does: a list naming someone just revoked is the list the
+		// last apply carried, so nothing moved here while the node did.
+		return outs, false, r.landFlaggedLists(ctx)
 	}
 
 	// This call is about to plan the root, and a plan is what the outputs the

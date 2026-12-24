@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/initflow"
-	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -54,11 +53,8 @@ func TestPtyFirstRunPrompts(t *testing.T) {
 	// keep: a question is one line, asked once.
 	typeAt(askedPrompt("--gcp-project"), 1, "my-proj-42\n")
 	typeAt(askedPrompt("--location"), 1, "\n")
-	typeAt(askedPrompt("--name"), 1, "\n") // its default can come from an installation in that project
-	// The rigor mode is the one question here Enter is not an answer to (task
-	// W), so the mode is typed rather than taken. Its line is marked with the
-	// colon: the same words also open the heading above the four modes.
-	typeAt(questionFor("--rigor").label+": ", 1, string(rigor.Pro)+"\n")
+	typeAt(askedPrompt("--name"), 1, "\n")             // its default can come from an installation in that project
+	typeAt(questionFor("--rigor").label+" [", 1, "\n") // Enter is its suggestion, startup
 	// The budget amount is the project's alert threshold, and Enter is its
 	// suggestion (T2b of docs/managed-flag-ergonomics; D2210).
 	typeAt(askedPrompt("--budget"), 1, "\n")

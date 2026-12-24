@@ -1101,7 +1101,7 @@ func memberRosterHint(t *testing.T, all, also string) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)
 		}
 	}
-	for _, w := range []string{"update --budget-admin", "update --admin"} {
+	for _, w := range []string{"--budget-admin", "update --admin"} {
 		if strings.Contains(all, w) {
 			t.Errorf("the refusal hands the person the installation-level door %q:\n%s", w, all)
 		}

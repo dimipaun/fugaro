@@ -326,6 +326,195 @@ func TestADeclinedRunMigratesNoNode(t *testing.T) {
 	}
 }
 
+// TestANamedListIsKeptOnAnEmptiedRoster: the last grant was revoked, so the node
+// is absent and marked. A list named then is the whole roster, and it is written:
+// otherwise this run grants the IAM and the next plain update takes it away.
+func TestANamedListIsKeptOnAnEmptiedRoster(t *testing.T) {
+	noAgentSession(t)
+	r, db := accessRig(t, nil, nil, nil, nil)
+	db.Set(accesslib.PathMigrated, true)
+	fakeTerminal(t)
+	for _, args := range [][]string{{"update", "--admin", "user:new@example.com"}, {"update"}} {
+		out, errOut, err := executeStdin(t, "", args...)
+		all := accessOut(out, errOut, err)
+		if err != nil {
+			t.Fatalf("fugaro %v: %v\n%s", args, err, all)
+		}
+		if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
+			t.Errorf("after fugaro %v the node holds %v, want the admin the first run named", args, got)
+		}
+		if got := members(r.tfvars(t)["operators"]); !slices.Equal(got, []string{"user:new@example.com"}) {
+			t.Errorf("after fugaro %v the plan's admins are %v, want the admin the first run named", args, got)
+		}
+	}
+}
+
+// TestARevokedMemberNamedAgainIsKept: the last converge applied these very
+// lists, so the installation root is not planned at all, and the member the node
+// lost since is written back to it all the same.
+func TestARevokedMemberNamedAgainIsKept(t *testing.T) {
+	ops, root := projectGrant("user:ops@example.com", accesslib.RoleOperator), projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	for name, c := range map[string]struct {
+		had, left []accesslib.Grant
+		args      []string
+	}{
+		"the only grant": {had: []accesslib.Grant{root}, args: []string{"--admin", root.User}},
+		"one of two":     {had: []accesslib.Grant{ops, root}, left: []accesslib.Grant{root}, args: []string{"--operator", ops.User, "--operator", root.User}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, nil, nil, nil, nil)
+			r.installationState(t)
+			db.Set(accesslib.PathNode, accessNodeDoc(c.had...))
+			fakeTerminal(t)
+			run := func(args ...string) {
+				t.Helper()
+				if out, errOut, err := executeStdin(t, "", append([]string{"update"}, args...)...); err != nil {
+					t.Fatalf("fugaro update %v: %v\n%s", args, err, accessOut(out, errOut, err))
+				}
+			}
+			run()
+			run()
+			if c.left == nil {
+				db.Set(accesslib.PathNode, nil)
+				db.Set(accesslib.PathMigrated, true)
+			} else {
+				db.Set(accesslib.PathNode, accessNodeDoc(c.left...))
+			}
+			plans := len(r.ran(t, "plan"))
+			run(c.args...)
+			if got := len(r.ran(t, "plan")); got != plans {
+				t.Fatalf("the root was planned (%d plans, had %d), so this is not the skipped root the test is about", got, plans)
+			}
+			if got, want := grantLines(accessGrants(t, db)), grantLines(c.had); !slices.Equal(got, want) {
+				t.Errorf("the node holds %v, want %v: the member named again was not recorded", got, want)
+			}
+		})
+	}
+}
+
+// TestAnUnwritableEmptiedRosterStopsTheRun: the same run without the database
+// write applies nothing, as it does where the node is present.
+func TestAnUnwritableEmptiedRosterStopsTheRun(t *testing.T) {
+	noAgentSession(t)
+	r, db := accessRig(t, nil, nil, nil, nil)
+	updating(t, r)
+	db.Set(accesslib.PathMigrated, true)
+	db.Deny(accesslib.PathNode)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--admin", "user:new@example.com")
+	all := accessOut(out, errOut, err)
+	if err == nil || !strings.Contains(ErrorText(err), "the grants node cannot be written with your credentials") {
+		t.Fatalf("a list that could not be recorded did not stop the run: %v\n%s", err, all)
+	}
+	if calls := subcommands(r.calls(t)); slices.Contains(calls, "apply") {
+		t.Errorf("the run applied a role it could not record: %q", calls)
+	}
+}
+
+// TestANamedListIsNotTheRosterOfAnUnmigratedInstallation: an absent node with no
+// marker is an installation whose members are in no node yet. One written from
+// the flag alone would revoke all of them on the next update.
+func TestANamedListIsNotTheRosterOfAnUnmigratedInstallation(t *testing.T) {
+	_, db := accessRig(t, nil, nil, nil, nil)
+	cl, err := newBudgetClient(t.Context(), db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &initEngine{accessDB: cl, r: &initRun{o: &initOptions{admins: []string{"user:new@example.com"}, adminsChanged: true}}}
+	if err := e.landFlagLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if v := db.Value(accesslib.PathNode); v != nil {
+		t.Errorf("the flag was written as the whole roster of an unmigrated installation: %v", v)
+	}
+	db.DenyRead(accesslib.PathMigrated)
+	if err := e.landFlagLists(t.Context()); err == nil {
+		t.Error("a marker that cannot be read was taken for an answer")
+	}
+}
+
+// TestAShortListWithNoBackendSaysWhomItDrops: with no node the flags replace the
+// file's lists directly, and the names it prints are escaped.
+func TestAShortListWithNoBackendSaysWhomItDrops(t *testing.T) {
+	noAgentSession(t)
+	var out strings.Builder
+	e := &initEngine{
+		old: []byte("version: 1\n"),
+		lc:  &localcfg.Config{Terraform: localcfg.Terraform{Admins: []string{"group:eng\x1b[31m@example.com"}}},
+		r:   &initRun{w: &out, o: &initOptions{admins: []string{"user:new@example.com"}, adminsChanged: true}},
+	}
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "leave out group:eng") || !strings.Contains(got, "as admin") || strings.Contains(got, "\x1b") {
+		t.Errorf("the run does not name the dropped group, escaped: %q", got)
+	}
+}
+
+// TestAShortListSaysWhomItDrops: a named list replaces the roster, so everyone
+// it leaves out is named at each role they lose, groups and service accounts
+// included, and nobody who stays is.
+func TestAShortListSaysWhomItDrops(t *testing.T) {
+	const group, robot = "group:eng@example.com", "serviceAccount:auto@proj-1234.iam.gserviceaccount.com"
+	for name, c := range map[string]struct {
+		operators, admins, args []string
+		noNode                  bool
+		want, not               []string
+	}{
+		"an admin and a group": {
+			operators: []string{"user:old@example.com", "user:root@example.com"},
+			admins:    []string{"user:old@example.com", group, "user:root@example.com"},
+			args:      []string{"--admin", "user:root@example.com"},
+			want:      []string{"leave out " + group + ", user:old@example.com as admin", "leave out user:old@example.com as operator"},
+			not:       []string{"user:root@example.com as"},
+		},
+		"a service account with no node": {
+			operators: []string{group}, admins: []string{robot}, noNode: true,
+			args: []string{"--admin", "user:root@example.com"},
+			want: []string{"leave out " + robot + " as admin"},
+			not:  []string{group + " as operator"},
+		},
+		"the same person spelled another way": {
+			operators: []string{"user:root@Example.com"}, admins: []string{"user:root@Example.com"},
+			args: []string{"--admin", "user:root@example.com"},
+			not:  []string{"leave out"},
+		},
+		"no list named": {
+			operators: []string{group, "user:root@example.com"}, admins: []string{"user:root@example.com", robot},
+			not: []string{"leave out", "lose that role"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			_, db := accessRig(t, c.operators, c.admins, c.operators, c.admins)
+			if !c.noNode {
+				grants, err := migrationGrants(c.operators, c.admins)
+				if err != nil {
+					t.Fatal(err)
+				}
+				db.Set(accesslib.PathNode, accessNodeDoc(grants...))
+			}
+			fakeTerminal(t)
+			out, errOut, err := executeStdin(t, "", append([]string{"update"}, c.args...)...)
+			all := accessOut(out, errOut, err)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, all)
+			}
+			for _, w := range c.want {
+				if !strings.Contains(all, w) {
+					t.Errorf("the run does not say %q:\n%s", w, all)
+				}
+			}
+			for _, w := range c.not {
+				if strings.Contains(all, w) {
+					t.Errorf("the run says %q:\n%s", w, all)
+				}
+			}
+		})
+	}
+}
+
 // TestLegacyMemberFormsKeepTheirGrants: a `group:`, `domain:` or
 // `serviceAccount:` member is an IAM member the grant model cannot hold — the
 // CLI cannot read a caller's groups, so the node cannot rank it — and it stays
@@ -374,7 +563,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 	if got := lc.Terraform.Admins; !slices.Equal(got, wantAdmins) {
 		t.Errorf("the local config's admins are %v, want %v:\n%s", got, wantAdmins, all)
 	}
-	if strings.Contains(all, "accessDropped") || strings.Contains(all, "lose the role") {
+	if strings.Contains(all, "accessDropped") || strings.Contains(all, "the grants node lacks") {
 		t.Errorf("the run says a member lost the role, and a legacy member keeps its grants:\n%s", all)
 	}
 }
@@ -388,8 +577,8 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 // becomes one (F25, migrationGrants): an installation whose two lists name only
 // those forms has nothing to migrate, seedNode computes no seed, and no write is
 // made — the node stays absent, exactly as the run found it. The second update
-// is then as helpless as the first, and the flags are no way out either: they
-// fold into a node and never make one (landFlagLists).
+// is then as helpless as the first, until one names a `user:` member on a flag
+// (landFlagLists).
 //
 // An absent node is what this installation and one nobody has migrated look like
 // in the database, and only the marker tells them apart (access.PathMigrated):
@@ -412,7 +601,7 @@ func TestAMigrationWithNoUserMemberWritesNoNode(t *testing.T) {
 	if !strings.Contains(all, "member lists hold no user: member") {
 		t.Errorf("the screen does not say the roster is empty:\n%s", all)
 	}
-	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --budget-admin") {
+	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin") {
 		t.Errorf("the To do list does not carry the grant the person must add:\n%s", all)
 	}
 	if node := accessNode(t, db); node.Found {
@@ -513,7 +702,7 @@ func TestUpdateDoesNotRebuildARevokedRoster(t *testing.T) {
 	if strings.Contains(all, "migrated the member lists into the grants node") {
 		t.Errorf("the run says it migrated the lists into the node although the marker says the installation's roles have already moved there:\n%s", all)
 	}
-	if !strings.Contains(all, "which the grants node does not") {
+	if !strings.Contains(all, "the grants node lacks user:root@example.com as admin") {
 		t.Errorf("the run does not say the members its own list holds are not the node's, so a revocation the node records is applied without a word:\n%s", all)
 	}
 }
@@ -573,7 +762,7 @@ func TestPlanIsEmptyForAPureRename(t *testing.T) {
 	if got := members(v["operators"]); !slices.Equal(got, admins) {
 		t.Errorf("the plan's operators are %v, want %v: the admin list is the same list it always was\n%s", got, admins, all)
 	}
-	for _, w := range []string{"no longer", "lost the role", "lose the role"} {
+	for _, w := range []string{"no longer", "lose that role"} {
 		if strings.Contains(all, w) {
 			t.Errorf("the rename dropped a member (%q in the account):\n%s", w, all)
 		}
@@ -798,7 +987,7 @@ func TestAFlagListThatCannotBeLandedStopsTheRun(t *testing.T) {
 	for _, w := range []string{
 		"the grants node cannot be written with your credentials",
 		"roles/firebasedatabase.admin",
-		"--budget-admin",
+		"a project Owner runs this update",
 	} {
 		if !strings.Contains(ErrorText(err), w) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)

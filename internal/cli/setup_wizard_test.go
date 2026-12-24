@@ -63,9 +63,7 @@ var wizardAnswers = map[string]string{
 	"--location": "\n",
 	"--region":   "\n",
 	"--name":     "\n",
-	// The rigor question has no suggestion on purpose (task W of
-	// docs/rigor-command/implementation-plan.md; D900): Enter is not an answer,
-	// so this is a value and not the "\n" every other row takes.
+	// Typed, so that a test reading the mode back is not reading the default.
 	"--rigor": "pro\n",
 	// The budget question's suggestion is the default amount (T2b of
 	// docs/managed-flag-ergonomics; D2210, D2212), which Enter takes.

@@ -80,8 +80,7 @@ same question and is --region's own form, and the two given together must
 agree), the project's name (--name; from the repository's
 owner, else this directory's), the project's rigor mode (--rigor; how much
 review every run of it gets — poc, startup, pro, the built-in default that is
-listed first, or critical — and the one question with no suggestion, so Enter
-is not an answer there), the project's monthly budget alert (--budget; the
+listed first, or critical; startup, which Enter takes), the project's monthly budget alert (--budget; the
 amount Cloud Billing warns the owner at when the month's spend reaches it — an
 alert, not a cap on spending: what stops a run is the gateway's cost cap — in
 whole units of the billing account's currency, which Enter takes as ` + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + `) and whether a
@@ -467,13 +466,12 @@ var setupQuestions = []wizardQuestion{
 		// The rigor question (task W of
 		// docs/rigor-command/implementation-plan.md; D900, the owner's ruling
 		// of 2026-10-31). It is asked after the name, because the mode is
-		// about the project the name settles, and it is the one question of
-		// this table with no suggestion: a mode nobody typed is the state the
-		// task ends, so Enter is not an answer here (askRigor).
+		// about the project the name settles. Enter takes startup, and so does
+		// a run that cannot ask, so its missing is empty (askRigor).
 		what:    "the project's rigor mode",
 		label:   "Rigor mode",
 		flag:    "--rigor",
-		missing: "--rigor <mode>",
+		missing: "",
 	},
 	{
 		// The budget question (T2b of docs/managed-flag-ergonomics; D2210,
@@ -563,13 +561,11 @@ func (s *wizardStage) askBake() error {
 	return nil
 }
 
-// rigorQuestionLead is the heading above the four modes. It is the question's
-// own label followed by what the answer decides, so the table that follows
-// reads as the answer's own list rather than as a paragraph about it: the one
-// thing a person has to know — that Enter is not an answer here, unlike every
-// other question of this wizard — is said where Enter is pressed and not up
-// front (askRigor's wizardAsk.empty).
+// rigorQuestionLead introduces the table the rigor question is answered from.
 const rigorQuestionLead = "Rigor mode, which sets how much review each run gets:"
+
+// setupDefaultRigor is the mode a new project gets where nobody names one.
+const setupDefaultRigor = rigor.Startup
 
 // rigorChoice is one line of the rigor question: the mode, what review it runs
 // in short words, and the wizard's own note about what it costs. Everything
@@ -583,8 +579,8 @@ type rigorChoice struct {
 }
 
 // rigorChoices is the question's list. `pro` is first and labelled (standard), not
-// (default): it is what a project that says nothing runs, but the question has
-// no silent default. Hotfix is not in the list and is not writable: it is a
+// (default): it is what a project that says nothing runs, while the question's
+// own default is setupDefaultRigor. Hotfix is not in the list and is not writable: it is a
 // per-run mode (D12, D834), refused by name where it is typed or passed.
 var rigorChoices = []rigorChoice{
 	{mode: rigor.Pro, note: "(standard)"},
@@ -713,15 +709,8 @@ func updateRigorRefusal(answer string) error {
 
 // askRigor is the wizard's rigor question (task W of
 // docs/rigor-command/implementation-plan.md; D900): the project's default mode,
-// asked once, with no suggestion and no silent default — Enter prints "a value
-// is needed" and the question is asked again (initRun.prompt with an empty
-// suggestion), which is the state the owner's ruling of 2026-10-31 ends.
-//
-// It asks nothing where nobody can answer (canAsk: --json, a pipe): the flag
-// is in the run's missing list there
-// (wizardInputs), so such a run is refused with `--rigor <mode>` rather than
-// given the recommendation in the caller's place — a scripted setup is exactly
-// where a default nobody typed would be least visible.
+// asked once, with setupDefaultRigor as the suggestion Enter takes. A run that
+// cannot ask (canAsk: --json, a pipe) takes it too.
 //
 // Only the run that creates the installation is asked. A project config that
 // is already selected never arrives here — ask refuses --rigor with the one
@@ -763,13 +752,14 @@ func (s *wizardStage) askRigor() error {
 		return nil
 	}
 	if !r.canAsk() {
+		o.rigor = string(setupDefaultRigor)
 		return nil
 	}
 	q := questionFor("--rigor")
 	s.a.asked = append(s.a.asked, q.label)
 	fmt.Fprintln(r.w, rigorQuestionLead)
 	r.printRigorChoices()
-	v, err := r.askValue(wizardAsk{label: q.label, empty: "type one of the modes above (this is the one question with no suggestion)"}, valueSpec{what: q.what, flag: q.flag}, func(v string) error {
+	v, err := r.askValue(wizardAsk{label: q.label, def: string(setupDefaultRigor)}, valueSpec{what: q.what, flag: q.flag}, func(v string) error {
 		_, verr := setupRigorMode(v)
 		return verr
 	})

@@ -337,7 +337,7 @@ func TestProjectStorageWritersReadsEveryRole(t *testing.T) {
 	}
 	for role, does := range want {
 		p := &crm.Policy{Bindings: []*crm.Binding{{Role: role, Members: []string{l, "user:O@example.com"}}}}
-		if fs := ProjectStorageWriters(p, []string{l, o}, []string{o}); len(fs) != 1 || !strings.Contains(fs[0].Problem, does) {
+		if fs := ProjectStorageWriters(p, []string{l, o}, []string{o}); len(fs) != 1 || !strings.Contains(fs[0].Problem, does) || !strings.Contains(fs[0].Fix, "naming every admin") {
 			t.Errorf("%s: want one finding that says %q: %+v", role, does, fs)
 		}
 	}
