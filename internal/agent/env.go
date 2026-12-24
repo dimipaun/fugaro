@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -298,7 +299,11 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			// One sentence for every name: the branch above is the only name
 			// that could have had a sentence of its own, and it never reaches
 			// this line.
-			return nil, nil, fmt.Errorf("secret %s is not set in the runner environment", k)
+			err := fmt.Errorf("secret %s is not set in the runner environment", k)
+			if k == "CLAUDE_CODE_OAUTH_TOKEN" {
+				return nil, nil, noClaudeToken{err}
+			}
+			return nil, nil, err
 		}
 		if slices.Contains(spec.FileSecrets, k) {
 			// The variable holds the path of the file the runner wrote the
@@ -352,6 +357,14 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 // call of that stage's may be accounted for on.
 var gatewayRouteVars = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_UNIX_SOCKET"}
 
+// ErrNoClaudeToken is matched by the refusal of a run or a stage that runs on
+// a Claude OAuth token the runner's environment does not hold.
+var ErrNoClaudeToken = errors.New("no Claude token")
+
+type noClaudeToken struct{ error }
+
+func (noClaudeToken) Is(target error) bool { return target == ErrNoClaudeToken }
+
 // OAuthStageEnv returns the environment of a stage that runs on a Claude
 // OAuth credential of its own rather than on the run's gateway
 // (docs/mixed-credentials/spec.md §11, the owner's B0 ruling): runEnv, the
@@ -370,7 +383,7 @@ var gatewayRouteVars = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTH
 func OAuthStageEnv(runEnv []string, token string) ([]string, error) {
 	switch {
 	case token == "":
-		return nil, fmt.Errorf("a stage that runs on a Claude OAuth account needs CLAUDE_CODE_OAUTH_TOKEN in the runner's environment, and this run holds none: the account's token is mounted into the runner's job — or, for a local run, put in the environment the runner was started with — before the run begins, and this run was given no token to run the stage on")
+		return nil, noClaudeToken{errors.New("a stage that runs on a Claude OAuth account needs CLAUDE_CODE_OAUTH_TOKEN in the runner's environment, and this run holds none: the account's token is mounted into the runner's job — or, for a local run, put in the environment the runner was started with — before the run begins, and this run was given no token to run the stage on")}
 	case len(token) < 4:
 		return nil, fmt.Errorf("CLAUDE_CODE_OAUTH_TOKEN is shorter than 4 bytes, so it cannot be redacted safely")
 	}

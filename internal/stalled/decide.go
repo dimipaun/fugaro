@@ -99,6 +99,8 @@ const (
 	// SettingStageTimeout is the workflow's own per-stage budget: the bound a
 	// stage that ran out of time names.
 	SettingStageTimeout Setting = "workflows.*.timeouts.stage"
+	// SettingTotalTimeout is the run's whole time budget.
+	SettingTotalTimeout Setting = "workflows.*.timeouts.total"
 	// SettingCredential is not a setting but the thing to repair: a class
 	// that ran out of credential sources names the credential, whose fix is
 	// the runbook's (docs/credentials-service/runbook.md §4).
@@ -142,6 +144,7 @@ const (
 // one it is about to read.
 var needsAPerson = []failure.Class{
 	classNoCredential,
+	failure.NoClaudeToken,
 	failure.HaltedCredential,
 	failure.HaltedBudget,
 	failure.HaltedGovernance,
@@ -153,13 +156,15 @@ var needsAPerson = []failure.Class{
 // It is why the rule stops at the second identical failure rather than handing
 // a person a pull request and no idea what to do with it.
 var settings = map[failure.Class]Setting{
-	classVerifyTimeout:       SettingVerifyTimeout,
-	classStageTimeout:        SettingStageTimeout,
-	classNoCredential:        SettingCredential,
-	failure.HaltedCredential: SettingCredential,
-	failure.HaltedBudget:     SettingBudget,
-	failure.HaltedGovernance: SettingPolicy,
-	failure.HaltedKillSwitch: SettingBudget,
+	classVerifyTimeout:          SettingVerifyTimeout,
+	classStageTimeout:           SettingStageTimeout,
+	classNoCredential:           SettingCredential,
+	failure.NoClaudeToken:       SettingCredential,
+	failure.TimeBudgetExhausted: SettingTotalTimeout,
+	failure.HaltedCredential:    SettingCredential,
+	failure.HaltedBudget:        SettingBudget,
+	failure.HaltedGovernance:    SettingPolicy,
+	failure.HaltedKillSwitch:    SettingBudget,
 }
 
 // settingOf is the setting that class names, and none where it names one this

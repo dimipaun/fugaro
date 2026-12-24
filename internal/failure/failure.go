@@ -1,6 +1,6 @@
 // Package failure is the closed vocabulary a run record's failure_class holds
 // (docs/failure-classes/design.md §3): why a run did not end succeeded, as one
-// of the twenty-three names below, or nothing at all.
+// of the twenty-five names below, or nothing at all.
 //
 // It is a package of its own rather than part of internal/runstore because the
 // record carries the type: runstore imports this package, so this package may
@@ -19,7 +19,7 @@ import "slices"
 // Class is one cause a run's record can name.
 type Class string
 
-// The twenty-three classes, in the order the design's table lists them, which
+// The twenty-five classes, in the order the design's table lists them, which
 // is also the order the report prints its rows in.
 const (
 	ReviewNotConverged Class = "review_not_converged"
@@ -39,7 +39,10 @@ const (
 	// not serve, and it is not HaltedCredential: a halt carries the class of
 	// its family, and a run the halt did not reach ends on the credential
 	// alone -- the launch that could mint none, the stage served by none.
-	NoCredential          Class = "no_credential"
+	NoCredential Class = "no_credential"
+	// NoClaudeToken is a run or a stage that runs on a Claude OAuth token the
+	// runner's environment does not hold.
+	NoClaudeToken         Class = "no_claude_token"
 	HaltedKillSwitch      Class = "halted_kill_switch"
 	Cancelled             Class = "cancelled"
 	ProviderAuthRefused   Class = "provider_auth_refused"
@@ -50,6 +53,9 @@ const (
 	// anything about the work, and it is not the governance stop that carries
 	// the same word: that one halts the run and ends halted_governance.
 	StageTimeout Class = "stage_timeout"
+	// TimeBudgetExhausted is the run's own timeouts.total spent: no stage can
+	// start or finish before the finalize reserve.
+	TimeBudgetExhausted Class = "time_budget_exhausted"
 	// Crash is the run's own machinery dying under it -- the stage's process
 	// killed, the runner's goroutine panicking -- rather than the work or the
 	// model route failing.
@@ -71,9 +77,9 @@ const (
 var classes = []Class{
 	ReviewNotConverged, ReviewUnread, TestsFailed, VerifyTimeout,
 	UnverifiedFinalCommit, NoCommits, HaltedBudget, HaltedGovernance,
-	HaltedCredential, NoCredential, HaltedKillSwitch, Cancelled,
+	HaltedCredential, NoCredential, NoClaudeToken, HaltedKillSwitch, Cancelled,
 	ProviderAuthRefused, TransportFailed, StageErrorUnexplained,
-	StageNoResult, StageTimeout, Crash, ConfigInvalid, GitProviderError,
+	StageNoResult, StageTimeout, TimeBudgetExhausted, Crash, ConfigInvalid, GitProviderError,
 	BranchMoved, InfraError, Unclassified,
 }
 
@@ -125,6 +131,7 @@ var properties = map[Class]Properties{
 	HaltedGovernance:      {Kind: KindBudget, Retryable: false, NeedsOwner: true},
 	HaltedCredential:      {Kind: KindInfra, Retryable: true, NeedsOwner: true},
 	NoCredential:          {Kind: KindInfra, Retryable: true, NeedsOwner: true},
+	NoClaudeToken:         {Kind: KindConfig, Retryable: false, NeedsOwner: true},
 	HaltedKillSwitch:      {Kind: KindInfra, Retryable: true, NeedsOwner: true},
 	Cancelled:             {Kind: KindOther, Retryable: true, NeedsOwner: false},
 	ProviderAuthRefused:   {Kind: KindInfra, Retryable: false, NeedsOwner: true},
@@ -134,7 +141,8 @@ var properties = map[Class]Properties{
 	// A stage that ran out of its own clock lost a race rather than failed the
 	// work, so a re-run may finish inside it -- and a run that keeps ending
 	// here is the setting's to answer.
-	StageTimeout: {Kind: KindInfra, Retryable: true, NeedsOwner: true},
+	StageTimeout:        {Kind: KindInfra, Retryable: true, NeedsOwner: true},
+	TimeBudgetExhausted: {Kind: KindBudget, Retryable: true, NeedsOwner: true},
 	// A crash is nobody's to fix first: the machinery that died is the run's
 	// own, and running the same task again is what tells a flake from a fault.
 	Crash:            {Kind: KindInfra, Retryable: true, NeedsOwner: false},
