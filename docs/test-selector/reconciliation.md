@@ -77,8 +77,8 @@ Checked against `origin/main` at `af605ab4a2` on 2026-12-23. **Where this disagr
 - **D5013. Hand-off (F15, F18).** The runner sets `FUGARO_TEST_SELECTION` to a file of paths. `fugaro tests filter` turns it into Go package and `-run` lines, split rather than widened. An explicit `--verify-run` wins over the selection.
 - **D5014. Summaries.** Lazy, at most 200 files a run, by the selector craft, under the run's budget. An area is a top-level directory; a long directory is ranked 200 files at a time.
 - **D5015. Release and nightly** (spec's questions 3 and 4): unchanged.
-- **D5016. Shards (F23).** `test_selection` with sharded `commands.test` is refused for now.
-- **D5017. Stored reports (F22).** Counts only. Names are in `fugaro tests report`.
+- **D5016. Shards (F23).** `test_selection` with sharded `commands.test` is refused for now. Confirmed by the owner 2026-12-23.
+- **D5017. Stored reports (F22).** Counts only. Names are in `fugaro tests report`. Confirmed by the owner 2026-12-23.
 
 ## Open tensions
 
@@ -89,7 +89,6 @@ None.
 - O1. The nightly is red (F8). Misses are still counted per test, but someone has to make it green.
 - O2. History includes runs of unmerged branches, and the agent writes the tests that produce it: a forged duration or flaky mark can keep a file out of later selections. Rules 1 and 2 (rule 2 unless flaky) and the nightly bound it.
 - O3. `cache2/` expires (180 days), so a quiet repository loses its registry and rebuilds it. Accepted unless the owner says otherwise.
-- O4. Confirm D5016 (no selection with shards) and D5017 (stored reports show counts, not names), both settled after review.
 
 ## UNVERIFIED
 
