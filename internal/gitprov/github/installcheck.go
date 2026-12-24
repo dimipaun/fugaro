@@ -42,6 +42,11 @@ func RequiredPermissions() map[string]string {
 	return need
 }
 
+// optionalPermissions are what a feature that is off by default asks for (the
+// Actions token, D5001): an installation without one is not failing, and one
+// that holds it holds nothing extra.
+var optionalPermissions = actionsTokenPermissions
+
 // forbiddenPermissions are permissions Fugaro must never be granted at the
 // level named or above: a run could rewrite the workflows of its own
 // repository, which run with the repository's secrets.
@@ -106,6 +111,8 @@ type InstallationReport struct {
 	// Missing are the permissions the installation lacks or grants too low,
 	// sorted by name.
 	Missing []PermissionGap
+	// Optional are the optionalPermissions it does not grant.
+	Optional []PermissionGap
 	// Forbidden are permissions it holds that Fugaro must never have
 	// ("Workflows: Write").
 	Forbidden []string
@@ -192,12 +199,17 @@ func CheckInstallation(ctx context.Context, o Options) (InstallationReport, erro
 			rep.Missing = append(rep.Missing, PermissionGap{Name: name, Want: need[name], Have: inst.Permissions[name]})
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(optionalPermissions)) {
+		if permissionLevels[inst.Permissions[name]] < permissionLevels[optionalPermissions[name]] {
+			rep.Optional = append(rep.Optional, PermissionGap{Name: name, Want: optionalPermissions[name], Have: inst.Permissions[name]})
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(inst.Permissions)) {
 		level := inst.Permissions[name]
 		switch forbidden, isForbidden := forbiddenPermissions[name]; {
 		case isForbidden && permissionLevels[level] >= permissionLevels[forbidden]:
 			rep.Forbidden = append(rep.Forbidden, displayName(name)+": "+displayLevel(level))
-		case need[name] == "" && level != "":
+		case need[name] == "" && permissionLevels[level] > permissionLevels[optionalPermissions[name]]:
 			rep.Extra = append(rep.Extra, displayName(name)+": "+displayLevel(level))
 		}
 	}

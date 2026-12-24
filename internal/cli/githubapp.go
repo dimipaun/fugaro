@@ -154,6 +154,9 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	if len(in.Extra) > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s also holds %s on %s, which Fugaro's tokens never ask for; remove them for least privilege", appID, strings.Join(in.Extra, ", "), repo))
 	}
+	if len(in.Optional) > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s lacks %s on %s: only test_selection needs it; add it, then accept it", appID, strings.Join(in.Optional, ", "), repo))
+	}
 	if len(in.Missing) > 0 {
 		res.Verdict = appFailed
 		res.Problem = fmt.Sprintf("the installation of the GitHub App %s on %s lacks %s", appID, repo, strings.Join(in.Missing, ", "))

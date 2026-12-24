@@ -107,6 +107,10 @@ const MintPath = "/v1/github/installation-token"
 // its own identity's claim names, and nothing a caller can widen.
 const ContextTokenPath = "/v1/github/context-tokens"
 
+// ActionsTokenPath is where a run asks for a token that reads its own
+// repository's Actions runs and artifacts (D5001). The body is MintRequest.
+const ActionsTokenPath = "/v1/github/actions-token"
+
 // maxMintRequestBytes bounds a mint call's body. The whole request is one
 // small field ({"app_id":"1234"}), so the bound is tiny on purpose: an
 // installation token is minted from this body, and a body larger than this is
@@ -653,7 +657,7 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 	// refuses a repository the workspace owner's declaration does not name — so
 	// a repository this caller may not be served costs this service no read of
 	// the App key at all.
-	canonical, ok := s.admitMintRepository(ctx, w, id, scope)
+	canonical, ok := s.admitMintRepository(ctx, w, id, scope, MintPath)
 	if !ok {
 		return
 	}
@@ -742,14 +746,14 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 // a repository only a glob admits is minted for as well. A claim the table does
 // not hold names no repository this service serves, which is the one answer a
 // mint may not guess at.
-func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter, id Identity, scope identitywire.RunScope) (string, bool) {
+func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter, id Identity, scope identitywire.RunScope, path string) (string, bool) {
 	// The forge is the claim set's and is asked here, before the table and long
 	// before the bundle: this route mints GitHub installation tokens, and a
 	// claim set that names another forge is a call of a shape this route does
 	// not have — the repository's own credential is the one its forge is served
 	// by (F5, RS2b is the other route).
 	if scope.Forge != identitywire.ForgeGitHub {
-		s.refuseMint(ctx, w, id, mintWrongForge)
+		s.refuseRoute(ctx, w, id, path, mintWrongForge)
 		return "", false
 	}
 	sc := scopeOfCall(ctx, s)
@@ -764,7 +768,8 @@ func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter,
 		// with the pairing's own vocabulary, so a reader of the line cannot tell
 		// the two apart and does not have to.
 		const message = "the run identity is not a run of the calling job's repository"
-		s.refuseCall(ctx, w, id, PurposeMint, config.GitHubAppKeySecret, "", StatusUnverified, ErrorUnverifiedRunIdentity, message)
+		purpose, credential := routeAct(path)
+		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, message)
 		return "", false
 	}
 	covered, err := sc.Forge().Covers(ctx, canonical)
@@ -773,11 +778,11 @@ func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter,
 		// (C1's own rule for Covers): the fail-closed direction is to refuse, and
 		// the sentence is this file's rather than the reader's, which may carry a
 		// node's path or a database's error.
-		s.refuseMint(ctx, w, id, mintCoverageUnreadable)
+		s.refuseRoute(ctx, w, id, path, mintCoverageUnreadable)
 		return "", false
 	}
 	if !covered {
-		s.refuseMint(ctx, w, id, mintNotCovered(canonical))
+		s.refuseRoute(ctx, w, id, path, mintNotCovered(canonical))
 		return "", false
 	}
 	return canonical, true
@@ -1244,4 +1249,90 @@ func (s *Server) refuseContextTokens(ctx context.Context, w http.ResponseWriter,
 func (s *Server) auditContextTokens(ctx context.Context, id Identity, status string) error {
 	purpose, credential := routeAct(ContextTokenPath)
 	return s.auditCall(ctx, id, purpose, credential, "", status)
+}
+
+// errActionsGitHub is what a refused Actions mint is answered with: GitHub's
+// commonest refusal is an installation that does not grant the permission.
+const errActionsGitHub = "GitHub did not mint an Actions token: the App's installation may lack Actions: Read"
+
+// refuseRoute audits and answers an unavailable refusal of one of the routes
+// that mint from the App key.
+func (s *Server) refuseRoute(ctx context.Context, w http.ResponseWriter, id Identity, path, message string) {
+	purpose, credential := routeAct(path)
+	s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnavailable, ErrorStateUnavailable, message)
+}
+
+// actionsToken answers one Actions token call (D5001). It is the mint's gates in
+// the mint's order, so the repository is the run's own claim and never the
+// caller's to name, and the set only reads. A review run is refused: it runs the
+// head under review and selects no tests.
+func (s *Server) actionsToken(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity) {
+	scope, ok := s.callScope(ctx, w, id, ActionsTokenPath)
+	if !ok {
+		return
+	}
+	_, err := mintPermissions(id, scope)
+	if err == nil && scope.Purpose.ReadOnly() {
+		err = fmt.Errorf("%w: a review run is served no Actions token", ErrUnverified)
+	}
+	if err != nil {
+		s.refusePairing(ctx, w, id, PurposeActionsToken, config.GitHubAppKeySecret, err)
+		return
+	}
+	refuse := func(message string) { s.refuseRoute(ctx, w, id, ActionsTokenPath, message) }
+	req, err := readMintRequest(r)
+	if err != nil {
+		refuse(err.Error())
+		return
+	}
+	canonical, ok := s.admitMintRepository(ctx, w, id, scope, ActionsTokenPath)
+	if !ok {
+		return
+	}
+	owner, repo, err := mintRepository(canonical)
+	if err != nil {
+		refuse(err.Error())
+		return
+	}
+	b, err := s.cfg.Bundles.Load(ctx)
+	if err != nil {
+		refuse(BundleRefusal(err))
+		return
+	}
+	key, err := appKey(b)
+	if err != nil {
+		refuse(err.Error())
+		return
+	}
+	appID := s.appIDForRepo(req.AppID, owner, repo)
+	if appID == "" {
+		refuse(noAppIDRecorded(canonical))
+		return
+	}
+	token, expires, err := github.MintInstallationToken(ctx, github.Options{
+		Owner: owner, Repo: repo, AppID: appID, PrivateKey: key, HTTP: s.cfg.Client, Now: s.now,
+	}, github.ActionsTokenPermissions())
+	if err != nil {
+		// The status only, never GitHub's text (the mint's rule).
+		attrs := []any{"purpose", PurposeActionsToken, "credential", config.GitHubAppKeySecret, "repository", canonical, "run", id.Run}
+		var se *httpjson.StatusError
+		if errors.As(err, &se) {
+			attrs = append(attrs, "status", se.Status)
+		}
+		s.log.Warn("credsvc: the Actions token could not be minted", attrs...)
+		refuse(errActionsGitHub)
+		return
+	}
+	body, err := json.Marshal(MintResponse{Token: token, ExpiresAt: expires, Repository: canonical})
+	if err != nil {
+		refuse(mintAnswerRefusal)
+		return
+	}
+	purpose, credential := routeAct(ActionsTokenPath)
+	if err := s.auditCall(ctx, id, purpose, credential, "", StatusOK); err != nil {
+		s.log.Error("credsvc: the Actions token's audit line was not written", "error", err)
+		refuse(ErrMintUnaudited.Error())
+		return
+	}
+	writeMintAnswer(w, body)
 }
