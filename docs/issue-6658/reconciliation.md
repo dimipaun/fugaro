@@ -1,0 +1,55 @@
+# Reconciliation: an accounts command never destroys
+
+Checked against `origin/main` at `50ca74724c`, 2026-12-24. It wins over [spec.md](spec.md).
+
+One capability, so no capability map.
+
+## Assumptions
+
+- A1. "Outside `update`" means the `accounts` commands (D5030).
+- A2. "Plans exactly what `fugaro update` would" means both read the same config, not that `accounts` runs every `update` stage.
+
+## Findings
+
+| # | Class | Finding | Consequence |
+| --- | --- | --- | --- |
+| F1 | Wrong | The cause is not a missing secret or an unread catalog. `localcfg.Load` fills each repository's provider and base branch from the project layer (`FillRepoDefaults`, #6196). `runAccountsAdd`'s re-read of its own edit is a bare `localcfg.Parse`, which fills nothing. | The re-read config is filled like the loaded one (D5031) |
+| F2 | Gap | A repository whose provider only the layer states then has none: `catalogCheckRepo` skips it, `catalogCheckSpec` answers nil, and the module's `count`s go to zero. **Reproduced** on the fake rig: the check is in the tfvars when the entry states its provider, and gone when the layer does. | The fixture must take the provider from the layer; `addRigLocal` states it, so today's tests cannot see this |
+| F3 | Gap | The same bug is in `accounts alias set`, `accounts alias rm` and `accounts switch` (**reproduced**). `accountsRmResolve` has the same shape through `localcfg.ParseJoined` (read, not reproduced: U1). All five converge through `accountsAddRunStages`. | One fix, five re-reads |
+| F4 | Exists | `(*localcfg.Config).FillLike` is the helper for this, and `catalogConfig` already uses it after its own re-read. | No new helper |
+| F5 | Exists | `chainApply` reads the file again with `localcfg.Load`, so the commands that converge through it are filled. | Out of scope |
+| F6 | Gap | The guard passed the plan by design: a recreatable delete needs no approval (D3427, D3430). It has no notion of which command is running. | The fence is a new rule, in front of the gate and the guard (D5030) |
+| F7 | Exists | A root can already be skipped with one line while the later stages go on: `errRootDeferred`, `rootDeferredLine` and `guardDeferred` (D3450). | The fence reuses it (D5032) |
+| F8 | Gap | The reports of these commands end on "Nothing else to run", which is false once the root was skipped. `accounts add --help` also says what is left is "never an update". | D5033 |
+| F9 | Gap | "Rerun `fugaro accounts add`" replays the same destroy. With F1 fixed the rerun plans no destroy; with the fence it cannot apply one. | No change to the resume line |
+| F10 | Rule | `fugaro update` is the whole upgrade (CLAUDE.md). An installation already hit is repaired by the next `fugaro update`, which plans the missing resources again. | No migration and no operator step |
+
+## Decisions
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| D5030 | Should a converge outside `update` be barred from destroying? | Fence the `accounts` commands: a plan that deletes anything is not applied, and the line says to run `fugaro update`. Alternatives: fix and tests only (a future mismatch destroys silently again); every command but `update` (larger, and some may delete on purpose) | 2026-12-24, Dimi: as recommended |
+| D5034 | Who makes the fix (T1)? | The session preparing 0.49.0 | 2026-12-24, Dimi: as recommended. That session confirmed it is building it, without the fence |
+
+## Resolutions
+
+- **D5031.** Each of the five re-reads calls `after.FillLike(lc)` once it parses, `lc` being the config the command loaded.
+- **D5032.** The fence:
+  - Applies when the run's door is `accounts add`, `accounts rm`, `accounts alias` or `accounts switch`.
+  - Reads the installation root's saved plan. Any change whose actions include `delete` trips it, a replace included, and no allow-list exempts one. A removal a new release makes therefore also waits for `update`.
+  - Sits in `installRoot`'s cycle, after the plan is shown and before `gateStep`, so it also holds where the managed gate would admit the plan.
+  - Applies nothing to that root, through F7's deferral. The Policy and Repository stages still run, so the account change is published.
+  - Prints one line: ``nothing was applied: the plan removes N resources, which only `fugaro update` does``.
+  - Asks nothing and adds no flag.
+  - Does not cover the checkout's repository root: the issue is about the installation root.
+- **D5033.** When the fence held, the command's last line is ``Left to run: `fugaro update` (the installation was not converged).`` in place of "Nothing else to run". The exit code does not change: the account change itself is live. If another step is also left (`fugaro creds set`), both lines print. `accounts rm` clears its owed installation step as it does today for a D3450 deferral, because `fugaro apply` is not the command that finishes this.
+
+## Open tensions
+
+None.
+
+## UNVERIFIED
+
+- U1. That `accounts rm` loses the catalog check. The trial fixtures were refused before the converge. T1's test settles it.
+- U2. That the reporter's project takes its provider from the layer. Their `projects/<name>.yaml` would settle it: the affected `repos` entries state no `provider`. The symptom matches F2 exactly.
+- U3. That a Terraform plan of the fixed tfvars has no destroy on a real installation. The fake rig scripts its plans, so T1 asserts the tfvars and not a real plan.
