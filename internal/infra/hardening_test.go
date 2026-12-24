@@ -43,7 +43,7 @@ func TestRunsBucketFindings(t *testing.T) {
 	}
 	t.Run("hardened", func(t *testing.T) {
 		fs := RunsBucketFindings(&storage.Policy{Bindings: hardened}, b, hardeningProject, []string{a, o}, []string{o})
-		if sev(fs, "warning") != 0 || sev(fs, "info") != 1 {
+		if sev(fs, "warning") != 0 || sev(fs, "info") != 2 { // the convenience binding and the old job account
 			t.Fatalf("findings %+v", fs)
 		}
 	})
@@ -582,9 +582,102 @@ func TestRunsBucketFindingsReadsARetiredJobGrantByItsShape(t *testing.T) {
 		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser",
 			Members:   []string{"serviceAccount:" + tc.account + "@proj-1234.iam.gserviceaccount.com"},
 			Condition: &storage.Expr{Title: "fugaro-x", Expression: tc.expression}}}}
-		if fs := RunsBucketFindings(p, b, hardeningProject, nil, nil); len(fs) != tc.want {
-			t.Errorf("%s: %d findings, want %d: %+v", tc.name, len(fs), tc.want, fs)
+		// An accepted form is a leftover, said without a removal: a run in
+		// flight on the old job may still write under it.
+		severity := "info"
+		if tc.want != 0 {
+			severity = "warning"
 		}
+		fs := RunsBucketFindings(p, b, hardeningProject, nil, nil)
+		if len(fs) != 1 || fs[0].Severity != severity || strings.Contains(fs[0].Fix, "gcloud") != (tc.want != 0) {
+			t.Errorf("%s: want one %s: %+v", tc.name, severity, fs)
+		}
+	}
+
+	var jobs []string
+	for _, id := range []string{"fugaro-a-1a2b3c4d", "fugaro-b-1a2b3c4d", "fugaro-c-1a2b3c4d"} {
+		jobs = append(jobs, "serviceAccount:"+id+"@proj-1234.iam.gserviceaccount.com")
+	}
+	bd := &storage.PolicyBindings{Role: "roles/storage.objectUser", Members: jobs,
+		Condition: &storage.Expr{Title: "fugaro-x", Expression: gcp.BucketCondition(b, gcp.JobBucketPrefixes, slug)}}
+	fs := RunsBucketFindings(&storage.Policy{Bindings: []*storage.PolicyBindings{bd, bd}}, b, hardeningProject, nil, nil)
+	if len(fs) != 1 || !strings.HasSuffix(fs[0].Problem, jobs[0]+" (and 2 more)") {
+		t.Errorf("three leftovers are not one line: %+v", fs)
+	}
+	bd.Role = "roles/storage.objectAdmin"
+	if fs := RunsBucketFindings(&storage.Policy{Bindings: []*storage.PolicyBindings{bd}}, b, hardeningProject, nil, nil); len(fs) != 3 || fs[0].Severity != "warning" {
+		t.Errorf("a job account's objectAdmin passes as a leftover: %+v", fs)
+	}
+}
+
+// The launchers' condition, in each of its forms, is the roster's to hold and
+// the orchestrator's account's.
+func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testing.T) {
+	const b, l, a = "fugaro-runs-proj-1234", "user:l@example.com", "user:a@example.com"
+	const sa = "@proj-1234.iam.gserviceaccount.com"
+	lists := func(p *storage.Policy, known bool) (out []BucketFinding) {
+		var launchers, admins []string
+		if known {
+			launchers, admins = []string{l, "serviceAccount:fugaro-ci" + sa}, []string{a}
+		}
+		for _, f := range RunsBucketFindings(p, b, hardeningProject, launchers, admins) {
+			if f.Role != "" { // a launcher's missing grants
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	for title, expression := range map[string]string{
+		gcp.LauncherBucketConditionTitle:         gcp.LauncherBucketCondition(b),
+		gcp.LegacyLauncherBucketConditionTitle:   gcp.LegacyLauncherBucketCondition(b),
+		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
+	} {
+		current := title == gcp.LauncherBucketConditionTitle
+		for _, tc := range []struct {
+			member         string
+			known, unknown string // the severity of a stray's finding, "" for none
+			fix            string
+		}{
+			{l, "", "", ""},
+			{"user:L@Example.com", "", "", ""},
+			{a, "", "", ""},
+			{"serviceAccount:fugaro-ci" + sa, "", "info", "gcloud "},
+			{"user:x@example.com", "warning", "", "if they start runs, add them (fugaro user add); if not, remove the grant: gcloud "},
+			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", "gcloud "},
+			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", "gcloud "},
+			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", "gcloud "},
+		} {
+			p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{tc.member},
+				Condition: &storage.Expr{Title: title, Expression: expression}}}}
+			for _, known := range []bool{true, false} {
+				want := tc.unknown
+				if known {
+					want = tc.known
+				}
+				fs := lists(p, known)
+				switch {
+				case want == "" && current && len(fs) != 0:
+					t.Errorf("%s, lists known %v: the current condition is a finding: %+v", tc.member, known, fs)
+				case want == "" && !current && (len(fs) != 1 || strings.Contains(fs[0].Fix, "gcloud")):
+					t.Errorf("%s under %s, lists known %v: want the update alone: %+v", tc.member, title, known, fs)
+				case want != "" && (len(fs) != 1 || fs[0].Severity != want || !strings.HasPrefix(fs[0].Fix, tc.fix) || !strings.Contains(fs[0].Fix, "title="+title)):
+					t.Errorf("%s under %s, lists known %v: want one %s that removes this binding: %+v", tc.member, title, known, want, fs)
+				}
+			}
+		}
+	}
+	orch := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{"serviceAccount:fugaro-orch" + sa},
+		Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}}}}
+	if fs := lists(orch, true); len(fs) != 0 {
+		t.Errorf("the orchestrator's own grant is a finding: %+v", fs)
+	}
+	empty := &storage.PolicyBindings{Role: "roles/storage.objectUser", Condition: &storage.Expr{Title: "t"}}
+	if got := launcherForm(empty, b); got != "" {
+		t.Errorf("an empty condition is the launchers' form %q", got)
+	}
+	bad := &storage.PolicyBindings{Role: "roles/storage.objectUser", Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: "true"}}
+	if got := launcherForm(bad, `no"bucket`); got != "" {
+		t.Errorf("a name that is no bucket's gave the form %q", got)
 	}
 }
 

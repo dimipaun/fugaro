@@ -157,6 +157,30 @@ func removeBindingCommand(bucket, member string, bd *storage.PolicyBindings) str
 // doctor prints of a finding.
 const removeCommandMax = 1500
 
+// launcherForm is the title of the launchers' condition bd carries, byte for
+// byte: this Fugaro's or one of its two earlier forms; "" for any other grant.
+func launcherForm(bd *storage.PolicyBindings, bucket string) string {
+	c := bd.Condition
+	if c == nil || bd.Role != "roles/storage.objectUser" || c.Description != "" || !gcp.ValidBucketName(bucket) {
+		return ""
+	}
+	var expression string
+	switch c.Title {
+	case gcp.LauncherBucketConditionTitle:
+		expression = gcp.LauncherBucketCondition(bucket)
+	case gcp.LegacyLauncherBucketConditionTitle:
+		expression = gcp.LegacyLauncherBucketCondition(bucket)
+	case gcp.RunsOnlyLauncherBucketConditionTitle:
+		expression = gcp.RunsOnlyLauncherBucketCondition(bucket)
+	default:
+		return ""
+	}
+	if c.Expression != expression {
+		return ""
+	}
+	return c.Title
+}
+
 // RunsBucketFindings reads the runs bucket's policy against the 0.7.0 end
 // state. With launchers and operators unknown (both empty), an unconditioned
 // writer is info, never a warning. project pins which service accounts this
@@ -165,6 +189,11 @@ const removeCommandMax = 1500
 func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, operators []string) []BucketFinding {
 	known := len(launchers)+len(operators) > 0
 	fugaroAccount := fugaroAccountRE(project)
+	// IAM may keep an address in another case than the roster's.
+	listed := func(m string) bool {
+		same := func(l string) bool { return strings.EqualFold(l, m) }
+		return slices.ContainsFunc(launchers, same) || slices.ContainsFunc(operators, same)
+	}
 	launcherOnly := func(m string) bool { return slices.Contains(launchers, m) && !slices.Contains(operators, m) }
 	remove := func(m string, bd *storage.PolicyBindings) string {
 		if cmd := removeBindingCommand(bucket, m, bd); cmd != "" {
@@ -175,11 +204,13 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 	var out []BucketFinding
 	reader, writer := map[string]bool{}, map[string]bool{}
 	conventionNoted := false
+	var retired []string
 	for _, bd := range p.Bindings {
 		write := slices.Contains(bucketWriteRoles, bd.Role) || customRole(bd.Role)
 		for _, m := range bd.Members {
 			pm := pluginwire.PrintableUnticked(m)
 			ours, exact := installationWriteGrant(bd, m, bucket, project)
+			form := launcherForm(bd, bucket)
 			switch {
 			case bd.Role == "roles/storage.objectViewer" && bd.Condition == nil:
 				reader[m] = true
@@ -197,11 +228,21 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
 					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it, so remove it: " + remove(m, bd)})
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.LauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.LauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case form != "" && !exact && fugaroAccount.MatchString(m) && !listed(m):
+				f := BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is no launcher",
+					Fix:     remove(m, bd)}
+				if !known {
+					f.Severity = "info"
+				}
+				out = append(out, f)
+			case form != "" && !exact && known && !listed(m):
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is on neither list of this config",
+					Fix:     "if they start runs, add them (fugaro user add); if not, remove the grant: " + remove(m, bd)})
+			case form == gcp.LauncherBucketConditionTitle:
 				writer[m] = true
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.LegacyLauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.LegacyLauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case form == gcp.LegacyLauncherBucketConditionTitle:
 				// The launchers' own grant in the form 0.9.0 wrote, on an
 				// installation not re-applied since the shared issue store
 				// moved to issues/. Not writer[m]: a launcher of that
@@ -213,8 +254,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " and cannot upload an issue: the installation has not been re-applied since the shared issue store moved to issues/, so this grant (under the launchers' runs/ and tokens/ condition, titled " + gcp.LegacyLauncherBucketConditionTitle + ") is one release behind",
 					Fix:     "an operator runs fugaro update (" + issuesGrantRelease + " or later), which replaces the grant"})
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.RunsOnlyLauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.RunsOnlyLauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case form == gcp.RunsOnlyLauncherBucketConditionTitle:
 				// The same grant in its pre-0.9.0 form, on an installation
 				// not re-initialised since the budget token moved to tokens/.
 				// Not writer[m], for the reason above and this one: the run
@@ -222,7 +262,11 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under the launchers' pre-0.9.0 runs/-only condition (titled " + gcp.RunsOnlyLauncherBucketConditionTitle + "): the installation has not been re-initialised since the budget token moved to tokens/, so its launchers cannot write the sealed budget token",
 					Fix:     "an operator runs fugaro update (" + sealRelease + " or later), which replaces the grant"})
-			case exact || fugaroAccount.MatchString(m) && retiredJobGrant(bd, m, bucket):
+			case exact:
+			case fugaroAccount.MatchString(m) && retiredJobGrant(bd, m, bucket):
+				if !slices.Contains(retired, pm) {
+					retired = append(retired, pm)
+				}
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
@@ -256,6 +300,17 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					Fix:     remove(m, bd)})
 			}
 		}
+	}
+	if len(retired) > 0 {
+		// One line, and no removal: a run in flight on an old job may still
+		// write under its grant.
+		more := ""
+		if n := len(retired) - 1; n > 0 {
+			more = " (and " + strconv.Itoa(n) + " more)"
+		}
+		out = append(out, BucketFinding{Severity: "info", Member: retired[0], Role: "roles/storage.objectUser",
+			Problem: "an earlier release's job or build account can still write to gs://" + bucket + ": " + retired[0] + more,
+			Fix:     "an operator runs fugaro update, which retires the jobs of earlier releases"})
 	}
 	for _, m := range launchers {
 		if launcherOnly(m) && (!reader[m] || !writer[m]) {
