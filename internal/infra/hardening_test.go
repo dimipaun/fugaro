@@ -787,7 +787,7 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
 	} {
 		const (
-			person  = "if they start runs, add them (fugaro user add --role operator: every repository), then run fugaro update; if not: gcloud "
+			person  = "run fugaro update first; if this stays and they start runs, fugaro user add user:x@example.com --role operator (every repository), then update again; if they do not: gcloud "
 			account = "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: gcloud "
 		)
 		current := title == gcp.LauncherBucketConditionTitle
@@ -869,7 +869,7 @@ func TestRunsBucketStrayIsOfferedOnlyWhatSetupTakes(t *testing.T) {
 		{"serviceAccount:fugaro-acme-web-1a2b3c4d@proj-1234" + sa, false, false},
 		{"serviceAccount:fugaro-acme-web-1a2b3c4d@proj-9999" + sa, false, false},
 		{"serviceAccount:fugaro-verifier@proj-9999" + sa, false, false},
-		{"serviceAccount:fugaro-orch@proj-9999" + sa, true, true},
+		{"serviceAccount:fugaro-orch@proj-9999" + sa, false, false},
 		{"serviceAccount:fugaro-ci@proj-9999" + sa, true, true},
 		{"serviceAccount:fugaro-signer@fire-1234" + sa, true, false},
 	} {
@@ -877,10 +877,10 @@ func TestRunsBucketStrayIsOfferedOnlyWhatSetupTakes(t *testing.T) {
 			p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{tc.member},
 				Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}}}}
 			fs := RunsBucketFindings(p, b, hardeningProject, fp, nil, []string{"user:a@example.com"})
-			if len(fs) != 1 || !strings.Contains(fs[0].Fix, "gcloud ") || strings.HasPrefix(fs[0].Fix, "if ") != offered {
+			if len(fs) != 1 || !strings.Contains(fs[0].Fix, "gcloud ") || strings.HasPrefix(fs[0].Fix, "gcloud ") == offered {
 				t.Errorf("%s, Firebase project %q: want a place offered %v, and the removal: %+v", tc.member, fp, offered, fs)
 			}
-			if by := map[string]string{"": "fugaro user add --role operator", "fire-1234": "fugaro user grant --role operator --scope project"}[fp]; strings.HasPrefix(tc.member, "user:") && !strings.Contains(fs[0].Fix, by) {
+			if by := map[string]string{"": "fugaro user add user:x@example.com --role operator", "fire-1234": "fugaro user grant user:x@example.com --role operator --scope project"}[fp]; strings.HasPrefix(tc.member, "user:") && !strings.Contains(fs[0].Fix, by) {
 				t.Errorf("%s, Firebase project %q: the fix does not name %q: %s", tc.member, fp, by, fs[0].Fix)
 			}
 		}
@@ -1001,7 +1001,7 @@ func TestRunsBucketRemovalNamesOneBinding(t *testing.T) {
 		t.Fatalf("want two findings: %+v", fs)
 	}
 	for _, f := range fs {
-		if strings.Count(f.Fix, "remove") != 1 || !strings.HasSuffix(f.Fix, ": remove the grant by hand (its text is not safe to paste)") {
+		if strings.Count(f.Fix, "remove") != 1 || !strings.HasSuffix(f.Fix, "remove the grant by hand (its text is not safe to paste)") {
 			t.Errorf("the fix does not say it once: %q", f.Fix)
 		}
 	}
