@@ -31,7 +31,7 @@ const WorkspacePauseWindow = time.Hour
 // stays under BreakerDecisionID's prefix, which is what keeps the pause the one
 // Plan already refuses over and the write the daemon's own (patch.go's
 // applyDecisionAdd refuses the prefix from every other class) — and what tells
-// this question from an earlier release's (retiredQuestion).
+// this question from an earlier release's (RetiredQuestion).
 const WorkspaceDecisionID = BreakerDecisionID + "-workspace"
 
 // refusalTransition is the audit line a run a workspace refused leaves, under
@@ -76,9 +76,12 @@ const (
 
 // retiredQuestion is the question an earlier release raised after three empty or
 // failed cycles. No release raises it now, and the daemon closes an open one
-// (D4971), so an upgrade needs no answer from a person.
-func retiredQuestion(id string) bool {
-	return strings.HasPrefix(id, BreakerDecisionID+"-") && !strings.HasPrefix(id, WorkspaceDecisionID+"-")
+// (D4971), so an upgrade needs no answer from a person. Only that release's
+// stamp shape matches: any other id under the prefix is not this one's to close.
+func RetiredQuestion(id string) bool {
+	stamp, ok := strings.CutPrefix(id, BreakerDecisionID+"-")
+	_, err := time.Parse("20060102T150405Z", stamp)
+	return ok && err == nil
 }
 
 // retiredAnswer is the note the daemon closes it with.

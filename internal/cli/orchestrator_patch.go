@@ -292,11 +292,13 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 	var o orchestratorPatchOptions
 	cmd := &cobra.Command{
 		Use:   "answer <decision-id> [answer]",
-		Short: "Answer one open decision, such as the breaker's question",
+		Short: "Answer one open decision",
 		Long: "Close one decision on the orchestrator's state, as a decision_resolve patch\n" +
-			"built on the revision this run reads. A breaker question's answer defaults\n" +
-			"to \"resume\"; any other question needs its answer.\n" +
-			"Answering a breaker-tripped-* question lets the daemon launch and resume again.",
+			"built on the revision this run reads. A breaker-tripped-* question's answer\n" +
+			"defaults to \"resume\"; any other question needs its answer.\n" +
+			"No answer is needed to restart work: a dependency's breaker closes by itself\n" +
+			"(see `fugaro orchestrator breaker reset`), and a workspace's refusal pauses\n" +
+			"the daemon for an hour at most; answering ends that pause sooner.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			answer := "resume"

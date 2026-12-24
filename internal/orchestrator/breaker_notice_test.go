@@ -105,7 +105,7 @@ func TestBriefLeadsWithAnOpenBreaker(t *testing.T) {
 	asked := now.Add(-14 * 24 * time.Hour)
 
 	op := orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
-		ID:       orchestrator.BreakerDecisionID + "-20261024T120000Z",
+		ID:       orchestrator.BreakerDecisionID + "-other",
 		Question: "Stopped starting work. What should it do?", WaitingOn: orchestrator.OnPerson,
 	}}
 	s := o6Apply(t, o6Node(t, asked), op, orchestrator.Actor{Class: orchestrator.Daemon, Now: asked})
@@ -143,6 +143,16 @@ func TestBriefLeadsWithAnOpenBreaker(t *testing.T) {
 	}}, orchestrator.Actor{Class: orchestrator.Person, Name: "owner", Now: now})
 	if out := (orchestrator.Brief{State: resolved, Now: now}).String(); strings.Contains(out, orchestrator.BreakerBriefPrefix) {
 		t.Errorf("a resolved breaker still leads the brief:\n%s", out)
+	}
+
+	// A retired question's stored text asks for an answer, so the brief does not
+	// repeat it.
+	old := op
+	old.Decision = &orchestrator.DecisionOp{ID: orchestrator.BreakerDecisionID + "-20261024T120000Z", Question: op.Decision.Question, WaitingOn: orchestrator.OnPerson}
+	os := o6Apply(t, o6Node(t, asked), old, orchestrator.Actor{Class: orchestrator.Daemon, Now: asked})
+	line := orchestrator.Brief{State: os, Now: now}.String()
+	if !strings.Contains(line, "nothing to answer") || strings.Contains(strings.SplitN(line, "goal: ", 2)[0], "What should it do?") {
+		t.Errorf("a retired question still asks for an answer:\n%s", line)
 	}
 
 	// A workspace's question is the pause only inside its window.

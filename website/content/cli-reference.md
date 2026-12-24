@@ -6434,7 +6434,7 @@ Flags:
 
 Subcommands:
 
-- `fugaro orchestrator answer` -- Answer one open decision, such as the breaker's question
+- `fugaro orchestrator answer` -- Answer one open decision
 - `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
@@ -6450,12 +6450,14 @@ Subcommands:
 
 ## `fugaro orchestrator answer`
 
-Answer one open decision, such as the breaker's question
+Answer one open decision
 
 Close one decision on the orchestrator's state, as a decision_resolve patch
-built on the revision this run reads. A breaker question's answer defaults
-to "resume"; any other question needs its answer.
-Answering a breaker-tripped-* question lets the daemon launch and resume again.
+built on the revision this run reads. A breaker-tripped-* question's answer
+defaults to "resume"; any other question needs its answer.
+No answer is needed to restart work: a dependency's breaker closes by itself
+(see `fugaro orchestrator breaker reset`), and a workspace's refusal pauses
+the daemon for an hour at most; answering ends that pause sooner.
 
 Usage: `fugaro orchestrator answer <decision-id> [answer]`
 

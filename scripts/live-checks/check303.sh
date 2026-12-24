@@ -5,8 +5,8 @@
 # It settles the live half of O12 of the stateless orchestrator plan
 # (docs/stateless-orchestrator/implementation-plan.md; D1228, answered
 # 2026-11-04), and it is the gate Q4 puts under slice 2: one real decision call
-# through the bounded agent, the two count caps, the breaker at three, and the
-# cost of one cycle measured — which is what turns reconciliation U4's target
+# through the bounded agent, the two count caps, that no run of idle or failed cycles
+# stops the daemon, and the cost of one cycle measured — which is what turns reconciliation U4's target
 # into a number. The register's row and section are docs/gcp-live-checklist.md,
 # "Check 303".
 #
@@ -39,12 +39,8 @@
 #             child argv is never echoed, and --yes is the only confirmation.
 # Cleanup:    it writes NOTHING of its own — no node, no fact, no work item: it
 #             runs your own daemon on your own node and reads what the node
-#             recorded. The one thing it cannot undo is the breaker: the pause a
-#             trip earns is an unanswered decision, which a person closes — the
-#             patch that closes it asks nothing — so the Restore row says
-#             whether the daemon is paused and names the command that lifts it.
-#             That is the register's own wording:
-#             "unpause it, or say that it is paused".
+#             recorded. A workspace's refusal can pause the daemon meanwhile; that
+#             pause lifts itself, and the Restore row says whether one stands.
 # Output:     progress on stderr, ONE block on stdout headed CHECK 303 RESULT,
 #             to copy back. Exit 0 when every fact passed, 1 when one FAILed, 2
 #             when the run could not tell (a guard stopped it, a tool is
@@ -162,8 +158,6 @@ USD_PER_CALL=0.30
 REPO=""
 BOUND_CALLS=0
 BOUND_USD=""
-PAUSED_BEFORE=no
-BREAKER_TRIPPED=no
 
 scratch_up() {
   SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk303.XXXXXXXX") || die "Check 303 cannot make a scratch directory"
@@ -451,19 +445,26 @@ step_consent() {
   stop "Check 303 spends model money and needs --yes. Re-run: $USAGE"
 }
 
-# paused_reading FILE — writes the state's brief to FILE and reports whether the
-# node carries the breaker's question. The pause is exactly that: an unanswered
-# question whose id carries the breaker's own prefix (orchestrator.BreakerOpen),
-# and the summary prints every open question with its id.
+# paused_reading FILE — writes the state's brief to FILE. 0: the node carries a
+# pause question (an unanswered decision under the breaker's prefix, printed with
+# its id), 1: it carries none, 2: the node could not be read.
 paused_reading() {
   local brief
-  fg 60 fugaro orchestrator state --json --project "$INSTALLATION" >"$SCRATCH/state.json" 2>"$SCRATCH/state.err" || return 1
-  brief=$(json_get "$SCRATCH/state.json" 'doc.get("brief", "")')
+  fg 60 fugaro orchestrator state --json --project "$INSTALLATION" >"$SCRATCH/state.json" 2>"$SCRATCH/state.err" || return 2
+  brief=$(json_get "$SCRATCH/state.json" 'doc.get("brief", "")') || return 2
+  [ -n "$brief" ] || return 2
   printf '%s' "$brief" >"$1"
   case "$brief" in
   *breaker-tripped-*) return 0 ;;
   *) return 1 ;;
   esac
+}
+
+# paused_id FILE — the first pause question's id in FILE.
+paused_id() {
+  local ids
+  ids=$(grep -ho 'breaker-tripped-[0-9A-Za-z:_-]*' "$1" || true)
+  printf '%s' "${ids%%$'\n'*}"
 }
 
 # step_daemon drives the loop for the window: the cycles themselves, and the
@@ -617,27 +618,32 @@ step_caps() {
   fi
 }
 
-# step_breaker proves the breaker at three: three cycles in a row that ended
-# with nothing done raise a decision and stop every spawn. The count is the
-# daemon process's own (orchestrator.Breaker), so this is the one step that
-# needs the loop to keep running rather than one cycle — and the pause is read
-# off the node, which is what outlives the process.
+# step_breaker holds the daemon to D4971: however many cycles end with nothing
+# done, no question stops it. A workspace's refusal is the one pause left.
 step_breaker() {
-  if [ "$PAUSED_BEFORE" = yes ]; then
-    fact breaker INFO "the node already carried a breaker question before this run started, so a pause read now is not this window's: lift the one that is there (the restore row prints the command) and run the check again to prove the trip"
-    return 0
-  fi
-  local status=0 paused_id
-  owner "running: fugaro orchestrator run --decide --interval $INTERVAL --project $INSTALLATION for at most ${BREAKER_SECONDS}s, to reach the breaker at 3"
+  local status=0 read=0 id
+  owner "running: fugaro orchestrator run --decide --interval $INTERVAL --project $INSTALLATION for at most ${BREAKER_SECONDS}s, to show that idle cycles stop nothing"
   fg "$BREAKER_SECONDS" fugaro orchestrator run --decide --interval "$INTERVAL" --project "$INSTALLATION" \
     >"$SCRATCH/breaker.out" 2>"$SCRATCH/breaker.err" || status=$?
-  if paused_reading "$SCRATCH/paused.after"; then
-    paused_id=$(grep -ho 'breaker-tripped-[0-9A-Za-z:_-]*' "$SCRATCH/paused.after" | head -n 1 || true)
-    fact breaker PASS "three cycles in a row ended with nothing done and the node now carries the breaker's own question (${paused_id:-breaker-tripped-<stamp>}), so the daemon is PAUSED and starts nothing until a person answers (G10)"
-    BREAKER_TRIPPED=yes
+  paused_reading "$SCRATCH/paused.after" || read=$?
+  case "$status" in
+  0 | 124 | 137) ;;
+  *)
+    fact breaker FAIL "the daemon exited $status, so this window proves nothing about what stops it"
     return 0
-  fi
-  fact breaker FAIL "the ${BREAKER_SECONDS}s window ended and the node carries no breaker question: the daemon did not reach three cycles in a row with nothing done, so the trip is not proved by this run"
+    ;;
+  esac
+  case "$read" in
+  1) fact breaker PASS "the daemon ran for the ${BREAKER_SECONDS}s window and the node carries no pause question: no run of idle or failed cycles stopped it (D4971)" ;;
+  0)
+    id=$(paused_id "$SCRATCH/paused.after")
+    case "$id" in
+    breaker-tripped-workspace-*) fact breaker INFO "a workspace's refusal paused the daemon ($id), so this window does not show what idle cycles do: run the check again after the pause lifts" ;;
+    *) fact breaker FAIL "the node carries the question ${id:-breaker-tripped-<stamp>} after the window: no cycle may raise one, and the daemon closes an earlier release's (D4971)" ;;
+    esac
+    ;;
+  *) fact breaker FAIL "the node could not be read after the window, so nothing is known about a pause" ;;
+  esac
 }
 
 # step_cycle_cost is the number U4 is waiting for and Q4's gate reads: the calls
@@ -656,16 +662,18 @@ step_cycle_cost() {
 }
 
 # step_restore: this check writes nothing of its own, so what it has to say is
-# what the node is left as — and the breaker's pause is the one thing it cannot
-# undo, because closing a decision is a person's own call.
+# whether a pause stands on the node.
 step_restore() {
-  if [ "$BREAKER_TRIPPED" = yes ] || paused_reading "$SCRATCH/paused.now"; then
-    local paused_id
-    paused_id=$(grep -ho 'breaker-tripped-[0-9A-Za-z:_-]*' "$SCRATCH/paused.now" 2>/dev/null | head -n 1 || true)
-    fact restore PASS "this check wrote nothing of its own, so nothing of its is left to undo — but the DAEMON IS PAUSED: the node carries the breaker's question ${paused_id:-breaker-tripped-<stamp>}, and the pause is an unanswered decision, which only a person closes. Lift it at your own terminal: read the id with 'fugaro orchestrator state --project $INSTALLATION', then close it with 'fugaro orchestrator patch -f <a document holding a decision_resolve op for that id>' — the patch asks nothing, so read what it prints. Answering it is also what re-arms the breaker"
-    return 0
-  fi
-  fact restore PASS "this check wrote nothing of its own and the daemon is not paused: the node carries no unanswered breaker question, so nothing is left to undo"
+  local read=0 id
+  paused_reading "$SCRATCH/paused.now" || read=$?
+  case "$read" in
+  1) fact restore PASS "this check wrote nothing of its own and the daemon is not paused: the node carries no unanswered pause question, so nothing is left to undo" ;;
+  0)
+    id=$(paused_id "$SCRATCH/paused.now")
+    fact restore PASS "this check wrote nothing of its own, but the node carries the pause question ${id:-breaker-tripped-<stamp>}: a workspace's lifts itself after an hour, and to end it sooner run 'fugaro orchestrator answer ${id:-<id>} --project $INSTALLATION'"
+    ;;
+  *) fact restore INFO "this check wrote nothing of its own; the node could not be read, so whether a pause stands is unknown" ;;
+  esac
 }
 
 # ------------------------------------------------------------------- the plan
@@ -675,15 +683,14 @@ print_plan() {
   say "  [read] fugaro version — the build whose bounds and caps this check measures"
   say "  [read] fugaro orchestrator run --help — the capability gate: a build without --decide stops here, spending nothing"
   say "  [no spend] the bound, printed before anything: at most $BOUND_CALLS decision calls (the day cap) in the window, about \$$BOUND_USD"
-  say "  [read] fugaro orchestrator state --json — the pause the node starts with, so a trip this run reads afterwards is attributable"
   say "  [SPENDS] fugaro orchestrator run --decide for at most $WINDOW — your own daemon on your own node, one cycle every $INTERVAL"
   say "  [read] fugaro orchestrator events --json --since $WINDOW — the audit log's own decision entries: the calls the loop made, and the items it made them about"
   say "  [read] the daemon's own output — the model and the class it named, held to orchestrator.decision_model_per_class.<class> from fugaro config show --json"
   say "  [read] the daemon's own output — the cap refusals, which name the count that produced them"
-  say "  [SPENDS] fugaro orchestrator run --decide for at most ${BREAKER_SECONDS}s — the same daemon kept running, so the breaker's own count (three cycles in a row with nothing done) can reach three"
-  say "  [read] fugaro orchestrator state --json — the pause, which is the breaker's question on the node"
+  say "  [SPENDS] fugaro orchestrator run --decide for at most ${BREAKER_SECONDS}s — the same daemon kept running, to show that idle cycles stop nothing"
+  say "  [read] fugaro orchestrator state --json — whether a pause question stands on the node"
   say "and its Restore (also from the exit trap) would run:"
-  say "  [yours] nothing of this check's was written, so there is nothing to undo; if the breaker tripped it says the daemon is PAUSED and names the command that lifts it, because closing that decision is a person's own call"
+  say "  [yours] nothing of this check's was written, so there is nothing to undo; it says whether a pause question stands on the node"
   say "  [local] the scratch directory is removed"
   say "Nothing was created, written or spent: this dry run started no daemon, made no fugaro call that writes and made no model call at all."
 }
@@ -748,7 +755,6 @@ main() {
   step_capability
   step_consent
   # The baseline: a pause that is already there is not this run's to claim.
-  if paused_reading "$SCRATCH/paused.before"; then PAUSED_BEFORE=yes; fi
 
   step_daemon
   step_calls

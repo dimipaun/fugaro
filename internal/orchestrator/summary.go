@@ -176,8 +176,13 @@ func (br Brief) String() string {
 	// not silently holding the work. It leads the fenced body, so a session
 	// reads it before anything else the document says.
 	if d, ok := OpenBreaker(s, br.now()); ok {
+		question := safe(d.Question)
+		// The stored text of a retired question still asks for an answer.
+		if RetiredQuestion(d.ID) {
+			question = "left by an earlier release; nothing to answer, the daemon closes it"
+		}
 		fmt.Fprintf(&b, "%s%s since %s (%s old): %s\n\n",
-			BreakerBriefPrefix, safe(d.ID), d.At.UTC().Format(time.RFC3339), BreakerAgeWords(br.now(), d.At), safe(d.Question))
+			BreakerBriefPrefix, safe(d.ID), d.At.UTC().Format(time.RFC3339), BreakerAgeWords(br.now(), d.At), question)
 	}
 	// A goal nobody has set yet says so rather than printing a colon with
 	// nothing after it: a line ending in ": " is the shape of every prompt this

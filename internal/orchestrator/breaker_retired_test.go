@@ -108,7 +108,7 @@ func TestWorkspaceQuestionUnchanged(t *testing.T) {
 // on a person that the daemon may close, and no other loop class may close it.
 func TestDaemonClosesNoOtherQuestion(t *testing.T) {
 	now := o6Now()
-	ids := []string{"which-repo", orchestrator.WorkspaceDecisionID + "-20261107T110000Z", orchestrator.BreakerDecisionID}
+	ids := []string{"which-repo", orchestrator.WorkspaceDecisionID + "-20261107T110000Z", orchestrator.BreakerDecisionID, orchestrator.BreakerDecisionID + "-something-newer"}
 	s := tickState(t, now, nil, nil)
 	for _, id := range append(ids, oldQuestionID) {
 		s = askOn(t, s, id, now.Add(-2*time.Hour))

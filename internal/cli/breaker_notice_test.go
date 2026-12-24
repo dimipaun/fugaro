@@ -28,7 +28,7 @@ func breakerStateAt(t *testing.T, id string, at time.Time) orchestrator.State {
 	t.Helper()
 	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: id, Role: orchestrator.RoleOrchestrator}
 	op := orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
-		ID:       orchestrator.BreakerDecisionID + "-" + at.UTC().Format("20060102T150405Z"),
+		ID:       orchestrator.BreakerDecisionID + "-other-" + at.UTC().Format("20060102T150405Z"),
 		Question: "The orchestrator has stopped starting work. What should it do?", WaitingOn: orchestrator.OnPerson,
 	}}
 	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{op}},
@@ -380,5 +380,19 @@ func TestRunsLsIsSilentAboutTheBreakerWithNoCache(t *testing.T) {
 	}
 	if strings.Contains(errOut, "breaker") {
 		t.Errorf("runs ls printed a breaker line with no cached brief:\n%s", errOut)
+	}
+}
+
+// TestBreakerNoticeAsksNoAnswerToRestart: neither a retired question nor a
+// workspace's pause tells anyone to answer in order to restart work.
+func TestBreakerNoticeAsksNoAnswerToRestart(t *testing.T) {
+	retired := orchestrator.BreakerDecisionID + "-20261107T110000Z"
+	if got := breakerNotice(retired, "14 days"); strings.Contains(got, "orchestrator answer") || !strings.Contains(got, "nothing to answer") {
+		t.Errorf("a retired question reads %q", got)
+	}
+	ws := orchestrator.WorkspaceDecisionID + "-20261107T110000Z"
+	got := breakerNotice(ws, "59m")
+	if !strings.Contains(got, "lifts itself") || !strings.Contains(got, "fugaro orchestrator answer "+ws) {
+		t.Errorf("a workspace pause reads %q", got)
 	}
 }
