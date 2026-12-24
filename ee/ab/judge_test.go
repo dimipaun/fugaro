@@ -462,7 +462,7 @@ func sortedKeys(m map[string]any) []string {
 }
 
 // TestJudgeIsToolLess: a judge call can carry a model, a system prompt, one user
-// message and a token bound, and nothing else — no tool list, no file, no
+// message, a token bound and an effort level, and nothing else — no tool list, no file, no
 // command, no second channel to a model. What a diff can make the judge do is
 // answer, which is A5.2's whole security property (F10).
 //
@@ -477,7 +477,7 @@ func TestJudgeIsToolLess(t *testing.T) {
 	for i := range typ.NumField() {
 		fields = append(fields, typ.Field(i).Name)
 	}
-	if want := []string{"Model", "System", "Prompt", "MaxTokens"}; !slices.Equal(fields, want) {
+	if want := []string{"Model", "System", "Prompt", "MaxTokens", "Effort"}; !slices.Equal(fields, want) {
 		t.Errorf("runner.StepCall carries %v, want %v: a field a step's call could carry tools in is one the judge inherits, and the judge is handed text another model wrote",
 			fields, want)
 	}
