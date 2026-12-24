@@ -398,9 +398,9 @@ const accountsAliasDoor = "accounts alias"
 // commands refused a coding agent's session before they read anything. They do
 // not refuse it any more (D3425 as amended, AG3): picking which declared account
 // spends is a session's decision now, and a typed name a session cannot type
-// would refuse the publish of the very write AG3 lifted. The waive is unchanged
-// and so is its scope — policyMigration.accountChoiceOnly keeps it to the
-// account-choice widening, and a ceiling raised in the same publish keeps the
+// would refuse the publish of the very write AG3 lifted. Its scope is the
+// account-choice widening (policyMigration.accountChoiceOnly, and cutToNamed
+// with no terminal), and a ceiling raised in the same publish keeps the
 // owner's own name (D846).
 func (o *initOptions) ownerHand() bool {
 	return o.door == accountsAliasDoor || o.door == accountsSwitchDoor

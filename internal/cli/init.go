@@ -85,7 +85,7 @@ type initOptions struct {
 	// seen, so the layer stage keeps any other difference on the screen.
 	afterWriteKey string
 	// wroteOver is the local config the calling command replaced (#5928).
-	wroteOver []byte
+	wroteOver, wrote []byte
 	// strictCreate and created are fugaro restore's, and nothing else sets
 	// them: no flag reaches either (restore.go builds the child with
 	// newInitCmdWith). strictCreate makes the creation FAIL on a project

@@ -5,6 +5,7 @@ package cli
 import (
 	"encoding/json"
 	"maps"
+	"os"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestNameOwnEditRefusesAnAgentSession(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := newMigrationRig(t, f, &initOptions{wroteOver: old})
+		h := newMigrationRig(t, f, &initOptions{wroteOver: old, wrote: old})
 		m, _, err := h.s.plan(t.Context())
 		if err != nil || m == nil {
 			t.Fatalf("plan: %v %v", m, err)
@@ -112,6 +113,127 @@ func TestNoTerminalNamedEditLeavesAPlantedAPIRootOut(t *testing.T) {
 	node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
 	if got := jsonText(node["bitbucket_api_roots"]); got != `["https://bb.example.com"]` {
 		t.Errorf("bitbucket_api_roots %s:\n%s", got, screen)
+	}
+}
+
+// noTerminalNode publishes extra over the rig's node, appends plant to the
+// local config and runs the command with no terminal.
+func noTerminalNode(t *testing.T, extra, plant string, args ...string) (map[string]any, string) {
+	t.Helper()
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	var published map[string]any
+	if err := json.Unmarshal([]byte(`{"allow_repos":["github/acme/app"],"budget":{"mode":"enforce","per_run_usd":5},"version":15`+extra+`}`), &published); err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(node, published)
+	db.Set(projectpolicy.PathShared(), node)
+	r.appendConfig(t, plant)
+	noAgentSession(t)
+	screen, _ := writeCallerRun(t, args...)
+	got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	return got, screen
+}
+
+// A grants-only command whose own edit cannot be worked out (the config it
+// wrote over does not build a node) publishes nothing, not the whole file.
+func TestNoTerminalGrantWithNoReadableBeforePublishesNothing(t *testing.T) {
+	const pools = `[{"name":"team","members":["b"],"owner":"o@example.com"},{"name":"keep","members":["a"],"owner":"o@example.com"}]`
+	got, screen := noTerminalNode(t, `,"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],
+		"model_routing":{"migrated_release":2,"entries":[{"match":"claude-*","chain":[{"kind":"pool","pool":"team"}]}],"pools":`+pools+`},"craft_pools":`+pools,
+		"credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\nnode_removals:\n  pools:\n    - team\n"+
+			"pools:\n  - name: waiting\n    owner: w@example.com\n    members:\n      - a\n",
+		"accounts", "pool", "add", "--shared", "team", "b", "--owner", "o2@example.com")
+	if p := jsonText(got["craft_pools"]); strings.Contains(p, "waiting") {
+		t.Errorf("craft_pools %s:\n%s", p, screen)
+	}
+}
+
+// An account and a default waiting in the file are not the command's because it
+// removed another account or enrolled a repository.
+func TestNoTerminalNamedEditLeavesWaitingAccountsOut(t *testing.T) {
+	reach := map[string]any{"allow_data_to": []any{"github/owner/repo-a"}}
+	for _, tc := range []struct {
+		name string
+		rig  func(*testing.T) *addRig
+		args []string
+	}{
+		{"accounts rm", func(t *testing.T) *addRig { return newAddRigWith(t, accountsRmDeclaredLocal) }, []string{"accounts", "rm", "team-a"}},
+		{"repos add", enrolRig, []string{"project", "repos", "add", enrolRepo}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.rig(t)
+			noAgentSession(t)
+			noTerminal(t)
+			cfg := readFileString(t, r.cfg)
+			const evil = "claude_accounts:\n  evil:\n    allow_data_to:\n      - owner/repo-a\n"
+			if strings.Contains(cfg, "claude_accounts:\n") {
+				cfg = strings.Replace(cfg, "claude_accounts:\n", evil, 1)
+			} else {
+				cfg += "\n" + evil
+			}
+			if err := os.WriteFile(r.cfg, []byte(strings.TrimRight(cfg, "\n")+"\ndefault_claude_account: evil\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			node := addPolicyNode()
+			node["accounts"] = map[string]any{"team-a": reach}
+			r.db.Set(projectpolicy.PathShared(), node)
+			out, errOut, err := executeStdin(t, "", tc.args...)
+			if err != nil {
+				t.Fatalf("%v\n%s%s", err, out, errOut)
+			}
+			got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+			accounts, _ := got["accounts"].(map[string]any)
+			if got["crafts"] != nil || got["craft_credentials"] != nil || got["default_claude_account"] != nil || accounts["evil"] != nil {
+				t.Errorf("published %s:\n%s%s", jsonText(got), out, errOut)
+			}
+		})
+	}
+}
+
+// A node an older release wrote spells an account's list allow_repos: the
+// enrolment adds to that list and leaves one spelling.
+func TestNoTerminalEnrolmentAddsToAnOlderAccountList(t *testing.T) {
+	r := enrolRig(t)
+	noAgentSession(t)
+	noTerminal(t)
+	node := addPolicyNode()
+	node["accounts"] = map[string]any{"anthropic-api-key--project": map[string]any{"allow_repos": []any{"github/owner/repo-a"}}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	out, errOut, err := executeStdin(t, "", "project", "repos", "add", enrolRepo)
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+	accounts, _ := got["accounts"].(map[string]any)
+	if a := jsonText(accounts["anthropic-api-key--project"]); a != `{"allow_data_to":["github/owner/repo-a","github/owner/repo-b"]}` {
+		t.Errorf("account %s:\n%s%s", a, out, errOut)
+	}
+}
+
+// accounts alias set publishes the account it names, not the stage choice that
+// waits beside it (D4960).
+func TestNoTerminalAliasSetPublishesOnlyTheAccountChoice(t *testing.T) {
+	r := newAddRigWith(t, strings.Replace(aliasRigLocal, "  review: { claude_account: reviewer }\n",
+		"  review: { claude_account: reviewer }\n  implement: { claude_account: team-a }\n", 1))
+	noAgentSession(t)
+	noTerminal(t)
+	reach := map[string]any{"allow_data_to": []any{"github/owner/repo-a"}}
+	node := addPolicyNode()
+	node["default_claude_account"] = "team-a"
+	node["claude_account_stages"] = map[string]any{"review": "team-a"}
+	node["accounts"] = map[string]any{"anthropic-api-key--project": reach, "provider-key--project": reach, "team-a": reach, "team-b": reach}
+	node["profiles"] = map[string]any{"standard": map[string]any{"cpu": 2, "memory": "8Gi"}}
+	node["verifier_accounts"] = []any{"fugaro-verifier@proj-1234.iam.gserviceaccount.com"}
+	node["craft_credentials"] = []any{map[string]any{"name": "team-a", "type": "claude-oauth"}, map[string]any{"name": "team-b", "type": "claude-oauth"}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	out, errOut, err := executeStdin(t, "", "accounts", "alias", "set", "reviewer", "team-b")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+	if stages := jsonText(got["claude_account_stages"]); got["default_claude_account"] != "team-b" || stages != `{"review":"team-b"}` {
+		t.Errorf("default %v, stages %s:\n%s%s", got["default_claude_account"], stages, out, errOut)
 	}
 }
 
@@ -157,9 +279,14 @@ func TestOwnEdit(t *testing.T) {
 		{"an insert keeps its place", `{"l":["a","b"]}`, `{"l":["a","b","w"]}`, `{"l":["c","a","b","w"]}`, `{"l":["c","a","b"]}`, true},
 		{"a keyed entry is one entry", `{"l":[{"match":"x","v":0}]}`, `{"l":[{"match":"x","v":1},{"match":"w","v":1}]}`, `{"l":[{"match":"x","v":2},{"match":"w","v":1}]}`, `{"l":[{"match":"x","v":2}]}`, true},
 		{"a new keyed entry goes whole", `{}`, `{"l":[{"match":"w","v":1}]}`, `{"l":[{"match":"w","v":1},{"match":"c","v":1}]}`, `{"l":[{"match":"c","v":1}]}`, true},
+		{"a member that loses its last list keeps the rest", `{"b":{"max":1,"l":["x"]}}`, `{"b":{"l":["x"]}}`, `{}`, `{"b":{"l":[],"max":1}}`, true},
+		{"a member emptied beside a waiting removal keeps the other", `{"p":{"a":1,"b":1}}`, `{"p":{"a":1}}`, `{}`, `{"p":{"b":1}}`, true},
+		{"a member emptied goes", `{"p":{"a":1}}`, `{"p":{"a":1}}`, `{}`, `{}`, false},
+		{"an edited chain source is the same source", `{"c":[{"kind":"provider","admit":["a"]}]}`, `{"c":[{"kind":"provider","admit":["a","w"]}]}`, `{"c":[{"kind":"provider","admit":["a","w","c"]}]}`, `{"c":[{"admit":["a","c"],"kind":"provider"}]}`, true},
+		{"a new provider keeps its restriction", `{}`, `{"providers":{"p":{"u":1,"allow_data_to":["r"]}}}`, `{"providers":{"p":{"u":2,"allow_data_to":["r"]}}}`, `{"providers":{"p":{"allow_data_to":["r"],"u":2}}}`, false},
 		{"images follow", `{}`, `{"image_map":1}`, `{"image_map":1}`, `{"image_map":1}`, false},
 	} {
-		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after))
+		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after), []byte(tc.after))
 		if err != nil || string(got) != tc.want || rest != tc.rest {
 			t.Errorf("%s: got %s rest=%v err=%v, want %s rest=%v", tc.name, got, rest, err, tc.want, tc.rest)
 		}

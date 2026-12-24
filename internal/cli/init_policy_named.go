@@ -24,45 +24,47 @@ func (s *policyMigrateStage) nameOwnEdit(ctx context.Context, m *policyMigration
 	if o.wroteOver == nil || terminal || agentMarker(os.Getenv, terminal) != "" || m.raw == nil || !m.writesNode() {
 		return
 	}
-	lc, err := localcfg.ParseAt(os.Getenv, s.e.path, o.wroteOver)
-	if err != nil {
-		return
-	}
-	// An address this run wrote into the config itself is not the command's.
-	if s.e.r.verifierDerived {
-		lc.VerifierAccounts = s.e.lc.VerifierAccounts
-	}
-	lc = s.e.r.routingForPublish(lc)
-	lc.SetEffortHold(effortHeldInUpdate)
-	// Built whether or not that config stated anything new, so that what it
-	// derives never reads as the command's.
+	m.named = true
 	node, err := m.releaseNode()
 	if err != nil {
 		return
 	}
-	old, _, err := projectpolicy.DecodeStrict(node)
-	if err != nil {
-		return
+	// Both sides are built from the file's bytes, so nothing a stage of this
+	// run wrote into the config reads as the command's.
+	build := func(data []byte) []byte {
+		lc, err := localcfg.ParseAt(os.Getenv, s.e.path, data)
+		if err != nil {
+			return nil
+		}
+		lc = s.e.r.routingForPublish(lc)
+		lc.SetEffortHold(effortHeldInUpdate)
+		old, _, err := projectpolicy.DecodeStrict(node)
+		if err != nil {
+			return nil
+		}
+		// Waiting grades go in as engines on both sides.
+		if m.gradeEngines != nil {
+			layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
+			lc, _, _ = migrateGradesForPublish(lc, s.e.path, layerPath, m.raw)
+		}
+		lc = carryHeldRepoImages(lc, old, s.heldRepos)
+		lc, _ = givePoolsOfOneTheProject(lc, old)
+		body, _, _, _, err := policyNodeForPublish(ctx, lc, old, node, true, false, false, m.identities)
+		if err != nil {
+			return nil
+		}
+		return body
 	}
-	// Grades that were already waiting go in as engines on both sides.
-	if m.gradeEngines != nil {
-		layerPath, _ := localcfg.ReposFile(os.Getenv, lc.Name)
-		lc, _, _ = migrateGradesForPublish(lc, s.e.path, layerPath, m.raw)
+	if m.after = build(o.wrote); m.after != nil {
+		m.before = build(o.wroteOver)
 	}
-	lc = carryHeldRepoImages(lc, old, s.heldRepos)
-	lc, _ = givePoolsOfOneTheProject(lc, old)
-	body, _, _, _, err := policyNodeForPublish(ctx, lc, old, node, true, false, false, m.identities)
-	if err != nil {
-		return
-	}
-	m.before = body
 }
 
 // cutToNamed narrows the write to the release's migration plus what the
 // command itself changed, and says what it left out. It reports false, leaving
 // m as it was, where that node raises something a classifier reads or does not
 // hold together.
-func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string) bool {
+func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string, ownerHand bool) bool {
 	if m.before == nil {
 		return false
 	}
@@ -70,11 +72,17 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string) bool {
 	if err != nil {
 		return false
 	}
-	body, rest, err := ownEdit(base, m.before, m.payload())
+	old, err := decodedNode(base)
 	if err != nil {
 		return false
 	}
-	old, err := decodedNode(base)
+	// A node an older release wrote spells an account's list allow_repos.
+	if len(old.Accounts) > 0 {
+		if base, err = patchPolicyJSON(base, accountsKey, old.Accounts); err != nil {
+			return false
+		}
+	}
+	body, rest, err := ownEdit(base, m.before, m.after, m.payload())
 	if err != nil {
 		return false
 	}
@@ -87,7 +95,10 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string) bool {
 	}
 	// Grants pass (D1542, the named one only); the classifiers keep everything
 	// else they read.
-	if len(policyLoosening(old, pol))+len(policyAccountWidening(old, pol))+len(policyFollowupWidening(old, pol))+
+	if !ownerHand && len(policyAccountWidening(old, pol)) > 0 {
+		return false
+	}
+	if len(policyLoosening(old, pol))+len(policyFollowupWidening(old, pol))+
 		len(effortWidening(old, pol))+len(craftMaxOutputWidening(old, pol)) > 0 {
 		return false
 	}
@@ -109,16 +120,28 @@ func (m *policyMigration) cutToNamed(w io.Writer, cause, fix string) bool {
 // own edit, entry by entry. A list is the node's, plus what the command adds,
 // minus what it removes. What was already waiting stays out. The image members
 // always follow after (D4850). rest says after holds more than body.
-func ownEdit(base, before, after []byte) (body []byte, rest bool, err error) {
-	var docs [3]map[string]any
-	for i, raw := range [][]byte{base, before, after} {
+func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err error) {
+	var docs [4]map[string]any
+	for i, raw := range [][]byte{base, before, after, whole} {
 		d := json.NewDecoder(bytes.NewReader(raw))
 		d.UseNumber()
 		if err := d.Decode(&docs[i]); err != nil {
 			return nil, false, err
 		}
 	}
-	b, was, now := docs[0], docs[1], docs[2]
+	b, was, now, all := docs[0], docs[1], docs[2], docs[3]
+	// The accounts are derived: a waiting one is not the command's because the
+	// command moved the repositories it would reach.
+	held, _ := jsonMap(b[accountsKey])
+	waiting, _ := jsonMap(was[accountsKey])
+	if next, ok := now[accountsKey].(map[string]any); ok {
+		for name := range waiting {
+			if _, ok := held[name]; !ok {
+				delete(next, name)
+				delete(waiting, name)
+			}
+		}
+	}
 	var merge func(b, was, now any, depth int, whole bool) any
 	// list merges two or three lists as entries under their own names, so an
 	// entry is one the way a map's is.
@@ -188,7 +211,7 @@ func ownEdit(base, before, after []byte) (body []byte, rest bool, err error) {
 		bm, ok1 := jsonMap(b)
 		wm, ok2 := jsonMap(was)
 		nm, ok3 := jsonMap(now)
-		if !ok1 || !ok2 || !ok3 || now == nil && depth > 0 {
+		if !ok1 || !ok2 || !ok3 || now == nil && depth > 1 {
 			return now
 		}
 		// An entry the node does not hold yet goes whole: half of one does
@@ -206,21 +229,33 @@ func ownEdit(base, before, after []byte) (body []byte, rest bool, err error) {
 				delete(out, k)
 			}
 		}
-		if b == nil && len(out) == 0 {
+		if (b == nil || now == nil) && len(out) == 0 {
 			return nil
 		}
 		return out
 	}
 	merged, _ := merge(b, was, now, 0, false).(map[string]any)
+	// A provider with no allow_data_to admits every repository: a new one
+	// keeps its list, the waiting entries too.
+	held, _ = jsonMap(b["providers"])
+	added, _ := jsonMap(merged["providers"])
+	stated, _ := jsonMap(now["providers"])
+	for name, v := range added {
+		p, ok := v.(map[string]any)
+		q, _ := stated[name].(map[string]any)
+		if _, old := held[name]; ok && !old && q["allow_data_to"] != nil {
+			p["allow_data_to"] = q["allow_data_to"]
+		}
+	}
 	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
-		if v, ok := now[k]; ok {
+		if v, ok := all[k]; ok {
 			merged[k] = v
 		} else {
 			delete(merged, k)
 		}
 	}
 	body, err = json.Marshal(merged)
-	return body, !reflect.DeepEqual(merged, now), err
+	return body, !reflect.DeepEqual(merged, all), err
 }
 
 // jsonList reads v as a list, an absent one as empty.
@@ -233,12 +268,16 @@ func jsonList(v any) ([]any, bool) {
 }
 
 // listEntries names each entry of a list: a routing entry by its match, a
-// named one by its name, anything else by its value.
+// named one by its name, anything else by its value, a chain source without
+// its admit list, so that an edited one is not a new one.
 func listEntries(l []any) (ids []string, vals map[string]any) {
 	vals = map[string]any{}
 	for _, v := range l {
 		id := jsonText(v)
 		if m, ok := v.(map[string]any); ok {
+			source := maps.Clone(m)
+			delete(source, "admit")
+			id = jsonText(source)
 			for _, k := range []string{"match", "name"} {
 				if n, ok := m[k].(string); ok {
 					id = k + "=" + n

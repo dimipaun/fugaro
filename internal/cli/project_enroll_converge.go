@@ -1158,7 +1158,7 @@ const reposAddDoorName = "project repos add"
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
 // answer.
 func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old, before []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
-	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true, wroteOver: before}
+	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true, wroteOver: before, wrote: old}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
 	// each through the reporter this command opened, and the run's own output —

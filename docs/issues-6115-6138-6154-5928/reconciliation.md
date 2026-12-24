@@ -102,7 +102,7 @@ With no terminal and outside an agent session, beside the release's migration an
 | `models provider add`, `set`, `rm`; `models price set`; `models add`, `rm` | its provider, price and routing entries |
 | `accounts add`, `rm` | its account and pool entries, and what derives from them |
 | `accounts craft`, `access`, `cascade`, `pool` writes | its edit; a classified raise is cut |
-| `accounts alias set`, `rm`; `accounts switch` | the account choice; cut whole where an unrelated unclassified change waits |
+| `accounts alias set`, `rm`; `accounts switch` | the account choice it makes; a waiting choice or grant is cut beside it, and no classifier but the account choice's own is waived (D2097) |
 | `project binaries allow`, `deny`, `max-bytes` | `binaries` |
 | `secrets set` (API root, expiry, rotation) | `bitbucket_api_roots` and what derives from it |
 | `settings set`, `unset` (local layer); `project repos set` | the key it set |

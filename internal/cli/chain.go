@@ -231,7 +231,8 @@ func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, se
 		chainSavedLine(cmd.OutOrStdout(), names)
 		return nil
 	}
-	io := &initOptions{door: door, yes: true, nonInteractive: true, wroteOver: before}
+	wrote, _ := localcfg.ReadConfigFile(sel.Path)
+	io := &initOptions{door: door, yes: true, nonInteractive: true, wroteOver: before, wrote: wrote}
 	r := newInitRun(cmd, io)
 	r.setProject(lc)
 	// The workdirs are the converge's, whichever door converged them, and the

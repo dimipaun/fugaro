@@ -60,7 +60,8 @@ deleting it:
    migrated node needs a block only the local config can derive, it writes
    nothing. A grant, and the account the owner just chose with the command they
    typed, are written either way; but a command with no terminal, outside a
-   coding agent's session, publishes only the grant it names (D4960). **In a managed project** a person at a real
+   coding agent's session, publishes only the grant or the account choice it
+   names (D4960). **In a managed project** a person at a real
    terminal reads one note line instead, and the member that loosens is read
    in the diff above it — the owner's ruling of 2026-11-06. A project's
    **first** node is that case too: the write replaces and deletes nothing, its
@@ -84,8 +85,10 @@ deleting it:
    config it wrote over would publish and the one it now would, entry by entry,
    and a list is the node's, plus what the command adds, minus what it removes.
    What was already waiting is cut beside it, grants and the untouched lists of
-   a new entry included, and a ceiling
-   or anything else a comparison reads is not waived. In a coding agent's
+   a new entry included (but a new provider keeps its `allow_data_to`: an
+   absent one admits every repository), and a ceiling
+   or anything else a comparison reads is not waived, except the account choice
+   for the command that makes it (D2097). In a coding agent's
    session, and in `fugaro update` or `fugaro apply` with no terminal, nothing
    of the kind is published: `fugaro update` at a terminal does. The project layer's
    publish is also cut with no terminal (`apply` and `--json` runs still

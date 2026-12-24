@@ -111,7 +111,8 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	// update` — the gate's D2097 exemption for one command's own hand
 	// (accounts_alias.go) is that command's and is not extended to every
 	// command by this one.
-	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before}
+	wrote, _ := localcfg.ReadConfigFile(sel.Path)
+	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true, afterWriteKey: change.Key, wroteOver: change.Before, wrote: wrote}
 	// The run reads nothing and asks nothing, from here on: the hook runs after
 	// the command's write, where every question is answered already, and a
 	// confirmation that waited on this command's input would be a command that
