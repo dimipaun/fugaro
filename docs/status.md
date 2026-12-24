@@ -225,6 +225,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| personal-tokens-only | none (4/4; #6655, in 0.49.0); docs/personal-tokens-only |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

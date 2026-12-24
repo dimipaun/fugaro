@@ -172,8 +172,8 @@ answers which pool a run is served from for one project:
   With `named` empty the order is: the designation, then the person's only personal pool (D4760), then none; a designation that resolves to nothing stays none and never falls through to the sole pool. A person with two pools and no designation is refused at the grant, not answered none (D4762); the pool the grant resolved rides in the slip's `resolved_pool` (D4770).
 - `found` false means **"no pool designated"**, and it is not an error: no designation, an empty
   pool, and a named pool the launcher is not entitled to all answer it, and the walk moves on to the
-  chain's next source with the step flagged a fallback (D3180). A chain of only the launcher's pool,
-  with no pool designated, is refused with the fix rather than served by nothing.
+  chain's next source with the step flagged a fallback (D3180). A chain of only the launcher's pool is
+  allowed; a launch with no pool is refused at the grant (docs/personal-tokens-only).
 - An **error** means the store could not be read, and a caller must never read it as "none": that
   would serve a fallback source where a pool exists.
 
