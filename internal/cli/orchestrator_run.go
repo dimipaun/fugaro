@@ -1623,6 +1623,9 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	if rep.PinErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: an item was not started: %s\n", safetext.Field(d.id), safetext.OneLine(rep.PinErr.Error()))
 	}
+	for _, err := range rep.HeldErrs {
+		fmt.Fprintf(d.warn, "orchestrator %s: launches wait: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+	}
 	for _, r := range rep.UnreadableRepos {
 		// One line per repository, named with the cause in a few words: the
 		// read that decides its job's items could not be made, so this cycle

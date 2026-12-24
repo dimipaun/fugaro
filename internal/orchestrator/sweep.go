@@ -60,11 +60,14 @@ type ExecutionFinder interface {
 	RunGoing(ctx context.Context, w WorkItem, runID string) (bool, error)
 }
 
-// LaunchHeld is a launch refused for want of room: a cap or a full project. The
-// item is not at fault, so the refusal counts against nothing.
+// LaunchHeld is a launch refused for want of room (a cap or a full project) or
+// of a pool. The item is not at fault, so the refusal counts against nothing.
 type LaunchHeld struct {
 	By  string
 	Err error
+	// CycleGoesOn is false for a refusal every other launch would meet too, which
+	// ends the cycle.
+	CycleGoesOn bool
 }
 
 func (e *LaunchHeld) Error() string { return e.Err.Error() }

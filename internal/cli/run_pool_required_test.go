@@ -8,10 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/routing"
 )
@@ -173,5 +176,80 @@ func TestTheGrantCallReadsAPoolRefusal(t *testing.T) {
 	body = `{"error":"request_refused","message":"refused: the body is not one JSON object of this route's fields"}`
 	if _, err := slipGrantOverService(context.Background(), srv.URL, req); !errors.Is(err, errSlipRouteAbsent) {
 		t.Errorf("an older service's answer read as %v, want the version skew", err)
+	}
+}
+
+// serveRepoFile answers the forge's read of the repository's file.
+func serveRepoFile(t *testing.T, yaml string, err error) {
+	t.Helper()
+	prev := readRepoConfigAtRef
+	readRepoConfigAtRef = func(context.Context, *cloudEnv, string, string) ([]byte, error) { return []byte(yaml), err }
+	t.Cleanup(func() { readRepoConfigAtRef = prev })
+}
+
+func grantSlip(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+	return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+}
+
+// With no checkout the slip is asked for from the file at the forge, and names
+// what a launch from a checkout names, whatever the file writes.
+func TestASlipWithNoCheckoutNamesWhatACheckoutNames(t *testing.T) {
+	ask := func(t *testing.T, yaml string) credsvc.SlipGrantRequest {
+		r := poolOnlyRig(t)
+		if yaml != "" {
+			serveRepoFile(t, yaml, nil)
+			t.Chdir(t.TempDir())
+		}
+		if env := r.launch(t, grantSlip); !slices.Contains(env, envSlip+"="+fakeSlipID) {
+			t.Fatalf("the launch handed the job %v, want its slip", env)
+		}
+		return r.req
+	}
+	want := ask(t, "")
+	if !want.PoolRequired || len(want.Credentials) == 0 || !slices.Equal(want.Sources, []creds.GrantSource{{Kind: string(routing.KindLauncherPool)}}) {
+		t.Fatalf("a launch from a checkout asked %+v", want)
+	}
+	const model = "  model: claude-sonnet-5-5\n"
+	written := strings.Replace(cascadeLaunchYAML, model, "  model: other-model\n  crafts:\n    coder: { access: file-key, model: other-model }\n", 1)
+	if written == cascadeLaunchYAML {
+		t.Fatal("the fixture writes no agent.model")
+	}
+	for name, yaml := range map[string]string{"plain": cascadeLaunchYAML, "a file that writes an access and a model": written} {
+		if got := ask(t, yaml); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: asked %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestPoolRequiredWithAnUnreadableFileAnswersAsBefore(t *testing.T) {
+	ask := func(t *testing.T, r *slipLaunchRig) ([]string, error) {
+		serveRepoFile(t, "", errors.New("the forge did not answer"))
+		t.Chdir(t.TempDir())
+		return runSlipEnv(context.Background(), r.env, r.spec, appSlug, "a@p.iam.gserviceaccount.com", launchCredsURL)
+	}
+	if _, err := ask(t, poolOnlyRig(t)); err == nil || !strings.Contains(err.Error(), "fugaro.yaml cannot be read at this run's ref") {
+		t.Errorf("a launch that needs a pool answered %v, want the refusal", err)
+	}
+	r := newSlipLaunchRig(t)
+	if env, err := ask(t, r); err != nil || env != nil || !strings.Contains(r.warned.String(), "fugaro.yaml cannot be read at this run's ref") {
+		t.Errorf("a launch that needs none answered %v, %v saying %q, want no slip and the warning", env, err, r.warned)
+	}
+}
+
+// The service refuses every call of a slip that covers no source, so a launch
+// that can name none keeps the project's own sources by asking for no slip.
+func TestASlipThatWouldCoverNoSourceIsNotAskedFor(t *testing.T) {
+	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, "model_routing:\n  - {match: \"claude-*\", chain: [{kind: launcher-pool}, {kind: anthropic}]}\n")
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
+	serveRepoFile(t, cascadeLaunchYAML, nil)
+	t.Chdir(t.TempDir())
+	if models := launchRunModels(context.Background(), r.env, r.spec); len(models) != 0 {
+		t.Fatalf("the fixture's launch reads the models %v, want none", models)
+	}
+	env := r.launch(t, grantSlip)
+	if r.calls != 0 || slices.Contains(env, envSlip+"="+fakeSlipID) || !strings.Contains(r.warned.String(), "no source of its models") {
+		t.Errorf("made %d grant calls, handed %v, said %q", r.calls, env, r.warned)
 	}
 }
