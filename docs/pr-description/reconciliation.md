@@ -1,6 +1,6 @@
 # The pull request description is Fugaro's: reconciliation
 
-Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findings F1–F22, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findings F1–F27, decisions D5070–D5076. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 ## Assumptions
 
@@ -36,12 +36,17 @@ Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findin
 - **F14 (Wrong, review round 1).** A first run's plain push failure, a pull request that could not be opened, and any error or panic that reaches `Run`'s deferred ending store no report. These are the endings that lose `pr.md`. It is stored once, from `Run`'s deferred ending, instead of in `storeReport`.
 - **F15 (Wrong, review round 1).** A resume runs `prepareResume` (`internal/runner/session.go`), not `prepareFollowUp`, and reads no previous account today. Both must.
 - **F16 (Gap, review round 1).** After pause, resume and pause again, the newest account can be the middle run's `followup.md`. The previous account is that file, else `pr.md`.
-- **F17 (Gap, review round 1).** Bootstrap can still refuse a follow-up after its comments are selected, and a refused follow-up must leave the pull request as it was. The brief is posted once bootstrap has returned.
+- **F17 (Gap, review round 1).** Bootstrap can still refuse a follow-up after its comments are selected, and a refused follow-up must leave the pull request as it was. The brief is posted later (F23).
 - **F18 (Gap, review round 1).** `withFixes` appends four footers: the closing line, the context repositories, `Waits on` and the read-only paths. The spec names only the first; all four stay.
 - **F19 (Gap, review round 1).** The spec's comment ends with its footer, which an unclosed code fence in the brief would swallow. The footer goes above the brief.
 - **F20 (Gap, review round 1).** Where the host cannot tell Fugaro's comments apart (a Bitbucket repository access token), no URL can be trusted and a retried execution cannot see its first brief. The task line then names the comment without a link, and a retry may post twice, as `reportPosted` already accepts.
 - **F21 (Gap, review round 1).** `inlineText` cuts at `maxStatusText` (200 runes), too short for two sentences: its cut becomes a parameter.
 - **F22 (Gap, review round 1).** Follow-up instructions were never a comment before, so an `@name` in them would start to notify. → D5076
+- **F23 (Gap, review round 2).** Even after bootstrap a follow-up can end with nothing written to its pull request: a release bump still waiting (`releaseBump`, retried every 15 minutes with the item's whole brief), a failed preflight, a rebase run, a clean check gate. A follow-up's brief is posted just before its first agent stage; a run with none leaves it to finalize.
+- **F24 (Gap, review round 2).** `runstore.Summary` carries the same `PRRef`, and `schemas/run-summary.schema.json` allows no unknown field in it. The new digest goes in both schemas. `DecodeSummary` is strict, so an older CLI falls back to reading the run's own objects: slower, still correct.
+- **F25 (Gap, review round 2).** `pr.md` from an earlier run can sit in a reused `--state-dir` until `clearStateDir`. Nothing is stored before that.
+- **F26 (Gap, review round 2).** `settleWith` returns early for a follow-up whose description has no status section. The pending line is swapped before that return.
+- **F27 (amends the spec, review round 2).** The spec says a resume whose pull request exists posts no brief. If the paused run's post failed, nobody would ever post it, so a resume posts when it can see that the brief is missing.
 
 ## Decisions
 
