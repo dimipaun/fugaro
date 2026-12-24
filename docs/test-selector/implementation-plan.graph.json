@@ -117,7 +117,13 @@
      "schemas/fugaro.schema.json",
      "schemas/settings.schema.json",
      "internal/settings/registry.go",
-     "internal/config/test_selection_test.go"
+     "internal/config/test_selection_test.go",
+     "internal/config/layer.go",
+     "internal/config/validate.go",
+     "internal/settings/meta_single.go",
+     "schemas/project-repos.schema.json",
+     "docs/repo-settings.md",
+     "internal/cli/docs_config_management_test.go"
     ]
    }
   },
@@ -136,7 +142,18 @@
      "internal/craft/model.go",
      "internal/runner/routing.go",
      "internal/settings/registry.go",
-     "schemas/fugaro.schema.json"
+     "schemas/fugaro.schema.json",
+     "internal/config/layer.go",
+     "internal/config/lifted.go",
+     "internal/engine/resolve.go",
+     "internal/lift/models.go",
+     "internal/cli/craft.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/init_craft_migrate.go",
+     "schemas/craft-ls.schema.json",
+     "schemas/project-repos.schema.json",
+     "schemas/settings.schema.json",
+     "internal/settings/testdata/writer_gaps.golden"
     ]
    }
   },
@@ -153,7 +170,9 @@
      "internal/gateway/ledger.go",
      "internal/runner/directcall.go",
      "internal/gateway/nohalt_test.go",
-     "internal/runner/directcall_test.go"
+     "internal/runner/directcall_test.go",
+     "internal/gateway/lease.go",
+     "internal/gateway/gateway.go"
     ]
    }
   },
@@ -171,7 +190,13 @@
      "internal/gitprov/github/apptoken.go",
      "internal/gitprov/github/installcheck.go",
      "internal/gitprov/github/actions_token_test.go",
-     "docs/git-providers.md"
+     "docs/git-providers.md",
+     "internal/credsvc/server.go",
+     "internal/credsvc/auth.go",
+     "internal/credsvc/audit.go",
+     "internal/cli/githubapp.go",
+     "SECURITY.md",
+     "website/content/security.md"
     ]
    }
   },
@@ -236,7 +261,10 @@
      "internal/runner/gate.go",
      "internal/runner/prflow.go",
      "internal/verify/verify.go",
-     "internal/runner/selection_test.go"
+     "internal/runner/selection_test.go",
+     "internal/runner/outcome.go",
+     "internal/runner/verifyserve.go",
+     "internal/runner/rebase.go"
     ]
    }
   },
@@ -254,7 +282,8 @@
      "internal/cli/root.go",
      "internal/testreg/filter.go",
      "internal/testreg/filter_test.go",
-     "website/content/cli-reference.md"
+     "website/content/cli-reference.md",
+     "internal/cli/noprompt_harness_test.go"
     ]
    }
   },
@@ -272,7 +301,10 @@
      "internal/testreg/report_test.go",
      "internal/cli/tests_report.go",
      "website/content/cli-reference.md",
-     "plugin/skills/working/SKILL.md"
+     "plugin/skills/working/SKILL.md",
+     "internal/cli/tests_cmd.go",
+     "internal/cli/root.go",
+     "internal/cli/noprompt_harness_test.go"
     ]
    }
   },
@@ -342,7 +374,8 @@
      "fugaro.yaml",
      "plugin/skills/setup/SKILL.md",
      "docs/test-level-selection/README.md",
-     "docs/in-run-targeted-verify/README.md"
+     "docs/in-run-targeted-verify/README.md",
+     "CLAUDE.md"
     ]
    }
   }
@@ -397,6 +430,11 @@
    "task": "T12",
    "needs": "T2",
    "reason": "needs the mapping's results"
+  },
+  {
+   "task": "T12",
+   "needs": "T6",
+   "reason": "is off without the key"
   },
   {
    "task": "T13",
