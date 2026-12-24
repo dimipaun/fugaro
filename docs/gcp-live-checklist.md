@@ -1289,6 +1289,10 @@ probe account carries predefined grants only).
 | 1181 | **The update lease on the real server clock** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1181** and task **K1**; reconciliation U1): a second update from another machine fails fast naming the holder, a dead holder's lease lets a third update take over after five minutes without `--wait`, `--wait` waits it out, `fugaro project lease break` clears a live lease, and the lease shows the generations the update pinned | See "Check 1181" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1181.sh <hold\|refuse\|takeover\|wait\|break\|release> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | Real `fugaro update` runs on the sandbox. **OWNER-RUN, NOT RUN.** |
 | 1182 | **The config-mirror act commits a publish to the mirror repository** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1182** and task **GM5**; R15): one published change makes one new commit on `fugaro/config-mirror`, naming the new generation and holding the published layer, and the restore makes one more | See "Check 1182" below; **you** run it, on a **sandbox** installation whose published policy sets `config_mirror`, **never `belong`**: `bash scripts/live-checks/check1182.sh <publish\|restore> --project <name> --mirror <git url>` (refused in a coding agent's session); **no agent runs any step of it** | One or two generations of the project layer and as many mirror commits; no model call. **OWNER-RUN, NOT RUN.** |
 | 1600 | **The runner's git fence holds on a real job image** ([`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md), its **Check 1600** and task **G8**): after the release carrying G6 and G7 and `fugaro update`, a run that plants a `core.fsmonitor` command and a proxy key still pushes and the command never runs; a run that plants a merge driver ends naming the key | See "Check 1600" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
+| 1620 | **Slices 1 to 3 hold: two projects for 72 hours with no unexplained stall, GitHub access cut and restored with no reset, labels present** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 1 to 3 and `fugaro update` | See "Check 1620" below; **you** run it, at your own terminal, on the projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Ordinary small runs. **OWNER-RUN, NOT RUN.** |
+| 1621 | **A chain of three tasks lands by itself and no cloud job can mint a merge token; **Check 542** comes first** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1621" below; **you** run it, at your own terminal, on the projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Three small runs, plus signed reviews if a change touches a security path. **OWNER-RUN, NOT RUN.** |
+| 1622 | **A pull request that is not ready moves on with no command: the judge picks the move and the daemon launches it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1622" below; **you** run it, at your own terminal, on the projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Up to five runs and the judge's. **OWNER-RUN, NOT RUN.** |
+| 1623 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1623" below; **you** run it, at your own terminal, on the projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Two small runs. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -30403,3 +30407,156 @@ fugaro doctor --project sandbox
 - `build-budget`: unread, not a refusal.
 - `orchestrator-daemon`: this machine's daemon, not the installation.
 - `pools-legacy-open`: `sandbox-shared` has no owner in the published policy.
+
+## Check 1620: slices 1 to 3 hold for 72 hours (projects `sandbox` and `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW1**. **Owner-run**, after the release carrying slices 1 to 3. Slice 4 does not start until this passes.
+
+**Setup.** Both projects already set `orchestrator_daemon: true`. No run is in flight.
+
+```bash
+brew upgrade fugaro && fugaro update
+fugaro version
+fugaro orchestrator status
+```
+
+Queue two small items in each project and approve them (the second command approves the digests it just read):
+
+```bash
+for pair in sandbox:dimipaun/fugarosandbox2 fugaro:dimipaun/fugarosandbox; do
+  p=${pair%%:*} r=${pair#*:}
+  fugaro orchestrator state --json --project "$p" | jq --arg r "$r" '{base_rev: .rev, ops: [("a","b") as $k | {op: "work_item_upsert", work_item: {id: "check1620-\($k)", title: "check 1620 \($k)", repo: $r, spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-\($k).md holding one line."}}]}' | fugaro orchestrator patch -f - --project "$p"
+  fugaro orchestrator state --json --project "$p" | jq '{base_rev: .rev, ops: [.items[] | select(.id | startswith("check1620-")) | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project "$p"
+done
+date -u
+```
+
+**Steps.**
+
+1. Use both projects normally for 72 hours from that time. Once a day:
+
+   ```bash
+   fugaro watch --once --plain --project sandbox
+   fugaro watch --once --plain --project fugaro
+   ```
+
+2. Once during the 72 hours, with no run in flight, cut GitHub for `sandbox` only. At `https://github.com/settings/installations`, **Configure** the sandbox project's GitHub App and **Suspend** it. If `fugaro` uses the same App, stop. Blocking GitHub on this Mac is not the test: the daemon reads it through the credentials service.
+3. Queue one more item while it is suspended:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cut", title: "check 1620 cut", repo: "dimipaun/fugarosandbox2", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cut.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cut") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+4. After 5 minutes run both `watch` commands of step 1. **FACT:** `sandbox` reads degraded and names a `github` breaker; `fugaro` does not.
+5. **Unsuspend** the App. Run no other command for 20 minutes, then run the `sandbox` `watch` command. **FACT:** healthy, and `check1620-cut` has started.
+6. Labels, while a follow-up or later run is live and after it ends:
+
+   ```bash
+   gh pr list --repo dimipaun/fugarosandbox2 --state all --limit 20 --json number,title,labels
+   gh pr list --repo dimipaun/fugarosandbox --state all --limit 20 --json number,title,labels
+   ```
+
+   **FACT:** the items' pull requests carry `spec:check1620`; `fugaro:running` is there only while a run is live.
+7. At the end:
+
+   ```bash
+   fugaro orchestrator events --since 72h --project sandbox
+   fugaro orchestrator events --since 72h --project fugaro
+   less ~/Library/Logs/fugaro/*.log
+   ```
+
+**Passes when** the 72 hours have no item left waiting without a reason shown in `watch`, step 4 and 5 hold with no reset and no answered question, and step 6 holds. **Fails when** you had to answer a breaker question, reset a breaker or restart the daemon, or cannot explain a stall from `watch` and the log.
+
+**Restore.** The App unsuspended. Close the check's pull requests and delete their branches.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1621: a chain of three tasks lands by itself (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after the release carrying slices 4 to 6, and after Check 1620.
+
+**First: Check 542, the merge permission.** Without it no merge is minted. It needs an open pull request:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox2
+brew upgrade fugaro && fugaro update
+git fetch origin && git switch -c check1621-542 origin/main
+git commit --allow-empty -m "check 1621: a pull request for check 542" && git push -u origin check1621-542
+gh pr create --title "check 1621: for check 542" --body "Close after Check 542." --base main
+PR=$(gh pr view check1621-542 --json number --jq .number)
+bash /Users/dimi/git.lattica/Fugaro/scripts/live-checks/check542.sh --sandbox /Users/dimi/git.lattica/fugarosandbox2 --pr "$PR"
+```
+
+Stop unless its block ends exit 0. Then `gh pr close check1621-542 --delete-branch`.
+
+**Steps.**
+
+1. `fugaro settings get landing_policy --project sandbox`. **FACT:** `signed-sensitive`, the default.
+2. Queue the chain and approve it, then touch nothing:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [(["a", []], ["b", ["check1621-a"]], ["c", ["check1621-b"]]) as $t | {op: "work_item_upsert", work_item: {id: "check1621-\($t[0])", title: "check 1621 \($t[0])", repo: "dimipaun/fugarosandbox2", spec: "check1621", rigor_tier: "trivial", depends_on: $t[1], brief: "Add the file check1621-\($t[0]).md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id | startswith("check1621-")) | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+3. When `fugaro watch --once --plain --project sandbox` shows nothing left:
+
+   ```bash
+   gh pr list --repo dimipaun/fugarosandbox2 --state merged --limit 5 --json number,title,mergedAt,mergedBy,labels
+   fugaro orchestrator state --json --project sandbox
+   fugaro orchestrator events --since 24h --project sandbox
+   ```
+
+**Passes when** Check 542 passed; the three items are `done`, each merged once, in the order a, b, c, by the App's bot and not by you; each pull request carries `spec:check1621` and no `fugaro:running`; and you ran nothing between steps 2 and 3. **Fails when** any item needed a command, landed before its dependency, or was merged by a person or twice.
+
+**Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 pull --ff-only`; the three files may stay.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1622: a pull request that is not ready moves on by itself (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. The brief asks for something a run cannot finish.
+
+```bash
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1622-a", title: "check 1622", repo: "dimipaun/fugarosandbox2", spec: "check1622", rigor_tier: "trivial", brief: "Add the file check1622.md, and a test that always fails. Do not remove or skip that test."}}]}' | fugaro orchestrator patch -f - --project sandbox
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1622-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+```
+
+Run no command until the item is `done` or `watch` says it needs you:
+
+```bash
+fugaro watch --once --plain --project sandbox
+fugaro orchestrator events --since 24h --project sandbox
+fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+```
+
+**Passes when** the first run ends not ready; the events name a move picked by the `judge` and a run launched for it by the daemon; the item ends waiting on you with a one-line reason and action (or `done` with follow-ups filed); it spent at most 5 runs; and no run's rigor changed. **Fails when** the item sits with no move past its deadline, a failing test lands, or a sixth run starts.
+
+**Restore.** `fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1622-a", reason: "check 1622 done"}}]}' | fugaro orchestrator patch -f - --project sandbox`, then close its pull request and delete the branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1623: an agent is a client of the daemon (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. The `submit` and `land` steps use what tasks **AI1** to **AI3** ship; the task that changes a flag changes it here.
+
+1. In your terminal, `fugaro settings set landing_policy manual --project sandbox`, then `fugaro orchestrator health --json --project sandbox`. **FACT:** `healthy`, within seconds.
+2. `cd /Users/dimi/git.lattica/fugarosandbox2 && claude`, then type: `Hand this to the orchestrator: add the file check1623.md holding one line. Then hand it the same task again.` **FACT:** it checks health first, answers without waiting for the run, and both hand-overs give one task ID.
+3. Once the run has ended ready, type to the same agent: `Land it.` **FACT:** it is refused, and the pull request stays open.
+4. Exit the agent. In your terminal:
+
+   ```bash
+   fugaro watch --once --plain --project sandbox
+   ID=$(fugaro orchestrator state --json --project sandbox | jq -r '[.items[] | select(.phase == "review")][-1].id')
+   fugaro orchestrator land "$ID" --project sandbox
+   ```
+
+   **FACT:** `watch` named the item as waiting on you, and after `land` its pull request merges.
+5. `fugaro orchestrator uninstall`, queue nothing, and `fugaro orchestrator health --json --project sandbox`. **FACT:** it reads `down` or `absent`, never `healthy`, once 3 minutes have passed. Then `fugaro orchestrator install`.
+
+**Passes when** steps 1 to 5 hold. **Fails when** an agent's word lands a pull request, the same task becomes two items, or a stopped daemon reads healthy.
+
+**Restore.** `fugaro settings unset landing_policy --project sandbox`, and `fugaro orchestrator status` says the unit is installed.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
