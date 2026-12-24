@@ -464,6 +464,11 @@ func rehearsalEnv(r *releaseRepo, bin string) []string {
 		"FUGARO_LIVE_GCP_PROJECT=" + rehearsalSandbox,
 		"RELEASE_REHEARSAL_DIR=" + r.recordDir,
 		"RELEASE_REHEARSAL_FUGARO=" + filepath.Join(bin, "fugaro"),
+		// No sandbox config and no record of this machine's own: the
+		// verification that ends the release reads both.
+		"XDG_CONFIG_HOME=" + filepath.Join(r.fugaroState, "xdg-config"),
+		"XDG_STATE_HOME=" + filepath.Join(r.fugaroState, "xdg-state"),
+		"FUGARO_CANARY_PROJECT=",
 		"FAKE_FUGARO_DIR=" + r.fugaroState,
 		"CLAUDECODE=",
 		"CLAUDE_CODE_ENTRYPOINT=",

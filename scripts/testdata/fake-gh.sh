@@ -190,6 +190,29 @@ do_merge() {
 }
 
 case "$1 ${2:-}" in
+  # The GitHub release scripts/verify-release.sh notes and the archive
+  # scripts/release-canary.sh downloads (FAKE_GH_ARCHIVE, FAKE_GH_CHECKSUMS).
+  "release view")
+    cat "$dir/release_body" 2>/dev/null || true
+    exit 0
+    ;;
+  "release edit")
+    cat >"$dir/release_body"
+    exit 0
+    ;;
+  "release download")
+    dest=""
+    prev=""
+    for a in "$@"; do
+      [ "$prev" = "-D" ] && dest=$a
+      prev=$a
+    done
+    cp "$FAKE_GH_ARCHIVE" "$FAKE_GH_CHECKSUMS" "$dest/"
+    exit 0
+    ;;
+  "pr close")
+    exit 0
+    ;;
   "auth status")
     [ -n "${FAKE_GH_UNAUTH:-}" ] && exit 1
     exit 0

@@ -53,9 +53,19 @@
 #      disagree. main's own plugin version must be the tag's or newer too, the
 #      same rule scripts/release-gate.sh refuses on.
 #
-# Read-only: it fetches, reads the GitHub API and pulls image manifests, and
-# changes nothing on origin -- no tag, no branch, no release. Needs gh
-# (authenticated), git, docker, and a checkout of this repository with its
+#   5. The released CLI still runs: scripts/release-canary.sh brings the sandbox
+#      installation to the tag and launches one billable run there, which has
+#      to end ready (D3641). A red canary fails this script. A machine with no
+#      sandbox project config runs none, and the GitHub release says
+#      "Uncanaried: no sandbox run.".
+#   And a tag this machine holds no green rehearsal record for (a
+#   --skip-rehearsal or hotfix release) is noted "Unrehearsed: no pre-tag
+#   build." on the GitHub release (D3642).
+#
+# It moves no tag and no branch. What it can change: the GitHub release's notes
+# (the two lines above) and, through the canary, the sandbox. Needs gh
+# (authenticated), git, docker, jq and tar for the canary, and a checkout of
+# this repository with its
 # origin remote. GITHUB_REPOSITORY names the repository when it is set;
 # otherwise `gh repo view` answers from the checkout -- which is what
 # scripts/release.sh's own call relies on, since it passes no GITHUB_REPOSITORY.
@@ -302,10 +312,61 @@ else
   echo "no image of this release's tree was published from $tag: nothing to verify"
 fi
 
+# mark_release LINE appends LINE to the GitHub release's notes, once. The
+# release exists by now: release.yml, green above, creates it.
+mark_release() {
+  body=$(retry_read gh release view "$tag" -R "$repo" --json body --jq .body) || {
+    echo "::error::could not read the GitHub release of $tag to note '$1'; re-run scripts/verify-release.sh $tag" >&2
+    exit 1
+  }
+  case $body in *"$1"*) return 0 ;; esac
+  printf '%s\n\n%s\n' "$body" "$1" | gh release edit "$tag" -R "$repo" --notes-file - >/dev/null || {
+    echo "::error::could not note '$1' on the GitHub release of $tag; re-run scripts/verify-release.sh $tag" >&2
+    exit 1
+  }
+}
+
+# ---- the rehearsal's record -------------------------------------------------
+# shortcut: the record is one file per machine, so verifying an older tag after
+# a later rehearsal marks it unrehearsed; keep one record per commit if that
+# happens.
+rehearsal_note="rehearsed: this machine's record for $tip is green"
+if ! scripts/release-rehearsal.sh check "$tip" >/dev/null 2>&1; then
+  echo "warning: $tag is unrehearsed: this machine holds no green rehearsal record for $tip" >&2
+  mark_release "Unrehearsed: no pre-tag build."
+  rehearsal_note="UNREHEARSED (noted on the release)"
+fi
+
+# ---- 5. the canary ----------------------------------------------------------
+canary_project=${FUGARO_CANARY_PROJECT:-sandbox}
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/fugaro/projects/$canary_project.yaml" ]; then
+  echo "running the canary: the released CLI on project $canary_project (up to ${CANARY_TIMEOUT_MINUTES:-45}m)..."
+  if ! canary_out=$(scripts/release-canary.sh "$tag" 2>&1); then
+    # Its last line names the run; a red record (not a refusal to run) is what
+    # makes a hotfix due.
+    printf '%s\n' "$canary_out" | sed '$d' >&2
+    due=""
+    canary_record=${XDG_STATE_HOME:-$HOME/.local/state}/fugaro/release-canary/$tag
+    if [ -f "$canary_record" ] && [ "$(head -n1 "$canary_record")" = red ]; then
+      due="; a hotfix is due before belong upgrades"
+    fi
+    echo "::error::$(printf '%s\n' "$canary_out" | tail -n1)$due" >&2
+    exit 1
+  fi
+  printf '%s\n' "$canary_out"
+  canary_note="green"
+else
+  echo "warning: $tag is uncanaried: this machine has no config for project $canary_project" >&2
+  mark_release "Uncanaried: no sandbox run."
+  canary_note="UNCANARIED (noted on the release)"
+fi
+
 cat <<EOF
 
 verify-release: $tag ($tip) is verified
   runs:   every workflow the tag started ($required_runs, and any other run on the tag) concluded successfully
   images: ${refs}${base_refs}
   patch:  ${patch_note:-this is not a patch tag}
+  build:  $rehearsal_note
+  canary: $canary_note
 EOF
