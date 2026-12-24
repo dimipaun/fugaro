@@ -637,6 +637,11 @@ type Server struct {
 	// side is the side call's stage, if one is open (BeginSide). It lives
 	// beside stage and never replaces it.
 	side *stageState
+	// sideTokens is every side token issued: one that is no longer open is
+	// refused, never served as the live stage.
+	sideTokens map[string]bool
+	// sideReserved is the part of reserved that side calls hold under a lease.
+	sideReserved pricing.Micros
 	// unreachableSince is when the outage the run is in began, for the service
 	// its calls go to (D2983): the first call that could not reach it. An
 	// answer of the service's own clears it (noteServiceReached, service.go) —
@@ -1099,6 +1104,10 @@ func (s *Server) BeginSide(st Stage) (token string, end func() StageReport, err 
 		return "", nil, errors.New("gateway: a side call is already open")
 	}
 	s.side = state
+	if s.sideTokens == nil {
+		s.sideTokens = map[string]bool{}
+	}
+	s.sideTokens[token] = true
 	return token, sync.OnceValue(func() StageReport {
 		s.mu.Lock()
 		s.side = nil
@@ -1179,12 +1188,15 @@ func (s *Server) stageReport(st *stageState) StageReport {
 
 // enterStage returns the running stage, or the open side stage, with one more
 // call held, or nil.
-func (s *Server) enterStage(side bool) *stageState {
+func (s *Server) enterStage(side string) *stageState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stage
-	if side {
+	if side != "" {
 		st = s.side
+		if st != nil && st.token != side {
+			st = nil
+		}
 	}
 	if st != nil {
 		st.calls.Add(1)
@@ -1192,12 +1204,20 @@ func (s *Server) enterStage(side bool) *stageState {
 	return st
 }
 
-// isSide reports whether r carries the open side stage's token.
-func (s *Server) isSide(r *http.Request) bool {
+// sideToken reads r's credential once against the side tokens: token is the
+// open side stage's when r carries it, and ended says r carries one that is
+// no longer open.
+func (s *Server) sideToken(r *http.Request) (token string, ended bool) {
+	got := r.Header.Values("x-api-key")
+	if len(got) != 1 {
+		return "", false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	got := r.Header.Values("x-api-key")
-	return s.side != nil && len(got) == 1 && subtle.ConstantTimeCompare([]byte(got[0]), []byte(s.side.token)) == 1
+	if s.side != nil && subtle.ConstantTimeCompare([]byte(got[0]), []byte(s.side.token)) == 1 {
+		return got[0], false
+	}
+	return "", s.sideTokens[got[0]]
 }
 
 // violationNow records what a stage asked for that isn't allowed, on the
@@ -1269,7 +1289,7 @@ type route struct {
 	// provider model can be sent to its own base instead (see withRoute).
 	path, query string
 	provider    *Route // the provider the model is routed to; nil: Options.Upstream
-	side        bool   // the call carries the side stage's token (BeginSide)
+	side        string // the side stage's token the call carries (BeginSide); "": a stage call
 }
 
 // ServeHTTP routes on URL.Path only; the raw query is forwarded as is.
@@ -1278,6 +1298,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.handlers.Done()
 	if r.URL.Path == "/api/hello" && r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
+		return
+	}
+	side, ended := s.sideToken(r)
+	if ended {
+		writeError(w, http.StatusUnauthorized, "authentication_error", "fugaro: the side call is over")
 		return
 	}
 	var rt route
@@ -1295,7 +1320,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found_error", "fugaro: the budget gateway doesn't serve "+r.Method+" "+logValue(p))
 			return
 		}
-		if !s.authorized(r) && !s.isSide(r) {
+		if !s.authorized(r) && side == "" {
 			writeError(w, http.StatusUnauthorized, "authentication_error", "fugaro: the gateway token is missing or wrong")
 			return
 		}
@@ -1308,8 +1333,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rt.side = s.isSide(r)
-	if rt.side && rt.count {
+	rt.side = side
+	if side != "" && rt.count {
 		writeError(w, http.StatusNotFound, "not_found_error", "fugaro: a side call has no token count")
 		return
 	}

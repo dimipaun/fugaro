@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"testing"
@@ -187,5 +188,144 @@ func TestNoHaltStageLimit(t *testing.T) {
 	noHalt(t, h)
 	if resp, body := h.post(msg(sonnet, 100)); resp.StatusCode != http.StatusOK {
 		t.Fatalf("live stage: %d %s", resp.StatusCode, body)
+	}
+}
+
+// A side token that is no longer open is refused, never served as the live
+// stage, on every kind of upstream.
+func TestNoHaltStageEndedToken(t *testing.T) {
+	for name, h := range map[string]*harness{
+		"anthropic": newHarnessWith(t, enforceCap(math.MaxInt32)),
+		"vertex":    newVertexHarness(t),
+	} {
+		path, body := "/v1/messages", msg(sonnet, 100)
+		if name == "vertex" {
+			path, body = vertexPath("proj-1234", "us-east5", sonnet, "rawPredict"), vertexBody(100)
+		}
+		first, end := h.beginSide()
+		end()
+		_, end = h.beginSide() // another one open does not revive it
+		resp, got := h.do(h.request(context.Background(), path, body, "x-api-key", first))
+		end()
+		if resp.StatusCode != http.StatusUnauthorized || h.fake.Count() != 0 {
+			t.Fatalf("%s: %d %s", name, resp.StatusCode, got)
+		}
+		noHalt(t, h)
+	}
+}
+
+// What a side call holds under a lease never halts the live stage: its call
+// is told to retry.
+func TestNoHaltStageSideReservation(t *testing.T) {
+	release := make(chan struct{})
+	l := &fakeLease{}
+	l.err = func(pricing.Micros) error {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.granted > 0 {
+			return &Refusal{Reason: "run_cap", Scope: "run"}
+		}
+		return nil
+	}
+	h := newHarnessWith(t, withLease(l, Enforce))
+	h.fake.Func = func(*http.Request, []byte) anthropicfake.Reply {
+		<-release
+		return anthropicfake.MessageOK(haiku, smallUsage)
+	}
+	token, end := h.beginSide()
+	defer end()
+	side := make(chan int, 1)
+	go func() {
+		resp, _ := h.post(msg(haiku, 60_000), "x-api-key", token)
+		side <- resp.StatusCode
+	}()
+	waitFor(t, "the side call upstream", func() bool { return h.fake.Count() == 1 })
+	resp, body := h.post(msg(sonnet, 100_000))
+	close(release)
+	<-side
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("live call: %d %s", resp.StatusCode, body)
+	}
+	noHalt(t, h)
+	// With nothing held by a side call, the same refusal halts as before.
+	h.post(msg(sonnet, 100_000))
+	if got := haltOf(t, h); got.Reason != "run_cap" {
+		t.Fatalf("halt = %+v", got)
+	}
+}
+
+// A side call that cannot reach the service, or cannot identify itself to it,
+// halts nothing and does not reach the run's hook.
+func TestNoHaltStageServiceDown(t *testing.T) {
+	for name, edit := range map[string]func(*Options){
+		"unreachable": func(o *Options) { o.Upstream.BaseURL = "http://127.0.0.1:1" },
+		"unidentified": func(o *Options) {
+			o.Upstream.Service.IDToken = func(context.Context) (string, error) { return "", errors.New("no metadata server") }
+		},
+	} {
+		answered := 0
+		h, _ := newServiceStub(t, nil, func(o *Options) {
+			edit(o)
+			o.OnServiceAnswer = func(ServiceAnswer) { answered++ }
+		})
+		token, end := h.beginSide()
+		resp, body := h.post(msg(haiku, 100), "x-api-key", token)
+		end()
+		if resp.StatusCode != http.StatusBadGateway || answered != 0 {
+			t.Fatalf("%s: %d %s, %d answers", name, resp.StatusCode, body, answered)
+		}
+		if halt, ok := h.halted(); ok {
+			t.Fatalf("%s: halted %+v", name, halt)
+		}
+	}
+}
+
+// A side call to the service names its own stage, not the live one.
+func TestSideCallKeepsStageHeader(t *testing.T) {
+	h, f := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply { return serviceOK(TierB, "repo-a") },
+		func(o *Options) { o.ChainServed = true })
+	token, end := h.beginSide()
+	defer end()
+	h.post(msg(haiku, 100), "x-api-key", token)
+	if got := f.Seen()[0].Header.Get(HeaderStage); got != sideStage.Name {
+		t.Fatalf("stage header %q", got)
+	}
+}
+
+// On Vertex the side call is told apart by its token alone: it runs on its own
+// pins, and the agent's unauthenticated call stays on the live stage.
+func TestSideCallKeepsStageVertex(t *testing.T) {
+	h := newVertexHarness(t, anthropicfake.MessageOK(haiku, smallUsage), anthropicfake.MessageOK(sonnet, smallUsage))
+	token, end := h.beginSide()
+	resp, body := h.do(h.request(context.Background(), vertexPath("proj-1234", "us-east5", haiku, "rawPredict"), vertexBody(100), "x-api-key", token))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("side call: %d %s", resp.StatusCode, body)
+	}
+	if got := h.fake.Seen()[0].Header.Get("x-api-key"); got != "" {
+		t.Fatal("the side token was forwarded")
+	}
+	if resp, body := h.vertexPost(vertexPath("proj-1234", "us-east5", sonnet, "rawPredict"), vertexBody(100)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("agent call: %d %s", resp.StatusCode, body)
+	}
+	if rep := end(); rep.Calls != 1 {
+		t.Fatalf("side report: %+v", rep)
+	}
+	if rep := h.gw.EndStage(); rep.Calls != 1 {
+		t.Fatalf("live report: %+v", rep)
+	}
+}
+
+// In observe mode a side call over the cap does not mark the run as one
+// enforce would have halted.
+func TestNoHaltStageObserve(t *testing.T) {
+	h := newHarnessWith(t, func(o *Options) { o.Cap = 20_000 }, okReplies(2)...)
+	token, end := h.beginSide()
+	h.post(msg(haiku, 60_000), "x-api-key", token)
+	if rep := end(); rep.WouldHalt != 1 {
+		t.Fatalf("side report: %+v", rep)
+	}
+	h.post(msg(sonnet, 100))
+	if rep := h.gw.EndStage(); rep.WouldHalt != 0 {
+		t.Fatalf("live report: %+v", rep)
 	}
 }

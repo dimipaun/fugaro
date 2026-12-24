@@ -792,7 +792,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 
 	first, firstSent, err := s.upstreamRequest(ctx, r, rt, body)
 	if err != nil {
-		if s.serviceCall(rt) && !rt.side && errors.Is(err, errServiceUnidentified) {
+		if s.serviceCall(rt) && rt.side == "" && errors.Is(err, errServiceUnidentified) {
 			// C1.15 (service.go), D143: a service call this job cannot
 			// present its own identity on is a run the service cannot serve
 			// at all. The metadata server is the only place the job's ID
@@ -811,7 +811,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		return s.upstreamRequest(ctx, r, rt, body)
 	}, p.model, rt.provider != nil && !rt.provider.Served)
 	if err != nil {
-		if s.serviceCall(rt) && !rt.side && s.serviceUnreachable(w, s.base, r.Context()) {
+		if s.serviceCall(rt) && rt.side == "" && s.serviceUnreachable(w, s.base, r.Context()) {
 			// C1.15 (service.go), D2983: the call could not reach the
 			// credentials service. The run waits for it -- the answer written
 			// above ends the stage in flight -- and halts only once the bound
@@ -848,7 +848,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, rt route, body 
 		return zeroOutcome(p.model, true), lost
 	}
 	*status = resp.StatusCode
-	if s.serviceCall(rt) && rt.side {
+	if s.serviceCall(rt) && rt.side != "" {
 		// A side call never halts the run or ends the live stage on the
 		// service's answer: it is refused, and the next stage call meets
 		// whatever the service has to say.

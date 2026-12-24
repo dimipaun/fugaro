@@ -588,7 +588,7 @@ func (s *Server) serviceUpstream(ctx context.Context, rt route, in http.Header) 
 		// A token count needs no stage (forwardFree), so one made with none
 		// running meets that same pre-contract answer and records nothing.
 		stage := s.stageName()
-		if rt.side {
+		if rt.side != "" {
 			stage = s.sideName()
 		}
 		if stage != "" {

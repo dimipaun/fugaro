@@ -154,7 +154,7 @@ func (s *Server) stageLimitLocked(st *stageState, w pricing.Micros) (string, int
 	if l == nil {
 		return "", 0
 	}
-	if msg, stopped := s.stoppedStageLocked(); stopped && !st.side {
+	if msg, stopped := s.stoppedStageLocked(); stopped {
 		// The backstop: a call that read no refusal of its own -- one that
 		// passed ServeHTTP before the stage was stopped -- is refused by the
 		// stop like every other call of the stopped stage.
@@ -376,6 +376,9 @@ func (s *Server) settle(st *stageState, w pricing.Micros, c charge) {
 	// one, the response's own claim otherwise (CS8, C1's X-Fugaro-Model). The
 	// amount charged is the figure forward.go priced, not one taken here.
 	served := c.servedModel()
+	if st.side && s.o.Lease != nil {
+		s.sideReserved -= w
+	}
 	s.reserved -= w
 	if s.reserved < 0 { // never: every settle matches one reserve
 		s.log.Error("budget: a settle released more than was reserved", "stage", st.st.Name, "reserved_micros", int64(s.reserved), "released_micros", int64(w))
