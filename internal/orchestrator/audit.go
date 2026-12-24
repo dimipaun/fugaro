@@ -24,6 +24,7 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -247,6 +248,7 @@ func (a *Audit) AppendAll(ctx context.Context, entries []Entry) ([]Entry, error)
 // may edit a loaded state in place.
 type itemSeen struct {
 	phase      Phase
+	attempts   int
 	note       string
 	approvedAt time.Time
 }
@@ -254,7 +256,7 @@ type itemSeen struct {
 func seenItems(s State) map[string]itemSeen {
 	m := make(map[string]itemSeen, len(s.WorkItems))
 	for _, w := range s.WorkItems {
-		it := itemSeen{phase: w.Phase, note: w.Note}
+		it := itemSeen{phase: w.Phase, attempts: w.Attempts, note: w.Note}
 		if w.Approved != nil {
 			it.approvedAt = w.Approved.At
 		}
@@ -264,18 +266,29 @@ func seenItems(s State) map[string]itemSeen {
 }
 
 // ChangeEntries is the lines one write of a node owes the log: one per item
-// whose phase changed and one per new approval.
-func ChangeEntries(prev, next State, actor string) []Entry {
-	return changeEntries(seenItems(prev), next, actor)
+// whose phase changed, one per new approval and one per unfinished item
+// archived. node is the written node's path.
+func ChangeEntries(node string, prev, next State, actor string) []Entry {
+	return changeEntries(node, seenItems(prev), next, actor)
 }
 
 // The transition carries the attempt and the revision, so the same change made
-// twice is two lines: an item may be blocked twice within one attempt.
-func changeEntries(prev map[string]itemSeen, next State, actor string) []Entry {
+// twice is two lines: an item may be blocked twice within one attempt. It
+// carries the node too: two plans may each hold a T1 at one revision.
+func changeEntries(node string, prev map[string]itemSeen, next State, actor string) []Entry {
 	var out []Entry
+	sum := sha256.Sum256([]byte(node))
 	add := func(w WorkItem, what, text string) {
 		out = append(out, Entry{Subject: w.ID, Actor: actor, Text: text,
-			Transition: fmt.Sprintf("%s-a%d-r%d", what, w.Attempts, next.Rev)})
+			Transition: fmt.Sprintf("%s-a%d-r%d-%x", what, w.Attempts, next.Rev, sum[:3])})
+	}
+	// An archived item has left the work list, and with it the change that
+	// finished it (a cancel in the same patch).
+	for _, x := range next.Archived {
+		was, existed := prev[x.ID]
+		if existed && !was.phase.Done() && !slices.ContainsFunc(next.WorkItems, func(w WorkItem) bool { return w.ID == x.ID }) {
+			add(WorkItem{ID: x.ID, Attempts: was.attempts}, "archived", string(was.phase)+" -> archived: "+x.Outcome)
+		}
 	}
 	for _, w := range next.WorkItems {
 		was, existed := prev[w.ID]

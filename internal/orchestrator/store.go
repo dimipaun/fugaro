@@ -363,7 +363,7 @@ func (n *Node) logChanges(ctx context.Context, s State, etag ETag) {
 	if n.audit == nil || was == nil || was.etag != etag {
 		return
 	}
-	if _, err := n.audit.AppendAll(ctx, changeEntries(was.items, s, ActorDaemon)); err != nil && n.auditWarn != nil {
+	if _, err := n.audit.AppendAll(ctx, changeEntries(n.path, was.items, s, ActorDaemon)); err != nil && n.auditWarn != nil {
 		n.auditWarn(err)
 	}
 }

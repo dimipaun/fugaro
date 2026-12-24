@@ -4,6 +4,7 @@ package orchestrator_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -87,14 +88,72 @@ func TestAuditNamesTheActorOfAPersonsChange(t *testing.T) {
 		{ID: "wi-1", Phase: orchestrator.PhaseQueued, Approved: &orchestrator.Approval{By: "dimi", At: leaseAt}},
 		{ID: "wi-2", Phase: orchestrator.PhaseCancelled, Note: "not wanted"},
 	}}
-	got := orchestrator.ChangeEntries(prev, next, orchestrator.ActorPerson)
+	got := orchestrator.ChangeEntries("plans/a", prev, next, orchestrator.ActorPerson)
 	want := []orchestrator.Entry{
 		{Subject: "wi-1", Transition: "approved-a0-r4", Actor: "person", Text: "approved by dimi"},
 		{Subject: "wi-2", Transition: "cancelled-a0-r4", Actor: "person", Text: "failed -> cancelled: not wanted"},
 	}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Errorf("got %+v, want %+v", got, want)
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
+	for i, e := range got {
+		// The last six characters name the node.
+		w := want[i]
+		w.Transition += "-"
+		if !strings.HasPrefix(e.Transition, w.Transition) || len(e.Transition) != len(w.Transition)+6 {
+			t.Errorf("got transition %q, want %q and a node", e.Transition, w.Transition)
+		}
+		e.Transition, w.Transition = "", ""
+		if e != w {
+			t.Errorf("got %+v, want %+v", e, w)
+		}
+	}
+	// The same item id at the same revision in another node is another line.
+	other := orchestrator.ChangeEntries("plans/b", prev, next, orchestrator.ActorPerson)
+	if other[0].Transition == got[0].Transition {
+		t.Errorf("two nodes share the line %s", other[0].Transition)
+	}
+}
+
+// An item cancelled and archived in one patch still has its line.
+func TestAuditNamesTheActorOfAnArchivedItem(t *testing.T) {
+	prev := orchestrator.State{WorkItems: []orchestrator.WorkItem{
+		{ID: "wi-1", Phase: orchestrator.PhaseQueued},
+		{ID: "wi-2", Phase: orchestrator.PhaseDone},
+	}}
+	next := orchestrator.State{Rev: 4, Archived: []orchestrator.Archived{{ID: "wi-1", Outcome: "dropped"}, {ID: "wi-2", Outcome: "merged"}}}
+	got := orchestrator.ChangeEntries("state", prev, next, orchestrator.ActorPerson)
+	if len(got) != 1 || got[0].Subject != "wi-1" || got[0].Text != "queued -> archived: dropped" {
+		t.Errorf("got %+v, want one line for the unfinished item", got)
+	}
+}
+
+// A line that cannot be written never fails the save, which has landed.
+func TestAuditNamesTheActorOrWarnsAndTheSaveStands(t *testing.T) {
+	ctx := context.Background()
+	f := gcpfake.NewRTDB(t)
+	node := mustNode(t, rtdbClient(t, f), nil)
+	var warned error
+	node.SetAudit(mustAudit(t, refusingPatch{}, clockAt(leaseAt)), func(err error) { warned = err })
+	s, etag, err := node.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Rev++
+	s.WorkItems = []orchestrator.WorkItem{{ID: "wi-1", Title: "t", Repo: "acme/app", Recipe: "default", RigorTier: "small",
+		Brief: "b", DependsOn: []string{}, Phase: orchestrator.PhaseBlocked}}
+	if err := node.Save(ctx, s, etag); err != nil {
+		t.Fatalf("the save failed over the log: %v", err)
+	}
+	if warned == nil {
+		t.Error("nothing warned about the line that was not written")
+	}
+}
+
+type refusingPatch struct{}
+
+func (refusingPatch) Patch(context.Context, string, map[string]any) error {
+	return errors.New("refused")
 }
 
 // A line an earlier release wrote has no actor and still reads.

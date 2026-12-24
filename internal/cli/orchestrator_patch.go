@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -278,7 +279,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		return dbErr(lc, err, true)
 	}
-	logPersonWrite(cmd, db, id, s, next, p)
+	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
@@ -323,14 +324,13 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 	return cmd
 }
 
-// logPersonWrite logs a person's write that has landed: the items it moved or
-// approved, else one line naming its ops. A log that cannot be written is
-// warned about, because the write stands.
-func logPersonWrite(cmd *cobra.Command, db *rtdb.Client, id string, prev, next orchestrator.State, p orchestrator.Patch) {
+// logPersonWrite logs a person's patch that has landed on node: the items it
+// moved, approved or archived, else one line naming its ops.
+func logPersonWrite(cmd *cobra.Command, db *rtdb.Client, id, node string, prev, next orchestrator.State, p orchestrator.Patch) {
 	if len(p.Ops) == 0 {
 		return
 	}
-	entries := orchestrator.ChangeEntries(prev, next, orchestrator.ActorPerson)
+	entries := orchestrator.ChangeEntries(node, prev, next, orchestrator.ActorPerson)
 	if len(entries) == 0 {
 		kinds := make([]string, len(p.Ops))
 		for i, op := range p.Ops {
@@ -340,12 +340,18 @@ func logPersonWrite(cmd *cobra.Command, db *rtdb.Client, id string, prev, next o
 		entries = []orchestrator.Entry{{Subject: "patch", Actor: orchestrator.ActorPerson, Text: strings.Join(kinds, ", "),
 			Transition: fmt.Sprintf("patch-r%d-%d", next.Rev, time.Now().UnixMilli())}}
 	}
+	appendAudit(cmd.Context(), db, id, entries, cmd.ErrOrStderr())
+}
+
+// appendAudit logs a write that has landed. A log that cannot be written is
+// warned about, because the write stands.
+func appendAudit(ctx context.Context, db *rtdb.Client, id string, entries []orchestrator.Entry, warn io.Writer) {
 	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
 	if err == nil {
-		_, err = log.AppendAll(cmd.Context(), entries)
+		_, err = log.AppendAll(ctx, entries)
 	}
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "written, but not logged: %s\n", safetext.OneLine(err.Error()))
+		fmt.Fprintf(warn, "written, but not logged: %s\n", safetext.OneLine(err.Error()))
 	}
 }
 
