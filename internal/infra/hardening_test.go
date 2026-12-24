@@ -537,6 +537,14 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 			}
 		}
 	}
+	for _, name := range []string{"x: gcloud projects add-iam-policy-binding P", "x`gcloud projects list`"} {
+		for _, role := range []string{"roles/storage.objectAdmin", "projects/proj-1234/roles/custom"} {
+			g := grant{role, "principal://" + name, "t", "true", ""}
+			if n, fix := warnings(g); n != 1 || strings.Contains(fix, "gcloud") {
+				t.Errorf("%q: %d warnings with fix %q, want one with no command", name, n, fix)
+			}
+		}
+	}
 	creds.expression, build.expression = build.expression, creds.expression
 	for _, g := range []grant{creds, build} {
 		if n, _ := warnings(g); n != 1 {

@@ -186,7 +186,7 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 - Reviewer tier: standard.
 
 ### DS2e: `--explain`, the JSON fields, the notes
-- Acceptance: `fugaro doctor --explain <id>` prints the finding's `Problem` and `Fix` in full and the IDs it matched
+- Acceptance: `fugaro doctor --explain <id>` prints the finding's `Problem` and `Fix` in full under a heading per ID it matched
   (D4496); `checks[].title` (the short's `problem`) and `checks[].command` (the short's `fix`) are added to `--json`
   and to §6.4 of the console contract (D4506); `emitDoctor`'s `note:` lines print before the report, so the summary
   block is the screen's last part.

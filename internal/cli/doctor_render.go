@@ -1454,12 +1454,17 @@ func doctorOneCommand(fix string) string {
 
 // doctorTailCommand is a bare command that ends a Fix after ": " or ", or "
 // ("review before running: gcloud ..."), or "" when the Fix goes on past it.
-// A bare command that opens a Fix is not taken: nothing marks where it ends.
+// It is the first one: a later one can be text inside the first one's own
+// quoted argument, such as a member name somebody chose. For the same reason a
+// Fix a bare command opens has none; nothing marks where that command ends.
 func doctorTailCommand(fix string) string {
 	at := -1
 	for _, head := range []string{"gcloud ", "fugaro ", selfCommand() + " "} {
+		if strings.HasPrefix(fix, head) {
+			return ""
+		}
 		for _, sep := range []string{": ", ", or "} {
-			if i := strings.LastIndex(fix, sep+head); i != -1 && i+len(sep) > at {
+			if i := strings.Index(fix, sep+head); i != -1 && (at == -1 || i+len(sep) < at) {
 				at = i + len(sep)
 			}
 		}

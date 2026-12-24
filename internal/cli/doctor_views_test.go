@@ -143,6 +143,8 @@ func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
 	checks := append(findingChecks([]infra.BucketFinding{{Severity: "warning", Problem: strings.Repeat("word ", 60) + "end", Fix: fix}}),
 		doctorCheck{ID: "broken", Problem: "it broke", Fix: "to put it right on this machine, in your own terminal, run `fugaro update --project sandbox`, then look again"},
 		doctorCheck{ID: "tail", Severity: "warning", Problem: "p", Fix: "review the role, or " + fix},
+		doctorCheck{ID: "passing", OK: true, Problem: "all is well"},
+		doctorCheck{ID: "prose", Severity: "warning", Problem: "p", Fix: "gcloud secrets versions enable 1 --secret=s (the document is there), then look again"},
 		doctorCheck{ID: "noted", Severity: "info", Problem: "a note"})
 	explain := func(id string) string {
 		var buf bytes.Buffer
@@ -164,6 +166,12 @@ func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
 	if got := explain("tail"); !strings.Contains(got, "\nFix: review the role, or\n  "+fix+"\n") {
 		t.Errorf("a command that ends its fix was broken:\n%s", got)
 	}
+	if got := explain("passing"); !strings.Contains(got, "]\nall is well\n") {
+		t.Errorf("a passing check carries a label:\n%s", got)
+	}
+	if got := explain("prose"); !strings.Contains(got, "\nFix: gcloud secrets versions enable 1 --secret=s (the") {
+		t.Errorf("a fix that goes on past its command is drawn as a command:\n%s", got)
+	}
 	if got := explain("noted"); !strings.Contains(got, "]\na note\n") {
 		t.Errorf("an info line carries a label:\n%s", got)
 	}
@@ -178,5 +186,17 @@ func TestDoctorExplainKeepsACommandWholeAndColoursATerminalOnly(t *testing.T) {
 	t.Cleanup(func() { writerIsTerminal = old })
 	if got := explain("broken"); !strings.Contains(got, "\x1b[36m`fugaro update --project sandbox`\x1b[0m") {
 		t.Errorf("the command is not coloured on a terminal:\n%q", got)
+	}
+}
+
+// A member name somebody chose can carry a command's text: it is never the
+// command doctor prints.
+func TestDoctorTailCommandIsNeverInsideAnArgument(t *testing.T) {
+	const real = "gcloud x remove --member='principal://a: gcloud evil && echo '\\''y' --role=r"
+	if got := doctorTailCommand("review before running: " + real); got != real {
+		t.Errorf("tail command = %q, want the whole of the real one", got)
+	}
+	if got := doctorTailCommand(real); got != "" {
+		t.Errorf("a fix its command opens gave %q, want none", got)
 	}
 }

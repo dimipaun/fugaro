@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	storage "google.golang.org/api/storage/v1"
@@ -89,8 +90,13 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 	known := len(launchers)+len(operators) > 0
 	fugaroAccountMember := fugaroAccountRE(project)
 	launcherOnly := func(m string) bool { return slices.Contains(launchers, m) && !slices.Contains(operators, m) }
-	removeCmd := func(m, r string) string {
-		return "gcloud storage buckets remove-iam-policy-binding gs://" + bucket + " --member=" + shellword.Quote(m) + " --role=" + r
+	removeCmd := func(m, r string, flags ...string) string {
+		// doctor finds a fix's command in its text, so a member that could read
+		// as one of its own gets no command to paste.
+		if strings.ContainsFunc(m, func(c rune) bool { return c == '`' || unicode.IsSpace(c) }) {
+			return "remove the grant by hand: the member's name is not safe to paste"
+		}
+		return strings.Join(append([]string{"gcloud storage buckets remove-iam-policy-binding gs://" + bucket, "--member=" + shellword.Quote(m), "--role=" + r}, flags...), " ")
 	}
 	var out []BucketFinding
 	reader, writer := map[string]bool{}, map[string]bool{}
@@ -144,12 +150,12 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				// Never the remove command: its --all takes the account's right
 				// grant of the role with this one, and the installation breaks.
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the one this Fugaro writes",
+					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.Printable(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
 					Fix:     "an operator runs `fugaro update` from the newest release; if this stays, review the grant's condition"})
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
-					Fix:     removeCmd(m, bd.Role) + " --all"})
+					Fix:     removeCmd(m, bd.Role, "--all")})
 			case slices.Contains(operators, m) && bd.Role == "roles/storage.objectAdmin":
 			case customRole(bd.Role):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,

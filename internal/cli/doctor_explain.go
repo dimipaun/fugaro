@@ -35,9 +35,10 @@ func printDoctorExplain(out io.Writer, checks []doctorCheck, id string) error {
 }
 
 // doctorExplainProblem is the problem under its severity's label; an info line
-// is neither an error nor a warning, so it has none.
+// is neither an error nor a warning, so it has none, and nor has a passing check.
 func doctorExplainProblem(s report.Style, c doctorCheck) string {
 	switch {
+	case c.OK:
 	case doctorSeverityRank(c) == 0:
 		return s.Error(doctorWrap(s, c.Problem, len("Error: ")))
 	case c.Severity == "warning":
@@ -56,7 +57,7 @@ func doctorExplainFix(s report.Style, fix string) string {
 	if !strings.HasPrefix(cmd, "gcloud ") || doctorProse.MatchString(cmd) {
 		return " " + doctorWrap(s, fix, len("Fix: "))
 	}
-	lead := strings.TrimSpace(fix[:strings.LastIndex(fix, cmd)])
+	lead := strings.TrimSpace(fix[:strings.Index(fix, cmd)])
 	if lead != "" {
 		lead = " " + doctorWrap(s, lead, len("Fix: "))
 	}
