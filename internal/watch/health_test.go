@@ -1,0 +1,146 @@
+package watch
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/orchestrator"
+)
+
+var orchNow = time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+
+func healthySnap() *OrchestratorSnapshot {
+	return &OrchestratorSnapshot{ReadAt: orchNow, Beat: orchNow.Add(-20 * time.Second), HasHealth: true,
+		Health: orchestrator.Health{LastCycle: orchNow.Add(-time.Minute), Counts: orchestrator.HealthCounts{Active: 12, Landing: 2, NeedsPerson: 1}}}
+}
+
+func orchFrames(t *testing.T, s *OrchestratorSnapshot) (plain, screen, doc string) {
+	t.Helper()
+	v := MergeOrchestrator(View{Now: orchNow}, "belong", s)
+	v = FilterRuns(FilterRepo(v, "r"), RunFilter{States: []string{"running"}})
+	v, _ = Filter{}.Apply(v, func(string, string) bool { return false })
+	var b bytes.Buffer
+	if err := RenderPlain(&b, "belong", v, nil, PlainOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	j, err := json.Marshal(BuildJSON("belong", v))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String(), Render(v, RenderOptions{Width: 120, Project: "belong"}).String(), string(j)
+}
+
+func TestWatchHealthLine(t *testing.T) {
+	open := healthySnap()
+	open.Health.Breakers = map[string]orchestrator.BreakerHealth{
+		"github":    {State: "open", OpenedAt: orchNow.Add(-4 * time.Minute), RetryAt: orchNow.Add(2 * time.Minute), LastError: "502 from\x1b[2J API"},
+		"database":  {State: "", LastError: "old"},
+		"cloud-run": {State: "closed"},
+	}
+	idle := healthySnap()
+	idle.Health.LastCycle = orchNow.Add(-4 * time.Minute)
+	for name, c := range map[string]struct {
+		s    *OrchestratorSnapshot
+		want string
+	}{
+		"healthy":              {healthySnap(), "● healthy   12 active, 2 landing, 1 needs you"},
+		"breaker":              {open, "▲ degraded  github breaker open 4m00s (belong), retry in 2m00s, 502 from API"},
+		"beating but no cycle": {idle, "▲ degraded  no cycle finished for 4m00s"},
+		"no health yet":        {&OrchestratorSnapshot{ReadAt: orchNow, Beat: orchNow}, "▲ degraded  no finished cycle reported"},
+	} {
+		plain, screen, doc := orchFrames(t, c.s)
+		if !strings.HasPrefix(plain, "Orchestrator  "+c.want+"\n") {
+			t.Errorf("%s: plain frame:\n%s", name, plain)
+		}
+		if !strings.Contains(screen, c.want) {
+			t.Errorf("%s: screen:\n%s", name, screen)
+		}
+		if !strings.Contains(doc, `"orchestrator":{"state":"`+strings.Fields(c.want)[1]+`"`) {
+			t.Errorf("%s: json: %s", name, doc)
+		}
+	}
+	stale := healthySnap()
+	stale.ReadAt = orchNow.Add(-3 * time.Minute)
+	for name, s := range map[string]*OrchestratorSnapshot{"no read": nil, "stale read": stale, "neither": {ReadAt: orchNow}} {
+		plain, screen, doc := orchFrames(t, s)
+		if strings.Contains(plain+screen, "Orchestrator") || strings.Contains(doc, "orchestrator") {
+			t.Errorf("%s: a line was drawn:\n%s\n%s", name, plain, doc)
+		}
+	}
+}
+
+func TestWatchDeadDaemonIsDown(t *testing.T) {
+	dead := healthySnap()
+	dead.Beat = orchNow.Add(-4 * time.Minute)
+	queued := []orchestrator.WorkItem{{ID: "a", Phase: orchestrator.PhaseQueued}}
+	for want, s := range map[string]*OrchestratorSnapshot{
+		"no heartbeat for 4m00s": dead,
+		"no daemon holds":        {ReadAt: orchNow, HasHealth: true},
+		"holds the lease":        {ReadAt: orchNow, Open: queued},
+	} {
+		if plain, _, _ := orchFrames(t, s); !strings.Contains(plain, "✖ down") || !strings.Contains(plain, want) {
+			t.Errorf("want down, %q:\n%s", want, plain)
+		}
+	}
+}
+
+func TestWatchNeedsYou(t *testing.T) {
+	s := healthySnap()
+	s.Health.NeedsPerson = []orchestrator.HealthItem{{ID: "7", Reason: "review failed", Action: "read the PR"}}
+	s.Open = []orchestrator.WorkItem{
+		{ID: "7", Phase: orchestrator.PhaseBlocked, Note: "listed once"},
+		{ID: "8", Phase: orchestrator.PhaseBlocked, Note: "waits on 7"},
+		{ID: "9", Phase: orchestrator.PhaseRunning},
+	}
+	plain, screen, doc := orchFrames(t, s)
+	for _, want := range []string{"needs you  7  review failed -> read the PR", "blocked    8  waits on 7"} {
+		if !strings.Contains(plain, want) || !strings.Contains(screen, want) {
+			t.Errorf("missing %q:\n%s\n%s", want, plain, screen)
+		}
+	}
+	if strings.Contains(plain, "listed once") || strings.Contains(plain, "  9") {
+		t.Errorf("an extra item:\n%s", plain)
+	}
+	if !strings.Contains(doc, `{"id":"8","kind":"blocked","reason":"waits on 7"}`) {
+		t.Errorf("json: %s", doc)
+	}
+}
+
+func TestWatchHealthLineRead(t *testing.T) {
+	db := orchDB{
+		"orchestrator/p/lease":  `{"holder":"20261224-120000-abcd","at":"2026-12-24T11:59:50Z"}`,
+		"orchestrator/p/health": `{"last_cycle":"2026-12-24T11:59:00Z","new_field":1}`,
+	}
+	s, err := ReadOrchestrator(context.Background(), db, "p", orchNow)
+	if err != nil || !s.HasHealth || s.Beat.IsZero() {
+		t.Fatalf("read %+v, %v", s, err)
+	}
+	if l := orchestratorLine("p", &s, orchNow); l == nil || l.State != OrchHealthy {
+		t.Fatalf("line %+v", l)
+	}
+}
+
+type orchDB map[string]string
+
+func (d orchDB) Get(_ context.Context, path string, out any) (bool, error) {
+	raw, ok := d[path]
+	if !ok {
+		return false, nil
+	}
+	return true, json.Unmarshal([]byte(raw), out)
+}
+
+func (d orchDB) GetETag(ctx context.Context, path string, out any) (string, bool, error) {
+	found, err := d.Get(ctx, path, out)
+	return "e", found, err
+}
+
+func (d orchDB) PutIfMatch(context.Context, string, string, any) error { return nil }
+
+func (d orchDB) Keys(context.Context, string) ([]string, error) { return nil, nil }
+
+func (d orchDB) ServerNow() (time.Time, bool) { return orchNow, true }

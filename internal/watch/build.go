@@ -385,6 +385,9 @@ type View struct {
 	// could not be read for queued rows; "" when it was, or when nobody
 	// asked (MergeQueued was never called).
 	QueuedNote string
+	// Orchestrator is the project's orchestrator line, nil when there is
+	// none to show (MergeOrchestrator).
+	Orchestrator *OrchestratorLine
 }
 
 func oneLine(s string) string { return safetext.Strip(s) }
