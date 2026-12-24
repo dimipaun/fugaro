@@ -641,12 +641,20 @@ func userOutputs(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config) (
 // another operator's member would revoke that member in the same apply, and
 // nothing in the outputs would have said so (F42).
 func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
+	// The outputs' launchers hold every admin too, and the config's operators need
+	// not: one this machine lists as an admin is no difference.
+	operators := slices.Clone(lc.Terraform.Operators)
+	for _, m := range lc.Terraform.Admins {
+		if slices.Contains(outs.Launchers, m) && !slices.Contains(operators, m) {
+			operators = append(operators, m)
+		}
+	}
 	for _, l := range []struct {
 		name   string
 		local  []string
 		remote []string
 	}{
-		{"operators", lc.Terraform.Operators, outs.Launchers},
+		{"operators", operators, outs.Launchers},
 		{"admins", lc.Terraform.Admins, outs.Operators},
 	} {
 		if sameUserMembers(l.local, l.remote) {

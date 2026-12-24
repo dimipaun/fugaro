@@ -2643,7 +2643,13 @@ func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	case outs.ProjectName != lc.Name:
 		return userErr("the installation's project name is %s; renaming isn't supported (design §2.5): project config %s names it %s", outs.ProjectName, path, lc.Name)
 	}
-	return r.writeConfig(ctx, lc, spec, outs, path, old, false)
+	if err := r.writeConfig(ctx, lc, spec, outs, path, old, false); err != nil {
+		return err
+	}
+	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" {
+		r.warn(accessListsUnapplied)
+	}
+	return nil
 }
 
 // errNoState is a state bucket that doesn't exist yet.
@@ -2812,6 +2818,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	next.BudgetPending = nil
 	next.LogView = outs.LogView
 	next.Terraform.StateBucket = spec.StateBucket
+	r.listsWritten = r.listsWritten || r.o.operatorsChanged || r.o.adminsChanged
 	if r.o.operatorsChanged {
 		next.Terraform.Operators = slices.Clone(spec.Launchers)
 	}

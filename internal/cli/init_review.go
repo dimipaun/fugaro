@@ -423,6 +423,8 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 			return "default: you"
 		case changed:
 			return "from a flag"
+		case e.accessRoster != nil:
+			return "from the installation"
 		}
 		return "from the local config"
 	}

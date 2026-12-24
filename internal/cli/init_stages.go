@@ -1016,6 +1016,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 			r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
 		}
 		r.flushShared(ctx)
+		r.warnListsUnapplied() // before printResult, so that --json carries it
 	}
 	switch {
 	case e.envErr != nil:
@@ -1194,6 +1195,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
 	r.flushShared(ctx)
+	r.warnListsUnapplied()
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err
