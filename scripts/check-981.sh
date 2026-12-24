@@ -425,11 +425,12 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  # No pipe: under pipefail grep -q can SIGPIPE the writer and hide a match.
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -441,7 +442,7 @@ verdict() { # verdict <facts>
 # block line that carries one is dropped and the run is a FAIL rather than a
 # paste somebody would have to redact.
 SECRET_SCAN=no
-secret_shaped() { printf '%s' "$1" | grep -q -E 'ya29\.|ghs_|eyJ[A-Za-z0-9_-]{8,}\.'; }
+secret_shaped() { grep -q -E 'ya29\.|ghs_|eyJ[A-Za-z0-9_-]{8,}\.' <<<"$1"; }
 
 print_block() { # print_block <facts> <status>
   local facts=$1 status=$2 kept="" line
@@ -509,10 +510,10 @@ finish() {
   delete_uids
   revoke_grants
   cleanup
-  if [ -n "$ABORT" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT"
   fi
-  if [ "$REACHED_END" = no ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ "$REACHED_END" = no ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|the run ended before its last step (exit ${status}): the rows it did not reach were NOT measured, which is this script ending on an error rather than an answer about the boundary"
     case "$status" in 0|1) status=2 ;; esac
   fi
@@ -1185,7 +1186,7 @@ step_premise() {
     stop "no profile job is deployed in ${GCLOUD_PROJECT}/${REGION} (a profile job carries the label fugaro_profile), and this check measures what a run of one is served: run 'fugaro update' with the job model in force"
   [ -n "$JOB" ] ||
     stop "no job of the job model's family could be read from the run history for ${REPO_NAME} (${RUNS_SEEN} run(s) of it are listed, and ${JOBS_COUNT} profile job(s) are deployed: ${JOBS_LIST}). Name the mapped job with --job"
-  printf '%s\n' " $JOBS_LIST " | grep -q " $JOB " ||
+  grep -q " $JOB " <<<" $JOBS_LIST " ||
     stop "the job ${JOB}$([ "$DERIVED" = yes ] && printf ' (read from the run history of %s)' "${REPO_NAME}") is not one of the ${JOBS_COUNT} profile job(s) deployed in ${GCLOUD_PROJECT}/${REGION}: ${JOBS_LIST}. A run's claim set names the job it runs on, and the service holds that name to the policy's mapping — name the mapped one with --job"
   if ! run_capture "$SCRATCH/job.json" gcloud run jobs describe "$JOB" \
     --project "$GCLOUD_PROJECT" --region "$REGION" --format=json; then
@@ -1292,10 +1293,10 @@ step_storage() {
   tok=$(field_of token "$ans")
   prefixes=$(printf '%s\n' "$ans" | sed -n 's/^prefix=//p' | tr '\n' ' ')
   for want in "runs/${SLUG}/" "locks/${SLUG}/" "tokens/${SLUG}/" "cache2/${SLUG}/"; do
-    printf '%s\n' "$ans" | grep -qx "prefix=${want}" || missing="${missing}${missing:+, }${want}"
+    grep -qx "prefix=${want}" <<<"$ans" || missing="${missing}${missing:+, }${want}"
   done
   for p in runs locks tokens cache2; do
-    printf '%s\n' "$ans" | grep -q "^prefix=${p}/${OTHER_SLUG}/$" && other="${other}${other:+, }${p}/${OTHER_SLUG}/"
+    grep -q "^prefix=${p}/${OTHER_SLUG}/$" <<<"$ans" && other="${other}${other:+, }${p}/${OTHER_SLUG}/"
   done
   if [ -z "$tok" ]; then
     fact storage FAIL "the storage route answered 200 for a run of ${SLUG} with NO token in the answer, so the boundary is not there to spend. The answer's prefixes: ${prefixes:-<none>}"

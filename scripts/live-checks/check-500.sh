@@ -756,11 +756,11 @@ step_stale() {
   fi
   local text
   text=$(cat "$SCRATCH/stale.out" "$SCRATCH/stale.err" 2>/dev/null || true)
-  if ! printf '%s\n' "$text" | grep -q 'is ignored'; then
+  if ! grep -q 'is ignored' <<<"$text"; then
     fact stale-warning FAIL "fugaro update --plan-only in ${STALE_REPO} printed no 'is ignored' warning (exit ${BOUNDED_STATUS}) for a repository whose own image: block the project's default entry ${DEFAULT_ENTRY} overrides: D1900's whole point is that the key is dropped and the person is told which entry decides the job instead, and a silent drop is the one outcome nobody can act on. What it printed is in $SCRATCH/stale.out and $SCRATCH/stale.err"
     return 0
   fi
-  if ! printf '%s\n' "$text" | grep -q 'D1900'; then
+  if ! grep -q 'D1900' <<<"$text"; then
     fact stale-warning FAIL "the warning fugaro update printed does not name D1900: a person told their key is ignored is told where the rule is written, and the decision number is how they find it. What it printed is in $SCRATCH/stale.out and $SCRATCH/stale.err"
     return 0
   fi

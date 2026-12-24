@@ -1,6 +1,6 @@
 # Project Claude accounts: one OAuth token per (profile, account)
 
-Status: **0.9.0, released.** The released Fugaro is 0.47.0, and 0.9.0 is the first release any of this page works on:
+Status: **0.9.0, released.** The released Fugaro is 0.48.0, and 0.9.0 is the first release any of this page works on:
 the `claude_accounts` field inside a profile, the `accounts` block in the published policy and the
 jobs they name all ship in 0.9.0 (policy version 3,
 [`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
@@ -631,7 +631,7 @@ key path is unchanged: `fugaro secrets set` stores a key the project holds (§5)
 
 **The older keys keep their meaning, and a write converges them.** Every write of this local config
 converges the craft vocabulary first
-([`internal/cli/init.go`](../internal/cli/init.go)'s `writeLocalConfig`): each `claude_accounts`
+([`internal/cli/init_install.go`](../internal/cli/init_install.go)'s `writeLocalConfig`): each `claude_accounts`
 entry gains a `credentials` entry of the type every one of them is, and the crafts below (§14) gain
 the accesses its stage keys named. It **adds and removes nothing** — `claude_accounts`,
 `default_claude_account` and `stages.<stage>.claude_account` (§8) are read exactly as before — so an

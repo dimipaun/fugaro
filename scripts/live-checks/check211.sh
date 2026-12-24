@@ -762,7 +762,7 @@ step_release() {
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
   fact "fugaro-version" PASS "${v:-fugaro version printed nothing}"
   run_help=$("$FUGARO_BIN" run --help 2>/dev/null || true)
-  if printf '%s' "$run_help" | grep -q -- 'ab-judge'; then feature=yes; fi
+  if grep -q -- 'ab-judge' <<<"$run_help"; then feature=yes; fi
   if [ "$feature" = no ]; then
     fact release FAIL "this fugaro's own 'run --help' does not name the 'ab-judge' recipe, so this build carries no judge: the recipe is registered by the Subscription's ee/register, and a core build's catalog has no such name (D522). Check 211 needs release ${RELEASE} (docs/releases/v0.24.0.md) or later, built with the features it ships. Run 'fugaro update' at your terminal — that one command is the whole upgrade — and run this check again on the build it leaves you"
     stop "the installed fugaro carries no judge: this check needs release ${RELEASE}"

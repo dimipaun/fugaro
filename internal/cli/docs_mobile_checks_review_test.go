@@ -159,12 +159,12 @@ func TestDocsCheck82ConfirmationIsTheOrdinaryOne(t *testing.T) {
 	doc := readDoc(t, path)
 	section := docSection(t, path, doc, "## Check 82:")
 
-	src := readSrc(t, "init.go")
+	src := readSrc(t, "init.go") + readSrc(t, "init_run.go") + readSrc(t, "init_install.go") + readSrc(t, "init_repo_engine.go")
 	if strings.Contains(src, "confirmed by --yes") {
 		t.Errorf("internal/cli/init.go still prints `confirmed by --yes`: that flag is gone, so no path records a flag's answer and the check has no shortcut to name")
 	}
 	if !strings.Contains(src, "return r.canType(), nil") {
-		t.Errorf("internal/cli/init.go's `ask` no longer takes an ordinary step's confirmation from the terminal it runs at (`return r.canType(), nil`): check 82 is written against that code — read the plan and type the name — so read it again before changing the check")
+		t.Errorf("internal/cli/init_run.go's `ask` no longer takes an ordinary step's confirmation from the terminal it runs at (`return r.canType(), nil`): check 82 is written against that code — read the plan and type the name — so read it again before changing the check")
 	}
 	if strings.Contains(section, "is not `--yes`") {
 		t.Errorf("## Check 82: says the database step's confirmation is not --yes, and no flag of that name exists any more: a sentence about a flag the CLI refuses is a claim about a door that is not there")

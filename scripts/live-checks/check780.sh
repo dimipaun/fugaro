@@ -524,7 +524,7 @@ last_lines() { # last_lines FILE
 # the transcript is text the update wrote.
 transcript_names_deletion() { # transcript_names_deletion ID
   [ -f "$SCRATCH/update.out" ] || return 1
-  grep -Ei -- 'delet|retir|remov' "$SCRATCH/update.out" 2>/dev/null | grep -Fq -- "$1"
+  grep -Fq -- "$1" <<<"$(grep -Ei -- 'delet|retir|remov' "$SCRATCH/update.out" 2>/dev/null)"
 }
 
 bound_loop() { # bound_loop SECONDS PID
@@ -1095,16 +1095,16 @@ step_operator_update() {
   for id in ${DELETED_IDS:-}; do
     IFS=$IFS_OLD
     [ -n "$id" ] || continue
-    if grep -Ei -- "delet" "$OPERATOR_TRANSCRIPT" 2>/dev/null | grep -Fq -- "$id"; then
+    if grep -Fq -- "$id" <<<"$(grep -Ei -- "delet" "$OPERATOR_TRANSCRIPT" 2>/dev/null)"; then
       claims_delete="${claims_delete:+$claims_delete, }$id"
     fi
-    if grep -Ei -- "cop(y|ied)" "$OPERATOR_TRANSCRIPT" 2>/dev/null | grep -Fq -- "$id"; then
+    if grep -Fq -- "$id" <<<"$(grep -Ei -- "cop(y|ied)" "$OPERATOR_TRANSCRIPT" 2>/dev/null)"; then
       claims_copy="${claims_copy:+$claims_copy, }$id"
     fi
   done
   IFS=$IFS_OLD
   local skip_line=no
-  if grep -Ei -- "owner" "$OPERATOR_TRANSCRIPT" 2>/dev/null | grep -Eqi -- "skip|not a project owner|must run|is not a"; then
+  if grep -Eqi -- "skip|not a project owner|must run|is not a" <<<"$(grep -Ei -- "owner" "$OPERATOR_TRANSCRIPT" 2>/dev/null)"; then
     skip_line=yes
   fi
   if [ -n "$claims_delete" ] || [ -n "$claims_copy" ]; then

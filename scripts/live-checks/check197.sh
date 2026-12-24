@@ -730,7 +730,7 @@ guard_project() {
   # plain view finds no project line at all and stops every run with "this is
   # not the fugaro-dev installation".
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro --all printed no 'project: ... (GCP fugaro-dev,' line. Either this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials). Run 'fugaro doctor --project fugaro --all' here yourself and read its output before going on — this check runs on the sandbox installation only, never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -876,7 +876,7 @@ audit_read() {
     rc=0
     gcloud logging read "$filter" --project="$P" --freshness="$LOG_AGE" \
       --limit="$LOG_LIMIT" --format=json >"$out" 2>"$SCRATCH/audit.err" || rc=$?
-    if [ "$rc" -eq 0 ] && reader audit "$out" "$rid" | grep -qE '^(audit|refused)='; then return 0; fi
+    if [ "$rc" -eq 0 ] && grep -qE '^(audit|refused)=' <<<"$(reader audit "$out" "$rid")"; then return 0; fi
     if [ "$waited" -ge "$LOG_WAIT_SECONDS" ]; then
       [ "$rc" -eq 0 ] || {
         printf '%s' "the service's own lines for the run (${rid}) could not be read: 'gcloud logging read' exited ${rc} and printed: $(last_lines "$SCRATCH/audit.err"). Every row read off those lines is read off what the service wrote for that run, and a read that did not answer is NOT the service having written no line: nothing here says whether that run was served or not served. Read the log yourself ('gcloud logging read' with that run's id, and 'gcloud logging read --help' for the filter above) and run this check again" >"$out.unread"
@@ -1106,7 +1106,7 @@ step_run() { # step_run REPO LABEL
   shared_job=$(job_of_row "$row")
   if [ -z "$shared_job" ]; then
     unmeasured "job-$label" "the row of the ${label} run (${rid}) names no execution, so the job it ran on cannot be read: the execution path is the only place that job is written down. Read 'fugaro runs show ${rid} --repo ${repo}' — a run whose own record carries no execution is one whose job this row cannot read"
-  elif [ ! -f "$SCRATCH/jobs.json" ] || ! shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | grep -qxF -- "$shared_job"; then
+  elif [ ! -f "$SCRATCH/jobs.json" ] || ! grep -qxF -- "$shared_job" <<<"$(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p')"; then
     fact "job-$label" FAIL "the ${label} run (${rid}) ran on the job '${shared_job}', which is not a shared project job of the profile '${PROFILE}' (their names are '${SHARED_PREFIX}…', and the installation's jobs of that profile are: $(shared_of "$SHARED_PREFIX" | sed -n 's/^job=\([^ ]*\) .*/\1/p' | tr '\n' ' ' | sed 's/ *$//' | sed 's/^$/<none>/')). A run lands on a shared job only when the repository's own fugaro.yaml SELECTS the profile — 'jobs.profile' in ${repo}'s fugaro.yaml — and this installation deploys that profile's job. Make the repository select the profile (and re-apply: 'fugaro update'), then run this check again"
   else
     fact "job-$label" PASS "the ${label} run (${rid}) of ${repo} ran on the shared project job '${shared_job}', whose name is built from one of the policy's profiles ('${SHARED_PREFIX}…'), and not on a per-repository job"
@@ -1147,7 +1147,7 @@ step_run() { # step_run REPO LABEL
     return 0
   fi
   callers=$(audit_callers "$lines" "$rid" | tr '\n' ' ' | sed 's/ *$//')
-  if [ -n "$sa" ] && ! audit_callers "$lines" "$rid" | grep -qxF -- "$sa"; then
+  if [ -n "$sa" ] && ! grep -qxF -- "$sa" <<<"$(audit_callers "$lines" "$rid")"; then
     fact "served-$label" FAIL "the ${label} run (${rid}) of ${repo} ran on the shared job '${shared_job}' (service account '${sa}') and the service's lines for it name the caller(s) '${callers:-<none>}': the caller field is the identity the service VERIFIED (audit.go: AuditEvent.Caller is Identity.JobAccount, the account Cloud Run minted the job's ID token for), so a call served under another account is a credential served to something other than the shared job this run was launched in. Read the service's lines for this run ('gcloud logging read') and the job's own service account before anything else"
     return 0
   fi

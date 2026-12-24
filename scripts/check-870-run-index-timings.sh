@@ -215,7 +215,7 @@ done
 guard_belong "project" "$PROJECT"
 guard_belong "checkout" "$CHECKOUT"
 
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 
 need mktemp
@@ -259,11 +259,12 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  # No pipe: under pipefail grep -q can SIGPIPE the writer and hide a match.
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'

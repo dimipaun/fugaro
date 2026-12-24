@@ -614,7 +614,7 @@ step_config() {
   local diff
   diff=$(git -C "$SANDBOX" diff -- fugaro.yaml 2>/dev/null || true)
   printf '%s\n' "$diff" >"$SCRATCH/config.diff"
-  if ! printf '%s' "$diff" | grep -q 'stage_timeout'; then
+  if ! grep -q 'stage_timeout' <<<"$diff"; then
     unmeasured config "the edit left no stage_timeout in ${SANDBOX}/fugaro.yaml (git diff names none): the ceiling the run is launched under is that edit, and the halt below is a reading of it. What git diff printed is in $SCRATCH/config.diff"
     return 0
   fi

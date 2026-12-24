@@ -184,7 +184,7 @@ guard_xtrace
 guard_agent
 
 [ -n "$PROJECT" ] || stop "no Fugaro project was named (usage: check-900-version-stamp.sh <fugaro-project>)"
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 
 FUGARO=${CHECK900_FUGARO:-fugaro}
@@ -227,11 +227,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -354,7 +354,7 @@ NAME=$(cfg_get name)
 RTDB=$(cfg_get budget.rtdb_url)
 RTDB=${RTDB%/}
 [ -z "$NAME" ] || [ "$NAME" = "$PROJECT" ] || stop "$CONFIG is the config of '$NAME', not '$PROJECT'"
-printf '%s' "$RTDB" | grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' ||
+grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' <<<"$RTDB" ||
   stop "$CONFIG names no Realtime Database URL (budget.rtdb_url '$RTDB'), and the stamp lives there. Run 'fugaro update' to write it"
 fact config PASS "read $CONFIG: the node is read from $RTDB/config/policy/required_cli.json, which is where fugaro update publishes it"
 

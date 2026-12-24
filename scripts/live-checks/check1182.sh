@@ -125,10 +125,10 @@ mirror_commits() {
 
 mirror_has() { # mirror_has DIR GEN: the head commit names GEN and its layer file holds VALUE (or lacks KEY when restoring)
   local d=$scratch/$1 gen=$2 f
-  git -C "$d" log -1 --format=%s | grep -Eq "(^|[^0-9])$gen([^0-9]|\$)" || return 1
+  grep -Eq "(^|[^0-9])$gen([^0-9]|\$)" <<<"$(git -C "$d" log -1 --format=%s)" || return 1
   f=$(git -C "$d" ls-tree -r --name-only HEAD | grep -E '(^|/)layer\.yaml$' | head -1) || return 1
   [ -n "$f" ] || return 1
-  if [ "$STEP" = publish ]; then git -C "$d" show "HEAD:$f" | grep -Fq "$VALUE"; else ! git -C "$d" show "HEAD:$f" | grep -Fq "$VALUE"; fi
+  if [ "$STEP" = publish ]; then grep -Fq "$VALUE" <<<"$(git -C "$d" show "HEAD:$f")"; else ! grep -Fq "$VALUE" <<<"$(git -C "$d" show "HEAD:$f")"; fi
 }
 
 mode=--no-apply
@@ -155,7 +155,7 @@ run apply fugaro apply
 if [ "$RC" = 0 ]; then fact apply PASS "the change was published"; else fact apply FAIL "$(out apply | tr '\n' ' ' | head -c 200)"; fi
 g1=$(newest_gen) || stop "config history could not be read: $(tr '\n' ' ' <"$scratch/hist.err" | head -c 200)"
 if [ "$g1" -gt "$g0" ]; then fact generation PASS "the layer moved to generation $g1 (was $g0)"; else fact generation FAIL "no new layer generation ($g0 -> $g1)"; fi
-if out apply | grep -Eq "mirrored the layer, generation $g1\$"; then fact says PASS "apply said it mirrored generation $g1"; else fact says FAIL "apply did not say it mirrored the layer at generation $g1: $(out apply | tr '\n' ' ' | head -c 160)"; fi
+if grep -Eq "mirrored the layer, generation $g1\$" <<<"$(out apply)"; then fact says PASS "apply said it mirrored generation $g1"; else fact says FAIL "apply did not say it mirrored the layer at generation $g1: $(out apply | tr '\n' ' ' | head -c 160)"; fi
 c1=$(mirror_commits after) || stop "the mirror could not be read after the publish: $(tr '\n' ' ' <"$scratch/ls.err" | head -c 200)"
 if [ "$c1" = absent ]; then
   fact branch FAIL "the mirror has no $BRANCH after the publish"

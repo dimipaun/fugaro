@@ -911,7 +911,7 @@ step_release() {
   v=$("$FUGARO_BIN" version 2>/dev/null | head -n 1 || true)
   fact "fugaro-version" PASS "${v:-fugaro version printed nothing}"
   ab_help=$("$FUGARO_BIN" ab --help 2>/dev/null || true)
-  if printf '%s' "$ab_help" | grep -q -- '--since'; then feature=yes; fi
+  if grep -q -- '--since' <<<"$ab_help"; then feature=yes; fi
   if [ "$feature" = no ]; then
     fact release FAIL "this fugaro carries no A/B: 'fugaro ab --help' does not name the command's own --since flag, so this build is either older than release ${RELEASE} — the release the pair launch and the judge ship in — or a core build, whose 'ab' is the D522 stub rather than the command. Check 212 needs release ${RELEASE} (docs/releases/v0.24.0.md) or later, built with the features it ships. Run 'fugaro update' at your terminal — that one command is the whole upgrade — and run this check again on the build it leaves you"
     stop "the installed fugaro carries no A/B: this check needs release ${RELEASE}"

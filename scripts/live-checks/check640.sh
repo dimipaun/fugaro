@@ -220,11 +220,11 @@ finish() {
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the labels"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -239,7 +239,7 @@ finish() {
     facts="${facts}"$'\n'"restore|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is STILL THERE, at $SCRATCH — remove it yourself") (its documents: the doctor's answer, the service's policy and revision, the daemon's listing and state, the run's row, the pull request's labels, the repository's label list and the service's audit lines). This check wrote nothing else anywhere: it creates, changes and deletes nothing on the installation, on GitHub or in the project"
   fi
   if [ -z "$PRINTED" ] && [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
-    if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+    if grep -q '|FAIL|' <<<"$facts"; then
       status=1
     elif [ -n "$(criteria_unmet "$facts")" ]; then
       status=3

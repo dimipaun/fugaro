@@ -116,8 +116,8 @@ Sources: `internal/localcfg/localcfg.go:65-334`. The installation-wide subset is
 |---|---|---|---|---|---|---|---|
 | `name`, `gcp_project`, `region`, `runs_bucket`, `registry*`, `scheduler_region`, `image_source`, `base_images`, `log_view`, `credentials_service.url`, `budget.{rtdb_url,firebase_project,firebase_api_key,token_signer}`, `setup_pending` | localcfg.go:42-102, :215, :482-490 | `config list --json` (partly); doctor | written by `setup`/`update` from Terraform outputs or flags (`--region`, `--scheduler-region`, `--runs-bucket`, `--state-bucket`, `--image-source`, `--base-image`) | Terraform via `update` | owner/operator | update applies nothing in an agent session (update `--help`) | L |
 | `terraform.{operators,admins}` | localcfg.go:642-643 | `user ls --json` | **`user add|rm --role`** (user.go:186), `update --operator/--admin` | IAM via `update` | owner | **refused** (user.go:320) | closed |
-| `terraform.{budget_admins,alert_email,registry_cleanup,no_log_isolation,budget_backend,coordinator,state_bucket}` | localcfg.go:640-662 | none dedicated (doctor partly) | `update --budget-admin/--alert-email/--registry-cleanup/--no-log-isolation/--firebase-project/--coordinator/--state-bucket` (init.go flags; e.g. init.go:384). **Turning the coordinator off is a hand edit** (init.go:2612-2613) | Terraform via `update` | owner | yes | M |
-| `budget.{mode,per_run_usd,max_run_tokens,allowed_models,unreachable_grace}` | localcfg.go:470-494 | none local (`project policy show` prints the published copy) | `mode`: `update --budget-mode` (init.go:384). **The rest are hand edits** | **two paths**: the job environment through `update --repo` (validate.go:65-77) and the node through `project policy publish` (project_cmd.go:800) | owner | none (hand) | **H** |
+| `terraform.{budget_admins,alert_email,registry_cleanup,no_log_isolation,budget_backend,coordinator,state_bucket}` | localcfg.go:640-662 | none dedicated (doctor partly) | `update --budget-admin/--alert-email/--registry-cleanup/--no-log-isolation/--firebase-project/--coordinator/--state-bucket` (init.go flags; e.g. init.go:354). **Turning the coordinator off is a hand edit** (init_repo_engine.go:88-89) | Terraform via `update` | owner | yes | M |
+| `budget.{mode,per_run_usd,max_run_tokens,allowed_models,unreachable_grace}` | localcfg.go:470-494 | none local (`project policy show` prints the published copy) | `mode`: `update --budget-mode` (init.go:354). **The rest are hand edits** | **two paths**: the job environment through `update --repo` (validate.go:65-77) and the node through `project policy publish` (project_cmd.go:800) | owner | none (hand) | **H** |
 | `model_prices` | localcfg.go:108, :501-518 | `budget prices --json` | hand; **`models add --price-*` designed** | node via `policy publish` (project_cmd.go:804) | owner | – | H (designed) |
 | `providers.<name>.{kind,base_url,auth,secret,route_fee_pct,require_zdr,price_policy,models,allow_data_to}` | providers.go:41-74; localcfg.go:111 | `budget prices`, doctor `routing-resolution` | hand; **`models add|rm` designed** (extends existing routes only; adding a route stays a hand edit, models reconciliation F12) | the job environment `FUGARO_MODEL_PROVIDERS` per repository through `update --repo` (upgrade_cloud.go:431); the node gets a copy | owner | – | **H** |
 | `routing.claude.{via,models}` | localcfg.go:112-133; routing.go:58-79 | `project policy show`, doctor | hand | node only, via `policy publish` (localcfg.go:119-122) | owner | – | **H** |
@@ -138,7 +138,7 @@ Sources: `internal/localcfg/localcfg.go:65-334`. The installation-wide subset is
 ### 1.4 The shared config (runs bucket, `infra.SharedConfigObject`)
 
 - **What it is:** a projection of the local config, never authored directly. `Config.Shared()` drops owner-only and personal keys (`internal/localcfg/shared.go:12-98`).
-- **How it is published:** automatically by `setup` and `update` after the local config is written (`internal/cli/init.go:2501`, `:2491-2505`), or with `update --publish-config` (init.go:382, :642-650). It is refused in an agent session (init.go:2526).
+- **How it is published:** automatically by `setup` and `update` after the local config is written (`internal/cli/init_install.go:252`, `:242-256`), or with `update --publish-config` (init.go:352, :642-650). It is refused in an agent session (init_install.go:277).
 - **Show:** `config list --json` says "what is known about its published shared config". Nothing prints the published object.
 - **Gap:** no write gap. There is a read gap, folded into §4B.
 
@@ -195,7 +195,7 @@ No command shows these. A `settings` read should list them as a layer (§4B).
 
 ## 2. How a change reaches the cloud today, and what `fugaro update` publishes
 
-`fugaro update` runs these stages (`init_stages.go:179-214`): Terraform roots → secrets → plugin → repository → rules → **policy (migration only)** → checkout. After writing the local config it publishes the shared config (init.go:2501).
+`fugaro update` runs these stages (`init_stages.go:179-214`): Terraform roots → secrets → plugin → repository → rules → **policy (migration only)** → checkout. After writing the local config it publishes the shared config (init_install.go:252).
 
 | Change | What the user must run today | Does `update` do it? |
 |---|---|---|
@@ -226,7 +226,7 @@ A related message bug: `internal/cli/run.go:2032` tells the user to "add the all
 | G8 | `routing`: hand only; the publish refuses silence (project_cmd.go:708-730) | low | a misrouted Claude call, which is a data-egress issue | 8 |
 | G9 | Repository `fugaro.yaml` keys (agent.*, git.*, followup.*): hand plus PR | high | low (PR review, `validate`, schema) | 9 |
 | G10 | Personal and local keys (max_parallel, commit_name/email, user, watch, update_check): hand | low | low | 10 |
-| G11 | Opt-outs without flags (coordinator off: init.go:2479) | rare | medium (Terraform removal shows in the plan) | 11 |
+| G11 | Opt-outs without flags (coordinator off: init_install.go:230) | rare | medium (Terraform removal shows in the plan) | 11 |
 | G12 | Reads: no unified listing; `project repos ls` lacks `--json`; the published shared config is unprinted; env vars are invisible | high | n/a | (see §4B) |
 
 Agent-refusal inconsistencies:
@@ -370,7 +370,7 @@ Today the defaults are scattered:
 **Shared mechanics** (the models spec §4.5 and §9, and #1463):
 - One node-tree editor package for the three documents (local config, local layer file, repository `fugaro.yaml`): locate in the node tree, splice bytes.
 - Strict re-parse and a decoded-config comparison.
-- Reuse `backupFile`, `writeFileAtomic` and `lineDiff` (init.go:2617, :2653, :2680). Not `localcfg.Config.Marshal` (localcfg.go:1691), which drops comments.
+- Reuse `backupFile`, `writeFileAtomic` and `lineDiff` (init_repo_engine.go:93, :2653, :2680). Not `localcfg.Config.Marshal` (localcfg.go:1691), which drops comments.
 - Every local or layer write ends with `next: fugaro update`.
 - In an agent session, a local or layer write prints the diff and the command and writes nothing (D789). A write to the repository `fugaro.yaml` is allowed.
 - Loosening a ceiling or floor asks for the typed project name (the `budget set` precedent).

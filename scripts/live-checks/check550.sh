@@ -421,9 +421,9 @@ account_names() { # account_names FILE
 }
 
 has_account() { # has_account FILE NAME
-  # Read to the end rather than let grep -q close the pipe: under pipefail an
-  # early close fails the pipeline of a producer that is still writing.
-  account_names "$1" | grep -x -- "$2" >/dev/null
+  # No pipe: under pipefail an early-exit grep (-q, or GNU grep to /dev/null)
+  # fails the pipeline of a producer that is still writing.
+  grep -x -- "$2" >/dev/null <<<"$(account_names "$1")"
 }
 
 # pick_target FILE — the account to repoint onto: the first admitted account

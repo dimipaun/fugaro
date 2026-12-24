@@ -848,27 +848,27 @@ var inlineAgentSites = []inlineAgentSite{
 // propertyAgentSites are the agent-marker sites the other ManagedXxx tests
 // drive, with the test that does.
 var propertyAgentSites = map[string]string{
-	"init.go askBanner":  "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation); ask is its wrapper (the question is asked with the run's line in flight down)",
-	"init.go confirmNow": "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation), which reaches it through ask and askCovered",
+	"init_run.go askBanner":  "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation); ask is its wrapper (the question is asked with the run's line in flight down)",
+	"init_run.go confirmNow": "TestManagedNonManagedProjectNeverSkipsAConfirmation (the run's own confirmation), which reaches it through ask and askCovered",
 	// The shared-config publish writes nothing under a marker, managed or not
 	// (D4103): it prints the owner's command and says it was not published.
-	"init.go publishSharedNow": "TestInitPublishFromACodingAgentSession",
-	"init.go conditions":       "TestManagedConfirmRuleMatchesTheTable, and every path of the property through the conditions it builds",
+	"init_install.go publishSharedNow": "TestInitPublishFromACodingAgentSession",
+	"init_run.go conditions":           "TestManagedConfirmRuleMatchesTheTable, and every path of the property through the conditions it builds",
 	// stepConfirmation is the marker's own fence for the money-or-permanent
 	// steps: the property reaches it through askCovered and askTyped, and its
 	// rows are what a run that carries its own answer, or a session nobody is
 	// at, is answered by there.
-	"init.go stepConfirmation": "TestManagedNonManagedProjectNeverSkipsAConfirmation (the two steps the run's own answer does and does not reach), and TestRefusalMatrixTheMoneyRuleRefusesEveryMode",
-	"init_stages.go options":   "TestManagedConfirmRuleMatchesTheTable (options().Agent) and TestManagedPluginStageThroughTheLoopAppliesUnderEachMarker (the stage loop's agent gate: the plugin stage is LocalUnderAgent since U1, so the loop applies it there and the marker decides the line, not the write)",
+	"init_run.go stepConfirmation": "TestManagedNonManagedProjectNeverSkipsAConfirmation (the two steps the run's own answer does and does not reach), and TestRefusalMatrixTheMoneyRuleRefusesEveryMode",
+	"init_stages.go options":       "TestManagedConfirmRuleMatchesTheTable (options().Agent) and TestManagedPluginStageThroughTheLoopAppliesUnderEachMarker (the stage loop's agent gate: the plugin stage is LocalUnderAgent since U1, so the loop applies it there and the marker decides the line, not the write)",
 	// The policy stage refuses a marker itself rather than leaning on the
 	// loop's gate: it is SelfConfirming, so the loop would call it.
-	"init.go settleRootFingerprint": "TestAgentSessionWritesNoFingerprint (a coding agent's session stores no fingerprint: the record is a cloud write)",
+	"init_install.go settleRootFingerprint": "TestAgentSessionWritesNoFingerprint (a coding agent's session stores no fingerprint: the record is a cloud write)",
 	// The door's own lease (UP1b) is a cloud write too — an object in the
 	// installation's state bucket — so a coding agent's session takes one only
 	// under the managed gate, and takes none without it: the door still takes
 	// this machine's workdir locks, and the second update that would wait on
 	// the lease is a run the session could not make anyway.
-	"init.go holdUpdateLease":      "TestUpdateLeaseUnderTheManagedGate (a coding agent's session takes none and one under the gate; the owner's own terminal takes one)",
+	"init_run.go holdUpdateLease":  "TestUpdateLeaseUnderTheManagedGate (a coding agent's session takes none and one under the gate; the owner's own terminal takes one)",
 	"init_policy_migrate.go Apply": "TestUpdatePolicyMigrationRefusedInAgentSession",
 	// The re-pin is not a confirmation and refuses nothing: it SKIPS under a
 	// marker, because the engine stages are planned in an agent's session and
@@ -958,7 +958,7 @@ var propertyAgentSites = map[string]string{
 // each with the reason.
 var outsideAgentSites = map[string]string{
 	"init.go refuseCoordinatorUnattended": "OUTSIDE: the marker is admitted (D3425) — a coding agent's session is read here and passes, so no marker refusal is left to drive. What the site refuses is a run with no terminal at all, marker or not, which is the flag's own requirement rather than a confirmation (the --coordinator opt-in; checkCoordinator's own arms refuse --yes beside it, and its steps confirm through ask, covered)",
-	"init.go gateCosign":                  "OUTSIDE: the marker only lifts a refusal, never adds one: a session resolves no credentials image, so there is nothing for cosign to verify and the door lets it through; no prompt or write is decided here",
+	"init_repo_engine.go gateCosign":      "OUTSIDE: the marker only lifts a refusal, never adds one: a session resolves no credentials image, so there is nothing for cosign to verify and the door lets it through; no prompt or write is decided here",
 	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
 	"initsecrets.go gitInBundle":          "OUTSIDE: the read is fenced before anything is read; under a marker it answers unknown with its cause, never stored or missing, and the stage says so once; the delete is retireGitCopies's, held by TestUpdateGitRetireFence",
 	"init_stages.go finishServices":       "OUTSIDE: unreachable under a marker through the loop, as moveCredentialsImage is: the credentials-service stage's own skip answers first; it stays so a session records and applies nothing if a caller reaches it by another route",
@@ -1168,7 +1168,7 @@ func TestManagedConditionEnumerationIsComplete(t *testing.T) {
 
 // agentSitesInInit scans init's non-test source (init*.go) for every
 // agentMarker( call and every Agent: field, and names each by
-// its file and enclosing function ("init.go ask"). A site outside any
+// its file and enclosing function ("init_run.go ask"). A site outside any
 // function is named "file (package level)".
 func agentSitesInInit(t *testing.T) map[string]bool {
 	t.Helper()

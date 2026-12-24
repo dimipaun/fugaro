@@ -736,7 +736,7 @@ step_offline() {
   out=$(cat "$SCRATCH/offline.out" 2>/dev/null || true)
   if [ "$st" -ne 0 ]; then
     fact offline-snapshot FAIL "\`fugaro issue mine\` with no network exited $st rather than answering from this machine's own rows: an offline listing is supposed to be best effort and to say so (its own words: $(bounded "$(cat "$SCRATCH/offline.err" 2>/dev/null || true)" 400))"
-  elif ! printf '%s' "$out" | grep -q 'offline: shared state as of '; then
+  elif ! grep -q 'offline: shared state as of ' <<<"$out"; then
     fact offline-snapshot FAIL "\`fugaro issue mine\` with no network printed no 'offline: shared state as of <time>' line, so either the network was NOT off (the run read the store and printed its rows as current) or the online run wrote no snapshot to stand in. Its own first lines were: $(bounded "$out" 400)"
   elif [ "$OFFLINE_SECONDS" -gt "$OFFLINE_MAX_SECONDS" ]; then
     fact offline-snapshot FAIL "\`fugaro issue mine\` with no network printed the offline line, but took ${OFFLINE_SECONDS}s — more than the ${OFFLINE_MAX_SECONDS}s this check allows for the credential lookup with no network (U3: the CLI bounds that lookup at 5 s, so a run this slow is the full network timeout rather than a fast failure)"
@@ -757,7 +757,7 @@ step_offline() {
   out=$(cat "$SCRATCH/cleared.out" 2>/dev/null || true)
   if [ "$st" -ne 0 ]; then
     fact cache-cleared FAIL "\`fugaro issue mine\` with the cache cleared and no network exited $st rather than printing this machine's own rows (its own words: $(bounded "$(cat "$SCRATCH/cleared.err" 2>/dev/null || true)" 400))"
-  elif ! printf '%s' "$out" | grep -q 'no snapshot of the project.s issues is cached'; then
+  elif ! grep -q 'no snapshot of the project.s issues is cached' <<<"$out"; then
     fact cache-cleared FAIL "\`fugaro issue mine\` with the cache cleared printed no 'no snapshot of the project's issues is cached' line, so a reader is not told that the rows are this machine's own files alone. Its own first lines were: $(bounded "$out" 400)"
   else
     fact cache-cleared PASS "\`fugaro issue mine\` with the snapshot cleared and no network printed '$(printf '%s' "$out" | grep -m1 'no snapshot of the project.s issues is cached' | sed 's/[[:space:]]*$//')' — the local rows alone, said out loud"
@@ -916,7 +916,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -924,20 +924,20 @@ finish() {
   # bad substitution), and a block that then read as a finished run would offer
   # rows that were never measured. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the store"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"restore|PASS|nothing was created: the run stopped before it made a scratch directory, so there is nothing to remove and no cache file of this check's to put back"
-  elif ! printf '%s' "$facts" | grep -q '^restore|'; then
+  elif ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|FAIL|the Restore recorded nothing, so the two cache files this check can touch were not put back: $CACHE/identity.json and the snapshots under $CACHE/mine/ may hold this run's own rows. Put them back by hand (the copies this run saved are gone with the scratch directory)"
   fi
   # The verdict is taken from the facts, not from the exit path: an exit 0 beside
   # a FAILed criterion row, or beside a Restore that did not finish, would read
   # as a pass.
-  if [ "$status" -eq 0 ] && printf '%s\n' "$facts" | grep -qE '^(mine-online|listing-reporters|listing-occurrences|record-read|online|offline-snapshot|cache-cleared|mine-json|row-count|truncated|restore)\|FAIL\|'; then
+  if [ "$status" -eq 0 ] && grep -qE '^(mine-online|listing-reporters|listing-occurrences|record-read|online|offline-snapshot|cache-cleared|mine-json|row-count|truncated|restore)\|FAIL\|' <<<"$facts"; then
     status=1
   fi
   if [ -n "$SCRATCH" ] && [ "$SCRATCH_REMOVED" != yes ]; then

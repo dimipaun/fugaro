@@ -379,7 +379,7 @@ test_the_launch_runs_from_the_checks_own_checkout() {
   [ "$cwd" = "$sandbox" ] && fail "the check launched in the sandbox itself"
   [ "$(git -C "$sandbox" status --porcelain)" = "$before" ] ||
     fail "the check changed the sandbox: $(git -C "$sandbox" status --porcelain)"
-  git -C "$sandbox" log --format=%s -n 1 | grep -qx "fugaro.yaml" ||
+  grep -qx "fugaro.yaml" <<<"$(git -C "$sandbox" log --format=%s -n 1)" ||
     fail "the check added a commit to the sandbox"
   # The launch is cut from the branch the scratch checkout holds, so the base
   # branch the installation would otherwise resolve — and refuse over, naming

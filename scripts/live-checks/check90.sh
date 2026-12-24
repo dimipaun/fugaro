@@ -376,10 +376,10 @@ finish() {
   # here, so the block names the cause instead of printing every row as "FAIL —
   # not reached" with nothing saying why. A stop after the fact file exists has
   # already written its own `aborted` row, and this leaves that one alone.
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
-  if ! printf '%s' "$facts" | grep -q '^tier-a|' && [ "$status" = 2 ]; then
+  if ! grep -q '^tier-a|' <<<"$facts" && [ "$status" = 2 ]; then
     # A run that reached the calls and could not judge the swap says so here,
     # rather than in a "not reached" line that reads like a step nobody ran. A
     # run that stopped BEFORE its first call gets its own wording: the same
@@ -388,7 +388,7 @@ finish() {
     # lines later. The control is the run's first call, and it records a fact
     # (PASS or FAIL) the moment it is made, so `control|` in the facts is what
     # says the calls were reached.
-    if printf '%s' "$facts" | grep -q '^control|'; then
+    if grep -q '^control|' <<<"$facts"; then
       facts="${facts}"$'\n'"tier-a|INFO|INCONCLUSIVE — the run reached the calls and could not judge the swap; read the FAILed fact above"
     else
       facts="${facts}"$'\n'"tier-a|INFO|INCONCLUSIVE — the run stopped before its first call, so the swap was never tested; read the aborted fact and the FAILed guard above for what stopped it"

@@ -162,11 +162,11 @@ finish() {
   cleanup
   if [ -n "$HELP" ]; then exit 0; fi
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the gain"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ] || [ "$status" -eq 3 ]; then status=2; fi
@@ -182,9 +182,9 @@ finish() {
   # here: a FAIL row is 1, a row nobody could measure (UNVERIFIED) is 3 — a block
   # that measured most of its criteria and left one unmeasured is not a pass.
   if [ -z "$PRINTED" ] && [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
-    if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+    if grep -q '|FAIL|' <<<"$facts"; then
       status=1
-    elif printf '%s\n' "$facts" | grep -q '|UNVERIFIED|'; then
+    elif grep -q '|UNVERIFIED|' <<<"$facts"; then
       status=3
     fi
   fi

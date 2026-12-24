@@ -943,7 +943,7 @@ step_slice_a() {
   # claims.
   if [ -n "$why" ]; then
     unmeasured log-review "$why"
-  elif [ "$ANTHROPIC_LINES" -gt 0 ] && printf '%s' "$ANTHROPIC_MODELS" | grep -q 'claude'; then
+  elif [ "$ANTHROPIC_LINES" -gt 0 ] && grep -q 'claude' <<<"$ANTHROPIC_MODELS"; then
     fact log-review PASS "the gateway's log names ${ANTHROPIC_LINES} call(s) of the review class (${anthropic_stages}) with NO route, served as ${ANTHROPIC_MODELS}: the review's calls went to Anthropic, not to the provider the run's own stages reached"
   else
     fact log-review FAIL "the gateway's log for this run's execution names no route-less call of the review class (review, adversarial, triage) served as a Claude model (${ANTHROPIC_LINES} such call(s), served as ${ANTHROPIC_MODELS:-none}): the api-key review's whole claim is that this stage reaches Anthropic while the coder reaches the provider, and the log does not show it"
@@ -1169,7 +1169,7 @@ step_slice_b() {
         route_lines=$((route_lines + 1))
       fi
     done <"$SCRATCH/review-run-calls.txt"
-    if [ "$lines" -gt 0 ] && printf '%s' "$models" | grep -q 'claude'; then
+    if [ "$lines" -gt 0 ] && grep -q 'claude' <<<"$models"; then
       fact review-log PASS "the gateway's log for slice B's execution names $lines route-less call(s) served as ${models}${route_lines:+, and $route_lines call(s) on a route}: the review-only run's model calls went through the gateway to Anthropic, which is the upstream the project's own key is held for"
     elif [ "$lines" -gt 0 ]; then
       fact review-log FAIL "the gateway's log for slice B's execution names $lines route-less call(s) but none served as a Claude model (served as ${models:-none}): a review-only run's calls are Anthropic calls, and this log does not show them"

@@ -27,10 +27,10 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.0000096",
+     "completion": "0.000010656",
      "discount": 0,
-     "input_cache_read": "0.00000013",
-     "prompt": "0.000000276"
+     "input_cache_read": "0.0000001443",
+     "prompt": "0.00000030636"
     },
     "tag": "wafer/us"
    },
@@ -49,12 +49,12 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.0000035",
+     "completion": "0.0000118",
      "discount": 0,
-     "input_cache_read": "0.0000003",
-     "prompt": "0.00000045"
+     "input_cache_read": "0.00000017",
+     "prompt": "0.00000109"
     },
-    "tag": "relace/fp4"
+    "tag": "inferact-vllm/us"
    },
    {
     "context_length": 1048576,
@@ -131,7 +131,18 @@
      "input_cache_read": "0.0000002",
      "prompt": "0.000002"
     },
-    "tag": "kt"
+    "tag": "kt/nvfp4"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.00001139",
+     "discount": 0,
+     "input_cache_read": "0.00000023",
+     "prompt": "0.00000228"
+    },
+    "tag": "particle-ai/mxfp4"
    },
    {
     "context_length": 1048576,
@@ -188,17 +199,6 @@
      "prompt": "0.000003"
     },
     "tag": "amazon-bedrock/us-east-2"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.000015",
-     "discount": 0,
-     "input_cache_read": "0.0000003",
-     "prompt": "0.000003"
-    },
-    "tag": "makora/fp4"
    },
    {
     "context_length": 1048576,
@@ -288,6 +288,17 @@
      "prompt": "0.00000345"
     },
     "tag": "alibaba"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.00001875",
+     "discount": 0,
+     "input_cache_read": "0.000000375",
+     "prompt": "0.00000375"
+    },
+    "tag": "together/us"
    },
    {
     "context_length": 1048576,

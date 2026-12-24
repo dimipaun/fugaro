@@ -665,7 +665,7 @@ guard_project() {
   # just the same.
   local doctor_out
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro printed no 'project: ... (GCP fugaro-dev,' line. Either this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials). Run 'fugaro doctor --project fugaro' here yourself and read its output before going on — this check runs on the sandbox installation only, never belong"
   fi
   local v
@@ -785,7 +785,7 @@ bucket_state() {
     printf 'unreadable'
     return 0
   fi
-  if printf '%s\n' "$out" | grep -qx -e "${BUCKET:?}" -e "gs://${BUCKET}"; then
+  if grep -qx -e "${BUCKET:?}" -e "gs://${BUCKET}" <<<"$out"; then
     printf 'there'
   else
     printf 'not-there'

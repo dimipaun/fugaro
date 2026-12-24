@@ -890,7 +890,7 @@ step_switch() {
     route=$ROUTE_FOUND
   fi
   if [ -z "$ROUTE_FOUND" ]; then
-    if ! printf '%s' ",$(field "$SCRATCH/models.txt" routes)," | grep -Fq -- ",$route,"; then
+    if ! grep -Fq -- ",$route," <<<",$(field "$SCRATCH/models.txt" routes),"; then
       unmeasured switch "this project defines routes $(field "$SCRATCH/models.txt" routes) and ${route} is not one of them: pass the route entry to claim the senior on with CHECK50_ROUTE=<name>, and run the check again"
       PREMISES=no
       return 0
@@ -952,11 +952,11 @@ step_switch() {
   local job_envs
   read_jobs jobs-after-update
   job_envs=${JOB_ENVS:-}
-  if ! printf '%s' "$job_envs" | grep -Fq 'FUGARO_MODEL_PRICES'; then
+  if ! grep -Fq 'FUGARO_MODEL_PRICES' <<<"$job_envs"; then
     fact switch FAIL "the repository's job environment does not name FUGARO_MODEL_PRICES after 'fugaro update' (it names: ${job_envs:-unread}): the price of the ID the switch sends travels through the job's environment (internal/pricing/overrides.go, written at internal/infra/spec.go), so a routed run whose job carries no price table is charged from a fallback. Read $SCRATCH/update-switch.out for what the update said"
     return 0
   fi
-  if ! printf '%s' "$prices" | grep -Fq -- "$CLAIM_ID"; then
+  if ! grep -Fq -- "$CLAIM_ID" <<<"$prices"; then
     fact switch FAIL "fugaro budget prices does not print ${CLAIM_ID} (it printed: ${prices:-nothing}): the row a routed call is charged from is the one this step prices, and a routed run charged from a fallback is the thing this row exists to catch"
     return 0
   fi

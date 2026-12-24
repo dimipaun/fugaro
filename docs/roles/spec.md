@@ -29,10 +29,10 @@ Five things already name people, and none of them is a role model.
 
 | List | Where it lives | Who is on it |
 | --- | --- | --- |
-| `terraform.operators` | `internal/localcfg/localcfg.go:1072`, `fugaro setup --operator` (`internal/cli/init.go:468`) | IAM members who start runs |
-| `terraform.admins` | `internal/localcfg/localcfg.go:1078`, `fugaro setup --admin` (`internal/cli/init.go:469`) | IAM members who onboard repositories and apply Terraform |
+| `terraform.operators` | `internal/localcfg/localcfg.go:1072`, `fugaro setup --operator` (`internal/cli/init.go:438`) | IAM members who start runs |
+| `terraform.admins` | `internal/localcfg/localcfg.go:1078`, `fugaro setup --admin` (`internal/cli/init.go:439`) | IAM members who onboard repositories and apply Terraform |
 | The project's owners and editors (implicit admins) | read from the project's IAM policy into `deploy/terraform/gcp/modules/firebase/variables.tf:92` | whoever Google Cloud already trusts with the whole project |
-| `terraform.budget_admins` | `internal/localcfg/localcfg.go:1082`, `fugaro setup --budget-admin` (`internal/cli/init.go:478`) | further people who may change caps and kill switches; refuses `domain:` members (`internal/localcfg/localcfg_test.go:993`) |
+| `terraform.budget_admins` | `internal/localcfg/localcfg.go:1082`, `fugaro setup --budget-admin` (`internal/cli/init.go:448`) | further people who may change caps and kill switches; refuses `domain:` members (`internal/localcfg/localcfg_test.go:993`) |
 | The device allowlist `config/admin/devices/<uid>` | `internal/budget/rules/rules.go:470` (`PathDevices`), written over IAM by `fugaro pair` and `fugaro pair revoke` | paired phones; each entry carries a `role` child (`internal/mobileauth/mobileauth.go:117`, `NodeFieldRole`) |
 
 `localcfg`'s member grammar accepts `user:`, `group:`, `domain:` and `serviceAccount:`
