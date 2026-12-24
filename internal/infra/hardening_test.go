@@ -264,8 +264,10 @@ func TestProjectStorageWriters(t *testing.T) {
 	if len(fs) != 1 || fs[0].Member != "user:a@example.com" || fs[0].Role != "roles/editor" || fs[0].Severity != "warning" {
 		t.Fatalf("findings %+v", fs)
 	}
-	for role, says := range map[string]string{"roles/storage.folderAdmin": "which writes fugaro/", "roles/storage.brandNew": "which may write fugaro/"} {
-		p := &crm.Policy{Bindings: []*crm.Binding{{Role: role, Members: []string{"user:b@example.com"}}}}
+	for role, says := range map[string]string{"roles/storage.folderAdmin": "which writes fugaro/", "roles/storage.brandNew": "which may write fugaro/",
+		"roles/admin": "which writes fugaro/", "roles/firebase.admin": "which writes fugaro/", "roles/iam.securityAdmin": "which can grant a write",
+		"roles/storage.hmacKeyAdmin": "which can make a key", "roles/storage.editor": "which can make a key"} {
+		p := &crm.Policy{Bindings: []*crm.Binding{{Role: role, Members: []string{"user:B@example.com"}}}}
 		if fs := ProjectStorageWriters(p, []string{"user:b@example.com"}, nil); len(fs) != 1 || !strings.Contains(fs[0].Problem, says) {
 			t.Errorf("%s: want one finding that says %q: %+v", role, says, fs)
 		}
@@ -305,6 +307,63 @@ func TestRunsBucketFindingsPassesNoRoleItDoesNotKnow(t *testing.T) {
 	}
 	if fs := find("roles/storage.folderAdmin", "projectOwner:proj-1234"); len(fs) != 1 || fs[0].Severity != "info" {
 		t.Errorf("the project's Owners are not the one info line: %+v", fs)
+	}
+}
+
+// Google's 21 Cloud Storage roles, as its list had them on 2026-12-24: which
+// ones create, change or delete an object.
+func TestBucketRolesAreGooglesList(t *testing.T) {
+	want := map[string]bool{
+		"admin": true, "annotationGeneratorService": true, "expressModeServiceInput": true, "expressModeServiceOutput": true,
+		"expressModeUserAccess": true, "folderAdmin": true, "legacyBucketOwner": true, "legacyBucketWriter": true,
+		"legacyObjectOwner": true, "malwareScannerServiceAgent": true, "objectAdmin": true, "objectCreator": true, "objectUser": true,
+		"bucketViewer": false, "editor": false, "hmacKeyAdmin": false, "insightsCollectorService": false,
+		"legacyBucketReader": false, "legacyObjectReader": false, "objectViewer": false, "viewer": false,
+	}
+	if n := len(bucketWriteRoles) + len(bucketNoWriteRoles); n != len(want) {
+		t.Errorf("the two lists hold %d roles, want %d", n, len(want))
+	}
+	for name, writes := range want {
+		role := "roles/storage." + name
+		if slices.Contains(bucketWriteRoles, role) != writes || slices.Contains(bucketNoWriteRoles, role) == writes {
+			t.Errorf("%s: want writes %v", role, writes)
+		}
+	}
+}
+
+// The advice fits who the member is (#6584, #6638).
+func TestRunsBucketFindingsAdviceFitsTheMember(t *testing.T) {
+	const b, l, a = "fugaro-runs-proj-1234", "user:l@example.com", "user:a@example.com"
+	const sa = "serviceAccount:ci@proj-1234.iam.gserviceaccount.com"
+	odd := &storage.Expr{Title: "t", Expression: "true"}
+	for _, tc := range []struct {
+		name, role, member string
+		condition          *storage.Expr
+		severity           string
+		problem, fix       string
+	}{
+		{"an operator's other role", "roles/storage.admin", a, nil, "warning", "operator " + a + " holds roles/storage.admin", "gcloud "},
+		{"a launcher's hand-made grant", "roles/storage.objectUser", l, nil, "warning", "launcher " + l, "an operator runs fugaro update, which gives a launcher the grants it needs; then: gcloud "},
+		{"a launcher that is a service account", "roles/storage.objectAdmin", sa, nil, "warning", "launcher " + sa, "an operator runs fugaro update"},
+		{"an unknown role under a condition", "roles/other.viewer", l, odd, "warning", "under a condition", "review the role, or gcloud "},
+		{"a known role under a condition", "roles/storage.objectUser", l, odd, "warning", "under a condition", "gcloud "},
+		{"a deleted account", "roles/storage.objectUser", "deleted:serviceAccount:x@proj-1234.iam.gserviceaccount.com?uid=1", odd, "info", "is deleted", "gcloud "},
+		{"a role with a backtick", "roles/`id`", l, odd, "warning", "under a condition", "review the role, or remove the grant by hand"},
+	} {
+		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: tc.role, Members: []string{tc.member}, Condition: tc.condition}}}
+		fs := slices.DeleteFunc(RunsBucketFindings(p, b, hardeningProject, []string{l, sa}, []string{a}),
+			func(f BucketFinding) bool { return f.Role == "" }) // the launchers' missing grants
+		if len(fs) != 1 || fs[0].Severity != tc.severity || !strings.Contains(fs[0].Problem, tc.problem) || !strings.HasPrefix(fs[0].Fix, tc.fix) || strings.Contains(fs[0].Problem, "`") {
+			t.Errorf("%s: want one %s that says %q and %q: %+v", tc.name, tc.severity, tc.problem, tc.fix, fs)
+		}
+	}
+	right := &storage.Policy{Bindings: []*storage.PolicyBindings{
+		{Role: "roles/storage.objectViewer", Members: []string{"user:L@Example.com"}},
+		{Role: "roles/storage.objectUser", Members: []string{"user:L@Example.com"},
+			Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}},
+	}}
+	if fs := RunsBucketFindings(right, b, hardeningProject, []string{l}, nil); len(fs) != 0 {
+		t.Errorf("a launcher whose address IAM keeps in another case: %+v", fs)
 	}
 }
 
@@ -685,6 +744,10 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 		gcp.LegacyLauncherBucketConditionTitle:   gcp.LegacyLauncherBucketCondition(b),
 		gcp.RunsOnlyLauncherBucketConditionTitle: gcp.RunsOnlyLauncherBucketCondition(b),
 	} {
+		const (
+			person  = "if they start runs, add them (fugaro user grant, or fugaro user add with no Firebase budget); if not: gcloud "
+			account = "if it starts runs, run fugaro setup with --operator for it and every current operator; if not: gcloud "
+		)
 		current := title == gcp.LauncherBucketConditionTitle
 		for _, tc := range []struct {
 			member         string
@@ -694,11 +757,11 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 			{l, "", "", ""},
 			{"user:L@Example.com", "", "", ""},
 			{a, "", "", ""},
-			{"serviceAccount:fugaro-ci" + sa, "", "info", "gcloud "},
-			{"user:x@example.com", "warning", "", "if they start runs, add them (fugaro user add); if not: gcloud "},
-			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", "gcloud "},
-			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", "gcloud "},
-			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", "gcloud "},
+			{"serviceAccount:fugaro-ci" + sa, "", "info", account},
+			{"user:x@example.com", "warning", "", person},
+			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", account},
+			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", account},
+			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", account},
 		} {
 			p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{tc.member},
 				Condition: &storage.Expr{Title: title, Expression: expression}}}}
@@ -731,6 +794,15 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 	bad := &storage.PolicyBindings{Role: "roles/storage.objectUser", Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: "true"}}
 	if got := launcherForm(bad, `no"bucket`); got != "" {
 		t.Errorf("a name that is no bucket's gave the form %q", got)
+	}
+	right := storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}
+	described := right
+	described.Description = "d"
+	for _, bd := range []*storage.PolicyBindings{{Role: "roles/storage.objectAdmin", Condition: &right}, {Role: "roles/storage.objectUser", Condition: &described}} {
+		bd.Members = []string{l}
+		if fs := lists(&storage.Policy{Bindings: []*storage.PolicyBindings{bd}}, true); len(fs) != 1 || fs[0].Severity != "warning" {
+			t.Errorf("a launcher's %s under a condition described %q passes: %+v", bd.Role, bd.Condition.Description, fs)
+		}
 	}
 }
 
