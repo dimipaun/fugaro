@@ -500,9 +500,12 @@ const (
 //
 // B1 of docs/prerelease-wait/ is the last mover, by one row and by none:
 // `profiles.*.publications.*.released`, written by hand.
+//
+// SG1 of docs/orchestrator-reliability/ is the last mover, by four rows and by
+// four: the `orchestrator_deadlines.*` settings, all named.
 const (
-	cfmRegistryRows   = 608
-	cfmAllowlistNamed = 140
+	cfmRegistryRows   = 612
+	cfmAllowlistNamed = 144
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
