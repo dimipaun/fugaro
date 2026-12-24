@@ -123,6 +123,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
+	after.FillLike(lc)
 	accountsSwitchLines(cmd, keys, from, to)
 	accountsSwitchRetiredLines(cmd, lc, from)
 	if o.dryRun {

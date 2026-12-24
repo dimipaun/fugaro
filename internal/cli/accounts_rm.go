@@ -475,6 +475,7 @@ func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte
 	if err != nil {
 		return accountsRmPlan{}, nil, nil, userErr("the local config this would write does not read back: %v", err)
 	}
+	after.FillLike(lc)
 	return plan, next, after, nil
 }
 

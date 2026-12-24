@@ -223,6 +223,7 @@ func accountsAliasResolve(path string, lc *localcfg.Config, alias, account strin
 	if err != nil {
 		return nil, nil, userErr("the local config this would write does not read back: %v", err)
 	}
+	after.FillLike(lc)
 	return after, next, nil
 }
 
@@ -263,6 +264,7 @@ func accountsAliasRmResolve(path string, lc *localcfg.Config, alias string, old 
 	if err != nil {
 		return nil, nil, userErr("the local config this would write does not read back: %v", err)
 	}
+	after.FillLike(lc)
 	return after, next, nil
 }
 

@@ -982,6 +982,7 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 		}
 		return nil
 	}
+	cur.FillLike(s.e.lc) // the later stages plan from it
 	next := *cur
 	next.Batch = merged
 	if err := r.writeLocalConfig(&next, s.e.path, old, true); err != nil {

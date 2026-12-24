@@ -21,7 +21,7 @@ The project's routing table, not `fugaro.yaml`. `fugaro routing ls` prints it an
 
 | Source | Where it comes from | Recommend when |
 |---|---|---|
-| `launcher-pool` | the pool the launcher holds: its own, or the project's for a service account | the run draws on the launcher's own subscription |
+| `launcher-pool` | the pool the launcher holds: its own, or the project's for a service account | the run draws on the launcher's own subscription; alone in a chain, a launcher with no pool is refused at launch |
 | `pool:<name>` | a pool the project declares (`fugaro accounts pool add --shared <name> <member>...`) | the team shares a subscription |
 | `anthropic` | `anthropic-api-key` | the team pays per token and wants the caps |
 | `provider:<name>` | the provider's key | a model a provider serves is wanted |

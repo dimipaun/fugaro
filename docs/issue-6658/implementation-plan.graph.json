@@ -1,0 +1,14 @@
+{
+ "schema_version": 3,
+ "plan": "docs/issue-6658/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {"id": "T1", "title": "the re-read config is filled", "run": null, "version": null, "tier": "small", "size": 1,
+   "footprint": {"prediction": true, "paths": ["internal/cli/accounts_add.go", "internal/cli/accounts_alias.go", "internal/cli/accounts_switch.go", "internal/cli/accounts_rm.go", "internal/cli/init_install.go", "internal/cli/accounts_fill_test.go"]}},
+  {"id": "T2", "title": "the fence", "run": null, "version": null, "tier": "medium", "size": 2,
+   "footprint": {"prediction": true, "paths": ["internal/cli/init_install.go", "internal/cli/accounts_add_converge.go", "internal/cli/accounts_add.go", "internal/cli/accounts_alias.go", "internal/cli/accounts_switch.go", "internal/cli/accounts_rm.go", "internal/cli/init_stages.go", "internal/cli/update_retire_jobs.go", "internal/cli/chain.go", "internal/cli/accounts_switch_test.go", "docs/project-claude-accounts.md", "website/content/cli-reference.md", "internal/cli/accounts_fence_test.go"]}}
+ ],
+ "edges": [
+  {"task": "T2", "needs": "T1", "reason": "behaviour: without T1 the fence trips on every accounts command of a project whose layer states the provider"}
+ ]
+}

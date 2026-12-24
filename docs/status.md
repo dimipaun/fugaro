@@ -147,6 +147,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| issue-6658 | 0/2 | T1: being built by the 0.49.0 session; T2 (the delete fence): approved 2026-12-24, waits for T1; docs/issue-6658 |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
@@ -225,6 +226,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| personal-tokens-only | none (4/4; #6655, in 0.49.0); docs/personal-tokens-only |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
