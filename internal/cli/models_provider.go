@@ -198,7 +198,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 	// The line says the node carries the entry, so it is printed once the hook
 	// has left it live: an arm that ends on the not-live sentence would
 	// otherwise answer the same question twice, against itself (D2614).
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old, After: next}); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "providers.%s carries %s now, and the policy node this project publishes carries it: a run routes by the copy in its own job's environment, so each repository whose code should go down this route needs its own `fugaro update` in that checkout\n", name, strings.Join(wrote, ", "))
@@ -447,7 +447,7 @@ func runModelsProviderRm(cmd *cobra.Command, name string, o *modelsProviderRmOpt
 		return nil
 	}
 	modelsProviderRmWarn(cmd, lc, name, provider)
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + ".kind", Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + ".kind", Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old, After: next})
 }
 
 // modelsProviderRmWarn names the break a removal makes, and only after it has
@@ -602,7 +602,7 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	// As models provider set: the node carries the price only where the hook
 	// left it live, and the not-live arm is the one answer that says otherwise
 	// (D2614).
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "model_prices." + id + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "model_prices." + id + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old, After: next}); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "model_prices.%s carries %s now: the policy node a run reads prices from carries it, so no further command is needed\n", id, strings.Join(wrote, ", "))
