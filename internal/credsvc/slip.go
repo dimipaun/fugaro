@@ -1,6 +1,7 @@
 package credsvc
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -217,6 +218,10 @@ type SlipGrantRequest struct {
 	// nothing. A value that is not positive is refused, because a slip whose
 	// runtime is not positive is one that is never live.
 	MaxRuntimeSeconds int64 `json:"max_runtime_seconds"`
+	// PoolRequired says a model of the run can only go out on the launcher's
+	// pool, so a launcher with none is refused. omitempty, because an older
+	// service's strict decode refuses the member.
+	PoolRequired bool `json:"pool_required,omitempty"`
 }
 
 // SlipGrantResponse is what a granted call is answered: the slip's id, and the
@@ -497,6 +502,22 @@ func (s *Server) slipGrant(ctx context.Context, w http.ResponseWriter, r *http.R
 	case err != nil:
 		s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
 		return
+	}
+	if req.PoolRequired {
+		// The walk's own lookup, so the grant and the call cannot disagree.
+		_, found, err := designatedPool(ctx, caller.Principal, cmp.Or(req.NamedPool, resolved))
+		switch {
+		case errors.As(err, &two):
+			s.refuseGrantPools(ctx, w, caller.Account, two)
+			return
+		case err != nil:
+			s.log.Error("credsvc: the launcher's pool could not be read", "error", err)
+			s.refuseGrant(ctx, w, caller.Account, StatusUnavailable, ErrorStateUnavailable, personalPoolStoreUnread)
+			return
+		case !found:
+			s.refuseGrant(ctx, w, caller.Account, StatusRequestRefused, ErrorNoPool, noPoolLine)
+			return
+		}
 	}
 	id, err := newSlipID()
 	if err != nil {
@@ -1104,6 +1125,8 @@ func (s *Server) grantPersonalPool(ctx context.Context, shared *projectpolicy.Po
 	}
 	return nil
 }
+
+const noPoolLine = "you have no pool: add your token with fugaro accounts add, or check fugaro accounts pool ls and designate one"
 
 // grantResolvedPool is the sole personal pool a launch with no `--pool` and no
 // designation for this project resolves to, "" when there is none to pin: the

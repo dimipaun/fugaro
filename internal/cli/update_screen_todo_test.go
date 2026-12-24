@@ -4,6 +4,7 @@ package cli
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 	screenOnly(t)
 	noAgentSession(t)
 	legacy := []string{"group:eng@example.com", "domain:example.com"}
-	accessRig(t, legacy, legacy, legacy, legacy)
+	_, db := accessRig(t, legacy, legacy, legacy, legacy)
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
@@ -51,6 +52,33 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 	screen := screenOf(out)
 	if i := strings.Index(screen, "To do"); i < 0 || !item.MatchString(screen[i:]) {
 		t.Errorf("the screen's To do list lacks the grant item:\n%s", screen)
+	}
+	out, errOut, err = executeStdin(t, "", "update", "--admin", "user:new@example.com", "--admin", legacy[0], "--admin", legacy[1])
+	if err != nil {
+		t.Errorf("a list naming a person fails right after the update: %v\n%s", err, accessOut(out, errOut, err))
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
+		t.Errorf("the node holds %v, want the person the list named", got)
+	}
+}
+
+// TestAMigrationThatNamesAPersonOwesNoGrant: one run that records the marker and
+// lands its own --admin has made the first grant, so nothing is left to do.
+func TestAMigrationThatNamesAPersonOwesNoGrant(t *testing.T) {
+	noAgentSession(t)
+	legacy := []string{"group:eng@example.com"}
+	_, db := accessRig(t, legacy, legacy, legacy, legacy)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update", "--admin", "user:new@example.com", "--admin", legacy[0])
+	all := accessOut(out, errOut, err)
+	if err != nil {
+		t.Fatal(all)
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
+		t.Errorf("the node holds %v, want the person the run named", got)
+	}
+	if strings.Contains(all, "need a grant in the node") || strings.Contains(all, "grant a role in the grants node") {
+		t.Errorf("the run asks for the grant it just made:\n%s", all)
 	}
 }
 

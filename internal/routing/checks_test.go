@@ -66,9 +66,10 @@ func TestProblems(t *testing.T) {
 	})
 
 	t.Run("launcher_pool_only_chain", func(t *testing.T) {
-		in := checksFixture(Table{{Match: "claude-*", Chain: []Source{{Kind: KindLauncherPool}}}},
-			"claude-sonnet-5-5")
-		wantProblems(t, in, CodeLauncherPoolOnly)
+		only := []Source{{Kind: KindLauncherPool}}
+		wantProblems(t, checksFixture(Table{{Match: "claude-*", Chain: only}}, "claude-sonnet-5-5"))
+		// A person's pool holds Claude tokens.
+		wantProblems(t, checksFixture(Table{{Match: "deepseek/*", Chain: only}}, "deepseek/deepseek-v4"), CodeNoReach)
 	})
 
 	t.Run("source_does_not_reach", func(t *testing.T) {

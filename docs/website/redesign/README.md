@@ -1227,8 +1227,8 @@ in the commit that made it.
   are that one string since the owner's ruling of 2026-10-20, which read "Benefits" as the
   block's shape rather than as the question its four points answer (the reading at the foot of
   this file). *See it* is the owner's real `fugaro watch`
-  capture above the command, and under the command the panel's caption: `fugaro watch` is the
-  live screen of spend, repositories and running agents. — `plugin/skills/working/SKILL.md`'s own
+  capture above the command, and under the command the panel's caption: `fugaro watch`
+  shows live spend, repositories and running agents. — `plugin/skills/working/SKILL.md`'s own
   line, which `home.mjs` reads back to that file. The picture and its transcription are the
   section above's subject.
 - **The tabs are fragment links and not radio inputs, and the site's own privacy statement is
