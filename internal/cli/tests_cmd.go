@@ -58,7 +58,10 @@ func newTestsFilterCmd() *cobra.Command {
 					files = append(files, line)
 				}
 			}
-			lines, skipped := testreg.Filter(".", files)
+			lines, skipped, err := testreg.Filter(".", files)
+			if err != nil {
+				return err
+			}
 			for _, line := range lines {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}

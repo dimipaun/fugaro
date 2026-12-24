@@ -31,6 +31,7 @@ func TestFilterLines(t *testing.T) {
 		"a/helper_test.go":  "package a\nfunc helper2() {}\n",
 		"a $(x)/d_test.go":  "package d\nfunc TestD(t *testing.T) {}\n",
 		"a/.git/e_test.go":  "package e\nfunc TestE(t *testing.T) {}\n",
+		"a/.../g_test.go":   "package g\nfunc TestG(t *testing.T) {}\n",
 		"web/app.test.ts":   "",
 		"other/f_test.go":   "package f\nfunc TestF(t *testing.T) {}\n",
 		"outside_target.go": "package r\n",
@@ -38,14 +39,14 @@ func TestFilterLines(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "other"), filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	lines, skipped := Filter(root, []string{
-		"a/c_test.go", "a/b_test.go", "root_test.go", "a/b_test.go",
+	lines, skipped, err := Filter(root, []string{
+		"a/c_test.go", "a/b_test.go", "root_test.go", "a/b_test.go", "gone_test.go", "a/.../g_test.go",
 		"a/helper_test.go", "a $(x)/d_test.go", "a/.git/e_test.go", "web/app.test.ts",
 		"link/f_test.go", "../x_test.go", "gone_test.go",
 	})
 	want := []string{`. -run '^(TestRoot)$'`, `./a -run '^(FuzzB|TestB|TestC)$'`}
-	if !slices.Equal(lines, want) || skipped != 7 {
-		t.Fatalf("Filter = %q, %d skipped; want %q, 7", lines, skipped, want)
+	if !slices.Equal(lines, want) || err != nil || skipped != 8 {
+		t.Fatalf("Filter = %q, %d skipped, %v; want %q, 8", lines, skipped, err, want)
 	}
 }
 
@@ -62,7 +63,10 @@ func TestFilterSplitsNeverWidens(t *testing.T) {
 		}
 		root := t.TempDir()
 		writeTree(t, root, map[string]string{"a/a_test.go": src.String()})
-		lines, _ := Filter(root, []string{"a/a_test.go"})
+		lines, _, err := Filter(root, []string{"a/a_test.go"})
+		if err != nil {
+			t.Fatal(err)
+		}
 		total := 0
 		for _, l := range lines {
 			re, ok := strings.CutPrefix(l, "./a -run '^(")
@@ -74,5 +78,17 @@ func TestFilterSplitsNeverWidens(t *testing.T) {
 		if len(lines) != tc.lines || total != tc.n {
 			t.Fatalf("%d names: %d lines holding %d; want %d holding all", tc.n, len(lines), total, tc.lines)
 		}
+	}
+}
+
+func TestFilterUnparsedFileFails(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"a/ok_test.go":     "package a\nfunc TestOK(t *testing.T) {}\n",
+		"a/broken_test.go": "package a\nfunc TestBroken(\n",
+	})
+	lines, _, err := Filter(root, []string{"a/ok_test.go", "a/broken_test.go"})
+	if err == nil || !strings.Contains(err.Error(), "a/broken_test.go") || lines != nil {
+		t.Fatalf("Filter = %q, %v; want an error naming the file and no lines", lines, err)
 	}
 }
