@@ -200,3 +200,27 @@ func TestDoctorTailCommandIsNeverInsideAnArgument(t *testing.T) {
 		t.Errorf("a fix its command opens gave %q, want none", got)
 	}
 }
+
+func TestSignerCheckNeverPrintsACommandThePolicyCarries(t *testing.T) {
+	for _, evil := range []string{"x; `gcloud evil now`", "x `fugaro evil now`. b", "x, or gcloud evil now", "x: gcloud evil now", "x`gcloud evil now`"} {
+		for _, kind := range []infra.SignerKind{infra.SignerSigns, infra.SignerGrants, infra.SignerUnread} {
+			for name, f := range map[string]infra.SignerFinding{
+				"member":  {Kind: kind, Member: evil, Role: "roles/admin"},
+				"role":    {Kind: kind, Member: "user:a@example.com", Role: evil},
+				"account": {Kind: kind, Member: "user:a@example.com", Role: "roles/admin", Account: evil},
+				"title": {Kind: kind, Member: "user:a@example.com", Role: "roles/admin",
+					Condition: &infra.SignerCondition{Title: evil, Expression: "true"}},
+				"expression": {Kind: kind, Member: "user:a@example.com", Role: "roles/admin",
+					Condition: &infra.SignerCondition{Title: "t", Expression: evil}},
+			} {
+				c := signerCheck("token-signers-1", "proj-1234", f, "")
+				if got := doctorShortFix(c); strings.HasPrefix(got, "run `gcloud evil") || strings.HasPrefix(got, "run `fugaro evil") {
+					t.Errorf("%s %q: doctor says %q", name, evil, got)
+				}
+				if strings.Contains(c.Problem+c.Fix, "`") {
+					t.Errorf("%s %q: a backtick from the policy is printed: %q / %q", name, evil, c.Problem, c.Fix)
+				}
+			}
+		}
+	}
+}

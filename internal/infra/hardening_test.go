@@ -532,12 +532,14 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 				t.Errorf("%s: %d warnings, want 1: %+v", tc.name, n, g)
 			}
 			// The remove command's --all would take the right grant too.
-			if got := strings.Contains(fix, "remove-iam-policy-binding"); got != tc.remove || !got && !strings.Contains(fix, "`fugaro update`") {
+			// And no backticks: update alone does not remove a grant somebody added.
+			if got := strings.Contains(fix, "remove-iam-policy-binding"); got != tc.remove || got != strings.HasSuffix(fix, " --all") ||
+				!got && !strings.Contains(fix, "runs fugaro update, ") {
 				t.Errorf("%s: fix %q, want the remove command: %v", tc.name, fix, tc.remove)
 			}
 		}
 	}
-	for _, name := range []string{"x: gcloud projects add-iam-policy-binding P", "x`gcloud projects list`"} {
+	for _, name := range []string{"x: gcloud projects add-iam-policy-binding P", "x`id`"} {
 		for _, role := range []string{"roles/storage.objectAdmin", "projects/proj-1234/roles/custom"} {
 			g := grant{role, "principal://" + name, "t", "true", ""}
 			if n, fix := warnings(g); n != 1 || strings.Contains(fix, "gcloud") {

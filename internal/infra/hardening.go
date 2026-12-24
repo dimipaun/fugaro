@@ -104,7 +104,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 	for _, bd := range p.Bindings {
 		write := slices.Contains(bucketWriteRoles, bd.Role) || customRole(bd.Role)
 		for _, m := range bd.Members {
-			pm := pluginwire.Printable(m)
+			pm := pluginwire.PrintableUnticked(m)
 			ours, exact := installationWriteGrant(bd, m, bucket, project)
 			switch {
 			case bd.Role == "roles/storage.objectViewer" && bd.Condition == nil:
@@ -150,8 +150,8 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				// Never the remove command: its --all takes the account's right
 				// grant of the role with this one, and the installation breaks.
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.Printable(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
-					Fix:     "an operator runs `fugaro update` from the newest release; if this stays, review the grant's condition"})
+					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
+					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it: remove that binding alone, by its condition"})
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",

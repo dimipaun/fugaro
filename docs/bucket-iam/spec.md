@@ -250,7 +250,7 @@ The 0.6 CLI keeps working for launchers after the apply, because a 0.6 launch wr
    | A conditional write grant to a person that is not the launcher condition | warning | the same command with `--condition-from-file` / `--all` |
    | A member holds `objectUser` under an earlier form of the launchers' condition — the pre-0.9.0 runs/-only one (`gcp.RunsOnlyLauncherBucketConditionTitle`, `fugaro-launchers-runs`, before the sealed budget token moved to `tokens/`) or 0.9.0's `runs/` and `tokens/` one (`gcp.LegacyLauncherBucketConditionTitle`, `fugaro-launchers-runs-tokens`, before the shared issue store added `issues/`, D1727) | warning | `fugaro update` (0.22.0 or later), which replaces the grant — never the remove command: the binding is the launcher's own, and removing it takes the launcher's `runs/` writes with it |
    | The credentials service's `objectAdmin` or the build identity's `objectCreator`, under the condition the installation module writes | none | none |
-   | The same account and role under any other condition | warning | `fugaro update` — never the remove command: its `--all` takes the module's own grant too |
+   | The same account and role under any other condition | warning | `fugaro update`, which replaces a grant an earlier release wrote; one somebody added is removed alone, by its condition — never by the remove command, whose `--all` takes the module's own grant too |
    | A launcher who is not an operator lacks `runs_reader` or `runs_launcher` | warning | `fugaro init` |
    | `projectOwner:`/`projectEditor:` convenience `legacyBucketOwner` | info: "project Owners and Editors can write fugaro/; treat them as operators" | none |
 
