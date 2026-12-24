@@ -97,6 +97,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
+| preflight | 5/5 | owner live run of a preflight in a real Cloud Run job, under the Linux fence and with the docs' `fugaro-services` example; docs/preflight |
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
