@@ -170,6 +170,13 @@ const catalogDockerfileRead = "reading a catalog entry's Dockerfile"
 // what names the work the mint is made for, and warn receives the adapter's
 // warnings, as it does for the openers themselves.
 func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener, error), provEnv []string, serviceURL, what string, warn func(string)) (gitprov.Opener, error) {
+	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
+	return openRepoProviderAs(open, provEnv, serviceURL, personTokens{identity, alternate}, warn)
+}
+
+// openRepoProviderAs is openRepoProvider with the caller's own token pair, for
+// an opener that shares one across repositories.
+func openRepoProviderAs(open func([]string, func(string)) (string, gitprov.Opener, error), provEnv []string, serviceURL string, id personTokens, warn func(string)) (gitprov.Opener, error) {
 	_, o, err := open(provEnv, warn)
 	if err != nil {
 		return nil, err
@@ -178,7 +185,6 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 	// from the repository's spec: it is the number the mint's JWT is signed as
 	// and not a secret, and the one the provider was constructed with.
 	appID := envLookup(provEnv, providers.EnvGitHubAppID)
-	identity, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		if serviceURL == "" {
 			return nil, nil, errNoServiceFor(repo)
@@ -188,7 +194,7 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 			if !ok {
 				return nil, nil, fmt.Errorf("repository %q must look like owner/name", repo)
 			}
-			p, err := openBitbucketRead(serviceURL, owner, name, identity)
+			p, err := openBitbucketRead(serviceURL, owner, name, id.present)
 			return p, nil, err
 		}
 		p, secrets, err := o(ctx, kind, repo)
@@ -196,7 +202,7 @@ func openRepoProvider(open func([]string, func(string)) (string, gitprov.Opener,
 			return nil, nil, err
 		}
 		if setter, ok := p.(gitprov.ServiceTokenSetter); ok {
-			setter.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo, appID))
+			setter.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: id.present, AlternateIDToken: id.alternate}).Repo(repo, appID))
 		}
 		return p, secrets, nil
 	}, nil
