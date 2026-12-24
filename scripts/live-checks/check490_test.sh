@@ -542,7 +542,7 @@ test_a_missing_doc_launches_nothing() {
   rm "$dir/sandbox/README.md"
   run_check "$dir"
   expect_status "$status" 2 "a missing doc"
-  expect_contains "$out" "has no README.md" "a missing doc: why"
+  expect_contains "$err" "has no README.md" "a missing doc: why"
   expect_absent "$(cat "$dir/logs/fugaro.calls" 2>/dev/null)" "run --repo" "a missing doc: nothing is launched"
 }
 
