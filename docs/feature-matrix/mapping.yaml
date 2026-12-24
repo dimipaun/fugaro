@@ -584,6 +584,8 @@ excluded:
     reason: "Plumbing under the catalog builds already mapped: whose account and record a build uses, with nothing a user configures."
   - spec: no-repo-credential-tie
     reason: "Plumbing under the credentials already mapped: where an account's reach is enforced, with no new surface of its own."
+  - spec: test-selector
+    reason: "A plan not built yet: nothing a user runs ships from it."
   - spec: test-level-selection
     reason: "Not mapped yet: a plan still being worked through; scoped verify flags land with its tasks."
   - spec: credsrv-on-exhausted

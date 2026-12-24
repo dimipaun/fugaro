@@ -34,7 +34,7 @@
 #     block already declares is used as it is and is never removed;
 #   * run 1, launched with `fugaro run --json` from the sandbox checkout;
 #   * the repoint itself, made WHILE run 1 is in a stage and before it ends:
-#     `fugaro accounts alias set <alias> <target> --yes`, the one command
+#     `fugaro accounts alias set <alias> <target>`, the one command
 #     D2096 makes the whole of it;
 #   * run 1's record: its review stage's account in `stage_accounts` is the
 #     account the launch resolved — the pre-repoint target — and not the one the
@@ -743,9 +743,9 @@ declare_alias() {
     return 1
   fi
   say "the block declares no alias: declaring ${ALIAS} standing for ${subject} (fugaro accounts alias set)"
-  run_bounded "$REPOINT_TIMEOUT" declare "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$subject" --yes
+  run_bounded "$REPOINT_TIMEOUT" declare "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$subject"
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured premise "fugaro accounts alias set ${ALIAS} ${subject} --yes did not answer (exit ${BOUNDED_STATUS}): the block declares no alias, so this check declares one of its own, and this is the command that does it. What it printed is in $SCRATCH/declare.out and $SCRATCH/declare.err — nothing was declared and nothing is left behind"
+    unmeasured premise "fugaro accounts alias set ${ALIAS} ${subject} did not answer (exit ${BOUNDED_STATUS}): the block declares no alias, so this check declares one of its own, and this is the command that does it. What it printed is in $SCRATCH/declare.out and $SCRATCH/declare.err — nothing was declared and nothing is left behind"
     return 1
   fi
   # Set before the read-back: the command exited 0, so the alias is this check's
@@ -759,7 +759,7 @@ declare_alias() {
   fi
   CURRENT=$(alias_target "$SCRATCH/after-declare.txt" "$ALIAS")
   if [ "$CURRENT" != "$subject" ]; then
-    unmeasured premise "'fugaro accounts alias set ${ALIAS} ${subject} --yes' exited 0 and the block reads ${ALIAS} -> ${CURRENT:-nothing}: the command reported a declaration the installation does not hold, and nothing below would be a reading of it. What fugaro printed is in $SCRATCH/declare.out"
+    unmeasured premise "'fugaro accounts alias set ${ALIAS} ${subject}' exited 0 and the block reads ${ALIAS} -> ${CURRENT:-nothing}: the command reported a declaration the installation does not hold, and nothing below would be a reading of it. What fugaro printed is in $SCRATCH/declare.out"
     return 1
   fi
   return 0
@@ -921,7 +921,7 @@ step_repoint() {
     return 0
   fi
   say "run 1 is in '${stage}': repointing ${ALIAS} -> ${TARGET} now (fugaro accounts alias set)"
-  run_bounded "$REPOINT_TIMEOUT" repoint "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$TARGET" --yes
+  run_bounded "$REPOINT_TIMEOUT" repoint "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$TARGET"
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured repointed "fugaro accounts alias set did not finish inside ${REPOINT_TIMEOUT}s and was ended: the alias may or may not have moved, and the rows below are read against a state this check cannot name. What it printed is in $SCRATCH/repoint.out and $SCRATCH/repoint.err"
     return 0
@@ -1176,7 +1176,7 @@ restore_all() {
   fi
   if [ "$ALIAS_DECLARED" = yes ]; then
     say "removing the alias this check declared: ${ALIAS}"
-    run_bounded "$REPOINT_TIMEOUT" undeclare "$SANDBOX" "$FUGARO_BIN" accounts alias rm "$ALIAS" --yes
+    run_bounded "$REPOINT_TIMEOUT" undeclare "$SANDBOX" "$FUGARO_BIN" accounts alias rm "$ALIAS"
     local back="" rc=0
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
       rc=1
@@ -1187,13 +1187,13 @@ restore_all() {
     if [ "$rc" = 0 ] && [ -z "$back" ]; then
       RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the alias ${ALIAS} this check declared is removed again (fugaro accounts alias rm)"
     elif [ "$rc" = 0 ]; then
-      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared still reads ${back} after 'fugaro accounts alias rm ${ALIAS} --yes': run that one command yourself at your own terminal. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared still reads ${back} after 'fugaro accounts alias rm ${ALIAS}': run that one command yourself at your own terminal. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
     else
-      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared could not be read back after 'fugaro accounts alias rm ${ALIAS} --yes' (exit ${BOUNDED_STATUS}): read 'fugaro accounts ls' yourself at your own terminal, and run 'fugaro accounts alias rm ${ALIAS} --yes' if it is still declared. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} this check declared could not be read back after 'fugaro accounts alias rm ${ALIAS}' (exit ${BOUNDED_STATUS}): read 'fugaro accounts ls' yourself at your own terminal, and run 'fugaro accounts alias rm ${ALIAS}' if it is still declared. What fugaro printed is in $SCRATCH/undeclare.out and $SCRATCH/undeclare.err"
     fi
   elif [ "$ALIAS_MOVED" = yes ] && [ -n "$CURRENT" ]; then
     say "putting the alias back: ${ALIAS} -> ${CURRENT}"
-    run_bounded "$REPOINT_TIMEOUT" restore "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$CURRENT" --yes
+    run_bounded "$REPOINT_TIMEOUT" restore "$SANDBOX" "$FUGARO_BIN" accounts alias set "$ALIAS" "$CURRENT"
     local back="" rc=0
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
       rc=1
@@ -1204,7 +1204,7 @@ restore_all() {
     if [ "$rc" = 0 ] && [ "$back" = "$CURRENT" ]; then
       RESTORE_DID="${RESTORE_DID:+$RESTORE_DID; }the alias ${ALIAS} stands for ${CURRENT} again, read back from fugaro accounts ls --json"
     else
-      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} reads ${back:-nothing} after the move back was asked for and exited ${BOUNDED_STATUS}: run 'fugaro accounts alias set ${ALIAS} ${CURRENT} --yes' yourself at your own terminal. What fugaro printed is in $SCRATCH/restore.out and $SCRATCH/restore.err"
+      RESTORE_FAILED="${RESTORE_FAILED:+$RESTORE_FAILED; }the alias ${ALIAS} reads ${back:-nothing} after the move back was asked for and exited ${BOUNDED_STATUS}: run 'fugaro accounts alias set ${ALIAS} ${CURRENT}' yourself at your own terminal. What fugaro printed is in $SCRATCH/restore.out and $SCRATCH/restore.err"
     fi
   fi
   # The sentence about the runs is built from the runs this check really
@@ -1306,11 +1306,11 @@ plan() {
   say "  [network, read] fugaro doctor --json in ${SANDBOX} — the project this checkout belongs to"
   say "  [read] fugaro accounts ls --json — the alias, the account it stands for, and the accounts this repository may choose among"
   say "  [read] fugaro settings get stages.review.claude_account --json and fugaro settings get default_claude_account --json — whether a choice key names the alias"
-  say "  [network, WRITES] when the block declares no alias: fugaro accounts alias set chk550-<stamp> <the first account of claude_accounts this repository may choose> --yes — the alias this check declares for itself, and the converge behind it. An alias the block already declares is used as it is and never removed"
+  say "  [network, WRITES] when the block declares no alias: fugaro accounts alias set chk550-<stamp> <the first account of claude_accounts this repository may choose> — the alias this check declares for itself, and the converge behind it. An alias the block already declares is used as it is and never removed"
   say "  [local, WRITES] when no choice key names the alias: fugaro settings set stages.review.claude_account <the alias> --layer local — the key that makes a repoint move the review stage's account, written over a backup of the file it lands in"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 1, launched BEFORE the repoint"
   say "  [read] fugaro runs ls --repo <the repository> --json --limit 1 until run 1 is in a stage"
-  say "  [network, BILLABLE, WRITES] fugaro accounts alias set ${ALIAS:-<the alias to move>} ${TARGET:-<another admitted account>} --yes — the repoint, under run 1, and the converge behind it (the policy node and the job set)"
+  say "  [network, BILLABLE, WRITES] fugaro accounts alias set ${ALIAS:-<the alias to move>} ${TARGET:-<another admitted account>} — the repoint, under run 1, and the converge behind it (the policy node and the job set)"
   say "  [read] gcloud storage cat gs://fugaro-runs-<the project>/runs/<the repository's slug>/<run 1>/result.json — its stage_accounts must name the launch's account for review"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX} --json \"${TASK}\" — run 2, launched AFTER the repoint, followed to its own record, whose review stage must name the new target"
   say "  [network, local, WRITES] everything this check changed, put back: the alias moved (or removed, when this check declared it), the choice key, and the config file from the backup taken before it was written"

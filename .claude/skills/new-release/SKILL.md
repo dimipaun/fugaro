@@ -65,7 +65,15 @@ Then `git ls-remote https://github.com/dimipaun/fugaro 'refs/tags/vX.Y.Z^{}' 're
 
 ## 5. Verify
 
-Watch every workflow the tag starts: `gh run list --limit 6` and `gh run watch <id>` for `release`, `images` and `console-windows` (the console's Windows pack, which runs at release time only). The release is not done until every workflow on the tag is green, and `scripts/release.sh` ends by running `scripts/verify-release.sh vX.Y.Z` for exactly that: every run the tag push started has to conclude successfully, and the images the release published have to be pullable without a login. So the run's own output already carries that answer; when a workflow was red and its job has been re-run, `scripts/verify-release.sh vX.Y.Z` is the one command that reads it again. Then check, with commands, not by assumption:
+Watch every workflow the tag starts: `gh run list --limit 6` and `gh run watch <id>` for `release`, `images` and `console-windows` (the console's Windows pack, which runs at release time only). The release is not done until every workflow on the tag is green, and `scripts/release.sh` ends by running `scripts/verify-release.sh vX.Y.Z` for exactly that: every run the tag push started has to conclude successfully, and the images the release published have to be pullable without a login. So the run's own output already carries that answer; when a workflow was red and its job has been re-run, run `scripts/verify-release.sh vX.Y.Z` again.
+
+**The verifier is not read-only** (docs/release.md, "Verifying a release"). It ends with the canary: the released CLI's `fugaro update` on the sandbox installation, then one billable run there that has to end `ready`. A rerun reuses a green canary; after a red one it updates and launches again.
+
+- Red: it exits non-zero, and the line ends `a hotfix is due before belong upgrades`. Report it and stop.
+- `fugaro update` still running after 90 minutes is left running, never killed. Do not kill it either; rerun once it ends.
+- It may append `Uncanaried: no sandbox run.` (no sandbox project config here) or `Unrehearsed: no pre-tag build.` to the GitHub release. Say so in your report.
+
+Then check, with commands, not by assumption:
 
 - `gh release view vX.Y.Z --json isDraft,isPrerelease,assets,body`: not a draft; `isPrerelease` is false for 0.4.0 and later; assets are 4 archives (darwin/linux, amd64/arm64), an SBOM per archive, `checksums.txt` and `checksums.txt.sigstore.json`.
 - The body: install header, then `## Highlights` (your file), then `## Changelog` (no SHAs), then the base-images footer.

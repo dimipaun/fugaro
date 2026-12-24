@@ -21,6 +21,8 @@
 #            record with no readable verdict
 #   NOT RUN  the section carries no record at all
 #
+# A section headed `## Check N: RETIRED` or `## Check N: WAIVED` is not listed.
+#
 # A heading that says NOT RUN with a later dated pass under it is PASSED: the
 # words of a heading are not a record.
 #
@@ -180,6 +182,7 @@ function flush(   i, d, v, cls) {
   cmdany = ""
 }
 BEGIN { started = 0 }
+/^## Check [^ ]+ (RETIRED|WAIVED)/ { flush(); started = 0; next }
 /^## Check / {
   flush()
   started = 1
