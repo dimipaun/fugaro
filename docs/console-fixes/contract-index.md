@@ -223,11 +223,10 @@ that run id, and `Page.Next` is the cursor the caller hands back as the next run
 id.
 
 Each row below is one index. The last is the document name alone, descending,
-which Firestore does not keep by itself. To every other row Firestore appends the document name
+which Firestore does not keep by itself. To every other row Firestore appends
 the document name as its final sort key **in the direction of the index's last
 field** — the tiebreak a page with no window ties on. The list is exactly these
-rows. The index's ranges are the
-per-plan read (D3535), one query over the plan task's prefix, and the window's
+rows. The index's ranges are the per-plan read (D3535), one query over the plan task's prefix, and the window's
 recent-entries read (D3710), one query over the sort key's window — each ordered
 first by its own range field, as the service requires, and each served by a row
 this list already carries (`slug` ASC, `plan_task` ASC, `updated_at` DESC and
@@ -250,10 +249,10 @@ this list already carries (`slug` ASC, `plan_task` ASC, `updated_at` DESC and
 
 `Slugs` is what decides which of a pair above a read needs: `runs ls` sets it
 from the checkout's repositories or from `--repo`, leaves it empty under `--all`
-(every repository), and `--pr`
-refuses anything but exactly one repository (`internal/cli/runs.go`). So `--pr`,
-`--mine` and `--batch` each arrive with a `slug` bound beside their own, and
-each is served by the row that names both.
+(every repository), as it does when the local config lists none. `--pr` refuses
+anything but exactly one repository (`internal/cli/runs.go`), so it always
+arrives with a `slug` bound, and `--mine` and `--batch` do unless the listing
+covers every repository; the rows without `slug` serve those.
 
 A filter the index does not serve is a filter a reader must not apply after the
 page was cut — a page shorter than the caller asked for is the failure this

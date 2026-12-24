@@ -63,7 +63,7 @@ func contractIndexes(t *testing.T) []string {
 		for _, f := range field.FindAllStringSubmatch(r, -1) {
 			parts = append(parts, f[1]+"="+order[f[2]])
 		}
-		if len(parts) < 2 && r[:len("| `__name__`")] != "| `__name__`" {
+		if len(parts) < 2 && !strings.HasPrefix(r, "| `__name__`") {
 			t.Fatalf("%s: the row %q names fewer than two fields, so it is not a composite index: the table's shape changed and this test must follow it", path, strings.TrimSpace(r))
 		}
 		out = append(out, strings.Join(parts, ","))
