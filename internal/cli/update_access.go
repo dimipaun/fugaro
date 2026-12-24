@@ -134,6 +134,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	}
 	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
 		e.r.warn(why)
+		e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node
@@ -665,6 +666,10 @@ func (e *initEngine) landMark(ctx context.Context) error {
 	err := accesslib.MarkMigrated(ctx, e.accessDB)
 	switch {
 	case err == nil:
+		if slices.ContainsFunc(slices.Concat(e.r.o.operators, e.r.o.admins), isUserMember) {
+			// This run's own flags name the first grant, and land right after.
+			return nil
+		}
 		e.r.noteShown(accessMigratedNoGrants)
 		e.r.owe("grant a role in the grants node: fugaro update --admin user:<email>, naming every admin")
 		return nil

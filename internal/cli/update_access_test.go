@@ -349,11 +349,56 @@ func TestANamedListIsKeptOnAnEmptiedRoster(t *testing.T) {
 	}
 }
 
+// TestARevokedMemberNamedAgainIsKept: the last converge applied these very
+// lists, so the installation root is not planned at all, and the member the node
+// lost since is written back to it all the same.
+func TestARevokedMemberNamedAgainIsKept(t *testing.T) {
+	ops, root := projectGrant("user:ops@example.com", accesslib.RoleOperator), projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	for name, c := range map[string]struct {
+		had, left []accesslib.Grant
+		args      []string
+	}{
+		"the only grant": {had: []accesslib.Grant{root}, args: []string{"--admin", root.User}},
+		"one of two":     {had: []accesslib.Grant{ops, root}, left: []accesslib.Grant{root}, args: []string{"--operator", ops.User, "--operator", root.User}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, nil, nil, nil, nil)
+			r.installationState(t)
+			db.Set(accesslib.PathNode, accessNodeDoc(c.had...))
+			fakeTerminal(t)
+			run := func(args ...string) {
+				t.Helper()
+				if out, errOut, err := executeStdin(t, "", append([]string{"update"}, args...)...); err != nil {
+					t.Fatalf("fugaro update %v: %v\n%s", args, err, accessOut(out, errOut, err))
+				}
+			}
+			run()
+			run()
+			if c.left == nil {
+				db.Set(accesslib.PathNode, nil)
+				db.Set(accesslib.PathMigrated, true)
+			} else {
+				db.Set(accesslib.PathNode, accessNodeDoc(c.left...))
+			}
+			plans := len(r.ran(t, "plan"))
+			run(c.args...)
+			if got := len(r.ran(t, "plan")); got != plans {
+				t.Fatalf("the root was planned (%d plans, had %d), so this is not the skipped root the test is about", got, plans)
+			}
+			if got, want := grantLines(accessGrants(t, db)), grantLines(c.had); !slices.Equal(got, want) {
+				t.Errorf("the node holds %v, want %v: the member named again was not recorded", got, want)
+			}
+		})
+	}
+}
+
 // TestAnUnwritableEmptiedRosterStopsTheRun: the same run without the database
 // write applies nothing, as it does where the node is present.
 func TestAnUnwritableEmptiedRosterStopsTheRun(t *testing.T) {
 	noAgentSession(t)
 	r, db := accessRig(t, nil, nil, nil, nil)
+	updating(t, r)
 	db.Set(accesslib.PathMigrated, true)
 	db.Deny(accesslib.PathNode)
 	fakeTerminal(t)
@@ -382,6 +427,28 @@ func TestANamedListIsNotTheRosterOfAnUnmigratedInstallation(t *testing.T) {
 	}
 	if v := db.Value(accesslib.PathNode); v != nil {
 		t.Errorf("the flag was written as the whole roster of an unmigrated installation: %v", v)
+	}
+	db.DenyRead(accesslib.PathMigrated)
+	if err := e.landFlagLists(t.Context()); err == nil {
+		t.Error("a marker that cannot be read was taken for an answer")
+	}
+}
+
+// TestAShortListWithNoBackendSaysWhomItDrops: with no node the flags replace the
+// file's lists directly, and the names it prints are escaped.
+func TestAShortListWithNoBackendSaysWhomItDrops(t *testing.T) {
+	noAgentSession(t)
+	var out strings.Builder
+	e := &initEngine{
+		old: []byte("version: 1\n"),
+		lc:  &localcfg.Config{Terraform: localcfg.Terraform{Admins: []string{"group:eng\x1b[31m@example.com"}}},
+		r:   &initRun{w: &out, o: &initOptions{admins: []string{"user:new@example.com"}, adminsChanged: true}},
+	}
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "leave out group:eng") || !strings.Contains(got, "as admin") || strings.Contains(got, "\x1b") {
+		t.Errorf("the run does not name the dropped group, escaped: %q", got)
 	}
 }
 
