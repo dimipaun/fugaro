@@ -20,7 +20,9 @@ One capability, so no capability map.
 | F4 | Wrong | `accounts pool ls` does not either: `craftLsConfig` reads offline and drops the refusal. **Reproduced**: it prints an empty list, no project and exit 0. | D5052 |
 | F5 | Gap | `selectSettingsProject` asks the checkout only where several local configs leave the choice open. In a checkout of project B on a machine whose one config is project A, the token is stored in A, silently. | D5050 fixes it |
 | F6 | Exists | The published config is `fugaro/project-config.yaml`, read first (`readBootstrap`), or the legacy `fugaro/config.yaml` where there is none. The first carries `intake.url` (D4484). The second refuses it, and `intakeURLOf` derives the address from `credentials_service.url`. Both work with no change; the derived one was **run** in a discarded prototype. | No change to what is published |
-| F7 | Rule | The token and the person's ID token go to an address read from the runs bucket. Three limits, all shared with `secrets user set` and none new: (a) `verifyInstallationServiceAddress` compares `credentials_service.url` alone; `intake.url` is held only to `fugaro-intake-<id>.run.app` (D4487, a limit `SECURITY.md` states). (b) A caller without `run.services.get`, which no Fugaro role grants, gets a note and goes on. (c) The checkout's `gcp_project:` chooses the bucket, so a hostile clone naming its author's project passes both fences; the sign of it is the `project: X (GCP Y)` line, printed before the prompt. Only operators write the published files. | Same fence (D5053). (c) is new for `accounts add`, which never read a checkout's `gcp_project:` |
+| F7 | Rule | The token and the person's ID token go to an address read from the runs bucket. Three limits, all of which `secrets user set` has today: (a) `verifyInstallationServiceAddress` compares `credentials_service.url` alone; `intake.url` is held only to `fugaro-intake-<id>.run.app` (D4487, a limit `SECURITY.md` states). (b) A caller without `run.services.get`, which no Fugaro role grants, gets a note and goes on. (c) The checkout's `gcp_project:` chooses the bucket, so a hostile clone, or a hostile pull request's branch checked out in the real repository, can name its author's project and pass both fences. The sign of it is the `project: X (GCP Y)` line. No prompt stands in front: `accounts add` sends the ID token to read the pool before it asks for the value, and `pool add`, `pool rm` and `pool ls` have no prompt. For a user login that token has gcloud's own audience (`personIdentityArgs`), so its receiver can replay it. Only operators write the published files. | Same fence (D5053). (c) is new for all four commands, which never read a checkout's `gcp_project:`; see O2 |
+| F14 | Gap | `fetchSharedConfig` uses a cached copy for 24 hours (`SharedFreshFor`) with no note, so after an operator's `fugaro update` a teammate can still read "no credentials service" or "no shared pools" for a day. | Accepted: every shared-config command does. Check 1710 starts with an empty cache |
+| F15 | Gap | `docs/project-claude-accounts.md` §13 says the three pool commands are "**offline**". | T2 corrects it, and the same comment in `accounts_pool.go` |
 | F8 | Gap | The personal functions refuse an agent's session only after the selection, which may now read the network. | Refusals first (D5054) |
 | F9 | Gap | With no local config and no checkout, the refusal names `fugaro setup --config-only`, which a teammate should not need. | D5055 |
 | F10 | Gap | `personalPoolServiceURL` says "this installation's local config", which is false for a shared one. The sentence is pinned in `internal/cli/testdata/laconic_allowlist.txt`. | D5055 |
@@ -48,7 +50,7 @@ One capability, so no capability map.
 - **D5053.** The address fence is `selectProject`'s, unchanged, with F7's limits. Tying `intake.url` to the installation's own service would reopen D4487 for every intake verb, so it is not done here. Neither command joins `consoleReadPaths`, which would skip it.
 - **D5054.** `secretsIntakeRefusal` and the name checks run before the selection.
 - **D5055.** Two sentences:
-  - `localcfg.Select`, with no config at all and a caller that may read the shared one (`Shared` set): ``no project config: run this in a checkout whose fugaro.yaml has `project:` and `gcp_project:` ``. Offline callers keep today's sentence.
+  - `localcfg.Select`, with no config at all and a caller that may read the shared one (`Shared` set): ``no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project``. Every command that uses `selectProject` prints it, `fugaro run` included, so it keeps the pointer to setup. Offline callers keep today's sentence.
   - `personalPoolServiceURL`: ``this installation has no credentials service: an operator runs `fugaro update` to deploy it``. Its line leaves `laconic_allowlist.txt`, and `laconicAllowlistMax` drops by one.
 
 ## Open tensions
@@ -58,7 +60,8 @@ None.
 ## Open items
 
 - O1. The owner to confirm D5052 as amended.
-- O2. The owner to decide whether F7 (a) and (c) deserve an issue of their own. They hold today for `secrets user set`.
+- O2. **Before T1 is approved**, the owner to accept F7 (c) or ask for more. D5050 was answered without it. It holds today for `secrets user set` and `accounts pool designate`; T1 and T2 add four commands, `pool ls` among them, which looks like a plain read. F7 (a) could go in the same issue.
+- O3. The corrections made after the second review round have had no review of their own.
 
 ## UNVERIFIED
 
