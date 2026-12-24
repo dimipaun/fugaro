@@ -133,7 +133,11 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+	if why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+		// A refusal says whose database it is; any other error is an outage, and
+		// the next update may read the roster this one could not.
+		var refused *infra.UserError
+		e.r.rosterUnread = err != nil && !errors.As(err, &refused)
 		e.r.warn(why)
 		e.warnFlagsLeaveOut(ctx)
 		return nil
@@ -174,8 +178,10 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 				// installation at the previous shape leaves the node absent and the
 				// two lists the file's — the state the installation is in, which is
 				// what a plan is a plan of — and the next update that runs migrates
-				// them.
-				e.warnFlagsLeaveOut(ctx)
+				// them. That update starts from the installation's own lists, so
+				// they are what a named one is compared with.
+				e.readForFlags(ctx)
+				e.warnLeftOut(e.previewedLists())
 				return nil
 			}
 			if node, err = e.migrateAccess(ctx, node); err != nil {
@@ -217,10 +223,34 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 // applies this machine's lists as they are. The outputs are read only for a
 // named list, so an ordinary update without a roster pays for no extra read.
 func (e *initEngine) warnFlagsLeaveOut(ctx context.Context) {
+	e.readForFlags(ctx)
+	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
+func (e *initEngine) readForFlags(ctx context.Context) {
 	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
 		e.readInstalled(ctx)
 	}
-	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
+// previewedLists is what the migrating update would leave each role: the flag's
+// list, else what the installation holds. Its launchers hold every admin too,
+// who is an operator only by a list of this machine that says so.
+func (e *initEngine) previewedLists() (operators, admins []string) {
+	operators, admins = e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin)
+	if e.accessInstalled == nil {
+		return operators, admins
+	}
+	if !e.r.o.operatorsChanged {
+		listed := operators
+		operators = slices.DeleteFunc(slices.Clone(e.accessInstalled.Launchers), func(m string) bool {
+			return slices.Contains(e.accessInstalled.Operators, m) && (isUserMember(m) || !slices.Contains(listed, m))
+		})
+	}
+	if !e.r.o.adminsChanged {
+		admins = e.accessInstalled.Operators
+	}
+	return operators, admins
 }
 
 // readInstalled reads the installation's own outputs, unless the migration has
@@ -473,11 +503,10 @@ func (e *initEngine) landLists(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Someone granted since the root read the node is in neither list the run
-	// has compared so far, and the write has just replaced them.
-	e.accessRoster = &node
-	kept := projectMembers(folded, accesslib.RoleAdmin)
-	e.warnLeftOut(slices.Concat(e.spec.Launchers, projectMembers(folded, accesslib.RoleOperator), kept), slices.Concat(e.spec.Operators, kept))
+	// Someone granted or raised since the root read the node is in neither list
+	// the run has compared so far, so the people are the written node's.
+	e.warnLeftOut(slices.Concat(legacyMembers(e.spec.Launchers), projectMembers(folded, accesslib.RoleOperator)),
+		slices.Concat(legacyMembers(e.spec.Operators), projectMembers(folded, accesslib.RoleAdmin)))
 	e.accessLanded = true
 	return nil
 }
@@ -494,13 +523,28 @@ func (r *initRun) landFlaggedLists(ctx context.Context) error {
 	return r.landFlags(ctx)
 }
 
-// warnListsUnapplied says a named list went into the config and nowhere else:
-// every entry of the installation root was deferred. The next update derives the
-// lists from the node and the installation's outputs, which never held it.
-func (r *initRun) warnListsUnapplied() {
-	if r.listsWritten && r.landFlags != nil && !r.listsReached {
-		r.warn(accessListsUnapplied)
-		r.owe(accessListsUnapplied)
+// warnListsUnapplied says a named list was lost, or may be. A run that stopped
+// before the config was written recorded it nowhere the rerun reads, but for the
+// people the grants node took; one whose every installation root was deferred
+// wrote it into the config alone, and the next update derives the lists from the
+// node and the installation's outputs, which never held it.
+func (e *initEngine) warnListsUnapplied() {
+	r, why := e.r, ""
+	switch {
+	case !r.o.operatorsChanged && !r.o.adminsChanged, r.o.planOnly:
+	case !r.listsWritten:
+		// A first run's own members are in its pending config, which it resumes.
+		if !e.firstRun() {
+			why = accessListsUnreached
+		}
+	case r.rosterUnread:
+		why = accessListsUnrecorded
+	case r.landFlags != nil && !r.listsReached:
+		why = accessListsUnapplied
+	}
+	if why != "" {
+		r.warn(why)
+		r.owe(why)
 	}
 }
 
@@ -815,6 +859,10 @@ func (e *initEngine) foldFlagLists(ctx context.Context, db *rtdb.Client, node ac
 		if sameGrants(folded.Grants, node.Grants) {
 			return node, nil
 		}
+		// What this write replaces, for warnLeftOut: another writer's grant may
+		// have come in since the caller read the node.
+		replaced := node
+		e.accessRoster = &replaced
 		err = accesslib.WriteIfMatch(ctx, db, folded.Grants, node.ETag)
 		switch {
 		case err == nil:
@@ -1191,8 +1239,18 @@ const accessDropped = "the roster lacks %s as %s, so they lose that role; if the
 // the installation stage's "unchanged" does not.
 const accessListsRecorded = "recorded this run's --operator/--admin lists in the grants node"
 
+// accessListsUnreached is a run that stopped before it wrote a named list.
+const accessListsUnreached = "the run stopped before it recorded the --operator/--admin lists: name them again when you rerun"
+
+// accessListsUnrecorded is a named list in a run that could not read the roster.
+const accessListsUnrecorded = "the --operator/--admin lists are not in the roster, so the next fugaro update may drop them: name them again"
+
+// accessListsConfigOnly is a list named with --config-only, which writes no roster
+// and applies nothing.
+const accessListsConfigOnly = "--config-only applies no --operator/--admin list: name them on fugaro update too"
+
 // accessListsUnapplied is a run that wrote a named list into the config alone.
-const accessListsUnapplied = "the --operator/--admin lists were not applied, and the next fugaro update will not apply them: name them again"
+const accessListsUnapplied = "the --operator/--admin lists were not applied to the installation, and the next fugaro update will not apply them: name them again"
 
 // accessLeftOut is the same loss in a run that named a list: a flag replaces
 // its role's list, so whoever it does not name loses the role.

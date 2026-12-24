@@ -182,9 +182,17 @@ func coordinatorReadsGitHub(repos []infra.CoordinatorRepo) bool {
 // the account fails the bindings -- and a fresh project's first
 // `fugaro update --firebase-project` would otherwise stop there and ask for a
 // re-run. A retry re-plans and re-judges the new plan; it never applies the
-// saved plan of the failed attempt.
-func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, root, what string, imports []tf.ImportKey) (applied, stop bool, err error) {
+// saved plan of the failed attempt. rewrite writes the tfvars of a retry, whose
+// wait is long enough for a revoke made elsewhere.
+func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, root, what string, imports []tf.ImportKey, rewrite func(context.Context) error) (applied, stop bool, err error) {
+	retrying := false
 	cycle := func(ctx context.Context) (*tf.Plan, error) {
+		if retrying {
+			if err := rewrite(ctx); err != nil {
+				return nil, err
+			}
+		}
+		retrying = true
 		changed, err := t.Plan(ctx, infra.PlanFile)
 		if err != nil {
 			return nil, remote(err)
@@ -590,9 +598,18 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	if err != nil {
 		return fo, false, err
 	}
-	fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
+	// The people are derived here and not taken from the caller, whose copy is
+	// from before the installation root's apply.
+	compose := func(ctx context.Context) (infra.FirebaseSpec, error) {
+		if err := r.rosterOfNow(ctx, &spec); err != nil {
+			return infra.FirebaseSpec{}, err
+		}
+		fspec, err := infra.Firebase(spec, infra.FirebaseInputs{FP: in.fp, Admins: in.admins, BudgetAdmins: r.budgetAdmins(lc), HistoryAccount: in.outs.HistoryServiceAccount, CoordinatorAccount: in.outs.CoordinatorServiceAccount, WorkspaceServiceAccount: lc.WorkspacePin.ServiceAccount, IssuerAccount: in.issuer, FirestoreDatabaseExists: in.dbExists})
+		return fspec, initErr(err)
+	}
+	fspec, err := compose(ctx)
 	if err != nil {
-		return fo, false, initErr(err)
+		return fo, false, err
 	}
 	backend, err := fwd.WriteBackend(spec.StateBucket, infra.StatePrefixFirebase)
 	if err != nil {
@@ -631,15 +648,21 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	// one is an installation that has them, and it keeps them. A state that
 	// manages none keeps the plan's false, which is the direction that costs a
 	// read and never a failed apply.
-	if !in.dbKnown {
-		fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
+	writeVars := func() error {
+		if !in.dbKnown {
+			fspec.FirestoreDatabaseExists = runIndexIndexesManaged(managed)
+		}
+		vars, err := infra.FirebaseVars(fspec)
+		if err != nil {
+			return err
+		}
+		if err := fwd.WriteVars(vars); err != nil {
+			return userErr("writing the Firebase tfvars: %v", err)
+		}
+		return nil
 	}
-	vars, err := infra.FirebaseVars(fspec)
-	if err != nil {
+	if err := writeVars(); err != nil {
 		return fo, false, err
-	}
-	if err := fwd.WriteVars(vars); err != nil {
-		return fo, false, userErr("writing the Firebase tfvars: %v", err)
 	}
 	// Read-only discovery of the Firebase project's own singletons that the
 	// state does not manage: a look-alike is refused before any plan or
@@ -665,7 +688,12 @@ func (r *initRun) applyFirebaseRoot(ctx context.Context, c *infra.Clients, bin s
 	if names := adoptedNames(im); names != "" {
 		what = fmt.Sprintf("to the Firebase project %s (adopting the existing %s; the Realtime Database, a restricted web API key, the token signer and the grants on it)", in.fp, names)
 	}
-	applied, stop, err := r.applyRoot(ctx, c, ft, fwd, "firebase", what, im.Keys())
+	applied, stop, err := r.applyRoot(ctx, c, ft, fwd, "firebase", what, im.Keys(), func(ctx context.Context) (err error) {
+		if fspec, err = compose(ctx); err != nil {
+			return err
+		}
+		return writeVars()
+	})
 	if err != nil || stop {
 		return fo, stop, err
 	}

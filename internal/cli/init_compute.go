@@ -834,10 +834,11 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		// accounts are for, and its var.operators hold actAs on the preload
 		// account and nothing else (modules/compute/iam.tf, design
 		// compute-backend §8.1 task 6). spec.Launchers is the list this run
-		// treats as launchers — the operators the derive builds, admins
-		// included, because an admin operates too — which is the same pair the
-		// installation and repository roots take and union themselves
-		// (infra.tfvars.go's launchersWithOperators).
+		// treats as launchers — the operators the derive builds, the people
+		// who are admins included, because an admin operates too — and
+		// batchLaunchers adds the admin groups, as the installation and
+		// repository roots do themselves (infra.tfvars.go's
+		// launchersWithOperators).
 		//
 		// The admins are NOT subtracted back out of it. A member on both lists
 		// — what defaultMembers writes for a one-person installation, and
@@ -849,7 +850,7 @@ func (s *computeStage) prepare(ctx context.Context) error {
 		// gaining the grant) is what the roles' own rank says, and this stage
 		// never applies it on --yes: it prints the plan and asks for the
 		// project's name typed at a real terminal.
-		Launchers:   e.spec.Launchers,
+		Launchers:   batchLaunchers(e.spec.Launchers, e.spec.Operators),
 		Operators:   e.spec.Operators,
 		RunAccounts: infra.RunAccounts(runAccounts, projectAccounts),
 		// Which of those are the SHARED project job accounts (D3105): the ones
@@ -1322,4 +1323,18 @@ func registryRepository(lc *localcfg.Config, outs infra.InstallationOutputs) str
 		return outs.BaseRegistry
 	}
 	return infra.BaseRegistry
+}
+
+// batchLaunchers is the launchers and the admins, as the other roots grant them
+// (infra's launchersWithOperators), so that an admin group's grant does not depend
+// on whether this machine lists it as an operator too. An admin of a form the
+// module's launchers validation refuses, a service account, is left out.
+func batchLaunchers(launchers, admins []string) []string {
+	out := slices.Clone(launchers)
+	for _, m := range admins {
+		if strings.HasPrefix(m, "user:") || strings.HasPrefix(m, "group:") {
+			out = append(out, m)
+		}
+	}
+	return sortedMembers(out)
 }

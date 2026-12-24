@@ -141,6 +141,26 @@ func TestSkippedRootServesCachedOutputs(t *testing.T) {
 	}
 }
 
+// TestAPreviewOfASkippedRootWritesNoConfig: a preview that finds the root
+// unchanged ends as one that planned it does.
+func TestAPreviewOfASkippedRootWritesNoConfig(t *testing.T) {
+	r := newInitRig(t)
+	r.installationState(t)
+	e, _, err := installationRun(t, r, &initOptions{yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, preview := range []bool{false, true} {
+		again, _, err := installationRun(t, r, &initOptions{yes: true, planOnly: preview, admins: e.spec.Operators, adminsChanged: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !again.r.rootSkipped || again.r.listsWritten == preview {
+			t.Errorf("preview %v: skipped %v, wrote the config %v", preview, again.r.rootSkipped, again.r.listsWritten)
+		}
+	}
+}
+
 // TestStaleFingerprintPlans: a record older than the window is not an answer,
 // so the root is planned as it always was.
 func TestStaleFingerprintPlans(t *testing.T) {

@@ -132,7 +132,7 @@ func (r *initRun) newMachineConfig(ctx context.Context, e *initEngine) error {
 		next.Terraform.Coordinator = true
 	}
 	if !r.o.operatorsChanged && len(next.Terraform.Operators) == 0 {
-		next.Terraform.Operators = slices.Clone(outs.Launchers)
+		next.Terraform.Operators = operatorsAlone(outs)
 	}
 	if !r.o.adminsChanged && len(next.Terraform.Admins) == 0 {
 		next.Terraform.Admins = slices.Clone(outs.Operators)
@@ -177,6 +177,15 @@ func newMachineNotes(outs infra.InstallationOutputs, door string) []string {
 	return append(lines, roleNotes(outs, door)...)
 }
 
+// operatorsAlone is the outputs' launchers without the admin groups, domains and
+// service accounts: the launchers hold every admin too, and one listed as an
+// operator would keep that role past a later --admin without it.
+func operatorsAlone(outs infra.InstallationOutputs) []string {
+	return slices.DeleteFunc(slices.Clone(outs.Launchers), func(m string) bool {
+		return !isUserMember(m) && slices.Contains(outs.Operators, m)
+	})
+}
+
 // roleNotes names the roles a new member may lack and the one-line command
 // an owner runs to grant them (--operator and --admin replace the lists,
 // so the command carries the current members).
@@ -195,7 +204,7 @@ func roleNotes(outs infra.InstallationOutputs, door string) []string {
 		return strings.Join(m, ", ")
 	}
 	return []string{
-		fmt.Sprintf("to launch and watch runs you need the operator role, held by: %s; if you are not listed, ask an owner to run: %s", list(outs.Launchers), cmd("--operator", "user:<your-email>", outs.Launchers)),
+		fmt.Sprintf("to launch and watch runs you need the operator role, held by: %s; if you are not listed, ask an owner to run: %s", list(outs.Launchers), cmd("--operator", "user:<your-email>", operatorsAlone(outs))),
 		fmt.Sprintf("to onboard repositories you need the admin role, held by: %s; if you are not listed, ask an owner to run: %s", list(outs.Operators), cmd("--admin", "user:<your-email>", outs.Operators)),
 	}
 }

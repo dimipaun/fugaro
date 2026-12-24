@@ -335,6 +335,26 @@ func TestComputeRootTakesTheLaunchersTheModuleGrants(t *testing.T) {
 		}
 	})
 
+	t.Run("an admin group", func(t *testing.T) {
+		// The derive takes the group as an admin alone; the module refuses a
+		// service account among its launchers.
+		got := batchLaunchers([]string{"user:run@example.com"}, []string{"group:admins@example.com", "user:run@example.com", "serviceAccount:ci@proj-1234.iam.gserviceaccount.com"})
+		if want := []string{"group:admins@example.com", "user:run@example.com"}; !slices.Equal(got, want) {
+			t.Errorf("the launchers are %v, want %v", got, want)
+		}
+		const root, group = "user:root@example.com", "group:admins@example.com"
+		r, db := accessRig(t, nil, []string{group}, []string{group, root}, []string{group, root})
+		db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+		computeReady(t, r)
+		fakeTerminal(t)
+		if out, _, err := executeStdin(t, "", "setup", "--provision-batch"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got := members(computeTfvars(t, r)["launchers"]); !slices.Equal(got, []string{group, root}) {
+			t.Errorf("the compute root's launchers are %v, want the admin group among them", got)
+		}
+	})
+
 	t.Run("one person on both lists", func(t *testing.T) {
 		// The one-person installation: the migration collapses a launcher who
 		// was also an operator into the one admin grant, and the derive puts
