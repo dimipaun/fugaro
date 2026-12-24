@@ -60,7 +60,7 @@ Approved with this document on 2026-12-24.
 - **R3.** An opener mints the person's token once per service address and shares it across the repositories it opens; its alternate and a failed mint are shared the same way. No token is kept past the opener, logged or written.
 - **R4.** `repofiles.Read` reads 8 repositories at a time and reports progress to an optional callback. **Amended after review (2026-12-24):** after a throttle the read goes on, as today, unless its caller asks it to stop, which only lift does. The spec's rule rested on not knowing the merged one (F8).
 - **R5.** Every door but `update` (`setup`, `apply`, `project repos add`) draws what it draws today, the count included. Their reads get faster all the same.
-- **R6.** While `Reading the installation` is in flight, the count replaces its text and then gives it back. Anywhere else, a read that fetches something opens its own step.
+- **R6.** While `Reading the installation` is in flight, the count replaces its text and then gives it back. Anywhere else in `update`, a read that fetches two or more repositories opens its own step.
 
 ## Limits
 

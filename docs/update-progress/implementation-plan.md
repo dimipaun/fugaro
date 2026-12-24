@@ -92,11 +92,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### T6: the shared read is parallel and counted
-- Acceptance: `readOnce` fetches everything its memo lacks in one `repofiles.Read`, and it alone reports the count, through T5's helper, for reads of two or more repositories. A throttled repository does not stop it. It never replaces a good read with a failed one. The Dockerfile pass asks each repository only for the Dockerfiles its own workflows name, through T3's paths-only read, and is counted like any other read. While the migration waits for image builds, the early step says `Building images`. Each repository is still read once per run.
+- Acceptance: `readOnce` fetches everything its memo lacks in one `repofiles.Read`, and for the enrolled reads it reports the count, not its callers, through T5's helper, when it fetches two or more repositories. A throttled repository does not stop it. It never replaces a good read with a failed one. The Dockerfile pass asks each repository only for the Dockerfiles its own workflows name, through T3's paths-only read, and is counted like any other read; a view that already carries the file, or whose repository the memo does not hold, is left as it is. While the migration waits for image builds, the early step says `Building images`. Each repository is still read once per run.
 - Files: `internal/cli/update_repos.go`, `internal/cli/update_repos_read.go`, `internal/cli/update_job_model_migrate.go`, `internal/cli/update_repos_test.go`.
 - Interfaces: consumes T3's callback and paths-only read, T5's helper. `readOnce`'s signature is unchanged; the Dockerfile pass is a method beside it over the same memo.
 - Tests: `TestReadOnceFetchesInParallel`, `TestReadOnceCountsOnlyWhatItFetches`, `TestDockerfilePassFetchesOnlyMissingPaths`, `TestMigrationBuildsAreNamedOnScreen`, and the existing `TestUpdateReadsEachRepositoryOnce`, `TestRereadFetchesOnlyRefusedRepositories`. `TestFailedWiderReadKeepsTheGoodOne` keeps its property (the failed wider read is unread for that call, the memo keeps the good one), but its fake must refuse in `Contents` and its count of 2 reads goes: the wider read no longer reads the repository document.
-- Command: `go test -race ./internal/cli/ -run 'TestReadOnce|TestDockerfilePass|TestUpdateReadsEach|TestRereadFetches|TestFailedWider|TestEnrolled|TestThrottle|TestJobModel|TestMigrationBuilds|TestMigrationReads|TestUpdateMaps|TestEveryNewEntry|TestIdenticalSources|TestUpdateKeepsAPublishedWorkflowImage' -count=1`.
+- Command: `go test -race ./internal/cli/ -run 'TestReadOnce|TestDockerfilePass|TestUpdateReadsEach|TestRereadFetches|TestFailedWider|TestEnrolled|TestThrottle|TestJobModel|TestMigrationBuilds|TestMigrationReads|TestUpdateMaps|TestEveryNewEntry|TestIdenticalSources|TestLift|TestReposAdd|TestUpdateSwitches|TestUpdateKeeps|TestUpdateStillDrops|TestUpdateMapping|TestUpdateReReads|TestServiceMoveReplans' -count=1`.
 - Red step: a second repository is not opened until the first is read.
 - Depends on: T3 (its parallel read), T4 (8 at once without 8 mints), T5 (the helper).
 - Commit: `perf(update): read the enrolled repositories in parallel (#6661)`.
@@ -118,7 +118,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/update_keys.go`, `internal/cli/update_route.go`, `internal/cli/update_workspace.go`, `internal/cli/update_version_stamp.go`, `internal/cli/update_plan_print_test.go` (new). One line in each of the five.
 - Interfaces: none.
 - Tests: `TestPrintedPlanTakesTheSpinnerDown` (one case per stage).
-- Command: `go test ./internal/cli/ -run 'TestPrintedPlan|TestVersionStamp|TestUpdatePolicyMigration' -count=1`.
+- Command: `go test ./internal/cli/ -run 'TestPrintedPlan|TestVersionStamp|TestStamp|TestPlanOnlyWritesNoStamp|TestTheCopy|TestTheRoute|TestUpdatePublishesTheRoute|TestUpdatePublishesTheWorkspace|TestUpdatePolicyMigration' -count=1`.
 - Red step: with a step open on a terminal, the plan's first line follows the frame on the same line.
 - Depends on: none.
 - Commit: `fix(update): a printed plan is not drawn over`.
@@ -128,7 +128,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Acceptance: the notes of the next version with no tag when T8 starts have one highlight, with no operator step beyond `fugaro update`; a version with no line in `website/data/release-summaries.yaml` gets one; `docs/gcp-live-checklist.md` has Check 1703.
 - Files: that version's file in `docs/releases/`, `website/data/release-summaries.yaml`, `docs/gcp-live-checklist.md`.
 - Tests: the Docs tests.
-- Command: `go test ./internal/cli/ -run Docs -timeout 30m -count=1`, from a clean clone.
+- Command: `go test ./internal/cli/ -run Docs -timeout 30m -count=1`, from a clean clone, then `npm run check` in `website/` if the summary line was added.
 - Red step: none; documents only.
 - Depends on: T6, T7 (it describes what they ship).
 - Commit: `docs: update progress release note and Check 1703`.
