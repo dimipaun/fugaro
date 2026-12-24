@@ -415,7 +415,7 @@ rather than its conclusion.
 - **D1166 (the dry run, the backup and the byte compare-and-swap are the existing ones; no ETag is
   added) — OPEN, recommended.**
   Recommendation: `--dry-run` prints the one document (`internal/cli/settings_set.go:2281`), the write
-  backs the file up through `backupFile` (`internal/cli/init.go:2602`) and refuses a file that moved
+  backs the file up through `backupFile` (`internal/cli/init_repo_engine.go:78`) and refuses a file that moved
   through the compare-and-swap (`internal/cli/settings_write.go:150`). A field never changes meaning;
   the entry fields are members **added** to the document (D1164).
   Cost of the alternative: adding an ETag to a local file's write is a second guard for one document,
@@ -637,8 +637,8 @@ rather than its conclusion.
   (`internal/settings/registry.go:678`), `terraform.*` (`:604`), `batch.*` (`:590`), `build.*` (`:600`),
   `gcp_project` and `runs_bucket` (`:552`), the generations (`:564`) — are never hand-edited and get no
   command here; where a person must choose one, the choice is a **flag on the converge** that feeds it,
-  as `terraform.alert_email` (`:605`) already has one (`internal/cli/init.go:368`) and the batch machine
-  type (`:572`) has in the design it comes from. An edit of a file the next `update` overwrites is the
+  as `terraform.alert_email` (`:605`) already has one (`internal/cli/init.go:338`) and the batch machine
+  type (`:542`) has in the design it comes from. An edit of a file the next `update` overwrites is the
   state this design removes, and it is the state most likely to be mistaken for a setting.
   Cost of the alternative: giving these keys a generic writer would let a person set an endpoint the
   installation's Terraform does not serve — a configuration that reads as valid and fails at the first
