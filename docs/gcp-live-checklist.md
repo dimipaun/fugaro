@@ -30309,9 +30309,15 @@ with none of the four retired phrases; its To do named `dimipaun/fugaro-rehearsa
 and the edit; the second run read "43 steps unchanged" (the rehearsal item gone, its file moved to version 2
 in between); `fugaro doctor --project sandbox --all` had no `cli-below-required`.
 
-## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; NOT RUN)
+## Check 1590: `fugaro project destroy` on a project Fugaro created, then again while it is pending deletion (a new throwaway project, never `belong`; run by you; **RUN 2026-12-24: PASS**, the run step waived)
 
-**NOT RUN, owed.** [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
+**RUN 2026-12-24: PASS** (steps 4 and 5), by the owner, fugaro 0.48.0, `fugaro-check1590`. No lien: `destroy` left the
+project pending deletion with no `check1590.*` file, and the second run said the same without reading the project. The
+owner waived step 2's run (U3 needs none). On the way, `setup --repo` warned that `--repo` is deprecated and recorded
+the new repository, which names no auth, as Vertex. `destroy`'s closing line names the sandbox's own GitHub App: do not
+revoke it.
+
+[`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138). **Owner-run**, at your own terminal, on the release carrying it. Project `check1590` in GCP project `fugaro-check1590` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U3.
 
 ```bash
 # === Check 1590: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30343,7 +30349,7 @@ echo "Check 1590 ready"
 
 **Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 revert --no-edit HEAD && git -C /Users/dimi/git.lattica/fugarosandbox2 push`, close the run's pull request and `rm /tmp/check1590.yaml /tmp/check1590.md`. Leave the project pending deletion.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1591: `fugaro project destroy` on a project Fugaro was installed into (a new throwaway project, never `belong`; run by you; RUN 2026-12-23: PASS, step 1 not as written)
 
