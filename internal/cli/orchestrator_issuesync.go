@@ -90,6 +90,9 @@ func (d *orchestratorDaemon) orchestratorIssueSeams(ctx context.Context) (orches
 	if err != nil {
 		return orchestrator.IssueSyncSeams{}, userErr("%v", err)
 	}
+	if err := auditNode(d.db, d.id, backlog, d.warn); err != nil {
+		return orchestrator.IssueSyncSeams{}, err
+	}
 	log := orchestratorDaemonLog{id: d.id, w: d.warn}
 	return orchestrator.IssueSyncSeams{
 		Sync: &issuesync.Runner{

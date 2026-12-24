@@ -228,7 +228,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "The derived id, `subject:transition` (internal/orchestrator.EntryID): the same event delivered twice is one entry, so a reader never sees the same thing twice."
+                "description": "The derived id, `subject:transition` (internal/orchestrator.EntryID): the same event delivered twice is one entry, so a reader never sees the same thing twice. A phase change's or approval's transition is `<what>-a<attempt>-r<rev>`."
               },
               "at": { "$ref": "#/$defs/stamp" },
               "subject": {
@@ -245,6 +245,11 @@
                 "type": "string",
                 "description": "A short line for a person reading it later, capped by the writer (internal/orchestrator.MaxAuditTextRunes). Absent when the transition carries nothing to say; what a model said goes in the run's own record and not here.",
                 "maxLength": 300
+              },
+              "actor": {
+                "type": "string",
+                "description": "Who made the change: the daemon, a person (a session acting for one included) or the decision agent. Absent on an entry an earlier release wrote.",
+                "enum": ["daemon", "person", "judge"]
               }
             }
           }

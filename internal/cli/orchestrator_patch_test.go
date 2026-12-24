@@ -115,6 +115,15 @@ func TestASessionLandsEveryOpWithNoConfirmation(t *testing.T) {
 	if got := storedOrchestratorState(t, f).Goal; got != "ship slice one" {
 		t.Errorf("the goal that landed is %q", got)
 	}
+	// Each write left a line naming a person (SG4).
+	out, _, err = runOrchestrator(t, "", "orchestrator", "events", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	if !strings.Contains(out, `"actor": "person"`) || !strings.Contains(out, "goal_set") {
+		t.Errorf("the goal patch left no line naming a person:\n%s", out)
+	}
 }
 
 // digestAfter is the digest of an item as the patch under test leaves it: the
