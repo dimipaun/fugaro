@@ -2667,7 +2667,13 @@ func (e *initEngine) intakeDeployedHere() bool { return e.lc != nil && e.lc.Inta
 // plan the live service, its bundle, mailbox key and pairing key away.
 func (e *initEngine) notDeployed(what string, deployed bool, cause string) error {
 	if !deployed {
-		fmt.Fprintf(e.r.w, "%s is not deployed: %s\n", what, cause)
+		w := e.r.w
+		noDatabase := e.lc == nil || e.lc.Budget == nil || e.lc.Budget.FirebaseProject == ""
+		if (e.firstRun() || e.r.resumesOwnSetup) && (e.r.res.Outputs == nil || noDatabase) {
+			// Nothing is deployed before the first apply and the database: not news.
+			w = e.r.progress()
+		}
+		fmt.Fprintf(w, "%s is not deployed: %s\n", what, cause)
 		return nil
 	}
 	if strings.Contains(cause, "cosign is not installed") {
@@ -3954,7 +3960,7 @@ func (e *initEngine) finishServices(ctx context.Context) error {
 		r.warn("the token signer's issuer_minter grant is missing: it takes an account that may change the IAM of project " + fp)
 		return nil
 	}
-	fmt.Fprintln(r.w, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
+	fmt.Fprintln(r.stageDetail(), "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root")
 	admins, _, _, err := infra.ProjectAdmins(ctx, e.c, e.lc.GCPProject)
 	if err != nil {
 		return initErr(err)

@@ -244,7 +244,7 @@ func TestUpperCaseWarningsStayOnScreen(t *testing.T) {
 }
 
 func TestVerboseDoesNotPrintTeedLinesTwice(t *testing.T) {
-	tr := newTeeRun(t, "setup")
+	tr := newTeeRun(t, "init")
 	sink, err := report.OpenLog("update", os.Getenv, runtime.GOOS, time.Now, nil)
 	if err != nil {
 		t.Fatal(err)

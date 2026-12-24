@@ -81,7 +81,8 @@ func TestInstallationImportsCoveredOnlyAsDiscovered(t *testing.T) {
 		if got := len(r.ran(t, "apply")); got != 1 {
 			t.Fatalf("%d applies, want 1\n%s", got, out)
 		}
-		if run, step := prompts(out); run != 1 || step != 1 || !strings.Contains(out, wantStray) || !strings.Contains(out, "⚠ CONFIRM") {
+		// The step's banner is on the screen and in the log.
+		if run, step := prompts(out); run != 1 || step != 2 || !strings.Contains(out, wantStray) || !strings.Contains(out, "⚠ CONFIRM") {
 			t.Fatalf("%d run prompt(s), %d per-step: want %q in\n%s", run, step, wantStray, out)
 		}
 	})

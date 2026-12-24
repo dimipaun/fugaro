@@ -1018,7 +1018,7 @@ func (o *initOptions) budgetFigures() (int64, string) {
 	if o.budget > 0 {
 		return o.budget, o.budgetCurrency
 	}
-	return managed.DefaultBudgetAmount, managed.DefaultBudgetCurrency
+	return managed.DefaultBudgetAmount, cmp.Or(o.budgetCurrency, managed.DefaultBudgetCurrency)
 }
 
 // takeLinkedBudgetAccount points a creating run's budget at the account it

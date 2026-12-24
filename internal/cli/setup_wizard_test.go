@@ -718,14 +718,15 @@ func TestSetupBudgetQuestionEnterTakesDefault(t *testing.T) {
 	if r.o.billingAccount != billingAcc {
 		t.Errorf("the run answered the budget question and left the alert no account: billing account %q, want the linked one %q", r.o.billingAccount, billingAcc)
 	}
-	want := budgetQuestion.askedLine() + " [" + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + "]: "
+	asked := strings.Replace(budgetQuestion.askedLine(), accountUnits, "USD", 1)
+	want := asked + " [" + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + "]: "
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("the prompt is not %q:\n%s", want, out)
 	}
 	// The one thing the question has to say about the figure: it is the alert's
 	// threshold, not a cap on spending — and it is said on the question's own
 	// line (the row's hint), not in a sentence above it.
-	if !strings.Contains(out.String(), budgetQuestion.hint) {
+	if !strings.Contains(out.String(), "not a cap on spending") {
 		t.Errorf("the question does not say what the number is for:\n%s", out)
 	}
 	if l := strings.ToLower(budgetQuestion.hint); !strings.Contains(l, "alert") || !strings.Contains(l, "not a cap") {

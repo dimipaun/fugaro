@@ -1,17 +1,21 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/billing"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/spf13/cobra"
 )
 
@@ -80,7 +84,7 @@ listed first, or critical — and the one question with no suggestion, so Enter
 is not an answer there), the project's monthly budget alert (--budget; the
 amount Cloud Billing warns the owner at when the month's spend reaches it — an
 alert, not a cap on spending: what stops a run is the gateway's cost cap — in
-whole units of ` + managed.DefaultBudgetCurrency + `, which Enter takes as ` + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + `) and whether a
+whole units of the billing account's currency, which Enter takes as ` + strconv.FormatInt(managed.DefaultBudgetAmount, 10) + `) and whether a
 repository the build can read is
 baked into the image its job runs (--bake-repos; yes, which makes jobs start
 faster; asked only where it can be answered, so a run with a project config
@@ -287,8 +291,8 @@ billing (above) and the rerun resumes the project it created. The project is lab
 run that created it marks it Fugaro-managed (its runs bucket's
 fugaro/managed.json and the label fugaro_managed=true) once it has applied the
 installation, and the same run records the monthly budget the managed apply
-needs: --budget and --budget-currency where they were given, and 100 USD
-where nobody chose (they are the alert's threshold, not a cap, and the
+needs: --budget and --budget-currency where they were given, and 100 in
+the billing account's currency where nobody chose (they are the alert's threshold, not a cap, and the
 alerts fire at 50%, 90% and 100% of it). A creation that a
 later run finished is marked by that run only where the person at your own
 terminal confirms it: the fugaro_created=true label anyone may set says which
@@ -410,6 +414,9 @@ func (q wizardQuestion) askedLine() string {
 	return q.label + ": " + q.hint
 }
 
+// accountUnits is the budget question's currency before an account names it.
+const accountUnits = "your billing account's currency"
+
 // setupQuestions is the wizard's question list, and TestEveryWizardQuestionHasAFlag
 // holds the run to it in both directions: every label below is a prompt a first
 // run prints when nothing else answers it and none is printed when its own flag
@@ -479,9 +486,9 @@ var setupQuestions = []wizardQuestion{
 		// the missing is empty on purpose like the bake switch's below: a run
 		// that cannot ask takes the same default (D2212), so demanding the flag
 		// would refuse a run whose answer is already in hand (askBudget).
-		what:    "the monthly amount of the project's budget alert, in whole units of " + managed.DefaultBudgetCurrency,
+		what:    "the monthly amount of the project's budget alert, in whole units of the billing account's currency",
 		label:   "Monthly budget alert",
-		hint:    "an alert at a threshold, not a cap on spending, in whole units of " + managed.DefaultBudgetCurrency,
+		hint:    "an alert at a threshold, not a cap on spending, in whole units of " + accountUnits,
 		flag:    "--budget",
 		missing: "",
 	},
@@ -786,9 +793,9 @@ func (s *wizardStage) askRigor() error {
 //
 // The answer goes onto --budget's own fields, which is where a scripted run
 // answers the same question and where the installation's alert is created from
-// (installOptions, init.go), and the currency the amount is in is the default
-// one (D2211): the question asks what the owner is warned at, and an amount
-// without a currency is one no alert can be created with. The answers file
+// (installOptions, init.go). The currency is never asked: it is the billing
+// account's own (settleCurrency), and the default one (D2211) only until an
+// account is known. The answers file
 // fills the same two fields and may answer either on its own (setup_answers.go,
 // R4).
 //
@@ -830,7 +837,11 @@ func (s *wizardStage) askBudget() error {
 	}
 	q := questionFor("--budget")
 	s.a.asked = append(s.a.asked, q.label)
-	v, err := r.askValue(wizardAsk{label: q.label, hint: q.hint, def: strconv.FormatInt(managed.DefaultBudgetAmount, 10)}, valueSpec{what: q.what, flag: q.flag}, func(v string) error {
+	hint := q.hint
+	if c := r.currencyOf(cmp.Or(o.billingAccount, o.linkBilling)); c != "" {
+		hint = strings.Replace(hint, accountUnits, c, 1)
+	}
+	v, err := r.askValue(wizardAsk{label: q.label, hint: hint, def: strconv.FormatInt(managed.DefaultBudgetAmount, 10)}, valueSpec{what: q.what, flag: q.flag}, func(v string) error {
 		_, verr := budgetAnswer(v)
 		return verr
 	})
@@ -844,6 +855,46 @@ func (s *wizardStage) askBudget() error {
 		return err
 	}
 	o.budget, o.budgetCurrency = amount, managed.DefaultBudgetCurrency
+	return nil
+}
+
+// currencyOf is the currency the billing account is billed in, read with the
+// operator's own credentials; "" where there is no account or no answer.
+func (r *initRun) currencyOf(account string) string {
+	if account == "" {
+		return ""
+	}
+	if r.currencies == nil {
+		r.currencies = map[string]string{}
+	}
+	if c, ok := r.currencies[account]; ok {
+		return c
+	}
+	ctx, cancel := context.WithTimeout(r.ctx(), 15*time.Second)
+	defer cancel()
+	c, err := billing.Currency(ctx, billingSources.Credentials, account)
+	if err != nil {
+		fmt.Fprintf(r.progress(), "the billing account's currency could not be read yet: %v\n", err)
+	}
+	r.currencies[account] = c
+	return c
+}
+
+// settleCurrency holds this run's budget to the currency its billing account is
+// billed in: Cloud Billing refuses a budget in any other with a bare "invalid
+// argument". A creating run takes it. A --budget-currency that differs is
+// refused, and so is a run on an installation that is already there, whose
+// recorded currency only the flag rewrites (settleExplicitBudget).
+func (r *initRun) settleCurrency(account, currency string) error {
+	o := r.o
+	_, had := o.budgetFigures()
+	if currency == "" || currency == had {
+		return nil
+	}
+	if !o.createProject || r.cmd.Flags().Changed("budget-currency") {
+		return userErr("billing account %s is billed in %s, not %s: pass --budget-currency %s", account, currency, safetext.Field(had), currency)
+	}
+	o.budgetCurrency = currency
 	return nil
 }
 

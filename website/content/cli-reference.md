@@ -11338,7 +11338,7 @@ listed first, or critical — and the one question with no suggestion, so Enter
 is not an answer there), the project's monthly budget alert (--budget; the
 amount Cloud Billing warns the owner at when the month's spend reaches it — an
 alert, not a cap on spending: what stops a run is the gateway's cost cap — in
-whole units of USD, which Enter takes as 100) and whether a
+whole units of the billing account's currency, which Enter takes as 100) and whether a
 repository the build can read is
 baked into the image its job runs (--bake-repos; yes, which makes jobs start
 faster; asked only where it can be answered, so a run with a project config
@@ -11545,8 +11545,8 @@ billing (above) and the rerun resumes the project it created. The project is lab
 run that created it marks it Fugaro-managed (its runs bucket's
 fugaro/managed.json and the label fugaro_managed=true) once it has applied the
 installation, and the same run records the monthly budget the managed apply
-needs: --budget and --budget-currency where they were given, and 100 USD
-where nobody chose (they are the alert's threshold, not a cap, and the
+needs: --budget and --budget-currency where they were given, and 100 in
+the billing account's currency where nobody chose (they are the alert's threshold, not a cap, and the
 alerts fire at 50%, 90% and 100% of it). A creation that a
 later run finished is marked by that run only where the person at your own
 terminal confirms it: the fugaro_created=true label anyone may set says which

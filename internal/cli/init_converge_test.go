@@ -84,10 +84,10 @@ func TestConvergeFromNothing(t *testing.T) {
 	// The two stages that reached their end without changing anything carry the
 	// unchanged mark and their own line all the same: the probe that found no
 	// budget database created none, and the preflight writes nothing.
-	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
+	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.Firebase+" no budget database was created") {
 		t.Errorf("the Firebase stage is %q, want the unchanged line of a no-flag run that may not create one\n%s", l, out)
 	}
-	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
+	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.Preflight) {
 		t.Errorf("the preflight is not an unchanged step: %q\n%s", l, out)
 	}
 	if !slices.ContainsFunc(account, isClosingLine) {
@@ -362,7 +362,7 @@ func TestFirebaseRunsThroughTheLoop(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	account := reportLines(out)
-	if l := stepLineOf(account, initflow.Installation); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Installation)) {
+	if l := stepLineOf(account, initflow.Installation); !strings.HasPrefix(l, markSkipped+" "+initflow.Installation) {
 		t.Errorf("installation is not skipped: %q\n%s", l, out)
 	}
 	// The Firebase stage applies here, so it keeps the tick; the preflight never
@@ -370,7 +370,7 @@ func TestFirebaseRunsThroughTheLoop(t *testing.T) {
 	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Firebase)) {
 		t.Errorf("firebase is not a tick: %q\n%s", l, out)
 	}
-	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
+	if l := stepLineOf(account, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.Preflight) {
 		t.Errorf("preflight is not an unchanged step: %q\n%s", l, out)
 	}
 	if got := r.applies(t); !slices.Equal(got, []string{"installation", "firebase", "installation"}) {

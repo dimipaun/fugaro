@@ -234,7 +234,7 @@ func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
 				// The covered step's own note for the run whose confirmation is
 				// a person's answer: it is what they read as the step goes, and
 				// only the gate's sentence above it is the run's account.
-				fmt.Fprintln(r.w, "  covered by the run confirmation (the review's own question, at this run's terminal)")
+				fmt.Fprintln(r.stageDetail(), "  covered by the run confirmation (the review's own question, at this run's terminal)")
 			}
 			return true, nil
 		}
@@ -536,6 +536,11 @@ func (e *initEngine) cover() tf.Cover {
 	if b, _ := e.billingAccount(); b != "" {
 		c.Billing = []string{b}
 	}
+	// The module grants the operators the state bucket too. Only a first run
+	// announces it here; an update still shows it as a step of its own.
+	if e.firstRun() {
+		c.StateBucket = e.spec.StateBucket
+	}
 	// The licence renewal job's container: the one grant the cover reads a
 	// target for (tf.Cover.LicenceRenewalSecret, licenceSecretGrant). It is read
 	// off the RUN, where installRoot's licenceJob records the block the plan at
@@ -610,7 +615,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	w := r.w
 	todo := e.todo()
 	managed := r.gateStandsIn()
-	if managed && !o.planOnly {
+	if (managed || r.o.door == setupDoor.name && r.quietScreen()) && !o.planOnly {
 		// Under the gate nobody is asked anything, so this screen is the run's
 		// own account of what it does and not a thing a person has to read
 		// before answering: it goes where the rest of the account does, and -v

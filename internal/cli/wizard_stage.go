@@ -528,7 +528,7 @@ func (s *wizardStage) settleBudget() error {
 		o.billingAccount = o.linkBilling
 	}
 	if o.billingAccount != "" {
-		return nil
+		return r.settleCurrency(o.billingAccount, r.currencyOf(o.billingAccount))
 	}
 	if r.canAsk() {
 		fmt.Fprintf(r.w, budgetNoAccount+"\n", o.budget)
