@@ -45,7 +45,7 @@ func operatorWriteErr(url, key string, err error, lead ...string) error {
 	if len(lead) > 0 {
 		open = lead[0]
 	}
-	return userErr("%s: writing %s in %s needs the admin role (since 0.7.0 operators read the runs bucket but write only runs/; the reach has since widened to tokens/ and issues/); ask an admin to publish it, or to add you with fugaro update --admin", open, key, url)
+	return userErr("%s: writing %s in %s needs the admin role (since 0.7.0 operators read the runs bucket but write only runs/; the reach has since widened to tokens/ and issues/); ask an admin to publish it, or to add you with fugaro update --admin (name every admin)", open, key, url)
 }
 
 // checkWriteErr is writeState's refusal of a check.json write the daily

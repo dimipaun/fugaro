@@ -555,7 +555,7 @@ func ProjectStorageWriters(p *crm.Policy, launchers, operators []string) []Bucke
 				pm := pluginwire.PrintableUnticked(m)
 				out = append(out, BucketFinding{Severity: "warning", Member: m, Role: bd.Role,
 					Problem: "launcher " + pm + " holds " + pluginwire.PrintableUnticked(bd.Role) + on + ", which " + does + " whatever the bucket's policy says",
-					Fix:     "make " + pm + " an admin (fugaro update --admin), or remove the project role"})
+					Fix:     "make " + pm + " an admin (fugaro update --admin, naming every admin), or remove the project role"})
 			}
 		}
 	}
