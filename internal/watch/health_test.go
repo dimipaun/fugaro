@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -90,10 +92,10 @@ func TestWatchDeadDaemonIsDown(t *testing.T) {
 
 func TestWatchNeedsYou(t *testing.T) {
 	s := healthySnap()
-	s.Health.NeedsPerson = []orchestrator.HealthItem{{ID: "7", Reason: "review failed", Action: "read the PR"}}
+	s.Health.NeedsPerson = []orchestrator.HealthItem{{ID: "7", Reason: "review\x1b[2J failed", Action: "read the\x1b]0;x\a PR"}}
 	s.Open = []orchestrator.WorkItem{
 		{ID: "7", Phase: orchestrator.PhaseBlocked, Note: "listed once"},
-		{ID: "8", Phase: orchestrator.PhaseBlocked, Note: "waits on 7"},
+		{ID: "8", Phase: orchestrator.PhaseBlocked, Note: "waits \x1b[31mon 7"},
 		{ID: "9", Phase: orchestrator.PhaseRunning},
 	}
 	plain, screen, doc := orchFrames(t, s)
@@ -101,6 +103,9 @@ func TestWatchNeedsYou(t *testing.T) {
 		if !strings.Contains(plain, want) || !strings.Contains(screen, want) {
 			t.Errorf("missing %q:\n%s\n%s", want, plain, screen)
 		}
+	}
+	if strings.ContainsAny(plain+screen, "\x1b\a") {
+		t.Errorf("an escape sequence reached the frame:\n%q", plain)
 	}
 	if strings.Contains(plain, "listed once") || strings.Contains(plain, "  9") {
 		t.Errorf("an extra item:\n%s", plain)
@@ -124,12 +129,61 @@ func TestWatchHealthLineRead(t *testing.T) {
 	}
 }
 
+const (
+	staleLease = `{"holder":"20261224-120000-abcd","at":"2026-12-24T11:00:00Z"}`
+	blockedDoc = `{"schema_version":SV,"agent_id":"p","role":"orchestrator","work_items":[{"id":"8","title":"t","repo":"acme/app","recipe":"default","rigor_tier":"small","brief":"b","depends_on":[],"phase":"blocked"}]}`
+)
+
+func readLine(t *testing.T, db orchDB) *OrchestratorLine {
+	t.Helper()
+	s, err := ReadOrchestrator(context.Background(), db, "p", orchNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return orchestratorLine("p", &s, orchNow)
+}
+
+func TestWatchDeadDaemonIsDownWhenHealthReadFails(t *testing.T) {
+	db := orchDB{"orchestrator/p/lease": staleLease, "orchestrator/p/health": "!"}
+	if l := readLine(t, db); l == nil || l.State != OrchDown {
+		t.Fatalf("line %+v", l)
+	}
+}
+
+func TestWatchHealthLineSkipsOneBadItemNode(t *testing.T) {
+	db := orchDB{"orchestrator/p/lease": staleLease, "orchestrator/p/state": `{"schema_version":"x"}`,
+		"orchestrator/p/backlog": strings.Replace(blockedDoc, "SV", strconv.Itoa(orchestrator.SchemaVersion), 1)}
+	if l := readLine(t, db); l == nil || len(l.Items) != 1 || l.Items[0].ID != "8" {
+		t.Fatalf("line %+v", l)
+	}
+}
+
+func TestWatchDeadDaemonIsDownWithUndecodableNode(t *testing.T) {
+	for path, raw := range map[string]string{"orchestrator/p/health": `{"last_cycle":5}`, "orchestrator/p/state": `{"schema_version":"x"}`} {
+		if l := readLine(t, orchDB{path: raw}); l == nil || l.State != OrchDown {
+			t.Errorf("%s: line %+v", path, l)
+		}
+	}
+}
+
+func TestWatchHealthLineUnreadIsNotAbsent(t *testing.T) {
+	for _, path := range []string{"orchestrator/p/health", "orchestrator/p/state", "orchestrator/p/backlog"} {
+		if _, err := ReadOrchestrator(context.Background(), orchDB{path: "!"}, "p", orchNow); err == nil {
+			t.Errorf("%s: no error", path)
+		}
+	}
+}
+
+// orchDB is a store by path; a value of "!" is a read that fails.
 type orchDB map[string]string
 
 func (d orchDB) Get(_ context.Context, path string, out any) (bool, error) {
 	raw, ok := d[path]
 	if !ok {
 		return false, nil
+	}
+	if raw == "!" {
+		return false, errors.New("connection reset")
 	}
 	return true, json.Unmarshal([]byte(raw), out)
 }

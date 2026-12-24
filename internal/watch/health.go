@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -42,11 +43,15 @@ type OrchestratorSnapshot struct {
 	Health    orchestrator.Health
 	HasHealth bool
 	Open      []orchestrator.WorkItem // every node's unfinished items
+	// Unreadable says a node is there that this release cannot decode.
+	Unreadable bool
 }
 
 // ReadOrchestrator reads the lease, the health node and the open items of one
-// orchestrator. Item nodes this release cannot read are left out rather than
-// hiding the line: a newer daemon may write them.
+// orchestrator. A failed read never hides "down": once the beat is stale the
+// line needs nothing else. A node that does not decode (a newer daemon's) is
+// left out but counts as existing. With nothing else to show it exists, a
+// failed read is an error: absent and unread differ.
 func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now time.Time) (OrchestratorSnapshot, error) {
 	s := OrchestratorSnapshot{ReadAt: now}
 	lease, err := orchestrator.ReadLeaseNode(ctx, db, id)
@@ -54,21 +59,67 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 		return s, err
 	}
 	s.Beat = lease.At
-	if s.Health, s.HasHealth, err = orchestrator.ReadHealth(ctx, db, id); err != nil {
-		return s, err
+	spy := &readSpy{Reader: db}
+	if s.Health, s.HasHealth, err = orchestrator.ReadHealth(ctx, spy, id); err != nil {
+		s.Health, s.HasHealth = orchestrator.Health{}, false
+		switch {
+		case spy.err == nil: // it was read, and does not decode
+			s.Unreadable = true
+		case s.Beat.IsZero() || now.Sub(s.Beat) <= orchestratorStale:
+			return s, err
+		}
 	}
-	shards, err := orchestrator.ReadShards(ctx, db, id, orchestrator.RoleOrchestrator)
-	if err != nil {
-		return s, nil
+	// A failed listing still leaves the two fixed nodes to read.
+	names, failed := orchestrator.PlanNames(ctx, db, id)
+	shards := []orchestrator.Shard{orchestrator.ShardState, orchestrator.ShardBacklog}
+	for _, name := range names {
+		shards = append(shards, orchestrator.PlanShard(name))
 	}
-	for _, st := range shards {
+	for _, shard := range shards {
+		spy.err = nil
+		st, err := orchestrator.ReadShard(ctx, spy, id, orchestrator.RoleOrchestrator, shard)
+		if err != nil {
+			if spy.err != nil {
+				failed = spy.err
+			} else {
+				s.Unreadable = true
+			}
+			continue
+		}
 		for _, w := range st.WorkItems {
 			if !w.Phase.Done() && w.Phase != orchestrator.PhaseFailed {
 				s.Open = append(s.Open, w)
 			}
 		}
 	}
+	if failed != nil && !s.exists() {
+		return s, failed
+	}
 	return s, nil
+}
+
+// readSpy keeps the store's own error, which tells a failed read from a node
+// that does not decode.
+type readSpy struct {
+	orchestrator.Reader
+	err error
+}
+
+func (r *readSpy) Get(ctx context.Context, path string, out any) (bool, error) {
+	var raw json.RawMessage
+	found, err := r.Reader.Get(ctx, path, &raw)
+	if err != nil {
+		r.err = err
+		return false, err
+	}
+	if !found {
+		return false, nil
+	}
+	return true, json.Unmarshal(raw, out)
+}
+
+func (s *OrchestratorSnapshot) exists() bool {
+	return !s.Beat.IsZero() || s.HasHealth || s.Unreadable || len(s.Open) > 0
 }
 
 // OrchestratorLine is the orchestrator as watch shows it. Every string is
@@ -102,7 +153,7 @@ func MergeOrchestrator(v View, project string, s *OrchestratorSnapshot) View {
 // orchestratorLine is nil when there is nothing to say: no read, a stale one,
 // or no orchestrator at all (no lease, no health node, no open item).
 func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *OrchestratorLine {
-	if s == nil || now.Sub(s.ReadAt) > snapshotStale || (s.Beat.IsZero() && !s.HasHealth && len(s.Open) == 0) {
+	if s == nil || now.Sub(s.ReadAt) > snapshotStale || !s.exists() {
 		return nil
 	}
 	h := s.Health
