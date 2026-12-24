@@ -99,6 +99,7 @@ var openSurveyProvider = OpenProvider
 // credentials service, as this machine's person: the shared opener of the
 // reads that have no run, no checkout and no secret of their own.
 func serviceRepoOpener(lc *localcfg.Config, seam func([]string, func(string)) (string, gitprov.Opener, error), what string, warn func(string)) gitprov.Opener {
+	tokens := sharedPersonTokens(what)
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
 		if err != nil {
@@ -110,7 +111,8 @@ func serviceRepoOpener(lc *localcfg.Config, seam func([]string, func(string)) (s
 		}
 		// Last, so the environment's forge root never takes the minted token elsewhere.
 		provEnv = append(provEnv, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
-		open, err := openRepoProvider(seam, provEnv, repoServiceURL(lc, rs.Name), what, warn)
+		serviceURL := repoServiceURL(lc, rs.Name)
+		open, err := openRepoProviderAs(seam, provEnv, serviceURL, tokens(serviceURL), warn)
 		if err != nil {
 			return nil, nil, err
 		}

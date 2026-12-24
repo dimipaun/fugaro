@@ -389,11 +389,13 @@ func enrolledRepoName(repo string) string {
 // the operators list, the gcloud login, and the
 // service URL an installation has not published yet, R22).
 func enrolledProvider(env *cloudEnv) gitprov.Opener {
+	tokens := sharedPersonTokens(enrolledReadWhat)
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		// The project publishes no service: the read mint's own sentence about
 		// it is longer than the one line a repository's reason gets, and its fix
 		// is what an operator has to read.
-		if configuredCredentialsServiceURL(env.lc) == "" {
+		serviceURL := configuredCredentialsServiceURL(env.lc)
+		if serviceURL == "" {
 			// A run's own read is the one that may be made before the service
 			// is deployed: it gets the reason that names that read, because the
 			// fix the other line carries is the command it is running.
@@ -414,7 +416,7 @@ func enrolledProvider(env *cloudEnv) gitprov.Opener {
 				use = borrowedAppID(env, repo, appID)
 			}
 		}
-		p, err := serviceReadProvider(ctx, use, kind, repo, enrolledReadWhat)
+		p, err := serviceReadProviderAs(use, kind, repo, enrolledReadWhat, tokens(serviceURL))
 		if err != nil {
 			return nil, nil, err
 		}

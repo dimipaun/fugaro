@@ -491,6 +491,7 @@ func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Confi
 // which repofiles records as the repository's unreadable reason.
 func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov.Opener {
 	r := e.r
+	tokens := sharedPersonTokens(catalogDockerfileRead)
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
 		if err != nil {
@@ -501,7 +502,8 @@ func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov
 		if err != nil {
 			return nil, nil, err
 		}
-		open, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(s string) {
+		serviceURL := repoServiceURL(lc, rs.Name)
+		open, err := openRepoProviderAs(openCatalogProvider, provEnv, serviceURL, tokens(serviceURL), func(s string) {
 			fmt.Fprintf(r.stageDetail(), "fugaro: warning: %s\n", s)
 		})
 		if err != nil {
