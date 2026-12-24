@@ -354,6 +354,34 @@ A profile's build shards need every teammate's CLI and the installation at this 
 
 Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` block (a repository with bespoke needs writes its own Dockerfile, and `image` and `dockerfile` are mutually exclusive today); and top-level `profile:` applies only to a file with no `workflows:` — with `workflows:`, each workflow names its own profile.
 
+### Preflight commands
+
+Commands that must all exit 0 in the job before the agent starts, so a missing tool, a dead service or a bad secret fails the run before any model call. A workflow lists its own in `fugaro.yaml` (version 2 only; a profile may not):
+
+```yaml
+workflows:
+  default:
+    commands:
+      preflight:
+        - java -version
+        - psql "$DATABASE_URL" -c 'select 1'
+```
+
+The project lists commands for every repository in the repo settings (§6):
+
+```yaml
+preflight:
+  - git lfs version
+```
+
+- **Union.** The project's commands run first, then the workflow's; an exact repeat runs once. A repository can add to the project's list and never remove from it.
+- **Which runs.** Implement, hotfix and follow-up runs, before the first stage, with the image's declared services up. Review, diagnose, artifact, evaluate and rebase runs skip it.
+- **How.** Each command is its own `sh -c` in the checkout, so `cd` and `export` do not carry over. Changes to the checkout are undone. The whole list has 5 minutes.
+- **Failure.** The first failing command ends the run with the class `preflight_failed`, and nothing is pushed or opened.
+- **What to list.** Only what every run needs, and in the project's list only what every repository can pass. Not the test suite: a follow-up sent to fix failing tests would be refused. A Docker check always fails, because a Cloud Run job has no Docker.
+- **Changing a list.** These commands run as shell, so a `fugaro` command that changes either list needs `--executable-changes` (§8). Edit the project's in the layer file, then run `fugaro config publish --executable-changes` in your own terminal.
+- **Before adding one.** Run `fugaro update` and let every job image rebuild: an older image refuses the key.
+
 ## 5. Where each key may be set
 
 `fugaro settings` is the table below as a command: it prints one row per key with the value a run gets, the layer that decided it, the built-in default and the state of the read, and `fugaro settings set KEY --layer project` writes one into the repo settings' own file rather than by hand. A repository key the layer holds under `defaults:` takes either spelling at that layer, and the two are one write: `fugaro settings set agent.max_budget_usd 20 --layer project` and `fugaro settings set layer.defaults.agent.max_budget_usd 20 --layer project` write the same document, because the short spelling — the one the table below names — is mapped to `layer.defaults.<key>` in the one resolver the read and the write both use. A `--layer` the command line omits follows the key's merge rule: a ceiling lands in the repo settings where the key has one and in this machine's own config where it does not, since a ceiling written into the repository it bounds is one that repository can lower, while every other merge rule keeps the narrowest layer the key may be set in, which is usually the repository's own file. `--layer` names a layer outright, and a layer the key does not have is refused, naming the layers it does. A key may be set only in the layers listed; the repo settings refuses the rest, naming the key. The Why column says why a key sits where it does; a row whose Why says the owner kept it settable in a repository is one the repo-override ruling kept there, while the keys that ruling moved to the project — every role's, craft's and level's model, a retired grade's, the two `rigor:` keys, and `ab.rate` — no longer list it: a file that still writes one is refused on the default branch and dropped and named on any other ref, and `ab.rate`'s home is the layer file's own `ab:` block, which this table does not govern ([repo-override-rulings](repo-override-rulings/README.md)):
@@ -576,7 +604,7 @@ preflight:
 
 **The layer's own `version` is 1 or 2.** Version 1 writes each of a profile's six `commands` keys as a string, as above, and still reads. Version 2 writes them as lists of lines, exactly as a repository's file does — `commands: { build: [./gradlew assemble], test: [./gradlew test] }`. The owner moves the layer to `version: 2` by editing it and publishing; `fugaro update` does not rewrite it, because an older CLI on another admin's machine would refuse a version-2 layer. `[]` on `lint`, `fix`, `render` or `probe` clears a command a profile would otherwise supply; `test` needs at least one item; `build` may be left out or `[]` (no build).
 
-`preflight` is a top-level key and not one under `defaults:`, where a repository's value would replace it: a workflow's `commands.preflight` only adds to the project's list, which runs first, and an exact repeat runs once. Every entry is a non-empty command, in a layer of either version. An older Fugaro refuses a layer holding the key, so run `fugaro update` and let every image rebuild before adding it. It has no `fugaro settings set` spelling: edit the layer file and publish it.
+`preflight` ([preflight commands](#preflight-commands)) is a top-level key and not one under `defaults:`, where a repository's value would replace it. Every entry is a non-empty command, in a layer of either version. It has no `fugaro settings set` spelling: edit the layer file and publish it.
 
 `claude_models` is the one top-level key (`version`, `project`, `gcp_project`, `defaults`, `profiles`, `default_profile`, `claude_models`, `governance`, `ab`, `jobs`, `security`, `preflight`) that adds to the **local** config rather than to a repository's file: it names a route only the owner defines and says which Claude model that route also serves, so a senior review can be routed to it. It may only add an explicit `anthropic/<id>` to a provider the installation config already lists — never create a provider, never change its `base_url`, `auth`, `secret` or any other member, never name a class of models. An entry is appended to that route's own `models`, so it is held to the route-entry rule as well: at most 100 characters, the same bound a route entry carries (`config.CheckModelPattern`), because the gateway applies that rule to the merged table and a longer ID would otherwise leave it refusing to start every run whose job carries the route. The refusal for a claim the installation config cannot take is at the surfaces that hold that whole config: `fugaro config publish` refuses to publish the object at all when a name is not defined, a list is empty, or an entry overlaps another route's pattern, and `fugaro validate` refuses the checkout for the same reasons. A run cannot make that check — its route table is the job's own `FUGARO_MODEL_PROVIDERS`, written per repository with only the providers that list that repository in `allow_data_to` — so a claim naming a provider this repository's job does not carry is a route **this repository does not have**: the claim is dropped for that run, and only a pin on the claimed ID is refused, as a model no provider serves. That is deliberate, because the layer is installation-wide: one claim naming a provider the owner did not list for every repository must not fail the bootstrap of repositories that never name the claimed model, let alone those that do not use a provider at all. The price is not the layer's to set: it comes from the operator's `model_prices`, and never from the built-in catalog — the catalog prices only the models a *route* lists, and the layer's claim is in no route the deployed job carries (below) — so a claimed ID with no `model_prices` row fails the run as unpriced, and the layer cannot make a call cheaper than the ceiling says. The claim reaches a run through the layer (it is never written into the deployed job's `FUGARO_MODEL_PROVIDERS`), so removing it from the layer puts the refusal back on the next launch.
 
