@@ -503,9 +503,12 @@ const (
 //
 // SG1 of docs/orchestrator-reliability/ is the last mover, by four rows and by
 // four: the `orchestrator_deadlines.*` settings, all named.
+//
+// T7 of docs/test-selector/ is the last mover, by eight rows and by one: the
+// test-selector craft's keys, `crafts.test-selector.max_output_tokens` named.
 const (
-	cfmRegistryRows   = 612
-	cfmAllowlistNamed = 144
+	cfmRegistryRows   = 620
+	cfmAllowlistNamed = 145
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

@@ -83,3 +83,24 @@ func TestUpdateLeavesTheReleaseBehindAbleToReadATestSelectorProject(t *testing.T
 	}
 	releaseBehindReads(t, raw)
 }
+
+// The craft classifiers read the selector's access, effort and limit, so a
+// change of those alone is not also a loosening of an unread "crafts" member.
+func TestTestSelectorCraftIsReadByTheClassifiers(t *testing.T) {
+	old := &projectpolicy.Policy{Crafts: &config.Crafts{}}
+	new := &projectpolicy.Policy{Crafts: &config.Crafts{TestSelector: config.Craft{
+		Access: config.CredentialVertex, Effort: "low", MaxOutputTokens: 1000,
+	}}}
+	if got := unknownWidening(old, new); len(got) != 0 {
+		t.Errorf("unknownWidening = %+v", got)
+	}
+}
+
+func TestCuttingTheTestSelectorsLimitAndEffortIsNoLoosening(t *testing.T) {
+	node := func(effort string, limit int64) *projectpolicy.Policy {
+		return &projectpolicy.Policy{Crafts: &config.Crafts{TestSelector: config.Craft{Effort: effort, MaxOutputTokens: limit}}}
+	}
+	if got := policyLooseningBetween(node("max", 2000), node("low", 1000), nil); len(got) != 0 {
+		t.Errorf("loosening = %q", policyCeilingNames(got))
+	}
+}
