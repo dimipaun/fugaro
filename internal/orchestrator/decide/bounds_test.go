@@ -67,40 +67,12 @@ func TestHourlyAndDailyCapsStopCalls(t *testing.T) {
 	if !errors.Is(err, decide.ErrCallCap) {
 		t.Fatalf("a call under the cap ended as %v", err)
 	}
-	// A refusal, not a cycle that achieved nothing: the outcome is left unset,
-	// which the breaker neither counts nor clears (orchestrator.Breaker), so a
-	// daemon held back by its own cap is not a daemon that is spinning.
+	// A refusal, not a cycle that achieved nothing: the outcome is left unset.
 	if d.Outcome != "" {
-		t.Errorf("a refused call ended the cycle as %q, and the breaker reads that as a cycle that achieved nothing", d.Outcome)
+		t.Errorf("a refused call ended the cycle as %q, and a refusal achieved neither", d.Outcome)
 	}
 	if calls := testutil.FakeClaudeCalls(t, bin); len(calls) != 0 {
 		t.Errorf("the runner started %d calls under a cap", len(calls))
-	}
-}
-
-// TestACapRefusalDoesNotTripTheBreaker is the other half of "a refusal and not
-// a failure" (ErrCallCap): the caps are 6 an hour and 40 a day, so a daemon
-// that reaches one is a daemon whose bound is working. Reading each refusal as
-// a cycle that ended with nothing done reaches the breaker's threshold in three
-// of them, and the trip pauses every spawn on the node and asks a person what
-// to do about a loop that is behaving.
-func TestACapRefusalDoesNotTripTheBreaker(t *testing.T) {
-	now := mustNow(t)
-	hour := theState(t, func(s *orchestrator.State) { s.Decisions = decisionsAt(now, 6, 5*time.Minute) })
-	bin := testutil.FakeClaude(t, `{"calls":[{"structured":`+theAnswer+`}]}`)
-	r := &decide.Runner{Agent: decide.Claude{Bin: bin}, Now: testNow, Models: testModels()}
-	b := &orchestrator.Breaker{}
-	for i := range orchestrator.BreakerThreshold {
-		d, err := r.Decide(context.Background(), decide.Request{State: hour, ItemID: "wi-1"})
-		if !errors.Is(err, decide.ErrCallCap) {
-			t.Fatalf("refusal %d ended as %v, not ErrCallCap", i+1, err)
-		}
-		if b.Observe(d.Outcome) {
-			t.Fatalf("refusal %d was the cycle that reached the breaker's threshold", i+1)
-		}
-	}
-	if b.Tripped() {
-		t.Error("three cap refusals in a row tripped the breaker, and the pause it raises stops every spawn until a person answers")
 	}
 }
 
@@ -146,7 +118,7 @@ func TestEveryCallCountsSoTheSeventhIsRefused(t *testing.T) {
 		t.Fatalf("the seventh call ended as %v, not ErrCallCap", err)
 	}
 	if d.Outcome != "" {
-		t.Errorf("the refused call ended the cycle as %q, and the breaker reads that as a cycle that achieved nothing", d.Outcome)
+		t.Errorf("the refused call ended the cycle as %q, and a refusal achieved neither", d.Outcome)
 	}
 	if calls := testutil.FakeClaudeCalls(t, bin); len(calls) != 6 {
 		t.Errorf("the runner started %d calls, want 6: the seventh spends nothing", len(calls))
@@ -157,7 +129,7 @@ func TestACallThatFailedCountsToo(t *testing.T) {
 	// The money is spent whatever the child answers, so a call that failed
 	// leaves its record too: otherwise a model that keeps failing — or a
 	// `claude` that will not start — is a loop that spends past every cap,
-	// while every one of its cycles is a failure the breaker counts (G10).
+	// (G10).
 	ctx := context.Background()
 	state := theState(t, nil)
 	bin := testutil.FakeClaude(t, callsScript(6, `{"is_error":true,"subtype":"error_max_turns"}`))
@@ -379,9 +351,6 @@ func TestACallTheDocumentCannotHoldIsRefused(t *testing.T) {
 	}
 	if d.Outcome != "" {
 		t.Errorf("a call that was never made ended the cycle as %q", d.Outcome)
-	}
-	if (&orchestrator.Breaker{}).Observe(d.Outcome) {
-		t.Error("the ledger's own size was read as a cycle that reached the breaker's threshold")
 	}
 }
 

@@ -564,8 +564,8 @@ func TestTheMergeReadReachesEveryNode(t *testing.T) {
 // start work into the refusal it was raised for (O19, D2022 (a)).
 //
 // Both questions are the same pause (BreakerOpen): the one a workspace's
-// refusal raises on the cycle it lands, and the one a tripped breaker leaves
-// behind. A cycle that folded a refusal raises it in the fold — before it plans
+// refusal raises on the cycle it lands, and one already standing on the
+// node. A cycle that folded a refusal raises it in the fold — before it plans
 // anything — so the nodes beside it are held in that same cycle.
 //
 // Mutation: read the pause off the node being planned (planNode's own state,
@@ -584,7 +584,6 @@ func TestTheDaemonsPauseHoldsEveryNode(t *testing.T) {
 		// minted one.
 		s, _ := workspaceQueue(t, now, refusedRun)
 		h := newHarness(t, s, now, "20261107-090001-beef", "20261107-090001-cafe")
-		h.tick.Breaker = &orchestrator.Breaker{}
 		plan := h.withShard(t, orchestrator.PlanShard(planFolder), readyNode(t, now, "wi-plan", approvedAt))
 		h.reader.reports = []orchestrator.RunReport{workspaceRefusedRun(refusedRun, "stop")}
 
@@ -612,7 +611,7 @@ func TestTheDaemonsPauseHoldsEveryNode(t *testing.T) {
 
 	t.Run("a standing question holds the nodes beside it", func(t *testing.T) {
 		// The same two ready nodes twice: once with the state node carrying the
-		// question a tripped breaker left and once with nothing on it. The
+		// unanswered question and once with nothing on it. The
 		// launches in the second are what says the first was held by the pause
 		// and not by the fixture.
 		open := func(t *testing.T, s orchestrator.State, runs ...string) (*harness, *orchestrator.Node) {
@@ -627,7 +626,7 @@ func TestTheDaemonsPauseHoldsEveryNode(t *testing.T) {
 			t.Fatalf("the cycle carried %d action(s) while the state node's question stands unanswered", rep.Carried)
 		}
 		if got := held.launcher.started; len(got) != 0 {
-			t.Fatalf("the cycle started %v, and the pause a tripped breaker raised stops the whole project", got)
+			t.Fatalf("the cycle started %v, and a standing pause stops the whole project", got)
 		}
 		got := shardState(t, plan)
 		if w, ok := got.Item("wi-plan"); !ok || w.Phase != orchestrator.PhaseQueued || w.RunID != "" {
@@ -648,15 +647,13 @@ func TestTheDaemonsPauseHoldsEveryNode(t *testing.T) {
 	})
 }
 
-// breakerQuestion is the state node carrying the question a tripped breaker
-// left and nobody has answered: the pause a plan refuses over, added the way
-// the daemon's own loop adds it (BreakerDecisionID's prefix is the daemon's to
-// write, patch.go's applyDecisionAdd).
+// breakerQuestion is the state node carrying an unanswered question that pauses
+// the daemon, added the way the daemon itself adds it.
 func breakerQuestion(t *testing.T, s orchestrator.State, now time.Time) orchestrator.State {
 	t.Helper()
 	return o6Apply(t, s, orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
-		ID:        orchestrator.BreakerDecisionID + "-" + now.UTC().Format("20060102T150405Z"),
-		Question:  "The orchestrator has ended three cycles in a row without starting or finishing anything. What should it do?",
+		ID:        orchestrator.WorkspaceDecisionID + "-" + now.UTC().Format("20060102T150405Z"),
+		Question:  "The workspace refused a run. What should it do?",
 		WaitingOn: orchestrator.OnPerson,
 	}}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 }
@@ -678,31 +675,18 @@ func (u *unreadableStore) Save(context.Context, orchestrator.State, orchestrator
 	return u.err
 }
 
-// TestAProjectNobodyCanReadAsksNothing is the guard X4's own step needs: a cycle
-// now reads a node per imported plan and one for the backlog, so a project whose
-// first node will not load is a cycle that read nothing at all — and the breaker,
-// which counts the failed cycles, must not raise its question against a node it
-// never read. The trip is the third cycle of the streak (BreakerThreshold), and
-// what this pins is that the question is not written from a cycle with no node
-// behind it.
-//
-// Mutation: bind the state node without checking that the cycle read anything
-// and a daemon whose node is corrupted panics — which is a crash loop where the
-// breaker was supposed to stop one.
+// TestAProjectNobodyCanReadAsksNothing: a cycle that could not load its first
+// node read nothing, so it writes nothing.
 func TestAProjectNobodyCanReadAsksNothing(t *testing.T) {
 	now := o6Now()
 	h := newHarness(t, stateWithAQueuedItem(t, now), now)
 	broken := &unreadableStore{err: errors.New("the document is not a state this release reads")}
 	h.tick.Store = broken
-	h.tick.Breaker = &orchestrator.Breaker{}
 
-	for i := range orchestrator.BreakerThreshold {
+	for i := range 3 {
 		if _, err := h.tick.Step(context.Background()); !errors.Is(err, broken.err) {
 			t.Fatalf("cycle %d ended as %v, want the store's own failure", i+1, err)
 		}
-	}
-	if !h.tick.Breaker.Tripped() {
-		t.Fatalf("%d failed cycles left the breaker untripped, and the threshold is %d", orchestrator.BreakerThreshold, orchestrator.BreakerThreshold)
 	}
 	if broken.saves != 0 {
 		t.Errorf("%d write(s) landed on a node whose document never loaded", broken.saves)

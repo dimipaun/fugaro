@@ -513,13 +513,9 @@ func TestAStalledStepActsNothingWhileTheDaemonIsStopped(t *testing.T) {
 	})
 
 	t.Run("the breaker's question", func(t *testing.T) {
-		var tripped orchestrator.Breaker
-		for range orchestrator.BreakerThreshold {
-			tripped.Observe(orchestrator.CycleEmpty)
-		}
-		op, ok := tripped.Decision(base, now)
+		op, ok := orchestrator.WorkspaceDecision(base, now, "the workspace is stopped")
 		if !ok {
-			t.Fatal("the tripped breaker had no question to raise")
+			t.Fatal("the refusal raised no question")
 		}
 		paused := o6Apply(t, base, op, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 		h := newHarness(t, paused, now)
@@ -835,7 +831,6 @@ func TestStalledFactsFromState(t *testing.T) {
 					"wi-up": {Read: true, Running: "20261107-090000-abcd"},
 				}}
 			h.tick.Ladder = ladder.seams(escalation.DefaultThresholds())
-			h.tick.Breaker = &orchestrator.Breaker{}
 
 			h.step()
 
@@ -845,7 +840,7 @@ func TestStalledFactsFromState(t *testing.T) {
 				}
 				return
 			}
-			for range orchestrator.BreakerThreshold {
+			for range 3 {
 				h.step()
 			}
 			if len(seams.land) != 0 {

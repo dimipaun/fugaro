@@ -2427,7 +2427,6 @@ func TestR3HookCyclesDoNotTripTheBreaker(t *testing.T) {
 	}}
 	seams := l.seams(escalation.DefaultThresholds())
 	seams.Beyond = m.seams.Beyond()
-	var breaker orchestrator.Breaker
 	tick := &orchestrator.Tick{
 		Store:    m.node,
 		Runs:     ladderNoRuns{},
@@ -2437,7 +2436,6 @@ func TestR3HookCyclesDoNotTripTheBreaker(t *testing.T) {
 		Now:      clockAt(now),
 		Ladder:   seams,
 		Notifier: m.sink,
-		Breaker:  &breaker,
 	}
 
 	// The threshold's own number of cycles, every one of them a move the hook
@@ -2467,10 +2465,7 @@ func TestR3HookCyclesDoNotTripTheBreaker(t *testing.T) {
 // TestR3AWaitOnSomethingMovingIsACycleInFlight is the half of the bound that has
 // to hold before the bound is ever reached: a cycle whose only work was retrying
 // a wait walked nothing and asked nobody, so read as a cycle that did nothing it
-// is a cycle the breaker counts — three of those in a row reach the threshold,
-// the pause stops the plan and the ladder for the whole node while naming no
-// item, and the hook is not entered again at all, so the question the bound is
-// for is never asked (D1228).
+// reads as a daemon with nothing going (D1228).
 //
 // The reading is a commit status stuck at "pending": five cycles of it, every one
 // in flight and none of them the breaker's, and past the window the same reading
@@ -2496,7 +2491,6 @@ func TestR3AWaitOnSomethingMovingIsACycleInFlight(t *testing.T) {
 	seams.Beyond = func(ctx context.Context, item orchestrator.WorkItem, step escalation.Step, reason escalation.Reason, read orchestrator.LadderReading) (orchestrator.LadderAct, error) {
 		return m.seams.Beyond()(ctx, item, step, reason, read)
 	}
-	var breaker orchestrator.Breaker
 	tick := &orchestrator.Tick{
 		Store:    m.node,
 		Runs:     ladderNoRuns{},
@@ -2506,7 +2500,6 @@ func TestR3AWaitOnSomethingMovingIsACycleInFlight(t *testing.T) {
 		Now:      clockAt(now),
 		Ladder:   seams,
 		Notifier: m.sink,
-		Breaker:  &breaker,
 	}
 	step := func() orchestrator.Report {
 		t.Helper()
@@ -2520,7 +2513,7 @@ func TestR3AWaitOnSomethingMovingIsACycleInFlight(t *testing.T) {
 
 	// The threshold's own number of cycles and two more, every one of them a wait
 	// the hook retried: nothing merged, nobody asked, and no pause.
-	for i := range orchestrator.BreakerThreshold + 2 {
+	for i := range 5 {
 		rep := step()
 		if rep.Outcome != orchestrator.CycleInFlight || rep.Waited != 1 || rep.Escalated != 0 {
 			t.Fatalf("cycle %d reports %+v, and a cycle that retried a wait is waiting on something still going", i+1, rep)
@@ -2584,7 +2577,7 @@ func TestR3MergedPullRequestLeavesTheItemStopped(t *testing.T) {
 		Notifier: m.sink,
 	}
 
-	for i := range orchestrator.BreakerThreshold {
+	for i := range 3 {
 		rep, err := tick.Step(context.Background())
 		if err != nil {
 			t.Fatalf("cycle %d ended as %v", i+1, err)
@@ -2606,71 +2599,6 @@ func TestR3MergedPullRequestLeavesTheItemStopped(t *testing.T) {
 	// left standing, and one of them here, from the cycle that stops it.
 	if len(m.host.calls) != 2 {
 		t.Fatalf("the host was asked %v, and a stopped item is no reason to ask it anything", m.host.calls)
-	}
-}
-
-// TestR3HookFailureLeavesTheBreakerItsQuestion is the hook's failure and not its
-// return: a rung 3 move that landed on the node and a line the log would not
-// take leave the hook failing with the cycle holding the document it read before
-// the write — exactly the shape a clean return leaves, and the Step still has
-// one write left, the breaker's question on the cycle that reached the threshold
-// (Step's ask). A cycle that kept the stale document has that question refused
-// like any other write, so the daemon fails on and on with nobody asked, which
-// is the opposite of what the streak is for (D1228).
-//
-// Mutation: drop the re-read from ladderBeyond's failure branch and the third
-// cycle below ends with no breaker question on the node at all.
-func TestR3HookFailureLeavesTheBreakerItsQuestion(t *testing.T) {
-	now := o6Now()
-	// Three ids for three cycles: a mint is asked for its id before the launch
-	// that is refused, so the two failing launches spend one each.
-	m := newBeyondHarness(t, now, []string{mergeRun, mergeRun, mergeReviewRun}, beyondItem("wi-1", r3Ledger(now, headA, 2)))
-	m.host.head, m.host.checks = headA, mergeGreen()
-
-	// Nothing scored at the head: the hook's first move is D2043's review, which
-	// is the write it lands before the line fails.
-	uncovered := mergePass(headA)
-	uncovered.Scored, uncovered.ReviewRun = false, ""
-	m.reader.reads["wi-1"] = uncovered
-
-	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{
-		"wi-1": reading(rigor.POC, 4*time.Hour, headA),
-	}}
-	seams := l.seams(escalation.DefaultThresholds())
-	seams.Beyond = m.seams.Beyond()
-	var breaker orchestrator.Breaker
-	tick := &orchestrator.Tick{
-		Store:    m.node,
-		Runs:     ladderNoRuns{},
-		Launcher: &o6Launcher{},
-		Mint:     func(time.Time) (string, error) { return mergeRun, nil },
-		Caps:     o6Caps(),
-		Now:      clockAt(now),
-		Ladder:   seams,
-		Notifier: m.sink,
-		Breaker:  &breaker,
-	}
-
-	// The two cycles before the threshold: the launch is what fails, so the
-	// hook has written nothing and the streak is the only thing they are for.
-	m.stub.launchErr = errors.New("the launcher refused")
-	for i := range orchestrator.BreakerThreshold - 1 {
-		if _, err := tick.Step(context.Background()); err == nil {
-			t.Fatalf("cycle %d ended cleanly, and the launcher refused it", i+1)
-		}
-	}
-
-	// The cycle that reaches the threshold: the launch is taken, the ledger it
-	// writes is on the node, and the line failing is what ends the cycle.
-	m.stub.launchErr, m.stub.appendErr = nil, errors.New("the log would not take the line")
-	if _, err := tick.Step(context.Background()); err == nil {
-		t.Fatalf("the cycle ended cleanly, and the line the hook's log would not take fails it")
-	}
-	if e := m.item("wi-1").Escalation; e == nil || e.OuterAttempts != 3 {
-		t.Fatalf("the ledger reads %+v, and the review the hook launched is one ladder run", e)
-	}
-	if !orchestrator.BreakerOpen(m.state(), now) {
-		t.Fatalf("the cycle that reached the threshold asked a person nothing: %+v", m.state().Decisions)
 	}
 }
 
