@@ -22,8 +22,13 @@ const reportTop = 20
 
 // Result returns a run's tests.json, or nil when the run left none.
 func (s BucketStore) Result(ctx context.Context, run string) (*RunResult, error) {
+	return s.ResultMax(ctx, run, maxPendingBytes)
+}
+
+// ResultMax is Result with the reader's own size cap.
+func (s BucketStore) ResultMax(ctx context.Context, run string, limit int) (*RunResult, error) {
 	key := "runs/" + s.Slug + "/" + run + "/tests.json"
-	data, _, err := s.Bucket.ReadMaxStrict(ctx, key, maxPendingBytes)
+	data, _, err := s.Bucket.ReadMaxStrict(ctx, key, limit)
 	if errors.Is(err, blobx.ErrNotExist) {
 		return nil, nil
 	}
