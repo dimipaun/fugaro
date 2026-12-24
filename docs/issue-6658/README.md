@@ -1,6 +1,6 @@
 # An accounts command never destroys (#6658)
 
-Status: plan only; nothing is implemented here. T1 is being built by the 0.49.0 session; T2 is not approved.
+Status: plan only; nothing is implemented here. T1 is being built by the 0.49.0 session; T2 is approved (owner, 2026-12-24) and waits for T1.
 
 Owner: Dimi Paun. Reconciled and planned on 2026-12-24.
 

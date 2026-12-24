@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented here. T1 is being built by the session preparing 0.49.0, on the owner's word (D5034). **T2 is not approved** and needs the owner's explicit go.
+Nothing is implemented here. T1 is being built by the session preparing 0.49.0, on the owner's word (D5034). T2 was approved by the owner on 2026-12-24 and starts once T1 is on `main`.
 
 ## Conventions
 
@@ -50,9 +50,7 @@ Nothing is implemented here. T1 is being built by the session preparing 0.49.0, 
 - Shared files: `accounts_add.go`, `accounts_alias.go`, `accounts_switch.go` and `accounts_rm.go` are written by both, in different levels.
 - Contract changes anticipated: none.
 
-``
-
-The estimate is informational and reserves no budget.
+`fugaro plan graph` (0.48.0) reads the graph with no refusal and printed no estimate line.
 
 ## Checks
 
