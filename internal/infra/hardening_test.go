@@ -258,10 +258,63 @@ func TestProjectStorageWriters(t *testing.T) {
 	p := &crm.Policy{Bindings: []*crm.Binding{
 		{Role: "roles/editor", Members: []string{"user:a@example.com", "user:o@example.com"}},
 		{Role: "roles/storage.objectViewer", Members: []string{"user:b@example.com"}},
+		{Role: "roles/run.viewer", Members: []string{"user:b@example.com"}},
 	}}
 	fs := ProjectStorageWriters(p, []string{"user:a@example.com", "user:b@example.com", "user:o@example.com"}, []string{"user:o@example.com"})
 	if len(fs) != 1 || fs[0].Member != "user:a@example.com" || fs[0].Role != "roles/editor" || fs[0].Severity != "warning" {
 		t.Fatalf("findings %+v", fs)
+	}
+	for role, says := range map[string]string{"roles/storage.folderAdmin": "which writes fugaro/", "roles/storage.brandNew": "which may write fugaro/"} {
+		p := &crm.Policy{Bindings: []*crm.Binding{{Role: role, Members: []string{"user:b@example.com"}}}}
+		if fs := ProjectStorageWriters(p, []string{"user:b@example.com"}, nil); len(fs) != 1 || !strings.Contains(fs[0].Problem, says) {
+			t.Errorf("%s: want one finding that says %q: %+v", role, says, fs)
+		}
+	}
+}
+
+// Every role is a writer, a role that writes nothing, or one doctor says it
+// cannot tell about (#6575).
+func TestRunsBucketFindingsPassesNoRoleItDoesNotKnow(t *testing.T) {
+	const b, l, x = "fugaro-runs-proj-1234", "user:l@example.com", "user:x@example.com"
+	find := func(role, member string) []BucketFinding {
+		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: role, Members: []string{member}}}}
+		return slices.DeleteFunc(RunsBucketFindings(p, b, hardeningProject, []string{l}, nil),
+			func(f BucketFinding) bool { return f.Role == "" }) // the launcher's missing grants
+	}
+	for _, role := range bucketNoWriteRoles {
+		if fs := find(role, x); len(fs) != 0 {
+			t.Errorf("%s writes no object and is a finding: %+v", role, fs)
+		}
+	}
+	for role, says := range map[string]string{
+		"roles/storage.folderAdmin":       "can write anywhere",
+		"roles/storage.legacyObjectOwner": "can write anywhere",
+		"roles/storage.brandNew":          "holds the role roles/storage.brandNew on gs://" + b + ": doctor cannot tell",
+		"roles/other.admin":               "doctor cannot tell",
+		"projects/proj-1234/roles/mine":   "holds the custom role projects/proj-1234/roles/mine",
+	} {
+		for _, m := range []string{x, l} {
+			fs := find(role, m)
+			if len(fs) != 1 || fs[0].Severity != "warning" || !strings.Contains(fs[0].Problem, says) || !strings.Contains(fs[0].Fix, "gcloud ") {
+				t.Errorf("%s held by %s: want one warning that says %q and removes it: %+v", role, m, says, fs)
+			}
+		}
+	}
+	if fs := find("roles/storage.objectAdmin", l); len(fs) != 1 || !strings.Contains(fs[0].Fix, "fugaro update") {
+		t.Errorf("a launcher's grant from before 0.7.0 is not the update's to replace: %+v", fs)
+	}
+	if fs := find("roles/storage.folderAdmin", "projectOwner:proj-1234"); len(fs) != 1 || fs[0].Severity != "info" {
+		t.Errorf("the project's Owners are not the one info line: %+v", fs)
+	}
+}
+
+// A name that is no bucket's makes the condition builders panic.
+func TestRunsBucketFindingsReadsABucketNameThatIsNone(t *testing.T) {
+	p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectAdmin",
+		Members:   []string{"serviceAccount:" + serviceAccountEmail(CredentialsAccountID, hardeningProject)},
+		Condition: &storage.Expr{Title: credentialsRunsConditionTitle, Expression: "true"}}}}
+	if fs := RunsBucketFindings(p, `no"bucket`, hardeningProject, nil, nil); len(fs) != 1 || fs[0].Severity != "warning" {
+		t.Errorf("want one warning: %+v", fs)
 	}
 }
 
@@ -533,7 +586,7 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 		} {
 			odd := storage.PolicyBindings{Role: g.Role, Members: g.Members, Condition: &c}
 			n, fix := warnings(odd)
-			if n != 1 || !strings.HasPrefix(fix, "an operator runs fugaro update, ") || !strings.Contains(fix, "remove it: gcloud ") || strings.Contains(fix, "--all") {
+			if n != 1 || !strings.HasPrefix(fix, "an operator runs fugaro update, ") || !strings.Contains(fix, "somebody added it: gcloud ") || strings.Contains(fix, "--all") {
 				t.Errorf("%s on %s: %d warnings with fix %q, want one: update, then this binding alone", name, g.Members[0], n, fix)
 			}
 		}
@@ -642,7 +695,7 @@ func TestRunsBucketFindingsTakesTheLaunchersConditionFromLaunchersOnly(t *testin
 			{"user:L@Example.com", "", "", ""},
 			{a, "", "", ""},
 			{"serviceAccount:fugaro-ci" + sa, "", "info", "gcloud "},
-			{"user:x@example.com", "warning", "", "if they start runs, add them (fugaro user add); if not, remove the grant: gcloud "},
+			{"user:x@example.com", "warning", "", "if they start runs, add them (fugaro user add); if not: gcloud "},
 			{"serviceAccount:fugaro-profile-job" + sa, "warning", "info", "gcloud "},
 			{"serviceAccount:fugaro-verifier" + sa, "warning", "info", "gcloud "},
 			{"serviceAccount:fugaro-acme-web-1a2b3c4d" + sa, "warning", "info", "gcloud "},
@@ -719,10 +772,27 @@ func TestRunsBucketRemovalNamesOneBinding(t *testing.T) {
 		"a tab":                    remove(l, &storage.Expr{Title: "t", Expression: "true\t|| false"}),
 		"a newline":                remove(l, &storage.Expr{Title: "t", Expression: "true ||\nfalse"}),
 		"a text too long to print": remove(l, &storage.Expr{Title: "t", Expression: strings.Repeat("x", removeCommandMax)}),
+		"no title":                 remove(l, &storage.Expr{Expression: "true"}),
+		"no expression":            remove(l, &storage.Expr{Title: "t"}),
 		"every separator taken":    remove(l, &storage.Expr{Title: "t", Expression: "::@@%%"}),
 	} {
 		if got != "" {
 			t.Errorf("%s: gave the command %q", name, got)
+		}
+	}
+
+	unsafe := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{"principal://a b"},
+		Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}}, {Role: "roles/storage.objectAdmin",
+		Members:   []string{"serviceAccount:" + serviceAccountEmail(CredentialsAccountID, hardeningProject)},
+		Condition: &storage.Expr{Title: "`id`", Expression: "true"}}}}
+	fs = RunsBucketFindings(unsafe, b, hardeningProject, []string{l}, nil)
+	fs = slices.DeleteFunc(fs, func(f BucketFinding) bool { return f.Role == "" })
+	if len(fs) != 2 {
+		t.Fatalf("want two findings: %+v", fs)
+	}
+	for _, f := range fs {
+		if strings.Count(f.Fix, "remove") != 1 || !strings.HasSuffix(f.Fix, ": remove the grant by hand (its text is not safe to paste)") {
+			t.Errorf("the fix does not say it once: %q", f.Fix)
 		}
 	}
 }

@@ -1107,14 +1107,17 @@ step_old_run() {
     */*) OLD_REF="$OLD_RUN" ;;
     esac
   else
+    # A file, not a pipe: the loop stops at the first row, and a writer cut off
+    # mid-list trips the ERR trap.
     local line
+    python3 "$PY" old "$SCRATCH/old-listing.out" "$OLD_DAYS" >"$SCRATCH/old.candidates"
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       OLD_ID=$(printf '%s' "$line" | cut -d'|' -f2)
       [ -n "$OLD_ID" ] || continue
       OLD_ENDING=$(shortest_ending "$OLD_ID" "$SCRATCH/old-ids")
       break
-    done < <(python3 "$PY" old "$SCRATCH/old-listing.out" "$OLD_DAYS")
+    done <"$SCRATCH/old.candidates"
   fi
   if [ -z "$OLD_ID" ]; then
     stop "no run older than ${OLD_DAYS} days is in the last $OLD_WINDOW of this installation's bucket, so there is nothing for the widening to find: pass --old-run <slug>/<run-id> naming a run the bucket holds and that the last $WINDOW does not, or run this check again once a run has aged past ${OLD_DAYS} days"
