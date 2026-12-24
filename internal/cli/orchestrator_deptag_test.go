@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -29,13 +31,69 @@ func TestLauncherTagsDependency(t *testing.T) {
 
 func TestLauncherTagsDependencyByType(t *testing.T) {
 	for err, want := range map[error]orchestrator.Dependency{
-		remote(&rtdb.Error{Op: "GET", Status: 503}):                orchestrator.DepDatabase,
-		&ticketUnanswered{err: errors.New("no ticket was issued")}: orchestrator.DepCredentialsService,
-		userErr("the item names no repository"):                    "",
+		remote(&rtdb.Error{Op: "GET", Status: 503}): orchestrator.DepDatabase,
+		userErr("the item names no repository"):     "",
 	} {
 		if got := orchestrator.ErrKind(tagLaunchError(err)).Dependency; got != want {
 			t.Errorf("%v: %q, want %q", err, got, want)
 		}
+	}
+}
+
+// The launch probe is the first call a routed launch makes of the service.
+func TestLauncherTagsDependencyOfTheProbe(t *testing.T) {
+	f := newLauncherFixture(t)
+	l := f.launcher(t)
+	prev := launchRouteCall
+	t.Cleanup(func() { launchRouteCall = prev })
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	for i, c := range []struct {
+		status int
+		body   string
+		err    error
+		want   orchestrator.FailureKind
+	}{
+		{err: errors.New("the credentials service did not answer"), want: orchestrator.FailureInfrastructure},
+		{status: 503, body: `{"error":"state_unavailable"}`, want: orchestrator.FailureInfrastructure},
+		{status: 502, body: `<html>`, want: orchestrator.FailureInfrastructure},
+		{status: 200, body: `{"admitted":false}`, want: orchestrator.FailureWork},
+	} {
+		launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
+			return c.status, []byte(c.body), c.err
+		}
+		_, err := l.Launch(context.Background(), spec, fmt.Sprintf("20261109-10150%d-abcd", i))
+		if got := orchestrator.ErrKind(err); got.Dependency != orchestrator.DepCredentialsService || got.Kind != c.want {
+			t.Errorf("probe %d %q %v: %+v (%v), want %s", c.status, c.body, c.err, got, err, c.want)
+		}
+	}
+}
+
+func TestLauncherTagsDependencyOfTheTicketAsk(t *testing.T) {
+	prev := ticketSleep
+	t.Cleanup(func() { ticketSleep = prev })
+	ticketSleep = func(context.Context, time.Duration) error { return nil }
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"state_unavailable"}`))
+	}))
+	t.Cleanup(refusing.Close)
+	identity := func(context.Context, string) (personMint, error) { return personMint{Token: "t"}, nil }
+	for _, url := range []string{gone.URL, refusing.URL} {
+		i := &launchIssuer{service: url, now: time.Now(), identity: identity}
+		_, err := i.askRetry(context.Background(), identitywire.TicketRequest{})
+		got := orchestrator.ErrKind(tagLaunchError(err))
+		if got.Dependency != orchestrator.DepCredentialsService || got.Kind != orchestrator.FailureInfrastructure {
+			t.Errorf("%s: %+v (%v)", url, got, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	i := &launchIssuer{service: gone.URL, now: time.Now(), identity: identity}
+	_, err := i.askRetry(ctx, identitywire.TicketRequest{})
+	if got := orchestrator.ErrKind(tagLaunchError(err)); got.Kind != orchestrator.FailureWork {
+		t.Errorf("a cancelled ask: %+v (%v)", got, err)
 	}
 }
 

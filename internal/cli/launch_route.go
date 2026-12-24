@@ -168,7 +168,7 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	req.Probe = true
 	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
 	if err != nil {
-		return false, remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
+		return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand())))
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
@@ -179,7 +179,8 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	case kind == lrOK && ans.Admitted:
 		return true, nil
 	}
-	return false, remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand()))
+	// A 200 that admits nothing is a verdict, which ErrKind reads as work.
+	return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand())))
 }
 
 // launchViaRoute asks the service to start the run. A refusal is final: one
@@ -189,7 +190,7 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
 	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
 	if cerr != nil {
-		return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, cerr)
+		return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), cerr)
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {

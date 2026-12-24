@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -721,7 +722,19 @@ func (s *Server) refuseLabelUpstream(ctx context.Context, w http.ResponseWriter,
 	}
 	we := upstreamWireError(err, message)
 	we.Reason = string(reasonUpstream)
+	relayRetryAfter(w, err)
 	WriteWireError(w, StatusUnavailable, we)
+}
+
+// relayRetryAfter passes the code host's wait on: a count of seconds only, so
+// no text of the host's leaves this service.
+func relayRetryAfter(w http.ResponseWriter, err error) {
+	var se *httpjson.StatusError
+	if errors.As(err, &se) {
+		if n, perr := strconv.Atoi(se.RetryAfter); perr == nil && n > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(n))
+		}
+	}
 }
 
 // upstreamWireError classes a refusal as the code host's only where the host

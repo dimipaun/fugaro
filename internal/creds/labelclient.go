@@ -340,7 +340,7 @@ func (s *ServiceLabeler) call(ctx context.Context, req LabelRequest) (LabelAnswe
 	httpReq.Header.Set("Authorization", "Bearer "+id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
-		return LabelAnswer{}, fmt.Errorf("%w: %w", ErrLabel, httpjson.ErrServiceUnreachable)
+		return LabelAnswer{}, fmt.Errorf("%w: %w", ErrLabel, httpjson.Unreachable(ctx))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxLabelAnswerBytes+1))

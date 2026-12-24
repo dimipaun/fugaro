@@ -479,6 +479,7 @@ func (s *Server) issueUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 	if aerr := s.auditIssue(ctx, caller, repository, credential, ErrorStateUnavailable); aerr != nil {
 		s.log.Error("credsvc: a refused issue call could not be audited", "error", aerr)
 	}
+	relayRetryAfter(w, err)
 	WriteWireError(w, StatusUnavailable, upstreamWireError(err, ErrIssueGitHub.Error()))
 }
 

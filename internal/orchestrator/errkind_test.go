@@ -16,6 +16,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
+func cancelled() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
+
 func TestErrKindSorts(t *testing.T) {
 	answer := func(status int, body string) error {
 		return fmt.Errorf("the service answered %w", httpjson.NewServiceAnswer(status, nil, []byte(body)))
@@ -40,6 +46,9 @@ func TestErrKindSorts(t *testing.T) {
 		"upstream down":    {answer(503, `{"class":"upstream"}`), FailureInfrastructure},
 		"upstream limit":   {answer(503, `{"class":"upstream","upstream_status":429}`), FailureRateLimit},
 		"no app id":        {answer(503, `{"class":"app_id"}`), FailureWork},
+		"one repo's cap":   {answer(503, `{"reason":"rate-limited"}`), FailureWork},
+		"no token":         {answer(503, `{"reason":"no-token"}`), FailureWork},
+		"cancelled call":   {fmt.Errorf("%w", httpjson.Unreachable(cancelled())), FailureWork},
 		"read of upstream": {&httpjson.StatusError{Status: 503, Body: `{"class":"upstream","upstream_status":403}`}, FailurePermission},
 	} {
 		if got := ErrKind(c.err); got.Kind != c.want || got.Dependency != "" {
@@ -87,6 +96,14 @@ func TestErrKindDependency(t *testing.T) {
 		if got := ErrKind(TagCall(DepBitbucket, err, err)).Dependency; got != want {
 			t.Errorf("%v: %s, want %s", err, got, want)
 		}
+	}
+	project := httpjson.NewServiceAnswer(503, nil, []byte(`{"reason":"project-unreadable"}`))
+	if got := ErrKind(TagCall(DepGitHub, project, project)).Dependency; got != DepBitbucket {
+		t.Errorf("an unreadable project: %s", got)
+	}
+	limited := httpjson.NewServiceAnswer(503, http.Header{"Retry-After": {"90"}}, []byte(`{"class":"upstream","upstream_status":429}`))
+	if f := ErrKind(limited); f.Kind != FailureRateLimit || time.Until(f.RetryAt) < 80*time.Second {
+		t.Errorf("a relayed wait: %+v", f)
 	}
 	if TagDep(DepGitHub, nil) != nil {
 		t.Error("a tag made an error of nil")

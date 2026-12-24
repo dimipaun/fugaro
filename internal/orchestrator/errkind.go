@@ -54,7 +54,10 @@ func TagDep(dep Dependency, err error) error { return tagDep(dep, nil, err) }
 // cause is the call's error and err what the caller returns.
 func TagCall(forge Dependency, cause, err error) error {
 	var a *httpjson.ServiceAnswer
-	if errors.Is(cause, httpjson.ErrServiceUnreachable) || errors.As(cause, &a) && a.Class != classUpstream {
+	switch {
+	case errors.As(cause, &a) && a.Reason == reasonProjectUnreadable:
+		forge = DepBitbucket
+	case errors.Is(cause, httpjson.ErrServiceUnreachable), a != nil && a.Class != classUpstream:
 		forge = DepCredentialsService
 	}
 	return tagDep(forge, cause, err)
@@ -96,10 +99,14 @@ func ErrKind(err error) Failure {
 	return f
 }
 
-// The wire's refusal classes this reads (credsvc.ClassUpstream, ClassAppID).
+// The wire's refusal classes and reasons this reads (credsvc.ClassUpstream,
+// ClassAppID and the label route's labelReason).
 const (
-	classUpstream = "upstream"
-	classAppID    = "app_id"
+	classUpstream           = "upstream"
+	classAppID              = "app_id"
+	reasonRateLimited       = "rate-limited"
+	reasonNoToken           = "no-token"
+	reasonProjectUnreadable = "project-unreadable"
 )
 
 func failureKind(err error, now time.Time) (FailureKind, time.Time) {
@@ -116,18 +123,19 @@ func failureKind(err error, now time.Time) (FailureKind, time.Time) {
 		return FailureWork, time.Time{}
 	case errors.As(err, &a):
 		switch {
-		case a.Class == classAppID:
+		// One repository's cap or missing token is no outage of the service.
+		case a.Class == classAppID, a.Reason == reasonRateLimited, a.Reason == reasonNoToken:
 			return FailureWork, time.Time{}
 		case a.Class == classUpstream && a.UpstreamStatus == 0:
 			return FailureInfrastructure, time.Time{}
 		case a.Class == classUpstream:
-			return statusKind(a.UpstreamStatus, "", now)
+			return statusKind(a.UpstreamStatus, a.RetryAfter, now)
 		}
 		return statusKind(a.Status, a.RetryAfter, now)
 	case errors.As(err, &s):
 		a := httpjson.NewServiceAnswer(s.Status, nil, []byte(s.Body))
 		if a.Class == classUpstream && a.UpstreamStatus != 0 {
-			return statusKind(a.UpstreamStatus, "", now)
+			return statusKind(a.UpstreamStatus, s.RetryAfter, now)
 		}
 		return statusKind(s.Status, s.RetryAfter, now)
 	case errors.As(err, &g):

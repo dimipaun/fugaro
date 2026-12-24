@@ -227,7 +227,7 @@ func (s *ServiceIssues) call(ctx context.Context, req IssueRequest) (IssueAnswer
 	httpReq.Header.Set("Authorization", "Bearer "+id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
-		return IssueAnswer{}, fmt.Errorf("%w: %w", ErrIssue, httpjson.ErrServiceUnreachable)
+		return IssueAnswer{}, fmt.Errorf("%w: %w", ErrIssue, httpjson.Unreachable(ctx))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxIssueAnswerBytes+1))
