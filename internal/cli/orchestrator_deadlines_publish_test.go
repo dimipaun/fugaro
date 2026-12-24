@@ -4,9 +4,11 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -35,5 +37,29 @@ func TestPublishKeepsDeadlines(t *testing.T) {
 		if d == nil || *d != (projectpolicy.OrchestratorDeadlines{Review: "45m"}) {
 			t.Fatalf("restore=%v: deadlines = %+v", restore, d)
 		}
+	}
+}
+
+// TestOrchestratorDeadlinesDrift: a deadline only the file states is a
+// difference `fugaro update` publishes.
+func TestOrchestratorDeadlinesDrift(t *testing.T) {
+	f := newProjectFixture(t, "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := publishedPolicy(t, f)
+	drifts := func() bool {
+		return slices.ContainsFunc(policyConfigDrift(lc, node, nil), func(d policyDrift) bool { return d.Member == "orchestrator_deadlines" })
+	}
+	if drifts() {
+		t.Error("drift with no deadline stated")
+	}
+	lc.OrchestratorDeadlines = &projectpolicy.OrchestratorDeadlines{Ready: "1d"}
+	if !drifts() {
+		t.Error("no drift for a deadline the node does not carry")
 	}
 }

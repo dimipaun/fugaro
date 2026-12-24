@@ -78,6 +78,10 @@ type topUp struct {
 	done chan struct{}
 	err  error          // set before done closes
 	got  pricing.Micros // what the grant added, set before done closes
+	side bool           // a side call asked for it, so its failure is not a stage's
+	// sideHeld says a side call held budget when its shortfall was computed:
+	// every waiter shares the refusal that shortfall earns.
+	sideHeld bool
 }
 
 // freeLocked is what the lease still holds unspent and unreserved.
@@ -111,6 +115,9 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 		free := s.freeLocked()
 		if free >= w {
 			s.reserved = satAdd(s.reserved, w)
+			if st.side {
+				s.sideReserved = satAdd(s.sideReserved, w)
+			}
 			s.checkLocked()
 			s.mu.Unlock()
 			return "", 0
@@ -121,9 +128,11 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 			return unavailableMsg, http.StatusServiceUnavailable
 		}
 		shortfall := w - free
+		// Read with free: the side call may settle before the refusal lands.
+		sideHeld := s.sideReserved > 0
 		f := s.flight
 		if f == nil {
-			f = &topUp{done: make(chan struct{})}
+			f = &topUp{done: make(chan struct{}), side: st.side, sideHeld: sideHeld}
 			s.flight = f
 			s.grants.Add(1)
 			go s.runTopUp(f, shortfall)
@@ -137,7 +146,11 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 			return "fugaro: the call was cancelled", http.StatusServiceUnavailable
 		}
 		if f.err != nil {
-			return s.leaseFailure(st, w, f.err)
+			if f.side && !st.side {
+				// The side call's need was refused, not this one's: ask again.
+				continue
+			}
+			return s.leaseFailure(st, w, sideHeld || f.sideHeld, f.err)
 		}
 		if f.got < shortfall {
 			strikes++
@@ -180,7 +193,7 @@ func (s *Server) grant(need pricing.Micros) (g pricing.Micros, err error) {
 // leaseFailure turns a failed grant into what the call is told. Only a
 // *Refusal can halt; anything else is the backend being unavailable, a
 // retryable 503 that never halts here (the session's grace decides).
-func (s *Server) leaseFailure(st *stageState, w pricing.Micros, err error) (string, int) {
+func (s *Server) leaseFailure(st *stageState, w pricing.Micros, sideHeld bool, err error) (string, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.halt != nil { // another call or the session got there first
@@ -214,6 +227,16 @@ func (s *Server) leaseFailure(st *stageState, w pricing.Micros, err error) (stri
 		s.log.Info("budget: call waits for calls in flight", "stage", st.st.Name, "reason", logValue(ref.Reason),
 			"granted_micros", int64(s.granted), "used_micros", int64(s.used), "reserved_micros", int64(s.reserved), "needed_micros", int64(w))
 		return "fugaro: the run's budget is held by calls still in flight; retry shortly", http.StatusTooManyRequests
+	case capR && !st.side && (sideHeld || s.sideReserved > 0):
+		// What a side call holds never halts a stage: ask again once it has
+		// settled.
+		st.rep.Waited++
+		s.log.Info("budget: call waits for a side call", "stage", st.st.Name, "reason", logValue(ref.Reason),
+			"granted_micros", int64(s.granted), "used_micros", int64(s.used), "side_reserved_micros", int64(s.sideReserved), "needed_micros", int64(w))
+		return "fugaro: the run's budget is held by calls still in flight; retry shortly", http.StatusTooManyRequests
+	case capR && st.side:
+		s.log.Warn("budget: side call refused", "stage", st.st.Name, "reason", logValue(ref.Reason), "detail", logValue(ref.Detail))
+		return "fugaro: the budget refuses this call: " + haltText(Halt{Reason: ref.Reason, Detail: ref.Detail}), http.StatusForbidden
 	}
 	h := Halt{Reason: ref.Reason, Scope: ref.Scope, Detail: ref.Detail, At: time.Now().UTC()}
 	s.haltLocked(h, "fugaro: budget halted: "+haltText(h), st.st.Name, true)

@@ -60,6 +60,9 @@ type labelItem struct {
 	repo   string
 	number int
 	runID  string
+	// newest is the latest run on this pull request, the one phase follows;
+	// runID stays the opener's.
+	newest string
 	phase  Phase
 	spec   string
 	// draft is the host's answer for this pull request, filled from the bulk
