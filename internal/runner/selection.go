@@ -3,6 +3,8 @@ package runner
 import (
 	"context"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -30,7 +32,7 @@ const (
 type testSelection struct {
 	mu     sync.Mutex
 	closed bool
-	// key is the changed set last was made from.
+	// key is the changed set last was made from, and which of it exists.
 	key      string
 	last     *testreg.Selection
 	registry *testreg.Registry
@@ -88,7 +90,7 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	t := &r.tests
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if key := strings.Join(changed, "\x00"); t.last == nil || t.key != key {
+	if key := selectionKey(r.d.WorkDir, changed); t.last == nil || t.key != key {
 		if t.registry == nil {
 			t.registry = r.loadTestRegistry(ctx)
 		}
@@ -134,18 +136,36 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 	return &reg
 }
 
+// selectionKey is the changed paths, each marked when it is a regular file: a
+// deleted test file that comes back changes no path, only what can be picked.
+func selectionKey(dir string, changed []string) string {
+	var b strings.Builder
+	for _, p := range changed {
+		b.WriteString(p)
+		if fi, err := os.Lstat(filepath.Join(dir, p)); err == nil && fi.Mode().IsRegular() {
+			b.WriteByte('+')
+		}
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
 // failedTestFiles are the test files of the cases this run's verifies failed,
-// from the records in memory: the agent can write the cases files.
+// from the records in memory: the agent can write the cases files. A failure
+// that no case places in a file, a build's say, keeps all its verify selected.
 func (r *run) failedTestFiles() []string {
-	var failed []verify.TestCase
+	var out []string
 	for _, rec := range r.runnerVerifyRecords() {
-		failed = append(failed, rec.FailedCases...)
+		if rec.Kind != verify.KindTest || rec.Passed || rec.TimedOut {
+			continue
+		}
+		files, unmapped := testreg.MapCases(r.d.WorkDir, rec.FailedCases)
+		out = slices.AppendSeq(out, maps.Keys(files))
+		if (unmapped > 0 || len(rec.FailedCases) == 0) && rec.TestSelection != nil {
+			out = append(out, rec.TestSelection.Files...)
+		}
 	}
-	if len(failed) == 0 {
-		return nil
-	}
-	files, _ := testreg.MapCases(r.d.WorkDir, failed)
-	return slices.Collect(maps.Keys(files))
+	return out
 }
 
 // selectorAsk is the selector's testreg.Model. The caller holds r.tests.mu.

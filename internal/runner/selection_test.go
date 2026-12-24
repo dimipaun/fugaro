@@ -317,3 +317,56 @@ func TestSelectionBaseWins(t *testing.T) {
 		t.Fatalf("selection = %+v", got)
 	}
 }
+
+// TestSelectionRestoredFile: a test file deleted at one verify and back, edited
+// and failing, at the last is selected again.
+func TestSelectionRestoredFile(t *testing.T) {
+	f, _ := selectedServed(t)
+	f.r.verifySettings.Test = `if grep -qx other_test.go "$FUGARO_TEST_SELECTION" && grep -q FAIL other_test.go; then exit 1; fi`
+	commit := func(msg string) {
+		testutil.Git(t, f.repo, "add", "-A")
+		testutil.Git(t, f.repo, "commit", "-qm", msg)
+	}
+	if err := os.Remove(filepath.Join(f.repo, "other_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	commit("delete")
+	f.verify(t)
+	f.write(t, "other_test.go", "package x // FAIL\n")
+	commit("restore")
+	f.r.finalVerify(context.Background())
+	recs := f.r.runnerVerifyRecords()
+	if end := recs[len(recs)-1]; len(recs) != 2 || end.Passed || !slices.Contains(end.TestSelection.Files, "other_test.go") {
+		t.Fatalf("records = %+v", recs)
+	}
+}
+
+// TestSelectionKeepsUnplacedFailures: a failure that names no test file, a
+// package that did not build say, keeps that verify's files on the list.
+func TestSelectionKeepsUnplacedFailures(t *testing.T) {
+	for name, command := range map[string]string{
+		"build failed": `mkdir -p r; echo '<testsuite><testcase classname="example.com/x" name="[build failed]"><failure message="boom"/></testcase></testsuite>' > r/x.xml; exit 1`,
+		"no case":      `exit 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := selectedServed(t)
+			f.r.verifySettings.Test = command
+			f.r.verifySettings.Reports = []string{"r/*.xml"}
+			commit := func(body string) {
+				f.write(t, "other_test.go", body)
+				testutil.Git(t, f.repo, "add", "other_test.go")
+				testutil.Git(t, f.repo, "commit", "-qm", "other")
+			}
+			commit("package x // edited\n")
+			if rec := f.verify(t); rec.Passed {
+				t.Fatal("the verify passed")
+			}
+			// Back to the base's content: nothing else selects it now.
+			commit("package x\n")
+			got := f.r.selectTests(context.Background(), f.r.verifySettings.BaseSHA, true)
+			if !slices.Contains(got.Files, "other_test.go") {
+				t.Fatalf("files = %v", got.Files)
+			}
+		})
+	}
+}
