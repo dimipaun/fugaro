@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -745,6 +746,32 @@ func TestAListNotAppliedSaysSo(t *testing.T) {
 			}
 			if got := strings.Count(all, "name them again"); (got > 0) != (c.says > 0) || got < c.says {
 				t.Errorf("says it %d times, want %d (the warning, and the To do of a full run):\n%s", got, c.says, all)
+			}
+		})
+	}
+}
+
+// TestAStoppedRunsResultSaysTheListWasNotApplied: a run that stops after its
+// installation step was deferred has lost the list too, and --json says so.
+func TestAStoppedRunsResultSaysTheListWasNotApplied(t *testing.T) {
+	for name, c := range map[string]struct {
+		res *initflow.Result
+		err error
+	}{
+		"a failed stage": {res: &initflow.Result{Failed: &initflow.Failure{Stage: initflow.Installation}, Cause: errors.New("quota exceeded")}},
+		"a refusal":      {res: &initflow.Result{}, err: errors.New("needs a real terminal")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var js strings.Builder
+			o, cmd := doorOptions(t, "update", newUpdateCmdWith)
+			cmd.SetOut(&js)
+			r := &initRun{cmd: cmd, o: o, w: &strings.Builder{}, listsWritten: true, landFlags: func(context.Context) error { return nil }}
+			e := &initEngine{r: r, lc: &localcfg.Config{Name: initProjectName}}
+			if err := e.outcome(t.Context(), c.res, c.err); err == nil {
+				t.Fatal("the run did not stop")
+			}
+			if got := strings.Count(js.String(), "name them again"); got != 1 {
+				t.Errorf("the result says it %d times, want once:\n%s", got, js.String())
 			}
 		})
 	}

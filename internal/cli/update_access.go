@@ -9,6 +9,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -243,7 +244,7 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 		}
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
-	msg := fmt.Sprintf(accessUnread, safetext.Field(cause))
+	msg := fmt.Sprintf(accessUnread, report.Short(safetext.Field(cause)))
 	if !e.r.o.operatorsChanged || !e.r.o.adminsChanged {
 		msg += accessCarriesLocal
 	}
