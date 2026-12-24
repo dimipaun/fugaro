@@ -1,6 +1,7 @@
 package testreg
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,10 @@ const (
 	maxFolded    = 1000
 	maxIngested  = 1000
 	// maxSelected caps the paths held across every PR.
-	maxSelected  = 100_000
+	maxSelected = 100_000
+	// maxChanged caps the changed paths held across every LastFailure: each
+	// failed file of a run holds the run's whole list.
+	maxChanged   = 200_000
 	maxDurations = 10
 	foldAttempts = 10
 )
@@ -259,6 +263,7 @@ func add(reg *Registry, res RunResult) {
 
 // trim bounds the lists that otherwise grow with every run.
 func trim(reg *Registry) {
+	trimChanged(reg)
 	reg.Folded = last(reg.Folded, maxFolded)
 	slices.Sort(reg.Ingested)
 	reg.Ingested = last(reg.Ingested, maxIngested)
@@ -273,6 +278,27 @@ func trim(reg *Registry) {
 		}
 		total -= len(reg.Selected[pr])
 		delete(reg.Selected, pr)
+	}
+}
+
+// trimChanged keeps the newest failures' Changed lists, up to maxChanged paths.
+// A failure that loses its list keeps its time.
+func trimChanged(reg *Registry) {
+	var failed []string
+	for path, e := range reg.Files {
+		if e.LastFailure != nil {
+			failed = append(failed, path)
+		}
+	}
+	slices.SortFunc(failed, func(a, b string) int {
+		return cmp.Or(reg.Files[b].LastFailure.At.Compare(reg.Files[a].LastFailure.At), cmp.Compare(a, b))
+	})
+	total := 0
+	for _, path := range failed {
+		f := reg.Files[path].LastFailure
+		if total += len(f.Changed); total > maxChanged {
+			f.Changed = nil
+		}
 	}
 }
 

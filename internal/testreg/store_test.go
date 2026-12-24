@@ -223,3 +223,76 @@ func TestFoldLargeRegistryWithoutGenerations(t *testing.T) {
 		t.Error("pending left")
 	}
 }
+
+// Every failed file holds the run's changed list, which must not outgrow the
+// registry's cap and stop every later fold.
+func TestFoldBoundsChanged(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	res := RunResult{Run: "r1", At: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+	for i := range 1000 {
+		res.Changed = append(res.Changed, fmt.Sprintf("internal/some/package/changed_source_%04d.go", i))
+	}
+	for i := range 2000 {
+		res.Files = append(res.Files, FileResult{Path: fmt.Sprintf("f%04d_test.go", i), Failed: true})
+	}
+	if err := s.Record(ctx, res); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Fold(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	later := RunResult{Run: "r2", At: res.At.Add(time.Hour), Changed: []string{"a.go"},
+		Files: []FileResult{{Path: "z_test.go", Failed: true}}}
+	if err := s.Record(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := s.Fold(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for path, e := range reg.Files {
+		if e.LastFailure == nil || e.LastFailure.At.IsZero() {
+			t.Fatalf("%s lost its failure time", path)
+		}
+		total += len(e.LastFailure.Changed)
+	}
+	if total == 0 || total > maxChanged || len(reg.Files["z_test.go"].LastFailure.Changed) != 1 {
+		t.Errorf("%d changed paths held", total)
+	}
+}
+
+// With no registry yet, the loser of the first write starts over too.
+func TestFoldConcurrentFirstWrite(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	calls := 0
+	reg, err := s.Fold(ctx, func(*Registry) {
+		if calls++; calls > 1 {
+			return
+		}
+		record(t, s, "r2", FileResult{Path: "b_test.go"})
+		if _, err := s.Fold(ctx, nil); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil || calls != 2 || reg.Files["a_test.go"].Runs != 1 || reg.Files["b_test.go"].Runs != 1 {
+		t.Errorf("calls %d, reg %+v, err %v", calls, reg, err)
+	}
+}
+
+func TestFoldBatchLimit(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	for i := range maxFoldBatch + 1 {
+		record(t, s, fmt.Sprintf("r%04d", i), FileResult{Path: "a_test.go"})
+	}
+	for _, want := range []struct{ runs, left int }{{maxFoldBatch, 1}, {maxFoldBatch + 1, 0}} {
+		reg, err := s.Fold(ctx, nil)
+		if err != nil || reg.Files["a_test.go"].Runs != want.runs || len(pendingKeys(t, s)) != want.left {
+			t.Fatalf("want %+v: runs %d, %v", want, reg.Files["a_test.go"].Runs, err)
+		}
+	}
+}
