@@ -501,7 +501,7 @@ func TestExplicitAdminRefusalNamesBudgetAdmins(t *testing.T) {
 		for _, w := range []string{
 			"roles/firebasedatabase.admin",
 			"terraform.budget_admins",
-			"fugaro update --budget-admin",
+			"fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin",
 		} {
 			if !strings.Contains(all, w) {
 				t.Errorf("the refusal does not say %q:\n%s", w, all)

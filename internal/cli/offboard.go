@@ -305,7 +305,7 @@ func offboardMember(email string) (member, address string, err error) {
 // that decides it.
 func offboardNeedsAdmin(node accesslib.Node, lc *localcfg.Config, me string) error {
 	if !node.Found {
-		return userErr("nothing was offboarded: %s has no roster yet (%s is absent), so no caller is an admin of it, and offboarding is an admin's act. The node is what `%s update` writes from the installation's own lists, and an admin grant of it is what admits you: name one with `%s update --admin` on the installation, which writes the whole admin list",
+		return userErr("nothing was offboarded: %s has no roster yet (%s is absent), so no caller is an admin of it, and offboarding is an admin's act. The node is what `%s update` writes from the installation's own lists, and an admin grant of it is what admits you: name every admin with `%s update --admin` on the installation, which writes the whole admin list",
 			safetext.Field(lc.Name), accesslib.PathNode, selfCommand(), selfCommand())
 	}
 	return userErr("nothing was offboarded: %s is not a project-scope admin in %s's roster (%s), and offboarding is an admin's act. An installation's admins are the roster's own admin grants at project scope, which `%s update --admin` (name every admin) and `%s user grant` write; the project's implicit admins — its GCP owners and editors, and its budget admins — hold no stored grant and are refused here and at the intake alike (D1940)",
