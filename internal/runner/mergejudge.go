@@ -174,6 +174,9 @@ func (r *run) mergeJudge(ctx context.Context) (error, failure.Class) {
 		// every other ending of a run reads the same failure (endReviewFailed,
 		// finalize's failed case).
 		if err != nil {
+			if class := r.failureClass(); class != failure.Unclassified {
+				return err, class
+			}
 			return err, failure.StageErrorUnexplained
 		}
 		if reason := r.failure(); reason != "" {

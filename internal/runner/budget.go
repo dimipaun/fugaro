@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -125,6 +126,20 @@ const interruptedPrefix = "interrupted (execution stopped)"
 // cancelNowPrefix starts the reason when the marker is there and the
 // execution was stopped at once: fugaro cancel --now.
 const cancelNowPrefix = "cancelled (stopped by fugaro cancel --now)"
+
+// clockClass is the class of a stage that StageError says ran out of a clock,
+// "" for every other ending.
+func clockClass(stageCtx context.Context, b Budget) failure.Class {
+	var halt *HaltError
+	switch {
+	case errors.As(context.Cause(stageCtx), &halt), errors.Is(context.Cause(stageCtx), ErrCancelled),
+		!errors.Is(stageCtx.Err(), context.DeadlineExceeded):
+		return ""
+	case b.Exhausted():
+		return failure.TimeBudgetExhausted
+	}
+	return failure.StageTimeout
+}
 
 // StageError explains why a stage ended early, for the run record and draft PR.
 func StageError(stage string, stageCtx context.Context, b Budget, err error) string {
