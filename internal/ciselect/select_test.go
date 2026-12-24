@@ -391,9 +391,10 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// so the reverse closure of a change to either file now holds one
 		// package more. Nothing the read map says moved with it. `internal/skillset` (project skills
 		// in cloud runs) is one more, the same way, and `internal/backend/docker`,
-		// `internal/gcloudexec` and `internal/localrelay` (local runs) three more.
-		{"internal/policy/policy.go", 151},
-		{"internal/cli/creds.go", 151},
+		// `internal/gcloudexec` and `internal/localrelay` (local runs) three more. `internal/testreg`
+		// (the test registry), which reads `internal/verify`, is one more.
+		{"internal/policy/policy.go", 152},
+		{"internal/cli/creds.go", 152},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog

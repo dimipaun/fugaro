@@ -60,6 +60,7 @@ func TestParseJUnitTimeAndFile(t *testing.T) {
   <testcase name="negative" time="-1"/>
   <testcase name="inf" time="Inf"/>
   <testcase name="huge" time="1e30"/>
+  <testcase name="nan" time="NaN"/>
 </testsuite>`))
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ func TestParseJUnitTimeAndFile(t *testing.T) {
 		{ID: "negative"},
 		{ID: "inf"},
 		{ID: "huge"},
+		{ID: "nan"},
 	}
 	if !slices.Equal(cases, want) {
 		t.Fatalf("cases = %+v, want %+v", cases, want)
