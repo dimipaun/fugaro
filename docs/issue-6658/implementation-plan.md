@@ -9,21 +9,22 @@ Nothing is implemented here. T1 is being built by the session preparing 0.49.0, 
 ## Conventions
 
 - Always: targeted tests, `//fugaro:labels` on a new test file (`.claude/rules/tests.md`), one-line messages under 140 characters.
-- Ask first: any behaviour beyond D5030–D5033.
+- Ask first: any behaviour beyond D5030–D5033 and D5035.
 - Never: a confirmation, a new flag, a live cloud action by an agent.
 
 ## Review focus
 
 - A repository whose provider only the project layer states (T1).
 - A replace, which is a delete too (T2).
-- A plan the managed gate would admit (T2).
+- The second apply behind the first (T2, F11).
+- A job deleted before the plan (T2, F12).
 - The policy still publishes when the installation root is skipped (T2).
 
 ## Tasks
 
 ### T1: the re-read config is filled
-- Acceptance: with the provider stated only by the project layer and a buildable catalog entry, `accounts add`, `rm`, `alias set`, `alias rm` and `switch` each write a non-null `catalog_check` to the installation tfvars.
-- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_alias.go`, `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_fill_test.go` (new).
+- Acceptance: with the provider stated only by the project layer and a buildable catalog entry, `accounts add`, `rm`, `alias set`, `alias rm` and `switch` each write a non-null `catalog_check` to the installation tfvars. `writeConfig`'s re-read keeps the provider when the file moved mid-run.
+- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_alias.go`, `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/init_install.go`, `internal/cli/accounts_fill_test.go` (new).
 - Interfaces: consumes `(*localcfg.Config).FillLike`; produces nothing new.
 - Tests: `TestAccountsConvergeKeepsTheCatalogCheck`, one case per command. The rig is `newAddRigWith` over `addRigLocal` without the repository's provider, an inline default `image_catalog` entry, and `aurora.repos.yaml` beside the config with `defaults.git.provider: github`. The `rm` case needs an account no alias or choice key names, written in block style.
 - Command: `go test ./internal/cli/ -run TestAccountsConvergeKeepsTheCatalogCheck -count=1`
@@ -33,11 +34,11 @@ Nothing is implemented here. T1 is being built by the session preparing 0.49.0, 
 - Reviewer tier: opus with a mandatory independent review (it decides what an apply destroys).
 
 ### T2: the fence
-- Acceptance: when an `accounts` command's installation plan holds a delete or a replace, Terraform applies nothing to that root, the policy is still published, the D5032 line prints and the last line names `fugaro update`. A plan with no delete applies as today, and `fugaro update` applies the same deleting plan as today.
-- Files: `internal/cli/init_install.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_add.go` (help), `internal/cli/accounts_alias.go`, `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_fence_test.go` (new). Seven files, because each command prints its own last line.
-- Interfaces: consumes `errRootDeferred` and `rootDeferredLine`; produces one predicate on `initOptions`, beside `ownerHand`, naming the four doors.
-- Tests: `TestAccountsConvergeNeverDeletes` (scripted plans: delete, replace, update only; one door each for the last lines; one managed-gate case) and `TestUpdateStillDeletes` (the same deleting plan through `update`).
-- Command: `go test ./internal/cli/ -run 'TestAccountsConvergeNeverDeletes|TestUpdateStillDeletes|TestAccountsAdd|TestAccountsRm|Docs' -count=1`
+- Acceptance: when an `accounts` command's installation plan holds a delete or a replace, nothing of that root is applied or deleted by any call of the run, no config is written from it, the policy is still published, the D5032 line prints and the last line names `fugaro update`. A plan with no delete applies as today, and `fugaro update` applies the same deleting plan as today.
+- Files: `internal/cli/init_install.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_add.go` (help), `internal/cli/accounts_alias.go`, `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_fence_test.go` (new). Also `internal/cli/init_stages.go`, `internal/cli/update_retire_jobs.go`, `internal/cli/chain.go` and `internal/cli/accounts_switch_test.go`. Over five files because each command prints its own last line; the edits are a few lines each.
+- Interfaces: consumes `errRootDeferred` and `rootDeferredLine`; produces one predicate on `initOptions`, beside `ownerHand`, naming the four doors, and a fence-held value beside `accountsAddRunStages`' results.
+- Tests: `TestAccountsConvergeNeverDeletes` (scripted plans: delete, replace, update only; each command's last line, a key credential's included; a changed intake roster plus a delete; a first credentials-service block plus a delete) and `TestUpdateStillDeletes` (the same deleting plan through `update`). `TestAccountsSwitchAdmitsAJobItCanRetire` is inverted: the switch succeeds and deletes no job.
+- Command: `go test ./internal/cli/ -run 'TestAccountsConvergeNeverDeletes|TestUpdateStillDeletes|TestAccountsAdd|TestAccountsRm|TestAccountsAlias|TestAccountsSwitch|Docs' -count=1`
 - Red step: before the fence the rig records an `apply` of the deleting plan.
 - Depends on: T1. Behaviour, not interface: without T1 the fence would trip on every `accounts` command of a project whose layer states the provider, and leave its installation unconverged each time.
 - Commit: `feat(accounts): a converge that would delete is left to fugaro update (#6658)`
@@ -46,8 +47,8 @@ Nothing is implemented here. T1 is being built by the session preparing 0.49.0, 
 ## Parallel execution
 
 - Levels: T1, then T2. Critical path: T1, T2.
-- Edges broken: none. Edges kept: T1 to T2, for the behaviour named above; they also share four files.
-- Shared files: `accounts_add.go`, `accounts_alias.go`, `accounts_switch.go` and `accounts_rm.go` are written by both, in different levels.
+- Edges broken: none. Edges kept: T1 to T2, for the behaviour named above; they also share five files.
+- Shared files: `accounts_add.go`, `accounts_alias.go`, `accounts_switch.go`, `accounts_rm.go` and `init_install.go` are written by both, in different levels.
 - Contract changes anticipated: none.
 
 `fugaro plan graph` (0.48.0) reads the graph with no refusal and printed no estimate line.
@@ -63,4 +64,5 @@ None. `fugaro update` restores an installation already hit (F10).
 ## Considered and declined
 
 - Fencing every command but `update`, and fix-and-tests only (D5030).
+- Keeping `accounts switch`'s job deletes as the fence's exception (D5035).
 - Moving the fill into `localcfg.Parse`: it has no path to find the layer by, and its other callers read bytes back only to check them.

@@ -15,7 +15,7 @@ One capability, so no capability map.
 | --- | --- | --- | --- |
 | F1 | Wrong | The cause is not a missing secret or an unread catalog. `localcfg.Load` fills each repository's provider and base branch from the project layer (`FillRepoDefaults`, #6196). `runAccountsAdd`'s re-read of its own edit is a bare `localcfg.Parse`, which fills nothing. | The re-read config is filled like the loaded one (D5031) |
 | F2 | Gap | A repository whose provider only the layer states then has none: `catalogCheckRepo` skips it, `catalogCheckSpec` answers nil, and the module's `count`s go to zero. **Reproduced** on the fake rig: the check is in the tfvars when the entry states its provider, and gone when the layer does. | The fixture must take the provider from the layer; `addRigLocal` states it, so today's tests cannot see this |
-| F3 | Gap | The same bug is in `accounts alias set`, `accounts alias rm` and `accounts switch` (**reproduced**). `accountsRmResolve` has the same shape through `localcfg.ParseJoined` (read, not reproduced: U1). All five converge through `accountsAddRunStages`. | One fix, five re-reads |
+| F3 | Gap | The same bug is in `accounts alias set`, `accounts alias rm` and `accounts switch` (**reproduced**). `accountsRmResolve` has the same shape through `localcfg.ParseJoined` (read, not reproduced: U1). All five converge through `accountsAddRunStages`. | One fix, five re-reads (F14 is a sixth) |
 | F4 | Exists | `(*localcfg.Config).FillLike` is the helper for this, and `catalogConfig` already uses it after its own re-read. | No new helper |
 | F5 | Exists | `chainApply` reads the file again with `localcfg.Load`, so the commands that converge through it are filled. | Out of scope |
 | F6 | Gap | The guard passed the plan by design: a recreatable delete needs no approval (D3427, D3430). It has no notion of which command is running. | The fence is a new rule, in front of the gate and the guard (D5030) |
@@ -23,6 +23,11 @@ One capability, so no capability map.
 | F8 | Gap | The reports of these commands end on "Nothing else to run", which is false once the root was skipped. `accounts add --help` also says what is left is "never an update". | D5033 |
 | F9 | Gap | "Rerun `fugaro accounts add`" replays the same destroy. With F1 fixed the rerun plans no destroy; with the fence it cannot apply one. | No change to the resume line |
 | F10 | Rule | `fugaro update` is the whole upgrade (CLAUDE.md). An installation already hit is repaired by the next `fugaro update`, which plans the missing resources again. | No migration and no operator step |
+| F11 | Gap | A second apply follows the first: `newInstallationStage` calls `fillCredentialsAudience`, which plans the same root again when a service URL or the intake's people moved, and its guard admits recreatable deletes. It would apply what the fence held, or stop the run before Policy when the fenced plan was to create the service. | The stage returns once the fence held (D5032) |
+| F12 | Gap | `accounts switch` deletes jobs before the plan: `retiresProjectJobs` admits its door, and `TestAccountsSwitchAdmitsAJobItCanRetire` pins it (#4109). `fugaro update` retires the same jobs. | D5035 |
+| F13 | Gap | After a deferral `install` still writes the config and reports `written`, so a base pin no apply deployed could be recorded. | The fence writes no config from that root (D5032) |
+| F14 | Gap | `writeConfig` re-reads a config that moved mid-run with `ParseJoined` and no fill, then replaces the run's own. `newInstallation2Stage` recomposes the catalog check from it, so `fugaro update` may lose it too (read, not reproduced: U4). | The same `FillLike`, in T1 |
+| F15 | Exists | `fugaro apply` also runs the Installation stage, unfenced, and `accounts rm` names it when a stage fails. Its config is filled (F5). | Out of scope: the fence is the `accounts` commands' (D5030) |
 
 ## Decisions
 
@@ -30,19 +35,22 @@ One capability, so no capability map.
 | --- | --- | --- | --- |
 | D5030 | Should a converge outside `update` be barred from destroying? | Fence the `accounts` commands: a plan that deletes anything is not applied, and the line says to run `fugaro update`. Alternatives: fix and tests only (a future mismatch destroys silently again); every command but `update` (larger, and some may delete on purpose) | 2026-12-24, Dimi: as recommended |
 | D5034 | Who makes the fix (T1)? | The session preparing 0.49.0 | 2026-12-24, Dimi: as recommended. That session confirmed it is building it, without the fence |
+| D5035 | `accounts switch` deletes leftover per-account jobs on purpose. Keep that? | Leave it to `update`: no launch uses those jobs. Alternative: keep it as the fence's one exception, with an allow-list | 2026-12-24, Dimi: as recommended. Reverses that part of #4109 |
 
 ## Resolutions
 
-- **D5031.** Each of the five re-reads calls `after.FillLike(lc)` once it parses, `lc` being the config the command loaded.
+- **D5031.** Each of the five re-reads calls `after.FillLike(lc)` once it parses, `lc` being the config the command loaded. `writeConfig`'s re-read does the same (F14).
 - **D5032.** The fence:
   - Applies when the run's door is `accounts add`, `accounts rm`, `accounts alias` or `accounts switch`.
   - Reads the installation root's saved plan. Any change whose actions include `delete` trips it, a replace included, and no allow-list exempts one. A removal a new release makes therefore also waits for `update`.
-  - Sits in `installRoot`'s cycle, after the plan is shown and before `gateStep`, so it also holds where the managed gate would admit the plan.
-  - Applies nothing to that root, through F7's deferral. The Policy and Repository stages still run, so the account change is published.
-  - Prints one line: ``nothing was applied: the plan removes N resources, which only `fugaro update` does``.
+  - Sits in `installRoot`'s cycle, after the plan is shown and before the gate and the guard.
+  - Applies nothing to that root, through F7's deferral. `install` then writes no config from it (F13), and the Installation stage returns before `fillCredentialsAudience` (F11).
+  - Lets the later stages, Repository and then Policy, run, so the account change is published.
+  - Prints one line: ``nothing was applied: the plan removes N resources; run `fugaro update` ``.
   - Asks nothing and adds no flag.
   - Does not cover the checkout's repository root: the issue is about the installation root.
-- **D5033.** When the fence held, the command's last line is ``Left to run: `fugaro update` (the installation was not converged).`` in place of "Nothing else to run". The exit code does not change: the account change itself is live. If another step is also left (`fugaro creds set`), both lines print. `accounts rm` clears its owed installation step as it does today for a D3450 deferral, because `fugaro apply` is not the command that finishes this.
+- **D5035, applied.** `retiresProjectJobs` admits `fugaro update` alone.
+- **D5033.** When the fence held, `accountsAddRunStages` says so in a value of its own, never by matching the stage's text, and every "Nothing else to run" line (`accountsAddKeyServingLine`'s included) becomes ``Left to run: `fugaro update` (the installation was not converged).`` If another step is also left (`fugaro creds set`), both lines print. The exit code does not change: the policy, which launches read, is published. `accounts rm` clears its owed installation step, as it does today for a D3450 deferral, but records no `LastApply`.
 
 ## Open tensions
 
@@ -53,3 +61,4 @@ None.
 - U1. That `accounts rm` loses the catalog check. The trial fixtures were refused before the converge. T1's test settles it.
 - U2. That the reporter's project takes its provider from the layer. Their `projects/<name>.yaml` would settle it: the affected `repos` entries state no `provider`. The symptom matches F2 exactly.
 - U3. That a Terraform plan of the fixed tfvars has no destroy on a real installation. The fake rig scripts its plans, so T1 asserts the tfvars and not a real plan.
+- U4. That `fugaro update` loses the catalog check through F14. A test that rewrites the file mid-run would settle it.
