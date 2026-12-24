@@ -30458,6 +30458,12 @@ date -u
    cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
    perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
    git commit fugaro.yaml -m "check 1620: a test command that passes" && git push
+   cd ~
+   ```
+
+   Stop unless the push succeeded. Then:
+
+   ```bash
    fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cuta", title: "check1620-cuta", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cuta.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
    fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cuta") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
    fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cutb", title: "check1620-cutb", repo: "edgeappinc/fugarosandbox", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cutb.md holding one line."}}]}' | fugaro orchestrator patch -f - --project fugaro
@@ -30481,7 +30487,7 @@ date -u
    fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cutc") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
    ```
 
-   20 minutes later:
+   When `check1620-cutc`'s run has ended:
 
    ```bash
    fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
@@ -30575,9 +30581,11 @@ Stop unless its block ends exit 0. Then `gh pr close check1621-542 --delete-bran
 
 **NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. `docs/pending-workflows/` is a security path that changes nothing in the sandbox.
 
-**Steps.** `fugaro settings get landing_policy --project sandbox` (not built yet: task **LD1**) reads `signed-sensitive`. Then queue the item and touch nothing:
+**Steps.** `landing_policy` is not built yet (task **LD1**) and must read `signed-sensitive`. Read it, queue the item and touch nothing:
 
 ```bash
+cd ~
+fugaro settings get landing_policy --project sandbox
 fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1622-a", title: "check1622-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1622", rigor_tier: "trivial", brief: "Add the file docs/pending-workflows/check1622.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
 fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1622-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
 ```
@@ -30659,6 +30667,7 @@ git revert --no-edit "$(git log -1 --format=%H --grep='^check 1623: a test comma
 **Steps.**
 
 ```bash
+cd ~
 fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1624-a", title: "check1624-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1624", rigor_tier: "trivial", brief: "Remove the word ok from test.js and do not put it back. Do not change fugaro.yaml."}}]}' | fugaro orchestrator patch -f - --project sandbox
 fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1624-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
 ```
@@ -30694,6 +30703,7 @@ A patch refused as stale was overtaken by the daemon: run that line again.
 1. In your terminal. **FACT:** `healthy`, within seconds.
 
    ```bash
+   cd ~
    rm -f /tmp/check1625.id
    fugaro settings set landing_policy manual --project sandbox
    fugaro orchestrator health --json --project sandbox
