@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
 type fixedToken string
@@ -110,8 +113,8 @@ func TestActionsRunsHostileArtifacts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := actionsServer(t, oneArtifact, blob).Artifacts(context.Background(), 7, "fugaro-junit")
-			if err == nil || got != nil {
-				t.Fatalf("accepted: %d artifacts, %v", len(got), err)
+			if !errors.Is(err, testreg.ErrBadArtifact) || got != nil {
+				t.Fatalf("not refused as bad: %d artifacts, %v", len(got), err)
 			}
 			if strings.Contains(err.Error(), "sig=") {
 				t.Errorf("the signed URL is in the error: %v", err)
@@ -132,6 +135,19 @@ func TestActionsRunsListing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/o/r/actions/workflows/ci.yml/runs" {
 			t.Errorf("path %s", r.URL.Path)
+		}
+		// Only the events that can count are asked for, one by one.
+		switch r.URL.Query().Get("event") {
+		case "schedule":
+		case "workflow_dispatch", "push":
+			if r.URL.Query().Get("page") == "" {
+				fmt.Fprint(w, `{"workflow_runs":[]}`)
+				return
+			}
+		default:
+			if r.URL.Query().Get("page") == "" {
+				t.Errorf("event %s", r.URL.RawQuery)
+			}
 		}
 		if r.URL.Query().Get("page") == "2" {
 			fmt.Fprint(w, `{"workflow_runs":[{"id":3,"status":"completed","conclusion":"success","head_repository":null}]}`)
