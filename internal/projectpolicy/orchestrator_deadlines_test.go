@@ -2,6 +2,7 @@ package projectpolicy
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -28,6 +29,20 @@ func TestOrchestratorDeadlinesDefaultsAndWritten(t *testing.T) {
 	}
 	if p, _, err := Decode(deadlinesNode(`{}`)); err != nil || p.OrchestratorDeadlines != nil {
 		t.Errorf("an empty block is not the absent one: %v %v", p, err)
+	}
+}
+
+func TestOrchestratorDeadlinesDaysAndOverflow(t *testing.T) {
+	p, _, err := Decode(deadlinesNode(`{"review":"1d"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.OrchestratorDeadlines.ReviewDeadline(); got != 24*time.Hour {
+		t.Errorf("1d read as %v", got)
+	}
+	var none *OrchestratorDeadlines
+	if got := none.RunningDeadline(math.MaxInt64); got != math.MaxInt64 {
+		t.Errorf("the sum overflowed: %v", got)
 	}
 }
 

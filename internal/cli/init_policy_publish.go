@@ -2031,10 +2031,6 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 		})
 		c.Pause = &pause
 	}
-	if p.OrchestratorDeadlines != nil {
-		deadlines := *p.OrchestratorDeadlines
-		c.OrchestratorDeadlines = &deadlines
-	}
 	if p.Crafts != nil {
 		crafts := *p.Crafts
 		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {

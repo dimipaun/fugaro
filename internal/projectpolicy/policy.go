@@ -109,6 +109,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -4553,12 +4554,16 @@ func (d *OrchestratorDeadlines) ReadyDeadline() time.Duration {
 }
 
 // RunningDeadline is how long an item may stay running, for a run whose own
-// time limit is limit.
+// time limit is limit; a sum past the largest duration is that duration.
 func (d *OrchestratorDeadlines) RunningDeadline(limit time.Duration) time.Duration {
-	if d == nil {
-		return limit + DefaultRunningGrace
+	grace := DefaultRunningGrace
+	if d != nil {
+		grace = deadline(d.Running, DefaultRunningGrace)
 	}
-	return limit + deadline(d.Running, DefaultRunningGrace)
+	if limit > math.MaxInt64-grace {
+		return math.MaxInt64
+	}
+	return limit + grace
 }
 
 // ReviewDeadline is how long an item may stay in review.
@@ -4578,7 +4583,7 @@ func (d *OrchestratorDeadlines) LandingDeadline() time.Duration {
 }
 
 func deadline(value string, def time.Duration) time.Duration {
-	if v, err := time.ParseDuration(value); err == nil && v > 0 {
+	if v, err := config.ParseDuration(value); err == nil && v > 0 {
 		return v
 	}
 	return def
@@ -4594,7 +4599,7 @@ func ValidOrchestratorDeadlines(d *OrchestratorDeadlines) error {
 		if m.value == "" {
 			continue
 		}
-		if v, err := time.ParseDuration(m.value); err != nil || v <= 0 {
+		if v, err := config.ParseDuration(m.value); err != nil || v <= 0 {
 			return fmt.Errorf("projectpolicy: orchestrator_deadlines.%s: %q is not a positive duration such as 15m", m.name, m.value)
 		}
 	}
