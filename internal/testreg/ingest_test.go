@@ -314,3 +314,38 @@ func TestIngestLegsMerge(t *testing.T) {
 		}
 	}
 }
+
+// The CI host is waited for so long and no longer: what was read by then is
+// counted, and a run that alone takes the whole time is remembered.
+func TestIngestReadTimeout(t *testing.T) {
+	ci := &fakeCI{runs: []CIRun{ciOf(1), ciOf(2)}, reports: map[int64]string{1: report("TestA"), 2: report("TestB")}}
+	in, s := ingestFixture(t, ci)
+	in.ReadTimeout = 50 * time.Millisecond
+	in.CI = slowCI{ci, 2}
+	if _, err := in.Run(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	if reg := load(t, s); !slices.Equal(reg.Ingested, []int64{1}) {
+		t.Fatalf("ingested = %v", reg.Ingested)
+	}
+	if _, err := in.Run(context.Background()); !errors.Is(err, ErrBadArtifact) {
+		t.Fatalf("err = %v", err)
+	}
+	if reg := load(t, s); !slices.Equal(reg.Ingested, []int64{1, 2}) || reg.LastFull.ID != 1 {
+		t.Fatalf("registry = %+v", reg)
+	}
+}
+
+// slowCI never answers for the artifacts of run slow.
+type slowCI struct {
+	*fakeCI
+	slow int64
+}
+
+func (s slowCI) Artifacts(ctx context.Context, id int64, prefix string) ([]Artifact, error) {
+	if id == s.slow {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return s.fakeCI.Artifacts(ctx, id, prefix)
+}

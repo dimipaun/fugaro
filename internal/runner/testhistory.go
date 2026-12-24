@@ -26,8 +26,7 @@ const maxHistoryCaseBytes = 64 << 20
 // and nothing here is trusted by this run. It waits at most recordWriteTimeout,
 // and a failure warns and no more.
 func (r *run) recordTestHistory(ctx context.Context) {
-	// A challenger arm repeats its pair's run; counting it would count twice.
-	if r.shadow || r.d.Bucket == nil || r.verifySettings == nil || !r.verifySettings.TestHistory {
+	if !r.keepsTestHistory() {
 		return
 	}
 	// Everything the goroutine needs is copied here: it may outlive this call.
@@ -39,7 +38,7 @@ func (r *run) recordTestHistory(ctx context.Context) {
 		root:     r.d.WorkDir,
 		redact:   func(s string) string { return agent.Redact(s, secrets) },
 		log:      r.d.Log,
-		store:    testreg.BucketStore{Bucket: r.d.Bucket, Slug: r.d.Store.Slug()},
+		store:    r.testStore(),
 		res:      testreg.RunResult{Run: r.rec.RunID, At: r.d.Now().UTC()},
 	}
 	if r.rec.PR != nil {
@@ -51,6 +50,9 @@ func (r *run) recordTestHistory(ctx context.Context) {
 		}
 	}
 	h.res.Selection, h.res.CostUSD, h.registry = r.testSelectionResult()
+	for _, m := range r.tests.misses {
+		h.res.Misses = append(h.res.Misses, testreg.Miss{Test: h.redact(m.Test), File: h.redact(m.File), From: m.From, To: m.To})
+	}
 	if h.res.Selection != nil {
 		for _, picks := range [][]testreg.Pick{h.res.Selection.Loop, h.res.Selection.End} {
 			for i := range picks {
@@ -125,7 +127,7 @@ func (h *testHistory) save(ctx context.Context) error {
 			h.split(rec, cases)
 		}
 	}
-	if len(runs) == 0 && h.res.Selection == nil {
+	if len(runs) == 0 && h.res.Selection == nil && len(h.res.Misses) == 0 {
 		return nil
 	}
 	files, unmapped := fileResults(h.root, runs)

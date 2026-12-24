@@ -225,6 +225,8 @@ func TestSelectionRun(t *testing.T) {
 	test := files["test.sh"] + ""
 	test = strings.Replace(test, "fails=\"\"\n", "[ -z \"$FUGARO_TEST_SELECTION\" ] || cp \"$FUGARO_TEST_SELECTION\" build.seen\nfails=\"\"\n", 1)
 	g := newGWFiles(t, cfg, "observe", "", map[string]string{"test.sh": test, "old_test.go": "package x\n", ".gitignore": files[".gitignore"] + "\nbuild.seen\n"},
+		// One call ranks, the other asks for summaries.
+		anthropicfake.MessageOK(sonnet, pricing.Usage{Input: 1000, Output: 40}),
 		anthropicfake.MessageOK(sonnet, pricing.Usage{Input: 1000, Output: 40}))
 	g.deps.Bucket = blobx.Wrap(g.bucket)
 	rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
@@ -238,7 +240,7 @@ func TestSelectionRun(t *testing.T) {
 		t.Fatalf("the command saw %q (%v)", seen, err)
 	}
 	i := slices.IndexFunc(rec.Stages, func(s runstore.StageTiming) bool { return s.Name == "test-selector" })
-	if i < 0 || rec.Stages[i].ModelUSD <= 0 || *rec.Stages[i].Calls != 1 {
+	if i < 0 || rec.Stages[i].ModelUSD <= 0 || *rec.Stages[i].Calls != 2 {
 		t.Errorf("stages = %+v", rec.Stages)
 	}
 	last := rec.Verify[len(rec.Verify)-1]

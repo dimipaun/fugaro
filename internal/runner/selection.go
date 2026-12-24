@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -24,7 +26,13 @@ const (
 	// selectorMaxTokens is the reply a call asks for where no craft says.
 	selectorMaxTokens = 16000
 	selectorTimeout   = 3 * time.Minute
+	// maxPreviousResult caps the previous run's tests.json.
+	maxPreviousResult = 16 << 20
 )
+
+// summaryGrace is how long the end of a run waits for its summaries, which only
+// a later run reads. A var so a test does not wait it out.
+var summaryGrace = time.Minute
 
 // testSelection is the run's budgeted test selection (docs/test-selector). Its
 // mutex is held across a selection, so selector calls are one at a time and
@@ -36,6 +44,19 @@ type testSelection struct {
 	key      string
 	last     *testreg.Selection
 	registry *testreg.Registry
+	// failed is the test files the previous run of this pull request failed.
+	failed []string
+	// misses is what the full CI this run read says no run selected.
+	misses []testreg.Miss
+	// ranked counts the calls that rank, which maxSelectorCalls bounds.
+	ranked int
+	// summaryMu is apart from mu, which a summary's model call holds: the run's
+	// end must be able to stop that call.
+	summaryMu sync.Mutex
+	// summarized closes when the run's one summary pass ends; nil before it.
+	summarized    chan struct{}
+	stopSummaries context.CancelFunc
+	ending        bool
 	// The selector's calls, for its stage row.
 	calls         int
 	started       time.Time
@@ -93,20 +114,24 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	if key := selectionKey(r.d.WorkDir, changed); t.last == nil || t.key != key {
 		if t.registry == nil {
 			t.registry = r.loadTestRegistry(ctx)
+			t.failed = r.previousFailures(ctx)
 		}
 		req := testreg.Request{
-			Dir: r.d.WorkDir, Changed: changed, Brief: r.spec.Task, Registry: *t.registry,
+			Dir: r.d.WorkDir, Changed: changed, Failed: t.failed, Brief: r.spec.Task, Registry: *t.registry,
 			LoopBudget: r.wf.TestSelection.LoopBudget.Duration, FinalBudget: r.wf.TestSelection.FinalBudget.Duration,
 		}
 		sel := testreg.Budgeted{}
 		if !t.closed {
-			sel.Model = r.selectorAsk
+			sel.Model = r.rankAsk
 		}
 		got, err := sel.Select(ctx, req)
 		if err != nil {
 			return whole(err.Error())
 		}
 		t.key, t.last = key, &got
+		if len(got.Shown) > 0 {
+			r.startSummaries(ctx, *t.registry, got)
+		}
 	}
 	picks := t.last.Loop
 	if end {
@@ -128,12 +153,89 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 	reg := testreg.Registry{}
 	if r.d.Bucket != nil {
 		var err error
-		if reg, err = (testreg.BucketStore{Bucket: r.d.Bucket, Slug: r.d.Store.Slug()}).Load(ctx); err != nil {
+		if reg, err = r.testStore().Load(ctx); err != nil {
 			r.d.Log.Warn("test registry not read; selecting without history", "err", safetext.OneLine(r.redact(err.Error())))
 			reg = testreg.Registry{}
 		}
 	}
 	return &reg
+}
+
+// previousFailures is the test files the run a follow-up continues failed. The
+// registry may not say so: a later run's failure of the same file replaces it.
+func (r *run) previousFailures(ctx context.Context) []string {
+	if r.d.Bucket == nil || r.spec.PreviousRun == "" {
+		return nil
+	}
+	res, err := r.testStore().ResultMax(ctx, r.spec.PreviousRun, maxPreviousResult)
+	if err != nil {
+		r.d.Log.Warn("the previous run's test results were not read; its failures are not preferred", "err", safetext.OneLine(r.redact(err.Error())))
+	}
+	if res == nil {
+		return nil
+	}
+	var failed []string
+	for _, f := range res.Files {
+		if f.Failed {
+			failed = append(failed, f.Path)
+		}
+	}
+	return failed
+}
+
+// startSummaries summarizes, once a run and beside its stages, the test files
+// the model was shown (D5014). The caller holds r.tests.mu.
+func (r *run) startSummaries(ctx context.Context, reg testreg.Registry, sel testreg.Selection) {
+	if !r.keepsTestHistory() {
+		return
+	}
+	var files []string
+	for _, p := range sel.End {
+		if p.Rule == 4 {
+			files = append(files, p.Path)
+		}
+	}
+	files = append(files, sel.Shown...)
+	// The stage whose verify asked may end first; the run's own end stops it.
+	ctx = context.WithoutCancel(ctx)
+	if r.runCtx != nil {
+		ctx = r.runCtx
+	}
+	t := &r.tests
+	t.summaryMu.Lock()
+	defer t.summaryMu.Unlock()
+	if t.summarized != nil || t.ending {
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	t.summarized, t.stopSummaries = done, cancel
+	go func() {
+		defer close(done)
+		defer cancel()
+		defer func() {
+			if p := recover(); p != nil {
+				r.d.Log.Warn("test summaries failed", "err", safetext.OneLine(r.redact(fmt.Sprint(p))))
+			}
+		}()
+		sums, err := testreg.Summarize(ctx, func(ctx context.Context, system, prompt string) (testreg.Answer, error) {
+			// One call at a time, and a selection waits for one at most.
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return testreg.Answer{}, err
+			}
+			return r.selectorAsk(ctx, system, prompt)
+		}, r.d.WorkDir, reg, files)
+		if err != nil {
+			r.d.Log.Warn("not every test file was summarized", "err", safetext.OneLine(r.redact(err.Error())))
+		}
+		wctx, stop := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+		defer stop()
+		if _, err := r.testStore().Fold(wctx, sums.Apply); err != nil {
+			r.d.Log.Warn("the test registry was not fully updated", "err", safetext.OneLine(r.redact(err.Error())))
+		}
+	}()
 }
 
 // selectionKey is the changed paths, each marked when it is a regular file: a
@@ -168,16 +270,23 @@ func (r *run) failedTestFiles() []string {
 	return out
 }
 
+// rankAsk is selectorAsk within the bound on a run's ranking calls.
+func (r *run) rankAsk(ctx context.Context, system, prompt string) (testreg.Answer, error) {
+	if r.tests.ranked >= maxSelectorCalls {
+		r.d.Log.Warn("the run's selector calls are used up; selecting by rules 1-3")
+		return testreg.Answer{}, errSelector
+	}
+	r.tests.ranked++
+	return r.selectorAsk(ctx, system, prompt)
+}
+
 // selectorAsk is the selector's testreg.Model. The caller holds r.tests.mu.
 func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.Answer, error) {
 	refused := func(why string) (testreg.Answer, error) {
-		r.d.Log.Warn("the test selector's model call did not run; selecting by rules 1-3", "err", safetext.OneLine(r.redact(why)))
+		r.d.Log.Warn("the test selector's model call did not run", "err", safetext.OneLine(r.redact(why)))
 		return testreg.Answer{}, errSelector
 	}
 	t := &r.tests
-	if t.calls >= maxSelectorCalls {
-		return refused("the run's selector calls are used up")
-	}
 	if r.haltValue() != nil {
 		return refused("the run is halted")
 	}
@@ -202,6 +311,9 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 	t.took += r.d.Now().Sub(start)
 	t.usd += answer.USD
 	t.notional += answer.NotionalUSD
+	if errors.Is(err, errNoAnswer) {
+		return testreg.Answer{CostUSD: answer.USD}, fmt.Errorf("%w: %w", testreg.ErrUnusableAnswer, err)
+	}
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -212,6 +324,18 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 // adds the selector's stage row. The gateway is closed once, so it runs once.
 func (r *run) closeTestSelection() {
 	t := &r.tests
+	t.summaryMu.Lock()
+	t.ending = true
+	done, stop := t.summarized, t.stopSummaries
+	t.summaryMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(summaryGrace):
+			stop()
+			<-done
+		}
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.closed = true

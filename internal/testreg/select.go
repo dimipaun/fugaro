@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -41,6 +43,8 @@ const (
 // Budgeted is the Selector of spec section 2. A nil Model selects by rules 1-3.
 type Budgeted struct{ Model Model }
 
+var _ Selector = Budgeted{}
+
 type candidate struct {
 	Pick
 	likelihood float64
@@ -68,6 +72,12 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 	files, err := testFiles(req.Dir, req.Registry)
 	if err != nil {
 		return Selection{}, err
+	}
+	for _, f := range req.Failed {
+		// A registry that lost it, or never had it, does not hide it.
+		if reportedFile(req.Dir, f) == f {
+			files[f] = true
+		}
 	}
 	sel := Selection{Total: len(files)}
 	cost := costs(req.Registry)
@@ -103,6 +113,10 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 			take(2, f, 1, "beside "+s)
 		}
 	}
+	for _, f := range req.Failed {
+		// Ahead of every count of changed files.
+		take(3, path.Clean(f), math.MaxInt32, "failed in this pull request's previous run")
+	}
 	for _, f := range all {
 		last := req.Registry.Files[f].LastFailure
 		if last == nil {
@@ -126,10 +140,11 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 				rest = append(rest, f)
 			}
 		}
-		picks, spent, err := b.rank(ctx, req, changed, rest)
+		picks, shown, spent, err := b.rank(ctx, req, changed, rest)
 		sel.CostUSD = spent
 		// A failed or refused call leaves rules 1-3 (D5007).
 		if err == nil {
+			sel.Shown = shown
 			for _, p := range picks {
 				take(4, p.Path, p.Likelihood, p.Reason)
 			}
@@ -201,7 +216,7 @@ const rankSystem = preamble + `Answer with only {"picks":[{"path":"...","likelih
 
 // rank walks the tree: with more files than one call takes, the model first
 // opens directories, then ranks their files a batch at a time.
-func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string) (picks []modelPick, cost float64, err error) {
+func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string) (picks []modelPick, shown []string, cost float64, err error) {
 	prompt := modelPrompt{Brief: truncate(req.Brief, maxBrief), Changed: changed[:min(len(changed), maxPromptChanged)]}
 	ask := func(system string, p modelPrompt, answer any) error {
 		spent, err := ask(ctx, b.Model, system, p, answer)
@@ -216,9 +231,9 @@ func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string
 		}
 		p := prompt
 		for _, d := range slices.Sorted(maps.Keys(byDir)) {
-			row := promptDir{Dir: d, Summary: truncate(req.Registry.Dirs[d].Text, maxText), Files: len(byDir[d])}
+			row := promptDir{Dir: d, Summary: clean(req.Registry.Dirs[d].Text), Files: len(byDir[d])}
 			if area, _, nested := strings.Cut(d, "/"); nested {
-				row.Area = truncate(req.Registry.Dirs[area].Text, maxText)
+				row.Area = clean(req.Registry.Dirs[area].Text)
 			}
 			p.Dirs = append(p.Dirs, row)
 		}
@@ -226,7 +241,7 @@ func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string
 			Dirs []string `json:"dirs"`
 		}
 		if err := ask(openSystem, p, &open); err != nil {
-			return nil, cost, err
+			return nil, nil, cost, err
 		}
 		files = nil
 		for _, d := range open.Dirs {
@@ -238,24 +253,26 @@ func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string
 	files = files[:min(len(files), batchSize*maxBatches)]
 	for batch := range slices.Chunk(files, batchSize) {
 		p := prompt
-		shown := map[string]bool{}
+		listed := map[string]bool{}
 		for _, f := range batch {
-			shown[f] = true
+			listed[f] = true
 			e := req.Registry.Files[f]
 			row := promptRow{Path: f, Tests: names(req.Dir, f, e)}
 			if e.Summary != nil && e.Summary.Hash == e.Hash {
-				row.Summary = truncate(e.Summary.Text, maxText)
+				row.Summary = clean(e.Summary.Text)
 			}
 			p.Files = append(p.Files, row)
 		}
 		var ans struct {
 			Picks []modelPick `json:"picks"`
 		}
-		if err := ask(rankSystem, p, &ans); err != nil {
-			return nil, cost, err
+		if err := ask(rankSystem, p, &ans); errors.Is(err, ErrUnusableAnswer) {
+			continue
+		} else if err != nil {
+			return nil, nil, cost, err
 		}
 		for _, pick := range ans.Picks {
-			if shown[pick.Path] && pick.Likelihood > 0 {
+			if listed[pick.Path] && pick.Likelihood > 0 {
 				pick.Likelihood = min(pick.Likelihood, 1)
 				picks = append(picks, pick)
 			}
@@ -263,7 +280,7 @@ func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string
 	}
 	// A path listed twice keeps its highest likelihood.
 	slices.SortStableFunc(picks, func(a, b modelPick) int { return cmp.Compare(b.Likelihood, a.Likelihood) })
-	return picks, cost, nil
+	return picks, files, cost, nil
 }
 
 // ask sends prompt as JSON and decodes the JSON object the model answers with.
@@ -280,9 +297,12 @@ func ask(ctx context.Context, model Model, system string, prompt, answer any) (f
 	// Models wrap JSON in a fence or a sentence.
 	from, to := strings.Index(a.Text, "{"), strings.LastIndex(a.Text, "}")
 	if from < 0 || to < from {
-		return a.CostUSD, errors.New("the selector's answer holds no JSON object")
+		return a.CostUSD, fmt.Errorf("%w: it holds no JSON object", ErrUnusableAnswer)
 	}
-	return a.CostUSD, json.Unmarshal([]byte(a.Text[from:to+1]), answer)
+	if err := json.Unmarshal([]byte(a.Text[from:to+1]), answer); err != nil {
+		return a.CostUSD, fmt.Errorf("%w: %w", ErrUnusableAnswer, err)
+	}
+	return a.CostUSD, nil
 }
 
 func names(root, file string, e Entry) []string {

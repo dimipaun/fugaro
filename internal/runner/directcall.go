@@ -31,6 +31,9 @@ const selectorStage = "test-selector"
 
 var errSelector = errors.New("the test selector's model call did not answer")
 
+// errNoAnswer marks a call the model answered with nothing to read.
+var errNoAnswer = errors.New("no usable answer")
+
 // DirectCall makes one model call through this run's own gateway, with no tools
 // and no agent: the shape a registered step's own call takes (stephook.go).
 // Everything a stage gets from the runner's machinery is here — the gateway
@@ -198,7 +201,7 @@ func (r *run) messages(ctx context.Context, base, token string, req StepCall, ma
 		return StepAnswer{}, r.redactErr(err)
 	}
 	if len(raw) > maxAnswerBytes {
-		return StepAnswer{}, fmt.Errorf("the model's answer is over %d bytes", maxAnswerBytes)
+		return StepAnswer{}, fmt.Errorf("%w: the model's answer is over %d bytes", errNoAnswer, maxAnswerBytes)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return StepAnswer{}, fmt.Errorf("the model call was refused (%s): %s", resp.Status, r.redact(answerError(raw)))
@@ -220,7 +223,7 @@ func (r *run) messages(ctx context.Context, base, token string, req StepCall, ma
 		}
 	}
 	if strings.TrimSpace(b.String()) == "" {
-		return StepAnswer{}, fmt.Errorf("the model's answer carries no text (stop reason %q)", out.StopReason)
+		return StepAnswer{}, fmt.Errorf("%w: the model's answer carries no text (stop reason %q)", errNoAnswer, out.StopReason)
 	}
 	return StepAnswer{Text: b.String()}, nil
 }
