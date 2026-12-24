@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/testreg"
@@ -24,7 +27,13 @@ const (
 	// selectorMaxTokens is the reply a call asks for where no craft says.
 	selectorMaxTokens = 16000
 	selectorTimeout   = 3 * time.Minute
+	// maxPreviousResult caps the previous run's tests.json.
+	maxPreviousResult = 16 << 20
 )
+
+// summaryGrace is how long the end of a run waits for its summaries, which only
+// a later run reads. A var so a test does not wait it out.
+var summaryGrace = time.Minute
 
 // testSelection is the run's budgeted test selection (docs/test-selector). Its
 // mutex is held across a selection, so selector calls are one at a time and
@@ -36,6 +45,24 @@ type testSelection struct {
 	key      string
 	last     *testreg.Selection
 	registry *testreg.Registry
+	// failed is the test files the runs this one continues last failed.
+	failed []string
+	// failedRead is whether all of them were read; failedUnread is why not.
+	failedRead   bool
+	failedUnread error
+	// unplaced is whether they also failed something no test file is known for.
+	unplaced bool
+	// misses is what the full CI this run read says no run selected.
+	misses []testreg.Miss
+	// ranked counts the calls that rank, which maxSelectorCalls bounds.
+	ranked int
+	// summaryMu is apart from mu, which a summary's model call holds: the run's
+	// end must be able to stop that call.
+	summaryMu sync.Mutex
+	// summarized closes when the run's one summary pass ends; nil before it.
+	summarized    chan struct{}
+	stopSummaries context.CancelFunc
+	ending        bool
 	// The selector's calls, for its stage row.
 	calls         int
 	started       time.Time
@@ -90,23 +117,33 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	t := &r.tests
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.failedRead {
+		t.failed, t.unplaced, t.failedUnread = r.previousFailures(ctx)
+		t.failedRead = t.failedUnread == nil
+		if t.failedUnread != nil {
+			r.d.Log.Warn("an earlier run's test results were not read; this run cannot end ready", "err", safetext.OneLine(r.redact(t.failedUnread.Error())))
+		}
+	}
 	if key := selectionKey(r.d.WorkDir, changed); t.last == nil || t.key != key {
 		if t.registry == nil {
 			t.registry = r.loadTestRegistry(ctx)
 		}
 		req := testreg.Request{
-			Dir: r.d.WorkDir, Changed: changed, Brief: r.spec.Task, Registry: *t.registry,
+			Dir: r.d.WorkDir, Changed: changed, Failed: t.failed, Brief: r.spec.Task, Registry: *t.registry,
 			LoopBudget: r.wf.TestSelection.LoopBudget.Duration, FinalBudget: r.wf.TestSelection.FinalBudget.Duration,
 		}
 		sel := testreg.Budgeted{}
 		if !t.closed {
-			sel.Model = r.selectorAsk
+			sel.Model = r.rankAsk
 		}
 		got, err := sel.Select(ctx, req)
 		if err != nil {
 			return whole(err.Error())
 		}
 		t.key, t.last = key, &got
+		if len(got.Shown) > 0 {
+			r.startSummaries(ctx, *t.registry, got)
+		}
 	}
 	picks := t.last.Loop
 	if end {
@@ -121,6 +158,13 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	for _, f := range r.failedTestFiles() {
 		files[f] = true
 	}
+	// Nor would anything say an earlier run's failure is fixed: neither the
+	// budget nor a flaky mark (D5011) drops it, as for this run's own.
+	for _, f := range t.failed {
+		if testreg.InCheckout(r.d.WorkDir, f) {
+			files[f] = true
+		}
+	}
 	return &verify.TestSelection{Files: slices.Sorted(maps.Keys(files)), Total: max(t.last.Total, len(files)), End: end}
 }
 
@@ -128,12 +172,206 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 	reg := testreg.Registry{}
 	if r.d.Bucket != nil {
 		var err error
-		if reg, err = (testreg.BucketStore{Bucket: r.d.Bucket, Slug: r.d.Store.Slug()}).Load(ctx); err != nil {
+		if reg, err = r.testStore().Load(ctx); err != nil {
 			r.d.Log.Warn("test registry not read; selecting without history", "err", safetext.OneLine(r.redact(err.Error())))
 			reg = testreg.Registry{}
 		}
 	}
 	return &reg
+}
+
+// previousFailures is the test files the runs this one continues failed, by the
+// newest result of each. The registry may not say so: a later run's failure of
+// the same file replaces it. unplaced is whether one ended on a failure no file
+// is known for. With an error it is what was read before it.
+func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced bool, err error) {
+	if r.d.Bucket == nil {
+		return nil, false, nil
+	}
+	newest := map[string]bool{}
+	id := r.spec.PreviousRun
+	// shortcut: a failure more than publishChainDepth runs back is not seen;
+	// carry failures forward in tests.json if chains get that long.
+	for n := 0; id != "" && err == nil && n < publishChainDepth; n++ {
+		var res *testreg.RunResult
+		if res, err = r.testStore().ResultMax(ctx, id, maxPreviousResult); err != nil {
+			break
+		}
+		if res != nil {
+			unplaced = unplaced || res.Unplaced
+			for _, f := range res.Files {
+				if _, ok := newest[f.Path]; !ok {
+					newest[f.Path] = f.Failed || slices.Contains(res.Failing, f.Path)
+				}
+			}
+			// The cases of the last verify may not have been kept.
+			for _, f := range res.Failing {
+				if _, ok := newest[f]; !ok {
+					newest[f] = true
+				}
+			}
+		}
+		var rec *runstore.Record
+		rec, err = r.d.Store.Sibling(id).ReadRecord(ctx)
+		id = ""
+		switch {
+		case errors.Is(err, runstore.ErrNotFound):
+			// It had one when it was followed: deleted, its results with it.
+			err = nil
+		case err == nil:
+			passed, whole, ran := lastTestVerify(rec.Verify)
+			if passed && whole {
+				// Nothing the runs before it failed is still failing. A selected
+				// pass does not say so: it may have run none of it.
+				break
+			}
+			if res == nil && ran && !passed {
+				unplaced = true
+			}
+			if rec.FollowUp != nil {
+				id = rec.FollowUp.PreviousRun
+			}
+		}
+	}
+	maps.DeleteFunc(newest, func(_ string, failed bool) bool { return !failed })
+	return slices.Sorted(maps.Keys(newest)), unplaced, err
+}
+
+// lastTestVerify says how the last test verify a run's own records hold ended,
+// and whether it was of the whole command. A rerun of the failed tests is the
+// end of the verify it completes.
+func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
+	selected := false
+	for _, v := range records {
+		if v.Kind != verify.KindTest || !v.Runner {
+			continue
+		}
+		selected = selected || v.TestSelection != nil
+		if !v.Rerun {
+			// Between rounds the failures alone run again, and a verify since a
+			// selected pass measures from a commit that was not whole.
+			whole = v.TestSelection == nil && v.ScopeFilter == "" && v.Scope != verify.ScopeFailed &&
+				!(v.Scope == verify.ScopeSince && selected)
+		}
+		passed, ran = v.Passed, true
+	}
+	return passed, whole, ran
+}
+
+// lastFailures is the test files the run's last test verify failed, and whether
+// it failed something no test file holds: a build, a timeout, or a report that
+// names no file.
+func (r *run) lastFailures() (files []string, unplaced bool) {
+	byID := map[string]verify.TestCase{}
+	for _, v := range r.runnerVerifyRecords() {
+		if v.Kind != verify.KindTest {
+			continue
+		}
+		for _, c := range v.FailedCases {
+			byID[c.ID] = c
+		}
+		files, unplaced = nil, false
+		if v.Passed {
+			continue
+		}
+		// A failure a rerun did not report again is in Failed alone.
+		cases := slices.Clone(v.FailedCases)
+		for _, id := range v.Failed {
+			if !slices.ContainsFunc(cases, func(c verify.TestCase) bool { return c.ID == id }) {
+				c, ok := byID[id]
+				if !ok {
+					c = verify.TestCase{ID: id}
+				}
+				cases = append(cases, c)
+			}
+		}
+		placed, missing := testreg.MapCases(r.d.WorkDir, cases)
+		unplaced = v.TimedOut || missing > 0 || len(cases) == 0
+		for _, f := range slices.Sorted(maps.Keys(placed)) {
+			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") {
+				// A report's `file` may name the source under test.
+				unplaced = true
+				continue
+			}
+			files = append(files, f)
+		}
+	}
+	return files, unplaced
+}
+
+// applyLostFailures keeps a run a draft when an earlier run's failures could
+// not be read or are in no known file: its selection may never have run them.
+func (r *run) applyLostFailures(dec Decision) Decision {
+	r.tests.mu.Lock()
+	defer r.tests.mu.Unlock()
+	if !dec.Ready {
+		return dec
+	}
+	if _, whole, _ := lastTestVerify(r.runnerVerifyRecords()); whole {
+		return dec
+	}
+	switch {
+	case r.tests.failedUnread != nil:
+		return blockedDecision(ReasonUnreadFailures, failure.Unclassified)
+	case r.tests.unplaced:
+		return blockedDecision(ReasonUnplacedFailures, failure.Unclassified)
+	}
+	return dec
+}
+
+// startSummaries summarizes, once a run and beside its stages, the test files
+// the model was shown (D5014). The caller holds r.tests.mu.
+func (r *run) startSummaries(ctx context.Context, reg testreg.Registry, sel testreg.Selection) {
+	if !r.keepsTestHistory() {
+		return
+	}
+	var files []string
+	for _, p := range sel.End {
+		if p.Rule == 4 {
+			files = append(files, p.Path)
+		}
+	}
+	files = append(files, sel.Shown...)
+	// The stage whose verify asked may end first; the run's own end stops it.
+	ctx = context.WithoutCancel(ctx)
+	if r.runCtx != nil {
+		ctx = r.runCtx
+	}
+	t := &r.tests
+	t.summaryMu.Lock()
+	defer t.summaryMu.Unlock()
+	if t.summarized != nil || t.ending {
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	t.summarized, t.stopSummaries = done, cancel
+	go func() {
+		defer close(done)
+		defer cancel()
+		defer func() {
+			if p := recover(); p != nil {
+				r.d.Log.Warn("test summaries failed", "err", safetext.OneLine(r.redact(fmt.Sprint(p))))
+			}
+		}()
+		sums, err := testreg.Summarize(ctx, func(ctx context.Context, system, prompt string) (testreg.Answer, error) {
+			// One call at a time, and a selection waits for one at most.
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return testreg.Answer{}, err
+			}
+			return r.selectorAsk(ctx, system, prompt)
+		}, r.d.WorkDir, reg, files)
+		if err != nil {
+			r.d.Log.Warn("not every test file was summarized", "err", safetext.OneLine(r.redact(err.Error())))
+		}
+		wctx, stop := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
+		defer stop()
+		if _, err := r.testStore().Fold(wctx, sums.Apply); err != nil {
+			r.d.Log.Warn("the test registry was not fully updated", "err", safetext.OneLine(r.redact(err.Error())))
+		}
+	}()
 }
 
 // selectionKey is the changed paths, each marked when it is a regular file: a
@@ -168,16 +406,23 @@ func (r *run) failedTestFiles() []string {
 	return out
 }
 
+// rankAsk is selectorAsk within the bound on a run's ranking calls.
+func (r *run) rankAsk(ctx context.Context, system, prompt string) (testreg.Answer, error) {
+	if r.tests.ranked >= maxSelectorCalls {
+		r.d.Log.Warn("the run's selector calls are used up; selecting by rules 1-3")
+		return testreg.Answer{}, errSelector
+	}
+	r.tests.ranked++
+	return r.selectorAsk(ctx, system, prompt)
+}
+
 // selectorAsk is the selector's testreg.Model. The caller holds r.tests.mu.
 func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.Answer, error) {
 	refused := func(why string) (testreg.Answer, error) {
-		r.d.Log.Warn("the test selector's model call did not run; selecting by rules 1-3", "err", safetext.OneLine(r.redact(why)))
+		r.d.Log.Warn("the test selector's model call did not run", "err", safetext.OneLine(r.redact(why)))
 		return testreg.Answer{}, errSelector
 	}
 	t := &r.tests
-	if t.calls >= maxSelectorCalls {
-		return refused("the run's selector calls are used up")
-	}
 	if r.haltValue() != nil {
 		return refused("the run is halted")
 	}
@@ -202,6 +447,9 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 	t.took += r.d.Now().Sub(start)
 	t.usd += answer.USD
 	t.notional += answer.NotionalUSD
+	if errors.Is(err, errNoAnswer) {
+		return testreg.Answer{CostUSD: answer.USD}, fmt.Errorf("%w: %w", testreg.ErrUnusableAnswer, err)
+	}
 	if err != nil {
 		return refused(err.Error())
 	}
@@ -212,6 +460,18 @@ func (r *run) selectorAsk(ctx context.Context, system, prompt string) (testreg.A
 // adds the selector's stage row. The gateway is closed once, so it runs once.
 func (r *run) closeTestSelection() {
 	t := &r.tests
+	t.summaryMu.Lock()
+	t.ending = true
+	done, stop := t.summarized, t.stopSummaries
+	t.summaryMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(summaryGrace):
+			stop()
+			<-done
+		}
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.closed = true

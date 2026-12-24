@@ -147,3 +147,40 @@ func TestSummarizeSymlink(t *testing.T) {
 		t.Errorf("asked %v, registry %+v", asked, reg.Files)
 	}
 }
+
+// An unusable answer costs its own batch, and a summary another run wrote is
+// cleaned before it is used again.
+func TestSummarizeUnusableAndReused(t *testing.T) {
+	var files []string
+	for i := range summaryBatch + 1 {
+		files = append(files, fmt.Sprintf("a/f%03d_test.go", i))
+	}
+	root := checkout(t, append(files, "a/reused_test.go")...)
+	for _, f := range files {
+		write(t, root, f, f)
+	}
+	var asked []string
+	var reg Registry
+	summarize(t, summarizer(&asked), root, &reg, "a/reused_test.go")
+	e := reg.Files["a/reused_test.go"]
+	e.Summary.Text = "one\x1b\ntwo"
+	write(t, root, "a/copy_test.go", "package p\n")
+
+	good, calls := summarizer(&asked), 0
+	s, err := Summarize(context.Background(), func(ctx context.Context, system, prompt string) (Answer, error) {
+		if calls++; calls == 1 {
+			return Answer{Text: "sorry", CostUSD: 0.5}, nil
+		}
+		return good(ctx, system, prompt)
+	}, root, reg, append(files, "a/copy_test.go"))
+	if !errors.Is(err, ErrUnusableAnswer) {
+		t.Fatalf("err = %v", err)
+	}
+	s.Apply(&reg)
+	if reg.Files[files[0]].Summary != nil || reg.Files[files[summaryBatch]].Summary == nil {
+		t.Error("the unusable batch was not the only one lost")
+	}
+	if got := reg.Files["a/copy_test.go"].Summary.Text; got != "one two" {
+		t.Errorf("reused summary = %q", got)
+	}
+}

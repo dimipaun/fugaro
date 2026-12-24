@@ -87,7 +87,8 @@ type dirRow struct {
 // directories and areas holding them. Call it once a run. A file it does not
 // summarize stays selectable.
 //
-// On an error, a refused budget included, what was made before it is returned.
+// On an error, a refused budget included, what was made is returned with it. An
+// unusable answer costs its own batch only.
 func Summarize(ctx context.Context, model Model, root string, reg Registry, files []string) (Summaries, error) {
 	out := Summaries{files: map[string]Entry{}, dirs: map[string]Summary{}}
 	rt, err := os.OpenRoot(root)
@@ -99,7 +100,10 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 	known := map[string]string{} // content hash to summary text
 	for _, e := range reg.Files {
 		if e.Summary != nil {
-			known[e.Summary.Hash] = e.Summary.Text
+			// Another run wrote it, so it is cleaned like an answer.
+			if text := clean(e.Summary.Text); text != "" {
+				known[e.Summary.Hash] = text
+			}
 		}
 	}
 
@@ -133,7 +137,7 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 			queued[e.Hash] = append(queued[e.Hash], f)
 		} else if len(rows) < maxSummarized {
 			queued[e.Hash] = []string{f}
-			rows = append(rows, sourceRow{Path: f, Tests: e.Names, Source: truncate(string(src), maxExcerpt)})
+			rows = append(rows, sourceRow{Path: f, Tests: e.Names, Source: strings.ToValidUTF8(string(src[:min(len(src), maxExcerpt)]), "")})
 		}
 		out.files[f] = e
 	}
@@ -150,9 +154,13 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 		return ans.Summaries, err
 	}
 
+	var unusable []error
 	for batch := range slices.Chunk(rows, summaryBatch) {
 		got, err := call(fileSystem, map[string]any{"test_files": batch})
-		if err != nil {
+		if errors.Is(err, ErrUnusableAnswer) {
+			unusable = append(unusable, err)
+			continue
+		} else if err != nil {
 			return out, err
 		}
 		for _, r := range batch {
@@ -173,7 +181,7 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 	current := map[string]string{}
 	for f, e := range reg.Files {
 		if e.Summary != nil && e.Summary.Hash == e.Hash {
-			current[f] = e.Summary.Text
+			current[f] = clean(e.Summary.Text)
 		}
 	}
 	for f, e := range out.files {
@@ -203,7 +211,7 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 		for _, f := range all {
 			// "." is the root's own files, not an area over everything.
 			if len(row.Files) < maxDirFiles && (path.Dir(f) == d || d != "." && !strings.Contains(d, "/") && strings.HasPrefix(f, d+"/")) {
-				row.Files = append(row.Files, f+": "+truncate(current[f], maxText))
+				row.Files = append(row.Files, f+": "+current[f])
 			}
 		}
 		sum := sha256.Sum256([]byte(strings.Join(row.Files, "\n")))
@@ -215,7 +223,10 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 	}
 	for batch := range slices.Chunk(stale, summaryBatch) {
 		got, err := call(dirSystem, map[string]any{"directories": batch})
-		if err != nil {
+		if errors.Is(err, ErrUnusableAnswer) {
+			unusable = append(unusable, err)
+			continue
+		} else if err != nil {
 			return out, err
 		}
 		for _, r := range batch {
@@ -224,7 +235,7 @@ func Summarize(ctx context.Context, model Model, root string, reg Registry, file
 			}
 		}
 	}
-	return out, nil
+	return out, errors.Join(unusable...)
 }
 
 // readSource reads a regular file of the checkout, reached through no symlink.

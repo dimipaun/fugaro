@@ -185,6 +185,14 @@ const ReasonNoVerifiedTest = "no verified test run on the final commit"
 // runner returned in this process.
 const ReasonNoFinalVerify = "the run's own final verify did not run"
 
+// ReasonUnreadFailures is the reason of a follow-up that selected its tests
+// without knowing which ones the runs before it failed (applyLostFailures).
+const ReasonUnreadFailures = "an earlier run's test results could not be read, so its failed tests may not have run again"
+
+// ReasonUnplacedFailures is the reason of a follow-up of a run that ended on a
+// failure no test file is known for (applyLostFailures).
+const ReasonUnplacedFailures = "an earlier run's test failure names no test file, so nothing shows it is fixed: check it and mark the pull request ready"
+
 // ReasonVerifyTimeout is Decide's reason when the final commit's test verify
 // was still running when its own clock ran out. Its class is verify_timeout
 // (failure.ClassForVerify), and the sentence says the suite did not finish

@@ -1295,6 +1295,8 @@ probe account carries predefined grants only).
 | 1623 | **The daemon merges a ready Bitbucket pull request** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1623" below; **you** run it, at your own terminal, on project `fugaro`, on `edgeappinc/fugarosandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
 | 1624 | **A pull request that is not ready moves on with no command: the judge picks the move and the daemon launches it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1624" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Up to five runs and the judge's. **OWNER-RUN, NOT RUN.** |
 | 1625 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1625" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
+| 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -30755,3 +30757,42 @@ rm -f /tmp/check1625.id
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1700: a run reads full CI with only `actions: read` (a sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **I1**, U1. **Owner-run**, after the release carrying test selection and `fugaro update`. It launches **one paid run**.
+
+**Setup**, once, on the sandbox repository:
+
+1. In the GitHub App's settings set **Actions** to **Read-only**, then accept the request on the installation. `fugaro doctor --check-github-app` then names no missing Actions permission.
+2. Give the repository a workflow, dispatched on `main`, that uploads its JUnit report as an artifact named `fugaro-junit-all`, and run it once on `main`.
+3. On `main`, set `test_selection: { full_ci: { workflow: <that file's name> } }` on the workflow in `fugaro.yaml`.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1700.sh --checkout /Users/dimi/git.lattica/fugarosandbox2 --dry-run   # calls NOTHING
+git -C /Users/dimi/git.lattica/fugarosandbox2 fetch origin
+bash scripts/live-checks/check1700.sh --checkout /Users/dimi/git.lattica/fugarosandbox2
+```
+
+**Passes when** the run's log says `full CI read into the test registry` and the registry holds a full CI run. It refuses `belong`, `edge-devel-dimi`, `edgeappinc` and a coding agent's session. The block ends `CHECK 1700 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1700_test.sh`, run by `go test ./scripts`.
+
+## Check 1701: a run folds and deletes test history (a sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **I1**, U2. **Owner-run**, right after Check 1700, whose run leaves the history this one folds. It launches **one paid run**.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugarosandbox2 --dry-run   # calls NOTHING
+bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugarosandbox2
+```
+
+**Passes when** every run pending at the launch is in the registry, its pending file is gone, and the new run left its own. It refuses what Check 1700 refuses, and its block ends the same way.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1701_test.sh`, run by `go test ./scripts`.

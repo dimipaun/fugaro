@@ -1,7 +1,6 @@
 package testreg
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -59,25 +58,5 @@ func TestStoredJSONNames(t *testing.T) {
 		if err != nil || string(want) != string(got)+"\n" {
 			t.Errorf("%s differs (%v); got:\n%s", name, err, got)
 		}
-	}
-}
-
-func TestStubsReturnEmpty(t *testing.T) {
-	ctx := context.Background()
-	var store Store = StubStore{}
-	var selector Selector = StubSelector{}
-	called := false
-	reg, err := store.Fold(ctx, func(*Registry) { called = true })
-	if err != nil || called || !reflect.DeepEqual(reg, Registry{}) {
-		t.Errorf("Fold = %+v, %v, edit called %v", reg, err, called)
-	}
-	if reg, err := store.Load(ctx); err != nil || !reflect.DeepEqual(reg, Registry{}) {
-		t.Errorf("Load = %+v, %v", reg, err)
-	}
-	if err := store.Record(ctx, RunResult{}); err != nil {
-		t.Error(err)
-	}
-	if sel, err := selector.Select(ctx, Request{}); err != nil || !reflect.DeepEqual(sel, Selection{}) {
-		t.Errorf("Select = %+v, %v", sel, err)
 	}
 }

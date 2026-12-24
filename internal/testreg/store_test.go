@@ -211,11 +211,14 @@ func TestFoldBounds(t *testing.T) {
 func TestFoldLargeRegistryWithoutGenerations(t *testing.T) {
 	ctx := context.Background()
 	s := BucketStore{Bucket: blobx.Wrap(memblob.OpenBucket(nil)), Slug: "repo"}
-	big := strings.Repeat("x", 2*blobx.MaxReadBytes)
+	var files []FileResult
+	for i := range 2 * blobx.MaxReadBytes / 1000 {
+		files = append(files, FileResult{Path: fmt.Sprintf("%01000d", i)})
+	}
 	for i := range 2 {
-		record(t, s, fmt.Sprint("r", i), FileResult{Path: big})
+		record(t, s, fmt.Sprint("r", i), files...)
 		reg, err := s.Fold(ctx, nil)
-		if err != nil || reg.Files[big].Runs != i+1 {
+		if err != nil || reg.Files[files[0].Path].Runs != i+1 {
 			t.Fatalf("fold %d: %v", i, err)
 		}
 	}
@@ -294,5 +297,54 @@ func TestFoldBatchLimit(t *testing.T) {
 		if err != nil || reg.Files["a_test.go"].Runs != want.runs || len(pendingKeys(t, s)) != want.left {
 			t.Fatalf("want %+v: runs %d, %v", want, reg.Files["a_test.go"].Runs, err)
 		}
+	}
+}
+
+// Pending files are written by agents: neither a key nor a path may carry
+// control characters into a log or the registry.
+func TestFoldUntrustedNames(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	record(t, s, "r1", FileResult{Path: "a\x1b[2J_test.go"}, FileResult{Path: strings.Repeat("x", maxPath+1)}, FileResult{Path: "a_test.go"})
+	if err := s.Bucket.Put(ctx, s.pendingPrefix()+"r2\x1b[2J.json", []byte("{"), "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := s.Fold(ctx, nil)
+	if err == nil || strings.Contains(err.Error(), "\x1b") {
+		t.Errorf("err = %q", err)
+	}
+	if len(reg.Files) != 1 || reg.Files["a_test.go"].Runs != 1 {
+		t.Errorf("files = %v", reg.Files)
+	}
+}
+
+// Deleted files are kept up to a cap, and the least seen go first; a file of
+// the checkout always stays.
+func TestPrune(t *testing.T) {
+	root := checkout(t, "here_test.go")
+	reg := Registry{Files: map[string]Entry{"here_test.go": {}, "seen_test.go": {Runs: 9}}, Dirs: map[string]Summary{".": {}}}
+	for i := range maxGone + 5 {
+		reg.Files[fmt.Sprintf("gone/%d_test.go", i)] = Entry{Runs: 1}
+		reg.Dirs[fmt.Sprint("gone", i)] = Summary{}
+	}
+	Prune(&reg, root)
+	if _, ok := reg.Files["here_test.go"]; !ok || len(reg.Files) != maxGone+1 || reg.Files["seen_test.go"].Runs != 9 {
+		t.Errorf("%d files left", len(reg.Files))
+	}
+	if len(reg.Dirs) != 1 {
+		t.Errorf("%d directories left", len(reg.Dirs))
+	}
+}
+
+func TestResultMissingAs403(t *testing.T) {
+	ctx := context.Background()
+	g, s := gcsStore(t)
+	g.AnswerMissingAs403(bucket, "runs/")
+	if res, err := s.Result(ctx, "r1"); res != nil || err != nil {
+		t.Errorf("missing: %+v, %v", res, err)
+	}
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	if res, err := s.Result(ctx, "r1"); err != nil || len(res.Files) != 1 {
+		t.Errorf("present: %+v, %v", res, err)
 	}
 }

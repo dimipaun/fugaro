@@ -28,7 +28,7 @@ func (s BucketStore) Result(ctx context.Context, run string) (*RunResult, error)
 // ResultMax is Result with the reader's own size cap.
 func (s BucketStore) ResultMax(ctx context.Context, run string, limit int) (*RunResult, error) {
 	key := "runs/" + s.Slug + "/" + run + "/tests.json"
-	data, _, err := s.Bucket.ReadMaxStrict(ctx, key, limit)
+	data, _, err := s.read(ctx, key, limit)
 	if errors.Is(err, blobx.ErrNotExist) {
 		return nil, nil
 	}

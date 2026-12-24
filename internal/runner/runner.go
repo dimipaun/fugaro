@@ -281,6 +281,9 @@ type run struct {
 	selectorModel string
 	// tests is the run's test selection (selection.go).
 	tests testSelection
+	// actionsToken reads the repository's full CI. It is the runner's alone:
+	// nothing puts it in the agent's environment (testprepare.go).
+	actionsToken gitprov.TokenSource
 	// rebase is whether the resolved recipe's one step is the rebase step
 	// (recipe.UsesRebase, E5): the run puts its branch on its base, resolves
 	// the conflicts, runs the workflow's tests again and pushes — with no
@@ -1515,6 +1518,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		return r.finalize(finCtx)
 	}()
 	if finErr != nil {
+		// The full CI runs this one counted are counted by no other: its misses
+		// are in its history or nowhere.
+		r.recordTestHistory(ctx)
 		saveSession()
 		return nil, fmt.Errorf("finalize: %w", finErr)
 	}
@@ -2286,6 +2292,9 @@ func (r *run) openProvider(ctx context.Context, kind, from string) error {
 	if src != nil {
 		if s, ok := p.(gitprov.ServiceTokenSetter); ok {
 			s.UseServiceTokens(src)
+		}
+		if kind == gitprov.KindGitHub {
+			r.actionsToken = src.Actions()
 		}
 	}
 	r.provider, r.providerKind, r.providerFrom = p, kind, from
@@ -4994,6 +5003,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.layOutSkills(ctx); err != nil {
 		return err
 	}
+	r.prepareTests(ctx)
 	r.warmCaches(ctx)
 	// The last step before the first agent stage: the tool install, the warm
 	// step and the cache restore can each have written the config.
@@ -8236,6 +8246,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// committed work nobody reviewed, and the member's own `at` says so — and
 	// the run's own failure still outranks it (the override below).
 	dec = r.applySecurityRefusal(dec)
+	dec = r.applyLostFailures(dec)
 	// The reason, the class and the kind follow each other, and they are chosen
 	// by this same three-way choice in the same place by the same lines (design
 	// §4.2): the run's own first failure outranks what Decide read, a halt

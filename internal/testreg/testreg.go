@@ -8,6 +8,7 @@ package testreg
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -26,6 +27,10 @@ type RunResult struct {
 	Changed []string `json:"changed,omitempty"`
 	// Files has one row per path, however many verifies ran the file.
 	Files []FileResult `json:"files,omitempty"`
+	// Failing is the test files its last test verify failed, a flaky one too,
+	// and Unplaced whether that verify failed something no test file holds.
+	Failing  []string `json:"failing,omitempty"`
+	Unplaced bool     `json:"unplaced,omitempty"`
 	// Selection is the run's last one; nil when the run selected nothing
 	// because selection is off.
 	Selection *Selection `json:"selection,omitempty"`
@@ -135,6 +140,9 @@ type Selection struct {
 	Total int `json:"total"`
 	// CostUSD is the selector calls of this selection alone.
 	CostUSD float64 `json:"cost_usd,omitempty"`
+	// Shown is the files the model ranked, in the order it opened their
+	// directories: what a summary would help it with next.
+	Shown []string `json:"-"`
 }
 
 // Pick is one selected test file.
@@ -152,7 +160,10 @@ type Request struct {
 	// Dir is the checkout: a path not in it is never picked.
 	Dir string
 	// Changed is every changed file, tests included, relative to Dir.
-	Changed     []string
+	Changed []string
+	// Failed is the test files the previous run of the same pull request
+	// failed; rule 3 takes them first.
+	Failed      []string
 	Brief       string
 	Registry    Registry
 	LoopBudget  time.Duration
@@ -165,7 +176,12 @@ type Selector interface {
 	Select(ctx context.Context, req Request) (Selection, error)
 }
 
-// Model is one tool-less model call. A budget refusal is an error.
+// ErrUnusableAnswer marks a model call that answered with nothing to read.
+// Only that call is lost: the next one may answer well.
+var ErrUnusableAnswer = errors.New("the model's answer is unusable")
+
+// Model is one tool-less model call. A budget refusal is an error, and ends the
+// calls that would follow it.
 type Model func(ctx context.Context, system, prompt string) (Answer, error)
 
 // Answer is a Model's reply.

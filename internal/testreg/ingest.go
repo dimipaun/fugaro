@@ -43,6 +43,9 @@ type Ingest struct {
 	// Repo is owner/name: a run whose head is another repository never counts.
 	Repo             string
 	Workflow, Branch string
+	// ReadTimeout bounds what the CI host is waited for, 0 for no bound of its
+	// own. The runs read by then are counted, the rest left to a later call.
+	ReadTimeout time.Duration
 }
 
 // ciRun is a full CI run read but not yet counted; cases is empty for one that
@@ -63,7 +66,12 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := in.CI.Runs(ctx, in.Workflow, in.Branch)
+	rctx, cancel := ctx, context.CancelFunc(func() {})
+	if in.ReadTimeout > 0 {
+		rctx, cancel = context.WithTimeout(ctx, in.ReadTimeout)
+	}
+	defer cancel()
+	all, err := in.CI.Runs(rctx, in.Workflow, in.Branch)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +85,14 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 
 	var errs []error
 	var got []ciRun
-	for _, r := range todo {
-		cases, err := in.read(ctx, r.ID)
+	for i, r := range todo {
+		cases, err := in.read(rctx, r.ID)
 		if err != nil {
+			// The first run read had the whole time to itself: it would use up
+			// every later call's too.
+			if i == 0 && rctx.Err() != nil && ctx.Err() == nil {
+				err = fmt.Errorf("%w: not read in %s: %w", ErrBadArtifact, in.ReadTimeout, err)
+			}
 			errs = append(errs, fmt.Errorf("reading CI run %d: %w", r.ID, err))
 			// One older than the last full run is history only: it blocks nothing.
 			if !errors.Is(err, ErrBadArtifact) && reg.LastFull != nil && r.ID < reg.LastFull.ID {

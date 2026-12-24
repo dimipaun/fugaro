@@ -12,11 +12,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/srctree"
+	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
 // ToolchainHash exposes toolchainHash to the runner_test package.
@@ -562,4 +564,22 @@ func SetReleaseCap(t *testing.T, d time.Duration) {
 	prev := releaseCap
 	releaseCap = d
 	t.Cleanup(func() { releaseCap = prev })
+}
+
+// SetActionsToken gives every run of t src as the source of its Actions token,
+// in place of the credentials service.
+func SetActionsToken(t *testing.T, src gitprov.TokenSource) {
+	prev := ciRuns
+	ciRuns = func(r *run) (testreg.CIRuns, error) {
+		r.actionsToken = src
+		return r.githubCIRuns()
+	}
+	t.Cleanup(func() { ciRuns = prev })
+}
+
+// SetSummaryGrace is how long the end of a run of t waits for its summaries.
+func SetSummaryGrace(t *testing.T, d time.Duration) {
+	prev := summaryGrace
+	summaryGrace = d
+	t.Cleanup(func() { summaryGrace = prev })
 }

@@ -81,8 +81,7 @@ func newActions(t *testing.T, base string) *Actions {
 
 const oneArtifact = `{"artifacts":[
  {"id":1,"name":"fugaro-junit-a","size_in_bytes":10,"archive_download_url":"http://elsewhere.invalid/x"},
- {"id":2,"name":"other","size_in_bytes":10},
- {"id":3,"name":"fugaro-junit-old","expired":true}]}`
+ {"id":2,"name":"other","size_in_bytes":10,"expired":true}]}`
 
 func TestActionsRunsArtifacts(t *testing.T) {
 	a := actionsServer(t, oneArtifact, zipOf(t, 0o644, map[string]string{"dir/a.xml": "<a/>"}))
@@ -92,6 +91,19 @@ func TestActionsRunsArtifacts(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Name != "fugaro-junit-a" || len(got[0].Files) != 1 || string(got[0].Files[0]) != "<a/>" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Part of a run's reports is not a full run; a run with none left is no error.
+func TestActionsRunsExpiredArtifacts(t *testing.T) {
+	const expired = `{"id":3,"name":"fugaro-junit-old","expired":true}`
+	a := actionsServer(t, strings.Replace(oneArtifact, "]}", ","+expired+"]}", 1), nil)
+	if _, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); !errors.Is(err, testreg.ErrBadArtifact) {
+		t.Errorf("some expired: %v", err)
+	}
+	a = actionsServer(t, `{"artifacts":[`+expired+`]}`, nil)
+	if got, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); err != nil || len(got) != 0 {
+		t.Errorf("all expired: %v, %v", got, err)
 	}
 }
 

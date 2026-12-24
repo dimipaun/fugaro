@@ -187,6 +187,7 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]te
 func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) ([]artifactRef, error) {
 	next := a.path(fmt.Sprintf("/runs/%d/artifacts?per_page=%d", run, actionsPageSize))
 	var out []artifactRef
+	expired := false
 	for page := 0; next != ""; page++ {
 		if page == actionsMaxPages {
 			return nil, fmt.Errorf("%w: too many pages of artifacts", testreg.ErrBadArtifact)
@@ -199,7 +200,11 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 			return nil, err
 		}
 		for _, r := range reply.Artifacts {
-			if r.Expired || !strings.HasPrefix(r.Name, prefix) {
+			if !strings.HasPrefix(r.Name, prefix) {
+				continue
+			}
+			if r.Expired {
+				expired = true
 				continue
 			}
 			if len(out) == maxArtifacts {
@@ -207,6 +212,11 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 			}
 			out = append(out, r)
 		}
+	}
+	// What is left of a run is not a full one. With all of it expired there is
+	// nothing to read, which is no error.
+	if expired && len(out) > 0 {
+		return nil, fmt.Errorf("%w: some of its artifacts expired", testreg.ErrBadArtifact)
 	}
 	return out, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path"
@@ -222,5 +223,52 @@ func TestSelectWalksTree(t *testing.T) {
 		Registry: Registry{Dirs: map[string]Summary{"big": {Text: "the big one"}}}})
 	if !slices.Equal(batches, []int{batchSize, 1}) || len(sel.Loop) != 2 {
 		t.Errorf("batches = %v, loop = %v", batches, paths(sel.Loop))
+	}
+}
+
+// A file the previous run failed comes first among rule 3's, registry or not.
+func TestSelectPreviousFailures(t *testing.T) {
+	root := checkout(t, "x.go", "failed.sh", "past_test.go", "flaky_test.go")
+	sel := run(t, nil, Request{
+		Dir: root, Changed: []string{"x.go"}, Failed: []string{"failed.sh", "gone.sh", "../out.sh", "flaky_test.go"},
+		LoopBudget: 6 * time.Second, FinalBudget: time.Minute,
+		Registry: Registry{Files: map[string]Entry{
+			"past_test.go":  {Durations: []float64{5}, LastFailure: &Failure{Changed: []string{"x.go"}}},
+			"flaky_test.go": {FlakyMarks: []bool{true}},
+		}},
+	})
+	if got := paths(sel.Loop); !slices.Equal(got, []string{"failed.sh"}) || sel.Loop[0].Rule != 3 {
+		t.Errorf("loop = %+v", sel.Loop)
+	}
+	if got := paths(sel.End); !slices.Equal(got, []string{"failed.sh", "past_test.go"}) {
+		t.Errorf("end = %v", got)
+	}
+}
+
+// One batch's unusable answer costs that batch; a refused call costs rule 4.
+func TestSelectUnusableBatch(t *testing.T) {
+	var files []string
+	for i := range batchSize + 5 {
+		files = append(files, fmt.Sprintf("d/f%03d_test.go", i))
+	}
+	root := checkout(t, files...)
+	last := files[len(files)-1]
+	for name, tc := range map[string]struct {
+		err  error
+		want []string
+	}{"unusable": {nil, []string{last}}, "refused": {errors.New("budget"), nil}} {
+		calls := 0
+		sel := run(t, func(context.Context, string, string) (Answer, error) {
+			switch calls++; calls {
+			case 1:
+				return Answer{Text: `{"dirs":["d"]}`, CostUSD: 1}, nil
+			case 2:
+				return Answer{Text: `{"picks":[{"path":`, CostUSD: 1}, tc.err
+			}
+			return Answer{Text: `{"picks":[{"path":"` + last + `","likelihood":1}]}`, CostUSD: 1}, nil
+		}, Request{Dir: root, LoopBudget: time.Hour, FinalBudget: time.Hour})
+		if got := paths(sel.Loop); !slices.Equal(got, tc.want) || (len(sel.Shown) == len(files)) != (tc.err == nil) {
+			t.Errorf("%s: loop %v, shown %d, calls %d", name, got, len(sel.Shown), calls)
+		}
 	}
 }

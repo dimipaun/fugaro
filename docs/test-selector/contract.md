@@ -1,6 +1,6 @@
 # Test selector: the contract
 
-The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/testreg`](../../internal/testreg/testreg.go), whose field comments are the reference. `StubStore` and `StubSelector` return empty values until the integration task replaces them.
+The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/testreg`](../../internal/testreg/testreg.go), whose field comments are the reference.
 
 | Shape | Written by | Read by |
 | --- | --- | --- |
@@ -14,6 +14,9 @@ The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/
 - The runner reads `test_selection` from the base branch's `fugaro.yaml`, never the branch's.
 - A verify record that carries `test_selection` ran those files only: it never stands for the whole change. The last verify is skipped only when such records passed every file of its list on the same commit.
 - `Store.Fold` may call its edit more than once. An edit changes only the registry it is handed, and reports what it found on its last call.
-- `CIRuns.Artifacts` wraps `ErrBadArtifact` when a retry would fail the same way; ingest then remembers the run.
+- `CIRuns.Artifacts` wraps `ErrBadArtifact` when a retry would fail the same way; ingest then remembers the run. A run with some of its reports expired is one of these.
 - `CIRuns.MergedPRs` and `CIRuns.ChangedFiles` are answered from the run's clone, not by the CI host.
 - `ChangedFiles` amends the plan: T10 fills `LastFailure.Changed` from it for full CI failures, T11 takes the clone's answer by injection, and I1 wires it.
+- A run folds and ingests once, before its first stage, and summarizes once, beside its stages. Every failure of these warns; none fails the run.
+- A follow-up runs again every test file an earlier run of its chain last failed, whatever the budget or a flaky mark says. If one of those results cannot be read, or a run ended on a failure that is in no known test file, it does not end ready.
+- A model's unusable answer (`ErrUnusableAnswer`) costs its own batch; any other model error leaves rules 1-3.

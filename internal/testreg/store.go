@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The registry and a pending file are written by runs, and so by their agents:
@@ -33,6 +36,9 @@ const (
 	// failed file of a run holds the run's whole list.
 	maxChanged   = 200_000
 	maxDurations = 10
+	// maxGone caps the entries, and the directories, that a checkout lacks. Some
+	// are kept: a file of another branch is missing from this one.
+	maxGone      = 5000
 	foldAttempts = 10
 )
 
@@ -65,18 +71,10 @@ func (s BucketStore) Load(ctx context.Context) (Registry, error) {
 func (s BucketStore) load(ctx context.Context) (Registry, []byte, int64, error) {
 	var reg Registry
 	key := s.registryKey()
-	data, gen, err := s.Bucket.ReadMaxStrict(ctx, key, maxRegistryBytes)
+	data, gen, err := s.read(ctx, key, maxRegistryBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return reg, nil, 0, nil
-	case errors.Is(err, blobx.ErrForbidden):
-		// A run's downscoped token cannot list the bucket, so GCS may answer
-		// 403 for a missing object: only a listing without it says it is missing.
-		keys, lerr := s.list(ctx, key)
-		if lerr == nil && !slices.Contains(keys, key) {
-			return reg, nil, 0, nil
-		}
-		return reg, nil, 0, fmt.Errorf("reading the test registry: %w", errors.Join(err, lerr))
 	case err != nil:
 		return reg, nil, 0, fmt.Errorf("reading the test registry: %w", err)
 	}
@@ -84,6 +82,21 @@ func (s BucketStore) load(ctx context.Context) (Registry, []byte, int64, error) 
 		return Registry{}, nil, 0, fmt.Errorf("reading the test registry: %s: %w", key, err)
 	}
 	return reg, data, gen, nil
+}
+
+// read is ReadMaxStrict, with ErrNotExist for a missing object GCS answers 403
+// for: a run's downscoped token cannot list the bucket, so only a listing
+// without the object says it is missing.
+func (s BucketStore) read(ctx context.Context, key string, limit int) ([]byte, int64, error) {
+	data, gen, err := s.Bucket.ReadMaxStrict(ctx, key, limit)
+	if !errors.Is(err, blobx.ErrForbidden) {
+		return data, gen, err
+	}
+	keys, lerr := s.list(ctx, key)
+	if lerr == nil && !slices.Contains(keys, key) {
+		return nil, 0, fmt.Errorf("%s: %w", key, blobx.ErrNotExist)
+	}
+	return nil, 0, errors.Join(err, lerr)
 }
 
 func (s BucketStore) list(ctx context.Context, prefix string) ([]string, error) {
@@ -168,7 +181,7 @@ func (s BucketStore) Fold(ctx context.Context, edit func(*Registry)) (Registry, 
 		for _, p := range done {
 			// A conflict is a run that recorded again; a later fold drops it.
 			if derr := s.Bucket.DeleteIf(ctx, p.key, p.gen, p.prev); derr != nil && !errors.Is(derr, blobx.ErrConflict) {
-				skipped = append(skipped, fmt.Errorf("deleting %s: %w", p.key, derr))
+				skipped = append(skipped, fmt.Errorf("deleting %s: %w", safetext.OneLine(p.key), derr))
 			}
 		}
 		return reg, errors.Join(skipped...)
@@ -203,7 +216,7 @@ func (s BucketStore) merge(ctx context.Context, reg *Registry) (done []pending, 
 			err = json.Unmarshal(data, &res)
 		}
 		if err != nil {
-			skipped = append(skipped, fmt.Errorf("skipping %s: %w", key, err))
+			skipped = append(skipped, fmt.Errorf("skipping %s: %w", safetext.OneLine(key), err))
 			continue
 		}
 		p := pending{key: key, gen: gen}
@@ -227,6 +240,9 @@ func add(reg *Registry, res RunResult) {
 		reg.Files = map[string]Entry{}
 	}
 	for _, f := range res.Files {
+		if f.Path == "" || len(f.Path) > maxPath || strings.ContainsFunc(f.Path, unicode.IsControl) {
+			continue
+		}
 		e := reg.Files[f.Path]
 		e.Runs++
 		if f.Flaky {
@@ -259,6 +275,30 @@ func add(reg *Registry, res RunResult) {
 		reg.Selected = map[int][]string{}
 	}
 	reg.Selected[res.PR] = slices.Compact(paths)
+}
+
+// Prune drops the entries of deleted files past maxGone, those with the fewest
+// runs first. root is the checkout. It belongs in a Fold's edit.
+func Prune(reg *Registry, root string) {
+	if len(reg.Files) > maxGone {
+		var gone []string
+		for file := range reg.Files {
+			if !plain(root, file, fs.FileMode.IsRegular) {
+				gone = append(gone, file)
+			}
+		}
+		slices.SortFunc(gone, func(a, b string) int {
+			return cmp.Or(cmp.Compare(reg.Files[a].Runs, reg.Files[b].Runs), cmp.Compare(a, b))
+		})
+		for _, file := range gone[:max(0, len(gone)-maxGone)] {
+			delete(reg.Files, file)
+		}
+	}
+	if len(reg.Dirs) > maxGone {
+		maps.DeleteFunc(reg.Dirs, func(dir string, _ Summary) bool {
+			return dir != "." && !plain(root, dir, fs.FileMode.IsDir)
+		})
+	}
 }
 
 // trim bounds the lists that otherwise grow with every run.
