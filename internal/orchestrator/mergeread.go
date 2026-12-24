@@ -200,9 +200,7 @@ func (c *cycle) mergeOps(ctx context.Context) [][]Op {
 //
 // An item with no repository counts here as it does not in mergeWaits: what
 // ends the wait is a person merging the pull request, with or without a
-// repository on the record, so a cycle spent waiting for one is not a cycle the
-// breaker is for — and the pause a trip raises is what refuses the launch a
-// merge unlocks.
+// repository on the record, so a cycle spent waiting for one reads as in flight.
 func hasReviewWait(s State) bool {
 	for _, w := range s.WorkItems {
 		if w.Phase == PhaseReview {

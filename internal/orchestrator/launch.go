@@ -318,8 +318,8 @@ func Plan(s State, view RunView, caps Caps, now time.Time) []Action {
 // leave behind. The node's own size cap is read over this state and no other,
 // so a node over its cap plans nothing while the nodes beside it go on.
 //
-// paused is the daemon's pause — the question a tripped breaker raised and
-// nobody has answered, or the one a workspace's refusal raised (BreakerOpen) —
+// paused is the daemon's pause — an unanswered
+// question such as the one a workspace's refusal raised (BreakerOpen) —
 // and it is not a reading of this node: the question is written to the
 // daemon's own node whatever node the run it is about belonged to, so a plan
 // node or the backlog would find its own state clean and keep starting work

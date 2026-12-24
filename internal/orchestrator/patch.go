@@ -936,7 +936,8 @@ func applyDecisionAdd(s *State, op DecisionOp, a Actor) error {
 // others' answers are a person's to overrule — as may a session, which acts
 // for the person whose credentials it holds (D1225 as amended 2026-11-29). The
 // answer's actor is checked against the decision rather than taken on the
-// patch's word.
+// patch's word. The one question the daemon closes that does not wait on it is
+// an earlier release's (retiredQuestion).
 func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	i := -1
 	for j, d := range s.Decisions {
@@ -952,7 +953,7 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	if d.Resolved() {
 		return fmt.Errorf("%w: the decision %q was closed at %s", ErrInvalid, safetext.OneLine(d.ID), d.ResolvedAt.Format(time.RFC3339))
 	}
-	if !mayActForAPerson(a.Class) && a.Class != d.WaitingOn.Class() {
+	if !mayActForAPerson(a.Class) && a.Class != d.WaitingOn.Class() && !(a.Class == Daemon && retiredQuestion(d.ID)) {
 		return fmt.Errorf("%w: the decision %q waits on a %s and a %s answered", ErrActorNotAllowed, safetext.OneLine(d.ID), d.WaitingOn, a.Class)
 	}
 	answer := cleanText(op.Answer, MaxAnswerRunes)
