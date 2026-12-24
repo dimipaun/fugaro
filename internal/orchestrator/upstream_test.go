@@ -43,6 +43,20 @@ func itemPhase(t *testing.T, s orchestrator.State, id string) orchestrator.Phase
 	return w.Phase
 }
 
+// The daemon leaves the item it blocks approved, and it still waits on a person.
+func TestBlockedByTheDaemonNeedsAPerson(t *testing.T) {
+	h := upHarness(t, orchestrator.PhaseCancelled, nil, byContext)
+	h.step()
+	s := h.state()
+	b, ok := s.Item("b")
+	if !ok || b.Phase != orchestrator.PhaseBlocked || b.Approved == nil {
+		t.Fatalf("want b blocked and still approved: %+v", b)
+	}
+	if !s.NeedsPerson(b) {
+		t.Error("a blocked item needs a person")
+	}
+}
+
 func TestReadyUnlock(t *testing.T) {
 	published := upRecord(runstore.Publication{Name: "lib", Version: "1.0.0", Status: runstore.PublicationReused})
 	for name, tc := range map[string]struct {

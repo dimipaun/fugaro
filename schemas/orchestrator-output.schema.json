@@ -159,7 +159,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "For a queued item, the ids of the items it depends on that are blocked or failed with no attempt left, and so wait on a person. Direct dependencies in the same node; absent when there is none."
+                "description": "For a queued item, the ids of the items it depends on that are blocked, or failed with no attempt left, and so wait on a person. Direct dependencies in the same node; absent when there is none."
               },
               "held": {
                 "type": "boolean",

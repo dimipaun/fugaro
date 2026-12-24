@@ -44,7 +44,7 @@ func runIDsOf(s State, w WorkItem) []string {
 
 // NeedsPerson reports that a stopped item starts nothing until a person acts.
 func (s State) NeedsPerson(w WorkItem) bool {
-	return (w.Phase == PhaseBlocked || w.Phase == PhaseFailed) && !attemptLeft(s, w)
+	return w.Phase == PhaseBlocked || w.Phase == PhaseFailed && !attemptLeft(s, w)
 }
 
 // attemptLeft reports whether a failed item may still be tried under its

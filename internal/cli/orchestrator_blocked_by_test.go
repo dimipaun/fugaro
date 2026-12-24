@@ -23,7 +23,7 @@ func TestStateNamesTheBlockingItem(t *testing.T) {
 		workItemUpsert("blockedok", "blockedok"), workItemUpsert("failed", "failed"), workItemUpsert("failedok", "failedok"),
 		dependent("waiting", "stuck", "fine"), dependent("free", "fine"), dependent("behind", "waiting"),
 		dependent("gone", "stuck"), dependent("onfailed", "failed"), dependent("onapproved", "blockedok", "failedok"))
-	// An approval still holding an attempt: the item starts without a person.
+	// A standing approval starts a failed item without a person, never a blocked one.
 	approve := func(w *orchestrator.WorkItem) {
 		w.Approved = &orchestrator.Approval{By: "dimi", SpecDigest: orchestrator.SpecDigest(*w), Attempts: orchestrator.ApprovalAttempts, At: orchestratorTestNow}
 	}
@@ -65,18 +65,20 @@ func TestStateNamesTheBlockingItem(t *testing.T) {
 			want = []string{"stuck"}
 		case "onfailed":
 			want = []string{"failed"}
+		case "onapproved":
+			want = []string{"blockedok"}
 		}
 		if !slices.Equal(item.BlockedBy, want) {
 			t.Errorf("%s: blocked_by %v, want %v", item.ID, item.BlockedBy, want)
 		}
 	}
 
-	const lines = "waiting is blocked by stuck, which needs a person\nonfailed is blocked by failed, which needs a person\n"
+	const lines = "waiting is blocked by stuck, which needs a person\nonfailed is blocked by failed, which needs a person\nonapproved is blocked by blockedok, which needs a person\n"
 	text, _, err := runOrchestrator(t, "", "orchestrator", "state")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, text)
 	}
-	if !strings.HasSuffix(text, lines) || strings.Count(text, "is blocked by") != 2 {
+	if !strings.HasSuffix(text, lines) || strings.Count(text, "is blocked by") != 3 {
 		t.Errorf("want the closing lines %q:\n%s", lines, text)
 	}
 	brief, _, err := runOrchestrator(t, "", "orchestrator", "state", "--brief")
