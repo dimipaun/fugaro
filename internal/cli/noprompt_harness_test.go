@@ -216,7 +216,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// closed a session lands it and asks nothing (D1225 as amended 2026-11-29).
 	// The write's own sentence is the proof the fixture reached it rather than
 	// the revision refusal a document with no node to land on would meet.
-	"fugaro orchestrator answer": {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator answer":        {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator breaker reset": {args: []string{"github"}},
 	"fugaro orchestrator patch": {
 		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,
 		reaches: "wrote 1 op as a session",
