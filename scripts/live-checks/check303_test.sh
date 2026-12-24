@@ -113,13 +113,16 @@ orchestrator)
     python3 - "$FAKE303_DIR/paused" <<'PY'
 import json, os, sys
 paused = os.path.exists(sys.argv[1])
-brief = "goal: measure the decision agent\n\nwork items: 1, 1 still open\n  work-item-1 [blocked] a judgement case\n"
+brief = "<<<fugaro-state>>>\n"
 if paused:
-    brief += ("\ndecisions: 1, 1 waiting\n  " + open(sys.argv[1]).read().strip() + " waits on a person since "
-              "2026-11-13T10:15:00Z: What should it do?\n")
+    # Brief.String's lead line, which only an unanswered question gets.
+    brief += "breaker: " + open(sys.argv[1]).read().strip() + " since 2026-11-13T10:15:00Z (2m old): What should it do?\n\n"
+brief += "goal: measure the decision agent\n\nwork items: 1, 1 still open\n  work-item-1 [blocked] a judgement case\n"
+if os.path.exists(sys.argv[1] + ".resolved"):
+    brief += "\ndecisions: 1, 0 waiting\n  breaker-tripped-20261101T000000Z resolved by a person: resume\n"
 else:
     brief += "\ndecisions: 0, 0 waiting\n"
-brief += "\nfacts: 0"
+brief += "\nfacts: 0\n<<<end-fugaro-state>>>"
 print(json.dumps({"version": 1, "kind": "state", "id": "sandbox303", "source": "node", "rev": 7,
                   "schema_version": 1, "brief": brief}))
 PY
@@ -222,7 +225,7 @@ PY
 
 # setup_case NAME — a fresh case: the fake, a healthy installation whose build
 # carries --decide, one decision call in the window's log, the model the policy
-# holds, both cap refusals and a breaker that trips on the second run.
+# holds, both cap refusals and no pause question on the node.
 setup_case() {
   dir=$work/$1
   mkdir -p "$dir/bin" "$dir/state" "$dir/tmp" "$dir/repo"
@@ -230,7 +233,7 @@ setup_case() {
   : >"$dir/state/calls"
   : >"$dir/state/runs"
   printf 'project: %s\n' "$INSTALLATION" >"$dir/repo/fugaro.yaml"
-  rm -f "$dir/state/paused" "$dir/state/daemon.status" "$dir/state/trip" "$dir/state/state.fails"
+  rm -f "$dir/state/paused" "$dir/state/paused.resolved" "$dir/state/daemon.status" "$dir/state/trip" "$dir/state/state.fails"
   write_doctor "$dir"
   write_run_help "$dir"
   write_daemon_output "$dir" "$MODEL" "$CLASS" "$HOUR_REFUSAL" "$DAY_REFUSAL"
@@ -335,6 +338,23 @@ case_workspace_pause() {
   expect_status "$status" 0 "workspacepause: a workspace's pause is reported, not failed"
   expect_fact breaker INFO "workspacepause"
   expect_contains "$out" "fugaro orchestrator answer breaker-tripped-workspace-20261113T101500Z" "workspacepause: the restore row names the command that ends it"
+}
+
+case_daemon_exit_0() {
+  setup_case daemonexit0
+  printf '0\n' >"$dir/state/daemon.status"
+  run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
+  expect_status "$status" 1 "daemonexit0: a daemon that left before the window ran no cycles to judge"
+  expect_fact breaker FAIL "daemonexit0"
+}
+
+case_answered_before() {
+  setup_case answeredbefore
+  : >"$dir/state/paused.resolved"
+  run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
+  expect_status "$status" 0 "answeredbefore: an answered question is not a pause"
+  expect_fact breaker PASS "answeredbefore"
+  expect_contains "$out" "the daemon is not paused" "answeredbefore: the restore row"
 }
 
 case_state_unreadable() {
@@ -560,6 +580,7 @@ case_daemon_failed() {
   expect_status "$status" 1 "daemonfailed: a daemon that exited non-zero is reported, not swallowed"
   expect_contains "$errtext" "the daemon exited 1" "daemonfailed: its exit is named"
   expect_fact calls FAIL "daemonfailed: no call was made, and no cap refusal explains it away"
+  expect_fact breaker FAIL "daemonfailed"
 }
 
 # The mutation: a copy whose cap-hour row always passes. The suite's own healthy
@@ -605,6 +626,8 @@ t case_doctor_exit_1
 t case_tripped
 t case_workspace_pause
 t case_state_unreadable
+t case_daemon_exit_0
+t case_answered_before
 t case_no_decide
 t case_no_yes
 t case_belong

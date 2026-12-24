@@ -74,8 +74,8 @@ const (
 	CycleInFlight CycleOutcome = "in-flight"
 )
 
-// retiredQuestion is the question an earlier release raised after three empty or
-// failed cycles. No release raises it now, and the daemon closes an open one
+// RetiredQuestion reports whether id is the question an earlier release raised
+// after three empty or failed cycles. No release raises it now, and the daemon closes an open one
 // (D4971), so an upgrade needs no answer from a person. Only that release's
 // stamp shape matches: any other id under the prefix is not this one's to close.
 func RetiredQuestion(id string) bool {

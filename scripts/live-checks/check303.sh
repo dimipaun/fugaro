@@ -446,8 +446,9 @@ step_consent() {
 }
 
 # paused_reading FILE — writes the state's brief to FILE. 0: the node carries a
-# pause question (an unanswered decision under the breaker's prefix, printed with
-# its id), 1: it carries none, 2: the node could not be read.
+# pause question (the brief's lead line, which only an unanswered one gets: the
+# rest of the brief also lists answered ones), 1: it carries none, 2: the node
+# could not be read.
 paused_reading() {
   local brief
   fg 60 fugaro orchestrator state --json --project "$INSTALLATION" >"$SCRATCH/state.json" 2>"$SCRATCH/state.err" || return 2
@@ -455,16 +456,17 @@ paused_reading() {
   [ -n "$brief" ] || return 2
   printf '%s' "$brief" >"$1"
   case "$brief" in
-  *breaker-tripped-*) return 0 ;;
+  *'<<<fugaro-state>>>'$'\n''breaker: breaker-tripped-'*) return 0 ;;
   *) return 1 ;;
   esac
 }
 
-# paused_id FILE — the first pause question's id in FILE.
+# paused_id FILE — the lead line's question id in FILE.
 paused_id() {
   local ids
-  ids=$(grep -ho 'breaker-tripped-[0-9A-Za-z:_-]*' "$1" || true)
-  printf '%s' "${ids%%$'\n'*}"
+  ids=$(grep -ho '^breaker: breaker-tripped-[0-9A-Za-z:_-]*' "$1" || true)
+  ids=${ids%%$'\n'*}
+  printf '%s' "${ids#breaker: }"
 }
 
 # step_daemon drives the loop for the window: the cycles themselves, and the
@@ -627,7 +629,7 @@ step_breaker() {
     >"$SCRATCH/breaker.out" 2>"$SCRATCH/breaker.err" || status=$?
   paused_reading "$SCRATCH/paused.after" || read=$?
   case "$status" in
-  0 | 124 | 137) ;;
+  124 | 137) ;; # still running when the window ended: an exit of its own, 0 included, shows no cycle
   *)
     fact breaker FAIL "the daemon exited $status, so this window proves nothing about what stops it"
     return 0
@@ -754,8 +756,6 @@ main() {
   step_version
   step_capability
   step_consent
-  # The baseline: a pause that is already there is not this run's to claim.
-
   step_daemon
   step_calls
   step_model
