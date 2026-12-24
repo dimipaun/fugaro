@@ -1338,8 +1338,8 @@ func TestLabelRouteReadsTheAdaptersAnswer(t *testing.T) {
 // A repository the policy has stopped admitting is refused before GitHub is
 // reached, and an unreadable policy is the service's own failure. A project
 // with no published policy keeps the table's answer (R5, phase 1). The
-// GitHub-versus-Bitbucket ambiguity the same rule decides is pinned by
-// TestAmbiguousRepositoryRefused.
+// GitHub-versus-Bitbucket choice the same rule decides is pinned by
+// TestLabelHostByAppID and TestLabelHostEmptyAppIDIsBitbucket.
 func TestLabelRouteAdmitsByThePublishedPolicy(t *testing.T) {
 	t.Run("a repository the policy no longer admits is refused", func(t *testing.T) {
 		s, gh := labelRouteSvcWith(t, func(s *svc, _ *Config) {
