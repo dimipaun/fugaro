@@ -53,6 +53,13 @@ type PatchDB interface {
 	Patch(ctx context.Context, root string, updates map[string]any) error
 }
 
+// Actor is who an entry's change was made by.
+const (
+	ActorDaemon = "daemon"
+	ActorPerson = "person"
+	ActorJudge  = "judge"
+)
+
 // Entry is one line of the log: what happened to one subject, when the server
 // says it happened, and a short line for the person reading it later.
 //
@@ -65,6 +72,8 @@ type Entry struct {
 	Subject    string    `json:"subject"`
 	Transition string    `json:"transition"`
 	Text       string    `json:"text,omitempty"`
+	// Actor is empty on a line an earlier release wrote.
+	Actor string `json:"actor,omitempty"`
 }
 
 // EntryID is the derived id of one event: the subject and what happened to it,
@@ -221,6 +230,9 @@ func (a *Audit) AppendAll(ctx context.Context, entries []Entry) ([]Entry, error)
 	for _, e := range entries {
 		e.ID = EntryID(e.Subject, e.Transition)
 		e.At = stamp(at)
+		if e.Actor == "" {
+			e.Actor = ActorDaemon
+		}
 		e.Text = cleanLine(e.Text, MaxAuditTextRunes)
 		updates[e.ID] = e
 		written = append(written, e)
@@ -229,6 +241,64 @@ func (a *Audit) AppendAll(ctx context.Context, entries []Entry) ([]Entry, error)
 		return nil, err
 	}
 	return written, nil
+}
+
+// itemSeen is what a change is read against. It is a copy, because a caller
+// may edit a loaded state in place.
+type itemSeen struct {
+	phase      Phase
+	note       string
+	approvedAt time.Time
+}
+
+func seenItems(s State) map[string]itemSeen {
+	m := make(map[string]itemSeen, len(s.WorkItems))
+	for _, w := range s.WorkItems {
+		it := itemSeen{phase: w.Phase, note: w.Note}
+		if w.Approved != nil {
+			it.approvedAt = w.Approved.At
+		}
+		m[w.ID] = it
+	}
+	return m
+}
+
+// ChangeEntries is the lines one write of a node owes the log: one per item
+// whose phase changed and one per new approval.
+func ChangeEntries(prev, next State, actor string) []Entry {
+	return changeEntries(seenItems(prev), next, actor)
+}
+
+// The transition carries the attempt and the revision, so the same change made
+// twice is two lines: an item may be blocked twice within one attempt.
+func changeEntries(prev map[string]itemSeen, next State, actor string) []Entry {
+	var out []Entry
+	add := func(w WorkItem, what, text string) {
+		out = append(out, Entry{Subject: w.ID, Actor: actor, Text: text,
+			Transition: fmt.Sprintf("%s-a%d-r%d", what, w.Attempts, next.Rev)})
+	}
+	for _, w := range next.WorkItems {
+		was, existed := prev[w.ID]
+		if w.Approved != nil && !w.Approved.At.Equal(was.approvedAt) {
+			add(w, "approved", "approved by "+w.Approved.By)
+		}
+		// A new queued item is filed, not moved; an adopted one starts further on.
+		if w.Phase == was.phase || (!existed && w.Phase == PhaseQueued) {
+			continue
+		}
+		text := "new -> " + string(w.Phase)
+		if existed {
+			text = string(was.phase) + " -> " + string(w.Phase)
+		}
+		switch {
+		case w.Note != "" && w.Note != was.note:
+			text += ": " + w.Note
+		case w.RunID != "":
+			text += ": run " + w.RunID
+		}
+		add(w, string(w.Phase), text)
+	}
+	return out
 }
 
 // check is the shape both writes hold an entry to before it reaches the log: a

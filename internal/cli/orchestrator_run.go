@@ -208,6 +208,9 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(db, id, node, warn); err != nil {
+		return nil, err
+	}
 	d = &orchestratorDaemon{
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: holder,
 		interval: o.interval, beat: orchestrator.LeaseBeat,
@@ -845,7 +848,22 @@ func (d *orchestratorDaemon) shardNode(shard orchestrator.Shard) (*orchestrator.
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(d.db, d.id, node, d.warn); err != nil {
+		return nil, err
+	}
 	return node, nil
+}
+
+// auditNode has a node the daemon writes log each phase change (SG4).
+func auditNode(db *rtdb.Client, id string, node *orchestrator.Node, warn io.Writer) error {
+	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
+	if err != nil {
+		return err
+	}
+	node.SetAudit(log, func(err error) {
+		fmt.Fprintf(warn, "orchestrator %s: a phase change was not logged: %s\n", safetext.Field(id), safetext.OneLine(err.Error()))
+	})
+	return nil
 }
 
 // newTick builds the one tick this daemon runs every cycle: the node (with the

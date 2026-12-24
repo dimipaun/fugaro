@@ -3109,6 +3109,7 @@ func (c *cycle) judge(ctx context.Context, k DecideCase) error {
 		Subject:    k.ItemID,
 		Transition: decideTransition(k),
 		Text:       res.Text,
+		Actor:      ActorJudge,
 	}); err != nil {
 		return err
 	}

@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -276,6 +278,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		return dbErr(lc, err, true)
 	}
+	logPersonWrite(cmd, db, id, s, next, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
@@ -318,6 +321,32 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
+}
+
+// logPersonWrite logs a person's write that has landed: the items it moved or
+// approved, else one line naming its ops. A log that cannot be written is
+// warned about, because the write stands.
+func logPersonWrite(cmd *cobra.Command, db *rtdb.Client, id string, prev, next orchestrator.State, p orchestrator.Patch) {
+	if len(p.Ops) == 0 {
+		return
+	}
+	entries := orchestrator.ChangeEntries(prev, next, orchestrator.ActorPerson)
+	if len(entries) == 0 {
+		kinds := make([]string, len(p.Ops))
+		for i, op := range p.Ops {
+			kinds[i] = string(op.Op)
+		}
+		// Each node counts its own revisions, so the time keeps two nodes' apart.
+		entries = []orchestrator.Entry{{Subject: "patch", Actor: orchestrator.ActorPerson, Text: strings.Join(kinds, ", "),
+			Transition: fmt.Sprintf("patch-r%d-%d", next.Rev, time.Now().UnixMilli())}}
+	}
+	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
+	if err == nil {
+		_, err = log.AppendAll(cmd.Context(), entries)
+	}
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "written, but not logged: %s\n", safetext.OneLine(err.Error()))
+	}
 }
 
 // readPatchDocument reads the patch from -f's file, or from stdin for "-".

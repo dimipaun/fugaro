@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -157,7 +158,22 @@ type Node struct {
 	lease   LeaseGuard
 	shard   Shard
 	path    string
+
+	// audit, when set, is told what each Save changed against the last Load.
+	audit     *Audit
+	auditWarn func(error)
+	seen      atomic.Pointer[loaded]
 }
+
+type loaded struct {
+	etag  ETag
+	items map[string]itemSeen
+}
+
+// SetAudit has every later Save log its phase changes and approvals as the
+// daemon's. A line that cannot be written goes to warn and never fails the
+// save, which has landed.
+func (n *Node) SetAudit(log *Audit, warn func(error)) { n.audit, n.auditWarn = log, warn }
 
 // The store the daemon is handed is this one, and the client it is handed is
 // rtdb's: a narrowing of either interface would otherwise be found by the next
@@ -224,6 +240,9 @@ func (n *Node) Load(ctx context.Context) (State, ETag, error) {
 	s, err := stateAt(raw, found, n.agentID, n.role)
 	if err != nil {
 		return State{}, "", err
+	}
+	if n.audit != nil {
+		n.seen.Store(&loaded{etag: ETag(etag), items: seenItems(s)})
 	}
 	return s, ETag(etag), nil
 }
@@ -330,12 +349,23 @@ func (n *Node) Save(ctx context.Context, s State, etag ETag) error {
 	}
 	err = n.db.PutIfMatch(ctx, n.path, string(etag), json.RawMessage(raw))
 	if err == nil {
+		n.logChanges(ctx, s, etag)
 		return nil
 	}
 	if !errors.Is(err, rtdb.ErrPrecondition) {
 		return err
 	}
 	return fmt.Errorf("%w: the node moved since it was read: %w", ErrStateMoved, err)
+}
+
+func (n *Node) logChanges(ctx context.Context, s State, etag ETag) {
+	was := n.seen.Load()
+	if n.audit == nil || was == nil || was.etag != etag {
+		return
+	}
+	if _, err := n.audit.AppendAll(ctx, changeEntries(was.items, s, ActorDaemon)); err != nil && n.auditWarn != nil {
+		n.auditWarn(err)
+	}
 }
 
 // checkLease is the fence on the one write. An unreadable lease is a refusal
