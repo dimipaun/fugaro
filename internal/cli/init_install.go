@@ -2200,7 +2200,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 					// so nothing of this root is applied and the next update
 					// makes the removal once that run has finished. The one
 					// line is the step's own (engineStage), and the fingerprint
-					// is withheld either way (settleRootFingerprint).
+					// is withheld either way (settleRootFingerprint). A preview
+					// ends here as it does below: it writes no config.
+					stop = r.o.planOnly
 					return plan, nil
 				}
 				return plan, err
@@ -2650,8 +2652,10 @@ func (r *initRun) configOnly(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	if err := r.writeConfig(ctx, lc, spec, outs, path, old, false); err != nil {
 		return err
 	}
-	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" {
-		r.warn(accessListsUnapplied)
+	if err == nil && r.listsWritten && lc.Budget != nil && lc.Budget.RTDBURL != "" &&
+		!(slices.Equal(sortedMembers(spec.Operators), sortedMembers(outs.Operators)) &&
+			slices.Equal(sortedMembers(slices.Concat(spec.Launchers, spec.Operators)), sortedMembers(slices.Concat(outs.Launchers, outs.Operators)))) {
+		r.warn(accessListsConfigOnly)
 	}
 	return nil
 }

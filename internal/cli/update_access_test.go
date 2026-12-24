@@ -3,6 +3,8 @@ package cli
 //fugaro:labels update
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -905,7 +907,7 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 		t.Errorf("with no roster the admins come %q", got)
 	}
 	e.accessRoster = &accesslib.Node{}
-	if got := e.accessLists(t.Context())[1].source; got != "from the installation" {
+	if got := e.accessLists(t.Context())[1].source; got != "from the roster, and this machine's groups" {
 		t.Errorf("with a roster the admins come %q", got)
 	}
 	if !slices.Equal(e.spec.Operators, []string{"group:eng@example.com"}) {
@@ -930,13 +932,16 @@ func TestAListNotAppliedSaysSo(t *testing.T) {
 		args     []string
 		deferred bool
 		says     int
+		text     string
 	}{
-		"deferred":             {args: []string{"update", "--admin", root}, deferred: true, says: 2},
-		"deferred, no list":    {args: []string{"update", "--alert-email", "ops@example.com"}, deferred: true},
-		"applied":              {args: []string{"update", "--admin", root}},
-		"the config alone":     {args: []string{"update", "--config-only", "--admin", root}, says: 1},
-		"the config, no list":  {args: []string{"update", "--config-only"}},
-		"a plan is not a loss": {args: []string{"update", "--plan-only", "--admin", root}},
+		"deferred":              {args: []string{"update", "--admin", root}, deferred: true, says: 2},
+		"a deferred preview":    {args: []string{"update", "--plan-only", "--admin", root}, deferred: true},
+		"deferred, no list":     {args: []string{"update", "--alert-email", "ops@example.com"}, deferred: true},
+		"applied":               {args: []string{"update", "--admin", root}},
+		"the config alone":      {args: []string{"update", "--config-only", "--admin", root}, says: 1, text: "--config-only applies no"},
+		"the config, installed": {args: []string{"update", "--config-only", "--admin", root, "--admin", eng}, text: "--config-only applies no"},
+		"the config, no list":   {args: []string{"update", "--config-only"}},
+		"a plan is not a loss":  {args: []string{"update", "--plan-only", "--admin", root}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			noAgentSession(t)
@@ -952,15 +957,19 @@ func TestAListNotAppliedSaysSo(t *testing.T) {
 				r.run.Start(job)
 			}
 			fakeTerminal(t)
+			before := r.configNow(t)
 			out, errOut, err := executeStdin(t, "", c.args...)
 			all := accessOut(out, errOut, err)
 			if err != nil {
 				t.Fatal(all)
 			}
+			if slices.Contains(c.args, "--plan-only") && !bytes.Equal(before, r.configNow(t)) {
+				t.Errorf("a preview wrote the config:\n%s", r.configNow(t))
+			}
 			if c.deferred && !strings.Contains(all, "nothing was applied") {
 				t.Fatalf("the run was not deferred:\n%s", all)
 			}
-			if got := strings.Count(all, "name them again"); (got > 0) != (c.says > 0) || got < c.says {
+			if got := strings.Count(all, cmp.Or(c.text, "name them again")); (got > 0) != (c.says > 0) || got < c.says {
 				t.Errorf("says it %d times, want %d (the warning, and the To do of a full run):\n%s", got, c.says, all)
 			}
 		})
@@ -970,24 +979,94 @@ func TestAListNotAppliedSaysSo(t *testing.T) {
 // TestAStoppedRunsResultSaysTheListWasNotApplied: a run that stops after its
 // installation step was deferred has lost the list too, and --json says so.
 func TestAStoppedRunsResultSaysTheListWasNotApplied(t *testing.T) {
+	failed := &initflow.Result{Failed: &initflow.Failure{Stage: initflow.Installation}, Cause: errors.New("quota exceeded")}
 	for name, c := range map[string]struct {
-		res *initflow.Result
-		err error
+		res     *initflow.Result
+		err     error
+		change  func(*initRun)
+		initial bool
+		says    string
 	}{
-		"a failed stage": {res: &initflow.Result{Failed: &initflow.Failure{Stage: initflow.Installation}, Cause: errors.New("quota exceeded")}},
-		"a refusal":      {res: &initflow.Result{}, err: errors.New("needs a real terminal")},
+		"a failed stage":    {res: failed, says: accessListsUnapplied},
+		"a refusal":         {res: &initflow.Result{}, err: errors.New("needs a real terminal"), says: accessListsUnapplied},
+		"before the config": {res: failed, change: func(r *initRun) { r.listsWritten = false }, says: accessListsUnreached},
+		"before the config, with the people in the node": {res: failed, change: func(r *initRun) { r.listsWritten, r.listsReached = false, true }, says: accessListsUnreached},
+		"with no budget database":                        {res: failed, change: func(r *initRun) { r.listsWritten, r.landFlags = false, nil }, says: accessListsUnreached},
+		"a first run":                                    {res: failed, initial: true, change: func(r *initRun) { r.listsWritten = false }},
+		"no list":                                        {res: failed, change: func(r *initRun) { r.listsWritten, r.o.adminsChanged = false, false }},
+		"a preview":                                      {res: failed, change: func(r *initRun) { r.listsWritten, r.o.planOnly = false, true }},
+		"applied, then a later stage failed":             {res: failed, change: func(r *initRun) { r.listsReached = true }},
+		"an unread roster":                               {res: failed, change: func(r *initRun) { r.landFlags, r.rosterUnread = nil, true }, says: accessListsUnrecorded},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var js strings.Builder
 			o, cmd := doorOptions(t, "update", newUpdateCmdWith)
 			cmd.SetOut(&js)
 			r := &initRun{cmd: cmd, o: o, w: &strings.Builder{}, listsWritten: true, landFlags: func(context.Context) error { return nil }}
-			e := &initEngine{r: r, lc: &localcfg.Config{Name: initProjectName}}
+			o.adminsChanged = true
+			if c.change != nil {
+				c.change(r)
+			}
+			e := &initEngine{r: r, lc: &localcfg.Config{Name: initProjectName}, old: []byte("version: 1\n")}
+			if c.initial {
+				e.old = nil
+			}
 			if err := e.outcome(t.Context(), c.res, c.err); err == nil {
 				t.Fatal("the run did not stop")
 			}
-			if got := strings.Count(js.String(), "name them again"); got != 1 {
-				t.Errorf("the result says it %d times, want once:\n%s", got, js.String())
+			var got struct{ Warnings []string }
+			if err := json.Unmarshal([]byte(js.String()), &got); err != nil {
+				t.Fatal(err)
+			}
+			var want []string
+			if c.says != "" {
+				want = []string{c.says}
+			}
+			if !slices.Equal(got.Warnings, want) {
+				t.Errorf("the result warns %q, want %q", got.Warnings, want)
+			}
+		})
+	}
+}
+
+// TestAFailedApplySaysToNameTheListsAgain: the group is in no record the rerun
+// reads, and the rerun's line names no flag.
+func TestAFailedApplySaysToNameTheListsAgain(t *testing.T) {
+	noAgentSession(t)
+	const root = "user:root@example.com"
+	r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(root, accesslib.RoleAdmin)))
+	happyInstallation(t, r)
+	r.script["apply@installation"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded"}
+	r.save(t)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, askYes, "update", "--admin", root, "--admin", "group:new@example.com")
+	all := accessOut(out, errOut, err)
+	if err == nil || !strings.Contains(all, "quota exceeded") {
+		t.Fatalf("the apply did not fail:\n%s", all)
+	}
+	if !strings.Contains(all, accessListsUnreached) {
+		t.Errorf("the run does not say its lists are lost:\n%s", all)
+	}
+}
+
+// TestAnUnreadRosterIsNoRefusal: an outage may end before the next update, which
+// then reads the roster; a database that is another installation's stays so.
+func TestAnUnreadRosterIsNoRefusal(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, unread := range map[string]bool{"an outage": true, "another installation's": false} {
+		t.Run(name, func(t *testing.T) {
+			r, db := accessRig(t, nil, []string{root}, []string{root}, []string{root})
+			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1})
+			if unread {
+				db.Close()
+			}
+			e := rigEngine(t, r, &initOptions{door: updateDoor.name})
+			if err := e.syncAccess(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if e.r.rosterUnread != unread {
+				t.Errorf("rosterUnread = %v, want %v: %q", e.r.rosterUnread, unread, e.r.res.Warnings)
 			}
 		})
 	}
@@ -1024,6 +1103,8 @@ func TestUserAddTakesAConfigWhoseAdminsAreNoOperators(t *testing.T) {
 	}
 	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops, "user:new@example.com"}, Operators: []string{eng}}); err == nil {
 		t.Error("an operator this machine has not seen is a stale config")
+	} else if !strings.Contains(err.Error(), "the config lists "+ops+", the installation") {
+		t.Errorf("the refusal does not quote the config's own list: %v", err)
 	}
 }
 

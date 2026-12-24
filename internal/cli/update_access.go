@@ -133,7 +133,11 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+	if why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
+		// A refusal says whose database it is; any other error is an outage, and
+		// the next update may read the roster this one could not.
+		var refused *infra.UserError
+		e.r.rosterUnread = err != nil && !errors.As(err, &refused)
 		e.r.warn(why)
 		e.warnFlagsLeaveOut(ctx)
 		return nil
@@ -519,13 +523,28 @@ func (r *initRun) landFlaggedLists(ctx context.Context) error {
 	return r.landFlags(ctx)
 }
 
-// warnListsUnapplied says a named list went into the config and nowhere else:
-// every entry of the installation root was deferred. The next update derives the
-// lists from the node and the installation's outputs, which never held it.
-func (r *initRun) warnListsUnapplied() {
-	if r.listsWritten && r.landFlags != nil && !r.listsReached {
-		r.warn(accessListsUnapplied)
-		r.owe(accessListsUnapplied)
+// warnListsUnapplied says a named list was lost, or may be. A run that stopped
+// before the config was written recorded it nowhere the rerun reads, but for the
+// people the grants node took; one whose every installation root was deferred
+// wrote it into the config alone, and the next update derives the lists from the
+// node and the installation's outputs, which never held it.
+func (e *initEngine) warnListsUnapplied() {
+	r, why := e.r, ""
+	switch {
+	case !r.o.operatorsChanged && !r.o.adminsChanged, r.o.planOnly:
+	case !r.listsWritten:
+		// A first run's own members are in its pending config, which it resumes.
+		if !e.firstRun() {
+			why = accessListsUnreached
+		}
+	case r.rosterUnread:
+		why = accessListsUnrecorded
+	case r.landFlags != nil && !r.listsReached:
+		why = accessListsUnapplied
+	}
+	if why != "" {
+		r.warn(why)
+		r.owe(why)
 	}
 }
 
@@ -1219,6 +1238,16 @@ const accessDropped = "the roster lacks %s as %s, so they lose that role; if the
 // accessListsRecorded is the one line that says a named list was written, which
 // the installation stage's "unchanged" does not.
 const accessListsRecorded = "recorded this run's --operator/--admin lists in the grants node"
+
+// accessListsUnreached is a run that stopped before it wrote a named list.
+const accessListsUnreached = "the run stopped before it recorded the --operator/--admin lists: name them again when you rerun"
+
+// accessListsUnrecorded is a named list in a run that could not read the roster.
+const accessListsUnrecorded = "the --operator/--admin lists are not in the roster, so the next fugaro update may drop them: name them again"
+
+// accessListsConfigOnly is a list named with --config-only, which writes no roster
+// and applies nothing.
+const accessListsConfigOnly = "--config-only applies no --operator/--admin list: name them on fugaro update too"
 
 // accessListsUnapplied is a run that wrote a named list into the config alone.
 const accessListsUnapplied = "the --operator/--admin lists were not applied, and the next fugaro update will not apply them: name them again"

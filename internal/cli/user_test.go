@@ -106,7 +106,7 @@ func (r *userRig) installationSets(t *testing.T, operators, admins []string) {
 }
 
 // configNow is the local config as it is on disk now.
-func (r *userRig) configNow(t *testing.T) []byte {
+func (r *initRig) configNow(t *testing.T) []byte {
 	t.Helper()
 	b, err := os.ReadFile(r.cfg)
 	if err != nil {

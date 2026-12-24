@@ -650,18 +650,17 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
 		}
 	}
 	for _, l := range []struct {
-		name   string
-		local  []string
-		remote []string
+		name                  string
+		config, local, remote []string
 	}{
-		{"operators", operators, outs.Launchers},
-		{"admins", lc.Terraform.Admins, outs.Operators},
+		{"operators", lc.Terraform.Operators, operators, outs.Launchers},
+		{"admins", lc.Terraform.Admins, lc.Terraform.Admins, outs.Operators},
 	} {
 		if sameUserMembers(l.local, l.remote) {
 			continue
 		}
 		return userErr("this machine's %s is not what the installation's own outputs list: the config lists %s, the installation lists %s. This machine's lists are what its next fugaro update applies, so a change written now would also replace the installation's list with this stale one: run fugaro update first, then rerun this",
-			l.name, safetext.FieldListLine(l.local), safetext.FieldListLine(l.remote))
+			l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote))
 	}
 	return nil
 }
