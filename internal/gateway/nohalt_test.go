@@ -329,3 +329,74 @@ func TestNoHaltStageObserve(t *testing.T) {
 		t.Fatalf("live report: %+v", rep)
 	}
 }
+
+// sideHolding opens a side call that holds its reservation (0.304) under a
+// lease that answers its first grant, then every later one with refusal once
+// gate is closed. release lets the side call finish.
+func sideHolding(t *testing.T, refusal string) (h *harness, l *fakeLease, gate chan struct{}, release func()) {
+	t.Helper()
+	gate = make(chan struct{})
+	upstream := make(chan struct{})
+	l = &fakeLease{}
+	l.err = func(pricing.Micros) error {
+		l.mu.Lock()
+		first := l.granted == 0
+		l.mu.Unlock()
+		if first {
+			return nil
+		}
+		<-gate
+		return &Refusal{Reason: refusal, Scope: "run"}
+	}
+	h = newHarnessWith(t, withLease(l, Enforce))
+	h.fake.Func = func(*http.Request, []byte) anthropicfake.Reply {
+		<-upstream
+		return anthropicfake.MessageOK(haiku, smallUsage)
+	}
+	token, end := h.beginSide()
+	side := make(chan struct{})
+	go func() {
+		defer close(side)
+		h.post(msg(haiku, 60_000), "x-api-key", token)
+	}()
+	waitFor(t, "the side call upstream", func() bool { return h.fake.Count() == 1 })
+	return h, l, gate, func() { close(upstream); <-side; end() }
+}
+
+// Two live calls sharing one top-up both see that a side call held budget when
+// it was asked for, so neither halts, even once the side call has settled.
+func TestNoHaltStageJoinedTopUp(t *testing.T) {
+	h, l, gate, release := sideHolding(t, "run_cap")
+	live := make(chan int, 2)
+	call := func() {
+		resp, _ := h.post(msg(sonnet, 100_000))
+		live <- resp.StatusCode
+	}
+	go call()
+	waitFor(t, "the live top-up", func() bool { return l.grantCalls() == 2 })
+	release() // the side call settles while the top-up is still out
+	go call()
+	// Long enough for the second call to join it; nothing observes that.
+	time.Sleep(200 * time.Millisecond)
+	close(gate)
+	for range 2 {
+		if got := <-live; got != http.StatusTooManyRequests {
+			t.Fatalf("live status %d", got)
+		}
+	}
+	noHalt(t, h)
+}
+
+// A kill switch halts a stage call even while a side call holds budget.
+func TestNoHaltStageKillSwitchWhileSideHolds(t *testing.T) {
+	h, _, gate, release := sideHolding(t, "kill_switch")
+	close(gate)
+	resp, body := h.post(msg(sonnet, 100_000))
+	release()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("live call: %d %s", resp.StatusCode, body)
+	}
+	if got := haltOf(t, h); got.Reason != "kill_switch" {
+		t.Fatalf("halt = %+v", got)
+	}
+}

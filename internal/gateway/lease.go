@@ -79,6 +79,9 @@ type topUp struct {
 	err  error          // set before done closes
 	got  pricing.Micros // what the grant added, set before done closes
 	side bool           // a side call asked for it, so its failure is not a stage's
+	// sideHeld says a side call held budget when its shortfall was computed:
+	// every waiter shares the refusal that shortfall earns.
+	sideHeld bool
 }
 
 // freeLocked is what the lease still holds unspent and unreserved.
@@ -129,7 +132,7 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 		sideHeld := s.sideReserved > 0
 		f := s.flight
 		if f == nil {
-			f = &topUp{done: make(chan struct{}), side: st.side}
+			f = &topUp{done: make(chan struct{}), side: st.side, sideHeld: sideHeld}
 			s.flight = f
 			s.grants.Add(1)
 			go s.runTopUp(f, shortfall)
@@ -147,7 +150,7 @@ func (s *Server) reserveLease(ctx context.Context, st *stageState, w pricing.Mic
 				// The side call's need was refused, not this one's: ask again.
 				continue
 			}
-			return s.leaseFailure(st, w, sideHeld, f.err)
+			return s.leaseFailure(st, w, sideHeld || f.sideHeld, f.err)
 		}
 		if f.got < shortfall {
 			strikes++
