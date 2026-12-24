@@ -146,7 +146,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | Spec | Merged | Left |
 | --- | --- | --- |
 | issue-6658 | 0/2 | T1: being built by the 0.49.0 session; T2 (the delete fence): approved 2026-12-24, waits for T1; docs/issue-6658 |
-| issue-6668 | 0/2 | T1 (the personal writes) and T2 (`accounts pool ls`): not started, neither approved; docs/issue-6668 |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 | personal-tokens-only | 4/8 | queued-pool's T1–T4: planned, not approved or launched; docs/personal-tokens-only |
 
@@ -155,6 +154,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
+| issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
