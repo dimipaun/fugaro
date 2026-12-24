@@ -473,9 +473,9 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.inputs.max_files` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.inputs.max_bytes` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.inputs.max_total_bytes` | profile, repo | the owner kept it settable in a repository |
-| `workflows.*.test_selection.loop_budget` | profile, repo |  |
-| `workflows.*.test_selection.final_budget` | profile, repo |  |
-| `workflows.*.test_selection.full_ci.workflow` | profile, repo |  |
+| `workflows.*.test_selection.loop_budget` | repo | it is the repository's own |
+| `workflows.*.test_selection.final_budget` | repo | it is the repository's own |
+| `workflows.*.test_selection.full_ci.workflow` | repo | it is the repository's own |
 | `workflows.*.needs` | repo | it is a repository's own reference to an entry of the project's image catalog, and the entries themselves are the project's (D1155); the owner kept it settable in a repository |
 | `workflows.*.ab.reviewer_arm` | repo | it asks for a second review of this repository's own runs, and the challengers that review is admitted against are the project's (the top-level ab: block, D556), so the repository's own, PR-reviewed file is where the ask is stated; the owner kept it settable in a repository |
 | `ab.rate` | none | the repository's opt-out of sampling is the repo settings' `ab.repos.<owner/name>`, in the `ab:` block of the layer file's own, whose rate and every other leaf are the project's (D556) |

@@ -17,8 +17,10 @@ func TestTestSelection(t *testing.T) {
 		t.Fatalf("absent: %v, want off", err)
 	}
 	for extra, want := range map[string][2]time.Duration{
-		"    test_selection: {}\n":                 {10 * time.Minute, 30 * time.Minute},
-		"    test_selection: {loop_budget: 45m}\n": {45 * time.Minute, 45 * time.Minute},
+		"    test_selection: {final_budget: 5m}\n":                                           {5 * time.Minute, 5 * time.Minute},
+		"    test_selection: {final_budget: 20m}\n":                                          {10 * time.Minute, 20 * time.Minute},
+		"    test_selection: {}\n":                                                           {10 * time.Minute, 30 * time.Minute},
+		"    test_selection: {loop_budget: 45m}\n":                                           {45 * time.Minute, 45 * time.Minute},
 		"    test_selection: {loop_budget: 1m, final_budget: 2m, full_ci: {workflow: ci}}\n": {time.Minute, 2 * time.Minute},
 	} {
 		c, err := parse(extra)
@@ -34,6 +36,7 @@ func TestTestSelection(t *testing.T) {
 	for extra, want := range map[string]string{
 		"    test_selection: {loop_budget: 0s}\n":                   "must be positive",
 		"    test_selection: {loop_budget: 2m, final_budget: 1m}\n": "shorter than loop_budget",
+		"    test_selection: {final_budget: 0s}\n":                  "final_budget: must be positive",
 		"    test_selection: {budget: 5m}\n":                        "budget",
 	} {
 		if _, err := parse(extra); len(err) == 0 || !strings.Contains(fmt.Sprint(err), want) {
@@ -50,14 +53,10 @@ func TestTestSelection(t *testing.T) {
 	}
 }
 
-func TestTestSelectionInProfile(t *testing.T) {
-	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\nprofiles:\n  p:\n    test_selection: "
-	anchor := ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"}
-	if _, ps := ParseProjectRepos([]byte(layer+"{loop_budget: 5m}\n"), anchor); len(ps) > 0 {
-		t.Errorf("profile: %v", ps)
-	}
-	_, ps := ParseProjectRepos([]byte(layer+"{loop_budget: 2m, final_budget: 1m}\n"), anchor)
-	if !strings.Contains(fmt.Sprint(ps), "shorter than loop_budget") {
-		t.Errorf("profile with a short final budget: %v", ps)
+// The key is the repository's own: a project profile may not turn it on.
+func TestTestSelectionNotInProfile(t *testing.T) {
+	const layer = "version: 1\nproject: example\ngcp_project: example-1a2b3c\nprofiles:\n  p:\n    test_selection: {}\n"
+	if _, ps := ParseProjectRepos([]byte(layer), ReposAnchor{Project: "example", GCPProject: "example-1a2b3c"}); len(ps) == 0 {
+		t.Error("a profile set test_selection")
 	}
 }

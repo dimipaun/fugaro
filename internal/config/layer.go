@@ -670,8 +670,6 @@ type Profile struct {
 	// InProfile|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
 	Inputs Inputs `yaml:"inputs"`
-	// TestSelection is workflows.*.test_selection through this profile.
-	TestSelection *TestSelection `yaml:"test_selection"`
 	// Checkout is workflows.*.checkout's value through this profile. The key
 	// retires (D3440): it still loads and validation still judges it, but the
 	// runner fetches a usable bake or clones, so ParseProjectRepos drops it
@@ -1338,9 +1336,6 @@ func validateProfile(p string, pr Profile) []Problem {
 	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validatePublications(p, pr.Publications)...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
-	if s := pr.TestSelection; s != nil {
-		ps = append(ps, validateTestBudgets(p+".test_selection", *s)...)
-	}
 	r := pr.Rebuild
 	if r.Check == "" {
 		r.Check = "daily"

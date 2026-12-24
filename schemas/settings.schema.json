@@ -1467,15 +1467,6 @@
         "layer.profiles.*.inputs.max_total_bytes": {
           "default": "unset = the built-in cap"
         },
-        "layer.profiles.*.test_selection.final_budget": {
-          "default": "unset = the workflow's own"
-        },
-        "layer.profiles.*.test_selection.full_ci.workflow": {
-          "default": "unset = the workflow's own"
-        },
-        "layer.profiles.*.test_selection.loop_budget": {
-          "default": "unset = the workflow's own"
-        },
         "layer.profiles.*.publications.*.build": {
           "default": "unset = none"
         },

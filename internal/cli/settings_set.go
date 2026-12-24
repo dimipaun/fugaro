@@ -205,88 +205,85 @@ var settingsGenericKeys = map[string]bool{
 	"escalation.modes.*.r3_after_hours":    true,
 	// A repository's workflows.* (37 rows) and the project layer's profiles.*
 	// (36), in the registry's own order.
-	"workflows.*.profile":                              true,
-	"workflows.*.job_profile":                          true,
-	"workflows.*.base":                                 true,
-	"workflows.*.checkout":                             true,
-	"workflows.*.image.node":                           true,
-	"workflows.*.image.jdk":                            true,
-	"workflows.*.image.apt":                            true,
-	"workflows.*.image.setup":                          true,
-	"workflows.*.image.skip_build_scripts":             true,
-	"workflows.*.image.tools":                          true,
-	"workflows.*.image.key_files":                      true,
-	"workflows.*.dockerfile":                           true,
-	"workflows.*.commands.build":                       true,
-	"workflows.*.commands.test":                        true,
-	"workflows.*.commands.lint":                        true,
-	"workflows.*.commands.fix":                         true,
-	"workflows.*.commands.render":                      true,
-	"workflows.*.commands.probe":                       true,
-	"workflows.*.commands.rerun_failed":                true,
-	"workflows.*.commands.reports":                     true,
-	"workflows.*.cache":                                true,
-	"workflows.*.secrets":                              true,
-	"workflows.*.resources.cpu":                        true,
-	"workflows.*.resources.memory":                     true,
-	"workflows.*.timeouts.total":                       true,
-	"workflows.*.timeouts.stage":                       true,
-	"workflows.*.timeouts.verify":                      true,
-	"workflows.*.timeouts.render":                      true,
-	"workflows.*.timeouts.finalize_reserve":            true,
-	"workflows.*.rebuild.check":                        true,
-	"workflows.*.rebuild.max_age":                      true,
-	"workflows.*.rebuild.lockfiles":                    true,
-	"workflows.*.rebuild.base":                         true,
-	"workflows.*.rebuild.paths":                        true,
-	"workflows.*.inputs.max_files":                     true,
-	"workflows.*.inputs.max_bytes":                     true,
-	"workflows.*.inputs.max_total_bytes":               true,
-	"workflows.*.test_selection.loop_budget":           true,
-	"workflows.*.test_selection.final_budget":          true,
-	"workflows.*.test_selection.full_ci.workflow":      true,
-	"layer.profiles.*.description":                     true,
-	"layer.profiles.*.base":                            true,
-	"layer.profiles.*.image.node":                      true,
-	"layer.profiles.*.image.jdk":                       true,
-	"layer.profiles.*.image.apt":                       true,
-	"layer.profiles.*.image.setup":                     true,
-	"layer.profiles.*.image.skip_build_scripts":        true,
-	"layer.profiles.*.image.tools":                     true,
-	"layer.profiles.*.image.key_files":                 true,
-	"layer.profiles.*.commands.build":                  true,
-	"layer.profiles.*.commands.test":                   true,
-	"layer.profiles.*.commands.lint":                   true,
-	"layer.profiles.*.commands.fix":                    true,
-	"layer.profiles.*.commands.render":                 true,
-	"layer.profiles.*.commands.probe":                  true,
-	"layer.profiles.*.commands.rerun_failed.command":   true,
-	"layer.profiles.*.commands.rerun_failed.each":      true,
-	"layer.profiles.*.commands.reports":                true,
-	"layer.profiles.*.cache.*.key":                     true,
-	"layer.profiles.*.cache.*.paths":                   true,
-	"layer.profiles.*.cache.*.rollover":                true,
-	"layer.profiles.*.cache.*.warm":                    true,
-	"layer.profiles.*.cache.*.shards":                  true,
-	"layer.profiles.*.resources.cpu":                   true,
-	"layer.profiles.*.resources.memory":                true,
-	"layer.profiles.*.timeouts.total":                  true,
-	"layer.profiles.*.timeouts.stage":                  true,
-	"layer.profiles.*.timeouts.verify":                 true,
-	"layer.profiles.*.timeouts.render":                 true,
-	"layer.profiles.*.timeouts.finalize_reserve":       true,
-	"layer.profiles.*.rebuild.check":                   true,
-	"layer.profiles.*.rebuild.max_age":                 true,
-	"layer.profiles.*.rebuild.lockfiles":               true,
-	"layer.profiles.*.rebuild.base":                    true,
-	"layer.profiles.*.rebuild.paths":                   true,
-	"layer.profiles.*.inputs.max_files":                true,
-	"layer.profiles.*.inputs.max_bytes":                true,
-	"layer.profiles.*.inputs.max_total_bytes":          true,
-	"layer.profiles.*.test_selection.loop_budget":      true,
-	"layer.profiles.*.test_selection.final_budget":     true,
-	"layer.profiles.*.test_selection.full_ci.workflow": true,
-	"layer.profiles.*.checkout":                        true,
+	"workflows.*.profile":                            true,
+	"workflows.*.job_profile":                        true,
+	"workflows.*.base":                               true,
+	"workflows.*.checkout":                           true,
+	"workflows.*.image.node":                         true,
+	"workflows.*.image.jdk":                          true,
+	"workflows.*.image.apt":                          true,
+	"workflows.*.image.setup":                        true,
+	"workflows.*.image.skip_build_scripts":           true,
+	"workflows.*.image.tools":                        true,
+	"workflows.*.image.key_files":                    true,
+	"workflows.*.dockerfile":                         true,
+	"workflows.*.commands.build":                     true,
+	"workflows.*.commands.test":                      true,
+	"workflows.*.commands.lint":                      true,
+	"workflows.*.commands.fix":                       true,
+	"workflows.*.commands.render":                    true,
+	"workflows.*.commands.probe":                     true,
+	"workflows.*.commands.rerun_failed":              true,
+	"workflows.*.commands.reports":                   true,
+	"workflows.*.cache":                              true,
+	"workflows.*.secrets":                            true,
+	"workflows.*.resources.cpu":                      true,
+	"workflows.*.resources.memory":                   true,
+	"workflows.*.timeouts.total":                     true,
+	"workflows.*.timeouts.stage":                     true,
+	"workflows.*.timeouts.verify":                    true,
+	"workflows.*.timeouts.render":                    true,
+	"workflows.*.timeouts.finalize_reserve":          true,
+	"workflows.*.rebuild.check":                      true,
+	"workflows.*.rebuild.max_age":                    true,
+	"workflows.*.rebuild.lockfiles":                  true,
+	"workflows.*.rebuild.base":                       true,
+	"workflows.*.rebuild.paths":                      true,
+	"workflows.*.inputs.max_files":                   true,
+	"workflows.*.inputs.max_bytes":                   true,
+	"workflows.*.inputs.max_total_bytes":             true,
+	"workflows.*.test_selection.loop_budget":         true,
+	"workflows.*.test_selection.final_budget":        true,
+	"workflows.*.test_selection.full_ci.workflow":    true,
+	"layer.profiles.*.description":                   true,
+	"layer.profiles.*.base":                          true,
+	"layer.profiles.*.image.node":                    true,
+	"layer.profiles.*.image.jdk":                     true,
+	"layer.profiles.*.image.apt":                     true,
+	"layer.profiles.*.image.setup":                   true,
+	"layer.profiles.*.image.skip_build_scripts":      true,
+	"layer.profiles.*.image.tools":                   true,
+	"layer.profiles.*.image.key_files":               true,
+	"layer.profiles.*.commands.build":                true,
+	"layer.profiles.*.commands.test":                 true,
+	"layer.profiles.*.commands.lint":                 true,
+	"layer.profiles.*.commands.fix":                  true,
+	"layer.profiles.*.commands.render":               true,
+	"layer.profiles.*.commands.probe":                true,
+	"layer.profiles.*.commands.rerun_failed.command": true,
+	"layer.profiles.*.commands.rerun_failed.each":    true,
+	"layer.profiles.*.commands.reports":              true,
+	"layer.profiles.*.cache.*.key":                   true,
+	"layer.profiles.*.cache.*.paths":                 true,
+	"layer.profiles.*.cache.*.rollover":              true,
+	"layer.profiles.*.cache.*.warm":                  true,
+	"layer.profiles.*.cache.*.shards":                true,
+	"layer.profiles.*.resources.cpu":                 true,
+	"layer.profiles.*.resources.memory":              true,
+	"layer.profiles.*.timeouts.total":                true,
+	"layer.profiles.*.timeouts.stage":                true,
+	"layer.profiles.*.timeouts.verify":               true,
+	"layer.profiles.*.timeouts.render":               true,
+	"layer.profiles.*.timeouts.finalize_reserve":     true,
+	"layer.profiles.*.rebuild.check":                 true,
+	"layer.profiles.*.rebuild.max_age":               true,
+	"layer.profiles.*.rebuild.lockfiles":             true,
+	"layer.profiles.*.rebuild.base":                  true,
+	"layer.profiles.*.rebuild.paths":                 true,
+	"layer.profiles.*.inputs.max_files":              true,
+	"layer.profiles.*.inputs.max_bytes":              true,
+	"layer.profiles.*.inputs.max_total_bytes":        true,
+	"layer.profiles.*.checkout":                      true,
 	// The layer's ab.* is the third block D1161 names. Its rows are the models
 	// family's today, and the family refusal is asked before this list, so
 	// listing them changes no answer: they are here because the block is this
@@ -3365,6 +3362,38 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
+// pruneTestSelection removes the full_ci and test_selection blocks an unset
+// emptied: an empty test_selection still turns selection on.
+func pruneTestSelection(data []byte, path []string) ([]byte, error) {
+	i := slices.Index(path, "test_selection")
+	if i < 0 {
+		return data, nil
+	}
+	for n := len(path) - 1; n > i; n-- {
+		var doc any
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return data, err
+		}
+		for _, k := range path[:n] {
+			m, ok := doc.(map[string]any)
+			if !ok {
+				return data, nil
+			}
+			if doc, ok = m[k]; !ok {
+				return data, nil
+			}
+		}
+		if m, ok := doc.(map[string]any); doc != nil && (!ok || len(m) > 0) {
+			return data, nil
+		}
+		var err error
+		if data, err = yamledit.RemoveKey(data, path[:n]); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
+}
+
 func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions) error {
 	if err := settingsDryRunFlags(o); err != nil {
 		return err
@@ -3403,6 +3432,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		return err
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
+	if err == nil && yamledit.Changed(old, newData) {
+		newData, err = pruneTestSelection(newData, target.keyPath)
+	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
 	}

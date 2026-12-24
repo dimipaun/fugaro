@@ -295,6 +295,9 @@ func applyDefaults(c *Config) {
 		if s := w.TestSelection; s != nil {
 			if !s.LoopBudget.Set {
 				s.LoopBudget.Duration = DefaultTestLoopBudget
+				if s.FinalBudget.Set && s.FinalBudget.Duration > 0 {
+					s.LoopBudget.Duration = min(DefaultTestLoopBudget, s.FinalBudget.Duration)
+				}
 			}
 			if !s.FinalBudget.Set {
 				s.FinalBudget.Duration = max(DefaultTestFinalBudget, s.LoopBudget.Duration)

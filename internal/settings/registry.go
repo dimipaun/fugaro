@@ -1007,9 +1007,6 @@ var layerRows = []Row{
 	layerRow("profiles.*.inputs.max_files", "the built-in cap", "settings set", docLayer),
 	layerRow("profiles.*.inputs.max_bytes", "the built-in cap", "settings set", docLayer),
 	layerRow("profiles.*.inputs.max_total_bytes", "the built-in cap", "settings set", docLayer),
-	layerRow("profiles.*.test_selection.loop_budget", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.test_selection.final_budget", "the workflow's own", "settings set", docLayer),
-	layerRow("profiles.*.test_selection.full_ci.workflow", "the workflow's own", "settings set", docLayer),
 	layerRow("profiles.*.checkout", "baked", "settings set", docLayer),
 
 	layerRow("governance.review_ratio", "every review", "settings set", docLayer),

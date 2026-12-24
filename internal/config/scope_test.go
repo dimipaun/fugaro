@@ -330,9 +330,9 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.inputs.max_bytes":       InProfile | InRepo,
 		"workflows.*.inputs.max_total_bytes": InProfile | InRepo,
 
-		"workflows.*.test_selection.loop_budget":      InProfile | InRepo,
-		"workflows.*.test_selection.final_budget":     InProfile | InRepo,
-		"workflows.*.test_selection.full_ci.workflow": InProfile | InRepo,
+		"workflows.*.test_selection.loop_budget":      InRepo,
+		"workflows.*.test_selection.final_budget":     InRepo,
+		"workflows.*.test_selection.full_ci.workflow": InRepo,
 		"workflows.*.needs":                           InRepo,
 		// A repository's ask for an A/B reviewer arm (O12, the owner's ruling
 		// of 2026-11-16): the repository's own file, as workflows.*.needs
