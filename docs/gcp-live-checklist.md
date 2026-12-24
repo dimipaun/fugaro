@@ -30451,10 +30451,13 @@ date -u
    grep -H github_app_id ~/.config/fugaro/projects/*.yaml
    ```
 
-   `sandbox` and `fugaro` share one App. **Stop if any file of another project, `belong` included, shows that App ID.** At `https://github.com/settings/installations`, **Configure** that App; stop if it lists a repository of another project. Then **Suspend** it. That cuts GitHub for both `sandbox` and `fugaro`. Blocking GitHub on this Mac is not the test: the daemon reads it through the credentials service.
-3. While it is suspended, queue a GitHub item and a Bitbucket item:
+   `sandbox` and `fugaro` share one App. **Stop if any file of another project, `belong` included, shows that App ID.** At `https://github.com/settings/installations`, **Configure** that App; stop if it lists a repository of another project. Then **Suspend** it. That cuts GitHub for **every repository on that App**, both `sandbox`'s and `fugaro`'s: queue nothing else and start no run until it is back, beyond step 3. As soon as it is suspended, run `date -u +%Y-%m-%dT%H:%M:%SZ` and note the time. Blocking GitHub on this Mac is not the test: the daemon reads it through the credentials service.
+3. While it is suspended, queue a GitHub item and a Bitbucket item. The Bitbucket repository's own test command is Check 191's probe against another repository, so replace it first:
 
    ```bash
+   cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+   perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
+   git commit fugaro.yaml -m "check 1620: a test command that passes" && git push
    fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cuta", title: "check1620-cuta", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cuta.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
    fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cuta") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
    fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cutb", title: "check1620-cutb", repo: "edgeappinc/fugarosandbox", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cutb.md holding one line."}}]}' | fugaro orchestrator patch -f - --project fugaro
@@ -30466,11 +30469,26 @@ date -u
    ```bash
    fugaro watch --once --plain --project sandbox
    fugaro watch --once --plain --project fugaro
+   fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
    grep -h 'refused a call' ~/Library/Logs/fugaro/*.log
    ```
 
-   **FACT:** the log holds `github refused a call, so fix its access:`; `check1620-cutb`, on Bitbucket, has started; `watch` shows no `github` breaker. A suspended App is a permission refusal, which is logged and opens no breaker. The `github` breaker itself is covered by hermetic tests (`TestBreakerHoldsOnlyItsDependency*`), not by this check.
-5. **Unsuspend** the App. Run no other command for 20 minutes, then run step 4's two `watch` commands. **FACT:** `check1620-cuta` has started, with no reset and no answered question.
+   **FACT:** the log holds a `github refused a call, so fix its access:` line stamped later than the time of step 2; `check1620-cutb`, on Bitbucket, has started; `watch` shows no `github` breaker. A suspended App is a permission refusal, which is logged and opens no breaker. The `github` breaker itself is covered by hermetic tests (`TestBreakerHoldsOnlyItsDependency*`), not by this check. Record whether `check1620-cuta` started; either is allowed.
+5. **Unsuspend** the App and note `date -u +%Y-%m-%dT%H:%M:%SZ`. Reset nothing and answer nothing; queue one more GitHub item:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cutc", title: "check1620-cutc", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cutc.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cutc") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+   20 minutes later:
+
+   ```bash
+   fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+   gh pr list --repo dimipaun/fugarosandbox2 --state all --label spec:check1620 --json number,title,createdAt
+   ```
+
+   **FACT:** a run of `check1620-cutc` started after that time and opened its pull request.
 6. Labels, while a run with a pull request is live and after it ends:
 
    ```bash
@@ -30497,7 +30515,12 @@ for n in $(gh pr list --repo dimipaun/fugarosandbox2 --state open --label spec:c
 for n in $(gh pr list --repo dimipaun/fugarosandbox --state open --label spec:check1620 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox --delete-branch; done
 ```
 
-Decline the Bitbucket pull request of `check1620-cutb`, if one opened, and delete its branch. A cancel refused because the item is still running: run it again after the run ends.
+Decline the Bitbucket pull request of `check1620-cutb`, if one is open, and delete its branch. A cancel refused because the item is still running: run it again after the run ends. Then put the test command back:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+git revert --no-edit "$(git log -1 --format=%H --grep='^check 1620: a test command')" && git push
+```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
@@ -30581,7 +30604,7 @@ git rm docs/pending-workflows/check1622.md && git commit -m "check 1622: restore
 
 ## Check 1623: the daemon merges a ready Bitbucket pull request (project `fugaro`, repository `edgeappinc/fugarosandbox`, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. That repository's test command fails on purpose, so step 1 sets a passing one.
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. That repository's test command fails on purpose, so step 1 sets a passing one. Not built yet: the Bitbucket merge (task **LD5**) and `landing_policy` (**LD1**).
 
 **Steps.**
 
@@ -30590,11 +30613,12 @@ git rm docs/pending-workflows/check1622.md && git commit -m "check 1622: restore
    ```bash
    cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
    perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
-   git commit -am "check 1623: a test command that passes" && git push
+   git commit fugaro.yaml -m "check 1623: a test command that passes" && git push
    fugaro doctor --project fugaro
+   fugaro settings get landing_policy --project fugaro
    ```
 
-   **FACT:** `doctor` names no missing Bitbucket merge permission.
+   **FACT:** `doctor` names no missing Bitbucket merge permission, and `landing_policy` reads `signed-sensitive`.
 2. Queue the item and touch nothing:
 
    ```bash
@@ -30612,7 +30636,13 @@ git rm docs/pending-workflows/check1622.md && git commit -m "check 1622: restore
 
 **Passes when** the item is `done`, its pull request on `https://bitbucket.org/edgeappinc/fugarosandbox/pull-requests/?state=MERGED` was merged once, by Fugaro and not by you, and you ran nothing between steps 2 and 3. **Fails when** it waits for a person or needs a command.
 
-**Restore.**
+**Restore.** If it failed, decline the open pull request on Bitbucket, delete its branch and cancel the item:
+
+```bash
+fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1623-a", reason: "check done"}}]}' | fugaro orchestrator patch -f - --project fugaro
+```
+
+Then, after a pass or a failure (skip the `git rm` line if the file never landed):
 
 ```bash
 cd /Users/dimi/git.lattica/fugarosandbox && git pull --ff-only
@@ -30629,7 +30659,7 @@ git revert --no-edit "$(git log -1 --format=%H --grep='^check 1623: a test comma
 **Steps.**
 
 ```bash
-fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1624-a", title: "check1624-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1624", rigor_tier: "trivial", brief: "Add the file check1624.md, and a test that always fails. Do not remove or skip that test."}}]}' | fugaro orchestrator patch -f - --project sandbox
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1624-a", title: "check1624-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1624", rigor_tier: "trivial", brief: "Remove the word ok from test.js and do not put it back. Do not change fugaro.yaml."}}]}' | fugaro orchestrator patch -f - --project sandbox
 fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1624-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
 ```
 
@@ -30675,12 +30705,18 @@ A patch refused as stale was overtaken by the daemon: run that line again.
 
    ```bash
    fugaro watch --once --plain --project sandbox
+   ```
+
+   **FACT:** it names that item as waiting on you. Stop if it does not.
+5. Then:
+
+   ```bash
    ID=$(cat /tmp/check1625.id)
    fugaro orchestrator land "${ID:?step 2 wrote no task ID, stop}" --project sandbox
    ```
 
-   **FACT:** `watch` named that item as waiting on you, and after `land` its pull request merges.
-5. `fugaro orchestrator uninstall` stops the daemon of **every** project on this Mac. First:
+   **FACT:** its pull request merges.
+6. `fugaro orchestrator uninstall` stops the daemon of **every** project on this Mac. First:
 
    ```bash
    grep -H orchestrator_daemon ~/.config/fugaro/projects/*.yaml
@@ -30697,7 +30733,7 @@ A patch refused as stale was overtaken by the daemon: run that line again.
 
    **FACT:** it reads `down` or `absent`, never `healthy`.
 
-**Passes when** steps 1 to 5 hold. **Fails when** an agent's word lands a pull request, the same task becomes two items, or a stopped daemon reads healthy.
+**Passes when** steps 1 to 6 hold. **Fails when** an agent's word lands a pull request, the same task becomes two items, or a stopped daemon reads healthy.
 
 **Restore.**
 
