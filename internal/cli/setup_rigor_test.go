@@ -71,15 +71,12 @@ func rigorAt(out string, mode rigor.Rigor) int {
 	return strings.Index(out, "\n  "+string(mode)+" ")
 }
 
-// TestSetupAsksTheRigorModeWithNoSilentDefault is the plan's red step (task W):
+// TestSetupAsksTheRigorModeAndEnterTakesStartup is the plan's red step (task W):
 // the wizard asks the project's rigor mode, prints the four modes with what
 // each costs and what review it runs, recommends `pro` by listing it first, and
-// takes NO suggestion — Enter is not an answer, and the mode a person walks
-// away from is not chosen for them.
-func TestSetupAsksTheRigorModeWithNoSilentDefault(t *testing.T) {
-	// The four modes in the question's own order, with an empty line first: the
-	// wizard asks again rather than taking a default nobody typed.
-	r, out := wizardRun(t, rigorStdin("\ncritical\n"), nil)
+// offers startup, which Enter takes.
+func TestSetupAsksTheRigorModeAndEnterTakesStartup(t *testing.T) {
+	r, out := wizardRun(t, rigorStdin("\n"), nil)
 	if err := r.gatherInputs(t.Context()); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -124,13 +121,8 @@ func TestSetupAsksTheRigorModeWithNoSilentDefault(t *testing.T) {
 	if rigorLine(printed, rigor.Hotfix) != "" {
 		t.Errorf("the question offers hotfix, which no layer may set:\n%s", printed)
 	}
-	// The red step's own assertion: an empty line is refused and the question is
-	// asked again.
-	if !strings.Contains(printed, "  type one of the modes above (this is the one question with no suggestion)") {
-		t.Errorf("Enter answered the rigor question, and this is the one question of the wizard with no suggestion:\n%s", printed)
-	}
-	if r.o.rigor != string(rigor.Critical) {
-		t.Errorf("after the run the answer is %q, want critical: the value typed after the refusal", r.o.rigor)
+	if !strings.Contains(printed, "["+string(setupDefaultRigor)+"]") || r.o.rigor != string(setupDefaultRigor) {
+		t.Errorf("Enter did not take %s (answer %q):\n%s", setupDefaultRigor, r.o.rigor, printed)
 	}
 }
 
@@ -192,61 +184,15 @@ func TestSetupRigorRefusesHotfix(t *testing.T) {
 	}
 }
 
-// TestSetupWithoutATerminalIsRefusedWithTheRigorQuestion: every run that cannot
-// ask — a pipe, --json, --yes, --non-interactive — is refused with the one
-// error that names the flags answering the questions, and the rigor row is in
-// it as `--rigor <mode>`.
-//
-// The mode is NOT taken for the caller: a scripted setup is exactly where a
-// default nobody typed would be least visible, so the run stops and names the
-// flag (D900).
-func TestSetupWithoutATerminalIsRefusedWithTheRigorQuestion(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		o    *initOptions
-	}{
-		{"a pipe", &initOptions{}},
-		{"--json", &initOptions{asJSON: true}},
-		{"--yes", &initOptions{yes: true}},
-		{"--non-interactive", &initOptions{nonInteractive: true}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			firstRunEnv(t)
-			noTerminal(t)
-			tc.o.door = setupDoor.name
-			r := &initRun{o: tc.o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-			err := r.gatherInputs(t.Context())
-			if err == nil {
-				t.Fatal("a first run that cannot ask its questions and was given no --rigor exited 0")
-			}
-			if !strings.Contains(err.Error(), questionFor("--rigor").missing) {
-				t.Errorf("the refusal does not name %q: %v", questionFor("--rigor").missing, err)
-			}
-			if tc.o.rigor != "" {
-				t.Errorf("the run chose the mode %q for a caller nobody could ask, want none", tc.o.rigor)
-			}
-		})
+// TestSetupWithoutATerminalTakesTheDefaultRigorMode: a run that cannot ask
+// takes startup, as Enter does.
+func TestSetupWithoutATerminalTakesTheDefaultRigorMode(t *testing.T) {
+	r := &initRun{o: &initOptions{createProject: true, asJSON: true}, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	if err := (&wizardStage{r: r}).askRigor(); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// TestSetupYesNeverChoosesTheRigorMode is the flag that looks most like an
-// answer: --yes covers the confirmations, and the rigor question is not one of
-// them. A run that says yes to everything is still refused by name, and the
-// project keeps no mode of its own.
-func TestSetupYesNeverChoosesTheRigorMode(t *testing.T) {
-	firstRunEnv(t)
-	fakeTerminal(t)
-	o := &initOptions{door: setupDoor.name, yes: true}
-	r := &initRun{o: o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-	err := r.gatherInputs(t.Context())
-	if err == nil {
-		t.Fatal("fugaro setup --yes created a project without an answer to the rigor question")
-	}
-	if !strings.Contains(err.Error(), "--rigor <mode>") {
-		t.Errorf("the refusal does not name the flag that answers the question: %v", err)
-	}
-	if o.rigor != "" {
-		t.Errorf("--yes chose the rigor mode %q, want none: it is a confirmation, not an answer", o.rigor)
+	if r.o.rigor != string(setupDefaultRigor) {
+		t.Errorf("rigor %q, want %s", r.o.rigor, setupDefaultRigor)
 	}
 }
 
@@ -504,29 +450,6 @@ func TestRigorIsRefusedOnEveryWalkThatNeverReachesTheLayerStage(t *testing.T) {
 				t.Errorf("the run asked the rigor question on its way to refusing the flag:\n%s", asked)
 			}
 		})
-	}
-}
-
-// TestPublishConfigIsNotAskedTheRigorQuestion: --publish-config publishes the
-// shared config of an installation that is already there and stops, so it is
-// not a run that stands one up (setupCreates) and not a run the wizard's
-// questions about a new project are asked on. A first run given it is refused
-// for the flags it is missing rather than held to the rigor answer, which no
-// stage of its walk would write.
-func TestPublishConfigIsNotAskedTheRigorQuestion(t *testing.T) {
-	firstRunEnv(t)
-	noTerminal(t)
-	o := &initOptions{door: setupDoor.name, publishConfig: true}
-	r := &initRun{o: o, w: &strings.Builder{}, in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
-	err := r.gatherInputs(t.Context())
-	if err == nil {
-		t.Fatal("a --publish-config first run went on with no project config to publish")
-	}
-	if strings.Contains(err.Error(), questionFor("--rigor").missing) {
-		t.Errorf("a --publish-config run demanded the rigor answer, which it has no stage to write: %v", err)
-	}
-	if o.rigor != "" {
-		t.Errorf("the run chose the mode %q for a caller nobody could ask, want none", o.rigor)
 	}
 }
 
