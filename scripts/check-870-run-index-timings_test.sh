@@ -11,8 +11,9 @@
 # joins no run). So the cases bend exactly those: a fast project that passes, a
 # slow one that fails, a read that exits non-zero, an empty index, a core
 # build's graph stub, a checkout with no repository, and a `belong` name. The
-# fake sleeps what the case says per sample, so the check's own figure can be
-# compared with the samples it prints: the median has to be the middle one.
+# check's clock is faked too: a call takes the milliseconds the case says and
+# nothing else, so a loaded machine cannot move a figure. One case keeps the
+# real clock and asserts only a lower bound.
 #
 # Every run has its stdin closed and a timeout, so a check that waited for input
 # would end the case as a failure rather than hang it.
@@ -64,39 +65,16 @@ expect_row_count() { # log prefix want what
   [ "$got" = "$3" ] || fail "$4: expected $3 calls matching '$2', got $got"
 }
 
-# expect_median_is_middle OUT KEY WHAT: the figure a read's row prints is the
-# middle of the samples that same row prints. The fake's per-sample sleeps are
-# wide apart, so a figure that were the mean, the smallest or the largest would
-# fail this.
-expect_median_is_middle() { # out key what
-  local line
-  line=$(printf '%s\n' "$1" | awk -v k="$2" '$1 == k && ($2 == "PASS" || $2 == "FAIL") { print }')
-  [ -n "$line" ] || {
-    fail "$3: no row '$2' to read a figure from"
-    return 0
-  }
-  local figure samples middle sorted
-  figure=$(printf '%s' "$line" | sed -n 's/.*median \([0-9]*\) ms.*/\1/p')
-  samples=$(printf '%s' "$line" | sed -n 's/.*samples \([0-9, ]*\) (warm-up.*/\1/p')
-  [ -n "$figure" ] && [ -n "$samples" ] || {
-    fail "$3: the row '$2' prints no figure and samples to compare: $line"
-    return 0
-  }
-  sorted=$(printf '%s\n' $(printf '%s' "$samples" | tr ',' ' ') | sort -n)
-  middle=$(printf '%s\n' "$sorted" | sed -n 2p)
-  [ "$figure" = "$middle" ] ||
-    fail "$3: the figure $figure ms of '$2' is not the middle of the samples ($samples), which is $middle ms"
-}
-
 # ---------------------------------------------------------------- the fakes
 
 fakebin=$work/bin
 mkdir -p "$fakebin"
 
 # The fake fugaro answers the three reads Check 870 times and models the one
-# thing its judgement rests on: how long each sample takes. FAKE870_<READ>_MS is
-# a list of milliseconds, one per call of that read in this case (the warm-up
-# first), the last of which is repeated for any call past the list. It logs its
+# thing its judgement rests on: how long each sample takes. FAKE870_SLEEPS holds
+# a list of milliseconds per read, one per call of that read in this case (the
+# warm-up first), the last of which is repeated for any call past the list; the
+# call adds it to the fake clock, or sleeps it under FAKE870_REAL_CLOCK. It logs its
 # argv, the directory it was run in, and its stdin: a read on /dev/null returns
 # EOF at once (status 1), where an open pipe blocks past the bound.
 cat >"$fakebin/fugaro" <<'FAKE'
@@ -140,7 +118,11 @@ for entry in ${FAKE870_SLEEPS:-}; do
   esac
 done
 if [ -n "$want" ]; then
-  python3 -c 'import sys, time; time.sleep(int(sys.argv[1]) / 1000.0)' "$want"
+  if [ -n "${FAKE870_REAL_CLOCK:-}" ]; then
+    python3 -c 'import sys, time; time.sleep(int(sys.argv[1]) / 1000.0)' "$want"
+  else
+    printf '%s' "$(($(cat "$dir/clock" 2>/dev/null || printf 0) + want))" >"$dir/clock"
+  fi
 fi
 case "$tag" in
 runs)
@@ -163,6 +145,17 @@ esac
 FAKE
 chmod +x "$fakebin/fugaro"
 
+# The check's clock is this one python3 call; every other call is the real one.
+cat >"$fakebin/python3" <<FAKE
+#!/usr/bin/env bash
+if [ -z "\${FAKE870_REAL_CLOCK:-}" ] && [ "\${2:-}" = 'import time; print(int(time.time() * 1000))' ]; then
+  cat "\$FAKE870_DIR/clock" 2>/dev/null || printf 0
+  exit 0
+fi
+exec "$(command -v python3)" "\$@"
+FAKE
+chmod +x "$fakebin/python3"
+
 # --------------------------------------------------------------- the fixtures
 
 case_dir() { # case_dir <name>
@@ -181,7 +174,8 @@ case_dir() { # case_dir <name>
   CHECK870_BOUND_MS=1000
   CHECK870_REPEATS=3
   CHECK870_MERGES=no
-  rm -f "$answers"/*.count
+  FAKE870_REAL_CLOCK=
+  rm -f "$answers"/*.count "$answers/clock"
   write_runs
   write_plan
   write_graph
@@ -232,6 +226,7 @@ run870_raw() { # run870_raw <args...>
     FAKE870_SLEEPS="${FAKE870_SLEEPS:-}" FAKE870_RUNS_STATUS="${FAKE870_RUNS_STATUS:-0}" \
     FAKE870_PLAN_STATUS="${FAKE870_PLAN_STATUS:-0}" FAKE870_GRAPH_STATUS="${FAKE870_GRAPH_STATUS:-0}" \
     FAKE870_GRAPH_STUB="${FAKE870_GRAPH_STUB:-}" \
+    FAKE870_REAL_CLOCK="${FAKE870_REAL_CLOCK:-}" \
     CHECK870_BOUND_MS="${CHECK870_BOUND_MS:-1000}" CHECK870_REPEATS="${CHECK870_REPEATS:-3}" \
     CHECK870_MERGES="${CHECK870_MERGES:-no}" \
     perl -e 'alarm shift; exec @ARGV or die' 300 bash "$script" "$@" 2>"$work/err") || status=$?
@@ -262,26 +257,47 @@ test_a_fast_project_passes() {
 
 test_the_figure_is_the_median_of_the_samples() {
   case_dir median
-  FAKE870_SLEEPS="runs=10,220,60 plan=10,300,40 graph=10,20,400"
+  FAKE870_SLEEPS="runs=10,220,60,90 plan=10,300,40,100 graph=10,20,400,50"
   run870 fugaro
   expect_status "$status" 0 "the median"
-  expect_median_is_middle "$out" runs-ls "the median: the listing"
-  expect_median_is_middle "$out" plan-status "the median: the plan join"
-  expect_median_is_middle "$out" graph "the median: the graph"
-  expect_not_contains "$out" "median 400 ms" "the median: the largest sample is not the figure"
-  expect_not_contains "$out" "median 10 ms" "the median: the warm-up is not the figure"
+  expect_contains "$out" "warm median 90 ms, samples 220, 60, 90 (warm-up 10 ms)" "the median: the listing"
+  expect_contains "$out" "warm median 100 ms, samples 300, 40, 100 (warm-up 10 ms)" "the median: the plan join"
+  expect_contains "$out" "warm median 50 ms, samples 20, 400, 50 (warm-up 10 ms)" "the median: the graph"
 }
 
 test_a_slow_read_fails() {
   case_dir slow
-  FAKE870_SLEEPS="runs=10,1200,1200 graph=10,10,10"
+  FAKE870_SLEEPS="runs=10,1000 plan=10,999 graph=10"
   run870 fugaro
   expect_status "$status" 1 "a read at or over the bound"
   expect_contains "$out" "CHECK 870 RESULT: FAIL (exit 1)" "a read at or over the bound"
   expect_row "$out" runs-ls FAIL "a read at or over the bound"
   expect_contains "$out" "at or over the 1000 ms bound" "the bound is named"
-  expect_row "$out" plan-status PASS "the other reads are still judged"
+  expect_row "$out" plan-status PASS "a read just under the bound"
   expect_row "$out" graph PASS "the other reads are still judged"
+}
+
+test_the_real_clock_times_a_read() {
+  case_dir real_clock
+  FAKE870_REAL_CLOCK=1
+  FAKE870_SLEEPS="runs=300"
+  CHECK870_BOUND_MS=600000
+  CHECK870_REPEATS=1
+  run870 fugaro
+  expect_status "$status" 0 "the real clock"
+  local figure
+  figure=$(printf '%s\n' "$out" | sed -n 's/^ *runs-ls .*median \([0-9]*\) ms.*/\1/p')
+  [ "${figure:-0}" -ge 300 ] || fail "the real clock: a read that slept 300 ms was timed at '${figure}' ms"
+}
+
+# A FAIL row ahead of more than a pipe holds: a verdict read through a pipe
+# into grep -q loses it and exits 0.
+test_a_fail_is_not_lost_in_a_long_block() {
+  case_dir long
+  FAKE870_RUNS_STATUS=1
+  write_plan "{\"repo\":\"$(printf '%0100000d' 0)\",\"totals\":{},\"index_complete\":true}"
+  run870 fugaro
+  expect_status "$status" 1 "a FAIL ahead of a long block"
 }
 
 test_the_bound_and_the_repeats_are_asked_for() {
@@ -554,6 +570,8 @@ t() {
 t test_a_fast_project_passes
 t test_the_figure_is_the_median_of_the_samples
 t test_a_slow_read_fails
+t test_the_real_clock_times_a_read
+t test_a_fail_is_not_lost_in_a_long_block
 t test_the_bound_and_the_repeats_are_asked_for
 t test_an_empty_index_is_not_a_reading
 t test_an_unfinished_index_is_said
