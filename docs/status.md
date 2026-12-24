@@ -207,7 +207,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | intake-standalone | none (8/8; T7 and T8 needed no code once the shared-config fence merged, #5016); docs/intake-standalone |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
-| issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived; follow-ups in #6566); docs/issues-6115-6138-6154-5928 |
+| issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |
 | job-model | none (68/68; Checks 980 and 981 passed 2026-12-20 and 2026-12-21; R-JOBNAME-default is conditional, not counted); docs/job-model |
 | key-signing-service | superseded by licence-key-v2 and portal (2026-11-21) |

@@ -30361,7 +30361,7 @@ echo "Check 1590 ready"
 - The rerun did not resume: it wrote a local config and applied nothing.
 - `fugaro update --firebase-project` then took two runs (Firestore API propagation), and the first removed the `billingbudgets` API.
 
-A fix is being built. Check 1590 waits for that release.
+Fixed (#6541) in 0.48.0; Check 1590 passed 2026-12-24.
 
 [`docs/issues-6115-6138-6154-5928/`](issues-6115-6138-6154-5928/implementation-plan.md) task **I-teardown** (issue #6138, D4841, D4852, R7). **Owner-run**, at your own terminal, on the release carrying it. Project `check1591` in GCP project `fugaro-check1591` (if that ID is taken, add a suffix everywhere). `<acct>` is the `ACCOUNT_ID` column of `gcloud billing accounts list`. Settles U2.
 
