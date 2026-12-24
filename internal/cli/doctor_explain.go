@@ -54,7 +54,7 @@ func doctorExplainFix(s report.Style, fix string) string {
 	if strings.HasPrefix(fix, "gcloud ") {
 		cmd = fix
 	}
-	if !strings.HasPrefix(cmd, "gcloud ") || doctorProse.MatchString(cmd) {
+	if !strings.HasPrefix(cmd, "gcloud ") || doctorProse.MatchString(doctorUnquoted(cmd)) {
 		return " " + doctorWrap(s, fix, len("Fix: "))
 	}
 	lead := strings.TrimSpace(fix[:strings.Index(fix, cmd)])
