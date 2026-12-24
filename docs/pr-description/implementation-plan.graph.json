@@ -1,0 +1,158 @@
+{
+  "schema_version": 3,
+  "plan": "docs/pr-description/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the brief marker",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitprov/marker.go",
+          "internal/gitprov/status.go",
+          "internal/followup/select.go",
+          "internal/gitprov/marker_test.go",
+          "internal/followup/select_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "pr.md is stored and read one safe way",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/account.go",
+          "internal/runner/account_test.go",
+          "internal/runner/handback_part.go",
+          "internal/runner/runner.go",
+          "internal/runner/followup.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "diagnose shows the account",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/diagnose.go",
+          "internal/cli/diagnose_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "the agent's summary of the task",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/summary.go",
+          "internal/runner/summary_test.go",
+          "internal/runner/prompts.go",
+          "internal/runner/prompts_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "post the brief",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/brief.go",
+          "internal/runner/brief_test.go",
+          "internal/runner/prflow.go",
+          "internal/runner/runner.go",
+          "internal/runner/followup.go",
+          "internal/runner/*_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the description and the title",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prflow.go",
+          "internal/runner/runner.go",
+          "internal/runstore/runstore.go",
+          "schemas/result.schema.json",
+          "internal/runner/*_test.go",
+          "internal/runner/testdata/prbody_*.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "documents and help",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/v1.md",
+          "docs/git-providers.md",
+          "internal/cli/run.go",
+          "website/content/**",
+          "internal/cli/docs_*_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "the marker: without it a follow-up's brief suppresses its report"
+    },
+    {
+      "task": "T4",
+      "needs": "T2",
+      "reason": "the description drops the brief once the comment carries it"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "the account's reader and the previous run's account"
+    },
+    {
+      "task": "T4",
+      "needs": "T7",
+      "reason": "the summary in the task line"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "documents describe what T4 ships"
+    }
+  ]
+}
