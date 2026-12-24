@@ -12,16 +12,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
-
-// ErrBadArtifact marks an artifact read that would fail the same way again. A
-// CIRuns wraps it, and the run is remembered rather than downloaded again.
-var ErrBadArtifact = errors.New("unusable CI artifact")
-
-// FullEvents are the events whose runs can be full CI (D5009). A fork reaches
-// a repository's CI only by pull_request, which is not one.
-var FullEvents = []string{"schedule", "workflow_dispatch", "push"}
 
 // ArtifactPrefix names the artifacts that make a run a full one (D5009).
 const ArtifactPrefix = "fugaro-junit"
@@ -51,7 +44,7 @@ type Ingest struct {
 // ciRun is a full CI run read but not yet counted; cases is empty for one that
 // is only to be remembered.
 type ciRun struct {
-	CIRun
+	gitprov.CIRun
 	cases []verify.TestCase
 	files map[string][]verify.TestCase
 }
@@ -75,12 +68,12 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 	if err != nil {
 		return nil, err
 	}
-	todo := slices.DeleteFunc(all, func(r CIRun) bool {
-		return !strings.EqualFold(r.HeadRepo, in.Repo) || !slices.Contains(FullEvents, r.Event) || slices.Contains(reg.Ingested, r.ID) ||
+	todo := slices.DeleteFunc(all, func(r gitprov.CIRun) bool {
+		return !strings.EqualFold(r.HeadRepo, in.Repo) || !slices.Contains(gitprov.FullCIEvents, r.Event) || slices.Contains(reg.Ingested, r.ID) ||
 			// An ID trimmed off the full list was counted too.
 			len(reg.Ingested) >= maxIngested && r.ID < reg.Ingested[0]
 	})
-	slices.SortFunc(todo, func(a, b CIRun) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(todo, func(a, b gitprov.CIRun) int { return cmp.Compare(a.ID, b.ID) })
 	todo = last(todo, maxIngestRuns)
 
 	var errs []error
@@ -91,15 +84,15 @@ func (in Ingest) Run(ctx context.Context) ([]Miss, error) {
 			// The first run read had the whole time to itself: it would use up
 			// every later call's too.
 			if i == 0 && rctx.Err() != nil && ctx.Err() == nil {
-				err = fmt.Errorf("%w: not read in %s: %w", ErrBadArtifact, in.ReadTimeout, err)
+				err = fmt.Errorf("%w: not read in %s: %w", gitprov.ErrBadArtifact, in.ReadTimeout, err)
 			}
 			errs = append(errs, fmt.Errorf("reading CI run %d: %w", r.ID, err))
 			// One older than the last full run is history only: it blocks nothing.
-			if !errors.Is(err, ErrBadArtifact) && reg.LastFull != nil && r.ID < reg.LastFull.ID {
+			if !errors.Is(err, gitprov.ErrBadArtifact) && reg.LastFull != nil && r.ID < reg.LastFull.ID {
 				continue
 			}
 			// A later run must not be judged before this one is read.
-			if !errors.Is(err, ErrBadArtifact) {
+			if !errors.Is(err, gitprov.ErrBadArtifact) {
 				break
 			}
 		}
@@ -150,7 +143,7 @@ func (in Ingest) read(ctx context.Context, id int64) ([]verify.TestCase, error) 
 		for _, data := range a.Files {
 			cases, err := verify.ParseJUnit(bytes.NewReader(data))
 			if err != nil {
-				return nil, fmt.Errorf("%w: %w", ErrBadArtifact, err)
+				return nil, fmt.Errorf("%w: %w", gitprov.ErrBadArtifact, err)
 			}
 			for _, c := range cases {
 				if c.ID == "" || len(c.ID) > maxCaseID || strings.ContainsFunc(c.ID, unicode.IsControl) {

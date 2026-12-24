@@ -100,7 +100,9 @@ type Crafts struct {
 	SeniorReview   Craft `yaml:"senior-review,omitempty" json:"senior-review,omitempty"`
 	SecurityReview Craft `yaml:"security-review,omitempty" json:"security-review,omitempty"`
 	MergeJudge     Craft `yaml:"merge-judge,omitempty" json:"merge-judge,omitempty"`
-	TestSelector   Craft `yaml:"test-selector,omitempty" json:"test-selector,omitempty"`
+	// omitzero, not omitempty, which never drops a struct: a file that sets no
+	// test selector hashes as before (config_sha256).
+	TestSelector Craft `yaml:"test-selector,omitempty" json:"test-selector,omitzero"`
 }
 
 // Of is the craft name's own settings, with nothing inherited: the zero Craft

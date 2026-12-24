@@ -14,10 +14,11 @@ import (
 	"gocloud.dev/blob/memblob"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 type fakeCI struct {
-	runs      []CIRun
+	runs      []gitprov.CIRun
 	reports   map[int64]string
 	errs      map[int64]error
 	merged    []int
@@ -26,11 +27,11 @@ type fakeCI struct {
 	onRead    func()
 }
 
-func (f *fakeCI) Runs(context.Context, string, string) ([]CIRun, error) {
+func (f *fakeCI) Runs(context.Context, string, string) ([]gitprov.CIRun, error) {
 	return slices.Clone(f.runs), nil
 }
 
-func (f *fakeCI) Artifacts(_ context.Context, id int64, _ string) ([]Artifact, error) {
+func (f *fakeCI) Artifacts(_ context.Context, id int64, _ string) ([]gitprov.CIArtifact, error) {
 	f.reads = append(f.reads, id)
 	if f.onRead != nil {
 		f.onRead()
@@ -46,7 +47,7 @@ func (f *fakeCI) Artifacts(_ context.Context, id int64, _ string) ([]Artifact, e
 	for _, leg := range strings.Split(f.reports[id], "\x00") {
 		files = append(files, []byte(leg))
 	}
-	return []Artifact{{Name: ArtifactPrefix, Files: files}}, nil
+	return []gitprov.CIArtifact{{Name: ArtifactPrefix, Files: files}}, nil
 }
 
 func (f *fakeCI) MergedPRs(context.Context, string, string) ([]int, error) {
@@ -57,8 +58,8 @@ func (f *fakeCI) ChangedFiles(context.Context, string, string) ([]string, error)
 	return []string{"pkg/x.go"}, nil
 }
 
-func ciOf(id int64) CIRun {
-	return CIRun{ID: id, SHA: fmt.Sprint("sha", id), HeadRepo: "o/r", Event: "schedule", At: time.Unix(id, 0)}
+func ciOf(id int64) gitprov.CIRun {
+	return gitprov.CIRun{ID: id, SHA: fmt.Sprint("sha", id), HeadRepo: "o/r", Event: "schedule", At: time.Unix(id, 0)}
 }
 
 // report builds a JUnit report; a name starting with "!" failed.
@@ -107,7 +108,7 @@ func load(t *testing.T, s BucketStore) Registry {
 }
 
 func TestIngestSeededMiss(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{
 		1: report("TestA", "TestA/sub", "TestB"),
 		2: report("!TestA", "!TestA/sub", "!TestB"),
 		3: report("!TestA", "!TestA/sub", "!TestB"),
@@ -121,13 +122,13 @@ func TestIngestSeededMiss(t *testing.T) {
 	if err := s.Record(ctx, RunResult{Run: "r1", PR: 7, Selection: &Selection{Loop: []Pick{{Path: "pkg/b_test.go"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	ci.runs = []CIRun{ciOf(2), ciOf(1)}
+	ci.runs = []gitprov.CIRun{ciOf(2), ciOf(1)}
 	misses, err := in.Run(ctx)
 	want := []Miss{{Test: "example.com/m/pkg.TestA/sub", File: "pkg/a_test.go", From: "sha1", To: "sha2"}}
 	if err != nil || !slices.Equal(misses, want) {
 		t.Fatalf("misses = %+v, %v", misses, err)
 	}
-	ci.runs = []CIRun{ciOf(3), ciOf(2), ciOf(1)}
+	ci.runs = []gitprov.CIRun{ciOf(3), ciOf(2), ciOf(1)}
 	ci.reads = nil
 	if misses, err := in.Run(ctx); err != nil || misses != nil {
 		t.Fatal("counted twice", misses, err)
@@ -156,10 +157,10 @@ func TestIngestNotAMiss(t *testing.T) {
 		"no clone answer":  func(c *fakeCI, _ *RunResult) { c.mergedErr = errors.New("shallow") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA"), 2: report("!TestA")}}
+			ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA"), 2: report("!TestA")}}
 			in, s := ingestFixture(t, ci)
 			in.Run(context.Background())
-			ci.runs = []CIRun{ciOf(2)}
+			ci.runs = []gitprov.CIRun{ciOf(2)}
 			res := RunResult{Run: "r1"}
 			set(ci, &res)
 			if err := s.Record(context.Background(), res); err != nil {
@@ -178,7 +179,7 @@ func TestIngestNotAMiss(t *testing.T) {
 func TestIngestForkRun(t *testing.T) {
 	fork, pr, other := ciOf(1), ciOf(2), ciOf(3)
 	fork.HeadRepo, pr.Event, other.HeadRepo = "fork/r", "pull_request", ""
-	ci := &fakeCI{runs: []CIRun{fork, pr, other}, reports: map[int64]string{1: report("TestA"), 2: report("TestA"), 3: report("TestA")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{fork, pr, other}, reports: map[int64]string{1: report("TestA"), 2: report("TestA"), 3: report("TestA")}}
 	in, s := ingestFixture(t, ci)
 	if _, err := in.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -190,9 +191,9 @@ func TestIngestForkRun(t *testing.T) {
 
 func TestIngestBadAndUnreadRuns(t *testing.T) {
 	ci := &fakeCI{
-		runs:    []CIRun{ciOf(1), ciOf(2), ciOf(3), ciOf(4), ciOf(5)},
+		runs:    []gitprov.CIRun{ciOf(1), ciOf(2), ciOf(3), ciOf(4), ciOf(5)},
 		reports: map[int64]string{2: "<nope", 5: report("TestA")},
-		errs:    map[int64]error{3: fmt.Errorf("%w: too big", ErrBadArtifact), 4: errors.New("HTTP 500")},
+		errs:    map[int64]error{3: fmt.Errorf("%w: too big", gitprov.ErrBadArtifact), 4: errors.New("HTTP 500")},
 	}
 	in, s := ingestFixture(t, ci)
 	if _, err := in.Run(context.Background()); err == nil {
@@ -237,7 +238,7 @@ func TestIngestBacklogAndHugeTimes(t *testing.T) {
 }
 
 func TestIngestTrimmedRunNotRecounted(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
 	in, s := ingestFixture(t, ci)
 	if _, err := s.Fold(context.Background(), func(reg *Registry) {
 		for id := range int64(maxIngested) {
@@ -252,14 +253,14 @@ func TestIngestTrimmedRunNotRecounted(t *testing.T) {
 }
 
 func TestIngestSameCommitKeepsChanged(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA"), 2: report("!TestA"), 3: report("!TestA")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA"), 2: report("!TestA"), 3: report("!TestA")}}
 	in, s := ingestFixture(t, ci)
 	for id := range int64(3) {
 		r := ciOf(id + 1)
 		if r.ID == 3 {
 			r.SHA = "sha2"
 		}
-		ci.runs = []CIRun{r}
+		ci.runs = []gitprov.CIRun{r}
 		if _, err := in.Run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -270,12 +271,12 @@ func TestIngestSameCommitKeepsChanged(t *testing.T) {
 }
 
 func TestIngestOldUnreadRunBlocksNothing(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(2)}, reports: map[int64]string{2: report("TestA"), 3: report("TestA")}, errs: map[int64]error{1: errors.New("HTTP 500")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(2)}, reports: map[int64]string{2: report("TestA"), 3: report("TestA")}, errs: map[int64]error{1: errors.New("HTTP 500")}}
 	in, s := ingestFixture(t, ci)
 	if _, err := in.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	ci.runs = []CIRun{ciOf(1), ciOf(2), ciOf(3)}
+	ci.runs = []gitprov.CIRun{ciOf(1), ciOf(2), ciOf(3)}
 	if _, err := in.Run(context.Background()); err == nil {
 		t.Fatal("no error")
 	}
@@ -285,7 +286,7 @@ func TestIngestOldUnreadRunBlocksNothing(t *testing.T) {
 }
 
 func TestIngestCountedMeanwhile(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{1: report("TestA")}}
 	in, s := ingestFixture(t, ci)
 	ci.onRead = func() {
 		ci.onRead = nil
@@ -303,7 +304,7 @@ func TestIngestCountedMeanwhile(t *testing.T) {
 
 func TestIngestLegsMerge(t *testing.T) {
 	for _, legs := range []string{report("!TestA") + "\x00" + report("TestA"), report("TestA") + "\x00" + report("!TestA")} {
-		ci := &fakeCI{runs: []CIRun{ciOf(1)}, reports: map[int64]string{1: legs}}
+		ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1)}, reports: map[int64]string{1: legs}}
 		in, s := ingestFixture(t, ci)
 		if _, err := in.Run(context.Background()); err != nil {
 			t.Fatal(err)
@@ -318,7 +319,7 @@ func TestIngestLegsMerge(t *testing.T) {
 // The CI host is waited for so long and no longer: what was read by then is
 // counted, and a run that alone takes the whole time is remembered.
 func TestIngestReadTimeout(t *testing.T) {
-	ci := &fakeCI{runs: []CIRun{ciOf(1), ciOf(2)}, reports: map[int64]string{1: report("TestA"), 2: report("TestB")}}
+	ci := &fakeCI{runs: []gitprov.CIRun{ciOf(1), ciOf(2)}, reports: map[int64]string{1: report("TestA"), 2: report("TestB")}}
 	in, s := ingestFixture(t, ci)
 	in.ReadTimeout = 50 * time.Millisecond
 	in.CI = slowCI{ci, 2}
@@ -328,7 +329,7 @@ func TestIngestReadTimeout(t *testing.T) {
 	if reg := load(t, s); !slices.Equal(reg.Ingested, []int64{1}) {
 		t.Fatalf("ingested = %v", reg.Ingested)
 	}
-	if _, err := in.Run(context.Background()); !errors.Is(err, ErrBadArtifact) {
+	if _, err := in.Run(context.Background()); !errors.Is(err, gitprov.ErrBadArtifact) {
 		t.Fatalf("err = %v", err)
 	}
 	if reg := load(t, s); !slices.Equal(reg.Ingested, []int64{1, 2}) || reg.LastFull.ID != 1 {
@@ -342,7 +343,7 @@ type slowCI struct {
 	slow int64
 }
 
-func (s slowCI) Artifacts(ctx context.Context, id int64, prefix string) ([]Artifact, error) {
+func (s slowCI) Artifacts(ctx context.Context, id int64, prefix string) ([]gitprov.CIArtifact, error) {
 	if id == s.slow {
 		<-ctx.Done()
 		return nil, ctx.Err()

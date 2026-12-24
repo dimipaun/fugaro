@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 // FlakyWindow is how many of a file's latest results keep their flaky mark
@@ -208,30 +210,13 @@ type CIRuns interface {
 	// Runs lists a workflow's runs on a branch. The caller decides which
 	// count (D5009).
 	// Completed runs only, failed included and cancelled excluded.
-	Runs(ctx context.Context, workflow, branch string) ([]CIRun, error)
+	Runs(ctx context.Context, workflow, branch string) ([]gitprov.CIRun, error)
 	// Artifacts returns the run's artifacts whose name starts with prefix.
-	Artifacts(ctx context.Context, run int64, prefix string) ([]Artifact, error)
+	Artifacts(ctx context.Context, run int64, prefix string) ([]gitprov.CIArtifact, error)
 	// MergedPRs lists the PR numbers merged after from, up to and including
 	// to, answered from the run's clone.
 	MergedPRs(ctx context.Context, from, to string) ([]int, error)
 	// ChangedFiles lists the files changed from from to to, which a full
 	// run's failures put in Failure.Changed. Answered from the run's clone.
 	ChangedFiles(ctx context.Context, from, to string) ([]string, error)
-}
-
-// CIRun is one CI run.
-type CIRun struct {
-	ID  int64
-	SHA string
-	// HeadRepo is owner/name; a fork's differs from the repository's.
-	HeadRepo string
-	Event    string
-	At       time.Time
-}
-
-// Artifact is one downloaded artifact. Its files carry no names: nothing
-// writes a path an archive chose.
-type Artifact struct {
-	Name  string
-	Files [][]byte
 }
