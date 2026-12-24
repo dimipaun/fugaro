@@ -638,6 +638,20 @@ test_a_clean_run_settles_every_rule() {
   expect_scratch_gone "a clean run"
 }
 
+# A real 90-day listing holds thousands of old runs: the reader takes the first
+# and leaves, which must not count as an internal error.
+test_a_long_history_is_not_an_internal_error() {
+  setup_case long-history
+  seed_history
+  local i
+  for ((i = 1000; i < 2700; i++)); do
+    printf '20260901-120000-%s|2026-09-01T12:00:00Z|true|an older run|no|\n' "$i" >>"$dir/state/runs"
+  done
+  run440_default
+  expect_status "$status" 0 "a long history"
+  [ -z "$(fact_line aborted)" ] || fail "a long history: $(fact_line aborted)"
+}
+
 test_the_pick_list_is_read_at_a_terminal_and_answered() {
   setup_case pick
   seed_history
@@ -1036,6 +1050,7 @@ t() {
 }
 
 t test_a_clean_run_settles_every_rule
+t test_a_long_history_is_not_an_internal_error
 t test_the_pick_list_is_read_at_a_terminal_and_answered
 t test_the_bucket_rows_are_read_when_the_bucket_is_given
 t test_a_cancel_marker_in_the_bucket_is_a_fail
