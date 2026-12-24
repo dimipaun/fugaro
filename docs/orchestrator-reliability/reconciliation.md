@@ -16,7 +16,7 @@ Amends [spec.md](spec.md) against the code at `901e7245a4`, 2026-12-23. **Where 
 | --- | --- |
 | `waiting`, `ready` | `PhaseQueued`, told apart by unmet `depends_on` |
 | `running` | `PhaseRunning` |
-| `pr_ready`, `landing` | `PhaseReview`; `landing` is new, as an intent on that phase |
+| `pr_ready`, `landing` | `PhaseReview`, which also holds drafts and waiting bumps, so readiness is read from the run's outcome; `landing` is new, as an intent on that phase |
 | `landed` | `PhaseDone` |
 | `failed` | `PhaseFailed` |
 | `needs_human` | `PhaseBlocked` with an open decision waiting on a person |
@@ -26,6 +26,8 @@ Amends [spec.md](spec.md) against the code at `901e7245a4`, 2026-12-23. **Where 
 | Restart safety for starts | the intent is written before the launch and re-issued under the same run ID (`recovery`) |
 | Job completion listener and sweep | `Wakes` on the database streams; the cycle interval is the fallback |
 | Verdict call | recipe `merge-judge`: no tools, no checkout, its own job; never launched by a daemon |
+| Signed review | the credentials service's `/v1/review/sign` and `/v1/review/verify`; a separate review run's `review.json` is signed today and checked by `VerifyReviewArtifact` |
+| Dead-run detection | `orchestratorRunView.Runs` folds a started run whose execution ended with no final record |
 | Engine order | `strength` on an engine; `escalation.PickEngine` |
 | Merge pinned to a commit | `gitprov.Provider.Merge` on GitHub, with a token bound to one head by the credentials service |
 
@@ -48,6 +50,7 @@ Evidence: the daemon log (about 2026-12-17 to 2026-12-23), the audit log, the st
 
 - **F6 (Wrong). The labels call is made, and refused.** `dimipaun/fugarosandbox` is admitted on both GitHub and Bitbucket, so `labelHostOf` answers `ErrLabelAmbiguousRepository`. The log holds 6,005 refused label listings and 2,791 refused pull-request reads. The client already sends its App ID, which would settle the host; the service does not use it for that.
 - **F7 (Gap). The same refusal hides merges.** `orchestratorMergeReader` uses the same route, so those items stay in `review` for ever.
+- **F22 (Gap). Items of imported plans and of the backlog are never labelled.** The cycle labels only the state node's items; the loop over the other nodes skips that step. This is a second cause, and a candidate for U2.
 - **F8 (Gap). The reason is lost.** Neither the client's error nor the service's audit line carries it.
 
 ## Findings on the design
@@ -56,14 +59,19 @@ Evidence: the daemon log (about 2026-12-17 to 2026-12-23), the audit log, the st
 - **F10 (Wrong). No daemon can merge anything.** `orchestratorTriage.Merge` always returns `ErrTriageUncorroborated`: the changed paths it would judge are the job's own claim.
 - **F11 (Wrong). The follow-up and escalation steps are not connected.** `Tick.Ladder` and `Tick.Stalled` are set only by tests. Stalled pull requests are never followed up and no engine is ever raised.
 - **F12 (Rule). "Ready", "tests passed" and the changed paths come from the container the agent runs in.** The agent runs as the runner's own user, and `SECURITY.md` says runs of one repository can overwrite each other's records. A hijacked agent can forge all three. See D4975 and D4980.
-- **F13 (Exists). The credentials service can tell a review run from a coding run.** A run's ticket carries `Purpose` (`code` or `review`) and `PullRequests`. The purpose covers artifact and judge runs too, so a receipt must also match the pull request and the run ID the daemon launched.
+- **F13 (Exists). Signed reviews are already built.** The service signs only for a run whose identity says `review`, once per run. Two pieces are missing: the verify route does not admit the daemon, and nothing ties a signature to the run the daemon launched.
 - **F14 (Gap). Bitbucket's `Merge` refuses**, because the adapter has no way to pin the commit (`ErrMergeNoHeadPrecondition`). See D4981.
 - **F15 (Gap). Nothing reads conflicts, required reviews or a pull request's files from the host.** `gitprov.PRInfo` has no such field.
-- **F16 (Gap). This repository runs no CI on pull requests.** Twelve triages ended `ci_unknown`. See D4974.
+- **F16 (Gap). This repository runs no CI on pull requests.** See D4974. The twelve triages that ended `ci_unknown` do not prove it: F24 gives the same answer.
 - **F17 (Gap). An approval covers two runs** (`ApprovalAttempts`), and the resident launcher refuses a task that names an engine. See D4977.
 - **F18 (Gap). Many failures have no known cause.** Of 1,545 runs in 30 days that did not end ready, 386 failed on the work, 530 on credentials, budget, policy, infrastructure, time or cancellation, and 629 have no usable cause. Of the 412 marked `unclassified`, 138 are a timed-out implement stage and 64 a spent time budget.
 - **F19 (Wrong). `fugaro doctor` reports a running daemon as stopped.** `parseLaunchdStatus` lets a later `state = active` line overwrite `state = running`.
 - **F20 (Exists). Two orchestrators cannot act on one item**: the claims already stop it. A test for landing is still needed.
+- **F23 (Rule). Two documents refuse what they do not know.** The policy's `orchestrator` block and the state node are decoded strictly, so a new member would stop runs in flight and the credentials service of the release behind. New settings are top-level policy keys; new state is one version bump with a migration.
+- **F24 (Gap). The daemon cannot read CI.** The GitHub App's read set has no checks permission, the Bitbucket adapter has no such read, and the triage drops the error. "Cannot read" must never pass for "no checks".
+- **F25 (Gap). Another run of the repository can tamper with a review.** It can rewrite the review's `task.json` before it starts, or move the pull request to another base. It can also overwrite the judge's brief and answer.
+- **F26 (Wrong). A job can already merge where the host lets it.** A coding run's GitHub token has the two permissions the merge endpoint needs. Branch protection is the fence. This plan adds no merge right to any job, and removes none.
+- **F27 (Gap). The phases have no way back.** `failed` and `blocked` cannot reach `review`, and `review` cannot reach `queued`, so neither a judged landing nor a rework could be recorded.
 - **F21 (Gap). The only notification sink is the log**, and `fugaro watch` shows nothing about the orchestrator.
 
 ## Decisions
@@ -76,7 +84,7 @@ All answered by the owner on 2026-12-23.
 | D4971 | The existing breaker | Removed. No progress becomes a `degraded` health line plus per-task deadlines; `fugaro update` closes any open breaker question. As recommended |
 | D4972 | Ladder or engine climb | **Neither. The judge picks the next move from a list the daemon computes.** The owner's proposal; amends spec §1 and §9 |
 | D4973 | When the judge runs | Only on a pull request that is not ready. A ready one was already reviewed. Amends spec §8.1. As recommended |
-| D4974 | The CI gate where the host reports no checks | The job's own recorded test pass on that commit counts. A failing check blocks; a pending one waits. As recommended |
+| D4974 | The CI gate where the host reports no checks | The job's own recorded test pass on that commit counts. A failing check blocks; a pending one waits. As recommended. **Made precise after review**: this applies when the host answers "none", never when the checks cannot be read (F24) |
 | D4975 | Ready pull requests on security paths | Land with no person. **Amended by D4980** after F12 was found |
 | D4976 | State store | The Realtime Database stays. As recommended |
 | D4977 | What one approval covers | Up to a per-task limit, 5 runs by default, split pieces included, inside the project's caps. As recommended |
@@ -94,9 +102,11 @@ All answered by the owner on 2026-12-23.
 | `signed-all` | every pull request has a signed separate review |
 | `manual` | a person says so |
 
-The names and the default are this document's, put to the owner in the same conversation; open item O1 asks for confirmation. The value lives in the published project policy and never in a repository's `fugaro.yaml`. Moving towards `in-job` needs the owner's own terminal. The other gates apply under every value.
+The owner confirmed the four names and the default on 2026-12-23. The value lives in the published project policy and never in a repository's `fugaro.yaml`. Moving towards `in-job` needs the owner's own terminal. The other gates apply under every value.
 
-**A signed review.** The daemon launches a separate review run at the head. That run hands its verdict to the credentials service under its own run identity. The service checks the purpose, the pull request and the run, reads the head from the host, and signs a receipt: run, pull request, head, verdict. The key never leaves the service. The daemon merges only on a valid receipt for the head it is about to merge. A signature proves which run said it, not that the reviewer was right.
+**A signed review.** The daemon launches a separate review run at the head. That run's verdict is signed by the credentials service, as any separate review's is today. The daemon lands only when the signature verifies, the run is the one it launched, and repository, pull request, head and base all match. A run's identity carries the digest of its task, so a rewritten task does not run (F25). A signature proves which run said it, not that the reviewer was right.
+
+**A security path** is one that `sensitivity.Floor`, the project's rows or the repository's own `security:` rows name, read at the base branch.
 
 ### The next move (D4972)
 
@@ -104,7 +114,7 @@ Code settles these with no judge:
 
 | What happened | Move |
 | --- | --- |
-| Infrastructure failure | retry on the same engine, 2 tries |
+| Infrastructure failure | retry on the same engine, 2 tries (this document's number) |
 | Credential, budget or policy stop | ask a person, naming the fix |
 | Merge conflict | a rebase run |
 | Ready | the landing gates |
@@ -119,7 +129,7 @@ Everything else goes to the judge, which picks one of the moves the daemon offer
 | split | once per task; a piece is never split |
 | ask a person | always |
 
-The daemon gives it facts: age, runs and money spent, what the task blocks, whether it gates a release, rigor. Pull request text is untrusted and cannot set them. An invalid answer or a timeout is retried once, then goes to a person. It never lands by default. Each answer is stored with its facts and head.
+The daemon gives it facts: age, runs and money spent, what the task blocks, whether it gates a release, rigor. Pull request text is untrusted and cannot set them. An invalid answer or a timeout is retried once, then goes to a person. It never lands by default. Each answer is signed for its run, and stored with its facts and head. The limits "the same engine at most once" and "split once" were put to the owner with the design.
 
 ## Resolutions
 
@@ -132,19 +142,21 @@ One defensible answer each; not put to the owner.
 - R5. The signed review applies to `land` picked by the judge too, under `signed-all`.
 - R6. `internal/stalled`, the ladder and the triage's merge path are deleted once `next-move` works, not before.
 - R7. The bump work of `docs/prerelease-wait` keeps its behaviour. A pull request waiting on an upstream release is not landed.
-- R8. Every loosened trust is written in `SECURITY.md` in the task that ships it.
+- R8. `SECURITY.md` states every loosened trust in the same release: LD5 writes the Bitbucket merge, LD10 the rest. No release carries LD7 without LD10.
+- R9. A judge's words are quoted as untrusted wherever a coding run reads them: the judge read a diff anybody could have written.
+- R10. `land` by a person supplies the person's word under `manual`. It skips no other gate, and an agent session cannot give it.
 
 ## Open tensions
 
+- **T2. "Tests passed" is the job's own word wherever the host reports no checks**, under every policy value and on security paths too. A signed review does not cover it. The owner chose this in D4974; CI on pull requests closes it.
 - **T1. `in-job` landing and F12.** Outside security paths, the default policy still lands on a record a hijacked agent could forge. The owner accepted this for those paths. The changed-file list comes from the host, so an agent cannot hide a security path.
 
 ## Open items
 
-- O1. The owner confirms the four landing-policy names and the default.
-- O2. Five cloud runs on finished tasks started on 2026-12-23 between 18:25 and 18:32 UTC. Answering the breaker question at that time relaunched items of 12-09 and 12-12. That is the likely cause, not a proven one.
+- O1. Five cloud runs on finished tasks started on 2026-12-23 between 18:25 and 18:32 UTC. Answering the breaker question at that time relaunched items of 12-09 and 12-12. That is the likely cause, not a proven one.
 
 ## UNVERIFIED
 
 - U1. Whether Bitbucket's merge API can pin a commit. The adapter says no; the API was not called. If it can, D4981's gap closes.
-- U2. Why no pull request in `dimipaun/fugaro` carries a label. That repository is admitted on one host only, so F6 does not explain it. Most of its runs are not orchestrator items. Task RC3 settles it with one traced call.
+- U2. Why no pull request in `dimipaun/fugaro` carries a label. That repository is admitted on one host only, so F6 does not explain it. Most of its runs are not orchestrator items. F22 is a candidate. Task RC8 settles it with one traced call.
 - U3. Which Bitbucket permission the merge needs, and whether the installation's credential has it. The owner can read it in the Bitbucket workspace settings.
