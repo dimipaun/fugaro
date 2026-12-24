@@ -22,6 +22,9 @@ var preflightTimeout = 5 * time.Minute
 // run's own context and must not hold a cancelled run.
 const preflightUndoTimeout = 2 * time.Minute
 
+// errPreflightInterrupted is an execution stopped with no cancel marker.
+var errPreflightInterrupted = errors.New(interruptedPrefix + " during preflight")
+
 // preflight runs the project's and the workflow's preflight commands, so a
 // broken environment ends the run before a model call is paid for
 // (docs/preflight/spec.md).
@@ -38,6 +41,11 @@ func (r *run) preflight(ctx context.Context) error {
 		return fmt.Errorf("reading the checkout before the preflight: %w", err)
 	}
 	err = r.preflightItems(ctx, items)
+	if errors.Is(err, errPreflightInterrupted) {
+		// The container is going away, and the record's write must not wait
+		// behind an undo nobody will read.
+		return err
+	}
 	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), preflightUndoTimeout)
 	defer cancel()
 	if uerr := r.undoChanges(uctx, "preflight", head, ref, before); err == nil && uerr != nil {
@@ -108,7 +116,7 @@ func (r *run) preflightStopped(ctx context.Context) error {
 		return ErrCancelled
 	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("%s during preflight", interruptedPrefix)
+		return errPreflightInterrupted
 	}
 	return nil
 }

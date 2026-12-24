@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -123,11 +124,11 @@ func (r *run) checkoutState(ctx context.Context) (head, ref string, untracked []
 
 // undoChanges puts the checkout back as what (a cache warm, the preflight)
 // found it: the branch, HEAD and the index back where they were (nothing is
-// staged at bootstrap), tracked files it changed back to HEAD (D3976), then untracked, un-ignored paths it created
-// removed (D3980). The untracked listing comes last, so a .gitignore it
-// edited no longer hides what it made. Ignored files stay, so cache paths
-// inside the checkout keep working. One warning gives the counts, or the error
-// it also returns.
+// staged at bootstrap), tracked files it changed back to HEAD (D3976), then
+// untracked, un-ignored paths it created removed (D3980). The untracked listing
+// comes last, so a .gitignore it edited no longer hides what it made. Ignored
+// files stay, so cache paths inside the checkout keep working. One warning
+// gives the counts, or the error it also returns.
 func (r *run) undoChanges(ctx context.Context, what, head, ref string, before []string) error {
 	nul := func(out string) []string {
 		return slices.DeleteFunc(strings.Split(out, "\x00"), func(p string) bool { return p == "" })
@@ -168,7 +169,8 @@ func (r *run) undoChanges(ctx context.Context, what, head, ref string, before []
 		}
 	}
 	for _, p := range added {
-		_ = os.RemoveAll(filepath.Join(r.d.WorkDir, p))
+		// The first failure alone: it ends up in a one-line reason.
+		err = cmp.Or(err, os.RemoveAll(filepath.Join(r.d.WorkDir, p)))
 	}
 	switch {
 	case err != nil:

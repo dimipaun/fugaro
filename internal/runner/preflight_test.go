@@ -172,7 +172,8 @@ func TestPreflightTimeout(t *testing.T) {
 // A timed-out command's own children go with it, and its changes are undone
 // although the list's context is dead by then.
 func TestPreflightTimeoutKillsChildrenAndUndoes(t *testing.T) {
-	runner.SetPreflightTimeout(t, time.Second)
+	// Long enough for a loaded machine to write the pid first.
+	runner.SetPreflightTimeout(t, 3*time.Second)
 	pid := filepath.Join(t.TempDir(), "pid")
 	h, _ := preflightHarness(t, preflightYAML(t, "echo x > junk.txt; sleep 30 & echo $! > "+pid+"; wait"), nil)
 	preflightFails(t, h)
@@ -191,11 +192,11 @@ func TestPreflightTimeoutKillsChildrenAndUndoes(t *testing.T) {
 }
 
 func TestPreflightLimitIsShared(t *testing.T) {
-	runner.SetPreflightTimeout(t, 3*time.Second)
+	runner.SetPreflightTimeout(t, 5*time.Second)
 	out := filepath.Join(t.TempDir(), "ran")
 	// Two spellings: an exact repeat runs once.
-	h, _ := preflightHarness(t, preflightYAML(t, "sleep 2; echo first >> "+out, "sleep 2; echo second >> "+out), nil)
-	if got := preflightFails(t, h); !strings.Contains(got, "timed out after 3s") {
+	h, _ := preflightHarness(t, preflightYAML(t, "sleep 3; echo first >> "+out, "sleep 3; echo second >> "+out), nil)
+	if got := preflightFails(t, h); !strings.Contains(got, "timed out after 5s") {
 		t.Errorf("reason = %q", got)
 	}
 	if got := ranLines(t, out); got != "first" {
@@ -259,16 +260,20 @@ func onceStarted(path string, f func()) {
 	}
 }
 
-// An execution stopped with no cancel marker is not a broken environment.
+// An execution stopped with no cancel marker is not a broken environment, and
+// its record does not wait behind an undo: the container is going away.
 func TestPreflightInterrupted(t *testing.T) {
 	started := filepath.Join(t.TempDir(), "started")
-	h, _ := preflightHarness(t, preflightYAML(t, "touch "+started+"; sleep 30"), nil)
+	h, _ := preflightHarness(t, preflightYAML(t, "echo x > junk.txt; touch "+started+"; sleep 30"), nil)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go onceStarted(started, stop)
 	rec, err := runner.Run(ctx, h.deps)
 	if err == nil || rec.FailureClass != failure.InfraError || !strings.HasPrefix(rec.Reason, "interrupted (execution stopped)") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
+	}
+	if _, err := os.Stat(filepath.Join(h.deps.WorkDir, "junk.txt")); err != nil {
+		t.Errorf("the undo ran in a stopped execution: %v", err)
 	}
 }
 
@@ -351,6 +356,22 @@ echo again >> test.sh; git add test.sh; echo b > b.txt`
 				t.Errorf("no undo line:\n%s", logs)
 			}
 		})
+	}
+}
+
+// A new file the undo cannot remove ends the run: an agent would commit it.
+func TestPreflightUndoFailureStops(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes from a read-only directory")
+	}
+	h, logs := preflightHarness(t, preflightYAML(t, "mkdir -p mod/x; echo a > mod/x/a; chmod 555 mod/x"), nil)
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(h.deps.WorkDir, "mod", "x"), 0o755) })
+	rec := stopsBeforeStages(t, h)
+	if rec.Status != runstore.StatusInfraError || rec.FailureClass != failure.InfraError || !strings.HasPrefix(rec.Reason, "undoing the preflight's changes: ") {
+		t.Errorf("status %s, class %s, reason %q", rec.Status, rec.FailureClass, rec.Reason)
+	}
+	if !strings.Contains(logs.String(), "preflight may have left changes in the checkout") || strings.Contains(logs.String(), "the changes were undone") {
+		t.Errorf("the log claims the undo:\n%s", logs)
 	}
 }
 

@@ -1228,11 +1228,12 @@ func (r *run) runKeys() (slug, runID string) {
 // (ErrDuplicateExecution, or a record it may not replace): then it writes
 // nothing and returns a nil record. The error is non-nil for an
 // infra_error, for a cancellation seen during bootstrap or the preflight
-// (before any stage or finalize runs, where the record's status is cancelled rather than
-// infra_error), or when writing the final record itself fails. Whatever error
-// it returns is redacted (redactedErr): the caller prints it — internal/cli's
-// exec hands it to the command's error and cmd/fugaro/main.go writes that to
-// the job's stderr — and a git failure quotes the remote it was given.
+// (before any stage or finalize runs, where the record's status is cancelled
+// rather than infra_error), or when writing the final record itself fails.
+// Whatever error it returns is redacted (redactedErr): the caller prints it —
+// internal/cli's exec hands it to the command's error and cmd/fugaro/main.go
+// writes that to the job's stderr — and a git failure quotes the remote it was
+// given.
 func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if d.Now == nil {
 		d.Now = time.Now
