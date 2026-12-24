@@ -587,7 +587,7 @@ func userLastProjectAdmin(lc *localcfg.Config, grants, next []accesslib.Grant, i
 	if len(implicit) > 0 || userProjectAdmins(grants) == 0 || userProjectAdmins(next) > 0 {
 		return nil
 	}
-	remedy := "a project Owner can also do it from outside the grants node, or join terraform.budget_admins (fugaro update --budget-admin, naming all)"
+	remedy := "a project Owner can also do it from outside the grants node, or join terraform.budget_admins (fugaro update --budget-admin, naming each)"
 	if lc == nil {
 		remedy = "a workspace admin puts the admin who is to take over on it with " + installationMemberDoor("grant") + " (D2813, R11), and the member's own update is what derives its IAM lists from the record it then holds"
 	}
