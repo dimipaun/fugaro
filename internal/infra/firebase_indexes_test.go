@@ -63,7 +63,7 @@ func contractIndexes(t *testing.T) []string {
 		for _, f := range field.FindAllStringSubmatch(r, -1) {
 			parts = append(parts, f[1]+"="+order[f[2]])
 		}
-		if len(parts) < 2 {
+		if len(parts) < 2 && !strings.HasPrefix(r, "| `__name__`") {
 			t.Fatalf("%s: the row %q names fewer than two fields, so it is not a composite index: the table's shape changed and this test must follow it", path, strings.TrimSpace(r))
 		}
 		out = append(out, strings.Join(parts, ","))
@@ -97,8 +97,8 @@ func plannedIndexes(t *testing.T, planned map[string]plannedResource, project st
 			t.Errorf("%s is in database %v, want %q: the installation has one Firestore database and its name is fixed", addr, got, "(default)")
 		}
 		fields, _ := r.After["fields"].([]any)
-		if len(fields) < 2 {
-			t.Fatalf("%s carries %v, which is not a composite index: at least the equality and the sort key are needed", addr, r.After["fields"])
+		if len(fields) < 1 {
+			t.Fatalf("%s carries %v, which names no field to index", addr, r.After["fields"])
 		}
 		var parts []string
 		for _, f := range fields {

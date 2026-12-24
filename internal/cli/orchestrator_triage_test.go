@@ -93,14 +93,14 @@ func green() []gitprov.CheckRun {
 }
 
 // startedRuns is the run view of runs that are going: every id it is asked
-// about is reported started and unfinished, so nothing in the fold or the plan
-// acts on it.
+// about is reported started, unfinished and inside its own limit, so nothing in
+// the fold, the plan or the sweep acts on it.
 type startedRuns struct{}
 
 func (startedRuns) Runs(_ context.Context, runIDs []string) ([]orchestrator.RunReport, error) {
 	out := make([]orchestrator.RunReport, 0, len(runIDs))
 	for _, id := range runIDs {
-		out = append(out, orchestrator.RunReport{RunID: id, Started: true})
+		out = append(out, orchestrator.RunReport{RunID: id, Started: true, Deadline: orchestratorTestNow.Add(time.Hour)})
 	}
 	return out, nil
 }

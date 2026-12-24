@@ -356,6 +356,7 @@ var managedExemptCommands = map[string]string{
 	"models search":              "it only reads: it searches the built-in price catalog and the Claude table",
 	"models use":                 "it writes the repository's own fugaro.yaml in its working tree, and nothing in the project",
 	"orchestrator events":        "it only reads: the orchestrator's audit log",
+	"orchestrator health":        "it only reads: the health node the daemon keeps",
 	"orchestrator install":       "it writes the login unit on this machine, and nothing in the project",
 	"orchestrator ls":            "it only reads: a listing of the installation's orchestrators",
 	"orchestrator serve":         "the resident orchestrator's own image runs it: it is the project's own daemon",

@@ -135,7 +135,7 @@ Two members cannot be offboarded this way, and nothing is written when one is
 asked for: the caller themselves (another admin has to offboard you, or a
 project Owner from outside the roster), and the roster's last project admin
 (an installation with no stored admin grant has nobody its own door admits, so
-a project Owner runs ` + "`fugaro update --admin`" + ` to put one on it first).`,
+a project Owner runs ` + "`fugaro update --admin`" + `, naming every admin, to put one on it first).`,
 		Args: func(_ *cobra.Command, args []string) error {
 			switch {
 			case len(args) == 0:
@@ -308,7 +308,7 @@ func offboardNeedsAdmin(node accesslib.Node, lc *localcfg.Config, me string) err
 		return userErr("nothing was offboarded: %s has no roster yet (%s is absent), so no caller is an admin of it, and offboarding is an admin's act. The node is what `%s update` writes from the installation's own lists, and an admin grant of it is what admits you: name one with `%s update --admin` on the installation, which writes the whole admin list",
 			safetext.Field(lc.Name), accesslib.PathNode, selfCommand(), selfCommand())
 	}
-	return userErr("nothing was offboarded: %s is not a project-scope admin in %s's roster (%s), and offboarding is an admin's act. An installation's admins are the roster's own admin grants at project scope, which `%s update --admin` and `%s user add` write; the project's implicit admins — its GCP owners and editors, and its budget admins — hold no stored grant and are refused here and at the intake alike (D1940)",
+	return userErr("nothing was offboarded: %s is not a project-scope admin in %s's roster (%s), and offboarding is an admin's act. An installation's admins are the roster's own admin grants at project scope, which `%s update --admin` (name every admin) and `%s user grant` write; the project's implicit admins — its GCP owners and editors, and its budget admins — hold no stored grant and are refused here and at the intake alike (D1940)",
 		safetext.Field(me), safetext.Field(lc.Name), accesslib.PathNode, selfCommand(), selfCommand())
 }
 
@@ -395,7 +395,7 @@ func offboardNoAdminLeft(name, member string, before, after []accesslib.Grant, m
 	if len(accesslib.Admins(before)) == 0 || len(accesslib.Admins(after)) > 0 {
 		return nil
 	}
-	remedy := fmt.Sprintf("a project Owner from outside the roster runs `%s update --admin` to put an admin on it first", selfCommand())
+	remedy := fmt.Sprintf("a project Owner from outside the roster runs `%s update --admin`, naming every admin, to put one on it first", selfCommand())
 	if memberRoster {
 		remedy = fmt.Sprintf("a workspace admin puts the admin who is to take over on it with %s, and %s's own `%s update` applies it (D2813, R11)",
 			installationMemberDoor("grant"), safetext.Field(name), selfCommand())

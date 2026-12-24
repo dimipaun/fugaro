@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	storage "google.golang.org/api/storage/v1"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/report"
@@ -239,5 +241,30 @@ func TestDoctorTailCommandReadsPastAQuotedCondition(t *testing.T) {
 	}
 	if got := doctorExplainFix(report.Style{}, cmd); got != "\n  "+cmd {
 		t.Errorf("explain broke the command: %q", got)
+	}
+}
+
+// Each kind of advice runs-bucket-iam gives ends in a removal --explain can
+// draw as one command, whatever prose comes before it.
+func TestRunsBucketAdviceEndsInOneCommand(t *testing.T) {
+	const b = "fugaro-runs-proj-1234"
+	launchers := &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}
+	for _, tc := range []struct {
+		role, member string
+		condition    *storage.Expr
+	}{
+		{"roles/storage.objectUser", "user:x@example.com", launchers},
+		{"roles/storage.objectUser", "group:g@example.com", launchers},
+		{"roles/storage.objectUser", "allUsers", launchers},
+		{"roles/storage.objectAdmin", "user:l@example.com", nil},
+		{"roles/storage.objectUser", "user:l@example.com", nil},
+		{"roles/other.viewer", "user:l@example.com", launchers},
+	} {
+		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: tc.role, Members: []string{tc.member}, Condition: tc.condition}}}
+		f := infra.RunsBucketFindings(p, b, "proj-1234", []string{"user:l@example.com"}, nil)[0]
+		_, cmd, ok := strings.Cut(f.Fix, "gcloud ")
+		if got := doctorTailCommand(f.Fix); !ok || got != "gcloud "+cmd && f.Fix != "gcloud "+cmd {
+			t.Errorf("%s held by %s: the command of %q is %q", tc.role, tc.member, f.Fix, got)
+		}
 	}
 }

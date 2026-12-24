@@ -550,6 +550,11 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
+	// What userSave just wrote.
+	wrote, err := next.Marshal()
+	if err != nil {
+		return err
+	}
 	// The change is written and this command runs what makes it live: the
 	// entry's image, the redeploy that pins its digest (D1574) and the catalog
 	// publication (D1561, D1577). The sentence below is printed only for a run
@@ -559,7 +564,7 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	// saved and not live yet (chainSavedLine) — so what a person reads is never
 	// both "live" and "still owed".
 	if err := chainApply(ctx, cmd, onDisk, localcfg.Selection{Path: path}, imageAddDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, old, noApply); err != nil {
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, old, wrote, noApply); err != nil {
 		return err
 	}
 	if noApply {
@@ -850,13 +855,18 @@ func runImageRm(cmd *cobra.Command, o cloudOptions, name string, noApply bool) e
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
+	// What userSave just wrote.
+	wrote, err := next.Marshal()
+	if err != nil {
+		return err
+	}
 	// The removal owes the two stages that make it live and no build, through
 	// the same chain, and the sentence below is gated the same way: a step left
 	// owed is an error out of the chain, and --no-apply has said the removal is
 	// saved and not live yet, so this never says a job that still runs the
 	// entry no longer does.
 	if err := chainApply(ctx, cmd, onDisk, localcfg.Selection{Path: path}, imageRmDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImageRemoval}}, old, noApply); err != nil {
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImageRemoval}}, old, wrote, noApply); err != nil {
 		return err
 	}
 	if noApply {

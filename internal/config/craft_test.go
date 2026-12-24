@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -458,5 +459,19 @@ func TestPoolOfOnePathStillAdmitsEveryMemberOfIt(t *testing.T) {
 				t.Errorf("the pool %v is refused where it would be written: %v", tc.members, ps)
 			}
 		})
+	}
+}
+
+// TestUnsetTestSelectionLeavesTheHashAlone: config_sha256 is over the config's
+// JSON, so a key a file does not set must not be in it.
+func TestUnsetTestSelectionLeavesTheHashAlone(t *testing.T) {
+	data, err := json.Marshal(&Config{Workflows: map[string]Workflow{"app": {}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{CraftTestSelector, "test_selection"} {
+		if strings.Contains(string(data), key) {
+			t.Errorf("an unset %s is in the hashed config", key)
+		}
 	}
 }

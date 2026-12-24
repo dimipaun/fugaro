@@ -104,8 +104,13 @@ func runImageSet(cmd *cobra.Command, o cloudOptions, name string, downloads []st
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
+	// What userSave just wrote.
+	wrote, err := next.Marshal()
+	if err != nil {
+		return err
+	}
 	if err := chainApply(ctx, cmd, onDisk, localcfg.Selection{Path: path}, imageSetDoor,
-		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, old, noApply); err != nil {
+		[]apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}, old, wrote, noApply); err != nil {
 		return err
 	}
 	if noApply {
