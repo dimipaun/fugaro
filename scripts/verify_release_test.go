@@ -53,6 +53,11 @@ func verifyEnv(t *testing.T, r *releaseRepo, g *ghState, seconds int) []string {
 		"VERIFY_RELEASE_POLL_SECONDS=1",
 		fmt.Sprintf("VERIFY_RELEASE_TIMEOUT_SECONDS=%d", seconds),
 		"RELEASE_RETRY_SECONDS=0",
+		// Hermetic: no sandbox config and no rehearsal record of this machine's.
+		"XDG_CONFIG_HOME=" + t.TempDir(),
+		"XDG_STATE_HOME=" + t.TempDir(),
+		"RELEASE_REHEARSAL_DIR=",
+		"FUGARO_CANARY_PROJECT=",
 		"GITHUB_REPOSITORY=" + repoSlug(r.bare),
 	}
 	return append(env, g.env...)
@@ -400,4 +405,115 @@ func TestVerifyReleaseRefusesArgumentsItCannotRead(t *testing.T) {
 	r.verify(t, g, 60, "v0.12.1", "v0.12.2").requireVerifyFailureContaining(t, "unexpected argument")
 	r.verify(t, g, 60, "v0.12.1", "--timeout-minutes", "0").requireVerifyFailureContaining(t, "whole number of minutes")
 	r.verify(t, g, 60, "v0.12.1", "--nope").requireVerifyFailureContaining(t, "unknown flag")
+}
+
+const (
+	uncanariedNote  = "Uncanaried: no sandbox run."
+	unrehearsedNote = "Unrehearsed: no pre-tag build."
+)
+
+// withCanary gives a release or verification run a sandbox project config and
+// the fakes the canary needs, for the release of tag.
+func withCanary(t *testing.T, g *ghState, tag, outcome string) (*ghState, *canaryFixture) {
+	t.Helper()
+	f := newCanaryFixture(t)
+	// The fixture's archive is named for the canary tests' version; serve it as
+	// this tag's.
+	name := strings.Replace(canaryArchiveName(t), canaryVersion, strings.TrimPrefix(tag, "v"), 1)
+	archive := filepath.Join(filepath.Dir(f.archive), name)
+	if err := os.Rename(f.archive, archive); err != nil {
+		t.Fatal(err)
+	}
+	f.archive = archive
+	writeCanaryChecksums(t, f.checksums, name, canarySHA256(t, archive))
+	return g.with(
+		"XDG_CONFIG_HOME="+f.configHome,
+		"XDG_STATE_HOME="+f.stateHome,
+		"FAKE_GH_ARCHIVE="+f.archive,
+		"FAKE_GH_CHECKSUMS="+f.checksums,
+		"FAKE_FUGARO_DIR="+f.fugaroState,
+		"FAKE_FUGARO_DOCTOR_TAG="+tag,
+		"FAKE_FUGARO_SHOW_OUTCOME="+outcome,
+		"CANARY_POLL_SECONDS=1",
+	), f
+}
+
+func requireCanaryRan(t *testing.T, f *canaryFixture, res runResult) {
+	t.Helper()
+	if !canarySawCall(t, canaryFugaroCalls(t, f), "run") {
+		t.Errorf("no canary run was launched:\n%s", res.out)
+	}
+}
+
+// releaseBody is the fake GitHub release's notes; "" when it has none.
+func releaseBody(g *ghState) string {
+	b, _ := os.ReadFile(filepath.Join(g.dir, "release_body"))
+	return string(b)
+}
+
+func TestVerifyRunsTheCanary(t *testing.T) {
+	r := newVerifyFixture(t)
+	g, f := withCanary(t, newGHState(t, r.releaseRepo, greenChecks()), "v0.12.1", "ready")
+	res := r.verify(t, g, 60, "v0.12.1")
+	res.requireVerifySuccess(t)
+	requireCanaryRan(t, f, res)
+	if !strings.Contains(res.out, "canary: green") {
+		t.Errorf("the summary does not say the canary is green:\n%s", res.out)
+	}
+	if strings.Contains(releaseBody(g), uncanariedNote) {
+		t.Errorf("a canaried release is noted uncanaried:\n%s", releaseBody(g))
+	}
+}
+
+func TestVerifyFailsOnARedCanary(t *testing.T) {
+	r := newVerifyFixture(t)
+	g, _ := withCanary(t, newGHState(t, r.releaseRepo, greenChecks()), "v0.12.1", "draft")
+	res := r.verify(t, g, 60, "v0.12.1")
+	res.requireVerifyFailureContaining(t, "not canaried green; a hotfix is due before belong upgrades")
+	var line string
+	for _, l := range strings.Split(res.out, "\n") {
+		if strings.Contains(l, "hotfix is due") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "run-abc123") {
+		t.Errorf("the hotfix line does not name the run: %q", line)
+	}
+}
+
+func TestVerifyMarksAnUncanariedRelease(t *testing.T) {
+	r := newVerifyFixture(t)
+	g := newGHState(t, r.releaseRepo, greenChecks())
+	g.write(t, "release_body", "Highlights\n")
+	for range 2 {
+		res := r.verify(t, g, 60, "v0.12.1")
+		res.requireVerifySuccess(t)
+		if !strings.Contains(res.out, "is uncanaried") {
+			t.Errorf("no uncanaried warning:\n%s", res.out)
+		}
+	}
+	body := releaseBody(g)
+	if !strings.HasPrefix(body, "Highlights\n") || strings.Count(body, uncanariedNote) != 1 {
+		t.Errorf("the notes want their own text and the note once:\n%s", body)
+	}
+}
+
+func TestVerifyWarnsUnrehearsed(t *testing.T) {
+	r := newVerifyFixture(t)
+	g := newGHState(t, r.releaseRepo, greenChecks())
+	res := r.verify(t, g, 60, "v0.12.1")
+	res.requireVerifySuccess(t)
+	if !strings.Contains(res.out, "is unrehearsed") || !strings.Contains(releaseBody(g), unrehearsedNote) {
+		t.Errorf("a release with no record is not marked:\n%s\n%s", res.out, releaseBody(g))
+	}
+
+	dir := t.TempDir()
+	tip := strings.TrimSpace(testutil.Git(t, r.local, "rev-parse", "v0.12.1^{commit}"))
+	writeCanaryFile(t, filepath.Join(dir, "record"), "commit="+tip+"\nverdict=pass\n", 0o644)
+	g = newGHState(t, r.releaseRepo, greenChecks()).with("RELEASE_REHEARSAL_DIR=" + dir)
+	res = r.verify(t, g, 60, "v0.12.1")
+	res.requireVerifySuccess(t)
+	if strings.Contains(res.out, "is unrehearsed") || strings.Contains(releaseBody(g), unrehearsedNote) {
+		t.Errorf("a rehearsed release is marked:\n%s\n%s", res.out, releaseBody(g))
+	}
 }

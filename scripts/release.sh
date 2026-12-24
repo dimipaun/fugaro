@@ -90,7 +90,7 @@
 # for the commit the gate reads), the release gate waits for it
 # (--timeout-minutes), and the tag goes on the branch tip and is pushed. The last
 # step of both paths is scripts/verify-release.sh, which waits for every workflow
-# the tag started.
+# the tag started and then runs the canary (scripts/release-canary.sh).
 #
 # The ordinary path's step 4 dispatches nothing for the bump's own merge commit:
 # the gate reads the full ci run of its first parent (scripts/release-bump.sh).
@@ -855,7 +855,7 @@ tagged or changed anywhere.
      $tag would be tagged there and pushed
   6. every workflow the tag starts would be waited for, and the published
      images and the patch checked (up to ${timeout_minutes}m,
-     scripts/verify-release.sh $tag)
+     scripts/verify-release.sh $tag), then the canary run on the sandbox
 $text_stop
 EOF
     return 0
@@ -1071,9 +1071,10 @@ EOF
 
   # 7. Verify the release: every workflow the tag started has to conclude green,
   # the images it published have to be pullable without a login, and -- on a patch
-  # tag -- the fixes it carries have to be on main. This waits (bounded), so it is
-  # the last thing the script does; scripts/verify-release.sh runs it on its own
-  # too, for a tag whose runs are already finished.
+  # tag -- the fixes it carries have to be on main; then the canary runs on the
+  # sandbox. This waits (bounded), so it is the last thing the script does;
+  # scripts/verify-release.sh runs it on its own too, for a tag whose runs are
+  # already finished.
   scripts/verify-release.sh "$tag" --timeout-minutes "$timeout_minutes"
 }
 

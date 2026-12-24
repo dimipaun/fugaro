@@ -482,3 +482,14 @@ func TestReleaseSkipRehearsalIsOnlyWhatTheFlagSays(t *testing.T) {
 	}
 	requireNoRehearsalCalls(t, r)
 }
+
+// A release cut without the rehearsal says so on the GitHub release (D3642).
+func TestSkipRehearsalMarksTheRelease(t *testing.T) {
+	r := newReleaseRepo(t)
+	g := newGHState(t, r, greenChecks()).with("FUGARO_LIVE_GCP_PROJECT=")
+	res := runRelease(t, r, g, "", "0.12.0", "--skip-rehearsal")
+	res.requireSuccess(t)
+	if !strings.Contains(releaseBody(g), unrehearsedNote) {
+		t.Errorf("the release is not noted unrehearsed:\n%s", res.out)
+	}
+}
