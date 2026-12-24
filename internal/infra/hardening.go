@@ -36,13 +36,25 @@ const sealRelease = "0.9.0"
 // not exist yet.
 const issuesGrantRelease = "0.22.0"
 
-// bucketWriteRoles are the predefined roles that write objects.
+// bucketWriteRoles are the predefined Cloud Storage roles that create, change
+// or delete objects: the ones Google's list gives storage.objects.create,
+// .update or .delete
+// (docs.cloud.google.com/storage/docs/access-control/iam-roles).
 var bucketWriteRoles = []string{"roles/storage.objectAdmin", "roles/storage.objectUser", "roles/storage.objectCreator",
-	"roles/storage.legacyBucketWriter", "roles/storage.legacyBucketOwner", "roles/storage.admin"}
+	"roles/storage.legacyBucketWriter", "roles/storage.legacyBucketOwner", "roles/storage.admin",
+	"roles/storage.folderAdmin", "roles/storage.legacyObjectOwner", "roles/storage.annotationGeneratorService",
+	"roles/storage.expressModeServiceInput", "roles/storage.expressModeServiceOutput", "roles/storage.expressModeUserAccess",
+	"roles/storage.malwareScannerServiceAgent"}
 
-// projectWriteRoles are the project-level roles that write every bucket's objects.
-var projectWriteRoles = []string{"roles/owner", "roles/editor", "roles/storage.admin", "roles/storage.objectAdmin",
-	"roles/storage.objectUser", "roles/storage.objectCreator"}
+// bucketNoWriteRoles are the rest of that list. A role on neither is one
+// doctor cannot tell about, so a new role of Google's is never silent.
+var bucketNoWriteRoles = []string{"roles/storage.objectViewer", "roles/storage.legacyObjectReader", "roles/storage.legacyBucketReader",
+	"roles/storage.bucketViewer", "roles/storage.viewer", "roles/storage.editor", "roles/storage.hmacKeyAdmin",
+	"roles/storage.insightsCollectorService"}
+
+func unclearRole(r string) bool {
+	return !slices.Contains(bucketWriteRoles, r) && !slices.Contains(bucketNoWriteRoles, r)
+}
 
 func customRole(r string) bool {
 	return strings.HasPrefix(r, "projects/") || strings.HasPrefix(r, "organizations/")
@@ -199,14 +211,14 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 		if cmd := removeBindingCommand(bucket, m, bd); cmd != "" {
 			return cmd
 		}
-		return "remove the grant by hand: its text is not safe to paste"
+		return "remove the grant by hand (its text is not safe to paste)"
 	}
 	var out []BucketFinding
 	reader, writer := map[string]bool{}, map[string]bool{}
 	conventionNoted := false
 	var retired []string
 	for _, bd := range p.Bindings {
-		write := slices.Contains(bucketWriteRoles, bd.Role) || customRole(bd.Role)
+		write := !slices.Contains(bucketNoWriteRoles, bd.Role)
 		for _, m := range bd.Members {
 			pm := pluginwire.PrintableUnticked(m)
 			ours, exact := installationWriteGrant(bd, m, bucket, project)
@@ -227,7 +239,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				// written it, so the update comes before the removal.
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
-					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it, so remove it: " + remove(m, bd)})
+					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it: " + remove(m, bd)})
 			case form != "" && !exact && fugaroAccount.MatchString(m) && !listed(m):
 				f := BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is no launcher",
@@ -239,7 +251,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 			case form != "" && !exact && known && !listed(m):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is on neither list of this config",
-					Fix:     "if they start runs, add them (fugaro user add); if not, remove the grant: " + remove(m, bd)})
+					Fix:     "if they start runs, add them (fugaro user add); if not: " + remove(m, bd)})
 			case form == gcp.LauncherBucketConditionTitle:
 				writer[m] = true
 			case form == gcp.LegacyLauncherBucketConditionTitle:
@@ -272,9 +284,13 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
 					Fix:     remove(m, bd)})
 			case slices.Contains(operators, m) && bd.Role == "roles/storage.objectAdmin":
-			case customRole(bd.Role):
+			case unclearRole(bd.Role):
+				kind := "the role "
+				if customRole(bd.Role) {
+					kind = "the custom role "
+				}
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds the custom role " + bd.Role + " on gs://" + bucket + ": doctor cannot tell whether it writes fugaro/",
+					Problem: pm + " holds " + kind + pluginwire.PrintableUnticked(bd.Role) + " on gs://" + bucket + ": doctor cannot tell whether it writes fugaro/",
 					Fix:     "review the role, or " + remove(m, bd)})
 			case known && strings.HasPrefix(m, "serviceAccount:"):
 				// Every role reaching this point is already a write role
@@ -290,6 +306,11 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 			case !known:
 				out = append(out, BucketFinding{Severity: "info", Member: pm, Role: bd.Role,
 					Problem: pm + " can write anywhere in gs://" + bucket + " (" + bd.Role + "): expected only for an operator"})
+			case launcherOnly(m) && bd.Role != "roles/storage.objectAdmin":
+				// No release granted a launcher this, so no update replaces it.
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: "launcher " + pm + " can write anywhere in gs://" + bucket + " (" + bd.Role + ")",
+					Fix:     remove(m, bd)})
 			case launcherOnly(m):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: "launcher " + pm + " can write anywhere in gs://" + bucket + " (" + bd.Role + "): the installation predates the 0.7.0 bucket hardening",
@@ -425,14 +446,19 @@ func JobTokenGrantFindings(p *storage.Policy, bucket, project string) []BucketFi
 func ProjectStorageWriters(p *crm.Policy, launchers, operators []string) []BucketFinding {
 	var out []BucketFinding
 	for _, bd := range p.Bindings {
-		if !slices.Contains(projectWriteRoles, bd.Role) {
+		does := "writes fugaro/"
+		switch {
+		case bd.Role == "roles/owner" || bd.Role == "roles/editor" || slices.Contains(bucketWriteRoles, bd.Role):
+		case strings.HasPrefix(bd.Role, "roles/storage.") && unclearRole(bd.Role):
+			does = "may write fugaro/ (doctor does not know the role)"
+		default:
 			continue
 		}
 		for _, m := range bd.Members {
 			if slices.Contains(launchers, m) && !slices.Contains(operators, m) {
 				pm := pluginwire.Printable(m)
 				out = append(out, BucketFinding{Severity: "warning", Member: m, Role: bd.Role,
-					Problem: "launcher " + pm + " holds " + bd.Role + " on the project, which writes fugaro/ whatever the bucket's policy says",
+					Problem: "launcher " + pm + " holds " + bd.Role + " on the project, which " + does + " whatever the bucket's policy says",
 					Fix:     "make " + pm + " an admin (fugaro update --admin), or remove the project role"})
 			}
 		}
