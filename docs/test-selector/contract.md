@@ -10,6 +10,7 @@ The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/
 
 - Documents only gain fields. A reader skips a field it does not know.
 - A fold by an older release rewrites the registry without the newer fields, so a later field must be one the history can rebuild or lose.
-- `FUGARO_TEST_SELECTION` names a file of the selected test files' paths (D5013), not a `Selection` document.
+- `FUGARO_TEST_SELECTION` names a file of the selected test files' paths, one per line, relative to the checkout root (D5013). It is not a `Selection` document.
 - `Store.Fold` may call its edit more than once. An edit changes only the registry it is handed, and reports what it found on its last call.
-- `CIRuns.MergedPRs` is answered from the run's clone, not by the CI host.
+- `CIRuns.MergedPRs` and `CIRuns.ChangedFiles` are answered from the run's clone, not by the CI host.
+- `ChangedFiles` amends the plan: T10 fills `LastFailure.Changed` from it for full CI failures, T11 takes the clone's answer by injection, and I1 wires it.

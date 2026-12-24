@@ -23,22 +23,26 @@ type RunResult struct {
 	// PR is how a miss finds the runs merged in a commit range (D5010).
 	PR int `json:"pr,omitempty"`
 	// Changed is the source files the run changed, which rule 3 learns from.
-	Changed []string     `json:"changed,omitempty"`
-	Files   []FileResult `json:"files,omitempty"`
+	Changed []string `json:"changed,omitempty"`
+	// Files has one row per path, however many verifies ran the file.
+	Files []FileResult `json:"files,omitempty"`
 	// Selection is the run's last one; nil when the run selected nothing
 	// because selection is off.
 	Selection *Selection `json:"selection,omitempty"`
 	Loop      Split      `json:"loop"`
 	End       Split      `json:"end"`
-	CostUSD   float64    `json:"cost_usd,omitempty"`
-	Misses    []Miss     `json:"misses,omitempty"`
+	// CostUSD is every selector call of the run.
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	Misses  []Miss  `json:"misses,omitempty"`
 }
 
 // FileResult is one test file's outcome in a run.
 type FileResult struct {
-	Path    string  `json:"path"`
+	Path string `json:"path"`
+	// Seconds is one execution of the file, never a sum over verifies.
 	Seconds float64 `json:"seconds,omitempty"`
-	// Failed is a real failure; one that passed on rerun is Flaky only.
+	// Failed is true if any verify really failed; a failure that passed on
+	// rerun is Flaky only.
 	Failed bool `json:"failed,omitempty"`
 	Flaky  bool `json:"flaky,omitempty"`
 }
@@ -128,7 +132,8 @@ type Selection struct {
 	// End is Loop plus further fill to the larger budget.
 	End []Pick `json:"end,omitempty"`
 	// Total is how many test files the checkout has.
-	Total   int     `json:"total"`
+	Total int `json:"total"`
+	// CostUSD is the selector calls of this selection alone.
 	CostUSD float64 `json:"cost_usd,omitempty"`
 }
 
@@ -186,12 +191,16 @@ type Store interface {
 type CIRuns interface {
 	// Runs lists a workflow's runs on a branch. The caller decides which
 	// count (D5009).
+	// Completed runs only, failed included and cancelled excluded.
 	Runs(ctx context.Context, workflow, branch string) ([]CIRun, error)
 	// Artifacts returns the run's artifacts whose name starts with prefix.
 	Artifacts(ctx context.Context, run int64, prefix string) ([]Artifact, error)
 	// MergedPRs lists the PR numbers merged after from, up to and including
 	// to, answered from the run's clone.
 	MergedPRs(ctx context.Context, from, to string) ([]int, error)
+	// ChangedFiles lists the files changed from from to to, which a full
+	// run's failures put in Failure.Changed. Answered from the run's clone.
+	ChangedFiles(ctx context.Context, from, to string) ([]string, error)
 }
 
 // CIRun is one CI run.
