@@ -63,6 +63,7 @@ const (
 	// it is the same yellow a step left for the user is drawn in: the two are
 	// "something for you to read" rather than "something went wrong".
 	colourWarning = termenv.ANSIColor(3)
+	colourCommand = termenv.ANSIColor(6)
 )
 
 // Style is the CLI's one colour decision as a value a caller can hold before it
@@ -145,6 +146,10 @@ func (s Style) Bold(text string) string { return s.styled(text, styleOpts{bold: 
 // answer is dim rather than coloured because it is a value the run offers and
 // not a result it reports.
 func (s Style) Dim(text string) string { return s.styled(text, styleOpts{faint: true}) }
+
+// Command is a command the reader can run, in a colour of its own so it is found
+// in the prose around it.
+func (s Style) Command(text string) string { return s.painted(text, colourCommand) }
 
 // Ask renders one question's own line: the label in bold, what the question
 // says about the shape of the answer after it, and the suggested answer dimmed

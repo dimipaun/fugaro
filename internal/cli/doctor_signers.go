@@ -212,19 +212,20 @@ func dedupe(s []string) []string {
 // the update that moves it. rosterRole is the role word that puts a `group:`
 // member back on the roster list it was on, "" when the local config carries
 // it on neither. Text from the policy (members, roles) is made printable, so a
-// hostile name cannot dress the line up.
+// hostile name cannot dress the line up, and has no backtick, so none of it can
+// be taken for the command to run (doctorOneCommand).
 func signerCheck(id, fp string, f infra.SignerFinding, rosterRole string) doctorCheck {
-	member, role, account := pluginwire.Printable(f.Member), pluginwire.Printable(f.Role), pluginwire.Printable(f.Account)
-	pfp := pluginwire.Printable(fp)
+	member, role, account := pluginwire.PrintableUnticked(f.Member), pluginwire.PrintableUnticked(f.Role), pluginwire.PrintableUnticked(f.Account)
+	pfp := pluginwire.PrintableUnticked(fp)
 	where := "project " + pfp
 	if f.Account != "" {
 		where = "service account " + account
 	}
 	cond := ""
 	if f.Condition != nil {
-		cond = " (only while " + pluginwire.Printable(f.Condition.Title) + ")"
+		cond = " (only while " + pluginwire.PrintableUnticked(f.Condition.Title) + ")"
 	}
-	perms := pluginwire.Printable(strings.Join(f.Perms, ", "))
+	perms := pluginwire.PrintableUnticked(strings.Join(f.Perms, ", "))
 	cmd := "gcloud projects remove-iam-policy-binding " + shellword.Quote(pfp)
 	if f.Account != "" {
 		cmd = "gcloud iam service-accounts remove-iam-policy-binding " + shellword.Quote(account) + " --project " + shellword.Quote(pfp)
@@ -233,7 +234,7 @@ func signerCheck(id, fp string, f infra.SignerFinding, rosterRole string) doctor
 	// escaped, never as bytes a terminal would act on.
 	cmd += " --member=" + shellword.Quote(member) + " --role=" + shellword.Quote(role)
 	if f.Condition != nil {
-		cmd += " --condition=" + shellword.Quote("expression="+pluginwire.Printable(f.Condition.Expression)+",title="+pluginwire.Printable(f.Condition.Title))
+		cmd += " --condition=" + shellword.Quote("expression="+pluginwire.PrintableUnticked(f.Condition.Expression)+",title="+pluginwire.PrintableUnticked(f.Condition.Title))
 	}
 	c := doctorCheck{ID: id, Severity: "warning"}
 	switch {
@@ -267,11 +268,11 @@ func signerCheck(id, fp string, f infra.SignerFinding, rosterRole string) doctor
 		c.Fix = "review before running: " + cmd
 	default:
 		if f.Member == "" {
-			c.Problem = fmt.Sprintf("cannot tell who holds the right to sign on %s: its IAM policy was not read (%s)", where, pluginwire.Printable(f.Err))
+			c.Problem = fmt.Sprintf("cannot tell who holds the right to sign on %s: its IAM policy was not read (%s)", where, pluginwire.PrintableUnticked(f.Err))
 			c.Fix = "ask an owner to grant you iam.serviceAccounts.getIamPolicy on " + account + ", or review it yourself: gcloud iam service-accounts get-iam-policy " + shellword.Quote(account) + " --project " + shellword.Quote(pfp)
 			return c
 		}
-		c.Problem = fmt.Sprintf("cannot tell what %s can do with %s on %s: the role was not read (%s); it may be able to sign sign-in tokens", member, role, where, pluginwire.Printable(f.Err))
+		c.Problem = fmt.Sprintf("cannot tell what %s can do with %s on %s: the role was not read (%s); it may be able to sign sign-in tokens", member, role, where, pluginwire.PrintableUnticked(f.Err))
 		c.Fix = "ask an owner to grant you iam.roles.get on the role, or read it yourself: gcloud iam roles describe " + shellword.Quote(role)
 		return c
 	}

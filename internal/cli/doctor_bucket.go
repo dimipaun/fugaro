@@ -96,6 +96,10 @@ func tokenGrantUnchecked(bucket string) doctorCheck {
 		Fix:     "an admin runs fugaro doctor, which can read it"}
 }
 
+// bucketFindingMax bounds a finding's text: room for a whole command naming a
+// member and a bucket, because a cut command is one nobody can paste.
+const bucketFindingMax = 2000
+
 // tokenGrantChecks are JobTokenGrantFindings as doctor checks: the
 // job-token-grant summary, a warning when any job account lacks its tokens/
 // grant, then one job-token-grant-N line per account.
@@ -115,7 +119,7 @@ func tokenGrantChecks(fs []infra.BucketFinding) []doctorCheck {
 	out := []doctorCheck{sum}
 	for i, f := range fs {
 		out = append(out, doctorCheck{ID: fmt.Sprintf("job-token-grant-%d", i+1), Severity: f.Severity,
-			Problem: pluginwire.Printable(f.Problem), Fix: pluginwire.Printable(f.Fix)})
+			Problem: pluginwire.PrintableN(f.Problem, bucketFindingMax), Fix: pluginwire.PrintableN(f.Fix, bucketFindingMax)})
 	}
 	return out
 }
@@ -134,7 +138,7 @@ func findingChecks(fs []infra.BucketFinding) []doctorCheck {
 			// Fix carries the raw member (via shellword.Quote) so the
 			// printed gcloud command is actually correct to paste; Printable
 			// only escapes it for safe terminal display, same as Problem.
-			Problem: pluginwire.Printable(f.Problem), Fix: pluginwire.Printable(f.Fix)})
+			Problem: pluginwire.PrintableN(f.Problem, bucketFindingMax), Fix: pluginwire.PrintableN(f.Fix, bucketFindingMax)})
 	}
 	return append([]doctorCheck{sum}, out...)
 }

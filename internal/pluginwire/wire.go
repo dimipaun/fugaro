@@ -19,6 +19,12 @@ const MaxPrintable = 200
 // fill a screen or the --json result.
 func Printable(s string) string { return PrintableN(s, MaxPrintable) }
 
+// PrintableUnticked is Printable with a backtick escaped too, for text somebody
+// else chose in a line whose backticks mark the command to run (doctor's).
+func PrintableUnticked(s string) string {
+	return strings.ReplaceAll(Printable(s), "`", `\u0060`)
+}
+
 // PrintableN is Printable with its own rune limit instead of MaxPrintable,
 // for a field already bounded at parse time to a different size (recipe.
 // MaxUseWhen is bytes, so its rune count is never more than that byte
