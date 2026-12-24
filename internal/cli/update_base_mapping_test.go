@@ -275,3 +275,46 @@ func TestUpdateKeepsTheKeyOfASkippedWorkflow(t *testing.T) {
 		t.Errorf("the workflow was not skipped: %s", e.r.w.(*syncBuf).String())
 	}
 }
+
+// TestUpdateDropsTheKeysOfAnUnenrolledRepository is the converge for an
+// installation whose `repos rm` left a repository's workflow_images keys (and
+// with them a profile job and an unbuilt-image warning): the update drops the
+// keys of every repository the published allow-list no longer admits, and
+// keeps an admitted one's.
+func TestUpdateDropsTheKeysOfAnUnenrolledRepository(t *testing.T) {
+	r := newInitRig(t)
+	db := buildBudgetForRig(t, r)
+	publishSharedNode(t, db, "bitbucket", "bitbucket/acme/plain", "bitbucket/acme/other")
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, false)}}
+	e.lc.WorkflowImages = map[string]string{"bitbucket/acme/other/web": "tools", "bitbucket/acme/gone/android": "tools"}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	if _, ok := e.lc.WorkflowImages["bitbucket/acme/gone/android"]; ok {
+		t.Errorf("the unenrolled repository's key stays: %v", e.lc.WorkflowImages)
+	}
+	if e.lc.WorkflowImages["bitbucket/acme/other/web"] != "tools" {
+		t.Errorf("an enrolled repository's key went: %v", e.lc.WorkflowImages)
+	}
+}
+
+// A node with no allow-list, or one with a Bitbucket project pattern only a
+// lookup can decide, drops nothing.
+func TestUpdateKeepsKeysItCannotJudge(t *testing.T) {
+	for name, allow := range map[string][]string{
+		"no allow-list":   nil,
+		"project pattern": {"bitbucket/acme/Core/*"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := repoJobImagesEngine(t, newInitRig(t))
+			e.lc.WorkflowImages = map[string]string{"bitbucket/acme/gone/android": "tools"}
+			e.dropUnenrolledMappings(&projectpolicy.Policy{AllowRepos: allow})
+			if e.lc.WorkflowImages["bitbucket/acme/gone/android"] != "tools" {
+				t.Errorf("the key went: %v", e.lc.WorkflowImages)
+			}
+		})
+	}
+}

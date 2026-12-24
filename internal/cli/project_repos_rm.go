@@ -106,6 +106,10 @@ type reposRemoval struct {
 	imageKey     string
 	imageDropped []string
 	imageWhy     string
+	// workflowNext is the workflow_images map the file will hold without the
+	// repository's keys, workflowGone those keys; nil when the file names none.
+	workflowNext map[string]string
+	workflowGone []string
 	// runs are the runs of this repository the registry holds, fresh or
 	// stale: a job one of them may be executing is kept (D2407).
 	runs []reposRemovalRun
@@ -197,7 +201,7 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 	if err != nil {
 		return err
 	}
-	if plan.unlisted && !plan.entryKnown && plan.imageNext == nil {
+	if plan.unlisted && !plan.entryKnown && plan.imageNext == nil && plan.workflowNext == nil {
 		jobs, err := reposRemovalJobs(ctx, cmd.ErrOrStderr(), c, lc, plan)
 		if err != nil {
 			return err
@@ -296,6 +300,7 @@ func reposRemovalRead(ctx context.Context, o *projectReposOptions, lc *localcfg.
 	}
 	plan.entryWhy = reposRemovalEntryWhy(plan)
 	reposRemovalImage(ctx, &plan, p)
+	plan.workflowNext, plan.workflowGone = withoutRepoWorkflowImages(lc.WorkflowImages, plan.canonical)
 	plan.stateBucket = lc.Terraform.StateBucket
 	if plan.runs, err = reposRemovalRuns(ctx, db, lc, plan.slug, ownerName); err != nil {
 		return plan, err
@@ -397,6 +402,27 @@ func reposRemovalEntryWhy(plan reposRemoval) string {
 // file, and `fugaro update` publishes the map. Naming a command that is not there
 // would send the operator to an unknown-command error at the one moment they are
 // cleaning up.
+// withoutRepoWorkflowImages is images less the keys of the repository
+// canonical names, and those keys; nil, nil when it holds none of them, so a
+// file that names no map keeps naming none.
+func withoutRepoWorkflowImages(images map[string]string, canonical string) (map[string]string, []string) {
+	var gone []string
+	for key := range images {
+		if repo, _, ok := projectpolicy.CutWorkflowImageKey(key); ok && strings.EqualFold(repo, canonical) {
+			gone = append(gone, key)
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	next := maps.Clone(images)
+	for _, key := range gone {
+		delete(next, key)
+	}
+	slices.Sort(gone)
+	return next, gone
+}
+
 func reposRemovalImage(ctx context.Context, plan *reposRemoval, p *projectpolicy.Policy) {
 	var fromRepoImages bool
 	plan.imageNow, fromRepoImages = plan.local.RepoImagesEffective(p)
@@ -626,6 +652,23 @@ func reposRemovalWriteLocal(out io.Writer, plan reposRemoval) error {
 		}
 	} else {
 		fmt.Fprintf(out, "%s\n", plan.imageWhy)
+	}
+	if plan.workflowNext != nil {
+		next, err := localcfg.Load(plan.path)
+		if err != nil {
+			return userErr("reading %s: %v", safetext.Field(plan.path), err)
+		}
+		next.WorkflowImages = plan.workflowNext
+		data, err := localcfg.ReadConfigFile(plan.path)
+		if err != nil {
+			return userErr("reading %s: %v", safetext.Field(plan.path), err)
+		}
+		if err := userSave(out, plan.path, data, next); err != nil {
+			return err
+		}
+		for _, key := range plan.workflowGone {
+			fmt.Fprintf(out, "workflow_images[%s]: removed\n", pluginwire.Printable(key))
+		}
 	}
 	if _, err := localcfg.Load(plan.path); err != nil {
 		return userErr("reading back %s: %v", safetext.Field(plan.path), err)

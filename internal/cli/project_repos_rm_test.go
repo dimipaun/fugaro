@@ -1275,3 +1275,21 @@ func TestReposRmUnlistedLeavesTheAllowListAlone(t *testing.T) {
 		t.Errorf("the published node changed:\nbefore %s\nafter  %s", before, after)
 	}
 }
+
+// TestReposRmRemovesItsWorkflowImages: the repository's workflow_images keys
+// go with it, and another repository's stay. A key left behind keeps a
+// profile job deployed and warns of an image nobody builds.
+func TestReposRmRemovesItsWorkflowImages(t *testing.T) {
+	local := rmRigLocal + "workflow_images:\n  " + rmEntryA + "/web: base\n  " + rmEntryA + "/android: base\n  " + rmEntryB + "/web: base\n"
+	r := rmRigFor(t, local, rmGone{})
+	out, _ := r.rmOut(t, rmEntryA)
+	for _, key := range []string{rmEntryA + "/android", rmEntryA + "/web"} {
+		if rmLineWith(out, "workflow_images["+key+"]: removed") == "" {
+			t.Errorf("the removal does not name %s:\n%s", key, out)
+		}
+	}
+	lc := r.rmLocal(t)
+	if len(lc.WorkflowImages) != 1 || lc.WorkflowImages[rmEntryB+"/web"] != "base" {
+		t.Errorf("workflow_images = %v, want only %s/web", lc.WorkflowImages, rmEntryB)
+	}
+}
