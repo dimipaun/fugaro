@@ -501,6 +501,13 @@ func SetWarmRun(t *testing.T, f func(context.Context, procgroup.Cmd) (int, error
 	t.Cleanup(func() { warmRun = prev })
 }
 
+// SetPreflightTimeout replaces the preflight list's limit for the rest of t.
+func SetPreflightTimeout(t *testing.T, d time.Duration) {
+	prev := preflightTimeout
+	preflightTimeout = d
+	t.Cleanup(func() { preflightTimeout = prev })
+}
+
 // SetProvisionUnstartable gives the rest of t a fence that probes clean and a
 // launching machine with no address, which the provisioning proxy refuses.
 func SetProvisionUnstartable(t *testing.T) {

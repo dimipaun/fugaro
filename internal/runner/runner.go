@@ -1227,8 +1227,8 @@ func (r *run) runKeys() (slug, runID string) {
 // itself returns an error, except when this execution does not own the run
 // (ErrDuplicateExecution, or a record it may not replace): then it writes
 // nothing and returns a nil record. The error is non-nil for an
-// infra_error, for a cancellation seen during bootstrap (before any stage
-// or finalize runs, where the record's status is cancelled rather than
+// infra_error, for a cancellation seen during bootstrap or the preflight
+// (before any stage or finalize runs, where the record's status is cancelled rather than
 // infra_error), or when writing the final record itself fails. Whatever error
 // it returns is redacted (redactedErr): the caller prints it — internal/cli's
 // exec hands it to the command's error and cmd/fugaro/main.go writes that to
@@ -1404,19 +1404,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	defer stopWatch()
 	r.runCtx = runCtx
 	if err := r.bootstrap(runCtx); err != nil {
-		var halt *HaltError
-		switch {
-		case errors.As(err, &halt):
-			// A policy halt before anything was locked, pushed or opened:
-			// an outcome, not a failure, so there is no error to return.
-			r.rec.Halt = &halt.Halt
-			r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
-			d.Log.Warn("run halted at bootstrap", "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		if r.stoppedBeforeStages(runCtx, err, "bootstrap") {
 			return r.rec, nil
-		case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
-			if r.markCancelled() {
-				r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during bootstrap")
-			}
 		}
 		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
@@ -1426,6 +1415,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// run with no list, or a local one, starts nothing (isolation.go).
 	if err := r.startEgressListener(runCtx); err != nil {
 		return nil, fmt.Errorf("starting the egress listener: %w", err)
+	}
+	// After the listener, whose socket childFence hands the commands.
+	if err := r.preflight(runCtx); err != nil {
+		if r.stoppedBeforeStages(runCtx, err, "preflight") {
+			return r.rec, nil
+		}
+		return nil, err
 	}
 	stopMessages := r.watchMessages(runCtx)
 	switch {
@@ -1528,6 +1524,26 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
+}
+
+// stoppedBeforeStages records the halt or the cancel that err, or runCtx, says
+// ended the run in step, and reports whether it was a halt: a policy halt
+// before anything was pushed or opened is an outcome, not a failure, so Run
+// returns no error for it.
+func (r *run) stoppedBeforeStages(runCtx context.Context, err error, step string) bool {
+	var halt *HaltError
+	switch {
+	case errors.As(err, &halt):
+		r.rec.Halt = &halt.Halt
+		r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
+		r.d.Log.Warn("run halted at "+step, "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		return true
+	case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
+		if r.markCancelled() {
+			r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during "+step)
+		}
+	}
+	return false
 }
 
 // runAgentLoop runs agentLoop, recovering a panic so finalize always runs and
