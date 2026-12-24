@@ -21,7 +21,6 @@ As of 2026-12-23 (US Eastern), read from `main` at `ff2adaa2b1` (after release 0
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| account-aliases | not counted | owner Check 550 (rewritten, #4405; waits on a binary with #4469) |
 | account-token-bundle | 8/8 | owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
 | accounts-add | not counted | owner checks LC1 to LC4 |
 | always-a-budget | 19/19 | owner-run Check 790 (a pass of 2026-11-29 is recorded in its section; Check 791 passed 2026-11-29; its script fixes merged, #4218) |
@@ -99,7 +98,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ff2adaa2b1` (after release 0
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
 | personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
-| post-review-triage | not counted | owner TR13 (Checks 490 to 492) |
+| post-review-triage | not counted | owner TR13 (Checks 490 and 491) |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
@@ -142,6 +141,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ff2adaa2b1` (after release 0
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
 | issues-6115-6138-6154-5928 | 14/15 | P1 (#5928, the policy publish fails closed): being redone on the owner's ruling of 2026-12-23 (with no terminal, outside an agent session, a command publishes what it names), open #6534; owner-run Check 1590, after a release carrying the fresh-project `setup` fix (#6541) (1591 passed 2026-12-23); docs/issues-6115-6138-6154-5928 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 17/19 | CN3 (being built); SP1 (open #6553, waiting on #6534); docs/release-safety-audit |
