@@ -122,3 +122,39 @@ func TestDepBreakerRestoresFromStoredForm(t *testing.T) {
 		t.Fatal("an unknown state was accepted")
 	}
 }
+
+func TestDepBreakerCallInFlightKeepsTheServerTime(t *testing.T) {
+	var b DepBreaker
+	at := depT0.Add(time.Hour)
+	b.Fail(depT0, at, false)
+	b.Fail(depT0.Add(time.Second), time.Time{}, true)
+	if !b.RetryAt.Equal(at) || b.CoolOff != 15*time.Minute {
+		t.Fatalf("a late permission failure left %+v", b)
+	}
+	b.Succeed()
+	if b.State != DepOpen || !b.RetryAt.Equal(at) {
+		t.Fatalf("a late success left %+v", b)
+	}
+}
+
+func TestDepBreakerProbeTakesAShorterServerTime(t *testing.T) {
+	var b DepBreaker
+	b.Fail(depT0, time.Time{}, true)
+	now := b.RetryAt
+	b.Allow(now)
+	b.Fail(now, now.Add(time.Second), false)
+	if !b.RetryAt.Equal(now.Add(time.Second)) {
+		t.Fatalf("the probe's own hold outlived the server time: %+v", b)
+	}
+}
+
+func TestDepBreakerJitters(t *testing.T) {
+	for range 100 {
+		var b DepBreaker
+		b.Fail(depT0, time.Time{}, false)
+		if b.RetryAt.Sub(depT0) < 30*time.Second {
+			return
+		}
+	}
+	t.Fatal("no wait was shorter than the cool-off")
+}

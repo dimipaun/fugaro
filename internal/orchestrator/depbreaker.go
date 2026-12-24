@@ -64,8 +64,13 @@ func (b *DepBreaker) Allow(now time.Time) bool {
 	return true
 }
 
-// Succeed records that the dependency answered.
-func (b *DepBreaker) Succeed() { *b = DepBreaker{} }
+// Succeed records that the dependency answered. An open breaker ignores it: the
+// call was already in flight, and must not cut a promised wait short.
+func (b *DepBreaker) Succeed() {
+	if b.State != DepOpen {
+		*b = DepBreaker{}
+	}
+}
 
 // Fail records an infrastructure, rate-limit or permission failure; a work
 // outcome never belongs here. retryAt is the server's own retry time, or zero.
@@ -78,15 +83,19 @@ func (b *DepBreaker) Fail(now, retryAt time.Time, permission bool) {
 		}
 		return
 	}
+	probe := b.State == DepHalfOpen
 	b.State = DepOpen
 	b.CoolOff = min(max(2*b.CoolOff, depCoolOffFirst), depCoolOffMax)
 	if permission {
 		b.CoolOff = depCoolOffMax
 	}
-	if retryAt.After(now) {
-		b.RetryAt = retryAt
-		return
+	at := retryAt
+	if !at.After(now) {
+		// Jitter only shortens, so the maximum stays the maximum.
+		at = now.Add(b.CoolOff - rand.N(b.CoolOff/5))
 	}
-	// Jitter only shortens, so the maximum stays the maximum.
-	b.RetryAt = now.Add(b.CoolOff - rand.N(b.CoolOff/5))
+	// A probe replaces its own hold; otherwise a wait already promised stands.
+	if probe || at.After(b.RetryAt) {
+		b.RetryAt = at
+	}
 }
