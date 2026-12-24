@@ -36,7 +36,7 @@ func (r *run) preflight(ctx context.Context) error {
 	if len(items) == 0 {
 		return nil
 	}
-	head, ref, before, err := r.checkoutState(ctx)
+	before, err := r.checkoutState(ctx)
 	if err != nil {
 		return fmt.Errorf("reading the checkout before the preflight: %w", err)
 	}
@@ -48,7 +48,7 @@ func (r *run) preflight(ctx context.Context) error {
 	}
 	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), preflightUndoTimeout)
 	defer cancel()
-	if uerr := r.undoChanges(uctx, "preflight", head, ref, before); err == nil && uerr != nil {
+	if uerr := r.undoChanges(uctx, "preflight", before); err == nil && uerr != nil {
 		// An agent started here would commit what the commands left.
 		err = fmt.Errorf("undoing the preflight's changes: %w", uerr)
 	}

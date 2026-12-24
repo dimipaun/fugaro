@@ -2495,7 +2495,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--document` | string | "" | no | layer or project (default: project) |
-| `--executable-changes` | bool | `false` | no | allow the layer's commands, image.apt or image.setup to change |
+| `--executable-changes` | bool | `false` | no | allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to) |
 | `-h`, `--help` | bool | `false` | no | help for rollback |
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 

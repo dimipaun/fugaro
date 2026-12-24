@@ -151,7 +151,8 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 // announceProfileCommands prints the L7 launch line for every profile that
 // one of the launched workflow's run-time keys (layerAnnounceKeys) came
 // from: one line per profile, naming which of its keys apply, so a launcher
-// sees exactly which shell commands run from the bucket. When the
+// sees which profile commands run from the bucket. The project's own preflight
+// runs from there too and is not announced. When the
 // checkout's fugaro.yaml can't be resolved locally against the layer (ps
 // non-empty: data and l disagree on something Resolve checks, or the
 // workflow can't be selected), the task still carries the layer

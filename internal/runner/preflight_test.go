@@ -434,3 +434,80 @@ func TestPreflightMessageIsOneLine(t *testing.T) {
 		t.Errorf("reason (%d characters) = %q", utf8.RuneCountInString(got), got)
 	}
 }
+
+// commitInSub gives sub a commit of its own, so its entry in the checkout moves.
+const commitInSub = `git init -q sub; git -C sub -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x`
+
+// A submodule a command moved cannot be put back, and an agent would commit it.
+func TestPreflightMovedSubmoduleStops(t *testing.T) {
+	h, logs := preflightHarness(t, preflightYAML(t, commitInSub), nil)
+	addGitlink(t, h, "sub")
+	rec := stopsBeforeStages(t, h)
+	if want := "undoing the preflight's changes: submodule sub is still changed"; rec.Status != runstore.StatusInfraError || rec.Reason != want {
+		t.Errorf("status %s, reason %q, want %q", rec.Status, rec.Reason, want)
+	}
+	if !strings.Contains(logs.String(), "preflight may have left changes in the checkout") || strings.Contains(logs.String(), "the changes were undone") {
+		t.Errorf("the log claims the undo:\n%s", logs)
+	}
+}
+
+// A submodule that differed before the preflight stops the run only when a
+// command moved it further. The cache warm moves it here, and only warns.
+func TestPreflightSubmoduleAlreadyMoved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		command string
+		stops   bool
+	}{
+		"untouched":   {"true", false},
+		"moved again": {commitInSub, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			warm := fillWarm + "; " + commitInSub
+			// Version 2 writes a warm as a list of lines.
+			yaml := strings.Replace(warmYAML(t, warm), "warm: '"+warm+"'", "warm: ['"+warm+"']", 1)
+			f := newWarmFixture(t, preflightIn(t, yaml, tc.command))
+			addGitlink(t, f.h, "sub")
+			if tc.stops {
+				if rec := stopsBeforeStages(t, f.h); !strings.Contains(rec.Reason, "submodule sub is still changed") {
+					t.Errorf("reason = %q", rec.Reason)
+				}
+			} else if _, err := f.h.run(t, implement("feature"), review("ship", 0)); err != nil {
+				t.Fatal(err)
+			} else if strings.Contains(f.logs.String(), "preflight changed the checkout") {
+				t.Errorf("the log blames a preflight that changed nothing:\n%s", f.logs)
+			}
+			if !strings.Contains(f.logs.String(), "cache warm may have left changes in the checkout") {
+				t.Errorf("the warm moved no submodule:\n%s", f.logs)
+			}
+		})
+	}
+}
+
+// A file git shows as changed however often it is checked out (its line endings
+// are not what .gitattributes asks for) never stops a run. The slow filter makes
+// the clone's index a second younger than the file, so git trusts it and shows
+// no difference until the undo rebuilds the index.
+func TestPreflightLineEndingDifferencePasses(t *testing.T) {
+	h, _ := preflightHarness(t, preflightYAML(t, "true"), nil)
+	seed := filepath.Join(t.TempDir(), "seed")
+	testutil.Git(t, filepath.Dir(seed), "clone", "--quiet", h.remote, seed)
+	for _, f := range [][2]string{{"eol.txt", "a\r\n"}, {"z.slow", "z\n"}, {".gitattributes", "eol.txt text\nz.slow filter=slow\n"}} {
+		testutil.WriteFiles(t, seed, map[string]string{f[0]: f[1]})
+		testutil.Git(t, seed, "add", f[0])
+		testutil.Git(t, seed, "commit", "--quiet", "-m", f[0])
+	}
+	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	testutil.Git(t, seed, "config", "--global", "filter.slow.smudge", "sleep 2; cat")
+	var differs string
+	first := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		differs = testutil.Git(t, req.Dir, "diff", "--name-only", "HEAD")
+		return implement("feature")(t, ctx, req)
+	}
+	if _, err := h.run(t, first, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(differs, "eol.txt") {
+		t.Fatalf("git shows %q as changed, want eol.txt: the test proves nothing", differs)
+	}
+}
