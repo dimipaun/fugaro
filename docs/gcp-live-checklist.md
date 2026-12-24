@@ -30391,8 +30391,9 @@ echo "Check 1591 ready"
 
 **RUN 2026-12-24: PASS with the push half waived by the owner**, fugaro 0.48.0, installation `sandbox`. `refusal`
 passed: run 54b1 ended naming `merge.check1600.driver`. `push` and the marker are waived: in run f025 Claude's
-cyber safeguard refused the brief, so nothing was planted. Planted config is covered offline by
-`TestHardenedGitRunsNothingThePlantedConfigNames`.
+cyber safeguard refused the brief, so nothing was planted. Offline,
+`TestHardenedGitRunsNothingThePlantedConfigNames` covers planted commands (fsmonitor included) and
+`TestHardenedPushIgnoresCheckoutTransportKeys` the proxy key; nothing covers the live push.
 
 [`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md) task **G8**, **Check 1600** (issue #6464). **Owner-run**, after the release carrying G6 and G7 and `fugaro update`, from a sandbox repository's checkout on GitHub. It launches **two paid runs**. In the first, the brief plants a `core.fsmonitor` command that leaves a marker and a proxy key in the checkout's config; in the second, a merge driver.
 
