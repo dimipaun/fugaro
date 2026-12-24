@@ -198,6 +198,21 @@ type initEngine struct {
 	// gates would then never run on it. Cleared by the landing, as accessSeed is.
 	accessMark bool
 
+	// accessRoster is the grants node as last read, before this run's flags are
+	// folded in; nil when the run derives from no node. accessInstalled is the
+	// installation's own outputs, when read. Both are what warnLeftOut compares
+	// with, and accessTold is who it has named.
+	accessRoster    *accesslib.Node
+	accessInstalled *infra.InstallationOutputs
+	accessTold      map[string]bool
+
+	// accessLanded is whether the flags' lists are in the node: from then on the
+	// node is the roster, so a change made elsewhere during this run stands.
+	accessLanded bool
+
+	// accessGrantOwed is whether the marker landed and no admin's grant has.
+	accessGrantOwed bool
+
 	// jobModelSwitched is whether this run's job-model gate kept the
 	// workflow-to-entry mapping and the policy stage will publish it
 	// (update_job_model.go, J4): a launch after this update targets a profile
