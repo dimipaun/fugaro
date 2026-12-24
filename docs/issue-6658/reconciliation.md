@@ -30,7 +30,7 @@ One capability, so no capability map.
 | F15 | Exists | `fugaro apply` also runs the Installation stage, unfenced, and `accounts rm` names it when a stage fails. Its config is filled (F5). | Out of scope: the fence is the `accounts` commands' (D5030) |
 | F16 | Exists | `accounts rm` deletes the removed account's own secret through the API before the converge (`accountsRmDelete`), and its bundle entry and review-signing keys (`accountsRmBundle`). That is what the command is for. | Not the fence's: it judges plans (D5032) |
 | F17 | Gap | A person dropped from the workspace roster is a delete that only the second plan holds: `renderIntakePeople` runs inside `fillCredentialsAudience`. | These commands leave the roster to `update` (D5032) |
-| F18 | Gap | The Repository stage can delete too: `retireSharedRoot` retires the checkout's own root, by plan and through the Cloud Run API, once a shared job serves the repository. | Not fenced: D5030 is about the installation root. Open item O1 |
+| F18 | Gap | The Repository stage can delete too: `retireSharedRoot` retires the checkout's own root, by plan and through the Cloud Run API, once a shared job serves the repository. | Not fenced: D5036 |
 
 ## Decisions
 
@@ -39,6 +39,7 @@ One capability, so no capability map.
 | D5030 | Should a converge outside `update` be barred from destroying? | Fence the `accounts` commands: a plan that deletes anything is not applied, and the line says to run `fugaro update`. Alternatives: fix and tests only (a future mismatch destroys silently again); every command but `update` (larger, and some may delete on purpose) | 2026-12-24, Dimi: as recommended |
 | D5034 | Who makes the fix (T1)? | The session preparing 0.49.0 | 2026-12-24, Dimi: as recommended. That session confirmed it is building it, without the fence |
 | D5035 | `accounts switch` deletes leftover per-account jobs on purpose. Keep that? | Leave it to `update`: no launch uses those jobs. Alternative: keep it as the fence's one exception, with an allow-list | 2026-12-24, Dimi: as recommended. Reverses that part of #4109 |
+| D5036 | Should the fence also stop the Repository stage from retiring the checkout's old root (F18)? | No: it is deliberate cleanup, done only once a shared job serves the repository and nothing runs on the old one | 2026-12-24, Dimi: as recommended |
 
 ## Resolutions
 
@@ -63,8 +64,7 @@ None.
 
 ## Open items
 
-- O1. Should the fence also stop the Repository stage from retiring the checkout's old root (F18)? Today it does so on purpose, only when nothing runs on it. The plan leaves it as is.
-- O2. The corrections made after the third review round (F18, the roster rule and the second line of D5032) have had no review of their own.
+- O1. The corrections made after the third review round (F18, the roster rule and the second line of D5032) have had no review of their own.
 
 ## UNVERIFIED
 

@@ -64,5 +64,6 @@ None. `fugaro update` restores an installation already hit (F10).
 ## Considered and declined
 
 - Fencing every command but `update`, and fix-and-tests only (D5030).
+- Fencing the checkout's repository root (D5036).
 - Keeping `accounts switch`'s job deletes as the fence's exception (D5035).
 - Moving the fill into `localcfg.Parse`: it has no path to find the layer by, and its other callers read bytes back only to check them.
