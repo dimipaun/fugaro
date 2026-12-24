@@ -54,11 +54,11 @@ type OrchestratorSnapshot struct {
 // failed read is an error: absent and unread differ.
 func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now time.Time) (OrchestratorSnapshot, error) {
 	s := OrchestratorSnapshot{ReadAt: now}
-	lease, err := orchestrator.ReadLeaseNode(ctx, db, id)
+	lease, err := readBeat(ctx, db, id)
 	if err != nil {
 		return s, err
 	}
-	s.Beat = lease.At
+	s.Beat = lease
 	spy := &readSpy{Reader: db}
 	if s.Health, s.HasHealth, err = orchestrator.ReadHealth(ctx, spy, id); err != nil {
 		s.Health, s.HasHealth = orchestrator.Health{}, false
@@ -96,6 +96,20 @@ func ReadOrchestrator(ctx context.Context, db OrchestratorDB, id string, now tim
 		return s, failed
 	}
 	return s, nil
+}
+
+// readBeat is the lease's last beat. It is read leniently: the daemon that
+// writes it may be a release ahead, and watch only shows its age.
+func readBeat(ctx context.Context, db orchestrator.Reader, id string) (time.Time, error) {
+	path, err := orchestrator.PathLease(id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var lease struct {
+		At time.Time `json:"at"`
+	}
+	_, err = db.Get(ctx, path, &lease)
+	return lease.At, err
 }
 
 // readSpy keeps the store's own error, which tells a failed read from a node
@@ -136,8 +150,8 @@ type OrchestratorLine struct {
 
 // OrchestratorBreaker is one breaker that is not closed.
 type OrchestratorBreaker struct {
-	Dependency, State, LastError string
-	OpenedAt, RetryAt            time.Time
+	Dependency, State, Kind, LastError string
+	OpenedAt, RetryAt                  time.Time
 }
 
 // OrchestratorItem is one item that needs a person or is blocked.
@@ -181,7 +195,7 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 	var parts []string
 	for _, dep := range deps {
 		b := h.Breakers[dep]
-		ob := OrchestratorBreaker{Dependency: field(dep), State: field(b.State), LastError: field(b.LastError), OpenedAt: b.OpenedAt, RetryAt: b.RetryAt}
+		ob := OrchestratorBreaker{Dependency: field(dep), State: field(b.State), Kind: field(b.Kind), LastError: field(b.LastError), OpenedAt: b.OpenedAt, RetryAt: b.RetryAt}
 		l.Breakers = append(l.Breakers, ob)
 		p := ob.Dependency + " breaker " + ob.State
 		if !b.OpenedAt.IsZero() {

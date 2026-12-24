@@ -25,8 +25,7 @@ type DesktopSink struct {
 	// Breaker incidents only: a cycle says each other event once, and the same
 	// id again is a new one.
 	// shortcut: kept in memory, so a restarted daemon may repeat a breaker
-	// still open once the set is stored (HL1); keep them in the store then if
-	// that is noticed.
+	// still open in the stored set; keep them in the store if that is noticed.
 	told map[string]bool
 }
 

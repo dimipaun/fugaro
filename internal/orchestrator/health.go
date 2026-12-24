@@ -63,6 +63,8 @@ type BreakerHealth struct {
 	RetryAt        time.Time `json:"retry_at,omitzero"`
 	CoolOffSeconds int       `json:"cool_off_seconds,omitempty"`
 	LastError      string    `json:"last_error,omitempty"`
+	// ResetAt is the last reset request applied, so a restart does not replay it.
+	ResetAt time.Time `json:"reset_at,omitzero"`
 }
 
 // HealthCounts are the counts of the health line.

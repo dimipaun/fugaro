@@ -195,7 +195,14 @@ type Tick struct {
 	// daemon knows it holds rather than walking the project's claims node, which
 	// grows with every claim the project ever made (claim.go's header).
 	mine []Held
+	// seen is every node as the last cycle left it, nil when it did not read
+	// them all.
+	seen []State
 }
+
+// States is every node as the last cycle left it, for the health node; nil
+// when that cycle did not read them all.
+func (t *Tick) States() []State { return slices.Clone(t.seen) }
 
 // Held is the claim of every item this daemon's own nodes carried when its cycle
 // last read them (Tick.mine, HeldClaims): what the beat between two cycles
@@ -412,6 +419,7 @@ func (t *Tick) Step(ctx context.Context) (Report, error) {
 		return Report{Outcome: CycleFailed}, err
 	}
 	c := &cycle{tick: t}
+	t.seen = nil
 	t.Breakers.Restore(ctx)
 	defer t.Breakers.Save(ctx)
 	// The database is every cycle's first call: held, the cycle does nothing.
@@ -421,6 +429,9 @@ func (t *Tick) Step(ctx context.Context) (Report, error) {
 	}
 	err := c.run(ctx)
 	ticket.Done(err)
+	if len(c.nodes) == 1+len(t.Nodes) {
+		t.seen = c.states()
+	}
 	if err != nil {
 		c.rep.Outcome = CycleFailed
 	}

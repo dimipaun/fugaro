@@ -306,9 +306,11 @@ type JSONOrchestrator struct {
 type JSONOrchestratorBreaker struct {
 	Dependency string `json:"dependency"`
 	State      string `json:"state"`
-	OpenedAt   string `json:"opened_at,omitempty"`
-	RetryAt    string `json:"retry_at,omitempty"`
-	LastError  string `json:"last_error,omitempty"`
+	// Kind is why it opened: infrastructure or rate-limit.
+	Kind      string `json:"kind,omitempty"`
+	OpenedAt  string `json:"opened_at,omitempty"`
+	RetryAt   string `json:"retry_at,omitempty"`
+	LastError string `json:"last_error,omitempty"`
 }
 
 // JSONOrchestratorItem is one item that needs a person or is blocked.
@@ -336,7 +338,7 @@ func jsonOrchestrator(l *OrchestratorLine) *JSONOrchestrator {
 	j := &JSONOrchestrator{State: l.State, Detail: l.Detail,
 		Active: l.Counts.Active, Landing: l.Counts.Landing, NeedsPerson: l.Counts.NeedsPerson}
 	for _, b := range l.Breakers {
-		j.Breakers = append(j.Breakers, JSONOrchestratorBreaker{Dependency: b.Dependency, State: b.State,
+		j.Breakers = append(j.Breakers, JSONOrchestratorBreaker{Dependency: b.Dependency, State: b.State, Kind: b.Kind,
 			OpenedAt: stamp(b.OpenedAt), RetryAt: stamp(b.RetryAt), LastError: b.LastError})
 	}
 	for _, it := range l.Items {
