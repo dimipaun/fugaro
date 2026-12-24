@@ -1,0 +1,225 @@
+package testreg
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gocloud.dev/blob/memblob"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+)
+
+const (
+	bucket      = "runs-bucket"
+	registryKey = "cache2/repo/_tests/registry.json"
+)
+
+func gcsStore(t *testing.T) (*gcpfake.GCS, BucketStore) {
+	g := gcpfake.NewGCS(t)
+	return g, BucketStore{Bucket: g.Bucket(t, bucket), Slug: "repo"}
+}
+
+func record(t *testing.T, s BucketStore, run string, files ...FileResult) {
+	t.Helper()
+	res := RunResult{Run: run, At: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), PR: 7,
+		Changed: []string{"a.go"}, Files: files,
+		Selection: &Selection{Loop: []Pick{{Path: "a_test.go"}}, End: []Pick{{Path: "a_test.go"}, {Path: "b_test.go"}}}}
+	if err := s.Record(context.Background(), res); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pendingKeys(t *testing.T, s BucketStore) []string {
+	t.Helper()
+	keys, err := s.list(context.Background(), s.pendingPrefix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// Two folds read one generation: the loser starts over and nothing is lost.
+func TestFoldConcurrent(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	record(t, s, "r0", FileResult{Path: "a_test.go", Seconds: 1})
+	if _, err := s.Fold(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	record(t, s, "r1", FileResult{Path: "a_test.go", Seconds: 2})
+	calls := 0
+	reg, err := s.Fold(ctx, func(r *Registry) {
+		calls++
+		if calls > 1 {
+			return
+		}
+		// Between this fold's read and its write, another run records and folds.
+		record(t, s, "r2", FileResult{Path: "b_test.go", Seconds: 3})
+		if _, err := s.Fold(ctx, func(r *Registry) { r.Ingested = append(r.Ingested, 2) }); err != nil {
+			t.Error(err)
+		}
+		r.Ingested = append(r.Ingested, 1)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Errorf("edit ran %d times, want 2", calls)
+	}
+	if reg.Files["a_test.go"].Runs != 2 || reg.Files["b_test.go"].Runs != 1 || len(reg.Folded) != 3 {
+		t.Errorf("lost data: %+v", reg)
+	}
+	// The first attempt's edit was thrown away with its write.
+	if !reflect.DeepEqual(reg.Ingested, []int64{2}) {
+		t.Errorf("Ingested = %v", reg.Ingested)
+	}
+	if keys := pendingKeys(t, s); len(keys) != 0 {
+		t.Errorf("pending left: %v", keys)
+	}
+
+	var wg sync.WaitGroup
+	for i := range 4 {
+		run := fmt.Sprintf("c%d", i)
+		record(t, s, run, FileResult{Path: "c_test.go"})
+		wg.Go(func() {
+			if _, err := s.Fold(ctx, nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if reg, err = s.Load(ctx); err != nil || reg.Files["c_test.go"].Runs != 4 {
+		t.Errorf("c_test.go counted %d times, %v", reg.Files["c_test.go"].Runs, err)
+	}
+}
+
+func TestFoldIdempotent(t *testing.T) {
+	ctx := context.Background()
+	g, s := gcsStore(t)
+	record(t, s, "r1", FileResult{Path: "a_test.go", Seconds: 2, Failed: true, Flaky: true})
+	// The write lands and the delete is refused, so the pending file stays.
+	g.DenyWrites(bucket, s.pendingPrefix())
+	first, err := s.Fold(ctx, nil)
+	if !errors.Is(err, blobx.ErrForbidden) || len(pendingKeys(t, s)) != 1 {
+		t.Fatalf("delete failure: err %v", err)
+	}
+	again, err := s.Fold(ctx, nil)
+	if !errors.Is(err, blobx.ErrForbidden) || !reflect.DeepEqual(again, first) {
+		t.Fatalf("refold changed the registry (%v): %+v", err, again)
+	}
+	want := Entry{Runs: 1, Failures: 1, Flaky: 1, FlakyMarks: []bool{true}, Durations: []float64{2},
+		LastFailure: &Failure{At: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), Changed: []string{"a.go"}}}
+	if got := first.Files["a_test.go"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("entry = %+v", got)
+	}
+	if got := first.Selected[7]; !reflect.DeepEqual(got, []string{"a_test.go", "b_test.go"}) {
+		t.Errorf("Selected = %v", got)
+	}
+}
+
+// A counted run's file that is still there is deleted, not counted again.
+func TestFoldDeletesACountedPendingFile(t *testing.T) {
+	ctx := context.Background()
+	_, s := gcsStore(t)
+	for range 2 {
+		record(t, s, "r1", FileResult{Path: "a_test.go"})
+		reg, err := s.Fold(ctx, nil)
+		if err != nil || reg.Files["a_test.go"].Runs != 1 || len(pendingKeys(t, s)) != 0 {
+			t.Fatalf("reg %+v, err %v", reg, err)
+		}
+	}
+}
+
+// A pending file outlives any write that fails.
+func TestFoldKeepsPendingWhenTheWriteFails(t *testing.T) {
+	g, s := gcsStore(t)
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	g.FailObjectWrites(bucket, registryKey, 1)
+	if _, err := s.Fold(context.Background(), nil); err == nil {
+		t.Fatal("no error")
+	}
+	if len(pendingKeys(t, s)) != 1 {
+		t.Error("pending deleted without a write")
+	}
+}
+
+func TestFoldSkipsABadPendingFile(t *testing.T) {
+	g, s := gcsStore(t)
+	g.Put(bucket, s.pendingPrefix()+"bad.json", []byte("{"))
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	reg, err := s.Fold(context.Background(), nil)
+	if err == nil || reg.Files["a_test.go"].Runs != 1 || len(pendingKeys(t, s)) != 1 {
+		t.Errorf("reg %+v, err %v", reg, err)
+	}
+}
+
+func TestFoldForbiddenIsNotAnEmptyRegistry(t *testing.T) {
+	ctx := context.Background()
+	g, s := gcsStore(t)
+	g.Put(bucket, registryKey, []byte(`{"ingested":[9]}`))
+	g.FailObjectGetsAfter(bucket, registryKey, 0)
+	if _, err := s.Fold(ctx, nil); !errors.Is(err, blobx.ErrForbidden) {
+		t.Fatalf("Fold = %v", err)
+	}
+	if _, err := s.Load(ctx); !errors.Is(err, blobx.ErrForbidden) {
+		t.Fatalf("Load = %v", err)
+	}
+	if n := g.ObjectWrites(bucket, registryKey); n != 0 {
+		t.Errorf("registry written %d times", n)
+	}
+}
+
+// A downscoped token may answer 403 for an object that is not there.
+func TestFoldCreatesARegistryMissingAs403(t *testing.T) {
+	g, s := gcsStore(t)
+	g.AnswerMissingAs403(bucket, s.prefix())
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	reg, err := s.Fold(context.Background(), nil)
+	if err != nil || reg.Files["a_test.go"].Runs != 1 {
+		t.Errorf("reg %+v, err %v", reg, err)
+	}
+}
+
+func TestFoldBounds(t *testing.T) {
+	_, s := gcsStore(t)
+	reg, err := s.Fold(context.Background(), func(r *Registry) {
+		for i := range maxFolded + 5 {
+			r.Folded = append(r.Folded, fmt.Sprint(i))
+			r.Ingested = append(r.Ingested, int64(maxFolded+5-i))
+		}
+		r.Selected = map[int][]string{1: make([]string, maxSelected), 2: {"a_test.go"}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.Folded) != maxFolded || reg.Folded[0] != "5" || len(reg.Ingested) != maxIngested || reg.Ingested[0] != 6 {
+		t.Errorf("Folded %d, Ingested %d", len(reg.Folded), len(reg.Ingested))
+	}
+	if len(reg.Selected) != 1 || reg.Selected[2] == nil {
+		t.Errorf("Selected has %d PRs", len(reg.Selected))
+	}
+}
+
+// Off GCS the replace compares contents, past the 1 MiB a plain read takes.
+func TestFoldLargeRegistryWithoutGenerations(t *testing.T) {
+	ctx := context.Background()
+	s := BucketStore{Bucket: blobx.Wrap(memblob.OpenBucket(nil)), Slug: "repo"}
+	big := strings.Repeat("x", 2*blobx.MaxReadBytes)
+	for i := range 2 {
+		record(t, s, fmt.Sprint("r", i), FileResult{Path: big})
+		reg, err := s.Fold(ctx, nil)
+		if err != nil || reg.Files[big].Runs != i+1 {
+			t.Fatalf("fold %d: %v", i, err)
+		}
+	}
+	if len(pendingKeys(t, s)) != 0 {
+		t.Error("pending left")
+	}
+}
