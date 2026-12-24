@@ -153,8 +153,10 @@ func (r *run) runEvaluateMode(ctx context.Context) {
 			Slug:  r.d.Store.Slug(),
 			Store: r.d.Store,
 			AB:    r.ab,
-			Call:  r.DirectCall,
-			Log:   r.d.Log,
+			Call: func(ctx context.Context, req StepCall) (StepAnswer, error) {
+				return r.DirectCall(ctx, evaluateStage, req)
+			},
+			Log: r.d.Log,
 		})
 		r.rec.Stages = append(r.rec.Stages, r.stepTiming(string(kind), started))
 	}

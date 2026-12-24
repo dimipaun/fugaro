@@ -102,6 +102,9 @@ type appCheck struct {
 	// Warnings are about an App that works but holds more than Fugaro should
 	// have (Workflows: Write above all).
 	Warnings []string
+	// Optional is a permission not granted that only an opt-in feature needs,
+	// and OptionalFix how to grant it. It is never a warning.
+	Optional, OptionalFix string
 }
 
 // appPersonCheck is the check route's client for lc's credentials service, a
@@ -153,6 +156,11 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	}
 	if len(in.Extra) > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s also holds %s on %s, which Fugaro's tokens never ask for; remove them for least privilege", appID, strings.Join(in.Extra, ", "), repo))
+	}
+	if len(in.Optional) > 0 {
+		gaps := strings.Join(in.Optional, ", ")
+		res.Optional = fmt.Sprintf("the GitHub App %s lacks %s on %s, which only test_selection needs", appID, gaps, repo)
+		res.OptionalFix = "to use it, add " + gaps + " to the App's permissions, then accept it on the installation"
 	}
 	if len(in.Missing) > 0 {
 		res.Verdict = appFailed

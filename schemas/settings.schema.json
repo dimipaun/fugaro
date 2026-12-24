@@ -2063,6 +2063,15 @@
         "workflows.*.inputs.max_total_bytes": {
           "default": "unset = the built-in cap"
         },
+        "workflows.*.test_selection.final_budget": {
+          "default": "unset = 30m or loop_budget if longer, when test_selection is set"
+        },
+        "workflows.*.test_selection.full_ci.workflow": {
+          "default": "unset = none"
+        },
+        "workflows.*.test_selection.loop_budget": {
+          "default": "unset = 10m, when test_selection is set"
+        },
         "workflows.*.job_profile": {
           "default": "unset = the project policy's default job profile"
         },

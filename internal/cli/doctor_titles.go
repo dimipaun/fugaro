@@ -319,6 +319,7 @@ var doctorShortsByPrefix = []doctorPrefixShort{
 	// either way.
 	{prefix: "catalog-needs-", short: doctorShort{problem: "a workflow needs a tag no catalog image carries."}},
 	{prefix: "catalog-secret-", short: doctorShort{problem: "a catalog image's definition asks for a secret of its own."}},
+	{prefix: "github-app-optional:", short: doctorShort{problem: "a repository's GitHub App lacks an optional permission."}},
 	{prefix: "github-app-permissions-", short: doctorShort{problem: "a repository's GitHub App lacks a permission Fugaro needs."}},
 	{prefix: "github-app:", short: doctorShort{problem: "a repository's GitHub App is not installed, or cannot be checked."}},
 	{prefix: "image-env-", short: doctorShort{problem: "a Cloud Run job's environment holds a variable a run drops."}},

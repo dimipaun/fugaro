@@ -280,6 +280,9 @@ func (s *Server) checkGitHubApp(ctx context.Context, b *Bundle, shared *projectp
 		fixes = append(fixes, g.Fix())
 	}
 	in.Fix = strings.Join(fixes, "; ")
+	for _, g := range rep.Optional {
+		in.Optional = append(in.Optional, g.Display())
+	}
 	return creds.PersonCheckAnswer{Installation: in}, slug, 0, "", ""
 }
 

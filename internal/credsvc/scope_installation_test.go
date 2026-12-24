@@ -84,7 +84,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// Every route of this service, and the one predicate the resolver shares
 	// with the front door: a route answered before the shared parse is resolved
 	// with no identity read at all.
-	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath,
+	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, SignPath, VerifyPath,
 		GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, PersonProjectsPath, SettleMintPath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PersonalPoolListPath, PersonalPoolRmPath,
 		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,

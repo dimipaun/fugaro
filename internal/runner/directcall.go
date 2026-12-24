@@ -24,6 +24,10 @@ type stepSpend struct {
 	calls          int
 }
 
+// selectorStage is the test selector's call: a side call (gateway.BeginSide),
+// which runs beside whatever stage is live and can never halt the run.
+const selectorStage = "test-selector"
+
 // DirectCall makes one model call through this run's own gateway, with no tools
 // and no agent: the shape a registered step's own call takes (stephook.go).
 // Everything a stage gets from the runner's machinery is here — the gateway
@@ -38,7 +42,10 @@ type stepSpend struct {
 // A run with no gateway refuses: the gateway is the only thing between this
 // process and a model, and a call made around it would be one nothing prices,
 // charges or bounds (r.gatewayOn's own rule, auth and budget mode together).
-func (r *run) DirectCall(ctx context.Context, req StepCall) (StepAnswer, error) {
+//
+// stage names the call. Every stage but selectorStage is opened as the run's
+// stage and halts the run as any stage does.
+func (r *run) DirectCall(ctx context.Context, stage string, req StepCall) (StepAnswer, error) {
 	if strings.TrimSpace(req.Model) == "" {
 		return StepAnswer{}, errors.New("a direct model call names no model")
 	}
@@ -49,18 +56,21 @@ func (r *run) DirectCall(ctx context.Context, req StepCall) (StepAnswer, error) 
 		return StepAnswer{}, errors.New("this run has no budget gateway, and a direct model call is made through one: it is what prices, routes and bounds the call")
 	}
 	max := req.MaxTokens
-	if bound := r.cfg.Agent.MaxOutputFor(stageRole(evaluateStage)); bound > 0 && (max <= 0 || max > bound) {
+	if bound := r.cfg.Agent.MaxOutputFor(stageRole(stage)); bound > 0 && (max <= 0 || max > bound) {
 		// The run's own ceiling, which the gateway would refuse the call
 		// over: asked for less than the ceiling, a call gets what it asked
 		// for; asked for more, it gets the ceiling rather than a failure.
 		max = bound
 	}
+	if stage == selectorStage {
+		return r.sideCall(ctx, gw, client.BaseURL, gateway.Stage{Name: stage, Model: req.Model, MaxOutputTokens: max}, req)
+	}
 	// The stage is what admits the call: the gateway pins a stage's own model
 	// and refuses any other, so a step cannot call a model this run did not
 	// name here.
-	gw.BeginStage(gateway.Stage{Name: evaluateStage, Model: req.Model, MaxOutputTokens: max})
+	gw.BeginStage(gateway.Stage{Name: stage, Model: req.Model, MaxOutputTokens: max})
 	answer, err := r.messages(ctx, client.BaseURL, client.Token, req, max)
-	r.endGatewayStage(evaluateStage)
+	r.endGatewayStage(stage)
 	// The call's own report is r.lastStage, which endGatewayStage has just set
 	// and nothing can have replaced: the step calls in this one goroutine.
 	r.mu.Lock()
@@ -75,12 +85,32 @@ func (r *run) DirectCall(ctx context.Context, req StepCall) (StepAnswer, error) 
 	// a stage that was stopped leaves it out, rather than warning about a
 	// figure nobody counted. The stage's own report — the gateway's — is what
 	// this call's money and tokens are accounted from.
-	r.recordGatewayStageCost(ctx, evaluateStage, 0, true)
+	r.recordGatewayStageCost(ctx, stage, 0, true)
 	r.updateCost()
 	if err != nil {
 		return StepAnswer{}, err
 	}
 	return answer, nil
+}
+
+// sideCall makes a call on the gateway's side stage, with that stage's own
+// credential, which is never handed to an agent. It may run while a stage is
+// live, so its money is added to the run's totals and nothing of the live
+// stage's (lastStage, the record) is touched; the next stage's cost write and
+// the gateway's close carry it into the record.
+func (r *run) sideCall(ctx context.Context, gw *gateway.Server, base string, spec gateway.Stage, req StepCall) (StepAnswer, error) {
+	token, end, err := gw.BeginSide(spec)
+	if err != nil {
+		return StepAnswer{}, err
+	}
+	defer end()
+	r.addSecret(token)
+	answer, err := r.messages(ctx, base, token, req, spec.MaxOutputTokens)
+	rep := end()
+	r.mu.Lock()
+	r.addGatewayReportLocked(rep)
+	r.mu.Unlock()
+	return answer, err
 }
 
 // messages is the request itself: one non-streaming Messages call, built the
@@ -131,9 +161,9 @@ func (r *run) messages(ctx context.Context, base, token string, req StepCall, ma
 	}
 	httpReq.Header.Set("content-type", "application/json")
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
-	if auth != "vertex" {
-		httpReq.Header.Set("x-api-key", token)
-	}
+	// The gateway forwards no x-api-key. A vertex run's calls need none,
+	// but a side call is told apart by it.
+	httpReq.Header.Set("x-api-key", token)
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
 		return StepAnswer{}, r.redactErr(err)

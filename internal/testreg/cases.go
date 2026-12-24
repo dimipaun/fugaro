@@ -64,8 +64,9 @@ func goFile(root, mod, id string, dirs map[string]map[string]string) string {
 		names, seen := dirs[dir]
 		if !seen {
 			names = testsIn(root, dir)
-			// Misses are not kept: the report chooses how many there are.
-			if len(names) > 0 {
+			// Absent directories are not kept: the report chooses how many
+			// there are.
+			if names != nil {
 				dirs[dir] = names
 			}
 		}
@@ -77,12 +78,13 @@ func goFile(root, mod, id string, dirs map[string]map[string]string) string {
 }
 
 // testsIn maps each test name of a directory to its file. A name two files
-// declare (build tags) maps to "": either could be the one that ran.
+// declare (build tags) maps to "": either could be the one that ran. It is nil
+// only when dir is not a directory of the checkout.
 func testsIn(root, dir string) map[string]string {
-	out := map[string]string{}
 	if dir != "." && !plain(root, dir, os.FileMode.IsDir) {
-		return out
+		return nil
 	}
+	out := map[string]string{}
 	entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
 	if err != nil {
 		return out

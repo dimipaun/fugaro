@@ -290,8 +290,66 @@ type JSONFinished struct {
 	PauseReason string `json:"pause_reason,omitempty"`
 }
 
+// JSONOrchestrator is the orchestrator line of the document.
+type JSONOrchestrator struct {
+	State    string                    `json:"state"` // healthy, degraded or down
+	Detail   string                    `json:"detail"`
+	Breakers []JSONOrchestratorBreaker `json:"breakers,omitempty"`
+	Active   int                       `json:"active"`
+	Landing  int                       `json:"landing"`
+	// NeedsPerson is the daemon's own count; Items lists them and the blocked.
+	NeedsPerson int                    `json:"needs_person"`
+	Items       []JSONOrchestratorItem `json:"items,omitempty"`
+}
+
+// JSONOrchestratorBreaker is one breaker that is not closed.
+type JSONOrchestratorBreaker struct {
+	Dependency string `json:"dependency"`
+	State      string `json:"state"`
+	OpenedAt   string `json:"opened_at,omitempty"`
+	RetryAt    string `json:"retry_at,omitempty"`
+	LastError  string `json:"last_error,omitempty"`
+}
+
+// JSONOrchestratorItem is one item that needs a person or is blocked.
+type JSONOrchestratorItem struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"` // needs_person or blocked
+	Reason string `json:"reason,omitempty"`
+	Action string `json:"action,omitempty"`
+}
+
+func jsonOrchestrator(l *OrchestratorLine) *JSONOrchestrator {
+	if l == nil {
+		return nil
+	}
+	stamp := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	j := &JSONOrchestrator{State: l.State, Detail: l.Detail,
+		Active: l.Counts.Active, Landing: l.Counts.Landing, NeedsPerson: l.Counts.NeedsPerson}
+	for _, b := range l.Breakers {
+		j.Breakers = append(j.Breakers, JSONOrchestratorBreaker{Dependency: b.Dependency, State: b.State,
+			OpenedAt: stamp(b.OpenedAt), RetryAt: stamp(b.RetryAt), LastError: b.LastError})
+	}
+	for _, it := range l.Items {
+		kind := "needs_person"
+		if it.Blocked {
+			kind = "blocked"
+		}
+		j.Items = append(j.Items, JSONOrchestratorItem{ID: it.ID, Kind: kind, Reason: it.Reason, Action: it.Action})
+	}
+	return j
+}
+
 // JSONDoc is one watch --json document.
 type JSONDoc struct {
+	// Orchestrator is absent when the project has none, or it could not be read.
+	Orchestrator *JSONOrchestrator `json:"orchestrator,omitempty"`
+
 	Project    string     `json:"project"`
 	Mode       string     `json:"mode"`
 	Day        string     `json:"day"`
@@ -372,7 +430,8 @@ var connNames = [...]string{ConnLive: "live", ConnStale: "stale", ConnOffline: "
 func BuildJSON(project string, v View) JSONDoc {
 	d := JSONDoc{Project: project, Mode: v.Mode, Day: v.Day, Now: v.Now.UTC().Format(time.RFC3339),
 		Connection: JSONConn{State: connNames[v.Conn.Kind], Reason: v.Conn.Reason, AgeSeconds: v.Conn.Age.Seconds()},
-		Repos:      []JSONRepo{}, Runs: []JSONRun{}, Finished: []JSONFinished{}, Ready: []JSONFinished{}, QueuedNote: v.QueuedNote}
+		Repos:      []JSONRepo{}, Runs: []JSONRun{}, Finished: []JSONFinished{}, Ready: []JSONFinished{}, QueuedNote: v.QueuedNote,
+		Orchestrator: jsonOrchestrator(v.Orchestrator)}
 	p := v.Project
 	d.Total = JSONTotal{CountedUSD: p.Counted.USD(), SpentUSD: p.Spent.USD(), NotionalUSD: p.Notional.USD(),
 		LeasedUSD: LeasedUSD(p.Counted, p.Spent),
