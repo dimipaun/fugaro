@@ -130,6 +130,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // is not a converge's read: converges reach the view through setProject, and
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
+	"init_stages.go:recordServices":                       "re-reads the file to set only the services this run deployed and write it back; steers nothing",
 	"init.go:flushShared":                                 "publishes the file as it is on disk, never the engine's view (R28)",
 	"project_destroy.go:runProjectDestroy":                "the owner's own command, never a converge: reads the project's own file alone",
 	"update_project_pins.go:pinBitbucketProjects":         "re-reads the file to move its generation record after pinning; steers nothing",
