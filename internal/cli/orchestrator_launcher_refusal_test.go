@@ -37,3 +37,36 @@ func TestLauncherMarksWhatTheItemSays(t *testing.T) {
 		t.Errorf("an unknown repository: %v, want an unmarked error", err)
 	}
 }
+
+// A run that already went is never the item's fault, whatever its task reads as:
+// refusing it would abandon the attempt under a live run.
+func TestLauncherKeepsALaunchedRunWithACorruptTask(t *testing.T) {
+	f := newLauncherFixture(t)
+	ctx := context.Background()
+	l := f.launcher(t)
+	const runID = "20261109-101500-abcd"
+	spec := orchestrator.Spec{ItemID: "wi-1", Title: "Start the run", Repo: "acme/app", Recipe: "standard", Brief: "Start the run."}
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.runStore(t, runID).PutFile(ctx, "task.json", []byte("{}"), "application/json"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := l.Launch(ctx, spec, runID); err != nil || got != runID {
+		t.Fatalf("Launch = %q, %v, want the run that went", got, err)
+	}
+	if n := len(f.run.Executions()); n != 1 {
+		t.Errorf("%d executions, want 1", n)
+	}
+}
+
+func TestLauncherLeavesATransientTaskReadUnmarked(t *testing.T) {
+	l := newLauncherFixture(t).launcher(t)
+	if err := l.env.bucket.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.storedBrief(context.Background(), orchestrator.Spec{ItemID: "wi-1", Repo: "acme/app"}, "20261109-101500-abcd")
+	if err == nil || errors.As(err, new(*orchestrator.ItemRefused)) {
+		t.Errorf("a task read that failed: %v, want an unmarked error", err)
+	}
+}

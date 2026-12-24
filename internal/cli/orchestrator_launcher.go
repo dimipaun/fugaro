@@ -9,10 +9,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -681,16 +683,19 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// A run that already holds a stored task is a different matter, and
 	// briefForAttempt is what tells the two apart.
 	brief, err := l.briefForAttempt(ctx, spec, runID)
+	if errors.Is(err, errRunLaunched) {
+		return runID, nil
+	}
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	slug, ts, err := l.prepare(ctx, spec, brief, runID)
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	return res.RunID, nil
 }
@@ -730,6 +735,23 @@ func repoLaunchRefusal(spec orchestrator.Spec, err error) error {
 	}
 	return &orchestrator.RepoUnavailable{Repo: repo, Why: why, Refusal: err}
 }
+
+// tagLaunchError tags the failures a launch can tell apart by type; the rest
+// were tagged where the call was made, or are no dependency's.
+func tagLaunchError(err error) error {
+	var db *rtdb.Error
+	var unanswered *ticketUnanswered
+	switch {
+	case errors.As(err, &db):
+		return orchestrator.TagDep(orchestrator.DepDatabase, err)
+	case errors.As(err, &unanswered):
+		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, err)
+	}
+	return err
+}
+
+// errRunLaunched is a run that already went and whose task can no longer be read.
+var errRunLaunched = errors.New("the run already launched")
 
 // briefForAttempt is the brief this launch uses: the one the run already
 // holds, where it holds one, and the brief built for this attempt otherwise
@@ -783,11 +805,20 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	if err != nil {
 		return "", err
 	}
-	ts, err := runstore.Open(l.env.bucket.Bucket, slug, runID).ReadTask(ctx)
+	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
+	ts, err := s.ReadTask(ctx)
 	switch {
 	case errors.Is(err, runstore.ErrNotFound):
 		return "", nil
 	case errors.Is(err, runstore.ErrCorrupt):
+		// Refusing the item abandons the attempt, which would orphan a run that went.
+		prior, lerr := existingLaunch(ctx, l.env, s, &task.Spec{RunID: runID, PlanTask: spec.PlanTask})
+		if lerr != nil {
+			return "", lerr
+		}
+		if prior != nil {
+			return "", errRunLaunched
+		}
 		return "", &orchestrator.ItemRefused{Err: userErr("%v", err)}
 	case err != nil:
 		return "", remote(err)

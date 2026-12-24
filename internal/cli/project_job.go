@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -697,7 +698,7 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 		// confirmAbsent, bitbucket's srcReadAnswer).
 		return nil, nil
 	case err != nil:
-		return nil, serviceReadRefusal(spec.Repo, spec.Ref, err)
+		return nil, e.tagRead(spec.Repo, err, serviceReadRefusal(spec.Repo, spec.Ref, err))
 	}
 	cfg, err := resolveRepoConfig(ctx, data)
 	if err != nil {
@@ -722,6 +723,15 @@ const (
 	launchReadCommand     = "fugaro run"
 	launchServiceReadWhat = "the repository's fugaro.yaml at the ref the run checks out, as you, through the installation's credentials service (run it from the repository's checkout and the file is read out of the checkout's own objects, with no credential at all)"
 )
+
+// tagRead tags a failed read of repo's document with what raised it.
+func (e *cloudEnv) tagRead(repo string, cause, refusal error) error {
+	forge := orchestrator.DepGitHub
+	if e.repoProvider(repo, nil) == gitprov.KindBitbucket {
+		forge = orchestrator.DepBitbucket
+	}
+	return orchestrator.TagCall(forge, cause, refusal)
+}
 
 // serviceReadRefusal refuses a launch whose read of the ref's document at the
 // forge failed, in the words of what failed (spec.md §7). Nothing falls back to
@@ -1310,7 +1320,7 @@ func (e *cloudEnv) projectJobAgentAuth(ctx context.Context, spec *task.Spec) (st
 		case errors.Is(err, github.ErrFileNotFound):
 			return "", checkProjectJobAuthUnknown(spec.Repo, "the fugaro.yaml at the ref the run checks out ("+oneLineCLI(spec.Ref)+") is not there at the forge")
 		case err != nil:
-			return "", serviceReadRefusal(spec.Repo, spec.Ref, err)
+			return "", e.tagRead(spec.Repo, err, serviceReadRefusal(spec.Repo, spec.Ref, err))
 		}
 	} else {
 		var err error

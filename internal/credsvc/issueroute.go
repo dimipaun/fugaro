@@ -476,7 +476,11 @@ func (s *Server) issueUpstreamRefusal(ctx context.Context, w http.ResponseWriter
 		attrs = append(attrs, "status", se.Status)
 	}
 	s.log.Warn("credsvc: "+what, attrs...)
-	s.refuseIssue(ctx, w, caller, repository, credential, StatusUnavailable, ErrorStateUnavailable, ErrIssueGitHub.Error())
+	if aerr := s.auditIssue(ctx, caller, repository, credential, ErrorStateUnavailable); aerr != nil {
+		s.log.Error("credsvc: a refused issue call could not be audited", "error", aerr)
+	}
+	relayRetryAfter(w, err)
+	WriteWireError(w, StatusUnavailable, upstreamWireError(err, ErrIssueGitHub.Error()))
 }
 
 // issuePerform performs one call's act through B11's calls and builds the
