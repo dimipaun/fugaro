@@ -315,6 +315,9 @@ func runRunsDigest(cmd *cobra.Command, o *digestOptions) error {
 				digestMaxRuns, digestMaxRuns)
 		}
 		d := digest.Build(recs, p)
+		if d.Tests, err = digest.LoadTests(ctx, env.bucket, slug, recs, p); err != nil {
+			return remote(err)
+		}
 		cur = d.Summary()
 		head = digest.Markdown(d)
 		selected = d.Runs
