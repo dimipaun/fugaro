@@ -120,6 +120,12 @@ func registerWorkflowMeta() {
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})
+	each("workflows.*.commands.preflight", Meta{
+		Label:       "Preflight commands",
+		Description: "The commands that must all exit 0 in the job before the agent starts.",
+		Group:       GroupWorkflows,
+		Type:        TypeString,
+	})
 	each("workflows.*.commands.lint", Meta{
 		Label:       "Lint command",
 		Description: "The gate command the check step runs after its fix command to judge the repair.",

@@ -225,6 +225,7 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.commands.build":                     true,
 	"workflows.*.commands.test":                      true,
 	"workflows.*.commands.lint":                      true,
+	"workflows.*.commands.preflight":                 true,
 	"workflows.*.commands.fix":                       true,
 	"workflows.*.commands.render":                    true,
 	"workflows.*.commands.probe":                     true,

@@ -720,7 +720,7 @@ func (r *settingsRead) localRunsRepoRow(s setting, row settings.Row, repo repoRe
 }
 
 // settingsCommandRow is the leaf of a command key a registry row names — one of
-// the twelve keys R5 renders as the list it is written as — and "" for every
+// the command keys R5 renders as the list it is written as — and "" for every
 // other row. The row is the registry's, so it spells the name with the
 // pattern's `*`, and settingsCommandLeaf reads it exactly as it reads a
 // concrete path.
@@ -784,7 +784,7 @@ func settingsShardJSON(shards []config.Shard) string {
 
 // settingsRepoCommandValue is the text the read prints for a command at a
 // repository scope, and whether it prints it as one: a row that names one of
-// the twelve command keys (settingsCommandRow), and a value the document that
+// the command keys (settingsCommandRow), and a value the document that
 // set it writes at version 2 (R5). That document is the repository's own file,
 // or the project layer's profile the resolution took the value from — the two
 // are one question here because a one-item list and a version-1 string are the

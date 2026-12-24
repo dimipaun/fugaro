@@ -187,12 +187,13 @@ knows what to do without reading a sentence:
 | `time_budget_exhausted` | the run's `timeouts.total` was spent before a stage could start or finish (`time budget exhausted …`, `StageError`, `internal/runner/budget.go`) | budget | yes | yes |
 | `crash` | the run's own machinery died under it: the stage's process was killed, or the runner's goroutine panicked (D3623) | infra | yes | no |
 | `config_invalid` | the resolved configuration was refused before the work could run: a `max_tokens` above the model's maximum, a recipe the runner cannot read | config | no | yes |
+| `preflight_failed` | a preflight command failed before the first agent stage, so no model call was made ([preflight](../preflight/spec.md)) | infra | yes, once the environment is repaired | yes |
 | `git_provider_error` | the forge refused or failed a call the run needed — the GraphQL error marking the pull request ready, a comment that would not post | external | yes | no |
 | `branch_moved` | the branch or the pull request changed under the run: a push race, a pull request merged during the run, a push the host will never accept (`endRefused`, `refused.go:327`) | external | yes | yes |
 | `infra_error` | the run never got far enough to name anything else: bootstrap failed, the process died, the record was never settled (`internal/runner/runner.go:585`, `runview.ReasonNoFinalRecord`) | infra | yes | yes |
 | `unclassified` | the terminal the run reached has no class of its own (`stage_no_result`'s neighbour: a class the vocabulary does not yet hold). The report prints its count, and that count is the signal to name one. | other | yes | yes |
 
-**Twenty-Five values, and the set is closed in Go, in the schema and in the digest**, the way
+**Twenty-Six values, and the set is closed in Go, in the schema and in the digest**, the way
 `runstore.HaltReason` and the seven digest flags are: one slice the tests read (`failure.Classes()`,
 `internal/failure/failure.go`, built by FC1), the schema's enum, and the report's table all built from
 it (the shape `TestResultSchemaStatusesAgreeWithGo` already uses for `status`).
@@ -214,7 +215,7 @@ the name is `delivered` and it is a column, not a class.** *Alternative:* a `del
 in the enum, assigned by the same writer. *Cost of the alternative:* the value is not a cause, so it
 breaks the one rule that makes the enum usable ("the class says why, the status says how far"), it
 cannot be the first class of a run that also has one, and every reader then has to know which of the
-twenty-five values are causes and which is a consequence. *Alternative:* a second field `delivery`.
+twenty-six values are causes and which is a consequence. *Alternative:* a second field `delivery`.
 *Cost:* a second vocabulary that can disagree with `outcome` and `pushed_head`, i.e. a fact with two
 writers — and §8 D5 shows the *status* question it is really about.
 
@@ -486,7 +487,7 @@ borrowed.
 
 | Format | Change | Version |
 | --- | --- | --- |
-| `result.json` (`schemas/result.schema.json`) | the `failure_class` property, an enum of the twenty-five values, **not** in `required` (a succeeded record carries none) — the convention `artifacts` already follows (`schemas/schemas_test.go:1320`) | `"version"` stays `const 1` (`result.schema.json:10`); `additionalProperties: false` means the schema and `runstore.Record` move in the same commit or `TestResultSchemaAcceptsRunnerRecords` (`schemas/schemas_test.go:694`) fails |
+| `result.json` (`schemas/result.schema.json`) | the `failure_class` property, an enum of the twenty-six values, **not** in `required` (a succeeded record carries none) — the convention `artifacts` already follows (`schemas/schemas_test.go:1320`) | `"version"` stays `const 1` (`result.schema.json:10`); `additionalProperties: false` means the schema and `runstore.Record` move in the same commit or `TestResultSchemaAcceptsRunnerRecords` (`schemas/schemas_test.go:694`) fails |
 | `runs ls --json` (`lsDoc`) | the row's `failure_class`, and the `groups` block under `--group-by` | no version key exists on this document; additive |
 | the digest's committed report and its `summary` block | the Failures table and `failures` in the block | no version key: the block is read key by key, and the two new rules read only the newer blocks (§6.2) |
 | `console/docs/json-contract.md` | two rows | the contract's own version constant is the console's; adding a row is additive |
