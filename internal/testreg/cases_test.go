@@ -38,6 +38,8 @@ func (s S) TestMethod() {}
 	write(root, "a.v2/x_darwin_test.go", "package b\nfunc TestTwice(t *testing.T) {}\n")
 	write(root, "py/t_test.py", "")
 	write(root, ".git/config", "")
+	write(root, "sub/.GIT/config", "")
+	write(root, "v/.git/g_test.go", "package g\nfunc TestGit(t *testing.T) {}\n")
 	write(root, "new\nline.py", "")
 	write(outside, "o_test.go", "package o\nfunc TestOut(t *testing.T) {}\n")
 	for link, to := range map[string]string{
@@ -87,6 +89,8 @@ func (s S) TestMethod() {}
 		{"linkdir", "linked/o_test.go"},
 		{"linkin", "inner/t_test.py"},
 		{"git", ".git/config"},
+		{"subgit", "sub/.GIT/config"},
+		{"example.com/m/v/.git.TestGit", ""},
 		{"newline", "new\nline.py"},
 		{"long", strings.Repeat("a/", 1<<20)},
 	}
@@ -106,5 +110,17 @@ func (s S) TestMethod() {}
 	}
 	if n != len(unmapped) {
 		t.Errorf("unmapped = %d, want %d", n, len(unmapped))
+	}
+}
+
+func TestCasesManyDots(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []verify.TestCase{{ID: "example.com/m/" + strings.Repeat("a.", 2000)}}
+	// Uncapped, every dot costs several allocations: over ten thousand here.
+	if n := testing.AllocsPerRun(1, func() { MapCases(root, cases) }); n > 1000 {
+		t.Errorf("allocations = %v, want the dots tried to be capped", n)
 	}
 }

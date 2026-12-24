@@ -23531,6 +23531,7 @@
         "internal/stats/**",
         "internal/streams/**",
         "internal/task/**",
+        "internal/testreg/testdata/**",
         "internal/testutil/**",
         "internal/tier/**",
         "internal/toolpath/**",
@@ -23543,6 +23544,7 @@
         "internal/watch/**",
         "internal/workspace/**",
         "internal/yamledit/**",
+        "testdata/**",
         "testdata/fixture-repo/**"
       ]
     },

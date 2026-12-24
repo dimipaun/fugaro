@@ -14,6 +14,10 @@ import (
 // maxPath bounds a reporter's `file`, which is untrusted and of any length.
 const maxPath = 4096
 
+// maxDots bounds the ends of an import path tried for one ID: each costs a
+// lookup, and an ID of nothing but dots would otherwise cost thousands.
+const maxDots = 32
+
 // MapCases groups a report's cases by the test file, relative to root and
 // slash-separated, that holds each one. unmapped counts the cases no file of
 // the checkout accounts for.
@@ -50,16 +54,20 @@ func goFile(root, mod, id string, dirs map[string]map[string]string) string {
 	}
 	// A directory may hold a dot and a subtest name a slash or a dot, so each
 	// dot is tried as the end of the import path, leftmost first.
-	for i := 0; i < len(rest) && i < maxPath; i++ {
+	for i, dots := 0, 0; i < len(rest) && i < maxPath && dots < maxDots; i++ {
 		if rest[i] != '.' {
 			continue
 		}
+		dots++
 		dir := path.Clean("./" + strings.TrimPrefix(rest[:i], "/"))
 		name, _, _ := strings.Cut(rest[i+1:], "/")
 		names, seen := dirs[dir]
 		if !seen {
 			names = testsIn(root, dir)
-			dirs[dir] = names
+			// Misses are not kept: the report chooses how many there are.
+			if len(names) > 0 {
+				dirs[dir] = names
+			}
 		}
 		if file := names[name]; file != "" {
 			return file
@@ -119,20 +127,24 @@ func reportedFile(root, file string) string {
 		}
 	}
 	rel := path.Clean(filepath.ToSlash(file))
-	if first, _, _ := strings.Cut(rel, "/"); strings.EqualFold(first, ".git") || !plain(root, rel, os.FileMode.IsRegular) {
+	if !plain(root, rel, os.FileMode.IsRegular) {
 		return ""
 	}
 	return rel
 }
 
-// plain reports whether rel stays inside root, crosses no symlink and ends at
-// what is accepts.
+// plain reports whether rel stays inside root, crosses no symlink or .git and
+// ends at what is accepts.
 func plain(root, rel string, is func(os.FileMode) bool) bool {
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return false
 	}
 	p, parts := root, strings.Split(rel, "/")
 	for i, part := range parts {
+		// .git holds credentials, and a submodule's sits below the root.
+		if strings.EqualFold(part, ".git") {
+			return false
+		}
 		p = filepath.Join(p, part)
 		fi, err := os.Lstat(p)
 		if err != nil {
