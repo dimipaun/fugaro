@@ -206,7 +206,7 @@ func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
 	// the policy stage, and the sentence that stage prints is what says whether
 	// the node carries it yet. The member named is the first this run wrote,
 	// which is the one a person reading the sentence looks for.
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: wrote[0].key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: wrote[0].key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: old, After: next})
 }
 
 // accountsCascadeWritten is one member a run wrote: the registry key the hook is

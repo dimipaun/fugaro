@@ -36,6 +36,8 @@ import (
 // places and one row covers them all, and what the row says is what the file
 // does with them, because that is what a third kind has to answer again.
 var forgeKindGoSites = map[string]string{
+	"internal/credsvc/labelroute.go":              "the label route's host, picked by whether the call names an App ID: GitHub with one, Bitbucket without",
+	"internal/orchestrator/depbreaker.go":         "the names of the two code hosts' breakers (DepGitHub, DepBitbucket): a third host needs its own",
 	"internal/cli/update_catalog_armhalf.go":      "an ARM half is built from GitHub sources only: the read mint is GitHub's, any other kind is skipped",
 	"internal/cli/settings_read.go":               "the provider a repository with none configured is read as (github), for its local_runs policy key",
 	"internal/cli/bbprojects.go":                  "the Bitbucket workspaces a launch asks project keys of: only Bitbucket has projects",
@@ -75,6 +77,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/init_retire.go":                 "the Bitbucket repository whose shared job clones through the proxy alone: the retirement of its whole root waits for the switch (M2, D2306)",
 	"internal/cli/orchestrator_issuesync.go":      "the kind the repository an issue is read and opened on: the issue route reads and opens GitHub issues alone, so a repository this installation records as another kind is refused rather than reached for (B4, D2439)",
 	"internal/cli/orchestrator_labels.go":         "the kind the repository an item is on is labelled through: a GitHub one is refused without the App ID the credentials service signs its write with, and a Bitbucket one gets the client whose Supported is false (D2436)",
+	"internal/cli/orchestrator_run.go":            "the breaker a repository's host calls go through: a Bitbucket one's is bitbucket's, any other kind's is github's",
 	"internal/cli/orchestrator_triage.go":         "the kind the triage opener opens a repository for: a Bitbucket one is read through the credentials service's proxy, any other kind through the GitHub path",
 	"internal/cli/project_enroll.go":              "the kind `project sync --bitbucket` lists a workspace's repositories through, and the kind each listed name is canonicalised as",
 	"internal/cli/project_status.go":              "the two enrolment rows only a GitHub repository has: the App installation read and the `github-app-key` container's version, which a Bitbucket repository answers with its workspace token instead",

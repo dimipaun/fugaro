@@ -267,7 +267,7 @@ func secretsSettingsRecord(cmd *cobra.Command, o secretsOptions, change secretsS
 	if o.dryRun || !yamledit.Changed(old, next) {
 		return nil
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: change.key, Store: secretsSettingsStore(change.key), Details: strings.Join(details, ""), Before: old})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: change.key, Store: secretsSettingsStore(change.key), Details: strings.Join(details, ""), Before: old, After: next})
 }
 
 // secretsSettingsChanges reads the three flags into the records this run

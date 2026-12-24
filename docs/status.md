@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-24 (US Eastern), read from `main` at `2c7652c68e` (after release 0.47.0).
+As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit and test-selector read from `integration/0.49.0` at `244f5f7159`, the other rows from `main` at `2c7652c68e` (after release 0.47.0).
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -103,6 +103,7 @@ As of 2026-12-24 (US Eastern), read from `main` at `2c7652c68e` (after release 0
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
 | project-repos-add-shared-jobs | 4/4 | owner decision: the T1 `shared` marker fails closed; docs/project-repos-add-shared-jobs |
+| release-safety-audit | 19/19 | owner: TF2's `ci.yml` copy-in, Check 990 (on the first release carrying the canary) and the Check 50 rerun; docs/release-safety-audit |
 | repos-add-bulk | 4/4 | owner-run Check 1340; D4370–D4375 answered; docs/repos-add-bulk |
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
@@ -142,20 +143,19 @@ As of 2026-12-24 (US Eastern), read from `main` at `2c7652c68e` (after release 0
 | --- | --- | --- |
 | account-aliases | not counted | agent follow-up: find out whether `fugaro accounts alias` still affects any run, or remove it (Check 550 retired) |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
-| release-safety-audit | 18/19 | SP1 (open #6553); docs/release-safety-audit |
+| test-selector | 19/20 | T18: draft PR #6632, held until a release carries test selection and the owner has run `brew upgrade` and `fugaro update`; docs/test-selector |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| orchestrator-reliability | plan only: 56 tasks, all approved 2026-12-23, held until the owner says; D4970–D4981 answered; docs/orchestrator-reliability |
-| test-selector | 0 of 20 merged; all tasks approved 2026-12-23, held until the owner says; C1, T1, T6, T8, T9 and T17 are first |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done

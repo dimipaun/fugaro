@@ -276,6 +276,14 @@ type run struct {
 	// judgeModel is the merge-judge craft's model when the recipe judges and a
 	// layer named one, "" otherwise: the judge then runs the coder slot.
 	judgeModel string
+	// selectorModel is judgeModel for the test-selector craft, set only for a
+	// workflow with test_selection.
+	selectorModel string
+	// tests is the run's test selection (selection.go).
+	tests testSelection
+	// actionsToken reads the repository's full CI. It is the runner's alone:
+	// nothing puts it in the agent's environment (testprepare.go).
+	actionsToken gitprov.TokenSource
 	// rebase is whether the resolved recipe's one step is the rebase step
 	// (recipe.UsesRebase, E5): the run puts its branch on its base, resolves
 	// the conflicts, runs the workflow's tests again and pushes — with no
@@ -1510,9 +1518,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		return r.finalize(finCtx)
 	}()
 	if finErr != nil {
+		// The full CI runs this one counted are counted by no other: its misses
+		// are in its history or nowhere.
+		r.recordTestHistory(ctx)
 		saveSession()
 		return nil, fmt.Errorf("finalize: %w", finErr)
 	}
+	r.recordTestHistory(ctx)
 	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
@@ -2280,6 +2292,9 @@ func (r *run) openProvider(ctx context.Context, kind, from string) error {
 	if src != nil {
 		if s, ok := p.(gitprov.ServiceTokenSetter); ok {
 			s.UseServiceTokens(src)
+		}
+		if kind == gitprov.KindGitHub {
+			r.actionsToken = src.Actions()
 		}
 	}
 	r.provider, r.providerKind, r.providerFrom = p, kind, from
@@ -3262,6 +3277,9 @@ func endClassOf(err error) failure.Class {
 	var ec endClass
 	if errors.As(err, &ec) {
 		return ec.class
+	}
+	if errors.Is(err, agent.ErrNoClaudeToken) {
+		return failure.NoClaudeToken
 	}
 	return failure.InfraError
 }
@@ -4476,6 +4494,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 			}
 		}
 	}
+	// A follow-up's and a review run's configuration already is the base's.
+	if r.follow == nil && !r.review && !r.evaluate {
+		wf.TestSelection = r.baseTestSelection(ctx, name, cfg.Git.BaseBranch, wf.TestSelection)
+		r.wf.TestSelection = wf.TestSelection
+	}
 	// The mode this run resolved, read from the base branch and recorded at
 	// D22's first moment (rigor.go). Here, and not earlier: a first run has
 	// just fetched its base above, and a follow-up's or a review run's
@@ -4715,7 +4738,8 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// what a sharded verify selects with, and what the final verify hands
 		// its command as FUGARO_VERIFY_BASE.
 		Shards: verifyShards(wf.Commands.Shards), BuildShards: verifyShards(wf.Commands.BuildShards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
-		ShardEnv: r.spec.ShardEnv,
+		ShardEnv:    r.spec.ShardEnv,
+		TestHistory: wf.TestSelection != nil,
 	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
@@ -4979,6 +5003,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.layOutSkills(ctx); err != nil {
 		return err
 	}
+	r.prepareTests(ctx)
 	r.warmCaches(ctx)
 	// The last step before the first agent stage: the tool install, the warm
 	// step and the cache restore can each have written the config.
@@ -7011,7 +7036,7 @@ func (r *run) checkInstalls() error {
 // C1.17, including its own failure handling.
 func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opts stageOpts) (agent.Result, bool, error) {
 	if ctx.Err() != nil {
-		r.fail(r.stageReason(ctx, name, StageError(name, ctx, r.budget, ctx.Err())))
+		r.failWithClass(clockClass(ctx, r.budget), r.stageReason(ctx, name, StageError(name, ctx, r.budget, ctx.Err())))
 		if errors.Is(context.Cause(ctx), ErrCancelled) {
 			r.markCancelled()
 		}
@@ -7032,7 +7057,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		return agent.Result{}, false, err
 	}
 	if r.budget.Exhausted() {
-		r.fail("time budget exhausted before stage " + name)
+		r.failWithClass(failure.TimeBudgetExhausted, "time budget exhausted before stage "+name)
 		return agent.Result{}, false, nil
 	}
 	// The stage's own account (accountchoice.go, D874): with the switch on
@@ -7102,7 +7127,11 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// refusal is one of the run's own errors, redacted like any other.
 	stageEnv, envErr := r.stageEnv(name, pins)
 	if envErr != nil {
-		r.fail("stage " + name + ": " + envErr.Error())
+		var class failure.Class
+		if errors.Is(envErr, agent.ErrNoClaudeToken) {
+			class = failure.NoClaudeToken
+		}
+		r.failWithClass(class, "stage "+name+": "+envErr.Error())
 		return agent.Result{}, false, envErr
 	}
 	log.Info("stage started", "n", n)
@@ -7504,7 +7533,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		if w := r.lastWaited(); w > 0 && r.gw != nil {
 			reason += fmt.Sprintf(" (the budget gateway told the agent to retry %d call(s) with a 429 because calls in flight held the run's budget; the run cap may be too small for parallel work)", w)
 		}
-		r.fail(reason)
+		r.failWithClass(clockClass(stageCtx, r.budget), reason)
 		if errors.Is(context.Cause(stageCtx), ErrCancelled) {
 			r.markCancelled()
 		}
@@ -8217,6 +8246,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// committed work nobody reviewed, and the member's own `at` says so — and
 	// the run's own failure still outranks it (the override below).
 	dec = r.applySecurityRefusal(dec)
+	dec = r.applyLostFailures(dec)
 	// The reason, the class and the kind follow each other, and they are chosen
 	// by this same three-way choice in the same place by the same lines (design
 	// §4.2): the run's own first failure outranks what Decide read, a halt

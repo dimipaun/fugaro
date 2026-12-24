@@ -318,8 +318,8 @@ func Plan(s State, view RunView, caps Caps, now time.Time) []Action {
 // leave behind. The node's own size cap is read over this state and no other,
 // so a node over its cap plans nothing while the nodes beside it go on.
 //
-// paused is the daemon's pause — the question a tripped breaker raised and
-// nobody has answered, or the one a workspace's refusal raised (BreakerOpen) —
+// paused is the daemon's pause — an unanswered
+// question such as the one a workspace's refusal raised (BreakerOpen) —
 // and it is not a reading of this node: the question is written to the
 // daemon's own node whatever node the run it is about belonged to, so a plan
 // node or the backlog would find its own state clean and keep starting work
@@ -793,12 +793,23 @@ func (d Starter) begin(ctx context.Context, s State, a Action, now time.Time) (S
 	return d.launch(ctx, next, attemptSpec(next, w, runID), runID, a.IntentID, now)
 }
 
+// ItemRefused is a launch refused for what the item itself says, such as a
+// title or a stored task that is not valid. Every retry would be refused again,
+// so the item is blocked and the other items carry on. A launcher marks only
+// that: an outage or a full project must never block an approved item.
+type ItemRefused struct{ Err error }
+
+func (e *ItemRefused) Error() string { return e.Err.Error() }
+
+func (e *ItemRefused) Unwrap() error { return e.Err }
+
 // launch starts a committed attempt: a follow-up through FollowUp and never
 // Launcher. A follow-up refused is abandoned, which blocks the item with the
 // reason, so a permanent refusal is not re-issued for ever.
 func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID string, now time.Time) (State, error) {
 	if spec.PR == 0 {
-		return s, d.start(ctx, spec, runID)
+		err := d.start(ctx, spec, runID)
+		return d.refused(ctx, s, spec, intentID, now, err)
 	}
 	if d.FollowUp == nil {
 		return s, fmt.Errorf("%w: item %q: this starter has no follow-up launcher", ErrInvalid, safetext.OneLine(spec.ItemID))
@@ -813,7 +824,18 @@ func (d Starter) launch(ctx context.Context, s State, spec Spec, runID, intentID
 			return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: "the bump could not start for 24h: " + safetext.OneLine(strings.TrimPrefix(err.Error(), ErrFollowUpBusy.Error()+": "))}, now)
 		}
 	}
-	return s, err
+	return d.refused(ctx, s, spec, intentID, now, err)
+}
+
+// refused blocks the item of a launch refused as ItemRefused and hands back
+// every other answer. A starter with no commit (the resident pass) cannot
+// block anything, so it reports the refusal.
+func (d Starter) refused(ctx context.Context, s State, spec Spec, intentID string, now time.Time, err error) (State, error) {
+	var item *ItemRefused
+	if d.Commit == nil || !errors.As(err, &item) {
+		return s, err
+	}
+	return d.abandon(ctx, s, Action{ItemID: spec.ItemID, IntentID: intentID, Reason: safetext.OneLine(err.Error())}, now)
 }
 
 // pins is w's context as a run reads it: a bare entry as it is, `@<ref>` as

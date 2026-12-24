@@ -1656,6 +1656,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedReportsCommit = old.ReportsCommit
 	}
 	pol.ReportsCommit = lc.ReportsCommitEffective(publishedReportsCommit)
+	var publishedDeadlines *projectpolicy.OrchestratorDeadlines
+	if old != nil {
+		publishedDeadlines = old.OrchestratorDeadlines
+	}
+	pol.OrchestratorDeadlines = lc.OrchestratorDeadlinesEffective(publishedDeadlines)
 	var publishedConfigMirror *projectpolicy.ConfigMirror
 	if old != nil {
 		publishedConfigMirror = old.ConfigMirror
@@ -1997,6 +2002,11 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		c := lc.Crafts.Of(name)
 		if held {
 			c.Effort, c.MaxOutputTokens = "", 0
+			// An older reader refuses the whole node over a craft it does not
+			// know, so the test selector's block waits as a whole.
+			if name == config.CraftTestSelector {
+				c = config.Craft{}
+			}
 		}
 		if node != nil {
 			q := node.Of(name)
@@ -2026,7 +2036,7 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 }
 
 // withCraft is the block with one craft written into it. The crafts are a
-// struct of five fields rather than a map (config.Crafts says why), so the name
+// struct of six fields rather than a map (config.Crafts says why), so the name
 // is the only way in — and every name of config.CraftNames is one case here,
 // which is what a craft the operator writes being published at all depends on
 // (the list and this switch are one enumeration, and the merge-judge craft is
@@ -2043,6 +2053,8 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 		c.SecurityReview = craft
 	case config.CraftMergeJudge:
 		c.MergeJudge = craft
+	case config.CraftTestSelector:
+		c.TestSelector = craft
 	}
 	return c
 }

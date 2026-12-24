@@ -13,21 +13,37 @@ import (
 	"github.com/dimipaun/fugaro/internal/runview"
 )
 
-// The one line an open breaker prints on doctor and on `fugaro runs ls`: which
-// decision is holding the daemon, how long it has stood, and the one command
-// that answers it. Both surfaces build it from these so they cannot drift, and
+// The one line an open breaker question prints on doctor and on `fugaro runs
+// ls`: which decision it is, how long it has stood, and what ends it. No
+// question has to be answered to restart work: a workspace's pause lifts itself
+// and an earlier release's question is the daemon's to close. Both surfaces
+// build it from these so they cannot drift, and
 // it is the sentence a session reads in the brief's own words
 // (internal/orchestrator's BreakerBriefPrefix).
 //
-// The question's id is in the line because the answer names it, and
+// The question's id is in the line because an answer names it, and
 // `fugaro orchestrator answer <id>` reads the revision itself, so the line is
 // one the owner runs as printed. A hostile writer is not what the answer
 // loosens — the daemon-only gate is on WRITING a breaker-tripped-* decision,
 // not on resolving one, and a session resolving it is the person's own
 // credential acting for them.
-func breakerHolds(id, age string) string { return id + " holds the daemon (" + age + ")" }
+func breakerHolds(id, age string) string {
+	if orchestrator.RetiredQuestion(id) {
+		return id + " is left from an old release (" + age + ")"
+	}
+	return id + " holds the daemon (" + age + ")"
+}
 
-func breakerFix(id string) string { return "answer it: `fugaro orchestrator answer " + id + "`" }
+func breakerFix(id string) string {
+	answer := "`fugaro orchestrator answer " + id + "`"
+	switch {
+	case orchestrator.RetiredQuestion(id):
+		return "nothing to answer; a restarted daemon closes it"
+	case strings.HasPrefix(id, orchestrator.WorkspaceDecisionID+"-"):
+		return "lifts itself; sooner: " + answer
+	}
+	return "answer it: " + answer
+}
 
 // breakerNotice is breakerHolds and breakerFix as the one line runs ls prints:
 // the same sentence doctor's item is made of.

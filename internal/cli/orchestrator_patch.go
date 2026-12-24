@@ -1,15 +1,18 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -276,6 +279,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		return dbErr(lc, err, true)
 	}
+	logPersonWrite(cmd, db, id, node.Path(), s, next, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{
@@ -292,11 +296,13 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 	var o orchestratorPatchOptions
 	cmd := &cobra.Command{
 		Use:   "answer <decision-id> [answer]",
-		Short: "Answer one open decision, such as the breaker's question",
+		Short: "Answer one open decision",
 		Long: "Close one decision on the orchestrator's state, as a decision_resolve patch\n" +
-			"built on the revision this run reads. A breaker question's answer defaults\n" +
-			"to \"resume\"; any other question needs its answer.\n" +
-			"Answering a breaker-tripped-* question lets the daemon launch and resume again.",
+			"built on the revision this run reads. A breaker-tripped-* question's answer\n" +
+			"defaults to \"resume\"; any other question needs its answer.\n" +
+			"No answer is needed to restart work: a dependency's breaker closes by itself\n" +
+			"(see `fugaro orchestrator breaker reset`), and a workspace's refusal pauses\n" +
+			"the daemon for an hour at most; answering ends that pause sooner.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			answer := "resume"
@@ -316,6 +322,37 @@ func newOrchestratorAnswerCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
 	return cmd
+}
+
+// logPersonWrite logs a person's patch that has landed on node: the items it
+// moved, approved or archived, else one line naming its ops.
+func logPersonWrite(cmd *cobra.Command, db *rtdb.Client, id, node string, prev, next orchestrator.State, p orchestrator.Patch) {
+	if len(p.Ops) == 0 {
+		return
+	}
+	entries := orchestrator.ChangeEntries(node, prev, next, orchestrator.ActorPerson)
+	if len(entries) == 0 {
+		kinds := make([]string, len(p.Ops))
+		for i, op := range p.Ops {
+			kinds[i] = string(op.Op)
+		}
+		// Each node counts its own revisions, so the time keeps two nodes' apart.
+		entries = []orchestrator.Entry{{Subject: "patch", Actor: orchestrator.ActorPerson, Text: strings.Join(kinds, ", "),
+			Transition: fmt.Sprintf("patch-r%d-%d", next.Rev, time.Now().UnixMilli())}}
+	}
+	appendAudit(cmd.Context(), db, id, entries, cmd.ErrOrStderr())
+}
+
+// appendAudit logs a write that has landed. A log that cannot be written is
+// warned about, because the write stands.
+func appendAudit(ctx context.Context, db *rtdb.Client, id string, entries []orchestrator.Entry, warn io.Writer) {
+	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
+	if err == nil {
+		_, err = log.AppendAll(ctx, entries)
+	}
+	if err != nil {
+		fmt.Fprintf(warn, "written, but not logged: %s\n", safetext.OneLine(err.Error()))
+	}
 }
 
 // readPatchDocument reads the patch from -f's file, or from stdin for "-".

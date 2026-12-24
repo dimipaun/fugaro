@@ -16,8 +16,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -287,6 +289,34 @@ func TestNoAppKeyReadWithService(t *testing.T) {
 		if strings.HasPrefix(kv, plantedAppKeyEnv+"=") {
 			t.Fatalf("the fixture planted an App key: %s", kv)
 		}
+	}
+}
+
+// TestActionsTokenIsTheRunnersAlone: a GitHub run holds the source of its
+// Actions token, whose value is redacted and is in nothing the agent gets.
+func TestActionsTokenIsTheRunnersAlone(t *testing.T) {
+	now := time.Now()
+	svc := newGitServiceFake(t, now)
+	r := gitServiceRun(t, svc, gitMetadataFake(t, gitServiceIDToken), gitRunIdentity(t), nil)
+	if err := r.openProvider(context.Background(), gitprov.KindGitHub, "the --provider flag"); err != nil {
+		t.Fatal(err)
+	}
+	svc.token = "actions-token-fixture"
+	tok, _, err := registeredToken{r.actionsToken, r.addSecret}.Token(context.Background(), time.Minute)
+	if err != nil || tok != svc.token {
+		t.Fatalf("token %q, %v", tok, err)
+	}
+	if calls := svc.mintCalls(); calls[len(calls)-1].path != github.ServiceActionsTokenPath {
+		t.Errorf("minted at %s", calls[len(calls)-1].path)
+	}
+	if strings.Contains(r.redact("x "+tok), tok) {
+		t.Error("the Actions token is not redacted")
+	}
+	if err := r.refreshGitAuth(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if r.auth.Token == tok || slices.Contains(slices.Collect(maps.Values(r.auth.Env)), tok) {
+		t.Error("the Actions token is in the agent's git credentials")
 	}
 }
 

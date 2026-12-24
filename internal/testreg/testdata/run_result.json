@@ -1,0 +1,61 @@
+{
+  "run": "r1",
+  "at": "2026-01-02T03:04:05Z",
+  "pr": 7,
+  "changed": [
+    "a.go"
+  ],
+  "files": [
+    {
+      "path": "a_test.go",
+      "seconds": 1.5,
+      "failed": true,
+      "flaky": true
+    }
+  ],
+  "selection": {
+    "loop": [
+      {
+        "path": "a_test.go",
+        "rule": 1,
+        "reason": "edited",
+        "seconds": 1.5
+      }
+    ],
+    "end": [
+      {
+        "path": "a_test.go",
+        "rule": 1,
+        "reason": "edited",
+        "seconds": 1.5
+      }
+    ],
+    "total": 3,
+    "cost_usd": 0.5
+  },
+  "loop": {
+    "seconds": 2,
+    "compile_seconds": 3,
+    "saved_seconds": 4,
+    "caught": [
+      "a_test.go"
+    ]
+  },
+  "end": {
+    "seconds": 2,
+    "compile_seconds": 3,
+    "saved_seconds": 4,
+    "caught": [
+      "a_test.go"
+    ]
+  },
+  "cost_usd": 1,
+  "misses": [
+    {
+      "test": "p.TestA",
+      "file": "a_test.go",
+      "from": "s1",
+      "to": "s2"
+    }
+  ]
+}

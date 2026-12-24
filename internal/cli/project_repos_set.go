@@ -451,7 +451,7 @@ func projectReposSetApply(cmd *cobra.Command, w projectReposSetWrite) error {
 	// declares a step for (`repos.REPO.workflows` and `job_profiles.NAME.FIELD`
 	// alike), and `settings set` on the same document runs exactly that step
 	// through this same chain.
-	return settingsChain(cmd, w.lc, w.sel, w.target, w.owed, settingsWriteOptions{noApply: *w.o.noApply}, w.old)
+	return settingsChain(cmd, w.lc, w.sel, w.target, w.owed, settingsWriteOptions{noApply: *w.o.noApply}, w.old, w.next)
 }
 
 // projectReposSetProfileCommand is the profile edit spelled for a person's own

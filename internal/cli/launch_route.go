@@ -16,8 +16,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -27,6 +29,9 @@ import (
 const launchRouteTimeout = 3*time.Minute + 30*time.Second
 
 const maxLaunchAnswerBytes = 64 << 10
+
+// errLaunchRouteNoMint is a call that never left, so no outage of the service.
+var errLaunchRouteNoMint = errors.New("the launch could not mint the identity it presents to the credentials service")
 
 // launchRouteCall is the one POST to the launch route, and a package variable
 // for the reason launchAskTicket is one: TestMain answers it with a service
@@ -40,7 +45,7 @@ func postLaunchRoute(ctx context.Context, i *launchIssuer, req identitywire.Laun
 	defer cancel()
 	identity, err := i.identity(actx, i.service)
 	if err != nil {
-		return 0, nil, errors.New("the launch could not mint the identity it presents to the credentials service")
+		return 0, nil, errLaunchRouteNoMint
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -165,8 +170,11 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	req := e.routeLaunchRequest(slug, spec, job, routeRunTimeout(spec, job), nil, nil)
 	req.Probe = true
 	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
-	if err != nil {
+	if errors.Is(err, errLaunchRouteNoMint) {
 		return false, remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
+	}
+	if err != nil {
+		return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand())))
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
@@ -177,7 +185,8 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	case kind == lrOK && ans.Admitted:
 		return true, nil
 	}
-	return false, remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand()))
+	// A 200 that admits nothing is a verdict, which ErrKind reads as work.
+	return false, orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand())))
 }
 
 // launchViaRoute asks the service to start the run. A refusal is final: one
@@ -186,8 +195,11 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
 	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
 	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
-	if cerr != nil {
+	if errors.Is(cerr, errLaunchRouteNoMint) {
 		return ref, "", cerr
+	}
+	if cerr != nil {
+		return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.Unreachable(ctx), cerr)
 	}
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
@@ -197,11 +209,21 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
 	case kind == lrRefused:
 		if typ == identitywire.LaunchRejectedForbidden {
-			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
+			return ref, identitywire.LaunchRejected, cloudRunRefused(http.StatusForbidden, routeRefusalErr(typ))
 		}
 		return ref, typ, routeRefusalErr(typ)
 	}
-	return ref, "", errors.New("the credentials service's answer is unusable")
+	unusable := errors.New("the credentials service's answer is unusable")
+	// "unknown" is the service's word for a job start Cloud Run left open.
+	if e, werr := credsvc.ReadWireError(status, body); werr == nil && e.Error == identitywire.LaunchUnknown {
+		return ref, "", cloudRunRefused(http.StatusBadGateway, unusable)
+	}
+	return ref, "", orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(status, nil, body), unusable)
+}
+
+// cloudRunRefused tags a job start the service relayed from Cloud Run.
+func cloudRunRefused(status int, err error) error {
+	return &orchestrator.DepError{Dependency: orchestrator.DepCloudRun, Err: err, Cause: &httpjson.ServiceAnswer{Status: status}}
 }
 
 // routeRunTimeout is the run's bound the probe and the launch both send: the

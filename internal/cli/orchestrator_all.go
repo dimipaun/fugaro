@@ -318,7 +318,7 @@ func (s *orchestratorSupervisor) noteWaiting(opted int) {
 		return
 	}
 	s.saidWaiting = true
-	fmt.Fprintf(s.out, "orchestrator: no project on this machine opts in (add `orchestrator_daemon: true` to a project config); waiting\n")
+	fmt.Fprintf(s.out, "%s orchestrator: no project on this machine opts in (add `orchestrator_daemon: true` to a project config); waiting\n", time.Now().UTC().Format(time.RFC3339))
 }
 
 // warnf prints a warning once per project and message, and swallows the
@@ -334,5 +334,5 @@ func (s *orchestratorSupervisor) warnf(project, format string, args ...any) {
 	}
 	s.said[key] = true
 	s.mu.Unlock()
-	fmt.Fprintf(s.warn, "%s: %s\n", project, msg)
+	fmt.Fprintf(s.warn, "%s %s: %s\n", time.Now().UTC().Format(time.RFC3339), project, msg)
 }

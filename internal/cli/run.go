@@ -1431,7 +1431,9 @@ func registerLaunchItem(ctx context.Context, o *runOptions, spec *task.Spec, war
 	}
 	if err := t.node.Save(ctx, next, etag); err != nil {
 		failed(err)
+		return
 	}
+	appendAudit(ctx, t.db, t.id, orchestrator.ChangeEntries(t.node.Path(), state, next, orchestrator.ActorPerson), warn)
 }
 
 // finishLaunch is everything a launch does once its spec is built, however
@@ -4779,7 +4781,7 @@ func checkMaxParallelFor(ctx context.Context, env *cloudEnv, need int, flag stri
 		if need > 1 {
 			return userErr("%d runs active; max_parallel is %d (%s %d needs %d)", len(active), env.lc.MaxParallel, flag, need, need)
 		}
-		return userErr("%d runs active; max_parallel is %d", len(active), env.lc.MaxParallel)
+		return userErr("%w", &orchestrator.LaunchHeld{By: "a full project", Err: fmt.Errorf("%d runs active; max_parallel is %d", len(active), env.lc.MaxParallel)})
 	}
 	return nil
 }
@@ -6176,6 +6178,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		cancel()
 	} else {
 		ref, err = env.be.Launch(lctx, lspec)
+		err = orchestrator.TagDep(orchestrator.DepCloudRun, err)
 		cancel()
 	}
 	// A backend error may quote the request it was given, and this launch's

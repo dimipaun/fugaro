@@ -373,6 +373,7 @@ var modelLabels = map[string]string{
 	"agent.crafts.senior-review.model":   "craft senior-review",
 	"agent.crafts.security-review.model": "craft security-review",
 	"agent.crafts.merge-judge.model":     "craft merge-judge",
+	"agent.crafts.test-selector.model":   "craft test-selector",
 	"agent.levels.l1.model":              "level l1",
 	"agent.levels.l2.model":              "level l2",
 	"agent.levels.l3.model":              "level l3",

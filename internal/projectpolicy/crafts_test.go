@@ -150,8 +150,8 @@ func TestCraftMembersAreUnknownToAReaderThatPredatesThem(t *testing.T) {
 	}
 }
 
-// TestCraftBlockDecodesStrictly: the block is a closed set of five crafts whose
-// members are a closed set of two, so a misspelling is refused by the decoder
+// TestCraftBlockDecodesStrictly: the block is a closed set of crafts whose
+// members are a closed set of two, so a misspelling is refused by the writer's decoder
 // and never quietly sets nothing — the rule config.Crafts' struct shape exists
 // for. A craft itself carries no credential: its access names one, which is the
 // block beside it.
@@ -163,7 +163,7 @@ func TestCraftBlockDecodesStrictly(t *testing.T) {
 		{name: "the default account as an access", block: `{"coder":{"access":"default"}}`, want: "not a credential's name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, _, err := Decode([]byte(`{"version": 9,"crafts":` + tc.block + `}`))
+			p, _, err := DecodeStrict([]byte(`{"version": 9,"crafts":` + tc.block + `}`))
 			if err == nil {
 				t.Fatalf("the block %s was read: %+v", tc.block, p.Crafts)
 			}

@@ -77,6 +77,7 @@ Subcommands:
 - `fugaro skills` -- Publish and list the project's skills and plugins, loaded by every cloud run
 - `fugaro stats` -- Aggregate one installation's run records into figures a page can publish
 - `fugaro tell` -- Send a message to a run that is already going
+- `fugaro tests` -- Work with a run's test selection
 - `fugaro troubleshoot` -- Explain a Fugaro command that failed on this machine, locally
 - `fugaro update` -- Re-converge the installation, or a checkout's repository, after a CLI upgrade
 - `fugaro update-skills` -- Install or update the Fugaro plugin in your own Claude Code
@@ -526,8 +527,8 @@ Point a craft at the credential or pool its calls go out on
 
 Point one craft of this installation at the credential or pool its stages spend.
 
-The five crafts are coder, review, senior-review, security-review and
-merge-judge (fugaro craft ls lists what each one resolves to today). The two
+The six crafts are coder, review, senior-review, security-review,
+merge-judge and test-selector (fugaro craft ls lists what each one resolves to today). The two
 halves of a craft inherit separately: a craft that sets no access of its own
 keeps the one it follows, and the project's default credential when nothing sets
 one, so this command writes the one half and leaves the craft's model alone.
@@ -3297,7 +3298,7 @@ This command has no subcommands.
 Show the model each craft runs and the chain it goes out on
 
 Show the crafts: the coder, the first-line review, the senior review,
-the security review and the merge judge.
+the security review, the merge judge and the test selector.
 
 Each craft runs a model, and the chain the project's routing table resolves that
 model to is where its calls go out: the sources of the entry that matches it, in
@@ -3305,9 +3306,9 @@ order, first usable one wins. A model no entry matches has no chain and no run
 can call it. A project that publishes no routing table is served the release-1
 way, so its crafts have no chain to show.
 
-A craft's model inherits separately from the chain: the first-line review and
-the merge judge follow the coder, and the security review follows the senior
-review, so a craft that names only a model keeps the model of the craft it
+A craft's model inherits separately from the chain: the first-line review, the
+merge judge and the test selector follow the coder, and the security review
+follows the senior review, so a craft that names only a model keeps the model of the craft it
 follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
@@ -6403,7 +6404,8 @@ database's own roles decide what it may read and write.
 
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
-session start instead, reaching no network at all. events reads the audit
+session start instead, reaching no network at all. health says whether
+the daemon is healthy, degraded, down or absent. events reads the audit
 log. patch applies one document from -f: a session lands every op of the
 vocabulary — approving a work item or a plan's items, setting the goal,
 closing a decision — on the person's behalf, and it asks nothing.
@@ -6433,9 +6435,11 @@ Flags:
 
 Subcommands:
 
-- `fugaro orchestrator answer` -- Answer one open decision, such as the breaker's question
+- `fugaro orchestrator answer` -- Answer one open decision
+- `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
+- `fugaro orchestrator health` -- Say whether the orchestrator is healthy
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
 - `fugaro orchestrator install` -- Install or re-render the login unit that runs the daemon
 - `fugaro orchestrator ls` -- List the installation's orchestrators
@@ -6448,12 +6452,14 @@ Subcommands:
 
 ## `fugaro orchestrator answer`
 
-Answer one open decision, such as the breaker's question
+Answer one open decision
 
 Close one decision on the orchestrator's state, as a decision_resolve patch
-built on the revision this run reads. A breaker question's answer defaults
-to "resume"; any other question needs its answer.
-Answering a breaker-tripped-* question lets the daemon launch and resume again.
+built on the revision this run reads. A breaker-tripped-* question's answer
+defaults to "resume"; any other question needs its answer.
+No answer is needed to restart work: a dependency's breaker closes by itself
+(see `fugaro orchestrator breaker reset`), and a workspace's refusal pauses
+the daemon for an hour at most; answering ends that pause sooner.
 
 Usage: `fugaro orchestrator answer <decision-id> [answer]`
 
@@ -6464,6 +6470,49 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for answer |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator breaker`
+
+Act on the daemon's breakers
+
+Usage: `fugaro orchestrator breaker`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for breaker |
+
+Subcommands:
+
+- `fugaro orchestrator breaker reset` -- Ask the daemon to probe a breaker again
+
+## `fugaro orchestrator breaker reset`
+
+Ask the daemon to probe a breaker again
+
+Ask a running daemon to probe one dependency again at its next cycle,
+without waiting out the breaker's cool-off. The dependency is one of
+github, bitbucket, cloud-run, database, credentials-service.
+A breaker recovers by itself, so nothing depends on this command.
+
+Usage: `fugaro orchestrator breaker reset <dependency>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for reset |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
@@ -6545,6 +6594,34 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--since` | string | "" | no | only entries newer than this duration, such as 1h or 30m |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator health`
+
+Say whether the orchestrator is healthy
+
+Say whether the project's orchestrator is healthy, degraded, down or
+absent, with its open breakers, its last error and the items that need a
+person or are blocked. The first three are what fugaro watch shows; absent
+means no daemon holds the lease, none ever reported and no item is open.
+It exits 0 whenever it could read, whatever the answer.
+
+Usage: `fugaro orchestrator health`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for health |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 
@@ -11742,6 +11819,80 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro tests`
+
+Work with a run's test selection
+
+Usage: `fugaro tests`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for tests |
+
+Subcommands:
+
+- `fugaro tests filter` -- Print the go test package and -run lines for selected test files
+- `fugaro tests report` -- Report test selection: tests run, time saved, failures caught and missed
+
+## `fugaro tests filter`
+
+Print the go test package and -run lines for selected test files
+
+Read a list of selected test files, one path per line, relative to the
+current directory, and print one `<package> -run '<regex>'` line to pass to
+`go test`. A long list takes several lines; none widens to a whole package.
+
+The file is the argument, else the one FUGARO_TEST_SELECTION names. An empty
+selection prints nothing and exits 0, so run `go test` once per line.
+
+Usage: `fugaro tests filter [file]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for filter |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro tests report`
+
+Report test selection: tests run, time saved, failures caught and missed
+
+Report a repository's test selection over the runs started within --since, from
+the tests.json each run left in the runs bucket: test files selected per run
+against the whole suite, test time spent and saved, failures caught (in the loop
+and at the end), tests full CI says were missed, the catch rate and the
+selector's cost. The 20 slowest and 20 flakiest test files come from the
+repository's test registry, over all its history.
+
+The catch rate is caught / (caught + missed), both counted in test files.
+
+--json prints a document with a schema version.
+
+Usage: `fugaro tests report`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for report |
+| `--json` | bool | `false` | no | print the report as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository to report (owner/name, or a path inside its checkout); default: this checkout's origin |
+| `--since` | string | `7d` | no | only runs started within this long (7d, 36h; 0 for all) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro troubleshoot`
 
 Explain a Fugaro command that failed on this machine, locally
@@ -12390,6 +12541,11 @@ At a terminal watch opens the interactive screen. With --plain, --json or
 most one per --interval, 10s) or, with --json, one JSON document per change
 (at most one a second); --once prints one snapshot and exits. Those modes have
 no kill keys: fugaro budget kill and resume are the script path.
+
+The first line says how the project's orchestrator is: healthy, degraded (a
+breaker is open, or no cycle has finished in 3 minutes) or down (no heartbeat
+for 3 minutes), then the items that need you or are blocked. A project with
+no orchestrator has no such line.
 
 A project with no budget backend shows its run records only (as fugaro runs ls
 does, for the last 24 hours) and says so; fugaro runs ls --watch stays for the

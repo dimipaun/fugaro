@@ -93,13 +93,13 @@ orchestrator)
       if [ "$a" = "--help" ]; then cat "$FAKE303_DIR/run-help.txt"; exit 0; fi
     done
     printf 'run\n' >>"$FAKE303_DIR/runs"
-    # The breaker's trip is the node's, and it lands the second time the daemon
-    # is driven -- the window first, the longer run after it.
+    # A pause question lands, when a case asks for one, the second time the
+    # daemon is driven -- the window first, the longer run after it.
     if [ -f "$FAKE303_DIR/trip" ] && [ "$(wc -l <"$FAKE303_DIR/runs")" -ge 2 ]; then
-      : >"$FAKE303_DIR/paused"
+      cp "$FAKE303_DIR/trip" "$FAKE303_DIR/paused"
     fi
     cat "$FAKE303_DIR/daemon.out"
-    cat "$FAKE303_DIR/daemon.err" >&2
+    [ ! -f "$FAKE303_DIR/daemon.err" ] || cat "$FAKE303_DIR/daemon.err" >&2
     if [ -f "$FAKE303_DIR/daemon.status" ]; then exit "$(cat "$FAKE303_DIR/daemon.status")"; fi
     exit 124
     ;;
@@ -107,20 +107,22 @@ orchestrator)
     cat "$FAKE303_DIR/events.json"
     ;;
   state)
-    # The brief is generated here from the paused marker, because the trip lands
-    # in the middle of a run: a state.json written once by the test would be the
-    # node as it was before the breaker ever fired.
+    # The brief is generated here from the paused marker, because the question
+    # lands in the middle of a run.
+    if [ -f "$FAKE303_DIR/state.fails" ]; then exit 1; fi
     python3 - "$FAKE303_DIR/paused" <<'PY'
 import json, os, sys
 paused = os.path.exists(sys.argv[1])
-brief = "goal: measure the decision agent\n\nwork items: 1, 1 still open\n  work-item-1 [blocked] a judgement case\n"
+brief = "<<<fugaro-state>>>\n"
 if paused:
-    brief += ("\ndecisions: 1, 1 waiting\n  breaker-tripped-20261113T101500Z waits on a person since "
-              "2026-11-13T10:15:00Z: The orchestrator has ended 3 cycles in a row without starting or finishing "
-              "anything. What should it do?\n")
+    # Brief.String's lead line, which only an unanswered question gets.
+    brief += "breaker: " + open(sys.argv[1]).read().strip() + " since 2026-11-13T10:15:00Z (2m old): What should it do?\n\n"
+brief += "goal: measure the decision agent\n\nwork items: 1, 1 still open\n  work-item-1 [blocked] a judgement case\n"
+if os.path.exists(sys.argv[1] + ".resolved"):
+    brief += "\ndecisions: 1, 0 waiting\n  breaker-tripped-20261101T000000Z resolved by a person: resume\n"
 else:
     brief += "\ndecisions: 0, 0 waiting\n"
-brief += "\nfacts: 0"
+brief += "\nfacts: 0\n<<<end-fugaro-state>>>"
 print(json.dumps({"version": 1, "kind": "state", "id": "sandbox303", "source": "node", "rev": 7,
                   "schema_version": 1, "brief": brief}))
 PY
@@ -223,7 +225,7 @@ PY
 
 # setup_case NAME — a fresh case: the fake, a healthy installation whose build
 # carries --decide, one decision call in the window's log, the model the policy
-# holds, both cap refusals and a breaker that trips on the second run.
+# holds, both cap refusals and no pause question on the node.
 setup_case() {
   dir=$work/$1
   mkdir -p "$dir/bin" "$dir/state" "$dir/tmp" "$dir/repo"
@@ -231,11 +233,7 @@ setup_case() {
   : >"$dir/state/calls"
   : >"$dir/state/runs"
   printf 'project: %s\n' "$INSTALLATION" >"$dir/repo/fugaro.yaml"
-  rm -f "$dir/state/paused" "$dir/state/daemon.status"
-  # The node's breaker trips on the daemon's second run (the window first, the
-  # longer run after it); a case that is about a loop that never got there
-  # removes this.
-  : >"$dir/state/trip"
+  rm -f "$dir/state/paused" "$dir/state/paused.resolved" "$dir/state/daemon.status" "$dir/state/trip" "$dir/state/state.fails"
   write_doctor "$dir"
   write_run_help "$dir"
   write_daemon_output "$dir" "$MODEL" "$CLASS" "$HOUR_REFUSAL" "$DAY_REFUSAL"
@@ -295,7 +293,7 @@ case_doctor_exit_1() {
 case_healthy() {
   setup_case healthy
   run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo" --usd-per-call 0.30
-  expect_status "$status" 0 "healthy: an installation whose loop met a judgement case and whose breaker tripped"
+  expect_status "$status" 0 "healthy: an installation whose loop met a judgement case and whose idle cycles stopped nothing"
   expect_block_keys "$out" "healthy"
   expect_fact installation PASS "healthy"
   expect_fact version PASS "healthy"
@@ -315,9 +313,8 @@ case_healthy() {
   expect_contains "$out" "which is what 'orchestrator.decision_model_per_class.$CLASS' holds" "healthy: the model row holds the call's model to O4's key"
   expect_contains "$out" "6 calls in the last hour" "healthy: the hour cap's own words are in the row"
   expect_contains "$out" "40 calls today" "healthy: the day cap's own words are in the row"
-  expect_contains "$out" "breaker-tripped-20261113T101500Z" "healthy: the breaker row names the question the node carries"
-  expect_contains "$out" "the DAEMON IS PAUSED" "healthy: the restore row says the daemon is paused"
-  expect_contains "$out" "fugaro orchestrator patch" "healthy: the restore row names the command that lifts it"
+  expect_contains "$out" "the node carries no pause question" "healthy: the breaker row says nothing stopped the daemon"
+  expect_contains "$out" "the daemon is not paused" "healthy: the restore row says so"
   expect_daemon_runs 2 "healthy"
   # The bound is stated before anything is spent, on the owner's own stderr.
   expect_contains "$errtext" "the bound this run will not pass" "healthy: the bound is printed up front"
@@ -325,25 +322,48 @@ case_healthy() {
   expect_contains "$out" "at most 40 decision calls" "healthy: the bound is a fact"
 }
 
-case_not_paused() {
-  setup_case notpaused
-  rm -f "$dir/state/trip"
+case_tripped() {
+  setup_case tripped
+  printf 'breaker-tripped-20261113T101500Z' >"$dir/state/trip"
   run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
-  expect_status "$status" 1 "notpaused: a window in which the breaker never reached three cycles"
-  expect_fact breaker FAIL "notpaused"
-  expect_fact restore PASS "notpaused: nothing was written and the daemon is not paused"
-  expect_contains "$out" "the node carries no unanswered breaker question" "notpaused: the restore row says why there is nothing to undo"
-  expect_absent "$out" "the DAEMON IS PAUSED" "notpaused: the restore row does not claim a pause that is not there"
+  expect_status "$status" 1 "tripped: a question raised after idle cycles is the failure"
+  expect_fact breaker FAIL "tripped"
+  expect_contains "$out" "breaker-tripped-20261113T101500Z" "tripped: the breaker row names the question"
 }
 
-case_paused_before() {
-  setup_case pausedbefore
-  : >"$dir/state/paused"
+case_workspace_pause() {
+  setup_case workspacepause
+  printf 'breaker-tripped-workspace-20261113T101500Z' >"$dir/state/trip"
   run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
-  expect_status "$status" 0 "pausedbefore: the pause is reported as INFO rather than claimed as this run's"
-  expect_fact breaker INFO "pausedbefore"
-  expect_contains "$out" "the node already carried a breaker question before this run started" "pausedbefore: the row says the pause is not this run's"
-  expect_contains "$out" "the DAEMON IS PAUSED" "pausedbefore: the restore row still says the daemon is paused"
+  expect_status "$status" 0 "workspacepause: a workspace's pause is reported, not failed"
+  expect_fact breaker INFO "workspacepause"
+  expect_contains "$out" "fugaro orchestrator answer breaker-tripped-workspace-20261113T101500Z" "workspacepause: the restore row names the command that ends it"
+}
+
+case_daemon_exit_0() {
+  setup_case daemonexit0
+  printf '0\n' >"$dir/state/daemon.status"
+  run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
+  expect_status "$status" 1 "daemonexit0: a daemon that left before the window ran no cycles to judge"
+  expect_fact breaker FAIL "daemonexit0"
+}
+
+case_answered_before() {
+  setup_case answeredbefore
+  : >"$dir/state/paused.resolved"
+  run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
+  expect_status "$status" 0 "answeredbefore: an answered question is not a pause"
+  expect_fact breaker PASS "answeredbefore"
+  expect_contains "$out" "the daemon is not paused" "answeredbefore: the restore row"
+}
+
+case_state_unreadable() {
+  setup_case stateunreadable
+  : >"$dir/state/state.fails"
+  run303 --installation "$INSTALLATION" --yes --window 3s --interval 1s --breaker-seconds 3 --repo "$dir/repo"
+  expect_status "$status" 1 "stateunreadable: an unread node is never a pass"
+  expect_fact breaker FAIL "stateunreadable"
+  expect_fact restore INFO "stateunreadable"
 }
 
 case_no_decide() {
@@ -560,6 +580,7 @@ case_daemon_failed() {
   expect_status "$status" 1 "daemonfailed: a daemon that exited non-zero is reported, not swallowed"
   expect_contains "$errtext" "the daemon exited 1" "daemonfailed: its exit is named"
   expect_fact calls FAIL "daemonfailed: no call was made, and no cap refusal explains it away"
+  expect_fact breaker FAIL "daemonfailed"
 }
 
 # The mutation: a copy whose cap-hour row always passes. The suite's own healthy
@@ -602,8 +623,11 @@ t() {
 
 t case_healthy
 t case_doctor_exit_1
-t case_not_paused
-t case_paused_before
+t case_tripped
+t case_workspace_pause
+t case_state_unreadable
+t case_daemon_exit_0
+t case_answered_before
 t case_no_decide
 t case_no_yes
 t case_belong

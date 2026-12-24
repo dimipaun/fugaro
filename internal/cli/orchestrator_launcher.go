@@ -5,13 +5,18 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -478,7 +483,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec, c
 		item, stored, what string
 	}{
 		{spec.Brief, ts.Task, "task text"},
-		{spec.Title, ts.Title, "title"},
+		{launchTitle(spec.Title), ts.Title, "title"},
 		{spec.PlanTask, ts.PlanTask, "plan task"},
 		{spec.RigorTier, string(ts.Tier), "rigor tier"},
 		{spec.External, storedTicket, "external ticket"},
@@ -678,16 +683,19 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// A run that already holds a stored task is a different matter, and
 	// briefForAttempt is what tells the two apart.
 	brief, err := l.briefForAttempt(ctx, spec, runID)
+	if errors.Is(err, errRunLaunched) {
+		return runID, nil
+	}
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	slug, ts, err := l.prepare(ctx, spec, brief, runID)
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
 	if err != nil {
-		return "", repoLaunchRefusal(spec, err)
+		return "", repoLaunchRefusal(spec, tagLaunchError(err))
 	}
 	return res.RunID, nil
 }
@@ -727,6 +735,23 @@ func repoLaunchRefusal(spec orchestrator.Spec, err error) error {
 	}
 	return &orchestrator.RepoUnavailable{Repo: repo, Why: why, Refusal: err}
 }
+
+// tagLaunchError tags the failures a launch can tell apart by type; the rest
+// were tagged where the call was made, or are no dependency's.
+func tagLaunchError(err error) error {
+	var db *rtdb.Error
+	var unanswered *ticketUnanswered
+	switch {
+	case errors.As(err, &db):
+		return orchestrator.TagDep(orchestrator.DepDatabase, err)
+	case errors.As(err, &unanswered) && !unanswered.mint:
+		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, err)
+	}
+	return err
+}
+
+// errRunLaunched is a run that already went and whose task can no longer be read.
+var errRunLaunched = errors.New("the run already launched")
 
 // briefForAttempt is the brief this launch uses: the one the run already
 // holds, where it holds one, and the brief built for this attempt otherwise
@@ -780,14 +805,34 @@ func (l *orchestratorLauncher) storedBrief(ctx context.Context, spec orchestrato
 	if err != nil {
 		return "", err
 	}
-	ts, err := runstore.Open(l.env.bucket.Bucket, slug, runID).ReadTask(ctx)
+	s := runstore.Open(l.env.bucket.Bucket, slug, runID)
+	ts, err := s.ReadTask(ctx)
 	switch {
 	case errors.Is(err, runstore.ErrNotFound):
 		return "", nil
+	case errors.Is(err, runstore.ErrCorrupt):
+		// Refusing the item abandons the attempt, which would orphan a run that went.
+		prior, lerr := existingLaunch(ctx, l.env, s, &task.Spec{RunID: runID, PlanTask: spec.PlanTask})
+		if lerr != nil {
+			return "", lerr
+		}
+		if prior != nil {
+			return "", errRunLaunched
+		}
+		return "", &orchestrator.ItemRefused{Err: userErr("%v", err)}
 	case err != nil:
 		return "", remote(err)
 	}
 	return ts.Task, nil
+}
+
+// launchTitle is an item's title cut to what a task holds: an item keeps more
+// (orchestrator.MaxTitleRunes), and an uncut one is a launch refused for ever.
+func launchTitle(title string) string {
+	if utf8.RuneCountInString(title) <= task.MaxTitleRunes {
+		return title
+	}
+	return strings.TrimSpace(safetext.Clip(title, task.MaxTitleRunes))
 }
 
 // prepare is everything a launch does before it starts anything, and it is a
@@ -814,7 +859,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// the rigor mode: a daemon declares no paths and asks for no mode, so the
 	// run resolves its rigor from the configuration alone, which is what a
 	// launch nobody typed can honestly say.
-	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: spec.Title, planTask: spec.PlanTask}
+	o := &runOptions{repo: spec.Repo, recipe: spec.Recipe, tier: spec.RigorTier, runID: runID, title: launchTitle(spec.Title), planTask: spec.PlanTask}
 	// A follow-up keeps its chain's base branch and workflow.
 	if l.chain != nil {
 		o.ref, o.workflow = l.chain.Ref, l.chain.Workflow
@@ -823,9 +868,10 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	if err != nil {
 		return "", nil, err
 	}
+	// The run id is given, so all this can refuse is what the task says.
 	slug, ts, err := buildAttemptSpec(plan, o, brief)
 	if err != nil {
-		return "", nil, err
+		return "", nil, &orchestrator.ItemRefused{Err: err}
 	}
 	// The item's external id, which no flag carries and only this launch
 	// writes: it is the ticket the item came from, and the pull request of a
@@ -889,7 +935,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// a fresh run, so under a full max_parallel the run is refused by itself
 	// ("1 runs active; max_parallel is 1") and keeps being refused every tick
 	// for the rest of its life, the attempt failing on a run that is going
-	// fine until the breaker trips on it. `fugaro run` passes the same block
+	// fine. `fugaro run` passes the same block
 	// in the same place and for the same reason (finishLaunch): a run id that
 	// already started is not judged again, and what is left of its launch is
 	// the report that it went, which launchRun makes below.

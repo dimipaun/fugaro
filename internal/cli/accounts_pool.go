@@ -725,7 +725,22 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 		Kind:    target.kind,
 		Command: command,
 		Yes:     o.yes,
-	}, key)
+	}, key, accountsPoolNamed(name, members, o))
+}
+
+// accountsPoolNamed is what the command line of `pool add` states, by the
+// published pool's own keys.
+func accountsPoolNamed(name string, members []string, o accountsPoolWriteOptions) *namedPool {
+	n := &namedPool{name: name}
+	for key, stated := range map[string]bool{
+		"members": len(members) > 0, "strategy": o.strategy != "", "rule": o.rule != "",
+		"principal": o.serviceAccount != "", "owner": o.owner != "", "allowed_users": len(o.allowUsers) > 0,
+	} {
+		if stated {
+			n.keys = append(n.keys, key)
+		}
+	}
+	return n
 }
 
 // accountsPoolAddEdit is the bytes this write leaves: the pool's line created
@@ -944,7 +959,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 		Kind:    target.kind,
 		Command: command,
 		Yes:     o.yes,
-	}, key)
+	}, key, nil)
 }
 
 // accountsPoolWrite is the write both pool commands make: the edit, then the
@@ -955,7 +970,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 // budget raise out of a session's reach. A pool names the
 // accounts a run may walk — every one of them is an account this config
 // already declares — so a session writing one enters no value and raises no cap.
-func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string) error {
+func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string, named *namedPool) error {
 	e.AgentWrite = true
 	// The aim is the accounts doors' own answer and not a reading of the path:
 	// the pool commands take neither --config nor --project (settingsSelection),
@@ -967,7 +982,7 @@ func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, 
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, ""), Before: e.Old, After: e.New, Named: named})
 }
 
 // accountsPoolKey is one leaf of one pool, spelled the way the registry spells

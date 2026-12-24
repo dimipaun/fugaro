@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/logtail"
@@ -26,6 +27,9 @@ const (
 	settingsFile = "workflow.json"
 	recordsDir   = "verify"
 	logsDir      = "verify-logs" // output tails, kept apart so recordsDir holds only records
+	casesDir     = "verify-cases"
+	// selectionPath is the file EnvTestSelection names.
+	selectionPath = "test-selection"
 
 	// commandGrace is how long a timed-out or cancelled verify command's
 	// group gets between SIGTERM and SIGKILL. It is shorter than the agent
@@ -83,6 +87,9 @@ type Settings struct {
 	// own environment, where a workflow secret's variable would make a shard
 	// always run.
 	ShardEnv map[string]string `json:"shard_env,omitempty"`
+	// TestHistory keeps each test verify's cases for the run's test history
+	// (the workflow's test_selection).
+	TestHistory bool `json:"test_history,omitempty"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -110,7 +117,7 @@ const mtimeSlack = 100 * time.Millisecond
 // ClearState removes the settings and records an earlier run left in
 // stateDir, and nothing else there.
 func ClearState(stateDir string) error {
-	for _, name := range []string{settingsFile, recordsDir, logsDir} {
+	for _, name := range []string{settingsFile, recordsDir, logsDir, casesDir, selectionPath} {
 		if err := os.RemoveAll(filepath.Join(stateDir, name)); err != nil {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -197,7 +204,32 @@ const (
 	EnvScope    = "FUGARO_VERIFY_SCOPE"
 	EnvRun      = "FUGARO_VERIFY_RUN"
 	EnvPackages = "FUGARO_VERIFY_PACKAGES"
+	// EnvTestSelection names a file of the test files to run, one path per
+	// line (docs/test-selector D5013). Set only by the runner's verifies.
+	EnvTestSelection = "FUGARO_TEST_SELECTION"
 )
+
+// TestSelection is the test files the runner selected for one test verify.
+type TestSelection struct {
+	Files []string
+	// Total is how many test files the checkout has.
+	Total int
+	// End is the run's last verify.
+	End bool
+}
+
+// RecordSelection is what a record says of its selection. A record that has
+// one never stands for the whole change beyond the files it selected.
+type RecordSelection struct {
+	Selected int  `json:"selected"`
+	Total    int  `json:"total"`
+	End      bool `json:"end,omitempty"`
+	// Covered is set by the runner: this record and those before it on its
+	// commit passed every file of the last verify's selection (D5006).
+	Covered bool `json:"covered,omitempty"`
+	// Files is held by the runner alone, for Covered.
+	Files []string `json:"-"`
+}
 
 // Record is the result of one `fugaro verify` invocation.
 type Record struct {
@@ -245,6 +277,10 @@ type Record struct {
 	// lint, which select nothing, and on a test verify whose task named no
 	// scope — every record written before the field existed.
 	ScopeFilter string `json:"scope_filter,omitempty"`
+	// FailedCases is held in memory alone: what the runner selects again.
+	FailedCases []TestCase `json:"-"`
+	// TestSelection is nil for a verify handed no selection.
+	TestSelection *RecordSelection `json:"test_selection,omitempty"`
 
 	// Shards is the workflow's shards at this verify: each one, whether it ran
 	// and why (changed, env, always, picked, failed, all), and its own result
@@ -358,6 +394,10 @@ type Options struct {
 	// gate checks the repository, not a change (build-shards R4). Only the
 	// runner sets it; neither Request nor a flag carries it.
 	AllShards bool
+	// Tests, when set, is written to a file the test command is handed
+	// (EnvTestSelection). A rerun of failures and a launch's own --verify-run
+	// scope take none.
+	Tests *TestSelection
 	// Held is the runner's own records. With Runner set, a verify reads its
 	// previous record and its last passing head from Held, even when it is
 	// empty, and never from the record files the agent can write (F19).
@@ -441,9 +481,11 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	var command string
 	var prev *Record
 	var retried []string
+	var cases []TestCase
 	// recBase is what the record says it measured: the commit its command was
 	// handed, or for a rerun the base of the record it clears the failures of.
 	var recBase *string
+	var selected *RecordSelection
 	switch o.Kind {
 	case KindBuild:
 		if o.Rerun {
@@ -507,6 +549,21 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			}
 		}
 		env = envWithSelection(env, commandBase(base, s.BaseSHA), scope, s.VerifyRun, s.VerifyPackages)
+		switch {
+		case o.Rerun || scope == ScopeFailed:
+			// The failures alone, by name; a retry of a selected verify is
+			// no more whole than it was.
+			if o.Rerun && prev.TestSelection != nil {
+				selected = &RecordSelection{Selected: prev.TestSelection.Selected, Total: prev.TestSelection.Total, End: prev.TestSelection.End}
+			}
+		case o.Tests != nil && s.VerifyRun == "":
+			path, err := writeSelection(o.StateDir, o.Tests.Files)
+			if err != nil {
+				return Record{}, err
+			}
+			env = append(env, EnvTestSelection+"="+path)
+			selected = &RecordSelection{Selected: len(o.Tests.Files), Total: o.Tests.Total, End: o.Tests.End, Files: slices.Clone(o.Tests.Files)}
+		}
 	case KindLint:
 		if o.Rerun {
 			return Record{}, errors.New("--rerun-failed only applies to test")
@@ -555,7 +612,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			recBase = &b
 		}
 		rec.BaseSHA = recBase
-		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
+		cases, err = ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
 		}
@@ -581,6 +638,14 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
 		}
 		rec.Failures = len(rec.Failed)
+		for _, c := range cases {
+			if c.Failed {
+				rec.FailedCases = append(rec.FailedCases, c)
+			}
+		}
+		if rec.TestSelection = selected; selected != nil && selected.Selected == 0 {
+			rec.Warning = "no tests selected"
+		}
 	}
 	rec.Passed = code == 0 && !timedOut && rec.Failures == 0
 	if err := writeRecord(o.StateDir, &rec); err != nil {
@@ -589,7 +654,91 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	if err := writeLog(o.StateDir, rec.N, tail.String()); err != nil {
 		return Record{}, err
 	}
+	if s.TestHistory && len(cases) > 0 {
+		// History is a by-product: losing it never changes the verify.
+		if err := writeCases(o.StateDir, rec.N, cases); err != nil && o.Stderr != nil {
+			fmt.Fprintf(o.Stderr, "warning: test history not kept: %v\n", err)
+		}
+	}
 	return rec, nil
+}
+
+// writeSelection writes the selection file afresh from the runner's memory:
+// the agent can write the state directory, so whatever is there, a link
+// included, is removed and never written through.
+func writeSelection(stateDir string, files []string) (string, error) {
+	path := filepath.Join(stateDir, selectionPath)
+	if err := os.RemoveAll(path); err != nil {
+		return "", fmt.Errorf("replacing the test selection: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("writing the test selection: %w", err)
+	}
+	var b strings.Builder
+	for _, file := range files {
+		if !strings.ContainsAny(file, "\n\r") {
+			b.WriteString(file + "\n")
+		}
+	}
+	_, werr := f.WriteString(b.String())
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return "", fmt.Errorf("writing the test selection: %w", err)
+	}
+	return path, nil
+}
+
+func casesPath(stateDir string, n int) string {
+	return filepath.Join(stateDir, casesDir, fmt.Sprintf("%04d.json", n))
+}
+
+func writeCases(stateDir string, n int, cases []TestCase) error {
+	data, err := json.Marshal(cases)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, casesDir), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(casesPath(stateDir, n), data, 0o644)
+}
+
+// ErrCasesTooBig is Cases' refusal of a file over its limit.
+var ErrCasesTooBig = errors.New("test cases file is over the size limit")
+
+// Cases returns the test cases verify record n kept (Settings.TestHistory),
+// nil when it kept none, and the bytes it read. The agent can write the file:
+// it reads at most limit bytes, and nothing may trust what it says.
+func Cases(stateDir string, n int, limit int64) ([]TestCase, int64, error) {
+	path := casesPath(stateDir, n)
+	// No symlink followed and no wait on a FIFO; judged on the open handle.
+	f, err := blobx.OpenSource(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%s is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(data)) > limit {
+		return nil, 0, ErrCasesTooBig
+	}
+	var cases []TestCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		return nil, int64(len(data)), fmt.Errorf("%s: %w", path, err)
+	}
+	return cases, int64(len(data)), nil
 }
 
 // tee returns a writer that copies to w (which may be nil) and to tail.
@@ -940,7 +1089,7 @@ func withoutSelection(env []string) []string {
 	for _, e := range env {
 		name, _, _ := strings.Cut(e, "=")
 		switch name {
-		case EnvBase, EnvScope, EnvRun, EnvPackages:
+		case EnvBase, EnvScope, EnvRun, EnvPackages, EnvTestSelection:
 			continue
 		}
 		out = append(out, e)

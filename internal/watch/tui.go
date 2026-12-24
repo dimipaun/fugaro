@@ -67,6 +67,9 @@ type TUIOptions struct {
 	// backend and so has no paused subtree to take them from. A paused run it
 	// does not name keeps the word its own record carries and nothing else.
 	Paused func() Pauses
+	// Orchestrator is the latest read of the project's orchestrator, nil
+	// where there is no database.
+	Orchestrator func() *OrchestratorSnapshot
 
 	// All, Keep and KeepCount seed the finished-run filter (design
 	// generic-tool §10.3); Keep <= 0 means FinishedKeep (3m), KeepCount <= 0
@@ -333,6 +336,9 @@ func (m *model) rebuild() {
 	// read the rows were (PausesOf joined them before this point).
 	pauses := m.pauses()
 	v = MergePaused(v, pauses)
+	if m.o.Orchestrator != nil {
+		v = MergeOrchestrator(v, m.o.Project, m.o.Orchestrator())
+	}
 	m.pausesSeen = pauses
 	if m.o.RepoKey != "" {
 		v = FilterRepo(v, m.o.RepoKey)

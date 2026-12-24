@@ -1,0 +1,4 @@
+# gcloud calls scripts/live-checks/check1701.sh makes. See lib/strict.sh.
+cmd	storage cat
+cmd	storage ls
+flag	--project

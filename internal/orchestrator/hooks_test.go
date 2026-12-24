@@ -126,8 +126,8 @@ func TestTheBatchSeamAnswersTheShippedDefaultAndRefusesARaise(t *testing.T) {
 // on purpose — a handoff and a raise are refused because the rule that allows
 // one is ee/'s, and a refusal the core cannot check is exactly what must not
 // pause a queue. A build without the shared half behaves as it did before the
-// seam existed: the run counts as an ordinary failed attempt and the breaker
-// pauses after BreakerThreshold of them (O6).
+// seam existed: the run counts as an ordinary failed attempt and nothing
+// pauses (O6).
 func TestTheCoreDefaultClaimsNoRefusal(t *testing.T) {
 	orchestrator.ResetWorkspace(t)
 

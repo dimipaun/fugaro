@@ -1,8 +1,10 @@
 package verify
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseJUnitSuites(t *testing.T) {
@@ -47,5 +49,32 @@ func TestParseJUnitSingleSuiteNoClassname(t *testing.T) {
 func TestParseJUnitMalformed(t *testing.T) {
 	if _, err := ParseJUnit(strings.NewReader("<testsuite><testcase")); err == nil {
 		t.Fatal("want an error for malformed XML")
+	}
+}
+
+func TestParseJUnitTimeAndFile(t *testing.T) {
+	cases, err := ParseJUnit(strings.NewReader(`<testsuite>
+  <testcase name="timed" time="1.5" file="a/b_test.py"/>
+  <testcase name="bare"/>
+  <testcase name="junk" time="soon"/>
+  <testcase name="negative" time="-1"/>
+  <testcase name="inf" time="Inf"/>
+  <testcase name="huge" time="1e30"/>
+  <testcase name="nan" time="NaN"/>
+</testsuite>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []TestCase{
+		{ID: "timed", Duration: 1500 * time.Millisecond, File: "a/b_test.py"},
+		{ID: "bare"},
+		{ID: "junk"},
+		{ID: "negative"},
+		{ID: "inf"},
+		{ID: "huge"},
+		{ID: "nan"},
+	}
+	if !slices.Equal(cases, want) {
+		t.Fatalf("cases = %+v, want %+v", cases, want)
 	}
 }

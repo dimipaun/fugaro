@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // MapPath is the committed label map, read from the checkout root.
@@ -52,6 +54,19 @@ func (s Selection) Line() string {
 // anchored so that a name is a whole name.
 func (s Selection) regex() string {
 	return "^(" + strings.Join(s.Tests, "|") + ")$"
+}
+
+// Split cuts a long list into Selections that each fit the -run bounds, for a
+// reader that may not widen to the whole package.
+func (s Selection) Split() []Selection {
+	var out []Selection
+	for start, end := 0, 1; end <= len(s.Tests); end++ {
+		if end == len(s.Tests) || end-start == maxSelected || len(Selection{Tests: s.Tests[start : end+1]}.regex()) > maxRegex {
+			out = append(out, Selection{Package: s.Package, Tests: s.Tests[start:end]})
+			start = end
+		}
+	}
+	return out
 }
 
 // Lines renders a selection, one line per package.
@@ -331,6 +346,30 @@ func testNames(rel string, src []byte) ([]string, bool) {
 		}
 	}
 	return names, true
+}
+
+// TestNames is the names go test reports for a file's top-level tests: its
+// Test, Fuzz and Example functions. Unlike a selection's own list it is for
+// reading results back, so it covers everything a report can name.
+func TestNames(rel string, src []byte) ([]string, error) {
+	f, err := parser.ParseFile(token.NewFileSet(), rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || fn.Name.Name == "TestMain" {
+			continue
+		}
+		for _, prefix := range []string{"Test", "Fuzz", "Example"} {
+			rest, ok := strings.CutPrefix(fn.Name.Name, prefix)
+			if r, _ := utf8.DecodeRuneInString(rest); ok && !unicode.IsLower(r) {
+				names = append(names, fn.Name.Name)
+			}
+		}
+	}
+	return names, nil
 }
 
 // testFunc reports whether a name is one go test runs by name: TestXxx, where

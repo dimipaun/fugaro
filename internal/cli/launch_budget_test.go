@@ -98,7 +98,8 @@ const budgetRun = "20261002-100000-abcd"
 // none of them is a cap, a kill switch or a lease.
 func launchReadIsNotTheBudget(r gcpfake.Request) bool {
 	if strings.HasPrefix(r.Path, "/orchestrator/") {
-		return r.Method == "GET" || r.Method == "PUT"
+		// The registration's own audit lines are appended with a PATCH.
+		return r.Method == "GET" || r.Method == "PUT" || r.Method == "PATCH" && strings.HasSuffix(r.Path, "/audit.json")
 	}
 	if r.Method != "GET" {
 		return false

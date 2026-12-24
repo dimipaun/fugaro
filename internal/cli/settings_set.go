@@ -183,6 +183,11 @@ var settingsGenericKeys = map[string]bool{
 	"pause.min_pause":    true,
 	"pause.max_pause":    true,
 	"pause.on_exhausted": true,
+	// The orchestrator's deadlines, local-only like the pause rows.
+	"orchestrator_deadlines.ready":   true,
+	"orchestrator_deadlines.running": true,
+	"orchestrator_deadlines.review":  true,
+	"orchestrator_deadlines.landing": true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -242,6 +247,9 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.inputs.max_files":                   true,
 	"workflows.*.inputs.max_bytes":                   true,
 	"workflows.*.inputs.max_total_bytes":             true,
+	"workflows.*.test_selection.loop_budget":         true,
+	"workflows.*.test_selection.final_budget":        true,
+	"workflows.*.test_selection.full_ci.workflow":    true,
 	"layer.profiles.*.description":                   true,
 	"layer.profiles.*.base":                          true,
 	"layer.profiles.*.image.node":                    true,
@@ -382,6 +390,7 @@ var settingsGenericKeys = map[string]bool{
 	"crafts.senior-review.max_output_tokens":   true,
 	"crafts.security-review.max_output_tokens": true,
 	"crafts.merge-judge.max_output_tokens":     true,
+	"crafts.test-selector.max_output_tokens":   true,
 }
 
 // settingsGenericPrefixes are the blocks spec §4.4 hands to the generic path
@@ -3332,7 +3341,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		printSettingsDetails(cmd.OutOrStdout(), details)
 		return err
 	}
-	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old)
+	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""), old, newData)
 }
 
 // settingsShownValue is what the What line shows after the arrow: the item a
@@ -3359,6 +3368,38 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
+// pruneTestSelection removes the full_ci and test_selection blocks an unset
+// emptied: an empty test_selection still turns selection on.
+func pruneTestSelection(data []byte, path []string) ([]byte, error) {
+	i := slices.Index(path, "test_selection")
+	if i < 0 {
+		return data, nil
+	}
+	for n := len(path) - 1; n > i; n-- {
+		var doc any
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return data, err
+		}
+		for _, k := range path[:n] {
+			m, ok := doc.(map[string]any)
+			if !ok {
+				return data, nil
+			}
+			if doc, ok = m[k]; !ok {
+				return data, nil
+			}
+		}
+		if m, ok := doc.(map[string]any); doc != nil && (!ok || len(m) > 0) {
+			return data, nil
+		}
+		var err error
+		if data, err = yamledit.RemoveKey(data, path[:n]); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
+}
+
 func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions) error {
 	if err := settingsDryRunFlags(o); err != nil {
 		return err
@@ -3397,6 +3438,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		return err
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
+	if err == nil && yamledit.Changed(old, newData) {
+		newData, err = pruneTestSelection(newData, target.keyPath)
+	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
 	}
@@ -3490,7 +3534,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	if err := gate.recorded(cmd.Context()); err != nil {
 		return err
 	}
-	return settingsChain(cmd, lc, sel, target, row.Key, o, old)
+	return settingsChain(cmd, lc, sel, target, row.Key, o, old, newData)
 }
 
 // settingsChain is what a settings write owes once its change has landed
@@ -3515,13 +3559,13 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 // A checkout's `fugaro.yaml` is the one target that owes nothing and says so
 // (D1564): the branch's merge is what makes it live, no step of this machine's
 // can run before it, and nothing is pending.
-func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, before []byte) error {
-	return settingsChainDetails(cmd, lc, sel, target, key, o, "", before)
+func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, before, wrote []byte) error {
+	return settingsChainDetails(cmd, lc, sel, target, key, o, "", before, wrote)
 }
 
 // settingsChainDetails is settingsChain for a write that collected its detail
 // lines: the hook takes them, and every path that does not reach it prints them.
-func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, details string, before []byte) error {
+func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, details string, before, wrote []byte) error {
 	out := cmd.OutOrStdout()
 	if target.layer == settingsLayerRepo {
 		fmt.Fprint(out, details)
@@ -3565,7 +3609,7 @@ func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.
 		applyKeptLine(out, steps)
 		return nil
 	}
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer), Details: details, Before: before}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer), Details: details, Before: before, After: wrote}); err != nil {
 		// The steps stay queued, and the hook's own sentence says what
 		// happened: the change is saved and it is not live. Its wording is the
 		// contract's one helper (afterWriteNotLive, D2614), which every other

@@ -275,6 +275,7 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 			}
 			return dbErr(lc, err, true)
 		}
+		logPersonWrite(cmd, db, id, node.Path(), s, next, p)
 	}
 	items, unapproved := planImportItems(next, ids)
 	w := cmd.OutOrStdout()
@@ -389,6 +390,7 @@ func runOrchestratorDumpImport(cmd *cobra.Command, o *orchestratorImportOptions)
 		}
 		return dbErr(t.lc, err, true)
 	}
+	logPersonWrite(cmd, t.db, t.id, t.node.Path(), s, next, p)
 	w := cmd.OutOrStdout()
 	if o.json {
 		return writeJSON(w, orchestratorPatchDoc{

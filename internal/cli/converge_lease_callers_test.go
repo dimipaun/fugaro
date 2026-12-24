@@ -61,14 +61,14 @@ func TestChainApplyTakesTheLeaseByItsSteps(t *testing.T) {
 	cmd.SetContext(t.Context())
 
 	rules := []apply.Change{{Kind: apply.Resource, Key: apply.ResourceRepo}}
-	err = chainApply(t.Context(), cmd, lc, sel, "settings set", rules, nil, false)
+	err = chainApply(t.Context(), cmd, lc, sel, "settings set", rules, nil, nil, false)
 	if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
 		t.Errorf("a chain owing a converge step beside an update ended %v", err)
 	}
 	// The catalog build runs ahead of the stage loop, so only the door's own
 	// lease keeps it from running beside the update: its step stays owed.
 	catalog := []apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}
-	err = chainApply(t.Context(), cmd, lc, sel, "settings set", catalog, nil, false)
+	err = chainApply(t.Context(), cmd, lc, sel, "settings set", catalog, nil, nil, false)
 	if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
 		t.Errorf("a chain owing a catalog build beside an update ended %v", err)
 	}
@@ -76,7 +76,7 @@ func TestChainApplyTakesTheLeaseByItsSteps(t *testing.T) {
 		t.Errorf("the catalog build left the record: %v", record(t).Names())
 	}
 	policy := []apply.Change{{Kind: apply.Setting, Key: "orchestrator.max_running"}}
-	if err := chainApply(t.Context(), cmd, lc, sel, "settings set", policy, nil, false); err != nil {
+	if err := chainApply(t.Context(), cmd, lc, sel, "settings set", policy, nil, nil, false); err != nil {
 		t.Errorf("a publish-only chain was refused: %v", err)
 	}
 	if holder, _, ok := leaseOf(t, r); !ok || holder != heldBy {

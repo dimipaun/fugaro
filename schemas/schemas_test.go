@@ -366,6 +366,7 @@ func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
 		{"agent.crafts.review.model", fmt.Sprintf(craft, "review"), fmt.Sprintf(craftNoModel, "review")},
 		{"agent.crafts.security-review.model", fmt.Sprintf(craft, "security-review"), fmt.Sprintf(craftNoModel, "security-review")},
 		{"agent.crafts.senior-review.model", fmt.Sprintf(craft, "senior-review"), fmt.Sprintf(craftNoModel, "senior-review")},
+		{"agent.crafts.test-selector.model", fmt.Sprintf(craft, "test-selector"), fmt.Sprintf(craftNoModel, "test-selector")},
 		{"agent.levels.l1.model", fmt.Sprintf(level, "l1"), fmt.Sprintf(levelNoModel, "l1")},
 		{"agent.levels.l2.model", fmt.Sprintf(level, "l2"), fmt.Sprintf(levelNoModel, "l2")},
 		{"agent.levels.l3.model", fmt.Sprintf(level, "l3"), fmt.Sprintf(levelNoModel, "l3")},

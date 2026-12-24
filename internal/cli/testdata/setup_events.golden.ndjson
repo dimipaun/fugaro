@@ -24,7 +24,7 @@
 {"type":"stage","name":"checkout","state":"skipped","detail":"a development build has no release to refresh to","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]}
 {"type":"stage","name":"catalog-images","state":"skipped","detail":"no catalog image to rebuild","after":"","undone":false,"repos":[]}
-{"type":"stage","name":"effort-publish","state":"skipped","detail":"no craft effort or output limit in the local config","after":"","undone":false,"repos":[]}
+{"type":"stage","name":"effort-publish","state":"skipped","detail":"no craft effort, output limit or test selector craft in the local config","after":"","undone":false,"repos":[]}
 {"type":"done","exit_code":0}
 {"type":"step","stage":"preflight","name":"preflight","detail":""}
 {"type":"heartbeat"}

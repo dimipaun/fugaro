@@ -1378,7 +1378,7 @@ func dropEngineCraftKeys(d map[string]any, prefix string) []IgnoredKeyNote {
 // so no reader of the struct meets a value the layer was not allowed to write.
 func clearLocalCraftKeys(d *LayerDefaults) {
 	c := &d.Agent.Crafts
-	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge} {
+	for _, cr := range []*Craft{&c.Coder, &c.Review, &c.SeniorReview, &c.SecurityReview, &c.MergeJudge, &c.TestSelector} {
 		cr.Effort, cr.MaxOutputTokens = "", 0
 	}
 	for _, e := range d.Engines {

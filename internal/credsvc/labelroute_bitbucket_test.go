@@ -4,8 +4,8 @@ package credsvc
 // properties these tests hold are the ones that half's design turns on:
 //
 //   - the host: the repository the call names is resolved against the two
-//     inventories, and a name BOTH hold is refused rather than resolved by
-//     precedence (TestAmbiguousRepositoryRefused, labelHostOf);
+//     inventories, and a name BOTH hold is settled by the App ID
+//     (TestLabelHostByAppID, TestLabelHostEmptyAppIDIsBitbucket, labelHostOf);
 //   - the App ID: a Bitbucket call names none and one that carries one is
 //     refused, which is what lets an installation with Bitbucket alone ask for
 //     the read at all (TestBitbucketGetRefusesAnAppID);
@@ -349,85 +349,6 @@ func (s *svc) bitbucketCall(t *testing.T, body string, mutate ...func(*http.Requ
 func (s *svc) bitbucketGet(t *testing.T, number int, mutate ...func(*http.Request)) (*http.Response, []byte) {
 	t.Helper()
 	return s.bitbucketCall(t, bitbucketLabelBody(testBitbucketRepo, creds.LabelActionGet, number, "", ""), mutate...)
-}
-
-// ---------------------------------------------------------------------------
-// The host
-// ---------------------------------------------------------------------------
-
-// TestAmbiguousRepositoryRefused: a name the project admits on BOTH hosts is
-// refused rather than resolved by precedence.
-//
-// The host is what the name cannot say: "acme/shared" is two canonical
-// repositories — github/acme/shared and bitbucket/acme/shared — and the project's
-// allow_repos may admit either, both or neither (D3741). A route that preferred
-// one would answer a read of the OTHER host's pull request — another
-// repository's state, silently — and the refusal is the only answer that cannot
-// be wrong.
-//
-// It is taken before the rate, the bundle and the mint: an ambiguous name is a
-// call this service cannot address, so no credential is read for it and neither
-// host is reached.
-func TestAmbiguousRepositoryRefused(t *testing.T) {
-	const shared = "acme/shared"
-	s, f := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
-		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(
-			"github/"+shared, "bitbucket/"+shared, testCanonical(t, testBitbucketRepo)))
-	})
-	resp, body := s.bitbucketCall(t, bitbucketLabelBody(shared, creds.LabelActionGet, 7, "", ""))
-	if resp.StatusCode != StatusRequestRefused {
-		t.Fatalf("an ambiguous repository was answered %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
-	}
-	e := refusal(t, resp.StatusCode, body)
-	if e.Error != ErrorRequestRefused {
-		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorRequestRefused, e.Message)
-	}
-	if !strings.Contains(e.Message, ErrLabelAmbiguousRepository.Error()) {
-		t.Errorf("the refusal is %q, want it to name the ambiguity (%q)", e.Message, ErrLabelAmbiguousRepository.Error())
-	}
-	if n := f.count(); n != 0 {
-		t.Errorf("an ambiguous repository reached Bitbucket %d times, want none: %+v", n, f.calls())
-	}
-	if n := len(s.auditLines(t)); n != 1 {
-		t.Errorf("the refused call wrote %d audit lines, want exactly one", n)
-	}
-
-	// A name ONE inventory holds is not ambiguous, and the same call reaches
-	// the host that holds it: the case above would also pass on a route that
-	// refused every repository.
-	resp, body = s.bitbucketGet(t, 7)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the fixture's own Bitbucket repository was refused: HTTP %d %s", resp.StatusCode, body)
-	}
-}
-
-// TestWildcardPolicyRefusesEveryNameAsAmbiguous: an allow_repos wildcard admits
-// both spellings of every name, and nothing breaks that tie any more (T8, R1).
-//
-// "*" is ValidPattern's "allow every repository", so every call reaches
-// labelHostOf with both spellings admitted. The installation's table is what
-// named the host in phase 1 and is gone, so a wildcard policy leaves every label
-// call ambiguous and the refusal is the only answer that cannot be wrong.
-func TestWildcardPolicyRefusesEveryNameAsAmbiguous(t *testing.T) {
-	s, _ := bitbucketLabelSvcWith(t, func(s *svc, _ *Config) {
-		// The project's own allow-list carries the wildcard; an ACCOUNT's list
-		// cannot (Decode refuses one there, D3), so the accounts name the
-		// fixture's repositories exactly, as every other fixture does.
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
-			`["*"]`,
-			`"default": {"allow_repos": ["`+testRepo+`"]},
-				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-	})
-
-	for _, repo := range []string{testBitbucketRepo, "acme/shared"} {
-		resp, body := s.bitbucketCall(t, bitbucketLabelBody(repo, creds.LabelActionGet, 7, "", ""))
-		if resp.StatusCode != StatusRequestRefused {
-			t.Fatalf("%s was answered %d under a wildcard policy, want %d: %s", repo, resp.StatusCode, StatusRequestRefused, body)
-		}
-		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrLabelAmbiguousRepository.Error()) {
-			t.Errorf("the refusal is %q, want it to name the ambiguity (%q)", e.Message, ErrLabelAmbiguousRepository.Error())
-		}
-	}
 }
 
 // ---------------------------------------------------------------------------

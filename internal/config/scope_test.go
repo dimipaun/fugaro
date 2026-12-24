@@ -199,7 +199,9 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"agent.crafts.security-review.model":  InProject,
 		"agent.crafts.security-review.access": InRepo,
 		"agent.crafts.merge-judge.model":      InProject,
+		"agent.crafts.test-selector.model":    InProject,
 		"agent.crafts.merge-judge.access":     InRepo,
+		"agent.crafts.test-selector.access":   InRepo,
 		// The retired grades' models stay lifted keys (D4577).
 		"model_grades.strong.model":        InNoLayer,
 		"model_grades.strongest.model":     InNoLayer,
@@ -329,7 +331,11 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.inputs.max_files":       InProfile | InRepo,
 		"workflows.*.inputs.max_bytes":       InProfile | InRepo,
 		"workflows.*.inputs.max_total_bytes": InProfile | InRepo,
-		"workflows.*.needs":                  InRepo,
+
+		"workflows.*.test_selection.loop_budget":      InRepo,
+		"workflows.*.test_selection.final_budget":     InRepo,
+		"workflows.*.test_selection.full_ci.workflow": InRepo,
+		"workflows.*.needs":                           InRepo,
 		// A repository's ask for an A/B reviewer arm (O12, the owner's ruling
 		// of 2026-11-16): the repository's own file, as workflows.*.needs
 		// beside it is, and for its reason.

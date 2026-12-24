@@ -7991,6 +7991,7 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 		`rec\.Warning = "([^"]*)"`), []string{
 		tsConst(t, scrub, "VERIFY_WARNING_PREFIX"),
 		tsConst(t, scrub, "VERIFY_WARNING_NO_REPORTS"),
+		tsConst(t, scrub, "VERIFY_WARNING_NONE_SELECTED"),
 	})
 	sameSet(t, "verify clean-tree note", sourceValues(t, "internal/verify/verify.go", verifyGo,
 		"s \\+= \"; ([^\"]*)\"\n\t}\n\treturn s"), []string{tsConst(t, scrub, "VERIFY_CLEAN_TREE")})

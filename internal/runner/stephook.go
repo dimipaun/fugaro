@@ -39,10 +39,16 @@ type StepCall struct {
 	// MaxTokens bounds the reply. A call that asks for more than the run's
 	// own stage limit is refused by the gateway, as a stage's would be.
 	MaxTokens int64
+	// Effort is the reasoning effort, "" for the model's own.
+	Effort string
 }
 
 // StepAnswer is the model's reply: the assistant's text, joined.
-type StepAnswer struct{ Text string }
+type StepAnswer struct {
+	Text string
+	// USD and NotionalUSD are what a side call cost, set on a failure too.
+	USD, NotionalUSD float64
+}
 
 // StepFunc is what a registered step is: the whole of its kind's work, given
 // the run's own machinery and nothing of the repository.
@@ -153,8 +159,10 @@ func (r *run) runEvaluateMode(ctx context.Context) {
 			Slug:  r.d.Store.Slug(),
 			Store: r.d.Store,
 			AB:    r.ab,
-			Call:  r.DirectCall,
-			Log:   r.d.Log,
+			Call: func(ctx context.Context, req StepCall) (StepAnswer, error) {
+				return r.DirectCall(ctx, evaluateStage, req)
+			},
+			Log: r.d.Log,
 		})
 		r.rec.Stages = append(r.rec.Stages, r.stepTiming(string(kind), started))
 	}

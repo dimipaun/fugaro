@@ -152,6 +152,7 @@ func (c *Config) Shared() *Config {
 	// their own run. It travels to the policy node instead, which the runner
 	// and the credentials service read.
 	s.Pause = nil
+	s.OrchestratorDeadlines = nil
 	s.ProjectSecrets = nil
 	s.WorkflowSecrets = nil
 	// BitbucketAPIRoots is the owner's policy as well, and it travels the same

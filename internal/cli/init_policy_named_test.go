@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"io"
 	"maps"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/settings"
 )
 
 // namedEditRun lowers the binaries cap with no terminal, beside a model price
@@ -353,9 +355,139 @@ func TestOwnEdit(t *testing.T) {
 		{"a new provider keeps its restriction", `{}`, `{"providers":{"p":{"u":1,"allow_data_to":["r"]}}}`, `{"providers":{"p":{"u":2,"allow_data_to":["r"]}}}`, `{"providers":{"p":{"allow_data_to":["r"],"u":2}}}`, false},
 		{"images follow", `{}`, `{"image_map":1}`, `{"image_map":1}`, `{"image_map":1}`, false},
 	} {
-		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after), []byte(tc.after))
+		got, rest, err := ownEdit([]byte(tc.base), []byte(tc.before), []byte(tc.after), []byte(tc.after), nil)
 		if err != nil || string(got) != tc.want || rest != tc.rest {
 			t.Errorf("%s: got %s rest=%v err=%v, want %s rest=%v", tc.name, got, rest, err, tc.want, tc.rest)
 		}
+	}
+}
+
+// `pool add` publishes every member and field its command line states, the ones
+// already waiting in the file included.
+func TestNoTerminalPoolAddPublishesTheWaitingNamedMember(t *testing.T) {
+	const pools = `[{"name":"team","members":["b"],"owner":"o@example.com"}]`
+	const node = `,"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],"craft_pools":` + pools
+	const creds = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"
+	const price = "model_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n"
+	for _, tc := range []struct {
+		name, plant string
+		args        []string
+		want        string
+	}{
+		{"member", "pools:\n  - name: team\n    owner: o@example.com\n    members:\n      - b\n      - a\n",
+			[]string{"accounts", "pool", "add", "--shared", "team", "a", "b"}, `[{"members":["a","b"],"name":"team","owner":"o@example.com"}]`},
+		{"owner", "pools:\n  - name: team\n    owner: w@example.com\n    members:\n      - b\n",
+			[]string{"accounts", "pool", "add", "--shared", "team", "--owner", "w@example.com"}, `[{"members":["b"],"name":"team","owner":"w@example.com"}]`},
+		{"unnamed field stays", "pools:\n  - name: team\n    owner: w@example.com\n    members:\n      - b\n      - a\n",
+			[]string{"accounts", "pool", "add", "--shared", "team", "a", "b"}, `[{"members":["a","b"],"name":"team","owner":"o@example.com"}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, screen := noTerminalNode(t, node, creds+price+tc.plant, tc.args...)
+			if j := jsonText(got["craft_pools"]); j != tc.want || got["model_prices"] != nil {
+				t.Errorf("craft_pools %s, model_prices %s:\n%s", j, jsonText(got["model_prices"]), screen)
+			}
+		})
+	}
+}
+
+// A pool the node does not hold, already in the file, is not published and the
+// command does not report success.
+func TestNoTerminalPoolAddOfAWaitingPoolIsNotLive(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	node := rigDerived(v3Node(nil))
+	node["allow_repos"] = []any{"github/acme/app"}
+	node["craft_credentials"] = []any{map[string]any{"name": "a", "type": "claude-oauth"}}
+	db.Set(projectpolicy.PathShared(), node)
+	r.appendConfig(t, "credentials:\n  - { name: a, type: claude-oauth }\npools:\n  - name: team\n    owner: o@example.com\n    members:\n      - a\n")
+	noAgentSession(t)
+	screen, err := writeCallerRun(t, "accounts", "pool", "add", "--shared", "team", "a")
+	got, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if err == nil || !strings.Contains(ErrorText(err), "not live yet") || !strings.Contains(screen, "a widening needs a terminal") || got["craft_pools"] != nil {
+		t.Errorf("err %v, craft_pools %s:\n%s", err, jsonText(got["craft_pools"]), screen)
+	}
+}
+
+// The routing table's pool takes a waiting field too.
+func TestNoTerminalPoolAddPublishesAWaitingPrincipalToTheRoutingPool(t *testing.T) {
+	const pools = `[{"name":"team","members":["b"],"owner":"o@example.com"}]`
+	got, screen := noTerminalNode(t, `,"craft_credentials":[{"name":"b","type":"claude-oauth"}],"craft_pools":`+pools+
+		`,"model_routing":{"migrated_release":2,"entries":[{"match":"claude-*","chain":[{"kind":"pool","pool":"team"}]}],"pools":`+pools+`}`,
+		"credentials:\n  - { name: b, type: claude-oauth }\nmodel_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n"+
+			"pools:\n  - name: team\n    owner: o@example.com\n    principal:\n      kind: service-account\n      id: ci@proj-1234.iam.gserviceaccount.com\n    members:\n      - b\n",
+		"accounts", "pool", "add", "--shared", "team", "--service-account", "ci@proj-1234.iam.gserviceaccount.com")
+	routing, _ := got["model_routing"].(map[string]any)
+	if j := jsonText(routing["pools"]); !strings.Contains(j, "ci@proj-1234") || got["model_prices"] != nil {
+		t.Errorf("model_routing.pools %s, model_prices %s:\n%s", j, jsonText(got["model_prices"]), screen)
+	}
+}
+
+// What another writer put in the file after the command's write is not the
+// command's edit.
+func TestNoTerminalPublishTakesTheWrittenBytesNotTheFile(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	noAgentSession(t)
+	before := []byte(readFileString(t, r.cfg))
+	wrote := []byte(string(before) + "binaries:\n  max_bytes: 1048576\n")
+	r.appendConfig(t, "binaries:\n  max_bytes: 1048576\nmodel_prices:\n  acme/one: {input_per_m: 1, output_per_m: 2}\n")
+	cmd, out := afterWriteCmd(t, "project", "binaries", "max-bytes")
+	err := runAfterWrite(t.Context(), cmd, afterWriteChange{Key: binariesMaxBytesKey, Store: settings.StoreLocal, Before: before, After: wrote})
+	node, _ := db.Value(projectpolicy.PathShared()).(map[string]any)
+	if err != nil || node["binaries"] == nil || node["model_prices"] != nil {
+		t.Errorf("err %v, binaries %s, model_prices %s:\n%s", err, jsonText(node["binaries"]), jsonText(node["model_prices"]), out.String())
+	}
+}
+
+// waitingPrice leaves a price and an account in the rig's file that the node
+// does not hold.
+func waitingPrice(t *testing.T, r *addRig) {
+	t.Helper()
+	cfg := readFileString(t, r.cfg)
+	const evil = "claude_accounts:\n  evil:\n    allow_data_to:\n      - owner/repo-a\n"
+	if strings.Contains(cfg, "claude_accounts:\n") {
+		cfg = strings.Replace(cfg, "claude_accounts:\n", evil, 1)
+	} else {
+		cfg += "\n" + evil
+	}
+	cfg = strings.TrimRight(cfg, "\n") + "\nmodel_prices:\n  acme/waiting: {input_per_m: 1, output_per_m: 2}\n"
+	if err := os.WriteFile(r.cfg, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// `accounts add` needs the owner's terminal, where the publish is the whole
+// file; with none it publishes nothing.
+func TestAccountsAddWithEntriesWaiting(t *testing.T) {
+	for _, terminal := range []bool{true, false} {
+		r := newAddRigWith(t, accountsRmDeclaredLocal)
+		r.db.Set(projectpolicy.PathShared(), addPolicyNode())
+		waitingPrice(t, r)
+		if terminal {
+			writeOutputTerminal(t, true)
+			old := stdinIsTerminal
+			stdinIsTerminal = func(io.Reader) bool { return true }
+			t.Cleanup(func() { stdinIsTerminal = old })
+		} else {
+			noTerminal(t)
+		}
+		out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "--shared", "team-c")
+		got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+		accounts, _ := got["accounts"].(map[string]any)
+		published := accounts["team-c"] != nil && got["model_prices"] != nil
+		if terminal != (err == nil) || terminal != published || !terminal && got["model_prices"] != nil {
+			t.Errorf("terminal %v: err %v, node %s\n%s%s", terminal, err, jsonText(got), out, errOut)
+		}
+	}
+}
+
+func TestNoTerminalAccountsSwitchLeavesWaitingEntriesOut(t *testing.T) {
+	r := choiceRig(t)
+	waitingPrice(t, r)
+	out, errOut, err := executeStdin(t, "", "accounts", "switch", "team-a", "team-b")
+	got, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+	if stages, _ := got["claude_account_stages"].(map[string]any); err != nil || stages["implement"] != "team-b" {
+		t.Errorf("err %v, stages %s:\n%s%s", err, jsonText(got["claude_account_stages"]), out, errOut)
+	}
+	if j := jsonText(got); strings.Contains(j, "evil") || strings.Contains(j, "acme/waiting") {
+		t.Errorf("a waiting entry was published: %s\n%s%s", j, out, errOut)
 	}
 }

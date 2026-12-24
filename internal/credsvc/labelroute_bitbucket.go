@@ -14,11 +14,11 @@ package credsvc
 //
 // Four things are the whole of this half's design:
 //
-//   - The repository's HOST is decided here, and never stated by the caller
+//   - The repository's HOST is decided here, from the project's policy
 //     (labelHostOf): the name the call carries is resolved against the GitHub
 //     inventory and then the Bitbucket one, because the two inventories are two
-//     slugs of one table and a name may be held by both. A name both resolve is
-//     refused as ambiguous rather than guessed at, and a name neither resolves
+//     slugs of one table and a name may be held by both. The App ID settles a
+//     name both resolve, and a name neither resolves
 //     is refused as unknown — the daemon sends "owner/name" and the service, not
 //     the daemon, is what knows which host that is.
 //   - The token is the bundle's own, chosen by the Bitbucket proxy's selection
@@ -49,22 +49,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 )
 
-// The two refusals this half adds to the route's own.
-var (
-	// ErrLabelAmbiguousRepository is a repository name whose host cannot be
-	// resolved: the project's policy admits it under both spellings and the
-	// installation's table does not hold it on one host alone. It is refused
-	// rather than resolved in either direction: the two readings are two
-	// different repositories — one GitHub's and one Bitbucket's — and this
-	// service would otherwise be deciding, from a name it cannot see the host
-	// of, which of them a caller meant.
-	ErrLabelAmbiguousRepository = errors.New("credsvc: the repository is admitted under both hosts, and neither the project's policy nor the installation's table says which")
-	// ErrLabelBitbucket is bitbucket.org refusing the pull request read, or the
-	// call to it failing. It is ErrLabelGitHub's counterpart, and like it the
-	// host's own text reaches neither a caller nor a log line: the request that
-	// failed carried an access token.
-	ErrLabelBitbucket = errors.New("credsvc: bitbucket.org did not answer the label call")
-)
+// ErrLabelBitbucket is bitbucket.org refusing the pull request read, or the
+// call to it failing. It is ErrLabelGitHub's counterpart, and like it the
+// host's own text reaches neither a caller nor a log line: the request that
+// failed carried an access token.
+var ErrLabelBitbucket = errors.New("credsvc: bitbucket.org did not answer the label call")
 
 // labelHost is one repository's host as this route resolved it: the slug the
 // line is keyed by, which host it is, and the two path segments that host's API
@@ -87,21 +76,18 @@ type labelHost struct {
 // The repository is spelled "owner/name", and the same text is a candidate on
 // both hosts: the two canonical spellings differ only by the provider's kind, so
 // each is put to the project's published policy with AdmitRepo and the answer is
-// which host this repository is. Both spellings are put to it every time. A name
-// the policy admits under both is not resolved — a wildcard allow_repos entry
-// admits every repository without saying which host one is on — and it is
-// refused by name (ErrLabelAmbiguousRepository): the installation's table broke
-// that tie in phase 1 and is gone (T8, R1), and a rule that preferred one host
-// where nothing names it would be a rule a caller could not see, whose wrong
-// answer is a read of another repository's pull request. A name the policy
-// admits under neither is refused as unknown (ErrLabelUnknownRepository, the
-// reading the GitHub read mint gives the same name).
+// which host this repository is. A name the policy admits under both (a wildcard
+// allow_repos entry admits every one) is settled by the call's App ID: a call
+// that names one is a GitHub call and a call that names none is a Bitbucket one,
+// which is what the client means by each. A name the policy admits under neither
+// is refused as unknown (ErrLabelUnknownRepository, the reading the GitHub read
+// mint gives the same name).
 //
 // A project with no published policy serves nothing (T8, R5): the table was the
 // phase-1 fallback and is gone, so every name is unknown. The policy is read
 // once, so an unreadable policy is answered as unavailable (R3, ScopeFault)
 // rather than as a refusal of the caller's name.
-func (s *Server) labelHostOf(ctx context.Context, policy PolicyReader, repo string) (labelHost, error) {
+func (s *Server) labelHostOf(ctx context.Context, policy PolicyReader, repo, appID string) (labelHost, error) {
 	p, err := bodyRepoPolicy(ctx, policy)
 	if err != nil {
 		return labelHost{}, err
@@ -116,9 +102,7 @@ func (s *Server) labelHostOf(ctx context.Context, policy PolicyReader, repo stri
 		}
 	}
 	switch {
-	case ghAdmitted && bbAdmitted:
-		return labelHost{}, ErrLabelAmbiguousRepository
-	case ghAdmitted:
+	case ghAdmitted && (!bbAdmitted || appID != ""):
 		return labelHost{slug: gh.slug, owner: gh.owner, name: gh.name}, nil
 	case bbAdmitted:
 		return labelHost{slug: bb.slug, bitbucket: true, owner: bb.owner, name: bb.name}, nil
@@ -186,12 +170,12 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	credential := labelCredential(true)
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonBundleUnreadable, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
 	shared, found, err := s.cfg.Policy.Shared(ctx)
 	if err != nil || !found {
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the project's published policy could not be read")
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonPolicyUnreadable, StatusUnavailable, ErrorStateUnavailable, "the project's published policy could not be read")
 		return
 	}
 	repo, _ := bodyRepoOf(gitprov.KindBitbucket, call.req.Repository)
@@ -200,10 +184,10 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	if err != nil {
 		var refusal *bbtokens.Refusal
 		if errors.As(err, &refusal) {
-			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
+			s.refuseLabel(ctx, w, caller, host.slug, credential, reasonNoToken, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
 			return
 		}
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonStateUnreadable, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
 		return
 	}
 	credential = string(name)
@@ -212,13 +196,13 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 	})
 	if err != nil {
 		s.log.Warn("credsvc: the Bitbucket provider for a label read could not be built", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonUpstream, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
 		return
 	}
 	info, err := provider.PullRequest(ctx, call.req.Number)
 	if err != nil {
 		s.log.Warn("credsvc: the Bitbucket pull request of a label read could not be read", "purpose", purpose, "credential", credential, "repository", host.slug)
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrLabelBitbucket.Error())
+		s.refuseLabelUpstream(ctx, w, caller, host.slug, credential, ErrLabelBitbucket.Error(), err)
 		return
 	}
 	// No labels, and the field is present and empty rather than absent: "this

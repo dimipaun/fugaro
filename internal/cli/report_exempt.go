@@ -193,6 +193,7 @@ var exemptListings = map[string]exemptListing{
 	"models ls":                {"a listing: the project's routes, its models and what each repository runs", true},
 	"models search":            {"a listing: the models the built-in price catalog and the Claude table know", true},
 	"orchestrator events":      {"a listing: the orchestrator's audit log, as a table or a document", true},
+	"orchestrator health":      {"a listing: whether the orchestrator is healthy, as text or a document", true},
 	"orchestrator ls":          {"a listing: the installation's orchestrators, as a table or a document", true},
 	"orchestrator state":       {"a listing: the generated summary of the orchestrator's live node", true},
 	"orchestrator status":      {"a listing: the login unit's file, and whether it is this release's template, printed whole", false},
@@ -245,6 +246,8 @@ var exemptListings = map[string]exemptListing{
 // commands a later task moves onto the reporter, and the reason says so rather
 // than hiding them behind the word "listing".
 var exemptAnswers = map[string]string{
+	"tests filter":               "prints the go test package and -run lines a test command reads",
+	"tests report":               "prints one period's test selection figures: the answer itself, as text or a document under --json",
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
 	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
@@ -289,6 +292,7 @@ var exemptAnswers = map[string]string{
 	"models provider set":        "writes the leaves of one providers entry, and prints what the entry carries now",
 	"models rm":                  "drops the claim, the price and the allow-list entry, and prints what it dropped",
 	"models use":                 "writes one repository's own config in its working tree, and prints the line it wrote",
+	"orchestrator breaker reset": "asks the daemon to probe one breaker again, and prints one line",
 	"orchestrator compact":       "shrinks the state node by its own retention and prints one line naming what left and the bytes freed",
 	"orchestrator import":        "lands a plan's graph into the plan's node, or the one-time session dump into the state, and prints what it wrote and what the person is left to approve",
 	"orchestrator install":       "writes the login unit that runs the daemon, printing its own account by hand",

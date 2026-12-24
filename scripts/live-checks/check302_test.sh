@@ -487,17 +487,17 @@ write_log() { # dir mode
   case "$2" in
   fresh)
     cat >"$1/daemon.log" <<'LOG'
-orchestrator sandbox302: driving it as the-owners-macbook, one cycle every 30s
-orchestrator sandbox302: idle (0 folded, 0 carried)
-orchestrator sandbox302: started (1 folded, 1 carried)
-run-finished run-aaa: the pull request is ready — https://example.test/acme/app/pull/12
-orchestrator sandbox302: idle (0 folded, 0 carried)
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: driving it as the-owners-macbook, one cycle every 30s
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: cycle: idle (0 folded, 0 carried, 0 skipped, 0 judged)
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: cycle: started (1 folded, 1 carried, 0 skipped, 0 judged)
+2026-12-24T10:00:00Z sandbox302: run-finished run-aaa: the pull request is ready — https://example.test/acme/app/pull/12
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: cycle: idle (0 folded, 0 carried, 0 skipped, 0 judged)
 LOG
     ;;
   quiet)
     cat >"$1/daemon.log" <<'LOG'
-orchestrator sandbox302: driving it as the-owners-macbook, one cycle every 30s
-orchestrator sandbox302: idle (0 folded, 0 carried)
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: driving it as the-owners-macbook, one cycle every 30s
+2026-12-24T10:00:00Z sandbox302: orchestrator sandbox302: cycle: idle (0 folded, 0 carried, 0 skipped, 0 judged)
 LOG
     ;;
   esac
@@ -1373,7 +1373,7 @@ case_the_notification_reading_catches_a_blind_script() {
   python3 - "$script" "$copy" <<'MUTATE'
 import sys
 src = open(sys.argv[1], encoding="utf-8").read()
-old = "  grep -E '^(run-finished|decision-needed) ' \"$1\""
+old = "  grep -E '^([^ ]+ [^:]+: )?(run-finished|decision-needed) ' \"$1\""
 new = "  grep -E '^' \"$1\""
 if src.count(old) != 1:
     raise SystemExit("the mutation found %d places to blind" % src.count(old))

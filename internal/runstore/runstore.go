@@ -171,8 +171,8 @@ type Halt struct {
 	// 2026-11-13) and the reason a launcher needs it: a workspace's refusal
 	// reaches a member's run as the same budget_unavailable/run halt a
 	// member's own credentials-service outage writes, so a daemon reading
-	// records alone cannot tell them apart, counts the refusal as one of an
-	// item's ordinary attempts, and trips its breaker only after three. It
+	// records alone cannot tell them apart, and counts the refusal as one of an
+	// item's ordinary attempts. It
 	// says who refused and never why the run stopped — Reason, Scope and
 	// Detail keep exactly what they said before this field existed, so a run
 	// refused by a workspace stops where it always stopped and only its

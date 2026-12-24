@@ -157,7 +157,7 @@ func TestBumpSkips(t *testing.T) {
 		"kill switch":    {tick: func(h *harness) { h.tick.Caps.KillSwitch = true }},
 		"claimed":        {tick: func(h *harness) { h.tick.Claims = heldElsewhere{} }},
 		"paused": {state: func(s *orchestrator.State) {
-			s.Decisions = append(s.Decisions, orchestrator.Decision{ID: orchestrator.BreakerDecisionID + "-1", Question: "go on?", WaitingOn: orchestrator.OnPerson, At: bumpNow})
+			s.Decisions = append(s.Decisions, orchestrator.Decision{ID: orchestrator.WorkspaceDecisionID + "-1", Question: "go on?", WaitingOn: orchestrator.OnPerson, At: bumpNow})
 		}},
 	} {
 		s := bumpState(t, bumpNow, 1)

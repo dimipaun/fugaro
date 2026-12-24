@@ -178,6 +178,7 @@ type policyMigration struct {
 	// agent session (#5928).
 	before, after []byte
 	named         bool
+	pool          *namedPool
 	// partial is set where the write was narrowed to that edit, so the node
 	// does not state all the config does.
 	partial bool
