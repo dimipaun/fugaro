@@ -58,7 +58,7 @@ terraform fmt -check -recursive deploy/terraform # CI's terraform job starts her
 - `website/`: `npm run check` (build plus every test, ~7 min).
 - `mobile/` and `shared/`: `npm test`. Neither runs in CI until `docs/pending-workflows/shared-tests.yml` is copied in.
 
-CI runs on pushes to `main` only, not on PRs (`.github/workflows/ci.yml`; see CONTRIBUTING.md); run it on your branch with `gh workflow run ci --ref <branch>`.
+CI runs on dispatch and nightly only, never on a push or a PR (`.github/workflows/ci.yml`; see CONTRIBUTING.md); run it on your branch with `gh workflow run ci --ref <branch>`.
 
 ## Architecture
 
@@ -95,7 +95,7 @@ CI runs on pushes to `main` only, not on PRs (`.github/workflows/ci.yml`; see CO
 - **Cost caps live in config, not in a brief.** A stage the gateway prices carries no `--max-budget-usd` at all, because Claude Code's own cost figure misprices a non-Anthropic model by roughly 25x; `agent.max_budget_usd` therefore never stops a provider coder, and "$5 hard cap" wording in a brief means nothing. Say the gateway enforces the cap and to stop only on its refusal.
 - **Read `git status --short` and `git diff --stat` before every commit,** and `git add <paths>` rather than `-A`. On macOS use `perl -pi -e`, never `sed -i -E`: BSD sed writes `*-E` backup files that get committed.
 - **After a failed conflict resolution, push nothing.** Resolve per file, then `git grep -q '^<<<<<<< '` must find nothing and the targeted tests must pass before the push; never put `gh pr merge` in the same command line as an unchecked test.
-- **Launch cloud runs only while `main`'s CI is green.** CI runs on dispatch only (`gh workflow run ci --ref main`); on a red `main` every run inherits the failing tests and ends a draft, so fix `main` first.
+- **Launch cloud runs only while `main`'s CI is green.** CI runs on dispatch and nightly only (`gh workflow run ci --ref main`); on a red `main` every run inherits the failing tests and ends a draft, so fix `main` first.
 - **Independent components ignore what they do not know.** A reader of a document that a separately deployed binary wrote (credentials bundle, task, policy node, project layer, run record, pause record) skips an unknown key or field and refuses only a known field with a bad value; it never refuses the whole document for one key. Strict decoding (`DisallowUnknownFields`, `KnownFields`) is for a file one binary owns end to end, a user's typed `fugaro.yaml`, and a security allow-list or mark that must fail closed; every other strict decode carries a comment naming its writer and why that writer can never be newer than its reader.
 - **A writer never judges a reader's release.** No `*Since` gate, image-tag read or "refuse until `fugaro update`" for a reader that would merely ignore the field. A version gate is allowed only where an old reader would do the wrong thing silently (an enforcement or admission it would skip).
 - **Unknown is not older.** An unreadable, empty or digest-only version means carry on: it may warn, never refuse or silently skip a step. A document's version bumps only when a reader must enforce something new, never to fence a release.

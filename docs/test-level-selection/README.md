@@ -6,6 +6,8 @@
 
 A run's verify step runs the tests its change can reach, not the whole package: first a launch-scoped `-run` filter (stage 1, the stopgap), then file-level test labels selected from the diff (stage 2).
 
+**Overridden where `test_selection` is on** ([test-selector](../test-selector/README.md), the owner's decision of 2026-12-23): a run then tests what its change is likely to break within a time budget, the last verify included, and full CI is the backstop. The rule here that a selection never runs less than the change can break holds everywhere else.
+
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |

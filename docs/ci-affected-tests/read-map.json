@@ -26344,6 +26344,7 @@
         "scripts/belong.sh",
         "scripts/bump-plugin-version.sh",
         "scripts/check-981.sh",
+        "scripts/ci-affected/**",
         "scripts/ci-hygiene.sh",
         "scripts/ci-hygiene_test.sh",
         "scripts/console-read-timings_test.sh",

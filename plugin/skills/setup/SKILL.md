@@ -86,6 +86,8 @@ One workflow per buildable unit, all on the one Fugaro base. Write the runtimes 
 `commands.build`, `commands.test`, `image_name` (or `needs:`), `secrets` and the service start line are one decision; `mise.toml` is part of it. Write them together, then run
 `fugaro validate --json`: fix each problem at its `path`; warnings don't fail but tell the user.
 
+Leave `test_selection` out unless the user asks for budgeted tests. `commands.test` must then run exactly the files `FUGARO_TEST_SELECTION` lists when it is set (Go: one `go test` per line of `fugaro tests filter`) and everything when it is not.
+
 ## 5. Decisions, one topic at a time
 
 Ask, with your evidence and a recommendation for each, **one topic at a time**: wait, apply the answer, then ask the next. Never default silently. `reference/decisions.md` has each topic, its options and what to recommend:

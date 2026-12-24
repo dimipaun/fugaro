@@ -524,6 +524,8 @@ A key in the `providers` row is not an unknown key: the CLI knows it and does no
 
 `test_selection` turns on budgeted test selection for a workflow ([test-selector](test-selector/spec.md)); absent is off and `{}` is on with the defaults. `loop_budget` (default 10m) is the test time of each verify in the loop, `final_budget` (default 30m, or `loop_budget` if longer) that of the last one, and `full_ci.workflow` names the CI workflow whose base-branch runs feed the history. It does not work with a sharded `commands.test`. Add it only after `fugaro update`: an older release refuses the key.
 
+The test command must run every file `FUGARO_TEST_SELECTION` lists, or say which it did not: the last verify is skipped when the listed files already passed on the commit. Some test files are never selected, even when the change edits them, unless an earlier report named them: those under `testdata`, `vendor`, `node_modules` or a directory starting with a dot, and those not named as a Go, Python, Ruby, Java, Kotlin, JavaScript or TypeScript test (a shell script, for one). Full CI covers them.
+
 ## 6. The repo settings file
 
 ```yaml
