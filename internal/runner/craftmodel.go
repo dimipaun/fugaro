@@ -69,6 +69,9 @@ func (r *run) applyCrafts(ctx context.Context) error {
 	// judge keeps the coder's role (D4591), whose output limit applies where
 	// no craft sets one (stageMaxOutput).
 	r.judgeModel = CraftJudgeModel(crafts, r.rcp)
+	if r.wf.TestSelection != nil {
+		r.selectorModel = craftSelectorModel(crafts)
+	}
 	// The levels are settled once, after the role models are in place
 	// (FirstLineOn reads them), and the same answer decides which of them the
 	// engine's own level models overwrite (D4136).
@@ -209,5 +212,16 @@ func CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe) stri
 		return ""
 	}
 	m, _ := craft.ModelFor(crafts, stageMergeJudge)
+	return m
+}
+
+// craftSelectorModel is the model the test-selector craft names, "" when none
+// does: the selector then runs the coder slot, whatever a grade or routing
+// later puts there.
+func craftSelectorModel(crafts map[string]craft.Effective) string {
+	m, name := craft.ModelFor(crafts, selectorStage)
+	if crafts[name].ModelFrom == craft.InheritedFrom(config.CraftCoder) {
+		return ""
+	}
 	return m
 }

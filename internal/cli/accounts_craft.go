@@ -50,8 +50,8 @@ func newAccountsCraftCmd() *cobra.Command {
 		Short: "Point a craft at the credential or pool its calls go out on",
 		Long: `Point one craft of this installation at the credential or pool its stages spend.
 
-The five crafts are coder, review, senior-review, security-review and
-merge-judge (fugaro craft ls lists what each one resolves to today). The two
+The six crafts are coder, review, senior-review, security-review,
+merge-judge and test-selector (fugaro craft ls lists what each one resolves to today). The two
 halves of a craft inherit separately: a craft that sets no access of its own
 keeps the one it follows, and the project's default credential when nothing sets
 one, so this command writes the one half and leaves the craft's model alone.

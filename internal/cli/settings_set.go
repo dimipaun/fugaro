@@ -390,6 +390,7 @@ var settingsGenericKeys = map[string]bool{
 	"crafts.senior-review.max_output_tokens":   true,
 	"crafts.security-review.max_output_tokens": true,
 	"crafts.merge-judge.max_output_tokens":     true,
+	"crafts.test-selector.max_output_tokens":   true,
 }
 
 // settingsGenericPrefixes are the blocks spec §4.4 hands to the generic path

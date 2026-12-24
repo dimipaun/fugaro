@@ -442,10 +442,14 @@ func poolMemberServesNothing(model string) string {
 // repository may name an access for a craft its recipes never reach, and a
 // refusal over a stage this run does not open would stop runs that never judge.
 func (r *run) poolStages() []string {
+	stages := slices.Clone(config.RunStages)
 	if r.rcp != nil && recipe.UsesMergeJudge(r.rcp) {
-		return append(slices.Clone(config.RunStages), stageMergeJudge)
+		stages = append(stages, stageMergeJudge)
 	}
-	return config.RunStages
+	if r.wf.TestSelection != nil {
+		stages = append(stages, selectorStage)
+	}
+	return stages
 }
 
 // vertexPoolRefusal is D1626's other half, asked once per run before any

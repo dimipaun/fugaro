@@ -219,6 +219,9 @@ const diagnoseModelPath = "agent.models.diagnose"
 // judgeModelPath is the key a problem with the judge's own model is named by.
 const judgeModelPath = "agent.crafts.merge-judge.model"
 
+// selectorModelPath is judgeModelPath for the test selector's model.
+const selectorModelPath = "agent.crafts.test-selector.model"
+
 // modelRefusal is the class of checkBudget failure the run's model policy
 // raises — a model this run may not run, or cannot price — rather than
 // infrastructure failing under it, and it carries whether the coder pin was
@@ -1811,18 +1814,25 @@ func (r *run) diagnoseAgents() []modelAgent {
 	return []modelAgent{ma}
 }
 
-// judgeAgents is the merge judge's own model as the model checks see it
-// (modelAgent), judged as a pin is: the judge reads the diff and the findings,
-// so where they may go and what it may cost is the owner's call. The judge
-// runs the coder's role, so the copy carries it in that slot.
+// judgeAgents are the merge judge's and the test selector's own models as the
+// model checks see them (modelAgent), judged as a pin is: each reads the
+// repository's content, so where it may go and what it may cost is the owner's
+// call. Both run the coder's role, so the copy carries the model in that slot.
 func (r *run) judgeAgents() []modelAgent {
 	a := r.cfg.Agent
-	if r.judgeModel == "" || slices.Contains(a.PinnedModels(), r.judgeModel) {
-		return nil
+	var out []modelAgent
+	for _, m := range []struct{ model, path string }{
+		{r.judgeModel, judgeModelPath},
+		{r.selectorModel, selectorModelPath},
+	} {
+		if m.model == "" || slices.Contains(a.PinnedModels(), m.model) {
+			continue
+		}
+		ma := modelAgent{agent: a, path: m.path, slot: coderPinPath}
+		ma.agent.Models.Coder = m.model
+		out = append(out, ma)
 	}
-	ma := modelAgent{agent: a, path: judgeModelPath, slot: coderPinPath}
-	ma.agent.Models.Coder = r.judgeModel
-	return []modelAgent{ma}
+	return out
 }
 
 // model is the model the copy carries in the slot the check reads it from.

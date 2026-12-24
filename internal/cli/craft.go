@@ -54,7 +54,7 @@ func newCraftCmd() *cobra.Command {
 		Use:   "craft",
 		Short: "Show the model each craft runs and the chain it goes out on",
 		Long: `Show the crafts: the coder, the first-line review, the senior review,
-the security review and the merge judge.
+the security review, the merge judge and the test selector.
 
 Each craft runs a model, and the chain the project's routing table resolves that
 model to is where its calls go out: the sources of the entry that matches it, in
@@ -62,9 +62,9 @@ order, first usable one wins. A model no entry matches has no chain and no run
 can call it. A project that publishes no routing table is served the release-1
 way, so its crafts have no chain to show.
 
-A craft's model inherits separately from the chain: the first-line review and
-the merge judge follow the coder, and the security review follows the senior
-review, so a craft that names only a model keeps the model of the craft it
+A craft's model inherits separately from the chain: the first-line review, the
+merge judge and the test selector follow the coder, and the security review
+follows the senior review, so a craft that names only a model keeps the model of the craft it
 follows. The model names where it came from — the layer that wrote it (repo,
 local or project), the craft it was inherited from, or default when nothing set
 it. The chain is the project's and comes from no layer of a craft.
@@ -296,8 +296,8 @@ func craftLsSpread(lc *localcfg.Config) bool {
 // craftNoEffort drops the efforts and output limits a repository's file or the
 // project layer holds: a run reads neither from them (D4643, D4923).
 func craftNoEffort(c config.Crafts) config.Crafts {
-	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort = "", "", "", "", ""
-	c.Coder.MaxOutputTokens, c.Review.MaxOutputTokens, c.SeniorReview.MaxOutputTokens, c.SecurityReview.MaxOutputTokens, c.MergeJudge.MaxOutputTokens = 0, 0, 0, 0, 0
+	c.Coder.Effort, c.Review.Effort, c.SeniorReview.Effort, c.SecurityReview.Effort, c.MergeJudge.Effort, c.TestSelector.Effort = "", "", "", "", "", ""
+	c.Coder.MaxOutputTokens, c.Review.MaxOutputTokens, c.SeniorReview.MaxOutputTokens, c.SecurityReview.MaxOutputTokens, c.MergeJudge.MaxOutputTokens, c.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
 	return c
 }
 

@@ -271,6 +271,8 @@ var yamlMeta = map[string]Row{
 	"agent.crafts.security-review.access": {Owner: "accounts", Default: unset("the senior review's access"), Doc: docCrafts},
 	"agent.crafts.merge-judge.model":      {Owner: "models", Default: unset("the coder's model"), Doc: docCrafts},
 	"agent.crafts.merge-judge.access":     {Owner: "accounts", Default: unset("the coder's access"), Doc: docCrafts},
+	"agent.crafts.test-selector.model":    {Owner: "models", Default: unset("the coder's model"), Doc: docCrafts},
+	"agent.crafts.test-selector.access":   {Owner: "accounts", Default: unset("the coder's access"), Doc: docCrafts},
 
 	// The escalation ladder's two model grades (docs/outer-loop-escalation E2,
 	// D2039): the model each rung runs and the credential or pool its calls go
@@ -886,6 +888,8 @@ var layerRows = []Row{
 	layerRow("defaults.agent.crafts.security-review.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
 	layerRow("defaults.agent.crafts.merge-judge.model", "the coder's model", "models", docCrafts),
 	layerRow("defaults.agent.crafts.merge-judge.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
+	layerRow("defaults.agent.crafts.test-selector.model", "the coder's model", "models", docCrafts),
+	layerRow("defaults.agent.crafts.test-selector.access", "none: only the local config and the policy node name a credential", "accounts", docCrafts),
 	// The grades' layer rows (E2, D2039): the project layer sets both halves
 	// for every repository of it, and a repository's own entry is dropped
 	// rather than applied (config.LiftedKeys). A grade nobody set
@@ -1374,6 +1378,10 @@ var localRows = []Row{
 	locLocal("crafts.merge-judge.access", "the coder's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.merge-judge.effort", "the coder's effort", "models", docCrafts),
 	locLocal("crafts.merge-judge.max_output_tokens", "the coder's, else the role's", "settings set", docCrafts),
+	locLocal("crafts.test-selector.model", "the coder's model", "models", docCrafts),
+	locLocal("crafts.test-selector.access", "the coder's access", routingOwnerToken, docCrafts),
+	locLocal("crafts.test-selector.effort", "the coder's effort", "models", docCrafts),
+	locLocal("crafts.test-selector.max_output_tokens", "the coder's, else the role's", "settings set", docCrafts),
 	// The same catalog and pick, stated in this file (D4120, D4124): the local
 	// config carries the block the publish copies onto the policy node, which
 	// is the only document a run reads a model choice from (D4130). It is

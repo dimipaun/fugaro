@@ -322,9 +322,17 @@
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
+        "agent.crafts.test-selector.access": {
+          "default": "unset = the coder's access",
+          "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
+        },
         "agent.crafts.merge-judge.model": {
           "default": "unset = the coder's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.merge-judge.model."
+        },
+        "agent.crafts.test-selector.model": {
+          "default": "unset = the coder's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.test-selector.model."
         },
         "agent.crafts.review.access": {
           "default": "unset = the coder's access",
@@ -640,13 +648,25 @@
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
         },
+        "crafts.test-selector.access": {
+          "default": "unset = the coder's access"
+        },
         "crafts.merge-judge.effort": {
+          "default": "unset = the coder's effort"
+        },
+        "crafts.test-selector.effort": {
           "default": "unset = the coder's effort"
         },
         "crafts.merge-judge.max_output_tokens": {
           "default": "unset = the coder's, else the role's"
         },
+        "crafts.test-selector.max_output_tokens": {
+          "default": "unset = the coder's, else the role's"
+        },
         "crafts.merge-judge.model": {
+          "default": "unset = the coder's model"
+        },
+        "crafts.test-selector.model": {
           "default": "unset = the coder's model"
         },
         "crafts.review.access": {
@@ -1130,7 +1150,13 @@
         "layer.defaults.agent.crafts.merge-judge.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
+        "layer.defaults.agent.crafts.test-selector.access": {
+          "default": "unset = none: only the local config and the policy node name a credential"
+        },
         "layer.defaults.agent.crafts.merge-judge.model": {
+          "default": "unset = the coder's model"
+        },
+        "layer.defaults.agent.crafts.test-selector.model": {
           "default": "unset = the coder's model"
         },
         "layer.defaults.agent.crafts.review.access": {
