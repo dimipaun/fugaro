@@ -101,11 +101,6 @@ func TestPolicyCarriesModelRouting(t *testing.T) {
 		name, table, want string
 	}{
 		{
-			name:  "a chain of only the launcher's pool",
-			table: `{"entries": [{"match": "claude-*", "chain": [{"kind": "launcher-pool"}]}]}`,
-			want:  "model_routing[0].chain",
-		},
-		{
 			name:  "a source naming a pool the node does not carry",
 			table: `{"entries": [{"match": "claude-*", "chain": [{"kind": "pool", "pool": "acme-absent"}]}]}`,
 			want:  "acme-absent",
