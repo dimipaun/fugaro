@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 const hardeningProject = "proj-1234"
@@ -481,11 +482,11 @@ func TestJobTokenGrantAdviceIsProjectWide(t *testing.T) {
 	}
 }
 
-// The credentials service's and the build identity's own grants are the
-// installation's: a removal printed for one breaks it. Anything that differs
-// from the module's grant is still a finding.
+// The installation module's own conditional write grants are not findings, and
+// anything that differs from one is.
 func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.T) {
 	const b = "fugaro-runs-proj-1234"
+	const project = "@proj-1234.iam.gserviceaccount.com"
 	module, err := os.ReadFile("../../deploy/terraform/gcp/modules/installation/credentials.tf")
 	if err != nil {
 		t.Fatal(err)
@@ -493,11 +494,8 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 	if !strings.Contains(string(module), `"`+credentialsRunsConditionTitle+`"`) {
 		t.Errorf("credentials.tf does not title its grant %q", credentialsRunsConditionTitle)
 	}
-	type grant struct{ role, member, title, expression, description string }
-	warnings := func(g grant) (n int, fix string) {
-		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: g.role, Members: []string{g.member},
-			Condition: &storage.Expr{Title: g.title, Expression: g.expression, Description: g.description}}}}
-		for _, f := range RunsBucketFindings(p, b, hardeningProject, nil, nil) {
+	warnings := func(bd storage.PolicyBindings) (n int, fix string) {
+		for _, f := range RunsBucketFindings(&storage.Policy{Bindings: []*storage.PolicyBindings{&bd}}, b, hardeningProject, nil, nil) {
 			if f.Severity == "warning" {
 				n++
 				fix = f.Fix
@@ -505,52 +503,133 @@ func TestRunsBucketFindingsAcceptsOnlyTheInstallationsOwnWriteGrants(t *testing.
 		}
 		return n, fix
 	}
-	creds := grant{"roles/storage.objectAdmin", "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com",
-		"fugaro-credentials-run-roots", tf.CredentialsRunsCondition(b), ""}
-	build := grant{"roles/storage.objectCreator", "serviceAccount:fugaro-build-identity@proj-1234.iam.gserviceaccount.com",
-		"fugaro-mirror-fugaro-build-identity", gcp.MirrorCondition(b), ""}
-	for _, own := range []grant{creds, build} {
-		if n, _ := warnings(own); n != 0 {
-			t.Errorf("the installation's own grant is a finding: %+v", own)
+	grant := func(role, account, title, expression string) storage.PolicyBindings {
+		return storage.PolicyBindings{Role: role, Members: []string{"serviceAccount:" + account + project},
+			Condition: &storage.Expr{Title: title, Expression: expression}}
+	}
+	const user = "roles/storage.objectUser"
+	own := []storage.PolicyBindings{
+		grant("roles/storage.objectAdmin", "fugaro-credentials", "fugaro-credentials-run-roots", tf.CredentialsRunsCondition(b)),
+		grant("roles/storage.objectCreator", "fugaro-build-identity", "fugaro-mirror-fugaro-build-identity", gcp.MirrorCondition(b)),
+		grant(user, "fugaro-build-identity", "fugaro-catalog-records-fugaro-build-identity", gcp.CatalogRecordsCondition(b)),
+		grant(user, "fugaro-catalog-check", "fugaro-catalog-records-fugaro-catalog-check", tf.CatalogCheckRecordsCondition(b)),
+		grant(user, "fugaro-reports", "fugaro-reports-write-fugaro-reports", gcp.ReportsWriteCondition(b)),
+		grant(user, "fugaro-licence", "fugaro-licence-write-fugaro-licence", gcp.LicenceWriteCondition(b)),
+		grant(user, "fugaro-orch", "fugaro-launchers-runs-tokens-issues", gcp.LauncherBucketCondition(b)),
+	}
+	for i, g := range own {
+		if n, _ := warnings(g); n != 0 {
+			t.Errorf("the installation's own grant is a finding: %+v", g)
 		}
-		for _, tc := range []struct {
-			name   string
-			change func(*grant)
-			remove bool
-		}{
-			{"another role", func(g *grant) { g.role = "roles/storage.admin" }, true},
-			{"another account", func(g *grant) { g.member = "serviceAccount:fugaro-acme@proj-1234.iam.gserviceaccount.com" }, true},
-			{"another project", func(g *grant) { g.member = strings.Replace(g.member, "proj-1234", "proj-9999", 1) }, true},
-			{"another title", func(g *grant) { g.title += "x" }, false},
-			{"a wider condition", func(g *grant) { g.expression += " || true" }, false},
-			{"a description", func(g *grant) { g.description = "x" }, false},
+		other := own[(i+1)%len(own)].Condition
+		for name, c := range map[string]storage.Expr{
+			"another title":            {Title: g.Condition.Title + "x", Expression: g.Condition.Expression},
+			"a wider condition":        {Title: g.Condition.Title, Expression: g.Condition.Expression + " || true"},
+			"always true":              {Title: "t", Expression: "true"},
+			"a description":            {Title: g.Condition.Title, Expression: g.Condition.Expression, Description: "x"},
+			"another grant's":          *other,
+			"a repository's":           {Title: "t", Expression: gcp.BucketCondition(b, gcp.JobBucketPrefixes, "acme-web-0123456789abcdef")},
+			"the launchers' old write": {Title: gcp.LegacyLauncherBucketConditionTitle, Expression: gcp.LegacyLauncherBucketCondition(b)},
 		} {
-			g := own
-			tc.change(&g)
-			n, fix := warnings(g)
-			if n != 1 {
-				t.Errorf("%s: %d warnings, want 1: %+v", tc.name, n, g)
+			odd := storage.PolicyBindings{Role: g.Role, Members: g.Members, Condition: &c}
+			n, fix := warnings(odd)
+			if n != 1 || !strings.HasPrefix(fix, "an operator runs fugaro update, ") || !strings.Contains(fix, "remove it: gcloud ") || strings.Contains(fix, "--all") {
+				t.Errorf("%s on %s: %d warnings with fix %q, want one: update, then this binding alone", name, g.Members[0], n, fix)
 			}
-			// The remove command's --all would take the right grant too.
-			// And no backticks: update alone does not remove a grant somebody added.
-			if got := strings.Contains(fix, "remove-iam-policy-binding"); got != tc.remove || got != strings.HasSuffix(fix, " --all") ||
-				!got && !strings.Contains(fix, "runs fugaro update, ") {
-				t.Errorf("%s: fix %q, want the remove command: %v", tc.name, fix, tc.remove)
+		}
+		for name, member := range map[string]string{
+			"another account": "serviceAccount:fugaro-acme" + project,
+			"another project": strings.Replace(g.Members[0], "proj-1234", "proj-9999", 1),
+		} {
+			if g.Condition.Title == gcp.LauncherBucketConditionTitle {
+				continue // the launchers' condition is any launcher's to hold
+			}
+			if n, _ := warnings(storage.PolicyBindings{Role: g.Role, Members: []string{member}, Condition: g.Condition}); n != 1 {
+				t.Errorf("%s holds %s's grant: %d warnings, want 1", name, g.Members[0], n)
 			}
 		}
 	}
-	for _, name := range []string{"x: gcloud projects add-iam-policy-binding P", "x`id`"} {
-		for _, role := range []string{"roles/storage.objectAdmin", "projects/proj-1234/roles/custom"} {
-			g := grant{role, "principal://" + name, "t", "true", ""}
-			if n, fix := warnings(g); n != 1 || strings.Contains(fix, "gcloud") {
-				t.Errorf("%q: %d warnings with fix %q, want one with no command", name, n, fix)
-			}
+	if n, _ := warnings(grant(user, "fugaro-reports", gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(b))); n != 1 {
+		t.Error("the reports account passes with the launchers' condition")
+	}
+}
+
+// No module gives a job or build account objectUser any more; an installation
+// that still holds one keeps the form of the release that wrote it.
+func TestRunsBucketFindingsReadsARetiredJobGrantByItsShape(t *testing.T) {
+	const b, slug = "fugaro-runs-proj-1234", "acme-web-0123456789abcdef"
+	clause := func(path string) string {
+		return `resource.name.startsWith("projects/_/buckets/` + b + `/objects/` + path + `")`
+	}
+	for _, tc := range []struct {
+		name, account, expression string
+		want                      int
+	}{
+		{"a job", "fugaro-acme-web-1a2b3c4d", gcp.BucketCondition(b, gcp.JobBucketPrefixes, slug), 0},
+		{"a project job", "fugaro-standard-github-1a2b3c4d", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes), 0},
+		{"the profile job, which never held one", "fugaro-profile-job", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes), 1},
+		{"a build account", "fugaro-build-1a2b3c4d", gcp.BucketCondition(b, gcp.BuildBucketPrefixes, slug), 0},
+		{"a build account's records", "fugaro-build-1a2b3c4d", gcp.CatalogRepositoryRecordsCondition(b, slug), 0},
+		{"always true", "fugaro-acme-web-1a2b3c4d", "true", 1},
+		{"a clause more", "fugaro-acme-web-1a2b3c4d", gcp.BucketCondition(b, gcp.JobBucketPrefixes, slug) + " || true", 1},
+		{"fugaro/", "fugaro-acme-web-1a2b3c4d", clause("fugaro/"), 1},
+		{"tokens/", "fugaro-acme-web-1a2b3c4d", clause("tokens/"), 1},
+		{"the whole of builds/", "fugaro-build-1a2b3c4d", clause("builds/"), 1},
+		{"the catalog's definitions", "fugaro-build-1a2b3c4d", clause("builds/catalog/"), 1},
+		{"another bucket", "fugaro-acme-web-1a2b3c4d", gcp.BucketCondition("fugaro-runs-other", gcp.JobBucketPrefixes, slug), 1},
+		{"an account that is no job's", "fugaro-verifier", gcp.BucketCondition(b, gcp.JobBucketPrefixes, slug), 1},
+	} {
+		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser",
+			Members:   []string{"serviceAccount:" + tc.account + "@proj-1234.iam.gserviceaccount.com"},
+			Condition: &storage.Expr{Title: "fugaro-x", Expression: tc.expression}}}}
+		if fs := RunsBucketFindings(p, b, hardeningProject, nil, nil); len(fs) != tc.want {
+			t.Errorf("%s: %d findings, want %d: %+v", tc.name, len(fs), tc.want, fs)
 		}
 	}
-	creds.expression, build.expression = build.expression, creds.expression
-	for _, g := range []grant{creds, build} {
-		if n, _ := warnings(g); n != 1 {
-			t.Errorf("one account's condition is accepted on the other's grant: %+v", g)
+}
+
+// A removal names one binding, so the member's right grant of the same role
+// stays (#6563, #6564), and text that cannot be pasted gives no command.
+func TestRunsBucketRemovalNamesOneBinding(t *testing.T) {
+	const b, l = "fugaro-runs-proj-1234", "user:l@example.com"
+	odd := &storage.Expr{Title: "mine", Expression: `resource.name.startsWith("x") || api.getAttribute('a', '') == "b"`, Description: "d"}
+	p := &storage.Policy{Bindings: []*storage.PolicyBindings{
+		{Role: "roles/storage.objectViewer", Members: []string{l}},
+		{Role: "roles/storage.objectUser", Members: []string{l}, Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}},
+		{Role: "roles/storage.objectUser", Members: []string{l}, Condition: odd},
+	}}
+	fs := RunsBucketFindings(p, b, hardeningProject, []string{l}, nil)
+	want := "gcloud storage buckets remove-iam-policy-binding gs://" + b + " --member=" + l + " --role=roles/storage.objectUser --condition=" +
+		shellword.Quote("^::^expression="+odd.Expression+"::title=mine::description=d")
+	if len(fs) != 1 || fs[0].Fix != want {
+		t.Errorf("findings %+v\nwant one with the fix %s", fs, want)
+	}
+
+	remove := func(member string, c *storage.Expr) string {
+		return removeBindingCommand(b, member, &storage.PolicyBindings{Role: "roles/storage.objectAdmin", Condition: c})
+	}
+	if got := remove(l, nil); !strings.HasSuffix(got, " --role=roles/storage.objectAdmin --condition=None") {
+		t.Errorf("an unconditional grant's removal is %q", got)
+	}
+	if got := remove(l, &storage.Expr{Title: "t", Expression: "a:"}); !strings.Contains(got, "'^@@^expression=a:@@title=t'") {
+		t.Errorf("a separator that runs into the expression was used: %q", got)
+	}
+	for _, c := range []*storage.Expr{{Title: "t:", Expression: "true"}, {Title: "t", Expression: "true", Description: "d:"}} {
+		if got := remove(l, c); !strings.Contains(got, "'^@@^expression=true@@title=t") {
+			t.Errorf("a last field that ends in the separator's character: %q", got)
+		}
+	}
+	for name, got := range map[string]string{
+		"a space in the member":    remove("principal://x: gcloud evil", nil),
+		"a backtick in the member": remove("principal://x`id`", nil),
+		"a backtick in the title":  remove(l, &storage.Expr{Title: "`id`", Expression: "true"}),
+		"a tab":                    remove(l, &storage.Expr{Title: "t", Expression: "true\t|| false"}),
+		"a newline":                remove(l, &storage.Expr{Title: "t", Expression: "true ||\nfalse"}),
+		"a text too long to print": remove(l, &storage.Expr{Title: "t", Expression: strings.Repeat("x", removeCommandMax)}),
+		"every separator taken":    remove(l, &storage.Expr{Title: "t", Expression: "::@@%%"}),
+	} {
+		if got != "" {
+			t.Errorf("%s: gave the command %q", name, got)
 		}
 	}
 }

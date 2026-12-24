@@ -1473,11 +1473,20 @@ func doctorTailCommand(fix string) string {
 		return ""
 	}
 	cmd := strings.TrimSuffix(fix[at:], ".")
-	if strings.Contains(cmd, "; ") || strings.Contains(cmd, ". ") || strings.Contains(cmd, ", ") {
+	bare := doctorUnquoted(cmd)
+	if strings.Contains(bare, "; ") || strings.Contains(bare, ". ") || strings.Contains(bare, ", ") {
 		return ""
 	}
 	return cmd
 }
+
+// doctorShellQuoted is a single-quoted argument, or the escaped quote
+// shellword.Quote writes between two of them.
+var doctorShellQuoted = regexp.MustCompile(`\\'|'[^']*'`)
+
+// doctorUnquoted is a command without its quoted arguments, whose punctuation
+// (an IAM condition's) says nothing about where the command ends.
+func doctorUnquoted(cmd string) string { return doctorShellQuoted.ReplaceAllString(cmd, "") }
 
 // doctorIsCommand is a backticked span that is a command a person runs, not a
 // value or a key the prose quotes.
