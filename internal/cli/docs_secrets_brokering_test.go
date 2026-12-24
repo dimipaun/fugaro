@@ -422,7 +422,7 @@ func TestDocsCheck195IsRegistered(t *testing.T) {
 		"stops s4",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 195's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, and a FAIL stops S4 — a section that leaves any of them out reads as something an agent did or as a reading that is already in", want)
+			t.Errorf("Check 195's section does not say %q: the check is owner-run, its steps are the work's own file, and a FAIL stops S4 — a section that leaves any of them out reads as something an agent did or as a reading that is already in", want)
 		}
 	}
 }
@@ -460,8 +460,8 @@ func TestDocsCheck196IsRegistered(t *testing.T) {
 	}
 	flat := strings.ToLower(flattenDoc(section))
 	for _, want := range []string{
-		// The banner, before the one run of it: nothing has measured S4 yet.
-		"**not run",
+		// The recorded result of its one run.
+		"**run 2026-12-01: pass",
 		// The register's own rule for an owner-run check: no agent runs any step
 		// of it, and the text has to say so.
 		"no agent runs any step of it",
