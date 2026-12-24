@@ -631,7 +631,7 @@ key path is unchanged: `fugaro secrets set` stores a key the project holds (§5)
 
 **The older keys keep their meaning, and a write converges them.** Every write of this local config
 converges the craft vocabulary first
-([`internal/cli/init.go`](../internal/cli/init.go)'s `writeLocalConfig`): each `claude_accounts`
+([`internal/cli/init_install.go`](../internal/cli/init_install.go)'s `writeLocalConfig`): each `claude_accounts`
 entry gains a `credentials` entry of the type every one of them is, and the crafts below (§14) gain
 the accesses its stage keys named. It **adds and removes nothing** — `claude_accounts`,
 `default_claude_account` and `stages.<stage>.claude_account` (§8) are read exactly as before — so an

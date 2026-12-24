@@ -1764,8 +1764,8 @@ the service opt-in, and they stay correct the day it is not.
       comment is that every ordinary run rewrites the tfvars from a spec that never sets the key) — **its
       one `verifier_accounts` member aside, which the carry writes from the effective list, below** — the
       writer that recomputes the list is `prepare`, which every ordinary `fugaro update` runs
-      (`internal/cli/init.go:2089`) and which reads the node the **previous** update published
-      (`internal/cli/init.go:2561`) — so between those runs the block is frozen **except for the
+      (`internal/cli/init_run.go:1356`) and which reads the node the **previous** update published
+      (`internal/cli/init_repo_engine.go:37`) — so between those runs the block is frozen **except for the
       one member the effective list decides** (the carry's own half, below), and the module
       is the only writer the apply that creates the account has. **The carried-null block converges in one
       ordinary update because of exactly this**: null is the state the default is for, and the account is
@@ -1803,7 +1803,7 @@ the service opt-in, and they stay correct the day it is not.
       when the EFFECTIVE list is nil.** `fugaro update` writes the deterministic address into the local
       config's `verifier_accounts` when — and only when — `lc.VerifierAccountsEffective(node.VerifierAccounts) == nil`:
       this machine's config silent **and** the published node naming no verifier. The precedent
-      `credentialsServiceBlock` already sets (`internal/cli/init.go:2622`, called at `:2581`: the update
+      `credentialsServiceBlock` already sets (`internal/cli/init_repo_engine.go:98`, called at `:57`: the update
       writes the block itself — its presence is the fact `fugaro run` reads — rather than asking the owner
       to type a URL) and the rule `VerifierAccountsEffective` states
       (`internal/localcfg/localcfg.go:1428`: a written list is the owner's, `[]` included). **The gate is

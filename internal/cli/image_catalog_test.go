@@ -924,13 +924,13 @@ func TestUpdatePrintsTheDeployTimePinWarning(t *testing.T) {
 	// And the update path is where it is read: the field had no reader at
 	// all before this, so a spec that carries a warning and a stage that
 	// never asks for it is the gap this test exists for.
-	src, err := os.ReadFile("init.go")
+	src, err := os.ReadFile("init_repo_engine.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	call := strings.Index(string(src), "printWorkflowWarnings(r, spec)")
 	if call < 0 {
-		t.Fatal("init.go does not read the specs' warnings: fugaro update prints none of them")
+		t.Fatal("init_repo_engine.go does not read the specs' warnings: fugaro update prints none of them")
 	}
 	if at := strings.LastIndex(string(src)[:call], "infra.Repo(in)"); at < 0 || call-at > 300 {
 		t.Error("the warnings are read somewhere other than the stage that builds the specs fugaro update applies")

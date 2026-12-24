@@ -18,7 +18,7 @@ The plan's own Steps say `fugaro_managed=true` (`:551`) and the owner's spec say
 
 **Settled: the marker object's writer, and nothing else. Two marks, one operator-run step.**
 
-The plan's Files list names `internal/cli/init_project.go` (`:162`); the plan's Steps name "the same operator-run path that writes the marker object". The Steps are right and the Files line is wrong, because the project stage runs before the installation stage and the runs bucket does not exist until the installation has applied — which is why `markCreated` sits where it does (`internal/cli/init.go:670-811`).
+The plan's Files list names `internal/cli/init_project.go` (`:162`); the plan's Steps name "the same operator-run path that writes the marker object". The Steps are right and the Files line is wrong, because the project stage runs before the installation stage and the runs bucket does not exist until the installation has applied — which is why `markCreated` sits where it does (`internal/cli/init.go:640-78`).
 
 There is exactly one such place, and it is not a choice this run made: `markCreated` already holds the two things a label write needs and is the only writer of the creation fact. So the write goes **after** `managed.WriteMarker` succeeds, in the same function, on the same values (`r.res.Created`, `r.gcpProject`). `Marked = true` is set only when **both** marks are written: a run whose object landed and whose label did not has not marked the project in the sense the read will use, so it must not report that it did.
 

@@ -529,8 +529,8 @@ func TestTheLoopsGoThroughRunStages(t *testing.T) {
 			loops = append(loops, path)
 		}
 	}
-	if len(loops) != 1 || loops[0] != "init.go" {
-		t.Errorf("the stage loop is called from %v, want init.go alone (runStages): a loop that does not mark the run as running files its stages' lines as a step's notices, and the document would carry them twice", loops)
+	if len(loops) != 1 || loops[0] != "init_run.go" {
+		t.Errorf("the stage loop is called from %v, want init_run.go alone (runStages): a loop that does not mark the run as running files its stages' lines as a step's notices, and the document would carry them twice", loops)
 	}
 }
 

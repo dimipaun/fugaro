@@ -516,8 +516,8 @@ make the one command true for this reader, and both are U8:
    a marked stage reads no cloud and writes nothing outside the machine.
 2. **D955 — the user-scope install stops asking about the repository.** The plugin stage consults the
    checkout's repository gate (`init_plugin_stage.go:109`, `authState`), and where the checkout's
-   repository is not in the machine's config, `update`'s `enrolling()` is false (`internal/cli/init.go:242`)
-   — so it is needs-you with the line naming `fugaro setup` (`:112-117`, `enrolLeft`). That gate belongs
+   repository is not in the machine's config, `update`'s `enrolling()` is false (`internal/cli/init.go:212`)
+   — so it is needs-you with the line naming `fugaro setup` (`:82-87`, `enrolLeft`). That gate belongs
    to the **pin**: it is what authorises writing `.claude/settings.json` in somebody's checkout. A
    machine's plugin install concerns no repository, and a new machine's config lists no repositories at
    all (`newMachineConfig` copies the installation's outputs, which carry launchers, operators, cleanup,
@@ -525,7 +525,7 @@ make the one command true for this reader, and both are U8:
    write that is not the repository's. At user scope the **install half drops the gate**; the gate stays
    for the checkout write U5 adds (the pin's removal), which is also gated by `namesAnotherProject`. The
    same reasoning removes the stage's need for a checkout: outside one it prints the settings snippet and
-   skips (`:81-88`), and **under D949 that snippet has no writer at all** — it was the pin's, offered to a
+   skips (`:51-58`), and **under D949 that snippet has no writer at all** — it was the pin's, offered to a
    repository that wanted it — so the stage drops it and the machine install happens anywhere. **The
    alternative**: keep the gate as it is, and every teammate is sent to `fugaro setup` before their own
    machine's plugin is installed.

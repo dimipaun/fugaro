@@ -92,7 +92,7 @@ entry by `name`), because the registry names leaves and not blocks.
 `settingsTypedWrite` call (`internal/cli/settings_set.go:1934`), printed by the
 same dry-run document (`internal/cli/settings_set.go:2281`), confirmed through
 the same `applySettingsEdit` (`internal/cli/settings_write.go:86`), backed up
-by the same `backupFile` (`internal/cli/init.go:2602`) and refused when the file moved by
+by the same `backupFile` (`internal/cli/init_repo_engine.go:78`) and refused when the file moved by
 the same byte compare-and-swap (`internal/cli/settings_write.go:150`). There is
 **no ETag** on this path today and this design adds none: the settings writer's guard is the re-read, and
 the ETag belongs to the cloud writers (`internal/cli/budget.go:1098`, `internal/cli/project_cmd.go:450`). A second guard here
@@ -421,7 +421,7 @@ gives it a command — with the converge flag that changes it when the two doors
   this bullet in the same sweep.
 - **Two of them look like deliberate choices with no command today** — `terraform.alert_email`
   (`internal/settings/registry.go:605`) and `batch.machine_type` (`internal/settings/registry.go:591`).
-  The converge already takes `--alert-email` (`internal/cli/init.go:368`) and the batch machine is the
+  The converge already takes `--alert-email` (`internal/cli/init.go:338`) and the batch machine is the
   design's own default, so the first is the row's flag and the second stays the converge's own value
   until somebody needs it changed.
 - **A key the generic writer carries is not an installation fact**, whatever its owner column says:

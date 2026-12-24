@@ -251,7 +251,7 @@ func TestDocsCheck27DoctorStopStartsAtStepFive(t *testing.T) {
 	// asserts, so it is read out of install()'s own body — the bare identifier
 	// is satisfied by writeConfig's own definition further down the file, and
 	// would hold this test up after install() stopped calling it.
-	body := funcBody(t, readDoc(t, "internal/cli/init.go"), "func (r *initRun) install(")
+	body := funcBody(t, readDoc(t, "internal/cli/init_install.go"), "func (r *initRun) install(")
 	applied := strings.Index(body, "r.installRoot(")
 	written := strings.Index(body, "r.writeConfig(")
 	if applied < 0 || written < 0 {

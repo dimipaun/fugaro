@@ -238,7 +238,7 @@ That is the failure the review caught, and it is why the deploy and the switch a
 
 **When exactly it arrives — VERIFIED, and it is worth one sentence because it is the release's timing
 and not a detail.** The drop lands on the repository root's **next apply**, and the apply is the door
-that takes a checkout: `internal/cli/init.go:344` routes `--repo` to `runInitRepo` and everything else
+that takes a checkout: `internal/cli/init.go:314` routes `--repo` to `runInitRepo` and everything else
 to `runInit`, so `fugaro update` without `--repo` converges the installation and leaves every repository
 root alone (`fugaro run` does not apply one either — `internal/cli/run.go` calls no `infra.Repo`, and
 neither does `internal/runner`; §6 V9 states the limit of that reading). **So the failure does not fire
@@ -931,10 +931,10 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   `internal/localcfg/shared.go` (`mergeRepoRecords`, the one field a union carries rather than wins, and
   the `SharedDiff` rule that follows from it), `internal/localcfg/shared_test.go`,
   `internal/localcfg/select_shared_test.go`, `internal/cli/init.go` (the converge path that writes the
-  record — the same place `internal/cli/init.go:4271` writes `Vertex` — and the backfill's one call from
+  record — the same place `internal/cli/init_install.go:943` writes `Vertex` — and the backfill's one call from
   `install`), `internal/cli/init_credentials.go` (both doors: the record write and the backfill that
-  reads the installation's state), `internal/cli/run.go` (`credentialsServiceLaunchEnv` at `:3647` and
-  its call site at `:3553`), `internal/cli/update_switch_test.go` (new, so that DON2's
+  reads the installation's state), `internal/cli/run.go` (`credentialsServiceLaunchEnv` at `internal/cli/init_run.go:1747` and
+  its call site at `:728`), `internal/cli/update_switch_test.go` (new, so that DON2's
   `init_converge_test.go` stays DON2's — §4.1), `internal/cli/run_credentials_env_test.go`. **The count
   is the honest one and not six**: the two review rounds after the first plan added the third reader of
   the record (`internal/localcfg/shared.go`), the state-bucket evidence (`internal/infra/repo.go`) and
@@ -965,7 +965,7 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   checkout's `fugaro.yaml` and the published policy. So the readiness half is **recorded** by the
   command that does read the cloud — `fugaro update` — as a per-repository record in the local config,
   following `localcfg.Repo.Vertex` (`internal/localcfg/localcfg.go:1056-1059`, the fact `update` sets
-  from `infra`'s spec at `internal/cli/init.go:4488`). **The record is written where the root is
+  from `infra`'s spec at `internal/cli/init_install.go:1160`). **The record is written where the root is
   applied, and only there** (the header's second *amended after review* row): `fugaro update --repo PATH`
   — and the converge's repository stage, which is the same engine — reads the bundle once and refreshes
   the entry for the repository whose root it applies. **The installation door applies no repository root,
@@ -1533,7 +1533,7 @@ which is the class of decision this file does not make for the owner. **The owne
 | V6 | That the compressed size of the credentials image is materially below its ~60 MB uncompressed size | §1.3's "smaller again" | The image's manifest, read by the owner (`docker buildx imagetools inspect`). The **uncompressed** size is VERIFIED in the tree (`images/credentials_test.go:209-220`) and this row is only about the compressed figure |
 | V7 | That no **other** installation-root resource becomes always-on because of this service | §1.3's "nothing else" | The module's own resource list, which is six and is counted by `TestCredentialsServiceResourcesAreCounted`. This row stands until DON1 adds the verifier account's resource, which is a **seventh** — and DON1's own task must say so and move that test's number |
 | V8 | That the deployed service really **mints** an installation token from the bundle's App key, so the App key's own accessor can be dropped (C2.3, `config.ServiceHeldSecretNames`, #907) | §1.5's flip 2 and §4.3's "Check 96 does not gate the switch": the switch mints through the service, and the **runner half is wired today** (`internal/runner/runner.go:1119`) — but "wired" is not "proven to mint" | **The owner's live Check 96**, which is why the App key's drop is held behind it and the model-credential drop is not. **This file does not claim the mint works**; it claims the switch does not depend on the answer |
-| V9 | That **`fugaro update --repo PATH` is the only door that applies a repository root** — the fact §1.4's "the next time that root is applied" and DON8's "which door applies its root" both rest on | §1.4 says the drop lands on the repository root's next apply and not on DON1's own convergence; if some other path applied repository roots, the failure would arrive sooner than this file says | Read out of `internal/cli/init.go:344`'s door switch (`case o.repo: runInitRepo`) and by the absence of any `infra.Repo` call in `internal/cli/run.go` and in `internal/runner`. **Read, not proven exhaustive** — a third caller this amendment did not find would move the timing and not the conclusion |
+| V9 | That **`fugaro update --repo PATH` is the only door that applies a repository root** — the fact §1.4's "the next time that root is applied" and DON8's "which door applies its root" both rest on | §1.4 says the drop lands on the repository root's next apply and not on DON1's own convergence; if some other path applied repository roots, the failure would arrive sooner than this file says | Read out of `internal/cli/init.go:314`'s door switch (`case o.repo: runInitRepo`) and by the absence of any `infra.Repo` call in `internal/cli/run.go` and in `internal/runner`. **Read, not proven exhaustive** — a third caller this amendment did not find would move the timing and not the conclusion |
 | V10 | That `fugaro update`'s convergence can read the bundle **in the stage that writes the local config**, so DON8's record write needs no new cloud client on that path | DON8's design is that the readiness read is the one `doctorBundleChecks` already makes (`internal/cli/doctor_brokering.go:432`). Whether that read is available at the moment the record is written is a fact about the stage order, and **DON8's own implementation determines it** — the fallback is a separate read in the stage, which changes no interface | Read out of `internal/cli/init.go`'s stage list by DON8's own red step, which is why that task determines rather than assumes it |
 
 ---

@@ -84,14 +84,14 @@ image_refresh_rules.go	with fugaro image build
 image_refresh_steps.go	next fugaro update
 image_survey.go	fugaro update publishes it
 imagecheck.go	with fugaro image build
-init.go	rerun fugaro update
-init.go	run deploys nothing and the plan changes %s: run fugaro update
 init.go	run fugaro setup --provision-batch for the installation, then fugaro update
 init.go	run fugaro setup with it, then fugaro update
 init.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
+init_install.go	run deploys nothing and the plan changes %s: run fugaro update
+init_install.go	run fugaro update
 init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
@@ -99,6 +99,7 @@ init_policy_publish.go	next publish of one (fugaro project policy publish
 init_policy_publish.go	then fugaro update
 init_policy_publish.go	then publish it with fugaro project policy publish
 init_project.go	run fugaro update
+init_repo_engine.go	rerun fugaro update
 init_retire.go	Rerun at a terminal: fugaro update
 init_retire.go	Then rerun fugaro update
 init_retire.go	rerun fugaro update
