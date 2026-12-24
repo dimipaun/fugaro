@@ -238,11 +238,11 @@ finish() {
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the tokens"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -270,7 +270,7 @@ finish() {
   # criteria were left unmeasured — there are no criteria, and a plan that
   # measured nothing is the one thing that is not INCOMPLETE.
   if [ -z "$PRINTED" ] && [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
-    if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+    if grep -q '|FAIL|' <<<"$facts"; then
       status=1
     elif [ -n "$(criteria_unmet "$facts")" ]; then
       status=3

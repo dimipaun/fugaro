@@ -1086,7 +1086,7 @@ audit_read() {
     # all, so the row would be decided on a later call's credential.
     gcloud logging read "$filter" --project="$PROJECT" --freshness="$(log_freshness)" \
       --limit="$LOG_LIMIT" --order=asc --format=json >"$out" 2>"$SCRATCH/audit.err" || rc=$?
-    if [ "$rc" -eq 0 ] && reader audit "$out" "$rid" 2>/dev/null | grep -qE '^audit='; then return 0; fi
+    if [ "$rc" -eq 0 ] && grep -qE '^audit=' <<<"$(reader audit "$out" "$rid" 2>/dev/null)"; then return 0; fi
     if [ "$waited" -ge "$LOG_WAIT_SECONDS" ]; then
       [ "$rc" -eq 0 ] || {
         printf '%s' "the service's own lines for the review run (${rid}) could not be read: 'gcloud logging read' exited ${rc} and printed: $(last_lines "$SCRATCH/audit.err"). Every row read off those lines is read off what the service wrote for that run, and a read that did not answer is NOT the service having written no line. Read the log yourself ('gcloud logging read' with that run's id, and 'gcloud logging read --help' for the filter above) and run this check again" >"$out.unread"

@@ -60,25 +60,125 @@ func fugaroAccountRE(project string) *regexp.Regexp {
 // credentials service's write grant.
 const credentialsRunsConditionTitle = "fugaro-credentials-run-roots"
 
-// installationWriteGrant reads bd against the two grants beside objectUser the
-// installation module writes on the runs bucket: the credentials service's
-// (credentials.tf) and the build identity's on the mirror (build_identity.tf).
-// ours is a conditional grant of that role to that account; exact is that its
-// condition is the module's, byte for byte.
+// installationWriteGrant reads bd against the conditional write grants the
+// installation module gives its own service accounts on the runs bucket
+// (deploy/terraform/gcp/modules/installation). ours is a conditional grant of
+// such a role to such an account; exact is that its condition is the module's,
+// byte for byte.
 func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project string) (ours, exact bool) {
-	if bd.Condition == nil {
+	// The builders panic on a name that is no bucket's, which the local config
+	// does not check.
+	if bd.Condition == nil || !gcp.ValidBucketName(bucket) {
 		return false, false
 	}
-	var title, expression string
-	switch {
-	case bd.Role == "roles/storage.objectAdmin" && member == "serviceAccount:"+serviceAccountEmail(CredentialsAccountID, project):
-		title, expression = credentialsRunsConditionTitle, tf.CredentialsRunsCondition(bucket)
-	case bd.Role == "roles/storage.objectCreator" && member == "serviceAccount:"+serviceAccountEmail(BuildIdentityAccountID, project):
-		title, expression = gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(bucket)
+	const user = "roles/storage.objectUser"
+	for _, g := range []struct{ role, account, title, expression string }{
+		{"roles/storage.objectAdmin", CredentialsAccountID, credentialsRunsConditionTitle, tf.CredentialsRunsCondition(bucket)},
+		{"roles/storage.objectCreator", BuildIdentityAccountID, gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(bucket)},
+		{user, BuildIdentityAccountID, buildIdentityRecordsConditionTitle, gcp.CatalogRecordsCondition(bucket)},
+		{user, tf.CatalogCheckAccountID, gcp.CatalogRepositoryRecordsConditionTitlePrefix + tf.CatalogCheckAccountID, tf.CatalogCheckRecordsCondition(bucket)},
+		{user, tf.ReportsAccountID, gcp.ReportsWriteConditionTitle(tf.ReportsAccountID), gcp.ReportsWriteCondition(bucket)},
+		{user, tf.LicenceAccountID, gcp.LicenceWriteConditionTitle(tf.LicenceAccountID), gcp.LicenceWriteCondition(bucket)},
+		{user, OrchestratorAccountID, gcp.LauncherBucketConditionTitle, gcp.LauncherBucketCondition(bucket)},
+	} {
+		if bd.Role == g.role && member == "serviceAccount:"+serviceAccountEmail(g.account, project) {
+			return true, bd.Condition.Title == g.title && bd.Condition.Expression == g.expression && bd.Condition.Description == ""
+		}
+	}
+	return false, false
+}
+
+// retiredJobAccountRE is a job, project job or build account's ID. The profile
+// job's account is none of them: no release granted it the bucket.
+var retiredJobAccountRE = regexp.MustCompile(`^serviceAccount:fugaro-[a-z0-9-]+-[0-9a-f]{8}@`)
+
+// retiredJobClauseRE is one clause of the conditions earlier releases gave
+// those accounts: runs/, cache/ or locks/, whole or one repository's, and one
+// repository's builds/. The whole of builds/ was never granted: a writer there
+// chooses what every image is built from.
+var retiredJobClauseRE = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/buckets/([^/"]+)/objects/(?:(?:runs|cache|locks)/(?:[a-z0-9][a-z0-9-]*-[0-9a-f]{16}/)?|builds/[a-z0-9][a-z0-9-]*-[0-9a-f]{16}/(?:catalog/)?)"\)$`)
+
+// retiredJobGrant reports whether bd is a job or build account's own objectUser
+// grant. No module writes one any more, so an installation keeps the form of
+// the release that last did, and it is read by its shape.
+func retiredJobGrant(bd *storage.PolicyBindings, member, bucket string) bool {
+	if bd.Condition == nil || bd.Role != "roles/storage.objectUser" || !retiredJobAccountRE.MatchString(member) {
+		return false
+	}
+	for _, clause := range strings.Split(bd.Condition.Expression, " || ") {
+		if m := retiredJobClauseRE.FindStringSubmatch(clause); m == nil || m[1] != bucket {
+			return false
+		}
+	}
+	return true
+}
+
+// removeBindingCommand is the gcloud command that removes member from bd and
+// from no other binding of its role: gcloud matches a condition on its
+// expression, title and description, and None is no condition. "" when the
+// policy's own text would not survive being pasted.
+func removeBindingCommand(bucket, member string, bd *storage.PolicyBindings) string {
+	// doctor finds a fix's command in its text, so a member that could read
+	// as one of its own gets no command to paste.
+	if strings.ContainsFunc(member, unicode.IsSpace) {
+		return ""
+	}
+	condition := "None"
+	if c := bd.Condition; c != nil {
+		parts := []string{"expression=" + c.Expression, "title=" + c.Title}
+		if c.Description != "" {
+			parts = append(parts, "description="+c.Description)
+		}
+		// gcloud splits the flag at commas, which an expression can hold;
+		// "^sep^" names another separator (gcloud topic escaping). gcloud adds
+		// one at the end before it splits, so a last field that ends in part of
+		// one would lose it, and could then name another binding.
+		sep := ""
+		for _, s := range []string{"::", "@@", "%%"} {
+			if slices.Equal(strings.Split(strings.Join(parts, s)+s, s), append(slices.Clone(parts), "")) {
+				sep = s
+				break
+			}
+		}
+		if sep == "" || c.Expression == "" || c.Title == "" {
+			return ""
+		}
+		condition = "^" + sep + "^" + strings.Join(parts, sep)
+	}
+	cmd := "gcloud storage buckets remove-iam-policy-binding gs://" + bucket + " --member=" + shellword.Quote(member) +
+		" --role=" + shellword.Quote(bd.Role) + " --condition=" + shellword.Quote(condition)
+	if pluginwire.PrintableN(cmd, len(cmd)) != cmd || strings.ContainsAny(cmd, "`\t") || len(cmd) > removeCommandMax {
+		return ""
+	}
+	return cmd
+}
+
+// removeCommandMax keeps a command, and the words before it, inside what
+// doctor prints of a finding.
+const removeCommandMax = 1500
+
+// launcherForm is the title of the launchers' condition bd carries, byte for
+// byte: this Fugaro's or one of its two earlier forms; "" for any other grant.
+func launcherForm(bd *storage.PolicyBindings, bucket string) string {
+	c := bd.Condition
+	if c == nil || bd.Role != "roles/storage.objectUser" || c.Description != "" || !gcp.ValidBucketName(bucket) {
+		return ""
+	}
+	var expression string
+	switch c.Title {
+	case gcp.LauncherBucketConditionTitle:
+		expression = gcp.LauncherBucketCondition(bucket)
+	case gcp.LegacyLauncherBucketConditionTitle:
+		expression = gcp.LegacyLauncherBucketCondition(bucket)
+	case gcp.RunsOnlyLauncherBucketConditionTitle:
+		expression = gcp.RunsOnlyLauncherBucketCondition(bucket)
 	default:
-		return false, false
+		return ""
 	}
-	return true, bd.Condition.Title == title && bd.Condition.Expression == expression && bd.Condition.Description == ""
+	if c.Expression != expression {
+		return ""
+	}
+	return c.Title
 }
 
 // RunsBucketFindings reads the runs bucket's policy against the 0.7.0 end
@@ -88,24 +188,29 @@ func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project 
 // from another project is a stranger, not a job or build account.
 func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, operators []string) []BucketFinding {
 	known := len(launchers)+len(operators) > 0
-	fugaroAccountMember := fugaroAccountRE(project)
+	fugaroAccount := fugaroAccountRE(project)
+	// IAM may keep an address in another case than the roster's.
+	listed := func(m string) bool {
+		same := func(l string) bool { return strings.EqualFold(l, m) }
+		return slices.ContainsFunc(launchers, same) || slices.ContainsFunc(operators, same)
+	}
 	launcherOnly := func(m string) bool { return slices.Contains(launchers, m) && !slices.Contains(operators, m) }
-	removeCmd := func(m, r string, flags ...string) string {
-		// doctor finds a fix's command in its text, so a member that could read
-		// as one of its own gets no command to paste.
-		if strings.ContainsFunc(m, func(c rune) bool { return c == '`' || unicode.IsSpace(c) }) {
-			return "remove the grant by hand: the member's name is not safe to paste"
+	remove := func(m string, bd *storage.PolicyBindings) string {
+		if cmd := removeBindingCommand(bucket, m, bd); cmd != "" {
+			return cmd
 		}
-		return strings.Join(append([]string{"gcloud storage buckets remove-iam-policy-binding gs://" + bucket, "--member=" + shellword.Quote(m), "--role=" + r}, flags...), " ")
+		return "remove the grant by hand: its text is not safe to paste"
 	}
 	var out []BucketFinding
 	reader, writer := map[string]bool{}, map[string]bool{}
 	conventionNoted := false
+	var retired []string
 	for _, bd := range p.Bindings {
 		write := slices.Contains(bucketWriteRoles, bd.Role) || customRole(bd.Role)
 		for _, m := range bd.Members {
 			pm := pluginwire.PrintableUnticked(m)
 			ours, exact := installationWriteGrant(bd, m, bucket, project)
+			form := launcherForm(bd, bucket)
 			switch {
 			case bd.Role == "roles/storage.objectViewer" && bd.Condition == nil:
 				reader[m] = true
@@ -116,11 +221,28 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 					out = append(out, BucketFinding{Severity: "info", Member: pm, Role: bd.Role,
 						Problem: "project Owners and Editors can write fugaro/ (GCS's convenience binding, and their project roles): treat them as operators"})
 				}
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.LauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.LauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case ours && !exact:
+				// Read before the launchers' conditions, which only the
+				// orchestrator's account may hold. An earlier release may have
+				// written it, so the update comes before the removal.
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
+					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it, so remove it: " + remove(m, bd)})
+			case form != "" && !exact && fugaroAccount.MatchString(m) && !listed(m):
+				f := BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is no launcher",
+					Fix:     remove(m, bd)}
+				if !known {
+					f.Severity = "info"
+				}
+				out = append(out, f)
+			case form != "" && !exact && known && !listed(m):
+				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
+					Problem: pm + " holds the launchers' write on gs://" + bucket + " and is on neither list of this config",
+					Fix:     "if they start runs, add them (fugaro user add); if not, remove the grant: " + remove(m, bd)})
+			case form == gcp.LauncherBucketConditionTitle:
 				writer[m] = true
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.LegacyLauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.LegacyLauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case form == gcp.LegacyLauncherBucketConditionTitle:
 				// The launchers' own grant in the form 0.9.0 wrote, on an
 				// installation not re-applied since the shared issue store
 				// moved to issues/. Not writer[m]: a launcher of that
@@ -128,14 +250,11 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				// so from the launchers list. The fix is the update that
 				// replaces the binding, never a removal — the member holds the
 				// runs/ and tokens/ write it is supposed to hold, and taking
-				// it away would break launching (this case used to fall
-				// through to the catch-all below, which prints
-				// remove-iam-policy-binding --all).
+				// it away would break launching (the catch-all below would print one).
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " and cannot upload an issue: the installation has not been re-applied since the shared issue store moved to issues/, so this grant (under the launchers' runs/ and tokens/ condition, titled " + gcp.LegacyLauncherBucketConditionTitle + ") is one release behind",
 					Fix:     "an operator runs fugaro update (" + issuesGrantRelease + " or later), which replaces the grant"})
-			case bd.Condition != nil && bd.Role == "roles/storage.objectUser" && bd.Condition.Title == gcp.RunsOnlyLauncherBucketConditionTitle &&
-				bd.Condition.Expression == gcp.RunsOnlyLauncherBucketCondition(bucket) && bd.Condition.Description == "":
+			case form == gcp.RunsOnlyLauncherBucketConditionTitle:
 				// The same grant in its pre-0.9.0 form, on an installation
 				// not re-initialised since the budget token moved to tokens/.
 				// Not writer[m], for the reason above and this one: the run
@@ -143,24 +262,20 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under the launchers' pre-0.9.0 runs/-only condition (titled " + gcp.RunsOnlyLauncherBucketConditionTitle + "): the installation has not been re-initialised since the budget token moved to tokens/, so its launchers cannot write the sealed budget token",
 					Fix:     "an operator runs fugaro update (" + sealRelease + " or later), which replaces the grant"})
-			case bd.Condition != nil && fugaroAccountMember.MatchString(m) && bd.Role == "roles/storage.objectUser":
-				// A job or build account under its own prefixes (the guard checks the shape).
 			case exact:
-			case ours:
-				// Never the remove command: its --all takes the account's right
-				// grant of the role with this one, and the installation breaks.
-				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
-					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition (titled " + strconv.Quote(pluginwire.PrintableUnticked(bd.Condition.Title)) + ") that is not the one this Fugaro writes",
-					Fix:     "an operator runs fugaro update, which replaces a grant an earlier release wrote; if this stays, somebody added it: remove that binding alone, by its condition"})
+			case fugaroAccount.MatchString(m) && retiredJobGrant(bd, m, bucket):
+				if !slices.Contains(retired, pm) {
+					retired = append(retired, pm)
+				}
 			case bd.Condition != nil:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds " + bd.Role + " on gs://" + bucket + " under a condition that is not the launchers' runs/, tokens/ and issues/ condition",
-					Fix:     removeCmd(m, bd.Role, "--all")})
+					Fix:     remove(m, bd)})
 			case slices.Contains(operators, m) && bd.Role == "roles/storage.objectAdmin":
 			case customRole(bd.Role):
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " holds the custom role " + bd.Role + " on gs://" + bucket + ": doctor cannot tell whether it writes fugaro/",
-					Fix:     "review the role, or " + removeCmd(m, bd.Role)})
+					Fix:     "review the role, or " + remove(m, bd)})
 			case known && strings.HasPrefix(m, "serviceAccount:"):
 				// Every role reaching this point is already a write role
 				// (bucketWriteRoles, checked by `write` above): objectAdmin
@@ -171,7 +286,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 				// left at "info" here, even with known lists).
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " is an unrecognized service account holding " + bd.Role + " on gs://" + bucket + " unconditionally: expected only for an operator, or a job/build account under its own condition",
-					Fix:     removeCmd(m, bd.Role)})
+					Fix:     remove(m, bd)})
 			case !known:
 				out = append(out, BucketFinding{Severity: "info", Member: pm, Role: bd.Role,
 					Problem: pm + " can write anywhere in gs://" + bucket + " (" + bd.Role + "): expected only for an operator"})
@@ -182,9 +297,20 @@ func RunsBucketFindings(p *storage.Policy, bucket, project string, launchers, op
 			default:
 				out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: bd.Role,
 					Problem: pm + " is neither a launcher nor an operator and can write anywhere in gs://" + bucket + " (" + bd.Role + ")",
-					Fix:     removeCmd(m, bd.Role)})
+					Fix:     remove(m, bd)})
 			}
 		}
+	}
+	if len(retired) > 0 {
+		// One line, and no removal: a run in flight on an old job may still
+		// write under its grant.
+		more := ""
+		if n := len(retired) - 1; n > 0 {
+			more = " (and " + strconv.Itoa(n) + " more)"
+		}
+		out = append(out, BucketFinding{Severity: "info", Member: retired[0], Role: "roles/storage.objectUser",
+			Problem: "an earlier release's job or build account can still write to gs://" + bucket + ": " + retired[0] + more,
+			Fix:     "an operator runs fugaro update, which retires the jobs of earlier releases"})
 	}
 	for _, m := range launchers {
 		if launcherOnly(m) && (!reader[m] || !writer[m]) {

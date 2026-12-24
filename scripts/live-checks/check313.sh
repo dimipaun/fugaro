@@ -391,7 +391,7 @@ guard_belong() {
 # an underscore, or is longer than 40 characters, is one no local scope names, so
 # this check cannot take its two reads and says that instead of failing.
 guard_id() {
-  if ! printf '%s' "$ID" | grep -Eq '^[a-z0-9][a-z0-9-]{0,39}$'; then
+  if ! grep -Eq '^[a-z0-9][a-z0-9-]{0,39}$' <<<"$ID"; then
     fact id FAIL "$ID is not an id a local: scope names (the graph document's own pattern: one lower-case letter or digit, then up to 39 more of those or a hyphen). CG13c names this limit rather than widening it: an id the daemon drives but no local scope names is read from its node and its cache exactly as a machine with no daemon reads it, so there is no read here to hang the crash half on"
     stop "the id '$ID' is not one a local: scope names, so this check cannot make the two reads it measures"
   fi
@@ -1107,7 +1107,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1117,7 +1117,7 @@ finish() {
   # that would have filled them never ran. Any such ending is an abort, and 2 says
   # so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit $status): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the endpoint"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi

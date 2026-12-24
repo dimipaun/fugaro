@@ -42,7 +42,7 @@ An assumption that no finding contradicts and no decision rests on stays in this
 | a per-repository secret with no version | `infra.MissingSecret` / `hasEnabledVersion` (`internal/infra/readiness.go`); doctor's `project-secret-stored` (`internal/cli/doctor.go`); the App's own "not stored yet" (`internal/cli/githubapp.go`) |
 | a read-only status with a closed document | `managedStatusDoc` and `newManagedStatusCmd` (`internal/cli/managed_status.go`), read by the console per `console/docs/json-contract.md` §6.21 |
 | the console's reach | `CONSOLE_OPERATIONS` (`console/src/main/spawn.ts`), one literal `words:` array per operation |
-| the removal of a repository's resources | `infra.Retirements` (`internal/infra/retire.go`), `deleteOrphanedJob` (`internal/cli/init_retire.go`), the state removal and `ForgetRepoState` (`internal/infra/repo.go:191`, called from `internal/cli/init.go:5641`) |
+| the removal of a repository's resources | `infra.Retirements` (`internal/infra/retire.go`), `deleteOrphanedJob` (`internal/cli/init_retire.go`), the state removal and `ForgetRepoState` (`internal/infra/repo.go:191`, called from `internal/cli/init_install.go:2313`) |
 | secrets never deleted | `lifecycle.prevent_destroy` (`modules/repo/secrets.tf`) and `internal/infra/tf/retire.go` |
 
 Every row of that table is a thing this work **reuses**; none is a thing it should build again. §3 is about the handful that are missing, and about the one thing the order gets wrong about the code.

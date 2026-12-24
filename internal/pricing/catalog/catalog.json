@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "checked_at": "2026-12-13",
+  "checked_at": "2026-12-24",
   "sources": [
     "https://openrouter.ai/api/v1/models",
     "https://openrouter.ai/api/v1/models/{id}/endpoints",
@@ -10,25 +10,25 @@
     "deepseek/deepseek-v4-flash": {
       "context_tokens": 1024000,
       "max_output_tokens": 131072,
-      "endpoints": 10,
-      "zdr_endpoints": 7,
+      "endpoints": 9,
+      "zdr_endpoints": 6,
       "all": {
         "cache_read_per_m": {
-          "min": "0.005908",
+          "min": "0.014",
           "max": "0.07",
-          "min_of": "baidu/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "parasail/fp8"
         },
         "input_per_m": {
-          "min": "0.02954",
+          "min": "0.07",
           "max": "0.21",
-          "min_of": "baidu/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "azure/us"
         },
         "output_per_m": {
-          "min": "0.05908",
+          "min": "0.14",
           "max": "0.56",
-          "min_of": "baidu/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "azure/us"
         }
       },
@@ -36,19 +36,19 @@
         "cache_read_per_m": {
           "min": "0.014",
           "max": "0.07",
-          "min_of": "cohere/zdr/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "parasail/fp8"
         },
         "input_per_m": {
           "min": "0.07",
           "max": "0.21",
-          "min_of": "cohere/zdr/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "azure/us"
         },
         "output_per_m": {
           "min": "0.14",
           "max": "0.56",
-          "min_of": "cohere/zdr/fp8",
+          "min_of": "cohere/fp8",
           "max_of": "azure/us"
         }
       }
@@ -56,25 +56,25 @@
     "deepseek/deepseek-v4-pro": {
       "context_tokens": 1000000,
       "max_output_tokens": 384000,
-      "endpoints": 10,
+      "endpoints": 9,
       "zdr_endpoints": 5,
       "all": {
         "cache_read_per_m": {
-          "min": "0.01722",
+          "min": "0.08",
           "max": "0.2",
-          "min_of": "baidu/fp8",
+          "min_of": "deepinfra/fp8/flex",
           "max_of": "relace/fp4"
         },
         "input_per_m": {
-          "min": "0.20787",
+          "min": "0.89",
           "max": "1.95",
-          "min_of": "baidu/fp8",
+          "min_of": "relace/fp4",
           "max_of": "deepinfra/fp8/priority"
         },
         "output_per_m": {
-          "min": "0.41574",
+          "min": "1.5016",
           "max": "3.9",
-          "min_of": "baidu/fp8",
+          "min_of": "relace/fp4",
           "max_of": "deepinfra/fp8/priority"
         }
       },
@@ -92,7 +92,7 @@
           "max_of": "deepinfra/fp8/priority"
         },
         "output_per_m": {
-          "min": "1.5069",
+          "min": "1.5016",
           "max": "3.9",
           "min_of": "relace/fp4",
           "max_of": "deepinfra/fp8/priority"
@@ -100,27 +100,27 @@
       }
     },
     "deepseek/deepseek-v4.1-flash": {
-      "context_tokens": 262144,
-      "max_output_tokens": 32768,
-      "endpoints": 36,
-      "zdr_endpoints": 33,
+      "context_tokens": 1000000,
+      "max_output_tokens": 262144,
+      "endpoints": 30,
+      "zdr_endpoints": 28,
       "all": {
         "cache_read_per_m": {
           "min": "0.002",
           "max": "0.03",
           "min_of": "coreweave/fp8",
-          "max_of": "featherless/fp8"
+          "max_of": "google-vertex/global"
         },
         "input_per_m": {
-          "min": "0.02",
+          "min": "0.03",
           "max": "0.58",
-          "min_of": "relace/turbo",
+          "min_of": "relace/prime",
           "max_of": "crusoe/fp8/fast"
         },
         "output_per_m": {
           "min": "0.2",
           "max": "2.4",
-          "min_of": "relace/fp4",
+          "min_of": "relace",
           "max_of": "crusoe/fp8/fast"
         }
       },
@@ -129,18 +129,18 @@
           "min": "0.002",
           "max": "0.03",
           "min_of": "coreweave/fp8",
-          "max_of": "featherless/fp8"
+          "max_of": "google-vertex/global"
         },
         "input_per_m": {
-          "min": "0.02",
+          "min": "0.03",
           "max": "0.58",
-          "min_of": "relace/turbo",
+          "min_of": "relace/prime",
           "max_of": "crusoe/fp8/fast"
         },
         "output_per_m": {
           "min": "0.2",
           "max": "2.4",
-          "min_of": "relace/fp4",
+          "min_of": "relace",
           "max_of": "crusoe/fp8/fast"
         }
       }
@@ -148,8 +148,8 @@
     "moonshotai/kimi-k3": {
       "context_tokens": 1000000,
       "max_output_tokens": 65535,
-      "endpoints": 29,
-      "zdr_endpoints": 25,
+      "endpoints": 30,
+      "zdr_endpoints": 27,
       "all": {
         "cache_read_per_m": {
           "min": "0.118",
@@ -170,9 +170,9 @@
           "max_of": "fireworks/fast"
         },
         "output_per_m": {
-          "min": "3.5",
+          "min": "7.5",
           "max": "22.5",
-          "min_of": "relace/fp4",
+          "min_of": "fireworks/spot",
           "max_of": "fireworks/fast"
         }
       },
@@ -196,29 +196,29 @@
           "max_of": "fireworks/fast"
         },
         "output_per_m": {
-          "min": "3.5",
+          "min": "7.5",
           "max": "22.5",
-          "min_of": "relace/fp4",
+          "min_of": "fireworks/spot",
           "max_of": "fireworks/fast"
         }
       }
     },
     "qwen/qwen3.8-flash": {
-      "context_tokens": 262144,
-      "max_output_tokens": 32768,
-      "endpoints": 3,
-      "zdr_endpoints": 1,
+      "context_tokens": 1000000,
+      "max_output_tokens": 131072,
+      "endpoints": 2,
+      "zdr_endpoints": 0,
       "all": {
         "cache_read_per_m": {
           "min": "0.016",
-          "max": "0.03",
-          "min_of": "alibaba/us-east-1",
-          "max_of": "featherless/fp8"
+          "max": "0.016",
+          "min_of": "alibaba",
+          "max_of": "alibaba"
         },
         "cache_write_5m_per_m": {
-          "min": "0.1875",
-          "max": "0.234955",
-          "min_of": "featherless/fp8",
+          "min": "0.2",
+          "max": "0.2",
+          "min_of": "alibaba",
           "max_of": "alibaba"
         },
         "input_per_m": {
@@ -229,29 +229,9 @@
         },
         "output_per_m": {
           "min": "0.47",
-          "max": "0.507078",
-          "min_of": "alibaba/us-east-1",
+          "max": "0.47",
+          "min_of": "alibaba",
           "max_of": "alibaba"
-        }
-      },
-      "zdr": {
-        "cache_read_per_m": {
-          "min": "0.03",
-          "max": "0.03",
-          "min_of": "featherless/fp8",
-          "max_of": "featherless/fp8"
-        },
-        "input_per_m": {
-          "min": "0.15",
-          "max": "0.15",
-          "min_of": "featherless/fp8",
-          "max_of": "featherless/fp8"
-        },
-        "output_per_m": {
-          "min": "0.5",
-          "max": "0.5",
-          "min_of": "featherless/fp8",
-          "max_of": "featherless/fp8"
         }
       }
     }

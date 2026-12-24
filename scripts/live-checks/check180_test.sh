@@ -305,7 +305,7 @@ if [ "${1:-}" = "secrets" ] && [ "${2:-}" = "list" ]; then
       case " $labels " in *" $key=$value "*) ;; *) match=no ;; esac
       ;;
     "name~"*)
-      printf '%s\n' "$full" | grep -E -- "${term#name~}" >/dev/null || match=no
+      grep -E -- "${term#name~}" <<<"$full" >/dev/null || match=no
       ;;
     "name="*)
       [ "$full" = "${term#name=}" ] || match=no

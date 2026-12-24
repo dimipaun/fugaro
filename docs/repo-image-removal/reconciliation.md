@@ -114,7 +114,7 @@ code. A `:line` is a **declaration** line at `777b902d`; the symbol is what to s
   key at all**, so the brief's "`config init`" is not a writer to remove.
 
 - **F17: Exists. Retirement exists, and it is owner-run behind two typed confirmations.**
-  `internal/cli/init.go:444` is the `--retire` flag on the `init`/`update --repo` door,
+  `internal/cli/init.go:414` is the `--retire` flag on the `init`/`update --repo` door,
   `internal/cli/init_retire.go:22` the flow, `internal/infra/retire.go:26` the set it acts on, with
   `Protected` and `ProtectedRead` as the reading of `deletion_protection`. Nothing in the managed gate
   admits it.
@@ -191,7 +191,7 @@ Six corrections, each a fact of the tree rather than an opinion:
   mechanism**, because it is the mechanism the removed keys need (D1195).
 - **C5.** **`fugaro config init` writes no image key and `fugaro setup` does not write them either**
   (F16). The writers to move are the setup skill's instructions and the catalog commands; `setup`
-  *builds* images (`internal/cli/init.go:3415`), which is a different task (D1207).
+  *builds* images (`internal/cli/init_install.go:590`), which is a different task (D1207).
 - **C6.** **The `rebuild:` block's fate is a consequence, not a separate question.** It is this
   repository's triggers for *its own* image; with the repository-level check gone there is nothing for
   it to describe, and a per-entry age cap is the catalog's or D1148's (D1200).
@@ -290,7 +290,7 @@ its `Recommendation` and both costs, so the answer and the price of the other re
 
 - **D1194 (retirement) — default-by-owner: not objected, 2026-11-04.** No answer came back on this one, so the design's recommendation stands as the default — on the reason the recommendation itself gives below, which is the reason a reader should re-check before building it.
   Recommendation: retirement stays **owner-run only** — `fugaro update --repo <r> --retire` with the
-  two typed confirmations (`internal/cli/init.go:444`) — it is **never automatic**, **never** admitted
+  two typed confirmations (`internal/cli/init.go:414`) — it is **never automatic**, **never** admitted
   by the managed gate, and `deletion_protection`
   (`deploy/terraform/gcp/modules/repo/check.tf:27`) and `prevent_destroy`
   (`deploy/terraform/gcp/modules/repo/registry.tf:10`) are unchanged. The plan shows the destroy and refuses it without the flag.
@@ -469,7 +469,7 @@ its `Recommendation` and both costs, so the answer and the price of the other re
 - **D1207 (`fugaro setup` and its first-build offer) — default-by-owner: not objected, 2026-11-04.** No answer came back on this one, so the design's recommendation stands as the default — on the reason the recommendation itself gives below, which is the reason a reader should re-check before building it.
   Recommendation: `setup` offers a **catalog** build where it offered a derived one — `fugaro image add`
   then `fugaro image build <name>` — and `--no-build` keeps its meaning
-  (`internal/cli/init.go:3415`).
+  (`internal/cli/init_install.go:590`).
   Cost of the alternative: leaving the first build to a separate command contradicts the HARD RULE that
   the one documented command brings an installation to the new version with no other step.
   Cost of the recommendation: `setup` now has to sequence a catalog write and a build around a project
@@ -523,7 +523,7 @@ its `Recommendation` and both costs, so the answer and the price of the other re
   this design meets the HARD RULE.** The check job's state carries `deletion_protection = true`
   (`deploy/terraform/gcp/modules/repo/check.tf:27`), so once R4 takes it out of the configuration the
   address is retired **and protected**: `blockingJobs` (`internal/cli/init_retire.go:305`) names it, and
-  `retireRefusal` (`internal/cli/init_retire.go:327`, called from `internal/cli/init.go:3845`) stops the
+  `retireRefusal` (`internal/cli/init_retire.go:327`, called from `internal/cli/init_run.go:1945`) stops the
   run **before the apply**, naming `fugaro update --repo . --retire`. Two consequences are named here
   rather than hidden. The unprotected Scheduler (`deploy/terraform/gcp/modules/repo/check.tf:116`, which
   carries no `deletion_protection` of its own) is **not** destroyed by that run either, because the run

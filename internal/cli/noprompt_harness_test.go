@@ -826,7 +826,7 @@ var closedStdinUnreached = map[string]closedStdinUnreachedAsk{
 	},
 	// setup asks from the wizard's own confirmations.
 	"fugaro setup": {
-		file: "init.go", marker: "func (r *initRun) ask(what string) (bool, error) {",
+		file: "init_run.go", marker: "func (r *initRun) ask(what string) (bool, error) {",
 		task: "T7", why: "asks from the wizard's steps, which need the cloud fixture to reach",
 	},
 }

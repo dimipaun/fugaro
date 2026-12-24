@@ -618,19 +618,19 @@ finish() {
   cleanup
   local facts=$FACTS_CAPTURED
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly: a block that read as a
   # finished reading would offer the rows that were never read as a verdict about
   # the state group.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
-  if ! printf '%s\n' "$facts" | grep -q '^restore|'; then
+  if ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|INFO|nothing of this check's was written on the installation, so there is nothing there to undo; the two token families it minted at the door were not revoked, because the run did not reach the door again — they expire on their own"
   fi
   if [ "$SCRATCH_REMOVED" = yes ]; then

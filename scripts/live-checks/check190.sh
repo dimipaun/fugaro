@@ -500,7 +500,7 @@ finish() {
   else
     facts="${facts}"$'\n'"scratch-removed|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is still there, at $SCRATCH")"
   fi
-  if printf '%s\n' "$facts" | grep -q '|FAIL|' && [ "$status" = 0 ]; then
+  if grep -q '|FAIL|' <<<"$facts" && [ "$status" = 0 ]; then
     status=1
   fi
   if [ -z "$PRINTED" ]; then
@@ -538,7 +538,7 @@ guard_project() {
   # or a doctor that could not run here at all.
   local doctor_out
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro printed no 'project: ... (GCP fugaro-dev,' line. Either this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials and reads the installation's billing and IAM policy). Run 'fugaro doctor --project fugaro' here yourself and read its output before going on — this check runs on the sandbox installation only, never belong"
   fi
   local v

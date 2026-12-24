@@ -206,11 +206,11 @@ finish() {
   cleanup
   [ -n "$HELP" ] && exit 0
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the reaper"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -902,7 +902,7 @@ print_plan() {
 BLOCK_KEYS=(owner checkout tree belong role reaper-job scheduler invocation report local-pass stranded restore)
 
 verdict_of() {
-  if printf '%s\n' "$1" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$1"; then
     printf 'FAIL\n'
   else
     printf 'PASS\n'
@@ -1005,7 +1005,7 @@ main() {
   step_manual
 
   REACHED_END=yes
-  if printf '%s\n' "$(cat "$FACTS_FILE")" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$(cat "$FACTS_FILE")"; then
     exit 1
   fi
   return 0

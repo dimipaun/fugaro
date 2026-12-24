@@ -438,7 +438,7 @@ PY
 # lower-case DNS name, optional `:port`, no wildcard. It is the check's own
 # premise, so a host that is not one is a STOP rather than something to measure.
 valid_egress_host() { # valid_egress_host <host>
-  printf '%s' "$1" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$'
+  grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$' <<<"$1"
 }
 
 # -------------------------------------------------------------------- guards

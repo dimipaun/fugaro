@@ -1204,7 +1204,7 @@ func TestChecklistHasCheck49(t *testing.T) {
 	// root's applyRoot, which that run never reaches. The substantive claim
 	// (the act lines are the second command's) is unchanged and pinned above.
 	chk49MustContain(t, chk49Step(t, section, "### 2."), "step 2", []string{
-		"`internal/cli/init.go`'s `installRoot`",
+		"`internal/cli/init_install.go`'s `installRoot`",
 		"`internal/cli/init_firebase.go`",
 		"the one whose stop this is **not**",
 	})
@@ -1629,9 +1629,9 @@ var chk49Citations = []chkCitation{
 	{"internal/cli/doctor.go", "\"project: %s (GCP %s, %s)\\n\""},
 	{"internal/localcfg/select.go", "this checkout belongs to project"},
 	// installRoot's own plan-only return. The bare identifier `planOnly` is all
-	// over init.go, so the anchor is the line it prints: a token the file
+	// over init_run.go, so the anchor is the line it prints: a token the file
 	// carries exactly once.
-	{"internal/cli/init.go", "--plan-only: nothing applied; the plan is"},
+	{"internal/cli/init_run.go", "--plan-only: nothing applied; the plan is"},
 	{"internal/cli/init_firebase.go", "r.installRoot(ctx, c, t, wd, lc, spec)"},
 	{"internal/cli/init_firebase.go", "r.applyRoot(ctx, c, ft, fwd, \"firebase\""},
 	{"internal/cli/init_firebase.go", "already has the rules"},

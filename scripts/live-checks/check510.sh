@@ -396,12 +396,12 @@ service_account_exists() { gcloud_admin iam service-accounts describe "$1" >/dev
 # in one view and not in another, and a read-back that depended on that would be
 # a read-back nobody could trust.
 title_present() {
-  gcloud_admin projects get-iam-policy "$P" --format=json 2>/dev/null |
-    tr -d ' \t\n' | grep -F "\"title\":\"$1\"" >/dev/null 2>&1
+  grep -F "\"title\":\"$1\"" >/dev/null 2>&1 <<<"$(gcloud_admin projects get-iam-policy "$P" --format=json 2>/dev/null |
+    tr -d ' \t\n')"
 }
 member_present() {
-  gcloud_admin projects get-iam-policy "$P" --format=json 2>/dev/null |
-    tr -d ' \t\n' | grep -F "\"$1\"" >/dev/null 2>&1
+  grep -F "\"$1\"" >/dev/null 2>&1 <<<"$(gcloud_admin projects get-iam-policy "$P" --format=json 2>/dev/null |
+    tr -d ' \t\n')"
 }
 
 # ------------------------------------------------------------------ the guards
@@ -418,7 +418,7 @@ guard_project() {
   # writes them into another one, which is why this stops rather than warns.
   local doctor_out v
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro --all printed no 'project: ... (GCP fugaro-dev,' line. Run it here yourself and read its output before going on — this check writes IAM and containers into ${P} and into no other project, and never into belong"
   fi
   case "${P}${L}${ACCOUNT:-}" in
@@ -794,7 +794,7 @@ probes_in() {
   local ids seen=0 name
   ids=$(cat)
   for name in "$PROBE_U" "$PROBE_P" "$PROBE_N" "$PROBE_U2" "$PROBE_N2"; do
-    if printf '%s\n' "$ids" | grep -qxF "$name"; then seen=$((seen + 1)); fi
+    if grep -qxF "$name" <<<"$ids"; then seen=$((seen + 1)); fi
   done
   printf '%d' "$seen"
 }

@@ -336,7 +336,7 @@ guard_project() {
   [a-z]*) ;;
   *) die "--project '$P' is not a GCP project id: it starts with a lowercase letter. usage: $USAGE" ;;
   esac
-  if ! printf '%s' "$P" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$'; then
+  if ! grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' <<<"$P"; then
     die "--project '$P' is not a GCP project id: 6 to 30 characters of lowercase letters, digits and hyphens, not ending in a hyphen. usage: $USAGE"
   fi
 }
@@ -345,7 +345,7 @@ guard_project() {
 # digits and hyphens). The region is a path segment of every call below, so a
 # value with a slash or a space in it would address something else.
 guard_region() {
-  if ! printf '%s' "$L" | grep -Eq '^[a-z][a-z0-9-]{1,40}$'; then
+  if ! grep -Eq '^[a-z][a-z0-9-]{1,40}$' <<<"$L"; then
     die "--region '$L' is not a Cloud Run region: lowercase letters, digits and hyphens. usage: $USAGE"
   fi
 }
@@ -358,10 +358,10 @@ guard_probe_names() {
   if [ "$JOB" = "$PROBE_JOB" ]; then
     die "--job '$JOB' is the name of the ONE job this check creates and deletes: pointed at it, this check would delete the job it was told to read. Name another job of the installation. usage: $USAGE"
   fi
-  if ! printf '%s' "$JOB" | grep -Eq '^[a-z][a-z0-9-]{0,62}$'; then
+  if ! grep -Eq '^[a-z][a-z0-9-]{0,62}$' <<<"$JOB"; then
     die "--job '$JOB' is not a Cloud Run job name: lowercase letters, digits and hyphens. usage: $USAGE"
   fi
-  if ! printf '%s' "$SIGNER" | grep -Eq '^[a-z0-9][a-z0-9.-]*@[a-z0-9-]+\.iam\.gserviceaccount\.com$'; then
+  if ! grep -Eq '^[a-z0-9][a-z0-9.-]*@[a-z0-9-]+\.iam\.gserviceaccount\.com$' <<<"$SIGNER"; then
     die "--signer '$SIGNER' is not a service account email: U3 signs the custom token as it. usage: $USAGE"
   fi
   # The signer is an account OF the Firebase project the custom token is
@@ -1362,7 +1362,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1371,7 +1371,7 @@ finish() {
   # FAILed u-row as an answer when the read that would have filled it never ran.
   # Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the execution"
     fi
     # A stop that deleted the job is not an abort of the Restore: 2 is the

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/craft"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/pricing"
 )
@@ -27,6 +28,8 @@ type stepSpend struct {
 // selectorStage is the test selector's call: a side call (gateway.BeginSide),
 // which runs beside whatever stage is live and can never halt the run.
 const selectorStage = "test-selector"
+
+var errSelector = errors.New("the test selector's model call did not answer")
 
 // DirectCall makes one model call through this run's own gateway, with no tools
 // and no agent: the shape a registered step's own call takes (stephook.go).
@@ -56,7 +59,22 @@ func (r *run) DirectCall(ctx context.Context, stage string, req StepCall) (StepA
 		return StepAnswer{}, errors.New("this run has no budget gateway, and a direct model call is made through one: it is what prices, routes and bounds the call")
 	}
 	max := req.MaxTokens
-	if bound := r.cfg.Agent.MaxOutputFor(stageRole(stage)); bound > 0 && (max <= 0 || max > bound) {
+	bound := r.cfg.Agent.MaxOutputFor(stageRole(stage))
+	if stage == selectorStage {
+		// The craft's own limit and effort, as a stage of it would run.
+		bound = r.stageMaxOutput(stage)
+		if r.spec != nil {
+			if n, _ := craft.MaxOutputFor(r.stageCrafts(ctx), stage); n > 0 {
+				max = bound
+			}
+			effort, _, err := r.stageEffort(stage)
+			if err != nil {
+				return StepAnswer{}, err
+			}
+			req.Effort = effort
+		}
+	}
+	if bound > 0 && (max <= 0 || max > bound) {
 		// The run's own ceiling, which the gateway would refuse the call
 		// over: asked for less than the ceiling, a call gets what it asked
 		// for; asked for more, it gets the ceiling rather than a failure.
@@ -110,6 +128,7 @@ func (r *run) sideCall(ctx context.Context, gw *gateway.Server, base string, spe
 	r.mu.Lock()
 	r.addGatewayReportLocked(rep)
 	r.mu.Unlock()
+	answer.USD, answer.NotionalUSD = (rep.Used + rep.Notional).USD(), rep.Notional.USD()
 	return answer, err
 }
 
@@ -128,6 +147,9 @@ func (r *run) messages(ctx context.Context, base, token string, req StepCall, ma
 	}
 	if req.System != "" {
 		body["system"] = req.System
+	}
+	if req.Effort != "" {
+		body["output_config"] = map[string]any{"effort": req.Effort}
 	}
 	auth := r.servedAuth()
 	if auth == "vertex" {

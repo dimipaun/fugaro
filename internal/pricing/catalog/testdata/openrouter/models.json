@@ -3,9 +3,9 @@
   {
    "id": "deepseek/deepseek-v4.1-flash",
    "pricing": {
-    "completion": "0.00000048",
-    "input_cache_read": "0.000000018",
-    "prompt": "0.00000005"
+    "completion": "0.00000059",
+    "input_cache_read": "0.000000002",
+    "prompt": "0.00000013"
    }
   },
   {
@@ -19,15 +19,15 @@
   {
    "id": "moonshotai/kimi-k3",
    "pricing": {
-    "completion": "0.0000075",
-    "input_cache_read": "0.00000015",
-    "prompt": "0.0000015"
+    "completion": "0.0000159",
+    "input_cache_read": "0.000000182",
+    "prompt": "0.000000192"
    }
   },
   {
    "id": "deepseek/deepseek-v4-pro",
    "pricing": {
-    "completion": "0.0000015069",
+    "completion": "0.0000015016",
     "input_cache_read": "0.0000002",
     "prompt": "0.00000089"
    }

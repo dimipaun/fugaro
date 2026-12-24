@@ -301,7 +301,7 @@ func TestReviewSeamRefusesAnAgentMarkerBeforeItPrintsAnything(t *testing.T) {
 // for every plan that grants no member the review did not announce
 // (init_review.go, grantsNotAnnounced).
 func TestRunConfirmationCallSites(t *testing.T) {
-	want := map[string]int{"init.go": 7, "init_firebase.go": 2, "init_images.go": 1, "init_rules_stage.go": 1}
+	want := map[string]int{"init_install.go": 6, "init_repo_engine.go": 1, "init_firebase.go": 2, "init_images.go": 1, "init_rules_stage.go": 1}
 	re := regexp.MustCompile(`\br\.(confirmOrdinary|confirmPlanned|askOrdinary|runCovers)\(`)
 	files, err := filepath.Glob("*.go")
 	if err != nil {

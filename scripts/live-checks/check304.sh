@@ -222,19 +222,19 @@ finish() {
   cleanup
   local facts=$FACTS_CAPTURED
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly: a block that read as a
   # finished handoff would offer the rows that were never read as a verdict
   # about it.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
-  if ! printf '%s\n' "$facts" | grep -q '^restore|'; then
+  if ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|INFO|nothing of this check's was written on the installation, so there is nothing there to undo"
   fi
   if [ "$SCRATCH_REMOVED" = yes ]; then
@@ -282,7 +282,7 @@ guard_member() { # guard_member WHAT VALUE
   user:*) ;;
   *) die "$what is not a member: a member is spelled 'user:<address>' (access.Grant.User). This check refuses it rather than print it, so nothing of the value reaches this message, the record or the block — a credential pasted here by accident is never echoed and never written" ;;
   esac
-  if printf '%s' "$value" | grep -q '[^A-Za-z0-9._%+@:-]'; then
+  if grep -q '[^A-Za-z0-9._%+@:-]' <<<"$value"; then
     die "$what carries a character a member cannot carry, so it is not written into the handoff record and not printed here. A member is 'user:<address>'; a credential or a token is never one and is never written by this check"
   fi
 }

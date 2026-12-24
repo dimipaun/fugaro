@@ -46,6 +46,22 @@ type candidate struct {
 	likelihood float64
 }
 
+// Saved estimates the test time running only picked left out, from the
+// durations the registry has.
+func Saved(reg Registry, picked []string) float64 {
+	cost, ran := costs(reg), map[string]bool{}
+	for _, p := range picked {
+		ran[p] = true
+	}
+	saved := 0.0
+	for file := range reg.Files {
+		if !ran[file] {
+			saved += cost(file)
+		}
+	}
+	return saved
+}
+
 // Select fills both budgets from one ranking. The checkout, the registry and
 // the model's answers are data: every path returned is a test file of req.Dir.
 func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {

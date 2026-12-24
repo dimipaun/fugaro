@@ -257,7 +257,7 @@ finish() {
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly, whatever stopped it:
@@ -266,7 +266,7 @@ finish() {
   # would offer a row of FAILs as a verdict about the modes when the steps that
   # would have filled them never ran. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the modes"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -992,7 +992,7 @@ step_item_pr() {
     fact item-pr FAIL "none of the $size item file(s) the pull request $ITEM_PR touches reads closed (or dropped) at $ref, a commit of that pull request and not its head branch: the flip from open to closed is what step 10 is about, and a pull request that carries the file without the flip is a fix that left the item open"
     return 1
   fi
-  if ! printf '%s\n' "$answer" | grep -q "^path=$dir/README.md$"; then
+  if ! grep -q "^path=$dir/README.md$" <<<"$answer"; then
     fact item-pr FAIL "the pull request $ITEM_PR flips $flipped and does not touch $dir/README.md, the regenerated index: D31 puts the flip and the index in one commit, because an index that is not regenerated beside the item is one the next reader finds stale"
     return 1
   fi

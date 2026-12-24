@@ -47,7 +47,7 @@ not `fugaro.yaml` keys at all: they are fields of the local config (`internal/lo
 
 **F7: Conflicts. `price_policy` and `require_zdr` are not yet deployable.** `catalogShipped` is `false`
 (`internal/cli/recipes_skew.go:150`), so `fugaro update --repo` refuses a route that sets either switch
-(`refuseCatalogSwitches`, `:1510`; reached through `gateCatalogSwitches`, `internal/cli/init.go:3473`).
+(`refuseCatalogSwitches`, `:1510`; reached through `gateCatalogSwitches`, `internal/cli/init_install.go:648`).
 `docs/multi-model.md` §2 says to leave both out. *Consequence:* the brief's "explain the cost spread and
 `price_policy`" is an explanation only: `models add` prints the spread and what `highest` would do, and writes
 no switch until `catalogShipped` turns true (D795).
@@ -70,9 +70,9 @@ add` of a model no route claims yet changes a route, and that change needs one `
 repository today. D787 decides how `fugaro update` carries it instead.
 
 **F10: Missing. No command writes the local project config except the converge doors.** `initRun.writeConfig`
-(`internal/cli/init.go:2373`) and `restoreRun.writeConfig` (`internal/cli/restore.go:949`) show a line diff
-(`lineDiff`, `internal/cli/init.go:2629`), back up the old file (`backupFile`, `:2566`, `<file>.bak-<timestamp>`,
-mode 0600) and write atomically (`writeFileAtomic`, `:2602`). Both marshal the whole struct
+(`internal/cli/init_install.go:124`) and `restoreRun.writeConfig` (`internal/cli/restore.go:949`) show a line diff
+(`lineDiff`, `internal/cli/init_repo_engine.go:105`), back up the old file (`backupFile`, `:42`, `<file>.bak-<timestamp>`,
+mode 0600) and write atomically (`writeFileAtomic`, `:78`). Both marshal the whole struct
 (`localcfg.Config.Marshal`, `internal/localcfg/localcfg.go:1584`, `yaml.Marshal`). *Consequence:* the backup,
 diff and atomic write are reused as they are. The marshalling is not, because it drops comments and order
 (F11, D790).

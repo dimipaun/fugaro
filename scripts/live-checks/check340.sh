@@ -380,7 +380,7 @@ restore_run() {
       # hold them.
       if out=$(gcloud storage ls --recursive --project="$P" "gs://$B/$prefix" 2>&1); then
         bad="$bad $prefix"
-      elif ! printf '%s' "$out" | grep -qiE 'matched no objects|not found|404'; then
+      elif ! grep -qiE 'matched no objects|not found|404' <<<"$out"; then
         unknown="$unknown $prefix (the listing could not be read back: $(gcloud_said "$out"))"
       fi
     done
@@ -389,7 +389,7 @@ restore_run() {
     # this run's object" is the only question that may be asked of it.
     if out=$(gcloud storage ls --project="$P" "gs://$B/$YEAR_OBJ" 2>&1); then
       bad="$bad $YEAR_OBJ"
-    elif ! printf '%s' "$out" | grep -qiE 'matched no objects|not found|404'; then
+    elif ! grep -qiE 'matched no objects|not found|404' <<<"$out"; then
       unknown="$unknown $YEAR_OBJ (its read-back could not be read: $(gcloud_said "$out"))"
     fi
   fi
@@ -416,7 +416,7 @@ restore_run() {
     # does not name the account, and the PASS row below asserts the account is
     # not in it.
     if out=$(gcloud storage buckets get-iam-policy "gs://$B" --project="$P" 2>&1); then
-      if printf '%s' "$out" | grep -q "$SA_EMAIL"; then
+      if grep -q "$SA_EMAIL" <<<"$out"; then
         bad="$bad the run's own bucket bindings"
       fi
     else
@@ -1359,7 +1359,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1368,14 +1368,14 @@ finish() {
   # FAILed list-prefix row as an answer about the attribute when the steps that
   # would have filled it never ran. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the listing attribute"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"restore|PASS|nothing was created: the run stopped before it made a scratch directory, so there is nothing to remove and no cloud state of this check's to undo"
-  elif ! printf '%s' "$facts" | grep -q '^restore|'; then
+  elif ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|FAIL|the Restore recorded nothing, so this run's account, its two conditioned bindings, its four seeded prefixes and its one year-level object may still be there. Remove them by hand: the account is $SA_EMAIL, the prefixes are runs/, reports/, tokens/ and cache/ under the slug $SLUG, and the year object is $YEAR_OBJ — delete THAT OBJECT and never the reports/$YEAR/ prefix, which holds the owner's own reports"
   fi
   # The verdict is taken from the facts, not from the exit path: an exit 0 beside
@@ -1383,7 +1383,7 @@ finish() {
   # as a pass. The diagnostic's own row is deliberately not part of this — the bare
   # reports/ prefix is not a listing the reports job makes, so a refusal there is
   # not a criterion and cannot turn a reading into a failure.
-  if [ "$status" -eq 0 ] && printf '%s\n' "$facts" | grep -qE '^(list-prefix|restore)\|FAIL\|'; then
+  if [ "$status" -eq 0 ] && grep -qE '^(list-prefix|restore)\|FAIL\|' <<<"$facts"; then
     status=1
   fi
   if [ -n "$SCRATCH" ] && [ "$SCRATCH_REMOVED" != yes ]; then

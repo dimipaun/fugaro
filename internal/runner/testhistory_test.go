@@ -6,13 +6,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testreg"
@@ -211,4 +214,46 @@ func readHistory(t *testing.T, h *harness) testreg.RunResult {
 		t.Fatal(err)
 	}
 	return res
+}
+
+// TestSelectionRun: a run with test_selection hands its last verify the list,
+// records what the selector cost and keeps the selection in its history.
+func TestSelectionRun(t *testing.T) {
+	files := testutil.FixtureFiles(t)
+	cfg := strings.Replace(gwConfig(t, ""),
+		"    secrets:\n", "    test_selection: { loop_budget: 1m, final_budget: 2m }\n    secrets:\n", 1)
+	test := files["test.sh"] + ""
+	test = strings.Replace(test, "fails=\"\"\n", "[ -z \"$FUGARO_TEST_SELECTION\" ] || cp \"$FUGARO_TEST_SELECTION\" build.seen\nfails=\"\"\n", 1)
+	g := newGWFiles(t, cfg, "observe", "", map[string]string{"test.sh": test, "old_test.go": "package x\n", ".gitignore": files[".gitignore"] + "\nbuild.seen\n"},
+		anthropicfake.MessageOK(sonnet, pricing.Usage{Input: 1000, Output: 40}))
+	g.deps.Bucket = blobx.Wrap(g.bucket)
+	rec, err := g.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "echo package x > feature_test.go")
+		return implement("feature")(t, ctx, req)
+	}, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := os.ReadFile(filepath.Join(g.deps.WorkDir, "build.seen")); err != nil || string(seen) != "feature_test.go\n" {
+		t.Fatalf("the command saw %q (%v)", seen, err)
+	}
+	i := slices.IndexFunc(rec.Stages, func(s runstore.StageTiming) bool { return s.Name == "test-selector" })
+	if i < 0 || rec.Stages[i].ModelUSD <= 0 || *rec.Stages[i].Calls != 1 {
+		t.Errorf("stages = %+v", rec.Stages)
+	}
+	last := rec.Verify[len(rec.Verify)-1]
+	if s := last.TestSelection; s == nil || !s.End || s.Selected != 1 || s.Total != 2 || rec.Outcome != runstore.OutcomeReady {
+		t.Errorf("last verify = %+v, outcome %s (%s)", last, rec.Outcome, rec.Reason)
+	}
+	data, err := g.bucket.ReadAll(context.Background(), "runs/"+repoSlug+"/"+runID+"/tests.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res testreg.RunResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Selection == nil || len(res.Selection.End) != 1 || res.CostUSD <= 0 {
+		t.Errorf("result = %+v", res)
+	}
 }

@@ -104,7 +104,7 @@ removal and not a separate one.
 - **`fugaro config init` writes none of these keys** (`internal/cli/config_init.go:21`): the minimal
   file it writes carries `version`, `project`, `gcp_project` and at most `git.base_branch` and
   `profile`. Nothing to remove, and this design records that rather than assuming it.
-- **`fugaro setup`** itself builds the first images (`internal/cli/init.go:3415`). After the removal it
+- **`fugaro setup`** itself builds the first images (`internal/cli/init_install.go:590`). After the removal it
   offers a **catalog** build, not a derived one (§8, D1207); the `--no-build` flag keeps its meaning.
 - **`fugaro image promote`** is the only CLI path that writes a workflow's image keys, and it is
   removed (§3).
@@ -259,7 +259,7 @@ They are destroyed by the flow the tree already has and by nothing else:
   run with it.** The retired check job's state says `deletion_protection = true`, so
   `blockingJobs` (`internal/cli/init_retire.go:305`) names it and the run refuses with
   `fugaro update --repo . --retire` (`internal/cli/init_retire.go:327`, called from
-  `internal/cli/init.go:3845`) — **before the apply**, which is why the Scheduler, which carries no
+  `internal/cli/init_run.go:1945`) — **before the apply**, which is why the Scheduler, which carries no
   protection of its own (`deploy/terraform/gcp/modules/repo/check.tf:116`), is not destroyed by an
   ordinary converge either: the run stops, rather than destroying what it can and failing on what it
   cannot. `fugaro update --repo <r> --retire` is the one path that finishes it: it removes the protected
@@ -269,7 +269,7 @@ They are destroyed by the flow the tree already has and by nothing else:
   in [reconciliation.md](reconciliation.md) §5 and is not hidden here: until the owner runs it for a
   repository, that repository's converge is refused.
 - **Retirement is owner-run: `fugaro update --repo <r> --retire`**, with the two typed confirmations
-  no flag covers (`internal/cli/init.go:444`; the flow is `internal/cli/init_retire.go:22` and
+  no flag covers (`internal/cli/init.go:414`; the flow is `internal/cli/init_retire.go:22` and
   the set it acts on is `internal/infra/retire.go:26`). A coding agent's session, a pipe and `--json`
   answer neither.
 - **It is never automatic.** No `fugaro update` converge, no `setup`, no managed gate and no run
@@ -395,7 +395,7 @@ that the refusal and the retirement behave as this document says. The task that 
   `internal/cli/docs_website_cliref_test.go:186` plus `ee/clidoc/cliref_test.go:26` are what fail if it
   is not (D1204).
 - **`fugaro setup`** offers a catalog build where it offered a derived one
-  (`internal/cli/init.go:3415`); `--no-build` is unchanged (D1207).
+  (`internal/cli/init_install.go:590`); `--no-build` is unchanged (D1207).
 
 ---
 

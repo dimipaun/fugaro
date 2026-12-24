@@ -401,7 +401,7 @@ finish() {
   fi
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly, whatever stopped it:
@@ -410,7 +410,7 @@ finish() {
   # would offer a row of FAILs as a verdict about the mint when the steps that
   # would have filled them never ran. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the mint"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -425,7 +425,7 @@ finish() {
   # its own rows the same way). A run that stopped in a guard is exit 2 already.
   # The pattern is anchored on the verdict field, so a `|FAIL|` inside a detail
   # (an echoed message, a repository name) is not a fact that failed.
-  if printf '%s\n' "$facts" | grep -qE '^[^|]+\|FAIL\|' && [ "$status" = 0 ]; then
+  if grep -qE '^[^|]+\|FAIL\|' <<<"$facts" && [ "$status" = 0 ]; then
     status=1
   fi
   if [ "$HELP_SHOWN" = yes ]; then
@@ -1819,7 +1819,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   # GitHub installation token, and a block whose lines could carry one would be
   # the leak this check exists to rule out. A line that carries one is dropped
   # and the block says so rather than printing it.
-  if printf '%s\n' "$facts" | grep -q 'ghs_'; then
+  if grep -q 'ghs_' <<<"$facts"; then
     facts=$(printf '%s\n' "$facts" | grep -v 'ghs_' || true)
     SECRET_SCAN=yes
     facts="${facts}"$'\n'"secret-scan|FAIL|a line of this run carried the fixed prefix of a GitHub installation token, so the block prints the run without it: the value is nowhere in what you paste back, and its presence is itself the finding"

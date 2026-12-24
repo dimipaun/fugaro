@@ -497,7 +497,7 @@ guard_project() {
   # why it stops rather than warns.
   local doctor_out v
   doctor_out=$(fugaro doctor --project "$INSTALLATION" --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep -q '^project: .*(GCP fugaro-dev,'; then
+  if ! grep -q '^project: .*(GCP fugaro-dev,' <<<"$doctor_out"; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project ${INSTALLATION} --all printed no 'project: ... (GCP fugaro-dev,' line. Run it here yourself and read its output before going on — this check measures the service in ${P} and in no other project, and never belong"
   fi
   case "${P}${L}${ACCOUNT:-}${SERVICE}${WORKSPACE:-}" in

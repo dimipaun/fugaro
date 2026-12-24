@@ -13,6 +13,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 func emitDoctorText(t *testing.T, o doctorOutput, asJSON bool, v doctorView) (string, error) {
@@ -222,5 +224,20 @@ func TestSignerCheckNeverPrintsACommandThePolicyCarries(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// An IAM condition's punctuation is inside a quoted argument, so it does not
+// end the command.
+func TestDoctorTailCommandReadsPastAQuotedCondition(t *testing.T) {
+	cmd := "gcloud x --condition=" + shellword.Quote(`^::^expression=a.get('b', '') || c; d. e::title=t`)
+	if got := doctorTailCommand("if this stays, remove it: " + cmd); got != cmd {
+		t.Errorf("tail command = %q, want %q", got, cmd)
+	}
+	if got := doctorTailCommand("remove it: " + cmd + "; then look again"); got != "" {
+		t.Errorf("a fix that goes on past its command gave %q", got)
+	}
+	if got := doctorExplainFix(report.Style{}, cmd); got != "\n  "+cmd {
+		t.Errorf("explain broke the command: %q", got)
 	}
 }

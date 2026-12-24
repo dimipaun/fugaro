@@ -167,7 +167,7 @@ b)
   counts
   l0=$L p0=$P
   run status fugaro config status
-  if out status | grep -q 'the bucket moved'; then fact stale PASS "config status says the bucket moved"; else fact stale FAIL "config status did not say the bucket moved (did B run pull before A published?): $(out status | tr '\n' ' ' | head -c 160)"; fi
+  if grep -q 'the bucket moved' <<<"$(out status)"; then fact stale PASS "config status says the bucket moved"; else fact stale FAIL "config status did not say the bucket moved (did B run pull before A published?): $(out status | tr '\n' ' ' | head -c 160)"; fi
   setkey s1 governance.stage_budget.review "$B_ROUNDS" project
   setkey s2 base_branch "$B_BRANCH" local
   done_dry
@@ -191,7 +191,7 @@ conflict)
   done_dry
   run apply fugaro apply
   counts
-  if [ "$RC" != 0 ] && out apply | grep -qi conflict; then fact refused PASS "the second publisher of the same key was refused naming the conflict"; else fact refused FAIL "want a refusal naming the conflict; exit $RC: $(out apply | tr '\n' ' ' | head -c 200)"; fi
+  if [ "$RC" != 0 ] && grep -qi conflict <<<"$(out apply)"; then fact refused PASS "the second publisher of the same key was refused naming the conflict"; else fact refused FAIL "want a refusal naming the conflict; exit $RC: $(out apply | tr '\n' ' ' | head -c 200)"; fi
   if [ "$L" = "$l0" ] && [ "$P" = "$p0" ]; then fact nothing PASS "no generation was written"; else fact nothing FAIL "a refused publish wrote: layer $l0 -> $L, project $p0 -> $P"; fi
   run settle fugaro config pull --theirs
   if [ "$RC" = 0 ] && settings_say governance.stage_budget.review "$B_ROUNDS"; then fact settle PASS "config pull --theirs kept B's value"; else fact settle FAIL "config pull --theirs did not leave B's value: $(out settle | tr '\n' ' ' | head -c 160)"; fi

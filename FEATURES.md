@@ -6,7 +6,7 @@ Fugaro runs each task you hand it as its own throwaway job in your cloud project
 
 A ✓ under Community, Team or Enterprise means the feature is included there, and a dash means it is not.
 
-as_of: v0.47.0
+as_of: v0.48.0
 
 | Feature | What it does | Status | Community | Team | Enterprise |
 | --- | --- | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ as_of: v0.47.0
 | A model that did not write the code reviews it | Every run is reviewed by a model other than the one that wrote the code, and a triage step decides which findings hold the merge and which do not. | Available | ✓ | ✓ | ✓ |
 | Reviews check the change against the task | A review is given the task the pull request was written for, so it can say that part of the task is unmet or that the change differs from it, and a review of a pull request no run produced can be given a task by hand. | Available | ✓ | ✓ | ✓ |
 | Review a pull request on its own, at a chosen depth | A pull request can be reviewed by a separate review job, with the review depth chosen for the project and a second model offered as the reviewer. | Available | ✓ | ✓ | ✓ |
-| Choose the model and the account behind every stage | Each stage of a run can use a different model and a different account, with named accounts, aliases that can be repointed, and a vision model that reads pictures for a coder that cannot. | Available | ✓ | ✓ | ✓ |
+| Choose the model and the account behind every stage | Each stage of a run can use a different model and a different account, with named accounts and a vision model that reads pictures for a coder that cannot. | Available | ✓ | ✓ | ✓ |
 | Run on your own Claude account | A person stores their own Claude token in their own pool, and the runs they launch are served from it. | Available | ✓ | ✓ | ✓ |
 | Change any setting with a command | Every setting at every level — local, repository and project — is read and changed by a command, so no configuration file is edited by hand. | Available | ✓ | ✓ | ✓ |
 | One write path behind every setting | A setting is changed through one write path, whichever command owns the field, so a field with invariants or a publish step is written only by the command that understands it. A generic write to a field another command owns is refused, naming the command to use. | Available | ✓ | ✓ | ✓ |
@@ -30,7 +30,7 @@ as_of: v0.47.0
 | Work with Bitbucket repositories | A Bitbucket repository is driven like a GitHub one: the agent pushes a branch and opens a pull request with credentials the installation holds. | Available | ✓ | ✓ | ✓ |
 | Connect Bitbucket with the token you have | A workspace, project or repository access token can be used to reach Bitbucket, and each token reaches only what it was granted. | Available | ✓ | ✓ | ✓ |
 | Run a task on your own machine | A run can execute in Docker on your own machine, with the cloud as overflow. It is off until the project and the machine both turn it on. | Available | ✓ | ✓ | ✓ |
-| Build on an unmerged change in another repository | A run publishes a prerelease of its work, and a downstream run builds against that version. | Available | ✓ | ✓ | ✓ |
+| Build on an unmerged change in another repository | A run publishes a prerelease of its work, a downstream run builds against that version, and its version pin is bumped once the change ships. | Available | ✓ | ✓ | ✓ |
 | Admit a whole Bitbucket project | One pattern admits the repositories of one Bitbucket project and no other. | Available | ✓ | ✓ | ✓ |
 | Pull request titles your way | Fugaro holds the titles of the pull requests it writes to the pattern a repository names. | Available | ✓ | ✓ | ✓ |
 | Remove a project with one command | One command removes a project's installation, its data and the secrets Fugaro made. | Available | ✓ | ✓ | ✓ |
@@ -65,7 +65,7 @@ as_of: v0.47.0
 ```json
 {
   "version": 1,
-  "as_of": "v0.47.0",
+  "as_of": "v0.48.0",
   "rows": [
     {
       "id": "run-a-task",
@@ -180,7 +180,7 @@ as_of: v0.47.0
     {
       "id": "model-access",
       "name": "Choose the model and the account behind every stage",
-      "explanation": "Each stage of a run can use a different model and a different account, with named accounts, aliases that can be repointed, and a vision model that reads pictures for a coder that cannot.",
+      "explanation": "Each stage of a run can use a different model and a different account, with named accounts and a vision model that reads pictures for a coder that cannot.",
       "status": "available",
       "plans": {
         "community": true,
@@ -290,7 +290,7 @@ as_of: v0.47.0
     {
       "id": "prerelease-hand-off",
       "name": "Build on an unmerged change in another repository",
-      "explanation": "A run publishes a prerelease of its work, and a downstream run builds against that version.",
+      "explanation": "A run publishes a prerelease of its work, a downstream run builds against that version, and its version pin is bumped once the change ships.",
       "status": "available",
       "plans": {
         "community": true,

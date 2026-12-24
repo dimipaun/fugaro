@@ -621,7 +621,7 @@ PY
   local missing=""
   local want
   for want in "its Firestore database is in europe-west1" "its Realtime Database is in europe-west1" "replicated in europe-west1" "its run log bucket is in europe-west1"; do
-    printf '%s' "$row" | grep -qF "$want" || missing="${missing}${missing:+; }${want}"
+    grep -qF "$want" <<<"$row" || missing="${missing}${missing:+; }${want}"
   done
   if [ -n "$missing" ]; then
     fact record FAIL "the locations record of ${NAME} does not read every located thing in the EU. What is missing from doctor's row: ${missing}. The row it printed: $(one_line "$row")"

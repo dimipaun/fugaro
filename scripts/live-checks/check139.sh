@@ -241,7 +241,7 @@ finish() {
   # A run that ended on its own error carries the reason into the block: the rows
   # it never reached read `not reached` there, and without this line nothing in
   # the block would say why.
-  if [ -n "$ABORT_REASON" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|${ABORT_REASON}"
   fi
   # Both rows are added before the verdict is taken, because the verdict is
@@ -602,7 +602,7 @@ guard_project() {
     stop "fugaro doctor --project ${INSTALLATION} --all did not answer (exit ${BOUNDED_STATUS}): it is how this check knows which installation it is reading, and it reads a real installation's log. Run it here yourself and read what it says"
   fi
   doctor_out=$(cat "$SCRATCH/doctor.out" 2>/dev/null || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP '"$P"',' >/dev/null; then
+  if ! grep '^project: .*(GCP '"$P"',' <<<"$doctor_out" >/dev/null; then
     stop "this is not the ${P} installation: fugaro doctor --project ${INSTALLATION} --all printed no 'project: ... (GCP ${P},' line. Run it here yourself and read its output before going on — this check reads the log of ${P} and of no other project, and never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -1052,7 +1052,7 @@ print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   done
   printf '%s\n' "$facts" | while IFS='|' read -r key verdict detail; do
     [ -n "$key" ] || continue
-    if printf '%s\n' "$printed" | grep -qx "$key"; then continue; fi
+    if grep -qx "$key" <<<"$printed"; then continue; fi
     printf 'FACT %s: %s — %s\n' "$key" "$verdict" "$detail" >&3
   done
   printf 'CHECK 139 RESULT END (exit %s)\n' "$status" >&3

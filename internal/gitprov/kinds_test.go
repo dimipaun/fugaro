@@ -37,7 +37,6 @@ import (
 // does with them, because that is what a third kind has to answer again.
 var forgeKindGoSites = map[string]string{
 	"internal/credsvc/labelroute.go":              "the label route's host, picked by whether the call names an App ID: GitHub with one, Bitbucket without",
-	"internal/cli/publication_from.go":            "an upstream run's recorded repository is checked against its slug as each kind in turn, fake included",
 	"internal/orchestrator/depbreaker.go":         "the names of the two code hosts' breakers (DepGitHub, DepBitbucket): a third host needs its own",
 	"internal/cli/update_catalog_armhalf.go":      "an ARM half is built from GitHub sources only: the read mint is GitHub's, any other kind is skipped",
 	"internal/cli/settings_read.go":               "the provider a repository with none configured is read as (github), for its local_runs policy key",
@@ -86,6 +85,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/project_enroll_converge.go":     "the kind the enrolment reads off a repository's origin remote, and the GitHub-only App ID its repos: entry is built with",
 	"internal/cli/project_enroll_starter.go":      "the starter fugaro.yaml's pull request: the one kind the CLI opens it for itself, reading the installation's own token, because it has no CLI to lean on (a save's host reads the same one, workspace_state.go)",
 	"internal/cli/project_job.go":                 "the forge a launch with no checkout reads the ref's fugaro.yaml at: the repository entry's own provider, so a Bitbucket repository is read through the service's Bitbucket read path and the Bitbucket API and names no App ID — that value is the GitHub read's own (spec.md §5 of docs/run-without-checkout)",
+	"internal/cli/publication_from.go":            "the check that an upstream run's record names the repository it is stored under: the slug is tried as each kind (and fake) in turn, so a third forge's kind is one more entry",
 	"internal/cli/reviewverify.go":                "reading a pull request's head per provider",
 	"internal/cli/context_ref.go":                 "the kind a context repository is read on: the run's own, and the refs error of a Bitbucket repository, which the launcher holds no credential to read",
 	"internal/cli/run_allowlist.go":               "the launch refusal of a Bitbucket run that names context repositories",

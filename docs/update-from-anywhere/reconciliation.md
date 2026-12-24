@@ -117,7 +117,7 @@ Rows F15–F30 come from review round 1.
   `initsecrets.go:520`; `authState`, `init_repo_gate.go`) admits only a repository the local config
   lists (`repoKnown`), or one opted in by `--onboard-repo` or by typing its name. → D3350.
 - **F18 (Wrong premise of D3347).** `--ask` today restores only the confirmations a managed
-  project's gate stands in for (`confirmNow`: `r.o.ask && r.gateRestores()`, `init.go:2651`; its
+  project's gate stands in for (`confirmNow`: `r.o.ask && r.gateRestores()`, `init_install.go:321`; its
   help says it "changes nothing" elsewhere). Value entry is a separate rule, `canPrompt`: any real
   terminal, no flag (`initsecrets.go:262`, D1540). D3347 is amended (below).
 - **F19 (Gap).** The token source is the environment only (`providers.FromEnv`). An admin signed in

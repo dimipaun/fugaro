@@ -301,11 +301,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'STOPPED'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -845,7 +845,7 @@ guard_inputs() {
   if [ "$MODE" = catalog ]; then return 0
   fi
   [ -n "$REPO" ] || stop "CHECK920_REPO must name the sandbox repository under test (owner/name)"
-  printf '%s' "$REPO" | grep -Eq "$REPO_RE" || stop "CHECK920_REPO='$REPO' is not owner/name"
+  grep -Eq "$REPO_RE" <<<"$REPO" || stop "CHECK920_REPO='$REPO' is not owner/name"
   [ -n "$CHECKOUT" ] || stop "CHECK920_CHECKOUT must name a checkout of ${REPO}: the review half is 'fugaro review --pr N', which resolves the repository from its own checkout's origin"
   [ -d "$CHECKOUT" ] || stop "CHECK920_CHECKOUT='$CHECKOUT' is not a directory"
   # The review half runs `fugaro review --pr N` FROM this checkout, and the CLI
@@ -864,12 +864,12 @@ guard_inputs() {
   [ "$lower" = "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" ] ||
     stop "CHECK920_CHECKOUT='${CHECKOUT}' is a checkout of ${origin}, not ${REPO}: 'fugaro review --pr N' run there would resolve the repository from that origin and launch a real review (a cloud run, and the installation's budget) of that repository's pull request #N — a repository this check never read. Name a checkout of ${REPO} with CHECK920_CHECKOUT"
   [ -n "$UNLISTED" ] || stop "CHECK920_UNLISTED_REPO must name the sandbox repository the allow-list does NOT admit"
-  printf '%s' "$UNLISTED" | grep -Eq "$REPO_RE" || stop "CHECK920_UNLISTED_REPO='$UNLISTED' is not owner/name"
+  grep -Eq "$REPO_RE" <<<"$UNLISTED" || stop "CHECK920_UNLISTED_REPO='$UNLISTED' is not owner/name"
   [ "$UNLISTED" != "$REPO" ] || stop "CHECK920_UNLISTED_REPO must not be CHECK920_REPO: the two rows are the served repository and the refused one"
   [ -n "$SECRET" ] || stop "CHECK920_SECRET must name the workflow secret the repository declares as an environment variable"
-  printf '%s' "$SECRET" | grep -Eq "$NAME_RE" || stop "CHECK920_SECRET='$SECRET' is not a workflow secret name ([a-z0-9][a-z0-9-]{0,62})"
+  grep -Eq "$NAME_RE" <<<"$SECRET" || stop "CHECK920_SECRET='$SECRET' is not a workflow secret name ([a-z0-9][a-z0-9-]{0,62})"
   [ -n "$FILE_SECRET" ] || stop "CHECK920_FILE_SECRET must name the workflow secret the repository declares as a file"
-  printf '%s' "$FILE_SECRET" | grep -Eq "$NAME_RE" || stop "CHECK920_FILE_SECRET='$FILE_SECRET' is not a workflow secret name"
+  grep -Eq "$NAME_RE" <<<"$FILE_SECRET" || stop "CHECK920_FILE_SECRET='$FILE_SECRET' is not a workflow secret name"
   [ "$FILE_SECRET" != "$SECRET" ] || stop "CHECK920_FILE_SECRET must not be CHECK920_SECRET: the two rows are the environment secret and the file one"
 }
 
@@ -884,7 +884,7 @@ guard_project() {
   # default view prints its pointer lines and stops, so a guard reading the plain
   # view would find no project line and stop every run.
   out=$(fugaro doctor --project "$INSTALL" --all 2>"$SCRATCH/doctor.err" </dev/null) || rc=$?
-  if ! printf '%s\n' "$out" | grep -q "project: .*(GCP ${P},"; then
+  if ! grep -q "project: .*(GCP ${P}," <<<"$out"; then
     stop "this is not the ${P} installation: 'fugaro doctor --project ${INSTALL} --all' printed no 'project: ... (GCP ${P},' line (exit ${rc}: $(first_line "$SCRATCH/doctor.err")). Either this is not the ${P} installation, or --project ${INSTALL} disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials). Run 'fugaro doctor --project ${INSTALL} --all' here yourself before going on — this check runs on the ${P} installation only, never belong"
   fi
   fact project-region PASS "${P}/${L} (installation ${INSTALL}, sandbox repositories only; never belong)"
@@ -893,7 +893,7 @@ guard_project() {
   ver=$(fugaro version 2>"$SCRATCH/version.err" </dev/null) || rc=$?
   if [ -z "$ver" ]; then
     fact fugaro-version FAIL "fugaro version printed nothing (exit ${rc}): $(first_line "$SCRATCH/version.err")"
-  elif printf '%s' "$ver" | grep -qi "dev\|dirty"; then
+  elif grep -qi "dev\|dirty" <<<"$ver"; then
     fact fugaro-version FAIL "$(printf '%s' "$ver" | head -1 | cut -c1-120) — a development build is not the release this check is about: a checkout build resolves no released credentials-service image to deploy, and this check is about what that image does. Install the release under test and run it again"
   else
     fact fugaro-version PASS "$(printf '%s' "$ver" | head -1 | cut -c1-120)"
@@ -1041,7 +1041,7 @@ step_record() {
   fi
   local missing=""
   for want in "$SECRET" "$FILE_SECRET"; do
-    printf '%s\n' "$NAMES" | tr ' ' '\n' | grep -qx "$want" || missing="${missing}${missing:+, }$want"
+    grep -qx "$want" <<<"$(printf '%s\n' "$NAMES" | tr ' ' '\n')" || missing="${missing}${missing:+, }$want"
   done
   if [ -n "$missing" ]; then
     unmeasured record "the record names ${n} workflow secret(s) and does NOT name ${missing}: those are not a class this installation serves yet, so nothing below measures them. Store the value, allow it ('fugaro secrets allow ${SECRET} ${REPO}') and run 'fugaro update' as the project's Owner, then this check again"
@@ -1067,7 +1067,7 @@ is_container_of() { # is_container_of CID NAME
   "fugaro-"*"-${name}-"*) ;;
   *) return 1 ;;
   esac
-  printf '%s' "${cid##*-${name}-}" | grep -Eq '^[0-9a-f]{16}$'
+  grep -Eq '^[0-9a-f]{16}$' <<<"${cid##*-${name}-}"
 }
 
 # workflow_secret_of CID: the workflow secret whose container CID is, or nothing.
@@ -1369,7 +1369,7 @@ step_unlisted() {
     unmeasured unlisted "the run ${rid} of ${UNLISTED} ended '${status}' and the service's log holds no refusal for it: a run that failed without a refusal is not this row (its own lines say why it failed — read them). Nothing here says an unlisted repository was refused by the service"
     return 0
   fi
-  if printf '%s\n' "$sentences" | grep -q "fugaro secrets allow"; then
+  if grep -q "fugaro secrets allow" <<<"$sentences"; then
     fact unlisted PASS "the run ${rid} of ${UNLISTED} ended '${status}' and the service refused it with the fix: $(printf '%s' "$sentences" | head -1 | cut -c1-200)"
   else
     fact unlisted FAIL "the run ${rid} of ${UNLISTED} was refused, but with no fix in the sentence: $(printf '%s' "$sentences" | head -1 | cut -c1-200). An unlisted repository is refused TYPED, naming 'fugaro secrets allow NAME owner/repo' (G1, D3328)"
@@ -1596,9 +1596,9 @@ main() {
   fi
   [ -z "$NAME" ] || [ "$NAME" = "$INSTALL" ] || stop "$CONFIG is the config of '$NAME', not '$INSTALL'"
   [ "$GCP" = "$P" ] || stop "$CONFIG names gcp_project '$GCP', and this check is hard-coded to ${P}: never run it against another installation"
-  printf '%s' "$RTDB" | grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' ||
+  grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' <<<"$RTDB" ||
     stop "$CONFIG names no Realtime Database URL (budget.rtdb_url '$RTDB'), and the project record lives there. Run 'fugaro update'"
-  printf '%s' "$BUCKET" | grep -Eq '^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$' ||
+  grep -Eq '^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$' <<<"$BUCKET" ||
     stop "$CONFIG names no runs bucket (runs_bucket or a gs:// bucket_url)"
   BUCKET_OK=yes
   fact config PASS "read ${CONFIG}: GCP project ${GCP}, runs bucket gs://${BUCKET}, database ${RTDB}"

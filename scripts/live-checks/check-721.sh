@@ -313,11 +313,11 @@ STAMP=$(date -u +%s)
 [ -n "$WORKSPACE" ] || stop "no --workspace was given: pass the name of the workspace's own project on this machine, which is the config that holds the member table"
 [ -n "$MEMBER" ] || stop "no --project was given: pass the member to look at, as the member table names it"
 for n in "$SINCE" "$TIMEOUT_MIN" "$WAIT"; do
-  printf '%s' "$n" | grep -Eq '^[0-9]+$' || stop "$n is not a number (--since and --timeout are minutes, --wait is seconds)"
+  grep -Eq '^[0-9]+$' <<<"$n" || stop "$n is not a number (--since and --timeout are minutes, --wait is seconds)"
 done
 [ "$SINCE" -gt 0 ] || stop "--since 0 is not a window: pass at least one minute of Admin Activity"
 [ "$WAIT" -gt 0 ] || stop "--wait 0 would not wait for the change to be logged: pass at least one second"
-printf '%s' "$ROLE" | grep -Eq '^roles/[A-Za-z0-9_.]+$' ||
+grep -Eq '^roles/[A-Za-z0-9_.]+$' <<<"$ROLE" ||
   stop "--role $ROLE is not an IAM role name (it looks like roles/viewer)"
 case "$GRANTEE" in
 *@*.*) ;;

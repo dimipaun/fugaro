@@ -269,10 +269,10 @@ done
 guard_belong "scratch project" "$PROJECT"
 guard_belong "checkout" "$CHECKOUT"
 
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 if [ -n "$SLUG" ]; then
-  printf '%s' "$SLUG" | grep -Eq '^[a-z0-9-]+$' || stop "'$SLUG' is not a storage slug"
+  grep -Eq '^[a-z0-9-]+$' <<<"$SLUG" || stop "'$SLUG' is not a storage slug"
 fi
 
 need mktemp
@@ -326,11 +326,12 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  # No pipe: under pipefail grep -q can SIGPIPE the writer and hide a match.
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -826,7 +827,7 @@ PY
 else
   fact slug PASS "the seeded runs go under runs/${SLUG}/, the slug this check was given with --slug"
 fi
-printf '%s' "$SLUG" | grep -Eq '^[a-z0-9-]+$' || stop "'${SLUG}' is not a storage slug"
+grep -Eq '^[a-z0-9-]+$' <<<"$SLUG" || stop "'${SLUG}' is not a storage slug"
 
 plan_status_call() { # plan_status_call <stdout> <stderr>
   (cd "$CHECKOUT" && exec perl -e 'alarm shift; exec @ARGV or die "exec $ARGV[0]: $!\n"' "$CALL_SECONDS" \

@@ -195,6 +195,9 @@ export const VERIFY_WARNING_PREFIX = 'no JUnit reports found under '
  * `config.DefaultReports` (internal/config/defaults.go), whose globs it never
  * wrote, so there is no path to name and the whole sentence is the CLI's. */
 export const VERIFY_WARNING_NO_REPORTS = 'this workflow declares no test report paths, so the record carries no test counts'
+/** VERIFY_WARNING_NONE_SELECTED is verify.go's warning for a verify whose test
+ * selection is empty (docs/test-selector). */
+export const VERIFY_WARNING_NONE_SELECTED = 'no tests selected'
 /**
  * VERIFY_CLIP_RUNES is internal/runner's `verifySummaryRunes`: the registry
  * clips the summary to this many runes before the document carries it, so a
@@ -261,7 +264,7 @@ function isGlobList(value: string, cut: boolean): boolean {
   return false
 }
 
-/** isWarning reports whether `value` is one of the two warnings verify.go
+/** isWarning reports whether `value` is one of the warnings verify.go
  * writes -- VERIFY_WARNING_PREFIX followed by the report globs it was
  * configured with (isGlobList), or the whole of VERIFY_WARNING_NO_REPORTS for a
  * workflow that declared none -- with `cut` allowing the clip to have stopped
@@ -273,8 +276,8 @@ function isWarning(value: string, cut: boolean): boolean {
   if (value.startsWith(VERIFY_WARNING_PREFIX)) {
     return isGlobList(value.slice(VERIFY_WARNING_PREFIX.length), cut)
   }
-  if (!cut) return value === VERIFY_WARNING_NO_REPORTS
-  return VERIFY_WARNING_NO_REPORTS.startsWith(value) || VERIFY_WARNING_PREFIX.startsWith(value)
+  if (!cut) return value === VERIFY_WARNING_NO_REPORTS || value === VERIFY_WARNING_NONE_SELECTED
+  return [VERIFY_WARNING_NO_REPORTS, VERIFY_WARNING_PREFIX, VERIFY_WARNING_NONE_SELECTED].some((s) => s.startsWith(value))
 }
 
 /**
@@ -285,7 +288,7 @@ function isWarning(value: string, cut: boolean): boolean {
  * stopped inside one.
  *
  * Only the warning is such a slot, and it is anchored even in the branch the
- * scrub itself uses: its text is one of the CLI's two sentences, and the
+ * scrub itself uses: its text is one of the CLI's own sentences, and the
  * repository's own part is the globs after VERIFY_WARNING_PREFIX -- so a
  * recording whose `; warning:` carries prose the CLI never writes is refused by
  * `isVerifySummary` too. The globs themselves are open there (`open`), because a
@@ -315,7 +318,7 @@ const VERIFY_SLOTS: Record<'warning', {
   cut: (v: string) => boolean
 }> = {
   warning: {
-    open: (v) => v.startsWith(VERIFY_WARNING_PREFIX) || VERIFY_WARNING_NO_REPORTS.startsWith(v),
+    open: (v) => v.startsWith(VERIFY_WARNING_PREFIX) || VERIFY_WARNING_NO_REPORTS.startsWith(v) || VERIFY_WARNING_NONE_SELECTED.startsWith(v),
     full: (v) => isWarning(v, false),
     cut: (v) => isWarning(v, true),
   },
