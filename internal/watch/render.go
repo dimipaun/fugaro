@@ -281,6 +281,9 @@ func Render(v View, o RenderOptions) Frame {
 			for _, it := range l.Items {
 				body = append(body, r.line(seg{it.line(), cWarn}))
 			}
+			for _, s := range l.waitingLines() {
+				body = append(body, r.line(seg{s, cWarn}))
+			}
 		}
 		for _, run := range v.Runs() {
 			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run

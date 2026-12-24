@@ -300,6 +300,18 @@ type JSONOrchestrator struct {
 	// NeedsPerson is the daemon's own count; Items lists them and the blocked.
 	NeedsPerson int                    `json:"needs_person"`
 	Items       []JSONOrchestratorItem `json:"items,omitempty"`
+	// Waiting is the held and the overdue items.
+	Waiting []JSONOrchestratorWaiting `json:"waiting,omitempty"`
+}
+
+// JSONOrchestratorWaiting is one item that waits. Held work is not overdue.
+type JSONOrchestratorWaiting struct {
+	ID      string `json:"id"`
+	State   string `json:"state"` // ready, starting, running or review
+	HeldBy  string `json:"held_by,omitempty"`
+	Overdue bool   `json:"overdue,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Since   string `json:"since,omitempty"`
 }
 
 // JSONOrchestratorBreaker is one breaker that is not closed.
@@ -347,6 +359,9 @@ func jsonOrchestrator(l *OrchestratorLine) *JSONOrchestrator {
 			kind = "blocked"
 		}
 		j.Items = append(j.Items, JSONOrchestratorItem{ID: it.ID, Kind: kind, Reason: it.Reason, Action: it.Action})
+	}
+	for _, w := range l.Waiting {
+		j.Waiting = append(j.Waiting, JSONOrchestratorWaiting{ID: w.ID, State: w.State, HeldBy: w.HeldBy, Overdue: w.Overdue, Reason: w.Reason, Since: stamp(w.Since)})
 	}
 	return j
 }

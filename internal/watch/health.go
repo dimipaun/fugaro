@@ -144,6 +144,8 @@ type OrchestratorLine struct {
 	Breakers []OrchestratorBreaker
 	Counts   orchestrator.HealthCounts
 	Items    []OrchestratorItem
+	// Waiting is the held and the overdue items.
+	Waiting []OrchestratorWaiting
 	// LastError is the daemon's last error, whatever the state.
 	LastError string
 }
@@ -158,6 +160,14 @@ type OrchestratorBreaker struct {
 type OrchestratorItem struct {
 	ID, Reason, Action string
 	Blocked            bool
+}
+
+// OrchestratorWaiting is one item that something holds, or that is past its
+// deadline.
+type OrchestratorWaiting struct {
+	ID, State, HeldBy, Reason string
+	Overdue                   bool
+	Since                     time.Time
 }
 
 // MergeOrchestrator stamps v with the line of s as of v.Now.
@@ -182,6 +192,11 @@ func orchestratorLine(project string, s *OrchestratorSnapshot, now time.Time) *O
 	for _, w := range s.Open {
 		if w.Phase == orchestrator.PhaseBlocked && !listed[w.ID] {
 			l.Items = append(l.Items, OrchestratorItem{ID: field(w.ID), Reason: field(w.Note), Blocked: true})
+		}
+	}
+	for _, w := range h.Waiting {
+		if w.HeldBy != "" || w.Overdue {
+			l.Waiting = append(l.Waiting, OrchestratorWaiting{ID: field(w.Item), State: field(w.State), HeldBy: field(w.HeldBy), Reason: field(w.Reason), Overdue: w.Overdue, Since: w.Since})
 		}
 	}
 	deps := make([]string, 0, len(h.Breakers))
@@ -241,7 +256,7 @@ func (l *OrchestratorLine) Key() string {
 	if l == nil {
 		return ""
 	}
-	k := fmt.Sprint(l.State, l.Counts, l.Items)
+	k := fmt.Sprint(l.State, l.Counts, l.Items, l.waitingLines())
 	for _, b := range l.Breakers {
 		k += fmt.Sprint(b.Dependency, b.State, b.LastError, b.RetryAt)
 	}
@@ -253,6 +268,31 @@ func (l *OrchestratorLine) Lines(ascii bool) []string {
 	out := []string{l.head(ascii)}
 	for _, it := range l.Items {
 		out = append(out, it.line())
+	}
+	return append(out, l.waitingLines()...)
+}
+
+// waitingLines is a line for each overdue item that asked nobody, and one for
+// everything the same thing holds.
+func (l *OrchestratorLine) waitingLines() []string {
+	asked := map[string]bool{}
+	for _, it := range l.Items {
+		asked[it.ID] = true
+	}
+	var out, holders []string
+	held := map[string]int{}
+	for _, w := range l.Waiting {
+		switch {
+		case w.HeldBy != "":
+			if held[w.HeldBy]++; held[w.HeldBy] == 1 {
+				holders = append(holders, w.HeldBy)
+			}
+		case !asked[w.ID]:
+			out = append(out, fmt.Sprintf("  %-9s  %s  %s: %s", "overdue", w.ID, w.State, w.Reason))
+		}
+	}
+	for _, by := range holders {
+		out = append(out, fmt.Sprintf("  %-9s  %d waiting on %s", "held", held[by], by))
 	}
 	return out
 }

@@ -35,7 +35,13 @@ type RunReport struct {
 	RunID    string
 	Started  bool
 	Finished bool
-	Outcome  Outcome
+	// Deadline is when the run's own time limit ends, a pause added, and zero
+	// for a run nothing shows started.
+	Deadline time.Time
+	// ExecutionErr is why the platform could not say whether an unfinished
+	// run's execution is over.
+	ExecutionErr error
+	Outcome      Outcome
 	// PRNumber is the pull request the run left, and 0 for a run that left
 	// none. It is the record's own answer (result.json's `pr`, F25), so a run
 	// that opened one carries it from the moment it did, and it never moves

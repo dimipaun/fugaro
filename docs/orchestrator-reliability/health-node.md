@@ -18,7 +18,8 @@ The subtree's read rule covers both. Clients cannot write either.
 | `counts` | `active`, `landing`, `needs_person` |
 | `needs_person[]` | `id`, `reason`, `action` |
 | `last_error` | the last error, one line |
-| `refused_reissues[]` | `item`, `count` |
+| `refused_reissues[]` | `item`, `run`, `count` |
+| `waiting[]` | `key`, `item`, `run`, `state`, `since`, `held_by`, `overdue`, `reason` |
 
 ## `health_reset`
 
@@ -29,6 +30,10 @@ The subtree's read rule covers both. Clients cannot write either.
 - `last_cycle` moves only on a cycle that finished; `last_error` is that of a failed one.
 - `counts.active` is the items `running` or `review`; `landing` stays 0 until landing ships.
 - `needs_person` is the open questions that wait on a person, under the item's id where one matches.
+- `waiting` is every item the sweep times, in every node. `since` restarts when a hold begins or ends; held work is never overdue.
+- `refused_reissues` counts the re-issues the item itself was refused, per run. An outage, a cap, a full project and a claim count for nothing. At three, past the ready deadline, the attempt ends and the item is `failed`.
+- An overdue item asks one `overdue-*` question on the state node, 20 at a time; the daemon closes it once the item moves on. An overdue `review` item is only shown.
+- Answering the question about a run nothing can read marks its item `failed`.
 - A cycle that did not read every node leaves the counts and the list as they were.
 - Nothing is written without the lease.
 - `retry_at` restored at start is capped at 15 minutes from now.

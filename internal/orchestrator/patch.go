@@ -918,6 +918,9 @@ func applyDecisionAdd(s *State, op DecisionOp, a Actor) error {
 	if a.Class != Daemon && strings.HasPrefix(op.ID, DecisionCallID) {
 		return fmt.Errorf("%w: a %s actor asked a question under %q, and a decision named for the call ledger is one no reader shows", ErrActorNotAllowed, a.Class, safetext.OneLine(op.ID))
 	}
+	if a.Class != Daemon && OverdueQuestion(op.ID) {
+		return fmt.Errorf("%w: a %s actor asked a question under %q, and the daemon closes those itself", ErrActorNotAllowed, a.Class, safetext.OneLine(op.ID))
+	}
 	question := cleanText(op.Question, MaxQuestionRunes)
 	if question == "" {
 		return fmt.Errorf("%w: a decision carries the question it asks", ErrInvalid)
@@ -936,8 +939,8 @@ func applyDecisionAdd(s *State, op DecisionOp, a Actor) error {
 // others' answers are a person's to overrule — as may a session, which acts
 // for the person whose credentials it holds (D1225 as amended 2026-11-29). The
 // answer's actor is checked against the decision rather than taken on the
-// patch's word. The one question the daemon closes that does not wait on it is
-// an earlier release's (RetiredQuestion).
+// patch's word. The questions the daemon closes that do not wait on it are an
+// earlier release's (RetiredQuestion) and the sweep's own (OverdueQuestion).
 func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	i := -1
 	for j, d := range s.Decisions {
@@ -953,7 +956,7 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 	if d.Resolved() {
 		return fmt.Errorf("%w: the decision %q was closed at %s", ErrInvalid, safetext.OneLine(d.ID), d.ResolvedAt.Format(time.RFC3339))
 	}
-	if !mayActForAPerson(a.Class) && a.Class != d.WaitingOn.Class() && !(a.Class == Daemon && RetiredQuestion(d.ID)) {
+	if !mayActForAPerson(a.Class) && a.Class != d.WaitingOn.Class() && !(a.Class == Daemon && (RetiredQuestion(d.ID) || OverdueQuestion(d.ID))) {
 		return fmt.Errorf("%w: the decision %q waits on a %s and a %s answered", ErrActorNotAllowed, safetext.OneLine(d.ID), d.WaitingOn, a.Class)
 	}
 	answer := cleanText(op.Answer, MaxAnswerRunes)
