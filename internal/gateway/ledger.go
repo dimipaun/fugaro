@@ -91,6 +91,11 @@ func (s *Server) reserve(ctx context.Context, st *stageState, w pricing.Micros) 
 	}
 	over := s.o.Cap > 0 && satAdd(s.used, w) > s.o.Cap
 	if over || (s.o.Mode == Observe && s.wouldHalted) {
+		if s.o.Mode == Enforce && st.side {
+			s.log.Warn("budget: side call refused", "stage", st.st.Name,
+				"cap_micros", int64(s.o.Cap), "used_micros", int64(s.used), "needed_micros", int64(w))
+			return fmt.Sprintf("fugaro: the run cap %s cannot hold this call (%s spent)", dollars(s.o.Cap), dollars(s.used)), http.StatusForbidden
+		}
 		if s.o.Mode == Enforce {
 			h := Halt{
 				Reason: "run_cap",
@@ -107,7 +112,7 @@ func (s *Server) reserve(ctx context.Context, st *stageState, w pricing.Micros) 
 			s.haltLocked(h, s.haltMsg, st.st.Name, true)
 			return s.haltMsg, http.StatusForbidden
 		}
-		s.wouldHalted = true
+		s.wouldHalted = s.wouldHalted || !st.side
 		st.rep.WouldHalt++
 		s.log.Warn("budget: would halt (observe)", "stage", st.st.Name,
 			"cap_micros", int64(s.o.Cap), "used_micros", int64(s.used), "reserved_micros", int64(s.reserved), "needed_micros", int64(w))
@@ -172,6 +177,10 @@ func (s *Server) stageLimitLocked(st *stageState, w pricing.Micros) (string, int
 		return "", 0
 	}
 	h := Halt{Reason: dec.Reason, Scope: "run", Detail: dec.Detail, At: time.Now().UTC()}
+	if st.side {
+		s.log.Warn("budget: side call refused", "stage", st.st.Name, "reason", logValue(dec.Reason), "detail", logValue(dec.Detail))
+		return "fugaro: " + haltText(h), http.StatusForbidden
+	}
 	msg := "fugaro: budget halted: " + haltText(h)
 	s.stoppedStage, s.stageStopMsg = st.st.Name, msg
 	s.deliverLocked(h)
@@ -367,6 +376,9 @@ func (s *Server) settle(st *stageState, w pricing.Micros, c charge) {
 	// one, the response's own claim otherwise (CS8, C1's X-Fugaro-Model). The
 	// amount charged is the figure forward.go priced, not one taken here.
 	served := c.servedModel()
+	if st.side && s.o.Lease != nil {
+		s.sideReserved -= w
+	}
 	s.reserved -= w
 	if s.reserved < 0 { // never: every settle matches one reserve
 		s.log.Error("budget: a settle released more than was reserved", "stage", st.st.Name, "reserved_micros", int64(s.reserved), "released_micros", int64(w))
@@ -403,8 +415,12 @@ func (s *Server) settle(st *stageState, w pricing.Micros, c charge) {
 	// not zero -- the call before it may well have read a cached context,
 	// and a switch after it must record itself unmeasured rather than as a
 	// miss that cost nothing (F24).
+	// A side call leaves the last-call cache state to the stage it runs
+	// beside.
 	if c.usageRead {
-		s.lastCacheRead, s.lastCacheKnown = c.usage.CacheRead, true
+		if !st.side {
+			s.lastCacheRead, s.lastCacheKnown = c.usage.CacheRead, true
+		}
 		// The run's cache totals are of the calls whose usage was read, for
 		// the same reason the switch estimate is: a call that reported none
 		// says nothing about what the run had cached, and adding its zero
@@ -420,10 +436,12 @@ func (s *Server) settle(st *stageState, w pricing.Micros, c charge) {
 		// either way, and the per-model sums and the cache totals stay the
 		// same tokens counted two ways.
 		s.modelTokens[c.pricedModel] = addUsage(s.modelTokens[c.pricedModel], c.usage)
-	} else {
+	} else if !st.side {
 		s.lastCacheRead, s.lastCacheKnown = 0, false
 	}
-	s.lastModel = served
+	if !st.side {
+		s.lastModel = served
+	}
 	r := &st.rep
 	if c.sent {
 		r.Calls++
