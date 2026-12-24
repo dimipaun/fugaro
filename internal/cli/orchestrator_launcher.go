@@ -744,7 +744,7 @@ func tagLaunchError(err error) error {
 	switch {
 	case errors.As(err, &db):
 		return orchestrator.TagDep(orchestrator.DepDatabase, err)
-	case errors.As(err, &unanswered):
+	case errors.As(err, &unanswered) && !unanswered.mint:
 		return orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.ErrServiceUnreachable, err)
 	}
 	return err
@@ -935,7 +935,7 @@ func (l *orchestratorLauncher) prepare(ctx context.Context, spec orchestrator.Sp
 	// a fresh run, so under a full max_parallel the run is refused by itself
 	// ("1 runs active; max_parallel is 1") and keeps being refused every tick
 	// for the rest of its life, the attempt failing on a run that is going
-	// fine until the breaker trips on it. `fugaro run` passes the same block
+	// fine. `fugaro run` passes the same block
 	// in the same place and for the same reason (finishLaunch): a run id that
 	// already started is not judged again, and what is left of its launch is
 	// the report that it went, which launchRun makes below.

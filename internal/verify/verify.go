@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/logtail"
@@ -26,6 +27,7 @@ const (
 	settingsFile = "workflow.json"
 	recordsDir   = "verify"
 	logsDir      = "verify-logs" // output tails, kept apart so recordsDir holds only records
+	casesDir     = "verify-cases"
 
 	// commandGrace is how long a timed-out or cancelled verify command's
 	// group gets between SIGTERM and SIGKILL. It is shorter than the agent
@@ -83,6 +85,9 @@ type Settings struct {
 	// own environment, where a workflow secret's variable would make a shard
 	// always run.
 	ShardEnv map[string]string `json:"shard_env,omitempty"`
+	// TestHistory keeps each test verify's cases for the run's test history
+	// (the workflow's test_selection).
+	TestHistory bool `json:"test_history,omitempty"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -110,7 +115,7 @@ const mtimeSlack = 100 * time.Millisecond
 // ClearState removes the settings and records an earlier run left in
 // stateDir, and nothing else there.
 func ClearState(stateDir string) error {
-	for _, name := range []string{settingsFile, recordsDir, logsDir} {
+	for _, name := range []string{settingsFile, recordsDir, logsDir, casesDir} {
 		if err := os.RemoveAll(filepath.Join(stateDir, name)); err != nil {
 			return fmt.Errorf("removing stale %s: %w", name, err)
 		}
@@ -441,6 +446,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	var command string
 	var prev *Record
 	var retried []string
+	var cases []TestCase
 	// recBase is what the record says it measured: the commit its command was
 	// handed, or for a rerun the base of the record it clears the failures of.
 	var recBase *string
@@ -555,7 +561,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			recBase = &b
 		}
 		rec.BaseSHA = recBase
-		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
+		cases, err = ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
 		}
@@ -589,7 +595,66 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	if err := writeLog(o.StateDir, rec.N, tail.String()); err != nil {
 		return Record{}, err
 	}
+	if s.TestHistory && len(cases) > 0 {
+		// History is a by-product: losing it never changes the verify.
+		if err := writeCases(o.StateDir, rec.N, cases); err != nil && o.Stderr != nil {
+			fmt.Fprintf(o.Stderr, "warning: test history not kept: %v\n", err)
+		}
+	}
 	return rec, nil
+}
+
+func casesPath(stateDir string, n int) string {
+	return filepath.Join(stateDir, casesDir, fmt.Sprintf("%04d.json", n))
+}
+
+func writeCases(stateDir string, n int, cases []TestCase) error {
+	data, err := json.Marshal(cases)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, casesDir), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(casesPath(stateDir, n), data, 0o644)
+}
+
+// ErrCasesTooBig is Cases' refusal of a file over its limit.
+var ErrCasesTooBig = errors.New("test cases file is over the size limit")
+
+// Cases returns the test cases verify record n kept (Settings.TestHistory),
+// nil when it kept none, and the bytes it read. The agent can write the file:
+// it reads at most limit bytes, and nothing may trust what it says.
+func Cases(stateDir string, n int, limit int64) ([]TestCase, int64, error) {
+	path := casesPath(stateDir, n)
+	// No symlink followed and no wait on a FIFO; judged on the open handle.
+	f, err := blobx.OpenSource(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("%s is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(data)) > limit {
+		return nil, 0, ErrCasesTooBig
+	}
+	var cases []TestCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		return nil, int64(len(data)), fmt.Errorf("%s: %w", path, err)
+	}
+	return cases, int64(len(data)), nil
 }
 
 // tee returns a writer that copies to w (which may be nil) and to tail.

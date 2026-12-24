@@ -10,9 +10,5 @@ const (
 	WindowDay    = windowDay
 )
 
-// BreakerStreak is how many cycles in a row the breaker has counted, and 0
-// when it is counting none.
-func BreakerStreak(b *Breaker) int { return b.consecutive }
-
 // LadderLaunchable is what rungs 0 and 2 are held to before a launch.
 func LadderLaunchable(s State, w WorkItem) bool { return ladderLaunchable(s, nil, w) }

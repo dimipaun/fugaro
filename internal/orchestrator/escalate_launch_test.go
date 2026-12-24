@@ -465,12 +465,11 @@ func TestTickLadderRunInFlight(t *testing.T) {
 	now := o6Now()
 	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
 	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
-	h.tick.Breaker = &orchestrator.Breaker{}
 	running := reading(rigor.Pro, time.Hour, headA)
 	running.Running = "20261107-120000-c0de"
 	l.reads["wi-1"] = running
 
-	for i := range orchestrator.BreakerThreshold + 1 {
+	for i := range 4 {
 		if rep := h.step(); rep.Outcome != orchestrator.CycleInFlight || rep.Waited != 1 {
 			t.Fatalf("cycle %d reports %+v", i+1, rep)
 		}
@@ -928,13 +927,9 @@ func TestTickSpendsNothingWhileTheNodesGuardsHold(t *testing.T) {
 
 	bloated := overCap(t, now, w, its)
 
-	var trip orchestrator.Breaker
-	for range orchestrator.BreakerThreshold {
-		trip.Observe(orchestrator.CycleEmpty)
-	}
-	question, ok := trip.Decision(ready, now)
+	question, ok := orchestrator.WorkspaceDecision(ready, now, "the workspace is stopped")
 	if !ok {
-		t.Fatal("the tripped breaker had no question to raise")
+		t.Fatal("the refusal raised no question")
 	}
 	paused := o6Apply(t, ready, question, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
 	if !orchestrator.BreakerOpen(paused, now) {
@@ -980,8 +975,7 @@ func TestTickSpendsNothingWhileTheNodesGuardsHold(t *testing.T) {
 // written under. A work item id may be 64 characters, which is the longest name
 // the state takes (idRE), so the item's own id with a suffix appended is a name
 // Apply refuses: the question a person is owed never lands, every tick fails
-// trying to write it, and the breaker counts those failures as cycles that did
-// nothing.
+// trying to write it.
 //
 // The lengths below are the boundary either side of the cut the digest leaves
 // room for. 53 is the longest id the suffix alone still fits, and 54 is the one

@@ -19,6 +19,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/decide"
@@ -215,6 +216,14 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 		out:      out,
 		warn:     warn,
 		launched: &launchInFlight{},
+		// One set for this project's daemon, so one project's outage holds
+		// nothing of another's. HL1 gives it a store.
+		breakers: &orchestrator.Breakers{Forge: func(repo string) orchestrator.Dependency {
+			if env.repoProvider(repo, nil) == gitprov.KindBitbucket {
+				return orchestrator.DepBitbucket
+			}
+			return orchestrator.DepGitHub
+		}},
 		// The endpoint's registry goes under the user's state directory, read
 		// from the process's own environment the way the cached brief is.
 		registryGetenv: os.Getenv, registryGOOS: runtime.GOOS,
@@ -273,6 +282,8 @@ type orchestratorDaemon struct {
 	// the item was taken.
 	claims   *orchestrator.Claim
 	launched *launchInFlight
+	// breakers hold the calls of a dependency that is failing.
+	breakers *orchestrator.Breakers
 	// launcher is the launcher the tick starts runs through, kept here because
 	// the list of nodes it finds an item in moves with the plans (nodes,
 	// refreshNodes): the tick is built once and the launcher inside it must be
@@ -353,6 +364,10 @@ func (d *orchestratorDaemon) sealOutput() {
 	d.log = newDaemonLog(safetext.Field(project), time.Now)
 	d.out = d.log.writer(d.out)
 	d.warn = d.log.writer(d.warn)
+	if d.breakers != nil {
+		warn, id := d.warn, safetext.Field(d.id)
+		d.breakers.Log = func(line string) { fmt.Fprintf(warn, "orchestrator %s: %s\n", id, line) }
+	}
 }
 
 // errLeaseHeld is "another daemon holds this project's lease", as a caller can
@@ -426,6 +441,7 @@ func (d *orchestratorDaemon) start(ctx context.Context) error {
 	if err := d.refreshNodes(ctx); err != nil {
 		return d.abandon(ctx, err)
 	}
+	d.breakers.Restore(ctx)
 	d.adopt(ctx)
 	tick, err := d.newTick(ctx)
 	if err != nil {
@@ -744,7 +760,7 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 // orchestrator over the one step whose whole effect is to make work it does not
 // know about visible.
 func (d *orchestratorDaemon) adopt(ctx context.Context) {
-	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn}, d.node)
+	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn, breakers: d.breakers}, d.node)
 	if err != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the runs already in flight were not adopted (%s); they are still in flight and the next start adopts them\n",
 			safetext.Field(d.id), safetext.OneLine(err.Error()))
@@ -868,6 +884,9 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	// route (orchestratorMergeSeams), and a tick that built it twice would open
 	// two clients per repository for one question.
 	merge := orchestratorMergeSeams(d)
+	merge.Reader = d.breakers.MergeReader(merge.Reader)
+	labels := orchestratorLabelSeams(d)
+	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
 	return &orchestrator.Tick{
 		Store: d.node,
@@ -875,7 +894,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// imported plan (D2735), which refreshNodes has built before this tick
 		// was and rebuilds after it.
 		Nodes:    d.nodes,
-		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn},
+		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
 		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
 		Launcher: d.launcher,
 		// The release bump's follow-up, on the pull request the item's run left.
@@ -889,10 +908,10 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// claim comes off. The node is one under `orchestrator/~claims`, which
 		// the daemon writes with the credential it writes the state with — over
 		// IAM, since every token is refused there (F33, and no rules change).
-		Claims:  claims,
-		Mint:    func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
-		Caps:    caps,
-		Breaker: &orchestrator.Breaker{},
+		Claims:   claims,
+		Mint:     func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
+		Caps:     caps,
+		Breakers: d.breakers,
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
 		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
@@ -916,7 +935,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// account from (orchestratorLabelSeams); a daemon that has both and
 		// cannot mint says so through the client's own refusal rather than
 		// labelling nothing quietly.
-		Labels: orchestratorLabelSeams(d),
+		Labels: labels,
 		// The merge read (G3, D2705): the state of the pull request each item
 		// waiting on a merge left, read through the same credentials service the
 		// labels are (orchestratorMergeSeams), which is what moves such an item
@@ -1074,7 +1093,7 @@ func (a *orchestratorDecider) Decide(ctx context.Context, s orchestrator.State, 
 	// An answer was read — whatever it asked for, an answer that asks for no
 	// change included — and a call that was refused before it was made, or one
 	// whose answer this release could not read, is left unfenced so the caps
-	// and the breaker count the retries (G10).
+	// count the retries (G10).
 	res.Answered = res.Called() && (dec.Outcome == orchestrator.CycleProgress || dec.Outcome == orchestrator.CycleEmpty)
 	if errors.Is(err, decide.ErrCallCap) {
 		return res, nil
@@ -1319,7 +1338,6 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
 		d.publish(ctx)
-		d.rearmBreaker(ctx)
 		if d.once {
 			return d.oneCycle(ctx, err)
 		}
@@ -1391,44 +1409,6 @@ func (d *orchestratorDaemon) handOver(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	return binaryMoved(ctx, d.binary, d.running)
-}
-
-// rearmBreaker is the loop's half of the breaker (D1228): the count is this
-// process's and the question the trip raised is the node's, so a streak a
-// person has answered has to start again here. A breaker that is never
-// re-armed is silent from the trip on — a fourth failure in a row reports the
-// question the streak already reached, so without this the daemon could never
-// ask a second person anything, and the next streak would pause it with
-// nothing for anybody to look at.
-//
-// The node is read only while the streak stands at the threshold, which is the
-// one state the answer can change: any other cycle has already settled the
-// count by its own outcome. A read that fails is logged and leaves the streak
-// where it is; the next cycle tries again.
-//
-// The read is the pause's own (orchestrator.BreakerOpen) and so it is made
-// against the server's clock: a question a workspace's refusal raised lifts
-// itself after its window (O19), and a streak that stands at the threshold
-// while such a question has lapsed has to be re-armed like any other — without
-// that, the one pause a cycle cannot lift would leave this process silent for
-// the rest of its life. A clock that cannot be read leaves the streak where it
-// is, which is the direction that keeps the guard.
-func (d *orchestratorDaemon) rearmBreaker(ctx context.Context) {
-	if d.tick == nil || d.tick.Breaker == nil || !d.tick.Breaker.Tripped() {
-		return
-	}
-	now, ok := d.tick.Now()
-	if !ok {
-		return
-	}
-	s, _, err := d.node.Load(ctx)
-	if err != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the breaker could not be re-armed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
-		return
-	}
-	if !orchestrator.BreakerOpen(s, now) {
-		d.tick.Breaker.Reset()
-	}
 }
 
 // abandon is the daemon leaving after it has taken the lease and before it has
@@ -1817,6 +1797,8 @@ type orchestratorRunView struct {
 	// bucket carries the run's own words and the pause mark is not one of them.
 	db   *rtdb.Client
 	warn io.Writer
+	// breakers is fed by the execution reads, whose failures are only warned.
+	breakers *orchestrator.Breakers
 }
 
 func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orchestrator.RunReport, error) {
@@ -2104,7 +2086,7 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 // (result.json is the runner's last act, and a runner that was killed never
 // makes it), so the record says running for ever. Left at that, the attempt
 // stays open for good: recovery skips a run that started, the plan passes over
-// an item with an attempt that has not reported, the breaker reads the whole
+// an item with an attempt that has not reported, the cycle reads the whole
 // node as in flight — so the daemon does nothing but wait on a run that is not
 // there, and a person cannot close the intent for it (an intent is the daemon's
 // to write, and a person's upsert carrying one is refused). A run the platform
@@ -2135,7 +2117,11 @@ func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID str
 	if l == nil || l.Execution == "" {
 		return "", false
 	}
-	x, err := v.env.checkExecution(ctx, nil, l.Execution, slug, runID)
+	var x *backend.Execution
+	err := v.breakers.Call(func() (err error) {
+		x, err = v.env.checkExecution(ctx, nil, l.Execution, slug, runID)
+		return err
+	}, orchestrator.DepCloudRun)
 	if err != nil {
 		// The ending, not the whole ID: this line is one a person reads in the
 		// daemon's output, and every surface names a run the way a lookup takes

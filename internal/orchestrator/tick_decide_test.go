@@ -3,7 +3,6 @@ package orchestrator_test
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -220,8 +219,8 @@ func TestTickWakesTheAgentOnlyForJudgementCases(t *testing.T) {
 
 // TestHeartbeatsNeverWakeTheAgent: a cycle whose only news is a run that
 // started and has not reported judges nothing — the heartbeat row of the table
-// is code's, however long the run has been going — and it is not a cycle the
-// breaker counts either, because a long run is a run that is working.
+// is code's, however long the run has been going — because a long run is a run
+// that is working.
 //
 // The first attempt beside it is the other half of the same rule: what code
 // does with a run of its own, it does without a model call.
@@ -250,53 +249,23 @@ func TestHeartbeatsNeverWakeTheAgent(t *testing.T) {
 	}
 }
 
-// TestBreakerPausesTheDaemon: three cycles in a row that achieved nothing raise
-// the breaker's question, and from the cycle after that the daemon judges
-// nothing at all — the pause is a person's to lift (D1228), and a daemon that
-// kept spending on judgements while it asked what to do would be spending on
-// the thing it is asking about.
-//
-// The case the paused cycle leaves behind is the point: it is still on the node
-// and still unjudged, and it is not the pause that resolved it.
+// TestBreakerPausesTheDaemon: while a pause stands the daemon judges nothing: it
+// must not spend on the thing it is asking about.
 func TestBreakerPausesTheDaemon(t *testing.T) {
 	now := o6Now()
 	ambiguous, ambiguousIntent := o13Ambiguous(t, now)
-	h := newHarness(t, tickState(t, now,
-		[]orchestrator.WorkItem{ambiguous}, []orchestrator.Intent{ambiguousIntent}), now)
-	h.tick.Breaker = &orchestrator.Breaker{}
-	stub := &o13Stub{}
-	// A call that answered nothing: the money is spent and the cycle achieved
-	// nothing, which is the outcome the breaker counts (G10).
-	stub.answer = func(state orchestrator.State, _ orchestrator.DecideCase) (orchestrator.DecideResult, error) {
-		return orchestrator.DecideResult{Next: state, Outcome: orchestrator.CycleEmpty}, nil
+	start := tickState(t, now, []orchestrator.WorkItem{ambiguous}, []orchestrator.Intent{ambiguousIntent})
+	question, ok := orchestrator.WorkspaceDecision(start, now, "the workspace is stopped")
+	if !ok {
+		t.Fatal("the refusal raised no question")
 	}
+	h := newHarness(t, o6Apply(t, start, question, orchestrator.Actor{Class: orchestrator.Daemon, Now: now}), now)
+	stub := &o13Stub{}
 	h.tick.Decide = stub.seams()
 
-	for i := 1; i <= orchestrator.BreakerThreshold; i++ {
-		rep := h.step()
-		if rep.Outcome != orchestrator.CycleEmpty {
-			t.Fatalf("cycle %d ended %q, want the empties a trip is counted from", i, rep.Outcome)
-		}
-		if asked := orchestrator.BreakerOpen(h.state(), now); asked != (i == orchestrator.BreakerThreshold) {
-			t.Fatalf("after cycle %d of %d the question is %v, and the threshold is where it is asked",
-				i, orchestrator.BreakerThreshold, asked)
-		}
-	}
-	raised := h.state().Decisions
-	if len(raised) != 1 || !orchestrator.BreakerOpen(h.state(), now) {
-		t.Fatalf("the node carries %+v after the threshold, want the breaker's one unanswered question", raised)
-	}
-	if !strings.HasPrefix(raised[0].ID, orchestrator.BreakerDecisionID) {
-		t.Errorf("the question is %q, want the breaker's own prefix %q", raised[0].ID, orchestrator.BreakerDecisionID)
-	}
-	if raised[0].WaitingOn != orchestrator.OnPerson {
-		t.Errorf("the question waits on %q, want a person: nobody else may lift the pause", raised[0].WaitingOn)
-	}
-
-	calls, judged := len(stub.cases), len(stub.log)
 	rep := h.step()
-	if len(stub.cases) != calls || len(stub.log) != judged {
-		t.Fatalf("a paused daemon judged %v, want nothing while the question stands", stub.reasons()[calls:])
+	if len(stub.cases) != 0 || len(stub.log) != 0 {
+		t.Fatalf("a paused daemon judged %v, want nothing while the question stands", stub.reasons())
 	}
 	if rep.Decided != 0 {
 		t.Errorf("the paused cycle reports %d judgement(s)", rep.Decided)

@@ -53,8 +53,7 @@ import (
 // clear it, because nothing about the next read differs — and the launch does
 // the same thing with both: the item is blocked with the reason on it, where
 // the person who can fix it reads it, rather than the cycle failing over the
-// same ticket every tick until the breaker pauses the daemon for everything
-// else.
+// same ticket every tick.
 var errIssueNoAppID = errors.New("this installation records no GitHub App ID for the repository")
 
 // orchestratorIssueReads is the launcher's read of one item's ticket: the
@@ -99,7 +98,7 @@ func (r *orchestratorIssueReads) issue(ctx context.Context, repo string, number 
 		return creds.Issue{}, err
 	}
 	iss, err := c.Issue(ctx, number)
-	return iss, orchestrator.TagCall(orchestrator.DepGitHub, err, err)
+	return iss, tagServiceCall(orchestrator.DepGitHub, err)
 }
 
 func (r *orchestratorIssueReads) open(repo string) (*creds.ServiceIssues, error) {
@@ -220,8 +219,7 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 		// left as one, the launch fails, the item stays running with the attempt
 		// the starter committed still open, and every cycle past the claim window
 		// re-issues it — the same refusal for ever, with the cycle it fails in
-		// skipping the launches of every other item behind it and the breaker
-		// pausing the daemon over one ticket. So the item is blocked with the
+		// skipping the launches of every other item behind it. So the item is blocked with the
 		// reason on it, where a person reads what to fix, and the attempt is
 		// closed in the same write (blockUnreadableTicket).
 		if l.chain != nil {

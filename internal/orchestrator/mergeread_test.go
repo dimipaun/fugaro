@@ -388,7 +388,6 @@ func TestReviewWaitDoesNotTripTheBreaker(t *testing.T) {
 	a, itA := mergeOpenItem("wi-a", mergeRepo, mergeRunA, approvedAt)
 	b := mergeDependent("wi-b", mergeRepo, []string{"wi-a"}, approvedAt)
 	h := newMergeWaitHarness(t, tickState(t, now, []orchestrator.WorkItem{a, b}, []orchestrator.Intent{itA}), now, mergeRunC)
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 12)}
 	h.reads.open[mergeRepo] = map[int]bool{12: true}
 
@@ -398,10 +397,9 @@ func TestReviewWaitDoesNotTripTheBreaker(t *testing.T) {
 		t.Fatalf("the first cycle folded %d runs where one reported", rep.Folded)
 	}
 
-	// Then the waiting alone, a cadence at a time, one cycle past the threshold
-	// the breaker counts to.
+	// Then the waiting alone, a cadence at a time, for a few cycles.
 	at := now
-	for i := 1; i <= orchestrator.BreakerThreshold+1; i++ {
+	for i := 1; i <= 4; i++ {
 		at = at.Add(orchestrator.MergeReadEvery)
 		h.clock.at = at
 		rep := h.step()
@@ -413,7 +411,7 @@ func TestReviewWaitDoesNotTripTheBreaker(t *testing.T) {
 		}
 	}
 	if orchestrator.BreakerOpen(h.state(), at) {
-		t.Errorf("the node carries the breaker's question after %d cycles of waiting, and the pause it raises is what refuses the launch a merge unlocks", orchestrator.BreakerThreshold)
+		t.Errorf("the node carries the breaker's question after the wait, and the pause it raises is what refuses the launch a merge unlocks")
 	}
 	if len(h.launcher.asked) != 0 {
 		t.Errorf("the wait launched %q, and the item the dependent waits on has not merged", h.launcher.asked)

@@ -216,7 +216,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// closed a session lands it and asks nothing (D1225 as amended 2026-11-29).
 	// The write's own sentence is the proof the fixture reached it rather than
 	// the revision refusal a document with no node to land on would meet.
-	"fugaro orchestrator answer": {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator answer":        {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator breaker reset": {args: []string{"github"}},
 	"fugaro orchestrator patch": {
 		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,
 		reaches: "wrote 1 op as a session",
@@ -712,6 +713,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro plan graph":               "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":              "reads the repository's plan and stream files and reports what is missing",
 	"fugaro tests filter":             "reads the file FUGARO_TEST_SELECTION names, which this world does not set, and refuses naming it",
+	"fugaro tests report":             "prints the no-project-config refusal",
 	"fugaro project clone-url ls":     "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
 	"fugaro project lease":            "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project lease break":      "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
