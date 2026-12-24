@@ -433,7 +433,7 @@ func convergedFirebase(t *testing.T, r *fbRig) {
 }
 
 // TestAPlainUpdateCreatesTheRunIndexesOfAConvergedInstallation is RI2 at the
-// door the release note names. The eleven composite indexes of the run index
+// door the release note names. The composite indexes of the run index
 // are the Firebase root's — no job and no other root creates them (F10) — and a
 // plain `fugaro update` has skipped that root on every installation whose
 // config records the budget database since AB7 (F34). The skip is the stage's

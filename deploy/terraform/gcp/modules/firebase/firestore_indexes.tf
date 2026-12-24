@@ -83,6 +83,11 @@ locals {
       { field_path = "batch", order = "ASCENDING" },
       { field_path = "updated_at", order = "DESCENDING" },
     ]
+    # every repository's runs over a window: `runs ls --all --since`. Firestore
+    # indexes the document name ascending only.
+    __name__ = [
+      { field_path = "__name__", order = "DESCENDING" },
+    ]
   }
 }
 
@@ -91,7 +96,7 @@ locals {
 # answer in var.firestore_database_exists (internal/infra's FirestoreStep.
 # DatabaseExists), and it ensures that database as the LAST step of the stage
 # that applies this root (D3027). Without the gate, a fresh installation would
-# plan eleven creates against a database that does not exist yet — the create is
+# plan twelve creates against a database that does not exist yet — the create is
 # refused, the apply fails, the run never reaches the step that creates the
 # database, and every later update fails the same way: `fugaro update` could
 # never converge, which is the one thing it must always do. With it, such an

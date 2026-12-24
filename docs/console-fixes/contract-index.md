@@ -222,10 +222,11 @@ the document read still what refuses a run id nothing knows. `Filter.After` is
 that run id, and `Page.Next` is the cursor the caller hands back as the next run
 id.
 
-Each row below is one composite index, and Firestore appends the document name
-to each as its final sort key **in the direction of the index's last field** —
-the tiebreak a page with no window ties on. The list is exactly these rows: none
-is made a second time under the name's own order. The index's ranges are the
+Each row below is one index. The last is the document name alone, descending,
+which Firestore does not keep by itself. To every other row Firestore appends the document name
+the document name as its final sort key **in the direction of the index's last
+field** — the tiebreak a page with no window ties on. The list is exactly these
+rows. The index's ranges are the
 per-plan read (D3535), one query over the plan task's prefix, and the window's
 recent-entries read (D3710), one query over the sort key's window — each ordered
 first by its own range field, as the service requires, and each served by a row
@@ -245,10 +246,11 @@ this list already carries (`slug` ASC, `plan_task` ASC, `updated_at` DESC and
 | `slug` ASC, `pr` ASC, `updated_at` DESC | one repository's pull request: `runs ls --pr`, which needs exactly one repository (D3204) |
 | `slug` ASC, `requested_by` ASC, `updated_at` DESC | one identity's runs in the repositories a listing resolved: `runs ls --mine` |
 | `slug` ASC, `batch` ASC, `updated_at` DESC | one batch's runs in the repositories a listing resolved: `runs ls --batch` |
+| `__name__` DESC | every repository's runs over a window: `runs ls --all --since` |
 
-`Slugs` is what decides which of a pair above a read needs, and a listing always
-sets it: `runs ls` resolves it from the checkout's repositories, from `--repo`,
-or — under `--all` — by listing every slug of the installation, and `--pr`
+`Slugs` is what decides which of a pair above a read needs: `runs ls` sets it
+from the checkout's repositories or from `--repo`, leaves it empty under `--all`
+(every repository), and `--pr`
 refuses anything but exactly one repository (`internal/cli/runs.go`). So `--pr`,
 `--mine` and `--batch` each arrive with a `slug` bound beside their own, and
 each is served by the row that names both.
