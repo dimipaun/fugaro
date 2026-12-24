@@ -3,12 +3,16 @@ package credsvc
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -91,6 +95,9 @@ func TestLabelRefusalCarriesItsReasonPerCause(t *testing.T) {
 		{reason: "upstream", svc: github(func(_ *svc, cfg *Config) {
 			cfg.Client = &http.Client{Transport: &repoAnswer{status: http.StatusInternalServerError}}
 		}), body: list},
+		{reason: "upstream", svc: bitbucket(func(_ *svc, cfg *Config) {
+			cfg.Client = &http.Client{Transport: &repoAnswer{status: http.StatusInternalServerError}}
+		}), body: get},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			var mutate []func(*http.Request)
@@ -130,7 +137,34 @@ func assertLabelReason(t *testing.T, s *svc, body []byte, reason string) {
 	if err := json.Unmarshal(body, &e); err != nil || e.Reason != reason {
 		t.Errorf("answer %s, want reason %q", body, reason)
 	}
+	// Only the code host's failure is classed, and never with its words.
+	blamed := e.Class == ClassUpstream && e.UpstreamStatus == http.StatusInternalServerError
+	if blamed != (reason == "upstream") || reason != "upstream" && e.Class != "" {
+		t.Errorf("answer %s: class %q %d for reason %q", body, e.Class, e.UpstreamStatus, reason)
+	}
+	if strings.Contains(string(body), "CORE") {
+		t.Errorf("answer %s carries the host's text", body)
+	}
 	if got := auditField(s.onlyAuditLine(t), "reason"); got != reason {
 		t.Errorf("audit reason %q, want %q", got, reason)
+	}
+}
+
+func TestIssueRouteBlamesTheCodeHost(t *testing.T) {
+	s, _ := issueRouteSvcWith(t, func(_ *testing.T, _ *svc, _ *Config, gh *issueFake) { gh.listStatus = http.StatusInternalServerError })
+	_, body := s.issueRead(t, creds.IssueActionList, 0)
+	var e WireError
+	if err := json.Unmarshal(body, &e); err != nil || e.Class != ClassUpstream || e.UpstreamStatus != http.StatusInternalServerError {
+		t.Errorf("answer %s, want the host's 500 classed upstream", body)
+	}
+}
+
+func TestUpstreamRefusalRelaysOnlySeconds(t *testing.T) {
+	for in, want := range map[string]string{"7": "7", "": "", "-1": "", "soon, says the host": ""} {
+		w := httptest.NewRecorder()
+		relayRetryAfter(w, fmt.Errorf("reading: %w", &httpjson.StatusError{Status: 429, RetryAfter: in}))
+		if got := w.Header().Get("Retry-After"); got != want {
+			t.Errorf("Retry-After %q relayed as %q, want %q", in, got, want)
+		}
 	}
 }

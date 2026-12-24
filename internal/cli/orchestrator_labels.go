@@ -130,11 +130,11 @@ func (h *orchestratorLabelHosts) open(repo string) (gitprov.Labeler, error) {
 		}
 		return serviceLabelHost{&creds.ServiceLabeler{
 			URL: h.url, Repository: repo, AppID: r.GitHubAppID, IDToken: h.identity,
-		}}, nil
+		}, orchestrator.DepGitHub}, nil
 	case gitprov.KindBitbucket:
 		return serviceLabelHost{&creds.ServiceLabeler{
 			URL: h.url, Repository: repo, Bitbucket: true, IDToken: h.identity,
-		}}, nil
+		}, orchestrator.DepBitbucket}, nil
 	default:
 		return nil, fmt.Errorf("this installation records no git provider for %s, so there is no host to label it through", safetext.Field(repo))
 	}
@@ -147,22 +147,27 @@ func (h *orchestratorLabelHosts) open(repo string) (gitprov.Labeler, error) {
 // this type exists: the pull request state, which internal/creds spells as the
 // route's own string because that package cannot import internal/gitprov (T4's
 // comment) and which the syncer compares against gitprov.PROpen.
-type serviceLabelHost struct{ l creds.Labeler }
+type serviceLabelHost struct {
+	l     creds.Labeler
+	forge orchestrator.Dependency
+}
+
+func (h serviceLabelHost) tag(err error) error { return orchestrator.TagCall(h.forge, err, err) }
 
 var _ gitprov.Labeler = serviceLabelHost{}
 
 func (h serviceLabelHost) Supported() bool { return h.l.Supported() }
 
 func (h serviceLabelHost) EnsureLabel(ctx context.Context, name, colour, description string) error {
-	return h.l.EnsureLabel(ctx, name, colour, description)
+	return h.tag(h.l.EnsureLabel(ctx, name, colour, description))
 }
 
 func (h serviceLabelHost) AddLabels(ctx context.Context, number int, runID string, names []string) error {
-	return h.l.AddLabels(ctx, number, runID, names)
+	return h.tag(h.l.AddLabels(ctx, number, runID, names))
 }
 
 func (h serviceLabelHost) RemoveLabels(ctx context.Context, number int, runID string, names []string) error {
-	return h.l.RemoveLabels(ctx, number, runID, names)
+	return h.tag(h.l.RemoveLabels(ctx, number, runID, names))
 }
 
 // ListOpenPRLabels implements gitprov.Labeler, translating the client's own
@@ -172,7 +177,7 @@ func (h serviceLabelHost) RemoveLabels(ctx context.Context, number int, runID st
 func (h serviceLabelHost) ListOpenPRLabels(ctx context.Context) (map[int]gitprov.OpenPR, error) {
 	open, err := h.l.ListOpenPRLabels(ctx)
 	if err != nil {
-		return nil, err
+		return nil, h.tag(err)
 	}
 	out := make(map[int]gitprov.OpenPR, len(open))
 	for number, pr := range open {
@@ -195,7 +200,7 @@ func (h serviceLabelHost) ListOpenPRLabels(ctx context.Context) (map[int]gitprov
 func (h serviceLabelHost) PRLabels(ctx context.Context, number int) (gitprov.PRState, []string, error) {
 	state, labels, err := h.l.PRLabels(ctx, number)
 	if err != nil {
-		return "", nil, err
+		return "", nil, h.tag(err)
 	}
 	switch s := gitprov.PRState(state); s {
 	case gitprov.PROpen, gitprov.PRMerged, gitprov.PRClosed:

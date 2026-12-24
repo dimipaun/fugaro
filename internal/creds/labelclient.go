@@ -39,6 +39,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // Labeler is the label capability as the daemon's own library holds it: the
@@ -338,7 +340,7 @@ func (s *ServiceLabeler) call(ctx context.Context, req LabelRequest) (LabelAnswe
 	httpReq.Header.Set("Authorization", "Bearer "+id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
-		return LabelAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrLabel)
+		return LabelAnswer{}, fmt.Errorf("%w: %w", ErrLabel, httpjson.Unreachable(ctx))
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxLabelAnswerBytes+1))
@@ -349,7 +351,7 @@ func (s *ServiceLabeler) call(ctx context.Context, req LabelRequest) (LabelAnswe
 		return LabelAnswer{}, fmt.Errorf("%w: the service's answer is larger than a label call's", ErrLabel)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return LabelAnswer{}, fmt.Errorf("%w: the service answered %d%s%s", ErrLabel, resp.StatusCode, refusalCode(data), labelReason(data))
+		return LabelAnswer{}, fmt.Errorf("%w: the service answered %w%s%s", ErrLabel, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refusalCode(data), labelReason(data))
 	}
 	var ans LabelAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
