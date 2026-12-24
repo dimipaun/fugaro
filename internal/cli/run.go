@@ -6176,6 +6176,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		cancel()
 	} else {
 		ref, err = env.be.Launch(lctx, lspec)
+		err = orchestrator.TagDep(orchestrator.DepCloudRun, err)
 		cancel()
 	}
 	// A backend error may quote the request it was given, and this launch's

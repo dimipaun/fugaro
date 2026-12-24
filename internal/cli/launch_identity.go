@@ -69,8 +69,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -611,7 +613,12 @@ func (i *launchIssuer) askRetry(ctx context.Context, req identitywire.TicketRequ
 			return identitywire.TicketResponse{}, err
 		}
 		if attempt >= len(ticketWaits) {
-			return identitywire.TicketResponse{}, unanswered.err
+			// Still a *ticketUnanswered, which the daemon reads as the service
+			// being away, unless the caller itself gave up.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return identitywire.TicketResponse{}, orchestrator.TagCall(orchestrator.DepCredentialsService, context.Canceled, unanswered)
+			}
+			return identitywire.TicketResponse{}, unanswered
 		}
 		if werr := ticketSleep(ctx, ticketWaits[attempt]); werr != nil {
 			return identitywire.TicketResponse{}, werr
@@ -673,7 +680,11 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		return out, fmt.Errorf("%w: the service answered %d, which is the answer of a service whose release does not serve this route", errLaunchTicketReleaseBehind, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return out, launchTicketRefusal(req, resp.StatusCode, data)
+		refused := launchTicketRefusal(req, resp.StatusCode, data)
+		if resp.StatusCode >= http.StatusInternalServerError && !errors.Is(refused, errLaunchTicketAbsent) {
+			refused = orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refused)
+		}
+		return out, refused
 	}
 	if len(data) > maxTicketAnswerBytes {
 		return out, i.unanswered(remote(fmt.Errorf("%w: the service's answer is larger than a ticket's, so nothing was started", errLaunchTicketAnswer)))
