@@ -344,3 +344,91 @@ func TestLineInFlightCountsWideRunes(t *testing.T) {
 		})
 	}
 }
+
+// TestStepInFlightChangesItsText: the line in flight and the "still" line carry
+// the new text, the log and the result line keep the step's name, and an empty
+// text gives it back.
+func TestStepInFlightChangesItsText(t *testing.T) {
+	spin, beat := spinInterval, heartbeatInterval
+	spinInterval, heartbeatInterval = time.Millisecond, time.Millisecond
+	t.Cleanup(func() { spinInterval, heartbeatInterval = spin, beat })
+
+	for _, c := range []struct {
+		name     string
+		terminal func(io.Writer) bool
+		want     string
+	}{
+		{"terminal", aTerminal, "Reading repositories 1/2 ("},
+		{"off a terminal", nil, "still Reading repositories 1/2 ("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out syncBuf
+			sink := &fakeSink{}
+			r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: c.terminal, Sink: sink})
+			step := r.Step("Reading the installation")
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Add(1)
+				go func() { defer wg.Done(); step.Show("Reading repositories 1/2") }()
+			}
+			wg.Wait()
+			waitForOutput(t, &out, c.want)
+			step.Show("")
+			from := len(out.String())
+			deadline := time.Now().Add(10 * time.Second)
+			for !strings.Contains(out.String()[from:], "Reading the installation") {
+				if time.Now().After(deadline) {
+					t.Fatalf("the old text never came back: %q", out.String())
+				}
+				time.Sleep(time.Millisecond)
+			}
+			step.Show("Building images")
+			step.Done("")
+			if got := sink.String(); !strings.Contains(got, "Reading the installation") || strings.Contains(got, "Reading repositories") || strings.Contains(got, "Building images") {
+				t.Errorf("the log does not keep the step's name alone: %q", got)
+			}
+			if got := lastFrame(out.String()); strings.Contains(got, "Building images") {
+				t.Errorf("the result line carries the in-flight text: %q", got)
+			}
+		})
+	}
+}
+
+// TestStepTextChangeAfterTheEndIsNothing: an ended step draws nothing again.
+func TestStepTextChangeAfterTheEndIsNothing(t *testing.T) {
+	var out syncBuf
+	r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal})
+	step := r.Step("Reading the installation")
+	step.Abandon()
+	before := out.String()
+	step.Show("Building images")
+	if got := out.String(); got != before {
+		t.Errorf("an ended step wrote %q", strings.TrimPrefix(got, before))
+	}
+}
+
+// TestAbandonKeepsTheOtherStepDrawn: ending one step keeps the others drawn, on
+// a terminal and off.
+func TestAbandonKeepsTheOtherStepDrawn(t *testing.T) {
+	spin, beat := spinInterval, heartbeatInterval
+	spinInterval = time.Hour
+	t.Cleanup(func() { spinInterval, heartbeatInterval = spin, beat })
+
+	var out syncBuf
+	r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal})
+	kept := r.Step("Applying infrastructure changes")
+	r.Step("Reading repositories 1/2").Abandon()
+	frame := lastFrame(out.String())
+	if !strings.Contains(frame, "Applying infrastructure changes") {
+		t.Errorf("the step still running is not drawn: %q", out.String())
+	}
+	kept.Done("")
+
+	heartbeatInterval = time.Millisecond
+	var plain syncBuf
+	r = New(Options{Out: &plain, Getenv: noEnv})
+	kept = r.Step("Applying infrastructure changes")
+	r.Step("Reading repositories 1/2").Abandon()
+	waitForOutput(t, &plain, "still Applying infrastructure changes")
+	kept.Done("")
+}
