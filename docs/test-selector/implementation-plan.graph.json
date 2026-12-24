@@ -1,0 +1,615 @@
+{
+ "schema_version": 3,
+ "plan": "docs/test-selector/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "C1",
+   "title": "contract: history, registry and selection shapes",
+   "run": null,
+   "version": null,
+   "size": 0.5,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/testreg.go",
+     "internal/testreg/store_stub.go",
+     "internal/testreg/select_stub.go",
+     "internal/testreg/testreg_test.go",
+     "docs/test-selector/contract.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/testreg/store_stub.go",
+    "internal/testreg/select_stub.go"
+   ]
+  },
+  {
+   "id": "T1",
+   "title": "keep JUnit time and file",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "trivial",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/junit.go",
+     "internal/verify/junit_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "map cases to test files",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testlabels/testlabels.go",
+     "internal/testreg/cases.go",
+     "internal/testreg/cases_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "registry store and fold",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/store.go",
+     "internal/testreg/store_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "budgeted selector",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/select.go",
+     "internal/testreg/select_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "lazy summaries and the tree",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/summarize.go",
+     "internal/testreg/summarize_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "the test_selection config key",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/scope.go",
+     "schemas/fugaro.schema.json",
+     "schemas/settings.schema.json",
+     "internal/settings/registry.go",
+     "internal/config/test_selection_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the test-selector craft",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/craft.go",
+     "internal/config/scope.go",
+     "internal/craft/model.go",
+     "internal/runner/routing.go",
+     "internal/settings/registry.go",
+     "schemas/fugaro.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "a direct call that cannot halt the run",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gateway/ledger.go",
+     "internal/runner/directcall.go",
+     "internal/gateway/nohalt_test.go",
+     "internal/runner/directcall_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T9",
+   "title": "a read-only Actions token",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/github.go",
+     "internal/gitprov/github/apptoken.go",
+     "internal/gitprov/github/installcheck.go",
+     "internal/gitprov/github/actions_token_test.go",
+     "docs/git-providers.md"
+    ]
+   }
+  },
+  {
+   "id": "T10",
+   "title": "CI ingest and misses",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/ingest.go",
+     "internal/testreg/ingest_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T11",
+   "title": "GitHub Actions read client",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/github/actions.go",
+     "internal/gitprov/github/actions_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T12",
+   "title": "runs record per-file history",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/verify.go",
+     "internal/runner/testhistory.go",
+     "internal/runner/testhistory_test.go",
+     "internal/runner/runner.go"
+    ]
+   }
+  },
+  {
+   "id": "T13",
+   "title": "selection in the run",
+   "run": null,
+   "version": null,
+   "size": 4,
+   "tier": "large",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/selection.go",
+     "internal/runner/gate.go",
+     "internal/runner/prflow.go",
+     "internal/verify/verify.go",
+     "internal/runner/selection_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T14",
+   "title": "fugaro tests filter",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/tests_cmd.go",
+     "internal/cli/root.go",
+     "internal/testreg/filter.go",
+     "internal/testreg/filter_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T15",
+   "title": "fugaro tests report",
+   "run": null,
+   "version": null,
+   "size": 3,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/testreg/report.go",
+     "internal/testreg/report_test.go",
+     "internal/cli/tests_report.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "T16",
+   "title": "tests section in stored reports",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/digest/tests.go",
+     "internal/digest/render.go",
+     "internal/digest/digest.go",
+     "internal/digest/tests_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T17",
+   "title": "this repository's full CI uploads JUnit",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/gotestjunit/main.go",
+     "internal/verify/gotestjunit/main_test.go",
+     "docs/pending-workflows/ci-test-junit.yml.snippet",
+     "docs/pending-workflows/README.md"
+    ]
+   }
+  },
+  {
+   "id": "I1",
+   "title": "integration: wire store, selector, summaries and ingest",
+   "run": null,
+   "version": null,
+   "size": 2,
+   "tier": "medium",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/selection.go",
+     "internal/runner/testhistory.go",
+     "internal/testreg/store_stub.go",
+     "internal/testreg/select_stub.go",
+     "internal/runner/testselect_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "T18",
+   "title": "turn it on for this repository",
+   "run": null,
+   "version": null,
+   "size": 1,
+   "tier": "small",
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "fugaro.yaml",
+     "plugin/skills/setup/SKILL.md",
+     "docs/test-level-selection/README.md",
+     "docs/in-run-targeted-verify/README.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "reads the parsed time and file"
+  },
+  {
+   "task": "T3",
+   "needs": "C1",
+   "reason": "implements Store"
+  },
+  {
+   "task": "T4",
+   "needs": "C1",
+   "reason": "implements Selector over Registry and Model"
+  },
+  {
+   "task": "T5",
+   "needs": "C1",
+   "reason": "writes summaries into Registry through Model"
+  },
+  {
+   "task": "T7",
+   "needs": "T6",
+   "reason": "same scope, registry and schema files"
+  },
+  {
+   "task": "T10",
+   "needs": "C1",
+   "reason": "reads CIRuns, writes through Store"
+  },
+  {
+   "task": "T10",
+   "needs": "T1",
+   "reason": "parses artifact JUnit"
+  },
+  {
+   "task": "T11",
+   "needs": "C1",
+   "reason": "implements CIRuns"
+  },
+  {
+   "task": "T12",
+   "needs": "C1",
+   "reason": "writes through Store"
+  },
+  {
+   "task": "T12",
+   "needs": "T2",
+   "reason": "needs the mapping's results"
+  },
+  {
+   "task": "T13",
+   "needs": "C1",
+   "reason": "calls Selector"
+  },
+  {
+   "task": "T13",
+   "needs": "T12",
+   "reason": "same files and the changed-run record"
+  },
+  {
+   "task": "T13",
+   "needs": "T6",
+   "reason": "reads the budgets"
+  },
+  {
+   "task": "T13",
+   "needs": "T7",
+   "reason": "resolves the model"
+  },
+  {
+   "task": "T13",
+   "needs": "T8",
+   "reason": "makes the call"
+  },
+  {
+   "task": "T14",
+   "needs": "C1",
+   "reason": "reads Selection"
+  },
+  {
+   "task": "T14",
+   "needs": "T2",
+   "reason": "needs test names per file"
+  },
+  {
+   "task": "T15",
+   "needs": "C1",
+   "reason": "reads RunResult"
+  },
+  {
+   "task": "T15",
+   "needs": "T14",
+   "reason": "same command file and CLI reference"
+  },
+  {
+   "task": "T16",
+   "needs": "T15",
+   "reason": "reuses its computation"
+  },
+  {
+   "task": "I1",
+   "needs": "T2",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T3",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T4",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T5",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T9",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T10",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T11",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T12",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T13",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T14",
+   "reason": "wired together here"
+  },
+  {
+   "task": "I1",
+   "needs": "T15",
+   "reason": "wired together here"
+  },
+  {
+   "task": "T18",
+   "needs": "I1",
+   "reason": "needs the behaviour"
+  },
+  {
+   "task": "T18",
+   "needs": "T14",
+   "reason": "the command calls tests filter"
+  },
+  {
+   "task": "T18",
+   "needs": "T17",
+   "reason": "CI must upload first"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T3",
+    "needs": "T2"
+   },
+   "integration": "I1",
+   "reason": "the fold needs the result shape, not the case mapping"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T5",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "summaries need the registry shape only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T11",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "the client needs the shared types only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T14",
+    "needs": "T4"
+   },
+   "integration": "I1",
+   "reason": "the filter needs the selection shape only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T15",
+    "needs": "T12"
+   },
+   "integration": "I1",
+   "reason": "the report needs the per-run file shape, not real runs"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T12",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "writing history needs the store's shape, not its merge"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T10",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "ingest needs the store's shape only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T10",
+    "needs": "T11"
+   },
+   "integration": "I1",
+   "reason": "ingest needs a list of runs and artifacts, not the HTTP client"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T4",
+    "needs": "T3"
+   },
+   "integration": "I1",
+   "reason": "ranking needs the registry's shape only"
+  },
+  {
+   "contract": "C1",
+   "was": {
+    "task": "T13",
+    "needs": "T4"
+   },
+   "integration": "I1",
+   "reason": "the runner needs the selector's signature only"
+  }
+ ],
+ "contract_changes": []
+}
