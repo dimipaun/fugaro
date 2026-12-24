@@ -173,16 +173,17 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	} else if err := accountsAddSharedOnly(o); err != nil {
 		return err
 	}
+	// A pool of one's own is the other document entirely (PL9): nothing below is
+	// written for it — no config, no credential, no admission — so it is answered
+	// here, before the selection of a local config to write and the gate that
+	// guards a project-wide declaration, because it is exactly the act a
+	// NON-admin member makes.
+	if !o.shared {
+		return runAccountsAddPersonal(cmd, name, o)
+	}
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
-	}
-	// A pool of one's own is the other document entirely (PL9): nothing below is
-	// written for it — no config, no credential, no admission — so it is answered
-	// here, before the gate that guards a project-wide declaration, because it is
-	// exactly the act a NON-admin member makes.
-	if !o.shared {
-		return runAccountsAddPersonal(cmd, name, o, lc)
 	}
 	// An account is the project's — what it may be mounted for is a
 	// project-wide list (F19) — so it is declared by a project admin and by

@@ -195,3 +195,17 @@ func TestSharedDiffIgnoresAnotherMachinesPairing(t *testing.T) {
 		t.Fatalf("a machine with no mailbox block = %v", d)
 	}
 }
+
+// With no config anywhere, a caller that may read the shared one is told where
+// it is found; an offline caller keeps its own sentence (D5065).
+func TestSelectSharedCallerWithNoConfig(t *testing.T) {
+	st := &sharedStub{}
+	_, c, err := Select(SelectInput{Shared: st.hook, Getenv: sharedEnv(t)})
+	want := "no project config: run this in a checkout whose fugaro.yaml has `gcp_project:`, or `fugaro setup` for a new project"
+	if err == nil || err.Error() != want || c != nil || st.calls != 0 {
+		t.Fatalf("err = %v, config %v, calls %d", err, c, st.calls)
+	}
+	if _, _, err := Select(SelectInput{Getenv: sharedEnv(t)}); err == nil || err.Error() != "no project config; see `fugaro setup --config-only`" {
+		t.Fatalf("offline: %v", err)
+	}
+}

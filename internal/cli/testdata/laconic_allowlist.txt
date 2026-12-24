@@ -42,7 +42,6 @@
 "the installation's credentials service does not serve the designation route (%d): the route ships with `fugaro update`, which is the whole upgrade — run it and try again"
 "credentials_service.url in this installation's local config is not an address this command presents your Google ID token to: it must be the https URL Cloud Run serves the service on, with no path, query or fragment"
 "this installation has no credentials service in its local config, so there is no address to record a designation at: the service is deployed by `fugaro update`, which is the whole upgrade — run it and try again"
-"no credentials service in this installation's local config: there is no address to keep a pool of your own at, and `fugaro update` deploys one"
 "deleting the secret %s: %w; %s was put back the way it was, so claude_accounts.%s is declared again and nothing was converged — run this again once the delete works"
 "%s was not read back to put it back: %v — claude_accounts.%s is gone from it and the secret is still there: put the entry back by hand before anything else runs"
 "%s changed while this ran, so it was not put back: it does not declare claude_accounts.%s and the secret is still there — read it and put back what belongs there by hand before anything else runs"

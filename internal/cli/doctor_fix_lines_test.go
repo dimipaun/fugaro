@@ -269,8 +269,8 @@ func TestDoctorOwnCommandsOfRealChecks(t *testing.T) {
 	writer := &storage.Policy{Bindings: []*storage.PolicyBindings{
 		{Role: "roles/storage.objectAdmin", Members: []string{"user:x@example.com", "allUsers"}},
 	}}
-	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", nil, nil))...)
-	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", []string{"user:l@example.com"}, []string{"user:o@example.com"}))...)
+	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", "", nil, nil))...)
+	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", "", []string{"user:l@example.com"}, []string{"user:o@example.com"}))...)
 	checks = append(checks, tokenGrantChecks(infra.JobTokenGrantFindings(&storage.Policy{}, "fugaro-runs-proj-1234", "proj-1234"))...)
 	warnRoot, infoRoot := t.TempDir(), t.TempDir()
 	reviewsWrite(t, warnRoot, "2026-W43", "2026-11-01")
