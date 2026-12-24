@@ -198,3 +198,27 @@ func (d orchDB) PutIfMatch(context.Context, string, string, any) error { return 
 func (d orchDB) Keys(context.Context, string) ([]string, error) { return nil, nil }
 
 func (d orchDB) ServerNow() (time.Time, bool) { return orchNow, true }
+
+func TestWatchWaitingItems(t *testing.T) {
+	s := healthySnap()
+	s.Health.NeedsPerson = []orchestrator.HealthItem{{ID: "3", Reason: "asked"}}
+	s.Health.Waiting = []orchestrator.WaitingItem{
+		{Item: "1", State: "ready", HeldBy: "the github breaker"},
+		{Item: "2", State: "ready", HeldBy: "the github breaker"},
+		{Item: "3", State: "running", Overdue: true, Reason: "listed once"},
+		{Item: "4", State: "review", Overdue: true, Reason: "its pull request\x1b[2J is open"},
+		{Item: "5", State: "review", Reason: "in time"},
+	}
+	plain, screen, doc := orchFrames(t, s)
+	for _, want := range []string{"held       2 waiting on the github breaker", "overdue    4  review: its pull request is open"} {
+		if !strings.Contains(plain, want) || !strings.Contains(screen, want) {
+			t.Errorf("missing %q:\n%s\n%s", want, plain, screen)
+		}
+	}
+	if strings.Contains(plain, "listed once") || strings.Contains(plain, "in time") {
+		t.Errorf("an extra item:\n%s", plain)
+	}
+	if !strings.Contains(doc, `{"id":"1","state":"ready","held_by":"the github breaker"}`) || strings.Contains(doc, "in time") {
+		t.Errorf("json: %s", doc)
+	}
+}

@@ -432,6 +432,38 @@
             }
           }
         },
+        "waiting": {
+          "type": "array",
+          "description": "The items something holds, and those past their deadline. Held work is not overdue.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "held_by": {
+                "type": "string"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "last_error": {
           "type": "string"
         }

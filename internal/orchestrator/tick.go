@@ -29,6 +29,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -100,6 +101,12 @@ type Tick struct {
 	// cycle holds the calls of a dependency whose breaker is open, and the
 	// work stays queued. A nil one holds nothing.
 	Breakers *Breakers
+	// SweepStore keeps the sweep's clocks and counts (sweep.go); without one
+	// nothing is swept. Deadlines are the project's, nil for the defaults, and
+	// Executions is asked before an attempt is given up.
+	SweepStore SweepStore
+	Deadlines  *projectpolicy.OrchestratorDeadlines
+	Executions ExecutionFinder
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -198,6 +205,8 @@ type Tick struct {
 	// seen is every node as the last cycle left it, nil when it did not read
 	// them all.
 	seen []State
+	// sweep is what the sweep keeps, nil until the store was read.
+	sweep *Sweep
 }
 
 // States is every node as the last cycle left it, for the health node; nil
@@ -323,6 +332,9 @@ type Report struct {
 	// cycle from reading the same stalled pull request again — so a cycle whose
 	// only news is one of them is not a cycle that did nothing (outcome).
 	Stalled int
+	// Swept is how many times the sweep ended an attempt, asked a person or
+	// closed its own question.
+	Swept int
 	// Decided is how many judgements the cycle made: the cases it handed the
 	// decision agent and had answered. It is one a cycle at most (the decide
 	// step is one call per cycle by design).
@@ -422,12 +434,21 @@ func (t *Tick) Step(ctx context.Context) (Report, error) {
 	t.seen = nil
 	t.Breakers.Restore(ctx)
 	defer t.Breakers.Save(ctx)
+	t.loadSweep(ctx)
 	// The database is every cycle's first call: held, the cycle does nothing.
 	ticket, ok := t.Breakers.Admit(DepDatabase)
 	if !ok {
 		return Report{Outcome: CycleInFlight, Held: 1}, nil
 	}
 	err := c.run(ctx)
+	// A launch that ends every cycle must not keep the rest from being swept. A
+	// cycle that cannot write sweeps nothing.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrStateMoved) &&
+		classify(err).Dependency != DepDatabase {
+		if serr := c.sweep(ctx); serr != nil {
+			err = errors.Join(err, serr)
+		}
+	}
 	ticket.Done(err)
 	if len(c.nodes) == 1+len(t.Nodes) {
 		t.seen = c.states()
@@ -598,6 +619,14 @@ type cycle struct {
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+	// reports is what the runs said, by run id; nil until they were read.
+	reports map[string]RunReport
+	// why is the error that kept an item from starting, or what the merge read
+	// said of one in review, by claim path.
+	why map[string]error
+	// carried is which nodes' plans ran to their end, and swept that the sweep ran.
+	carried map[int]bool
+	swept   bool
 	// nodeCross is cross as each node's own upstream step left it, by node index.
 	nodeCross map[int]crossPhases
 }
@@ -1413,6 +1442,10 @@ func (c *cycle) run(ctx context.Context) error {
 		return err
 	}
 	view := viewOf(reports)
+	c.reports, c.carried = map[string]RunReport{}, map[int]bool{}
+	for _, r := range reports {
+		c.reports[r.RunID] = r
+	}
 
 	// Every node is folded before any of them is planned: a run that ended in a
 	// plan's node or the backlog's is what frees the room this cycle has, and
@@ -1508,6 +1541,7 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.carry(ctx, view); err != nil {
 		return c.settled(err)
 	}
+	c.carried[0] = true
 	// The project's pauses are resumed with the state node's own turn, and once
 	// for the whole cycle: a paused chain belongs to no node of the plan — the
 	// item behind it is in flight and stays so — and the reading is the
@@ -1543,7 +1577,11 @@ func (c *cycle) run(ctx context.Context) error {
 		if err := c.carry(ctx, view); err != nil {
 			return c.settled(err)
 		}
+		c.carried[i] = true
 		c.settle()
+	}
+	if err := c.sweep(ctx); err != nil {
+		return err
 	}
 
 	// The claims of the finished items are settled last, once every write that
@@ -1965,6 +2003,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 					// Held before the intent: the item stays queued and its
 					// slot goes to work that can start.
 					c.rep.Held++
+					c.note(a.ItemID, ErrHeld)
 					asked[a.ItemID] = true
 					c.held[claimKey(c.state.AgentID, w)] = true
 					if slot {
@@ -1978,6 +2017,10 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
 				ticket.Done(err)
+				c.note(a.ItemID, err)
+				if _, serr := c.refusedReissue(ctx, a, err); serr != nil {
+					return serr
+				}
 				if errors.Is(err, ErrContextPin) {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
@@ -2016,6 +2059,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 				if errors.Is(err, ErrTooLarge) {
 					ticket.Release()
+					c.note(a.ItemID, err)
 					c.overflow()
 					return nil
 				}
@@ -2056,6 +2100,12 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// of the loop's own — the item's own read has not changed
 				// within one cycle (repoIsUnreadable).
 				c.state = next
+				c.note(a.ItemID, err)
+				if ended, serr := c.refusedReissue(ctx, a, err); serr != nil {
+					return errors.Join(err, serr)
+				} else if ended {
+					continue
+				}
 				if c.skipUnreadableRepo(err) {
 					continue
 				}
@@ -2075,6 +2125,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 			}
 			c.state = next
 			c.rep.Carried++
+			c.note(a.ItemID, errStarted)
 			if a.Kind == ActionReissue {
 				asked[a.ItemID] = true
 				if w, ok := c.state.Item(a.ItemID); ok && slot {
@@ -2140,7 +2191,7 @@ func (c *cycle) resume(ctx context.Context) error {
 // the intent its refused launch left is not a run (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome

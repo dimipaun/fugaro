@@ -4779,7 +4779,7 @@ func checkMaxParallelFor(ctx context.Context, env *cloudEnv, need int, flag stri
 		if need > 1 {
 			return userErr("%d runs active; max_parallel is %d (%s %d needs %d)", len(active), env.lc.MaxParallel, flag, need, need)
 		}
-		return userErr("%d runs active; max_parallel is %d", len(active), env.lc.MaxParallel)
+		return userErr("%w", &orchestrator.LaunchHeld{By: "a full project", Err: fmt.Errorf("%d runs active; max_parallel is %d", len(active), env.lc.MaxParallel)})
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -665,8 +666,8 @@ func (e *cloudEnv) budgetPrecheck(ctx context.Context, slug string, spec *task.S
 		fmt.Fprintf(stderr, "budget: %s\n", oneLine(n))
 	}
 	if res.Refused {
-		return userErr("the budget refuses the launch of %s/%s: %s (%s, %s); fugaro run --no-budget-check skips this check, but the run is held to the same limits when it starts",
-			slug, spec.RunID, oneLine(res.Detail), res.Reason, res.Scope)
+		return userErr("%w", &orchestrator.LaunchHeld{By: "the budget", Err: fmt.Errorf("the budget refuses the launch of %s/%s: %s (%s, %s); fugaro run --no-budget-check skips this check, but the run is held to the same limits when it starts",
+			slug, spec.RunID, oneLine(res.Detail), res.Reason, res.Scope)})
 	}
 	return nil
 }

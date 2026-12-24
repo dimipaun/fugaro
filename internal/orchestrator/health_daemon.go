@@ -36,7 +36,10 @@ func NewDaemonHealth(db CAS, agentID string, lease LeaseGuard, now ServerNow) *D
 	return &DaemonHealth{db: db, id: agentID, lease: lease, now: now}
 }
 
-var _ BreakerStore = (*DaemonHealth)(nil)
+var (
+	_ BreakerStore = (*DaemonHealth)(nil)
+	_ SweepStore   = (*DaemonHealth)(nil)
+)
 
 // read is the node as it stands and the ETag a write over it carries. One this
 // release cannot decode reads as empty: the daemon owns the node and writes
@@ -82,10 +85,17 @@ func (d *DaemonHealth) SaveBreakers(ctx context.Context, set BreakerSet) error {
 	return d.update(ctx, func(h *Health) { h.Breakers = set })
 }
 
+// LoadSweep reads what the sweep kept.
+func (d *DaemonHealth) LoadSweep(ctx context.Context) (Sweep, error) {
+	h, _, _, err := d.read(ctx)
+	return Sweep{Waiting: h.Waiting, Refused: h.Refused}, err
+}
+
 // Cycle writes what one cycle came to. states is every node as the cycle left
-// it, or nil when it did not read them all, and set the breakers, or nil when
-// the stored ones were never read: either way what is stored stands.
-func (d *DaemonHealth) Cycle(ctx context.Context, cycleErr error, states []State, set BreakerSet) error {
+// it, or nil when it did not read them all; set the breakers and sweep what the
+// sweep keeps, or nil when the stored ones were never read: either way what is
+// stored stands.
+func (d *DaemonHealth) Cycle(ctx context.Context, cycleErr error, states []State, set BreakerSet, sweep *Sweep) error {
 	return d.update(ctx, func(h *Health) {
 		switch {
 		case cycleErr == nil:
@@ -99,6 +109,9 @@ func (d *DaemonHealth) Cycle(ctx context.Context, cycleErr error, states []State
 		}
 		if set != nil {
 			h.Breakers = set
+		}
+		if sweep != nil {
+			h.Waiting, h.Refused = sweep.Waiting, sweep.Refused
 		}
 		if states != nil {
 			h.Counts, h.NeedsPerson = healthOf(states)
@@ -127,7 +140,7 @@ func healthOf(states []State) (c HealthCounts, needs []HealthItem) {
 			}
 			id := q.ID
 			if i := slices.IndexFunc(items, func(w WorkItem) bool {
-				return q.ID == ladderQuestionID(w.ID) || w.RunID != "" && strings.HasPrefix(q.ID, w.RunID+"-")
+				return q.ID == ladderQuestionID(w.ID) || asksAbout(q.ID, s.AgentID, w) || w.RunID != "" && strings.HasPrefix(q.ID, w.RunID+"-")
 			}); i >= 0 {
 				id = items[i].ID
 			}

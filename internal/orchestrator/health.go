@@ -33,6 +33,8 @@ type Health struct {
 	// Refused is a list, not a map: the database reads numeric keys back as an
 	// array, and an item's id may be a number.
 	Refused []RefusedReissues `json:"refused_reissues,omitempty"`
+	// Waiting is the items the sweep times, with what holds each.
+	Waiting []WaitingItem `json:"waiting,omitempty"`
 }
 
 // BreakerSet is the stored breakers by dependency. Each entry is decoded on its
@@ -84,7 +86,21 @@ type HealthItem struct {
 // RefusedReissues counts the re-issues of one item that were refused.
 type RefusedReissues struct {
 	Item  string `json:"item"`
+	Run   string `json:"run,omitempty"`
 	Count int    `json:"count"`
+}
+
+// WaitingItem is one item that waits, and since when it has been held or not.
+type WaitingItem struct {
+	Key   string    `json:"key"`
+	Item  string    `json:"item"`
+	Run   string    `json:"run,omitempty"`
+	State string    `json:"state"`
+	Since time.Time `json:"since,omitzero"`
+	// HeldBy is what holds it; held work is never overdue.
+	HeldBy  string `json:"held_by,omitempty"`
+	Overdue bool   `json:"overdue,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // HealthReset asks a running daemon to probe a breaker again: the time each
