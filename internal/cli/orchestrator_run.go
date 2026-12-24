@@ -158,6 +158,10 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	return d.start(ctx)
 }
 
+// desktopGOOS is runtime.GOOS; the package's tests clear it, so that none posts
+// a real notification.
+var desktopGOOS = runtime.GOOS
+
 // orchestratorDaemonFor builds the daemon that drives lc's orchestrator id with
 // these flags: the wiring `fugaro orchestrator run` and `fugaro orchestrator run
 // --all` share, so a loop the supervisor starts for a discovered project is the
@@ -284,6 +288,8 @@ type orchestratorDaemon struct {
 	launched *launchInFlight
 	// breakers hold the calls of a dependency that is failing.
 	breakers *orchestrator.Breakers
+	// desktop notifies a Mac's user of what needs them.
+	desktop *orchestrator.DesktopSink
 	// launcher is the launcher the tick starts runs through, kept here because
 	// the list of nodes it finds an item in moves with the plans (nodes,
 	// refreshNodes): the tick is built once and the launcher inside it must be
@@ -888,6 +894,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	labels := orchestratorLabelSeams(d)
 	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
+	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per
@@ -925,7 +932,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// nobody sees, land a merge nobody is told to read, block an item on
 		// a deadlock nobody can break, and leave a run that stopped on an
 		// exhausted chain with nobody told whether anything resumes it.
-		Notifier: orchestrator.LogSink{W: d.out},
+		// On a Mac, what a person has to act on is a desktop notification too.
+		Notifier: d.desktop,
 		Triage:   orchestratorTriageSeams(d),
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
@@ -1337,6 +1345,9 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 		}
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
+		if err := d.desktop.Breakers(ctx, d.breakers.Snapshot()); err != nil {
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		}
 		d.publish(ctx)
 		if d.once {
 			return d.oneCycle(ctx, err)
