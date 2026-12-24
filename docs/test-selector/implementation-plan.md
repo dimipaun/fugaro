@@ -31,7 +31,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 - Acceptance: `RunResult`, `Entry`, `Registry`, `Selection`, interfaces `Store`, `Selector`, `CIRuns` and `Model` func compile; stubs `StubStore` and `StubSelector` return empty values; readers skip unknown fields. Fields include: changed source files (rule 3); PR number and the previous full run's per-test results (D5010); each file's last 20 flaky marks (D5011); misses, cost and the loop/end split (D5008). `CIRuns` also lists the PR numbers merged in a commit range, answered from the run's clone (D5010).
 - Files: `internal/testreg/testreg.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/testreg/testreg_test.go`, `docs/test-selector/contract.md`.
 - Interfaces: consumes the code as it is; produces what its acceptance names.
-- Tests: `TestRunResultIgnoresUnknownFields`, `TestStubsReturnEmpty`.
+- Tests: `TestRunResultIgnoresUnknownFields`.
 - Command: `go test ./internal/testreg/ -count=1`
 - Red step: the unknown-field test, before the types exist.
 - Depends on: none.
@@ -200,7 +200,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 
 ### I1: integration: wire store, selector, summaries and ingest
 - Acceptance: Stubs are gone; a run over a seeded registry and fake model stays within budget on a change to a core package; model failure runs rules 1-3; a run at the previous release is unaffected. At bootstrap a run ingests new full CI runs and folds pending files; a later run sees both; a failed ingest warns and never fails the run. Ships the Check 1700 and 1701 scripts, their checklist entries and the turn-on steps under `### For operators`. Wires the commit-range answer to the clone.
-- Files: `internal/runner/selection.go`, `internal/runner/testhistory.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/runner/testselect_e2e_test.go`, `scripts/live-checks/check1700.sh`, `scripts/live-checks/check1701.sh`, `docs/gcp-live-checklist.md`, `docs/releases/*.md`, `internal/testreg/testreg_test.go`, `scripts/live-checks/check1700_test.sh`, `scripts/live-checks/check1701_test.sh`, `scripts/live_checks_test.go`.
+- Files: `internal/runner/selection.go`, `internal/runner/testhistory.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/runner/testselect_e2e_test.go`, `scripts/live-checks/check1700.sh`, `scripts/live-checks/check1701.sh`, `docs/gcp-live-checklist.md`, `docs/releases/*.md`, `scripts/live-checks/check1700_test.sh`, `scripts/live-checks/check1701_test.sh`, `scripts/live_checks_test.go`.
 - Interfaces: consumes T2, T3, T4, T5, T9, T10, T11, T12, T13, T14, T15; produces what its acceptance names.
 - Tests: `TestTestSelectionEndToEnd`, `TestTestHistoryBuilds`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/runner/ ./internal/cli/ -run 'TestTestSelectionEndToEnd|TestTestHistoryBuilds|TestUpdateLeavesARunInFlight' -count=1`
@@ -275,7 +275,6 @@ Tasks in one level run at once; no level holds two writers of a file.
 | --- | --- |
 | `internal/testreg/store_stub.go` | C1 then I1 |
 | `internal/testreg/select_stub.go` | C1 then I1 |
-| `internal/testreg/testreg_test.go` | C1 then I1 |
 | `internal/config/scope.go` | T6 then T7 |
 | `schemas/fugaro.schema.json` | T6 then T7 |
 | `schemas/settings.schema.json` | T6 then T7 |

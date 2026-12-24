@@ -371,7 +371,6 @@
      "scripts/live-checks/check1701.sh",
      "docs/gcp-live-checklist.md",
      "docs/releases/*.md",
-     "internal/testreg/testreg_test.go",
      "scripts/live-checks/check1700_test.sh",
      "scripts/live-checks/check1701_test.sh",
      "scripts/live_checks_test.go"
