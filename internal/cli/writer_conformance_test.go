@@ -379,10 +379,11 @@ const writerLocalAccounts = "claude_accounts:\n  web: { allow_data_to: [\"acme/w
 // anchors a workflow a person has would — so a row is refused for its own value
 // and not for a neighbour key a sparse fixture happened to lack (doubling a
 // repository's `secrets`, or spilling a whole rebuild block, must not be how a
-// row passes). Every mapping is a block: yamledit cannot splice a scalar into a
+// row passes). It is version 2 because commands.preflight is refused below that.
+// Every mapping is a block: yamledit cannot splice a scalar into a
 // flow collection, and a fixture whose shape the writer cannot edit would
 // measure the fixture.
-const writerRepoYAML = `version: 1
+const writerRepoYAML = `version: 2
 project: aurora
 gcp_project: proj-1234
 git:
@@ -390,10 +391,14 @@ git:
 workflows:
   web:
     commands:
-      test: go test ./...
-      build: go build ./...
-      lint: go vet ./...
-      fix: gofmt -w .
+      test:
+        - go test ./...
+      build:
+        - go build ./...
+      lint:
+        - go vet ./...
+      fix:
+        - gofmt -w .
       reports:
         - "**/junit*.xml"
     image:
