@@ -228,6 +228,7 @@ version)
 accounts)
   case "${2:-}" in
   alias)
+    case " $* " in *" --yes "*) echo "Error: unknown flag: --yes" >&2; exit 1 ;; esac
     case "${3:-}" in
     --help)
       case "$mode" in
@@ -719,8 +720,8 @@ test_happy_path() {
   expect_contains "$calls" "accounts ls --json (in $dir/sandbox)" "happy path: the block is read through the checkout"
   expect_contains "$calls" "run --repo $dir/sandbox --json" "happy path: the runs are launched from the sandbox checkout"
   expect_contains "$calls" "runs ls --repo acme/sandbox --json --limit 1" "happy path: the runs are followed by their own slug"
-  expect_contains "$calls" "accounts alias set $alias_name $team_b --yes (in $dir/sandbox)" "happy path: the repoint is one command, through the checkout"
-  expect_contains "$calls" "accounts alias set $alias_name $team_a --yes (in $dir/sandbox)" "happy path: the move back is the same command"
+  expect_contains "$calls" "accounts alias set $alias_name $team_b (in $dir/sandbox)" "happy path: the repoint is one command, through the checkout"
+  expect_contains "$calls" "accounts alias set $alias_name $team_a (in $dir/sandbox)" "happy path: the move back is the same command"
   # A key that already names the alias is used as it is: the check writes none.
   expect_absent "$calls" "settings set" "happy path: a key that names the alias is not written"
   expect_contains "$(cat "$dir/logs/gcloud.calls")" "gs://fugaro-runs-${project}/runs/${slug}/${run_id}/result.json" "happy path: the first record is read at its own key"
@@ -1173,7 +1174,7 @@ SH
   expect_status "$status" 1 "a move back that does not land"
   expect_contains "$out" "FACT restore: FAIL" "a move back that does not land: the row"
   expect_contains "$out" "reads ${team_b} after the move back was asked for and exited 0" "a move back that does not land: why"
-  expect_contains "$out" "fugaro accounts alias set ${alias_name} ${team_a} --yes" "a move back that does not land: the one command to run"
+  expect_contains "$out" "fugaro accounts alias set ${alias_name} ${team_a}" "a move back that does not land: the one command to run"
 }
 
 test_a_kept_scratch_directory_is_reported() {
