@@ -33,11 +33,11 @@ func screenOnly(t *testing.T) {
 
 func withUpdateLog(t *testing.T, args []string, before map[string]bool, out string) string {
 	t.Helper()
-	if len(args) == 0 || args[0] != "update" || updateScreenOnly || os.Getenv("FUGARO_TEST_SCREEN_ONLY") != "" {
+	if len(args) == 0 || (args[0] != "update" && args[0] != "setup") || updateScreenOnly || os.Getenv("FUGARO_TEST_SCREEN_ONLY") != "" {
 		return out
 	}
 	// These modes print a document or a plan on stdout, which is no transcript.
-	for _, a := range []string{"--json", "--print-vars", "--plan-only", "--forget", "--config-only"} {
+	for _, a := range []string{"--json", "--print-vars", "--plan-only", "--forget", "--config-only", "--repo"} {
 		if slices.Contains(args, a) {
 			return out
 		}
@@ -50,7 +50,7 @@ func withUpdateLog(t *testing.T, args []string, before map[string]bool, out stri
 	var b strings.Builder
 	b.WriteString(out)
 	for _, e := range entries {
-		if before[e.Name()] || !strings.HasPrefix(e.Name(), "update-") {
+		if before[e.Name()] || !strings.HasPrefix(e.Name(), args[0]+"-") {
 			continue
 		}
 		if data, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil {

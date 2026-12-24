@@ -1011,7 +1011,12 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	}
 	e.markCreated(ctx)
 	if e.envErr != nil || runErr != nil || res.Failed != nil {
+		if r.madeTheProject() {
+			// Only a finished setup takes the roles back (removeDefaultAccountRoles).
+			r.warn("Google's default service accounts may still hold a primitive role; fugaro doctor names the gcloud line that removes it")
+		}
 		r.flushShared(ctx)
+		r.warnListsUnapplied() // before printResult, so that --json carries it
 	}
 	switch {
 	case e.envErr != nil:
@@ -1190,6 +1195,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
 	r.flushShared(ctx)
+	r.warnListsUnapplied()
 	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err
@@ -2682,7 +2688,13 @@ func (e *initEngine) intakeDeployedHere() bool { return e.lc != nil && e.lc.Inta
 // plan the live service, its bundle, mailbox key and pairing key away.
 func (e *initEngine) notDeployed(what string, deployed bool, cause string) error {
 	if !deployed {
-		fmt.Fprintf(e.r.w, "%s is not deployed: %s\n", what, cause)
+		w := e.r.w
+		noDatabase := e.lc == nil || e.lc.Budget == nil || e.lc.Budget.FirebaseProject == ""
+		if (e.firstRun() || e.r.resumesOwnSetup) && (e.r.res.Outputs == nil || noDatabase) {
+			// Nothing is deployed before the first apply and the database: not news.
+			w = e.r.progress()
+		}
+		fmt.Fprintf(w, "%s is not deployed: %s\n", what, cause)
 		return nil
 	}
 	if strings.Contains(cause, "cosign is not installed") {

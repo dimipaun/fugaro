@@ -234,7 +234,7 @@ func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
 				// The covered step's own note for the run whose confirmation is
 				// a person's answer: it is what they read as the step goes, and
 				// only the gate's sentence above it is the run's account.
-				fmt.Fprintln(r.w, "  covered by the run confirmation (the review's own question, at this run's terminal)")
+				fmt.Fprintln(r.stageDetail(), "  covered by the run confirmation (the review's own question, at this run's terminal)")
 			}
 			return true, nil
 		}
@@ -423,6 +423,8 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 			return "default: you"
 		case changed:
 			return "from a flag"
+		case e.accessRoster != nil:
+			return "from the installation"
 		}
 		return "from the local config"
 	}
@@ -536,6 +538,11 @@ func (e *initEngine) cover() tf.Cover {
 	if b, _ := e.billingAccount(); b != "" {
 		c.Billing = []string{b}
 	}
+	// The module grants the operators the state bucket too. Only a first run
+	// announces it here; an update still shows it as a step of its own.
+	if e.firstRun() {
+		c.StateBucket, c.StateMembers = e.spec.StateBucket, e.announced(e.spec.Operators)
+	}
 	// The licence renewal job's container: the one grant the cover reads a
 	// target for (tf.Cover.LicenceRenewalSecret, licenceSecretGrant). It is read
 	// off the RUN, where installRoot's licenceJob records the block the plan at
@@ -607,10 +614,29 @@ func (e *initEngine) previewDetail(name string) string {
 // step this project's owner asked not to be prompted for.
 func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	r, o := e.r, e.r.o
-	w := r.w
+	w, warnTo := r.w, r.w
 	todo := e.todo()
 	managed := r.gateStandsIn()
-	if managed && !o.planOnly {
+	quiet := !managed && !o.planOnly && o.door == setupDoor.name && r.quietScreen()
+	if quiet {
+		// The review is the log's; who gets access beside the person is not.
+		warnTo = r.screen()
+		for _, a := range e.accessLists(ctx) {
+			if a.what == "budget viewers" {
+				continue // the operators and admins again
+			}
+			var others []string
+			for _, m := range a.members {
+				if m != e.defaulted {
+					others = append(others, pluginwire.Printable(m))
+				}
+			}
+			if len(others) > 0 {
+				fmt.Fprintf(r.screen(), "access as %s: %s\n", a.what, strings.Join(others, ", "))
+			}
+		}
+	}
+	if (managed && !o.planOnly) || quiet {
 		// Under the gate nobody is asked anything, so this screen is the run's
 		// own account of what it does and not a thing a person has to read
 		// before answering: it goes where the rest of the account does, and -v
@@ -619,6 +645,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 		w = r.stageDetail()
 	}
 	if managed {
+		warnTo = w
 		fmt.Fprintf(w, "\nReview: project %s (GCP %s) is a managed project, so its steps take no confirmation: the deterministic gate judges each document before it writes.\n",
 			pluginwire.Printable(r.projectName), pluginwire.Printable(r.gcpProject))
 	} else {
@@ -691,7 +718,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	for _, a := range e.accessLists(ctx) {
 		for _, m := range a.members {
 			if strings.HasPrefix(m, "domain:") || m == "allUsers" || m == "allAuthenticatedUsers" {
-				fmt.Fprintf(w, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
+				fmt.Fprintf(warnTo, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
 			}
 		}
 	}

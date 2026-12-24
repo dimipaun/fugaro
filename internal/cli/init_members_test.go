@@ -72,7 +72,7 @@ func TestFirstRunDefaultsMembersToTheUser(t *testing.T) {
 	if got := members(v["operators"]); !slices.Equal(got, []string{"user:me@example.com"}) {
 		t.Errorf("operators %v", got)
 	}
-	if !strings.Contains(out, "operators: user:me@example.com (you); admins: user:me@example.com (you); change with --operator/--admin") {
+	if !strings.Contains(out, "operator and admin: user:me@example.com (you); change with --operator and --admin") {
 		t.Errorf("not said:\n%s", out)
 	}
 	data, err := os.ReadFile(e.path)

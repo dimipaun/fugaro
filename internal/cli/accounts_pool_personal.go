@@ -326,8 +326,9 @@ func exitCodeFor(status int) int {
 
 // personalPoolConfig selects the project as `fugaro run` does: the checkout, then
 // the config an operator published. selectProject fences a published address
-// before a person's token is sent to it, so callers run their own refusals first
-// and never select another way.
+// before a person's token is sent to it, but only where the caller can read the
+// installation's own service: elsewhere it prints a note and goes on. Callers run
+// their own refusals first and never select another way.
 func personalPoolConfig(cmd *cobra.Command) (*localcfg.Config, error) {
 	_, lc, err := selectProject(cmd.Context(), cloudOptions{stderr: cmd.ErrOrStderr})
 	return lc, err

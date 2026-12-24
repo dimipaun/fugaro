@@ -2606,7 +2606,11 @@ func confirmEmptyAllowList(cmd *cobra.Command, lc *localcfg.Config, c initflow.C
 	if !c.Ask && !initflow.PersonAtTheTerminal(c) {
 		return userErr("%s: %s", initflow.NeedsTerminal("the confirmation of this step"), why)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), why)
+	if c.Ask {
+		fmt.Fprintf(cmd.OutOrStdout(), "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), why)
+	} else {
+		fmt.Fprintf(cmd.OutOrStdout(), "⚠ %s\n", why)
+	}
 	ok, err := askConfirm(cmd, "write an allow-list that admits no repository?")
 	if err != nil {
 		return err

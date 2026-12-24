@@ -100,6 +100,8 @@ type setupAnswers struct {
 	Budget         *int64 `json:"budget"`
 	BudgetCurrency string `json:"budget_currency"`
 	BakeRepos      *bool  `json:"bake_repos"`
+	// currencyDefaulted: the document left budget_currency out.
+	currencyDefaulted bool
 }
 
 // readSetupAnswers reads and decodes the answers document at path, "-" being
@@ -203,6 +205,7 @@ func readSetupAnswers(path string, stdin io.Reader) (*setupAnswers, error) {
 		// one — which the run's own trio rule then refuses as a caller's
 		// mistake rather than reading the default the document was told it
 		// answers.
+		a.currencyDefaulted = a.BudgetCurrency == ""
 		a.Budget, a.BudgetCurrency = &amount, currency
 	}
 	return a, nil
@@ -239,6 +242,9 @@ func (r *initRun) applySetupAnswers() error {
 		}
 		if err := o.setAnswer(q.flag, value); err != nil {
 			return err
+		}
+		if q.flag == "--budget-currency" {
+			o.currencyAnswered = !a.currencyDefaulted
 		}
 	}
 	if len(won) > 0 && !o.printVars {

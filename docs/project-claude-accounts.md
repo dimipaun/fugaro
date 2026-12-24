@@ -668,9 +668,10 @@ named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
 serves them.
 
-All three are **offline** — they read and write this config file and reach no bucket, no database
-and no host, `ls --json` alone excepted, which reads the project's database for its figures — and
-the two writes are the **owner's**: a pool decides where a project's calls may be spent, so a
+With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
+machine with no local config, the config an operator published; it reads your own pools at the
+credentials service, and `--json` reads the project's database for its figures. The two shared
+writes are the **owner's**: a pool decides where a project's calls may be spent, so a
 coding agent's session is refused, whatever it passes (§7's rule, and the same one `fugaro accounts
 add` states for the token).
 
