@@ -213,11 +213,11 @@ finish() {
   cleanup
   [ -n "$HELP" ] && exit 0
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the backend"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -538,7 +538,7 @@ step_validate() {
   run_capture "$SCRATCH/validate.out" "$SCRATCH/validate.err" fugaro validate
   local out
   out=$(cat "$SCRATCH/validate.out" "$SCRATCH/validate.err")
-  if [ "$RUN_STATUS" = 0 ] && printf '%s\n' "$out" | grep -q ' is valid'; then
+  if [ "$RUN_STATUS" = 0 ] && grep -q ' is valid' <<<"$out"; then
     fact validate PASS "fugaro validate accepts the sandbox checkout's config — '$(printf '%s' "$out" | oneline)' — which is the offline half of the enable: the backend name reaches the offline checks, and what they judged is the machine type priced from the price table, batch.task_timeout under Batch's own RUNNING ceiling, and the artifact boundary"
     return 0
   fi
@@ -1294,7 +1294,7 @@ part_plan() {
 }
 
 verdict_of() {
-  if printf '%s\n' "$1" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$1"; then
     printf 'FAIL\n'
   else
     printf 'PASS\n'
@@ -1412,7 +1412,7 @@ main() {
   d) part_d ;;
   esac
   REACHED_END=yes
-  if printf '%s\n' "$(cat "$FACTS_FILE")" | grep -qE '^[a-z0-9-]+\|FAIL\|'; then
+  if grep -qE '^[a-z0-9-]+\|FAIL\|' <<<"$(cat "$FACTS_FILE")"; then
     exit 1
   fi
   return 0

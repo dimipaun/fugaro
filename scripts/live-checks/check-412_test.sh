@@ -270,7 +270,7 @@ assert_scratch_removed() { # dir what
 # planted at run time, so no case can name it — but every planted token is `ghp_`
 # and 36 more characters, and that shape is what must not be in a block.
 expect_no_token() { # text what
-  if printf '%s' "$1" | grep -qE 'ghp_[A-Za-z0-9]{36,}'; then
+  if grep -qE 'ghp_[A-Za-z0-9]{36,}' <<<"$1"; then
     fail "$2: a token-shaped value was printed"
   fi
 }

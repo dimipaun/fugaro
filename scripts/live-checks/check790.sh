@@ -494,11 +494,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -522,10 +522,10 @@ finish() {
   local facts
   facts=$(cat "$FACTS" 2>/dev/null || true)
   cleanup
-  if [ -n "$ABORT" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT"
   fi
-  if [ "$REACHED_END" = no ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ "$REACHED_END" = no ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|the run ended before its last step (exit ${status}): the rows that were not reached were NOT measured, which is this script ending on an error rather than an answer about the upgrade"
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
@@ -587,7 +587,7 @@ step_premise() {
   }
   local names
   names=$(job_env "$SCRATCH/job-before.json")
-  if printf '%s\n' "$names" | grep -q '^FUGARO_RTDB_URL='; then
+  if grep -q '^FUGARO_RTDB_URL=' <<<"$names"; then
     fact premise FAIL "the job '${JOB}' already carries a database address (FUGARO_RTDB_URL), so this installation has already been reached by the release: Check 790 is about an installation at the PREVIOUS release with NO budget database, and every row below would be a row about nothing. Three ways forward: ${BUDGET_THERE_FIX}"
     stop "the installation's job already carries a database address, and Check 790 watches the upgrade that gives one: ${BUDGET_THERE_FIX}"
   fi
@@ -636,7 +636,7 @@ step_database() {
     return 0
   }
   names=$(job_env "$SCRATCH/job-after.json")
-  if ! printf '%s\n' "$names" | grep -q '^FUGARO_RTDB_URL='; then
+  if ! grep -q '^FUGARO_RTDB_URL=' <<<"$names"; then
     fact database FAIL "the update exited 0 and the job '${JOB}' still carries no database address: the re-applied job is what gives a run its identity (an addressless job's launch is refused), so the upgrade has not reached this repository. Run 'fugaro update' in the repository's checkout and run this check again"
     return 0
   fi
@@ -758,7 +758,7 @@ TASK
   local names image mounts
   names=$(job_env "$SCRATCH/exec.json")
   image=$(job_image "$SCRATCH/exec.json")
-  if ! printf '%s\n' "$names" | grep -q '^FUGARO_RTDB_URL='; then
+  if ! grep -q '^FUGARO_RTDB_URL=' <<<"$names"; then
     fact gateway FAIL "the newest execution of '${JOB}' carries no database address: a run with no database is refused at its start, and the gateway that reaches the credentials service is the database's own session — a run on this execution has no gateway"
     return 0
   fi
@@ -801,7 +801,7 @@ step_operator() {
     fact operator UNVERIFIED "the operator's update exited 0 and says a project owner must run it, but the second installation's jobs could not be listed in ${operator_project}${operator_region:+/${operator_region}}, so whether it was CHANGED is NOT measured: $(head -c 300 "$SCRATCH/operator-jobs.json.err" 2>/dev/null)"
     return 0
   }
-  if printf '%s\n' "$(job_env "$SCRATCH/operator-jobs.json")" | grep -q '^FUGARO_RTDB_URL='; then
+  if grep -q '^FUGARO_RTDB_URL=' <<<"$(job_env "$SCRATCH/operator-jobs.json")"; then
     fact operator FAIL "the operator's update CHANGED the second installation: a job of ${operator_project} now carries a database address, which an operator's roles must not be able to create. An operator's update on an installation with no database skips that stage and changes nothing (U1)"
     return 0
   fi

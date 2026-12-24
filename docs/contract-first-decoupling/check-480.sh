@@ -208,11 +208,11 @@ finish() {
   cleanup
   if [ -n "$HELP" ]; then exit 0; fi
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the follow-up"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -235,7 +235,7 @@ finish() {
   # status main decided before it is re-decided here: a finished run with a FAIL
   # row exits 1, and a run that stopped early keeps 2 and reads INCOMPLETE.
   if [ -z "$PRINTED" ] && [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
-    if printf '%s\n' "$facts" | grep -q '|FAIL|'; then status=1; fi
+    if grep -q '|FAIL|' <<<"$facts"; then status=1; fi
   fi
   if [ -z "$PRINTED" ]; then
     PRINTED=1

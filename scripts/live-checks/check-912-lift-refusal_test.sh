@@ -147,7 +147,7 @@ validate)
   printf 'note: %s\n' "$sentence" >&2
   ;;
 update)
-  printf '%s\n' "$*" | grep -q -- '--plan-only' || {
+  grep -q -- '--plan-only' <<<"$*" || {
     printf 'fake fugaro: refused: this check runs the update only with --plan-only\n' >&2
     exit 64
   }
@@ -344,7 +344,7 @@ test_the_owner_s_checkout_is_never_switched_or_written() {
   # The deliberate divergence between the working tree and origin/main is what
   # the check must read past: the file on the ref writes the keys, and the
   # working tree's own keyless file is the one left alone.
-  if ! git -C "$app" show origin/main:fugaro.yaml | grep -q '^  rate:'; then
+  if ! grep -q '^  rate:' <<<"$(git -C "$app" show origin/main:fugaro.yaml)"; then
     fail "writes nothing: the fixture's own ref does not write a lifted key"
   fi
   if grep -q '^  rate:' "$app/fugaro.yaml"; then

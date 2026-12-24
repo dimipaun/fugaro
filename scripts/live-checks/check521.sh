@@ -370,7 +370,7 @@ task_image() { # task_image TASK
 # by the kind's own word — the two spellings the run's check matches
 # (imageNamesInTask), and the reason a task that names neither measures nothing.
 names_an_image() { # names_an_image TASK
-  printf '%s\n' "$1" | grep -Eqi '\.(png|jpg|jpeg|gif|webp|bmp|ico|heic|tiff)\b|(^|[^a-z])(png|jpeg|heic|tiff)([^a-z]|$)'
+  grep -Eqi '\.(png|jpg|jpeg|gif|webp|bmp|ico|heic|tiff)\b|(^|[^a-z])(png|jpeg|heic|tiff)([^a-z]|$)' <<<"$1"
 }
 
 # run_bounded SECONDS KEY DIR CMD...: run one command from the directory it has

@@ -1520,7 +1520,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$(redact "$ABORT_REASON")"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1529,20 +1529,20 @@ finish() {
   # FAILed wizard row as an answer about the setup path when the steps that would
   # have filled it never ran. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the wizard"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"restore|PASS|nothing was created: the run stopped before it made a scratch directory, so there is nothing to remove and no cloud state of this check's to undo"
-  elif ! printf '%s' "$facts" | grep -q '^restore|'; then
+  elif ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|FAIL|the Restore recorded nothing, so the throwaway project may still be there. Delete it by hand: gcloud run jobs list --project=$P --region=$REGION, gcloud storage rm --recursive gs://fugaro-runs-$P, and gcloud projects delete $P --quiet"
   fi
   # The verdict is taken from the facts, not from the exit path: any FAILed row
   # is a failure, and an INFO row is a reading the check's criteria do not rest
   # on.
-  if [ "$status" -eq 0 ] && printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+  if [ "$status" -eq 0 ] && grep -q '|FAIL|' <<<"$facts"; then
     status=1
   fi
   if [ -n "$SCRATCH" ] && [ "$SCRATCH_REMOVED" != yes ]; then
@@ -1633,7 +1633,7 @@ parse_args() {
   [ -n "$P" ] || die "--project is required, and it has to be a THROWAWAY project that does not exist yet: this check creates it and then deletes it. usage: $USAGE"
   [ -n "$A" ] || die "--billing-account is required, and it has to be YOUR account: the create path links the project to it, at a real terminal. usage: $USAGE"
   [ -n "$R" ] || die "--repo is required (an owner/name): the section's step 20 and its Restore's App line are about it, and this script never touches it. usage: $USAGE"
-  printf '%s' "$REGION" | grep -qE '^[a-z]+-[a-z]+[0-9]+$' \
+  grep -qE '^[a-z]+-[a-z]+[0-9]+$' <<<"$REGION" \
     || die "--region '$REGION' does not look like a region (us-east5, europe-west4). usage: $USAGE"
   FIRESTORE_LOCATION=$(firestore_location "$REGION")
 }

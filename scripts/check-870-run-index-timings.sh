@@ -215,7 +215,7 @@ done
 guard_belong "project" "$PROJECT"
 guard_belong "checkout" "$CHECKOUT"
 
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 
 need mktemp

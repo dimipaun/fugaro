@@ -204,19 +204,19 @@ finish() {
   cleanup
   local facts=$FACTS_CAPTURED
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly: a block that read as a
   # finished run would offer the rows that were never measured as a verdict
   # about the decision agent.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
-  if ! printf '%s\n' "$facts" | grep -q '^restore|'; then
+  if ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|INFO|nothing of this check's was written, so there is nothing to undo"
   fi
   if [ "$SCRATCH_REMOVED" = yes ]; then

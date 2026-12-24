@@ -999,7 +999,7 @@ guard_project() {
   # plain view finds no project line at all and stops every run with "this is
   # not the fugaro-dev installation".
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro --all printed no 'project: ... (GCP fugaro-dev,' line. Either this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials). Run 'fugaro doctor --project fugaro --all' here yourself and read its output before going on — this check runs on the sandbox installation only, never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -1931,7 +1931,7 @@ step_accessor() {
     }
     members=$(reader accessor "$file")
     for sa in $accounts; do
-      if printf '%s\n' "$members" | grep -q "^member=serviceAccount:${sa}\$"; then
+      if grep -q "^member=serviceAccount:${sa}\$" <<<"$members"; then
         case " $bad " in *" $sa "*) ;; *) bad="${bad} ${sa}" ;; esac
       fi
     done

@@ -535,7 +535,7 @@ test_block_format() {
     "CHECK 90 RESULT" | "CHECK 90 RESULT END"*) ;;
     "FACT "*)
       n=$((n + 1))
-      if ! printf '%s' "$line" | grep -qE '^FACT [a-z0-9-]+: (PASS|FAIL|INFO) — .+$'; then
+      if ! grep -qE '^FACT [a-z0-9-]+: (PASS|FAIL|INFO) — .+$' <<<"$line"; then
         fail "format: this line is not a FACT line: $line"
       fi
       ;;

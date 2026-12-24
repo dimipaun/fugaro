@@ -1008,7 +1008,7 @@ guard_project() {
   # plain view finds no project line at all and stops every run with "this is
   # not the fugaro-dev installation".
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project fugaro --all printed no 'project: ... (GCP fugaro-dev,' line. Either this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor itself failed (doctor is not offline: it needs usable credentials). Run 'fugaro doctor --project fugaro --all' here yourself and read its output before going on — this check runs on the sandbox installation only, never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -1057,7 +1057,7 @@ step_preflight() {
 
   local doctor_out v
   doctor_out=$(fugaro doctor --project "${NAME}" --all || true)
-  if printf '%s\n' "$doctor_out" | grep "^project: .*(GCP ${P}," >/dev/null 2>&1; then
+  if grep "^project: .*(GCP ${P}," <<<"$doctor_out" >/dev/null 2>&1; then
     preflight_note installation "${NAME} (GCP ${P}, ${L}), read from fugaro doctor --project ${NAME} --all"
   else
     preflight_block installation \

@@ -292,11 +292,11 @@ finish() {
   trap - EXIT ERR
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" != yes ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -890,7 +890,7 @@ phase_before() {
 
   local now end
   now=$(python3 "$SCRATCH/readers.py" clock 2>/dev/null | sed -n 's/^now|\([0-9]*\)|.*$/\1/p' || true)
-  if ! printf '%s' "$now" | grep -qE '^[0-9]+$'; then
+  if ! grep -qE '^[0-9]+$' <<<"$now"; then
     fact window FAIL "this machine's clock could not be read, so the window the rollback is allowed inside cannot be dated"
     stop "the clock could not be read: the 14 days T1 allows are dated from this run"
   fi

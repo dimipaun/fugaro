@@ -624,7 +624,7 @@ guard_inputs() {
   *belong*) stop "a value this check was given names belong: this check is never run there" ;;
   esac
   fact belong PASS "nothing this check was given names belong (the installation, the repository, the project and every path are read here before anything is cloned or run)"
-  if [ -z "${REPO%%/*}" ] || [ -z "${REPO##*/}" ] || ! printf '%s' "$REPO" | grep -q '^[A-Za-z0-9._-]*/[A-Za-z0-9._-]*$'; then
+  if [ -z "${REPO%%/*}" ] || [ -z "${REPO##*/}" ] || ! grep -q '^[A-Za-z0-9._-]*/[A-Za-z0-9._-]*$' <<<"$REPO"; then
     die "--repo '$REPO' is not a repository name (owner/name)"
   fi
   if ! contains "$REPO" sandbox; then
@@ -655,7 +655,7 @@ guard_inputs() {
     unmeasured app-key "the App key file $APP_KEY_FILE is empty: 'fugaro secrets set' refuses a value of fewer than four bytes, so the fill in step (3) could not be measured"
     stop "the App key file $APP_KEY_FILE is empty. Nothing was read from it"
   fi
-  if ! head -c 64 "$APP_KEY_FILE" | grep -q -- '-----BEGIN'; then
+  if ! grep -q -- '-----BEGIN' <<<"$(head -c 64 "$APP_KEY_FILE")"; then
     unmeasured app-key "the App key file $APP_KEY_FILE does not begin with a PEM header: it is the GitHub App's private key file (.pem) that step (3) redirects into 'fugaro secrets set', and a file that is something else is a row this check cannot measure"
     stop "the App key file $APP_KEY_FILE does not look like a PEM. Nothing was read from it"
   fi

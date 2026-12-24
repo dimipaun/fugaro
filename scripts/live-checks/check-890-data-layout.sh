@@ -192,8 +192,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$PROJECT" ] || stop "no project was given (usage: check-890-data-layout.sh <fugaro-project>, or --help)"
-printf '%s' "$PROJECT" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || stop "'$PROJECT' is not a Fugaro project name"
-printf '%s' "$SAMPLE" | grep -Eq '^[1-9][0-9]{0,2}$' || stop "--sample '$SAMPLE' is not a number from 1 to 999"
+grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' <<<"$PROJECT" || stop "'$PROJECT' is not a Fugaro project name"
+grep -Eq '^[1-9][0-9]{0,2}$' <<<"$SAMPLE" || stop "--sample '$SAMPLE' is not a number from 1 to 999"
 [ -n "$CONFIG" ] || CONFIG=${XDG_CONFIG_HOME:-${HOME:-}/.config}/fugaro/projects/${PROJECT}.yaml
 
 if [ "$XTRACE_AT_START" = yes ]; then
@@ -206,7 +206,7 @@ for marker in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT 
 done
 
 if [ -n "${CHECK890_DAY:-}" ]; then
-  printf '%s' "$CHECK890_DAY" | grep -Eq '^[0-9]+$' || stop "CHECK890_DAY '$CHECK890_DAY' is not a day key"
+  grep -Eq '^[0-9]+$' <<<"$CHECK890_DAY" || stop "CHECK890_DAY '$CHECK890_DAY' is not a day key"
   DAY=$CHECK890_DAY
 else
   DAY=$(($(date -u +%s) / 86400))
@@ -261,11 +261,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -369,10 +369,10 @@ step_config() {
     FP=$GCP
     fp_from="gcp_project (the file names no budget.firebase_project, the single-project layout)"
   fi
-  printf '%s' "$GCP" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' || stop "$CONFIG names no GCP project id (gcp_project '${GCP}')"
-  printf '%s' "$FP" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' || stop "$CONFIG names no Firebase project id ('${FP}')"
-  printf '%s' "$BUCKET" | grep -Eq '^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$' || stop "$CONFIG names no runs bucket (runs_bucket or a gs:// bucket_url)"
-  printf '%s' "$RTDB" | grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' ||
+  grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' <<<"$GCP" || stop "$CONFIG names no GCP project id (gcp_project '${GCP}')"
+  grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' <<<"$FP" || stop "$CONFIG names no Firebase project id ('${FP}')"
+  grep -Eq '^[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$' <<<"$BUCKET" || stop "$CONFIG names no runs bucket (runs_bucket or a gs:// bucket_url)"
+  grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' <<<"$RTDB" ||
     stop "$CONFIG names no Realtime Database URL (budget.rtdb_url '${RTDB}'): run 'fugaro update' to write it"
   fact config PASS "$CONFIG: GCP project $GCP, runs bucket gs://$BUCKET, database $RTDB, Firestore in $FP (from $fp_from); today's day key $DAY"
 }

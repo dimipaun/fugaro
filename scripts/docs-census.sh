@@ -174,7 +174,7 @@ run_suite plugin test ./plugin/ -count=1 -timeout 5m
 if [ -n "$SINCE" ]; then
   if ! changed=$(git diff --name-only "$SINCE" "origin/$BASE" 2>/dev/null); then
     printf 'census: note: --since %s is not a commit in this checkout, so website/ was not compared\n' "$SINCE"
-  elif printf '%s\n' "$changed" | grep -q '^website/'; then
+  elif grep -q '^website/' <<<"$changed"; then
     printf 'website content changed: run npm run check in website/\n'
   fi
 fi

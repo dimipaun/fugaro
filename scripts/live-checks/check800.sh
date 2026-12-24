@@ -105,11 +105,11 @@ BLOCK_KEYS=(xtrace agent-session belong checkout base branch selected-run
   full-run speedup strace pin-commit pin-fails branch-removed restore)
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|NOT MEASURED|'; then
+  elif grep -q '|NOT MEASURED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'

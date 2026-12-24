@@ -1535,7 +1535,7 @@ step_u2_token() {
     else
       fact u2-token PASS "the container reached the metadata server and its identity token in full format carries all four claims: ${got} (aud=${aud:-<none>}, iss=${iss:-<none>}${life:+, life=${life}}). The container's own metadata reads agree with them: instance name ${A_VM_NAME:-<unread>}, id ${A_VM_ID:-<unread>}, zone ${A_VM_ZONE:-<unread>}. The token itself is not printed anywhere — it is a bearer credential for that VM"
     fi
-  elif [ "$LINES_A" = yes ] && ! grep -E '^C830 (metadata |project |sa )' "$SCRATCH/lines-a" 2>/dev/null | grep -qv '<unreachable>'; then
+  elif [ "$LINES_A" = yes ] && ! grep -qv -e '<unreachable>' -e '^$' <<<"$(grep -E '^C830 (metadata |project |sa )' "$SCRATCH/lines-a" 2>/dev/null)"; then
     # None of the container's metadata reads answered, so a missing token says nothing about
     # whether one can be minted: the first-run lesson below, from the other side.
     local mdwhy
