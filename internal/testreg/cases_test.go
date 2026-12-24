@@ -124,3 +124,24 @@ func TestCasesManyDots(t *testing.T) {
 		t.Errorf("allocations = %v, want the dots tried to be capped", n)
 	}
 }
+
+// A directory is read once a call, one with no test in it included.
+func TestCasesRepeatedDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "pkg")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]map[string]string{}
+	goFile(root, "m", "m/pkg.TestA", dirs)
+	goFile(root, "m", "m/gone.TestA", dirs)
+	if err := os.WriteFile(filepath.Join(dir, "a_test.go"), []byte("package pkg\nfunc TestA(t *testing.T) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := goFile(root, "m", "m/pkg.TestA", dirs); got != "" {
+		t.Errorf("file = %q: the directory was read again", got)
+	}
+	if _, kept := dirs["gone"]; kept || len(dirs) != 1 {
+		t.Errorf("cached %v, want the existing directory alone", dirs)
+	}
+}

@@ -352,3 +352,57 @@ func (s *Supervisor) haltPhase(day *int64) phase {
 		}
 	}
 }
+
+// orchestratorPoll is how often the orchestrator is read: well inside the three
+// minutes its line turns on, and a whole-state read is not cheap.
+const orchestratorPoll = 30 * time.Second
+
+// OrchestratorSource reads the orchestrator on its own goroutine, so no frame
+// waits on the network. A failed read keeps the last good one, which
+// MergeOrchestrator drops once it is old.
+type OrchestratorSource struct {
+	wg   sync.WaitGroup
+	mu   sync.Mutex
+	last *OrchestratorSnapshot
+}
+
+// StartOrchestrator reads at once, then every orchestratorPoll until ctx ends.
+func StartOrchestrator(ctx context.Context, db *rtdb.Client, id string) *OrchestratorSource {
+	o := &OrchestratorSource{}
+	o.wg.Add(1)
+	go func() {
+		defer o.wg.Done()
+		t := time.NewTicker(orchestratorPoll)
+		defer t.Stop()
+		for {
+			rctx, cancel := context.WithTimeout(ctx, orchestratorPoll/3)
+			now, ok := db.ServerNow()
+			if !ok {
+				now = time.Now().UTC()
+			}
+			snap, err := ReadOrchestrator(rctx, db, id, now)
+			cancel()
+			if err == nil {
+				o.mu.Lock()
+				o.last = &snap
+				o.mu.Unlock()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return o
+}
+
+// Get is the latest read, nil until one lands.
+func (o *OrchestratorSource) Get() *OrchestratorSnapshot {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.last
+}
+
+// Wait blocks until the reader has stopped; ctx must be done.
+func (o *OrchestratorSource) Wait() { o.wg.Wait() }

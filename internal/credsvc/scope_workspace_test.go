@@ -1152,7 +1152,7 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 
 	// R14's served set, one of each: the model routes, the two forge routes a
 	// run calls, the keep-warm route and the proxy in both of its methods.
-	for _, served := range []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, WorkspaceKeepWarmPath} {
+	for _, served := range []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, WorkspaceKeepWarmPath} {
 		if !s.served(t, served, wsAccountA).Serves(served) {
 			t.Errorf("Serves(%s) is false, and R14 serves it", served)
 		}

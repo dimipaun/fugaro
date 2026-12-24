@@ -74,6 +74,8 @@ type PersonCheckInstallation struct {
 	Fix            string   `json:"fix,omitempty"`
 	Forbidden      []string `json:"forbidden,omitempty"`
 	Extra          []string `json:"extra,omitempty"`
+	// Optional are the permissions not granted that only an opt-in feature needs.
+	Optional []string `json:"optional,omitempty"`
 }
 
 // PersonCheckToken is one bundle token's verdict: its name (a document key,
