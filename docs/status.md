@@ -98,7 +98,6 @@ As of 2026-12-23 (US Eastern), read from `main` at `ff2adaa2b1` (after release 0
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
 | personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
-| post-review-triage | not counted | owner TR13 (Checks 490 and 491) |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | prerelease-wait | 24/24 | owner-run Checks 1610 and 1611; D4940–D4955 answered; docs/prerelease-wait |
 | project-config-publishing | 25/25 | owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); decisions D4090–D4105; docs/project-config-publishing |
@@ -228,6 +227,7 @@ As of 2026-12-23 (US Eastern), read from `main` at `ff2adaa2b1` (after release 0
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
 | plugin-user-scope | none (released in 0.23.0) |
+| post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | project-image-catalog | none |
 | project-named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
