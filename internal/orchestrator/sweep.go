@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func sweepKey(agentID string, w WorkItem) string { return claimKey(agentID, w) +
 // overdueID names one attempt's wait in one state, and starts the id of every
 // question about it.
 func overdueID(agentID string, w WorkItem, state string) string {
-	sum := sha256.Sum256([]byte(sweepKey(agentID, w) + "\n" + strconv.Itoa(w.Attempts)))
+	sum := sha256.Sum256([]byte(sweepKey(agentID, w) + "\n" + w.RunID + "\n" + strconv.Itoa(w.Attempts)))
 	return overduePrefix + state + "-" + hex.EncodeToString(sum[:6])
 }
 
@@ -124,8 +125,12 @@ func (x wait) questionID() string {
 	return id
 }
 
+// overdueShape is questionID's: an item may itself be named overdue-something,
+// and the questions other steps ask about it are not the sweep's.
+var overdueShape = regexp.MustCompile(`^overdue-(ready|starting|running)-[0-9a-f]{12}-[0-9a-z]+(-lost)?$`)
+
 // OverdueQuestion reports whether id is a question the sweep asked.
-func OverdueQuestion(id string) bool { return strings.HasPrefix(id, overduePrefix) }
+func OverdueQuestion(id string) bool { return overdueShape.MatchString(id) }
 
 // asksAbout reports whether the sweep's question id is about w.
 func asksAbout(id, agentID string, w WorkItem) bool {
@@ -326,6 +331,8 @@ func (c *cycle) sweep(ctx context.Context) error {
 			}
 			q, exists := c.nodes[0].state.Decision(x.questionID())
 			switch {
+			// Two nodes may hold one item id: one question asks for both.
+			case slices.ContainsFunc(ops, func(op Op) bool { return op.Decision != nil && op.Decision.ID == x.questionID() }):
 			case !exists && asking < maxSweepQuestions:
 				asking++
 				ops = append(ops, Op{Op: OpDecisionAdd, Decision: &DecisionOp{ID: x.questionID(), Question: x.ask, WaitingOn: OnPerson}})

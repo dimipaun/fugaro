@@ -918,7 +918,7 @@ func applyDecisionAdd(s *State, op DecisionOp, a Actor) error {
 	if a.Class != Daemon && strings.HasPrefix(op.ID, DecisionCallID) {
 		return fmt.Errorf("%w: a %s actor asked a question under %q, and a decision named for the call ledger is one no reader shows", ErrActorNotAllowed, a.Class, safetext.OneLine(op.ID))
 	}
-	if a.Class != Daemon && OverdueQuestion(op.ID) {
+	if a.Class != Daemon && strings.HasPrefix(op.ID, overduePrefix) {
 		return fmt.Errorf("%w: a %s actor asked a question under %q, and the daemon closes those itself", ErrActorNotAllowed, a.Class, safetext.OneLine(op.ID))
 	}
 	question := cleanText(op.Question, MaxQuestionRunes)

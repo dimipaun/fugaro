@@ -426,3 +426,81 @@ type noSweep struct{}
 func (noSweep) LoadSweep(context.Context) (orchestrator.Sweep, error) {
 	return orchestrator.Sweep{}, errors.New("no database")
 }
+
+// Another step's question about an item named overdue-something is not the
+// sweep's to close.
+func TestSweepLeavesOtherQuestionsAlone(t *testing.T) {
+	now := o6Now()
+	w := workItemOf("overdue-notices")
+	w.Phase = orchestrator.PhaseBlocked
+	s := o6Node(t, now, w)
+	const id = "overdue-notices-upstream"
+	s.Decisions = append(s.Decisions, orchestrator.Decision{ID: id, Question: "q", WaitingOn: orchestrator.OnPerson, At: now})
+	h := newSweep(t, newHarness(t, s, now), now)
+	if err := h.cycle(time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := h.state().Decision(id); !ok || d.Resolved() {
+		t.Errorf("the question is %+v", d)
+	}
+}
+
+func TestSweepSameItemIDInTwoNodes(t *testing.T) {
+	now := o6Now()
+	t.Run("running", func(t *testing.T) {
+		h := openSweep(t, time.Hour)
+		const other = "20261107-090001-abcd"
+		w, it := o6OpenItem("wi-1", other, now.Add(-time.Hour), now.Add(-time.Hour))
+		h.withShard(t, orchestrator.ShardBacklog, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}))
+		for _, id := range []string{sweepRun, other} {
+			h.reader.reports = append(h.reader.reports, orchestrator.RunReport{RunID: id, Started: true, Deadline: now, ExecutionErr: errors.New("gone")})
+		}
+		if err := h.cycle(time.Hour); err != nil || len(h.questions()) != 2 {
+			t.Errorf("%v, questions %+v", err, h.questions())
+		}
+	})
+	// Neither has a run to tell them apart.
+	t.Run("ready", func(t *testing.T) {
+		h := newSweep(t, newHarness(t, readyNode(t, now, "wi-1", now.Add(-time.Minute)), now), now)
+		h.withShard(t, orchestrator.ShardBacklog, readyNode(t, now, "wi-1", now.Add(-time.Minute)))
+		h.tick.Claims = pinnedClaims{}
+		for range 3 {
+			if err := h.cycle(time.Hour); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if q := h.questions(); len(q) != 1 {
+			t.Errorf("questions %+v", q)
+		}
+	})
+}
+
+// pinnedClaims refuses before an intent, without ending the cycle.
+type pinnedClaims struct{ heldElsewhere }
+
+func (pinnedClaims) Take(context.Context, orchestrator.ItemRef) (bool, error) {
+	return false, orchestrator.ErrContextPin
+}
+
+func TestOverdueQuestionClasses(t *testing.T) {
+	now := o6Now()
+	const id = "overdue-running-0123456789ab-to4p80-lost"
+	for _, class := range orchestrator.Classes {
+		actor := orchestrator.Actor{Class: class, Name: "owner", Now: now}
+		for _, add := range []string{id, "overdue-anything"} {
+			s := o6Node(t, now)
+			_, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpDecisionAdd,
+				Decision: &orchestrator.DecisionOp{ID: add, Question: "q", WaitingOn: orchestrator.OnPerson}}}}, actor)
+			if may := class == orchestrator.Daemon; may != (err == nil) || !may && !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+				t.Errorf("a %s added %s: %v", class, add, err)
+			}
+		}
+		s := o6Node(t, now)
+		s.Decisions = append(s.Decisions, orchestrator.Decision{ID: id, Question: "q", WaitingOn: orchestrator.OnPerson, At: now})
+		_, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{{Op: orchestrator.OpDecisionResolve,
+			Resolve: &orchestrator.ResolveOp{ID: id, Answer: "a"}}}}, actor)
+		if may := class != orchestrator.DecisionAgent; may != (err == nil) || !may && !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+			t.Errorf("a %s resolved it: %v", class, err)
+		}
+	}
+}
