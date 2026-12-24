@@ -190,7 +190,8 @@ func TestRecordServicesKeepsWhatTheFileHolds(t *testing.T) {
 	r := newInitRig(t)
 	e := rigEngine(t, r, &initOptions{door: setupDoor.name})
 	stale := *e.lc
-	r.appendConfig(t, "policy_generation: \"7\"\nrepositories:\n  acme/app: { base_branch: trunk, github_app_id: 12345 }\n")
+	stale.Repos = nil // a fresh setup's copy never saw the repository stage's entry
+	r.appendConfig(t, "policy_generation: \"7\"\n")
 	e.lc, e.old = &stale, nil
 	outs := infra.InstallationOutputs{
 		CredentialsService: &infra.CredentialsService{URL: credentialsServiceURL},
@@ -206,10 +207,11 @@ func TestRecordServicesKeepsWhatTheFileHolds(t *testing.T) {
 	if got.CredentialsService == nil || got.Intake == nil || e.lc.CredentialsService == nil || e.lc.Intake == nil {
 		t.Fatalf("not recorded: %+v", got)
 	}
+	if got.Repos["acme/sandbox"].BaseBranch != "master" {
+		t.Errorf("the repository entry was lost: %+v", got.Repos)
+	}
 	data, _ := localcfg.ReadConfigFile(r.cfg) // joined with the local half
-	for _, want := range []string{"policy_generation", "trunk", "12345"} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("%s was lost:\n%s", want, data)
-		}
+	if !strings.Contains(string(data), "policy_generation") {
+		t.Errorf("policy_generation was lost:\n%s", data)
 	}
 }

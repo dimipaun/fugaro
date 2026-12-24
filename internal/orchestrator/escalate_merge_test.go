@@ -2589,8 +2589,9 @@ func TestR3MergedPullRequestLeavesTheItemStopped(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cycle %d ended as %v", i+1, err)
 		}
-		// The first cycle stops the item; the ones after it find nothing left to act on.
-		if rep.Escalated != 0 || (rep.Outcome != orchestrator.CycleEmpty && rep.Outcome != orchestrator.CycleIdle) {
+		// Idle from the first cycle on: that one stops the item, and its outcome is read
+		// off the stopped node.
+		if rep.Escalated != 0 || rep.Outcome != orchestrator.CycleIdle {
 			t.Fatalf("cycle %d reports %+v, and a cycle that found the pull request merged moved nothing", i+1, rep)
 		}
 	}

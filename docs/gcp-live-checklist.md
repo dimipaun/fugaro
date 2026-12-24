@@ -30371,3 +30371,20 @@ bash scripts/live-checks/check1600.sh --checkout /Users/dimi/git.lattica/fugaros
 **Restore.** Close the runs' pull requests and delete their branches.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1600_test.sh`, run by `go test ./scripts`.
+
+## SB0: the sandbox installation is ready for the release canary (`fugaro-sandbox`, project `sandbox`; run by you; RUN 2026-12-24: PASS)
+
+[`docs/release-safety-audit/`](release-safety-audit/implementation-plan.md) task **SB0**'s gate: `fugaro-sandbox` holds a managed installation, this machine has its project config `sandbox`, and `dimipaun/fugaro-rehearsal` is enrolled with a model credential. Run in your terminal, outside a checkout of another project:
+
+```sh
+fugaro doctor --project sandbox
+```
+
+**RESULT: PASS (2026-12-24), with accepted warnings.** On 0.47.0, 34 checks ok, no error. The one error of the first run (`default-service-accounts`: the Compute Engine default account held `roles/editor`) was cleared by removing that binding. Six warnings remain, accepted by the owner:
+
+- `runs-bucket-iam`: Owners can write `fugaro/` (info), and two grants Fugaro's own Terraform writes (`fugaro-credentials`'s `objectAdmin`, `fugaro-build-identity`'s `objectCreator`) are not recognised by doctor, which suggests removing them. Do not: a doctor defect, #6544.
+- `token-signers-1`: an admin holds `roles/admin`. Intended.
+- `token-signers-managed`: the managed deployer signs, by design.
+- `build-budget`: unread, not a refusal.
+- `orchestrator-daemon`: this machine's daemon, not the installation.
+- `pools-legacy-open`: `sandbox-shared` has no owner in the published policy.

@@ -413,9 +413,16 @@ func TestUpdatePolicyStageRefusesWhenThePublishedGenerationIsNewer(t *testing.T)
 	// test is about is the one that lands.
 	blockBudgetConfig(t, f)
 
+	var log syncBuf
+	h.s.e.r.detail = &log
 	out, err := h.apply(t, true)
 	if err != nil {
 		t.Fatalf("the refusal to publish over a newer node was not answerable: %v\n%s", err, out)
+	}
+	// The generation record is the log's, never the update screen's.
+	record := "recorded the published policy node's generation"
+	if strings.Contains(out, record) || !strings.Contains(log.String(), record) {
+		t.Errorf("want %q in the log alone:\nscreen:\n%s\nlog:\n%s", record, out, log.String())
 	}
 	// The node is exactly as the other machine left it: nothing of this older
 	// file was published.

@@ -3693,7 +3693,8 @@ func (r *initRun) warnRepo(repo, msg string) {
 // reads that screen for what is left for them to do, and a line asking for
 // work nobody needs is worse than no line at all (docs/no-prompt-policy). What
 // keeps such a fact out of a person's output is this method, so a caller that
-// passes one here has to have nothing for them to do.
+// passes one here has to have nothing for them to do, or state that work
+// through owe.
 func (r *initRun) detailOnly(msg string) {
 	r.res.Warnings = append(r.res.Warnings, msg)
 	fmt.Fprintln(r.progress(), msg)

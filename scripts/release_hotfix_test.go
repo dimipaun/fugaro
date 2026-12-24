@@ -591,3 +591,17 @@ func setStreamCurrent(t *testing.T, dir, version string) {
 		t.Fatalf("streams set cli %s: %v\n%s", version, err, out)
 	}
 }
+
+// A patch release is canaried like any other, and has no rehearsal behind it.
+func TestHotfixRunsTheCanary(t *testing.T) {
+	r := newHotfixRepo(t)
+	g, f := withCanary(t, r.state(t), "v0.12.1", "ready")
+	runHotfix(t, r, g, "0.12.1", "--fix", r.fix).requireFailureContaining(t, "release/0.12 is pushed")
+	commitHotfixText(t, r, "0.12.1")
+	res := runHotfix(t, r, g, "0.12.1", "--fix", r.fix)
+	res.requireSuccess(t)
+	requireCanaryRan(t, f, res)
+	if !strings.Contains(releaseBody(g), unrehearsedNote) {
+		t.Errorf("a hotfix is not noted unrehearsed:\n%s", res.out)
+	}
+}

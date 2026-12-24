@@ -300,7 +300,8 @@ type Report struct {
 	// is what resumes it — and neither is an item the ladder asked a person
 	// about, nor a wait a hook retried (Waited).
 	Escalated int
-	// Waited is how many waits the cycle retried: a rung 3 hook that read a
+	// Waited is how many waits the cycle retried: a ladder run that has not
+	// reported, a rung 3 hook that read a
 	// reading still moving and left the item where it stands for the next cycle
 	// to read again (LadderWaiting, MergeOutcome.Retry), or one that found the
 	// item held and waits on the person's own release, or a stalled step that
@@ -587,6 +588,8 @@ type cycle struct {
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+	// nodeCross is cross as each node's own upstream step left it, by node index.
+	nodeCross map[int]crossPhases
 }
 
 // skipUnreadableRepo records one repository whose own configuration a launch
@@ -2108,10 +2111,21 @@ func (c *cycle) outcome() CycleOutcome {
 		return c.rep.DecideOutcome
 	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
-	case c.rep.ResumeErr == nil && !c.anyNode(func(s State) bool { return hasActionableWork(s, c.cross) }):
+	case c.rep.ResumeErr == nil && !c.anyActionable():
 		return CycleIdle
 	}
 	return CycleEmpty
+}
+
+// anyActionable asks each node with its own upstream waits: c.cross holds only
+// those of the node bound last, and two nodes may use one item id.
+func (c *cycle) anyActionable() bool {
+	for i, s := range c.states() {
+		if hasActionableWork(s, c.nodeCross[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // hasActionableWork reports whether the node holds an item the daemon could
