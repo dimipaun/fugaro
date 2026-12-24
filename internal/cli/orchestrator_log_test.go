@@ -71,11 +71,24 @@ func TestDaemonLogCollapsesRepeatsPerStep(t *testing.T) {
 	}
 	changed := "orchestrator p: labels of one: gone"
 	say(changed)
-	want(a+" (repeated 2 times)", changed)
+	want(a+" (repeated 2 times, last at "+now.Format(time.RFC3339)+")", changed)
 	say(a)
 	want(a)
 	// An hour on, the held count of a line nobody repeats again is written.
+	held := now.Format(time.RFC3339)
 	now = now.Add(time.Hour)
 	say("orchestrator p: other")
-	want(b+" (repeated 2 times)", "orchestrator p: other")
+	want(b+" (repeated 2 times, last at "+held+")", "orchestrator p: other")
+}
+
+func TestDaemonLogCollapsesRepeatsButNotASwitchTurnedOffAgain(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "p", out: &out, warn: &out}
+	d.sealOutput()
+	for _, on := range []bool{false, true, false} {
+		d.noteOrchestratorSwitch(on)
+	}
+	if n := strings.Count(out.String(), "turned its orchestrator off"); n != 2 {
+		t.Errorf("turned off twice, said %d times: %q", n, out.String())
+	}
 }

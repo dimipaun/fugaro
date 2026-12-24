@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1216,7 +1217,13 @@ func (d *orchestratorDaemon) noteOrchestratorSwitch(on bool) {
 	if !off || was {
 		return
 	}
-	fmt.Fprintf(d.out, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	var line strings.Builder
+	fmt.Fprintf(&line, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	// A person turning it off again is news, not a repeat.
+	if d.log != nil {
+		d.log.forget(strings.TrimSuffix(line.String(), "\n"))
+	}
+	_, _ = io.WriteString(d.out, line.String())
 }
 
 // refreshCaps re-reads the daemon's guardrails before every cycle.

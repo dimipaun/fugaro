@@ -25,6 +25,7 @@ type saidLine struct {
 	w       io.Writer
 	line    string
 	at      time.Time
+	last    time.Time
 	repeats int
 }
 
@@ -37,6 +38,14 @@ func (l *daemonLog) writer(w io.Writer) io.Writer { return daemonLogWriter{l: l,
 type daemonLogWriter struct {
 	l *daemonLog
 	w io.Writer
+}
+
+// forget drops what line's step last said, so line is written even if it is the
+// same again.
+func (l *daemonLog) forget(line string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.said, logStep(line))
 }
 
 // Write takes whole lines, which every writer of the daemon hands over.
@@ -72,6 +81,7 @@ func (l *daemonLog) write(w io.Writer, line string) error {
 		l.said[step] = s
 	case s.line == line:
 		s.repeats++
+		s.last = now
 		return nil
 	case s.repeats > 0:
 		if err := l.flush(s, now); err != nil {
@@ -83,7 +93,7 @@ func (l *daemonLog) write(w io.Writer, line string) error {
 }
 
 func (l *daemonLog) flush(s *saidLine, now time.Time) error {
-	err := l.emit(s.w, now, fmt.Sprintf("%s (repeated %d times)", s.line, s.repeats))
+	err := l.emit(s.w, now, fmt.Sprintf("%s (repeated %d times, last at %s)", s.line, s.repeats, s.last.UTC().Format(time.RFC3339)))
 	s.at, s.repeats = now, 0
 	return err
 }
