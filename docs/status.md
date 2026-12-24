@@ -114,7 +114,6 @@ As of 2026-12-24 (US Eastern), read from `main` at `2c7652c68e` (after release 0
 | secrets-brokering | 53/65 | no code task left in the plan: the 12 open are 7 owner check runs and 5 record commits waiting on the owner's pasted output. 0.27.0 is tagged (2026-11-21), so every check is runnable once the installation has fugaro 0.27.0 and `fugaro update`: B5.6 (Check 197), B2.6 and B2.8 (Check 193), B3.7 and B3.9 (Check 194), B4.10 (Check 196) and B5.8 (Check 197's --after-flip half); records B1.16, B2.9, B3.10, B4.11 and B5.9 follow their checks; every script is on main; Checks 193, 194 and 197 are rewritten to one pass (#4390, #4393, #4391) and none has run since; the dynamic-delivery subfolder (22/22) is not in the 65 and has nothing left; the image-secrets subfolder (docs/secrets-brokering/image-secrets, #3787) is not in the 65 either: 15/15 merged; B4.9's build half is withdrawn (owner's option A, 2026-12-05, #4903): a repository's builds mount their credentials again |
 | setup-wizard | not counted | owner Checks 27 and 111 |
 | shared-jobs-default | 32/32 | owner Checks 580 (waits on a release that carries `agent.auth`'s removal), 581 and 582 |
-| short-run-ids | not counted | owner SR13 (Check 441, the register's steps) |
 | spend-accuracy | not counted | owner-run OR1 and Check 651; Check 650 ran 2026-12-03 (U1 answered, U2 and U5 open) |
 | stalled-pr-follow-up | 6/6 | owner check that the daemon acts on the owner's installation (F64: its state there is unverified) |
 | stateless-orchestrator | not counted | owner Checks 301 to 305 (O16b; 301 deferred); the orchestrator's state is stale (goal not set); the `fugaro` daemon's breaker has held it since 2026-12-08, and the fix needs the next release |
@@ -255,6 +254,7 @@ As of 2026-12-24 (US Eastern), read from `main` at `2c7652c68e` (after release 0
 | settings-commands | none |
 | shared-config | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | shared-table-removal | none (3/3; fixes CR7 and CR11 of coupling-rigidity-audit); T1 #4949, T2 #5011, T3 #4946 |
+| short-run-ids | none (Checks 440 and 441 passed 2026-12-24) |
 | troubleshoot-issue | none |
 | update-executable-changes | none (1/1; T1 merged, #5890, ships in the release after 0.43.0; D4360–D4364 answered); docs/update-executable-changes |
 | update-from-anywhere | none (21/22 merged; Check 930 passed 2026-11-30; R-view-files only if raised, never raised; U11 is cancelled, not counted) |
