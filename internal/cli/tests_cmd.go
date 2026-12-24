@@ -18,7 +18,7 @@ const maxSelectionFile = 8 << 20
 
 func newTestsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "tests", Short: "Work with a run's test selection"}
-	cmd.AddCommand(newTestsFilterCmd())
+	cmd.AddCommand(newTestsFilterCmd(), newTestsReportCmd())
 	return cmd
 }
 

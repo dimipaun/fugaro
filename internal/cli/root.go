@@ -366,6 +366,7 @@ var managedExemptCommands = map[string]string{
 	"plan graph":                 "it only reads: a plan's tasks, their dependencies and their footprints",
 	"plan status":                "it only reads: every plan's tasks joined to the runs working on them",
 	"tests filter":               "it only reads: the selection file and the checkout's test files",
+	"tests report":               "it only reads: run records and the test registry",
 	"project binaries allow":     "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",
 	"project binaries deny":      "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",
 	"project binaries max-bytes": "it writes the binaries.max_bytes cap of this machine's project config, and nothing in the project",
