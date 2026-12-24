@@ -1516,6 +1516,7 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		saveSession()
 		return nil, fmt.Errorf("finalize: %w", finErr)
 	}
+	r.recordTestHistory(ctx)
 	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
@@ -4718,7 +4719,8 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// what a sharded verify selects with, and what the final verify hands
 		// its command as FUGARO_VERIFY_BASE.
 		Shards: verifyShards(wf.Commands.Shards), BuildShards: verifyShards(wf.Commands.BuildShards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
-		ShardEnv: r.spec.ShardEnv,
+		ShardEnv:    r.spec.ShardEnv,
+		TestHistory: wf.TestSelection != nil,
 	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)

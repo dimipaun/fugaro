@@ -226,6 +226,6 @@ func newOrchestratorCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newOrchestratorLsCmd(), newOrchestratorStateCmd(), newOrchestratorEventsCmd(), newOrchestratorPatchCmd(), newOrchestratorAnswerCmd(), newOrchestratorCompactCmd(),
 		newOrchestratorImportCmd(), newOrchestratorRunCmd(), newOrchestratorInstallCmd(), newOrchestratorUninstallCmd(), newOrchestratorStatusCmd(),
-		newOrchestratorServeCmd())
+		newOrchestratorServeCmd(), newOrchestratorBreakerCmd())
 	return cmd
 }

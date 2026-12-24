@@ -6435,6 +6435,7 @@ Flags:
 Subcommands:
 
 - `fugaro orchestrator answer` -- Answer one open decision, such as the breaker's question
+- `fugaro orchestrator breaker` -- Act on the daemon's breakers
 - `fugaro orchestrator compact` -- Drop the state's aged-out history until it is back under its size target
 - `fugaro orchestrator events` -- Read the orchestrator's audit log
 - `fugaro orchestrator import` -- Load a plan's graph, or the one-time session dump, into the orchestrator
@@ -6465,6 +6466,49 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for answer |
+| `--json` | bool | `false` | no | print machine-readable output |
+| `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro orchestrator breaker`
+
+Act on the daemon's breakers
+
+Usage: `fugaro orchestrator breaker`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for breaker |
+
+Subcommands:
+
+- `fugaro orchestrator breaker reset` -- Ask the daemon to probe a breaker again
+
+## `fugaro orchestrator breaker reset`
+
+Ask the daemon to probe a breaker again
+
+Ask a running daemon to probe one dependency again at its next cycle,
+without waiting out the breaker's cool-off. The dependency is one of
+github, bitbucket, cloud-run, database, credentials-service.
+A breaker recovers by itself, so nothing depends on this command.
+
+Usage: `fugaro orchestrator breaker reset <dependency>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for reset |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
@@ -11758,6 +11802,7 @@ Flags:
 Subcommands:
 
 - `fugaro tests filter` -- Print the go test package and -run lines for selected test files
+- `fugaro tests report` -- Report test selection: tests run, time saved, failures caught and missed
 
 ## `fugaro tests filter`
 
@@ -11777,6 +11822,40 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for filter |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro tests report`
+
+Report test selection: tests run, time saved, failures caught and missed
+
+Report a repository's test selection over the runs started within --since, from
+the tests.json each run left in the runs bucket: test files selected per run
+against the whole suite, test time spent and saved, failures caught (in the loop
+and at the end), tests full CI says were missed, the catch rate and the
+selector's cost. The 20 slowest and 20 flakiest test files come from the
+repository's test registry, over all its history.
+
+The catch rate is caught / (caught + missed), both counted in test files.
+
+--json prints a document with a schema version.
+
+Usage: `fugaro tests report`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for report |
+| `--json` | bool | `false` | no | print the report as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | the repository to report (owner/name, or a path inside its checkout); default: this checkout's origin |
+| `--since` | string | `7d` | no | only runs started within this long (7d, 36h; 0 for all) |
 
 Subcommands:
 

@@ -22,19 +22,15 @@ import (
 // when the question has been answered or has lifted itself.
 
 // breakerStateAt seeds an id's state the way the daemon would: a breaker
-// question raised by a streak, written by the daemon (the only class
+// question, written by the daemon (the only class
 // applyDecisionAdd admits the breaker prefix from).
 func breakerStateAt(t *testing.T, id string, at time.Time) orchestrator.State {
 	t.Helper()
 	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: id, Role: orchestrator.RoleOrchestrator}
-	var b orchestrator.Breaker
-	for range orchestrator.BreakerThreshold {
-		b.Observe(orchestrator.CycleEmpty)
-	}
-	op, ok := b.Decision(s, at)
-	if !ok {
-		t.Fatal("the tripped breaker raised no question to seed")
-	}
+	op := orchestrator.Op{Op: orchestrator.OpDecisionAdd, Decision: &orchestrator.DecisionOp{
+		ID:       orchestrator.BreakerDecisionID + "-" + at.UTC().Format("20060102T150405Z"),
+		Question: "The orchestrator has stopped starting work. What should it do?", WaitingOn: orchestrator.OnPerson,
+	}}
 	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: []orchestrator.Op{op}},
 		orchestrator.Actor{Class: orchestrator.Daemon, Name: "daemon", Now: at})
 	if err != nil {
@@ -151,8 +147,7 @@ func TestDoctorIsSilentWhenTheBreakerIsAnsweredOrLifted(t *testing.T) {
 	}
 
 	// A workspace's question is the pause only inside its window.
-	var b orchestrator.Breaker
-	op, ok := b.WorkspaceDecision(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator}, at.Add(-14*24*time.Hour), "the workspace is stopped")
+	op, ok := orchestrator.WorkspaceDecision(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator}, at.Add(-14*24*time.Hour), "the workspace is stopped")
 	if !ok {
 		t.Fatal("the workspace's refusal raised no question")
 	}
@@ -223,8 +218,7 @@ func seedBreakerBrief(t *testing.T, id string, at, asked time.Time) string {
 func seedWorkspaceBrief(t *testing.T, id string, at, asked time.Time) string {
 	t.Helper()
 	s := orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: id, Role: orchestrator.RoleOrchestrator}
-	var b orchestrator.Breaker
-	op, ok := b.WorkspaceDecision(s, asked, "the workspace is stopped")
+	op, ok := orchestrator.WorkspaceDecision(s, asked, "the workspace is stopped")
 	if !ok {
 		t.Fatal("the workspace's refusal raised no question")
 	}

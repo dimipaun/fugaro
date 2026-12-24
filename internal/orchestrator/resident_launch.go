@@ -44,9 +44,8 @@
 // WHY THE CARRYING DOES NOT STOP AT THE FIRST REFUSAL. The daemon's cycle stops
 // at one (cycle.carry: what a failure left is what the starter committed, and
 // the next tick re-derives the rest), and it can, because a daemon writes: an
-// attempt no run of it can start is eventually abandoned or the breaker pauses
-// the node, and either way the node moves on. A resident pass has neither — no
-// abandon, no breaker, no pause, all of them writes — so one attempt a launcher
+// attempt no run of it can start is eventually abandoned, and the node
+// moves on. A resident pass cannot abandon, which is a write, so one attempt a launcher
 // refuses for good (a record whose task the runs bucket does not hold, a
 // repository this deployment cannot start) would hold every other attempt of
 // the node back for as long as it stands, every tick, and the node would never

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -404,7 +405,7 @@ func createLabels(ctx context.Context, seams *LabelSeams, mem *labelMemory, repo
 		}
 		colour, description := labelText(name)
 		if err := host.EnsureLabel(ctx, name, colour, description); err != nil {
-			if isSpecLabel(name) {
+			if isSpecLabel(name) && !errors.Is(err, ErrHeld) {
 				mem.markRefused(repo, name)
 			}
 			warnLabel(ctx, seams, fmt.Sprintf("the label %s could not be created on %s: %s",

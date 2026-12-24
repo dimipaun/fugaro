@@ -189,8 +189,7 @@ func WorkspaceRefused(r RunReport) bool { return workspaceHooks.Refused(r) }
 // refused by a workspace, because an installation that deploys one carries the
 // shared half and the rule that tells its refusals from an ordinary outage. An
 // untagged build therefore behaves exactly as it did before the seam existed —
-// the refusal counts as one of the item's attempts and the breaker pauses after
-// BreakerThreshold of them (O6) — which is the safe direction for a default: a
+// the refusal counts as one of the item's attempts (O6) — which is the safe direction for a default: a
 // queue paused on a claim nothing checked is worse than a queue that retries.
 func coreWorkspaceFuncs() WorkspaceFuncs {
 	return WorkspaceFuncs{Refused: func(RunReport) bool { return false }}

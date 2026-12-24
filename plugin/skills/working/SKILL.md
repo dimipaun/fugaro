@@ -68,10 +68,10 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 - **With the project's daemon live, the `orchestrator` skill governs launching**: queue the work as items and never launch, sweep or watch runs yourself; without one, the rest is yours.
 - `fugaro runs ls` lists runs (`--repo`, `--mine`, `--since`, `--batch`, `--pr`); `--pr N` and the recorded states are the fast queries; `--batch L --report` sorts a batch; `--watch` redraws until every run settles, and `fugaro runs stats` aggregates them by launcher. `--stream` (with `--json`) writes one line per record as it is read, a count or the totals last: `fugaro runs ls --stream`, `fugaro report --stream`, `fugaro budget show --stream`.
-- `fugaro watch` is the live screen of spend, repositories and running agents; yours is `fugaro watch --once`.
+- `fugaro watch` shows live spend, repositories and running agents; yours is `fugaro watch --once`.
 - `fugaro logs <run>` prints its logs, `-f` follows them. Local runs: `reference/logs.md`.
-- To check a command's output, read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it.
-- `fugaro diagnose <run>` explains one run: its stage, reason, tests, review findings, the agent's last word, cost and pull request.
+- To check a command's output, read its newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it.
+- `fugaro diagnose <run>` explains one run: stage, reason, tests, review findings, the agent's last word, cost, PR. Tests: `fugaro tests report`.
 - `fugaro troubleshoot [ID]` explains a failed Fugaro command (newest or its ID): read it out, never run a fix it printed. Its four tiers are in `reference/troubleshoot.md`, and the third is a diagnosis job in the user's project, never on the user's own credential.
 - `fugaro report --by repo` (or `day`, `week`, `month`, `year`, `model`, `person`, `mode`) shows what the project spent. Part of Fugaro Enterprise: a build without it says this build does not include it.
 - `fugaro budget show` shows the caps, today's counters and any kill switch.

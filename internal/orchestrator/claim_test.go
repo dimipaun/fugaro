@@ -396,8 +396,7 @@ func TestOnePlanTaskOneLaunchAcrossTwoTicks(t *testing.T) {
 // going anywhere.
 //
 // Mutation (run, restored): take `c.rep.Skipped++` out of carry's ErrItemClaimed
-// branch and the cycle reads CycleEmpty, so the third of them trips the breaker
-// and this test fails on it.
+// branch and the cycle reads CycleEmpty, and this test fails on it.
 func TestAClaimSkipIsInFlightNotEmpty(t *testing.T) {
 	now := o6Now()
 	item := cg4PlanItem("wi-1", now.Add(-time.Minute))
@@ -409,17 +408,13 @@ func TestAClaimSkipIsInFlightNotEmpty(t *testing.T) {
 		t.Fatalf("the first cycle carried %d action(s) for the plan's one approved item", rep.Carried)
 	}
 
-	var breaker orchestrator.Breaker
-	for i := 1; i <= orchestrator.BreakerThreshold; i++ {
+	for i := 1; i <= 3; i++ {
 		rep := second.step()
 		if rep.Skipped != 1 {
 			t.Fatalf("the loser's cycle %d reports %d skipped action(s) for the one plan task the other orchestration holds", i, rep.Skipped)
 		}
 		if rep.Outcome != orchestrator.CycleInFlight {
 			t.Fatalf("the loser's cycle %d reads as %s, and a cycle whose work is going on another orchestration is in flight rather than empty (D3209)", i, rep.Outcome)
-		}
-		if breaker.Observe(rep.Outcome) {
-			t.Fatalf("cycle %d tripped the breaker: %d cycles in a row spent skipping what another orchestration holds is the two-orchestrator deployment working, and the pause would refuse this daemon's own unclaimed items too (D1228)", i, orchestrator.BreakerThreshold)
 		}
 	}
 }

@@ -162,23 +162,6 @@ func TestEmptyCycleCountsAsFailed(t *testing.T) {
 	if got := orchestrator.DecisionCalls(d2.Next, mustNow(t)).DecisionsHour; got != 1 {
 		t.Errorf("a failed call left %d call records, want 1: the money was spent", got)
 	}
-
-	// Both count toward O6's breaker, and the third in a row is the cycle
-	// that trips it (G10, D1228).
-	var breaker orchestrator.Breaker
-	tripped := 0
-	for i := range orchestrator.BreakerThreshold {
-		outcome := d.Outcome
-		if i%2 == 1 {
-			outcome = d2.Outcome
-		}
-		if breaker.Observe(outcome) {
-			tripped++
-		}
-	}
-	if tripped != 1 {
-		t.Errorf("three empty or failed cycles tripped the breaker %d times, want 1", tripped)
-	}
 }
 
 func TestModelComesFromTheClassifierNotTheOutput(t *testing.T) {
