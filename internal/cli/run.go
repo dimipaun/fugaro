@@ -6544,9 +6544,15 @@ type noPoolError struct{ line string }
 
 func (e *noPoolError) Error() string { return e.line }
 
-// noSlipRefusal refuses a launch that requires a pool and cannot have a slip.
+// noSlipError refuses a launch that requires a pool and cannot have a slip.
+type noSlipError struct{ cause string }
+
+func (e *noSlipError) Error() string {
+	return "this run can only use your own pool and got no slip: " + e.cause
+}
+
 func noSlipRefusal(cause string) error {
-	return userErr("this run can only use your own pool and got no slip: %s", oneLine(cause))
+	return userErr("%w", &noSlipError{oneLine(cause)})
 }
 
 // slipGrantOverService is the grant call: it presents the launcher's own
