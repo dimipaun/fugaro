@@ -137,6 +137,7 @@ one further line-delimited document this file describes outside that set.
 | `finished` | `[]JSONFinished` | — | no | `[]` when none; narrowed by the run filters (`--repo`/`--state`/`--launched-by`/`--recipe`), never by the finished-run window (`--all`/`--keep`/`--keep-count` bound only the plain and interactive views) |
 | `ready` | `[]JSONFinished` | — | no | `[]` when none; the finished runs whose `outcome` is `ready` (`ReadyRowsOf`), narrowed by the run filters, never by the window |
 | `queued_note` | string | — | **yes** | absent when the runs bucket was read; present = the bucket could not be read for queued rows, already sanitized (`JSONDoc.QueuedNote`) |
+| `orchestrator` | `JSONOrchestrator` | — | **yes** | absent when the project has no orchestrator or it could not be read; see `JSONOrchestrator` below |
 
 **`mode` per command**, because the two documents that carry it differ on
 exactly one input — an unset `/config/mode`. Both spell the code's own values
@@ -150,6 +151,18 @@ exactly one input — an unset `/config/mode`. Both spell the code's own values
 A console that treated `watch --json`'s `mode` as possibly `""` would carry a
 comparison the feed never needs; a console that treated `budget show`'s as
 never `""` would miss the warning.
+
+### `JSONOrchestrator` (`internal/watch/json.go`) — the orchestrator's health
+
+The reader's own judgement, so a dead daemon reads `down`.
+
+| field | type | notes |
+| --- | --- | --- |
+| `state` | string | `healthy`, `degraded` (a breaker not closed, or no cycle finished in 3 minutes) or `down` (no lease beat for 3 minutes, or no lease) |
+| `detail` | string | what the state rests on, one line, sanitised |
+| `breakers` | array | each not closed: `dependency`, `state`, `opened_at`, `retry_at`, `last_error` |
+| `active`, `landing`, `needs_person` | number | the daemon's last counts |
+| `items` | array | each: `id`, `kind` (`needs_person` or `blocked`), `reason`, `action`; quoted text, untrusted |
 
 ### `JSONConn` (`internal/watch/json.go`) — the connectivity state
 

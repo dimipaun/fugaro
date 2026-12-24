@@ -235,6 +235,10 @@ func Render(v View, o RenderOptions) Frame {
 	}
 	top = append(top, r.line(hdr...))
 	top = append(top, r.line(r.connSegs(v)...))
+	if l := v.Orchestrator; l != nil {
+		colour := map[string]string{OrchHealthy: cOK, OrchDegraded: cWarn, OrchDown: cBad}[l.State]
+		top = append(top, r.line(seg{l.head(o.ASCII), colour}))
+	}
 	if o.Repo != "" {
 		top = append(top, r.line(seg{"narrowed to repository " + o.Repo, cFaint}))
 	}
@@ -272,6 +276,12 @@ func Render(v View, o RenderOptions) Frame {
 		body = r.helpLines(o.Keys)
 	} else {
 		c := colsOf(tier, r.w, table.runW)
+		if l := v.Orchestrator; l != nil {
+			// In the body, so a long list scrolls instead of crowding the header.
+			for _, it := range l.Items {
+				body = append(body, r.line(seg{it.line(), cWarn}))
+			}
+		}
 		for _, run := range v.Runs() {
 			runSel := sel.Run != "" && sel.Slug == run.Slug && sel.Run == run.Run
 			idx := len(body)

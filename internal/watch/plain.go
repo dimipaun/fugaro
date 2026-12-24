@@ -124,6 +124,12 @@ func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainO
 		warn, sep = "!", " | "
 	}
 	var b strings.Builder
+	if l := v.Orchestrator; l != nil {
+		fmt.Fprintln(&b, l.head(o.ASCII))
+		for _, it := range l.Items {
+			fmt.Fprintln(&b, it.line())
+		}
+	}
 	fmt.Fprintf(&b, "project %s%smode %s%sday %s%s%s\n", project, sep, v.Mode, sep, dashIfEmpty(v.Day), sep, ConnText(v.Conn, warn))
 	if v.Conn.Kind != ConnLive && v.Conn.Kind != ConnPolling && v.Conn.Age > 0 {
 		fmt.Fprintf(&b, "%s the figures below are the last ones received, %s ago\n", warn, durText(v.Conn.Age))
