@@ -329,6 +329,9 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
+	// Unfilled, a repository whose provider only the project layer says would
+	// drop out of the converge, taking the catalog check with it.
+	after.FillLike(lc)
 
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.

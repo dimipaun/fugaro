@@ -2701,6 +2701,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				fresh.FillLike(lc) // the later stages plan from it
 				if r.agentPub != nil {
 					fresh = r.agentViewOf(fresh)
 				}
