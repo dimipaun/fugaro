@@ -7,7 +7,7 @@ Owner: Dimi Paun. Reconciled and planned on 2026-12-24.
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The issue as filed |
-| [reconciliation.md](reconciliation.md) | Cause, findings F1–F15, decisions D5030–D5035. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Cause, findings F1–F17, decisions D5030–D5035. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | Two tasks: the fix (T1), then the fence (T2) |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

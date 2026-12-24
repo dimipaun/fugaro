@@ -13,7 +13,7 @@ One capability, so no capability map.
 
 | # | Class | Finding | Consequence |
 | --- | --- | --- | --- |
-| F1 | Wrong | The cause is not a missing secret or an unread catalog. `localcfg.Load` fills each repository's provider and base branch from the project layer (`FillRepoDefaults`, #6196). `runAccountsAdd`'s re-read of its own edit is a bare `localcfg.Parse`, which fills nothing. | The re-read config is filled like the loaded one (D5031) |
+| F1 | Wrong | The cause is not a missing secret or an unread catalog. `localcfg.Load` fills each repository's provider from the project layer, and its base branch from the config's own (`FillRepoDefaults`, #6196). `runAccountsAdd`'s re-read of its own edit is a bare `localcfg.Parse`, which fills nothing. | The re-read config is filled like the loaded one (D5031) |
 | F2 | Gap | A repository whose provider only the layer states then has none: `catalogCheckRepo` skips it, `catalogCheckSpec` answers nil, and the module's `count`s go to zero. **Reproduced** on the fake rig: the check is in the tfvars when the entry states its provider, and gone when the layer does. | The fixture must take the provider from the layer; `addRigLocal` states it, so today's tests cannot see this |
 | F3 | Gap | The same bug is in `accounts alias set`, `accounts alias rm` and `accounts switch` (**reproduced**). `accountsRmResolve` has the same shape through `localcfg.ParseJoined` (read, not reproduced: U1). All five converge through `accountsAddRunStages`. | One fix, five re-reads (F14 is a sixth) |
 | F4 | Exists | `(*localcfg.Config).FillLike` is the helper for this, and `catalogConfig` already uses it after its own re-read. | No new helper |
@@ -23,11 +23,13 @@ One capability, so no capability map.
 | F8 | Gap | The reports of these commands end on "Nothing else to run", which is false once the root was skipped. `accounts add --help` also says what is left is "never an update". | D5033 |
 | F9 | Gap | "Rerun `fugaro accounts add`" replays the same destroy. With F1 fixed the rerun plans no destroy; with the fence it cannot apply one. | No change to the resume line |
 | F10 | Rule | `fugaro update` is the whole upgrade (CLAUDE.md). An installation already hit is repaired by the next `fugaro update`, which plans the missing resources again. | No migration and no operator step |
-| F11 | Gap | A second apply follows the first: `newInstallationStage` calls `fillCredentialsAudience`, which plans the same root again when a service URL or the intake's people moved, and its guard admits recreatable deletes. It would apply what the fence held, or stop the run before Policy when the fenced plan was to create the service. | The stage returns once the fence held (D5032) |
+| F11 | Gap | A second apply follows the first: `newInstallationStage` calls `fillCredentialsAudience`, which plans the same root again when a service URL or the intake's people moved, and its guard admits recreatable deletes. It would apply what the fence held, or stop the run before Policy when the fenced plan was to create the service. | The stage returns once the fence held, and the fence judges the second plan too (D5032) |
 | F12 | Gap | `accounts switch` deletes jobs before the plan: `retiresProjectJobs` admits its door, and `TestAccountsSwitchAdmitsAJobItCanRetire` pins it (#4109). `fugaro update` retires the same jobs. | D5035 |
 | F13 | Gap | After a deferral `install` still writes the config and reports `written`, so a base pin no apply deployed could be recorded. | The fence writes no config from that root (D5032) |
 | F14 | Gap | `writeConfig` re-reads a config that moved mid-run with `ParseJoined` and no fill, then replaces the run's own. `newInstallation2Stage` recomposes the catalog check from it, so `fugaro update` may lose it too (read, not reproduced: U4). | The same `FillLike`, in T1 |
 | F15 | Exists | `fugaro apply` also runs the Installation stage, unfenced, and `accounts rm` names it when a stage fails. Its config is filled (F5). | Out of scope: the fence is the `accounts` commands' (D5030) |
+| F16 | Exists | `accounts rm` deletes the removed account's own secret through the API before the converge (`accountsRmDelete`). That is what the command is for. | Not the fence's: it judges plans (D5032) |
+| F17 | Gap | A person dropped from the workspace roster is a delete that only the second plan holds: `renderIntakePeople` runs inside `fillCredentialsAudience`. | As F11 |
 
 ## Decisions
 
@@ -45,8 +47,10 @@ One capability, so no capability map.
   - Reads the installation root's saved plan. Any change whose actions include `delete` trips it, a replace included, and no allow-list exempts one. A removal a new release makes therefore also waits for `update`.
   - Sits in `installRoot`'s cycle, after the plan is shown and before the gate and the guard.
   - Applies nothing to that root, through F7's deferral. `install` then writes no config from it (F13), and the Installation stage returns before `fillCredentialsAudience` (F11).
+  - Judges `fillCredentialsAudience`'s own plan by the same rule, before its gate and guard (F17). There the first apply stands and the tfvars it wrote are put back; the same line and last line print.
   - Lets the later stages, Repository and then Policy, run, so the account change is published.
   - Prints one line: ``nothing was applied: the plan removes N resources; run `fugaro update` ``.
+  - Leaves `accounts rm`'s delete of the account's own secret alone (F16).
   - Asks nothing and adds no flag.
   - Does not cover the checkout's repository root: the issue is about the installation root.
 - **D5035, applied.** `retiresProjectJobs` admits `fugaro update` alone.
