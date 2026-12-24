@@ -10,7 +10,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/creack/pty v1.1.24 // tests only: the hidden-prompt test needs a pseudo-terminal
 	github.com/getsentry/sentry-go v0.50.0
-	github.com/klauspost/compress v1.20.1
+	github.com/klauspost/compress v1.20.2
 	github.com/mattn/go-runewidth v0.0.16
 	github.com/muesli/termenv v0.16.0 // the reporter's steps, with the colour profile forced (D1355)
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
@@ -19,9 +19,9 @@ require (
 	github.com/zitadel/oidc/v3 v3.51.17
 	gocloud.dev v0.46.0
 	golang.org/x/oauth2 v0.37.0
-	golang.org/x/sys v0.49.0
-	golang.org/x/term v0.47.0 // the hidden prompt of fugaro secrets set
-	golang.org/x/text v0.43.0 // the artifact-name collision rule normalizes and FULL folds with it
+	golang.org/x/sys v0.50.0
+	golang.org/x/term v0.48.0 // the hidden prompt of fugaro secrets set
+	golang.org/x/text v0.44.0 // the artifact-name collision rule normalizes and FULL folds with it
 	google.golang.org/api v0.304.0
 	google.golang.org/grpc v1.84.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -83,9 +83,9 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/net v0.61.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/genproto v0.0.0-20261012220534-4341edf3f941 // indirect
