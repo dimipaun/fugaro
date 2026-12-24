@@ -247,6 +247,9 @@ var settingsGenericKeys = map[string]bool{
 	"workflows.*.inputs.max_files":                   true,
 	"workflows.*.inputs.max_bytes":                   true,
 	"workflows.*.inputs.max_total_bytes":             true,
+	"workflows.*.test_selection.loop_budget":         true,
+	"workflows.*.test_selection.final_budget":        true,
+	"workflows.*.test_selection.full_ci.workflow":    true,
 	"layer.profiles.*.description":                   true,
 	"layer.profiles.*.base":                          true,
 	"layer.profiles.*.image.node":                    true,
@@ -3364,6 +3367,38 @@ func settingsSetWhat(key, value string) string {
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
 // layer below decides again, never writing a default in its place (spec §4.3).
+// pruneTestSelection removes the full_ci and test_selection blocks an unset
+// emptied: an empty test_selection still turns selection on.
+func pruneTestSelection(data []byte, path []string) ([]byte, error) {
+	i := slices.Index(path, "test_selection")
+	if i < 0 {
+		return data, nil
+	}
+	for n := len(path) - 1; n > i; n-- {
+		var doc any
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return data, err
+		}
+		for _, k := range path[:n] {
+			m, ok := doc.(map[string]any)
+			if !ok {
+				return data, nil
+			}
+			if doc, ok = m[k]; !ok {
+				return data, nil
+			}
+		}
+		if m, ok := doc.(map[string]any); doc != nil && (!ok || len(m) > 0) {
+			return data, nil
+		}
+		var err error
+		if data, err = yamledit.RemoveKey(data, path[:n]); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
+}
+
 func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions) error {
 	if err := settingsDryRunFlags(o); err != nil {
 		return err
@@ -3402,6 +3437,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 		return err
 	}
 	newData, err := yamledit.RemoveKey(old, target.keyPath)
+	if err == nil && yamledit.Changed(old, newData) {
+		newData, err = pruneTestSelection(newData, target.keyPath)
+	}
 	if err != nil {
 		return userErr("%s: %v", key, err)
 	}

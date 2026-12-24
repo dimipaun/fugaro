@@ -1305,19 +1305,8 @@ func (r *run) stageSpec(name string) gateway.Stage {
 func (r *run) endGatewayStage(stage string) ([]string, int64) {
 	rep := r.gw.EndStage()
 	r.mu.Lock()
-	r.gwUsed += rep.Used
-	r.gwNotional += rep.Notional
 	r.lastStage = &rep
-	for m, v := range rep.ByModel {
-		r.modelBy[m] += v
-	}
-	for m, v := range rep.ByRoute {
-		r.routeBy[m] += v
-	}
-	r.reported += rep.Reported
-	r.unreconciled += rep.Unreconciled
-	r.unparsed += rep.UsageUnparsed
-	r.serviceTiers.Merge(rep.ServiceTiers)
+	r.addGatewayReportLocked(rep)
 	r.mu.Unlock()
 	log := r.d.Log.With("stage", stage)
 	if rep.UsageUnparsed > 0 {
@@ -1335,6 +1324,23 @@ func (r *run) endGatewayStage(stage string) ([]string, int64) {
 		log.Warn("budget: service tiers charged conservatively", "tiers", strings.Join(tiers, ", "))
 	}
 	return rep.Violations, rep.Tokens
+}
+
+// addGatewayReportLocked adds a closed gateway stage's figures to the run's.
+// The caller holds r.mu.
+func (r *run) addGatewayReportLocked(rep gateway.StageReport) {
+	r.gwUsed += rep.Used
+	r.gwNotional += rep.Notional
+	for m, v := range rep.ByModel {
+		r.modelBy[m] += v
+	}
+	for m, v := range rep.ByRoute {
+		r.routeBy[m] += v
+	}
+	r.reported += rep.Reported
+	r.unreconciled += rep.Unreconciled
+	r.unparsed += rep.UsageUnparsed
+	r.serviceTiers.Merge(rep.ServiceTiers)
 }
 
 // lastWaited is how many calls the gateway told to retry in the stage
