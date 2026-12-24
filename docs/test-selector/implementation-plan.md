@@ -28,7 +28,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 ## Slice 1: history
 
 ### C1: contract: history, registry and selection shapes
-- Acceptance: `RunResult`, `Entry`, `Registry`, `Selection`, interfaces `Store`, `Selector`, `CIRuns` and `Model` func compile; stubs `StubStore` and `StubSelector` return empty values; readers skip unknown fields.
+- Acceptance: `RunResult`, `Entry`, `Registry`, `Selection`, interfaces `Store`, `Selector`, `CIRuns` and `Model` func compile; stubs `StubStore` and `StubSelector` return empty values; readers skip unknown fields. Fields include: changed source files (rule 3); PR number and the previous full run's per-test results (D5010); each file's last 20 flaky marks (D5011); misses, cost and the loop/end split (D5008).
 - Files: `internal/testreg/testreg.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/testreg/testreg_test.go`, `docs/test-selector/contract.md`.
 - Interfaces: consumes the code as it is; produces what its acceptance names.
 - Tests: `TestRunResultIgnoresUnknownFields`, `TestStubsReturnEmpty`.
@@ -76,7 +76,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 - Files: `internal/credsvc/github.go`, `internal/gitprov/github/apptoken.go`, `internal/gitprov/github/installcheck.go`, `internal/gitprov/github/actions_token_test.go`, `docs/git-providers.md`, `internal/credsvc/server.go`, `internal/credsvc/auth.go`, `internal/credsvc/audit.go`, `internal/cli/githubapp.go`, `SECURITY.md`, `website/content/security.md`.
 - Interfaces: consumes the code as it is; produces what its acceptance names.
 - Tests: `TestActionsToken*`.
-- Command: `go test ./internal/credsvc/ ./internal/gitprov/github/ -run ActionsToken -count=1`
+- Command: `go test ./internal/credsvc/ ./internal/gitprov/github/ ./internal/cli/ -run 'ActionsToken|GithubApp|GitHubApp|Docs' -count=1`
 - Red step: the set is unknown.
 - Depends on: none.
 - Commit: `feat(tests): a read-only Actions token`
@@ -86,11 +86,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 ### T10: CI ingest and misses
 - Acceptance: Each full run is ingested once; only base-branch runs with `fugaro-junit*` artifacts count; a miss follows D5010 and is counted once; a seeded miss appears by name. A fork's run never counts: the head repository is this one and the event is schedule, dispatch or push.
 - Files: `internal/testreg/ingest.go`, `internal/testreg/ingest_test.go`.
-- Interfaces: consumes C1, T1; produces what its acceptance names.
+- Interfaces: consumes C1, T1, T2; produces what its acceptance names.
 - Tests: `TestIngest*`, `TestIngestForkRun`.
 - Command: `go test ./internal/testreg/ -run TestIngest -count=1`
 - Red step: the seeded miss.
-- Depends on: C1 (reads `CIRuns`, writes through `Store`); T1 (parses artifact JUnit).
+- Depends on: C1 (reads `CIRuns`, writes through `Store`); T1 (parses artifact JUnit); T2 (files CI results per test file (F2)).
 - Commit: `feat(tests): CI ingest and misses`
 - Reviewer tier: standard.
 
@@ -144,7 +144,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 ## Slice 3: selector
 
 ### T4: budgeted selector
-- Acceptance: Order is rules 1-4; rule 1 ignores the budget; loop and end lists are prefixes of one ranking; a model error yields rules 1-3 and never the whole suite; a path not in the checkout is dropped; empty says so (D5005, D5007, D5011). A known-flaky file is picked only by rule 1. Names and summaries are data: output is only paths from the list.
+- Acceptance: Order is rules 1-4; rule 1 ignores the budget; loop and end lists come from one ranking; a model error yields rules 1-3 and never the whole suite; a path not in the checkout is dropped; empty says so (D5005, D5007, D5011). A known-flaky file is picked only by rule 1. Names and summaries are data: output is only paths from the list. Within rules 2-4 files rank by likelihood per second; one that does not fit is skipped, not a stop; the end list is the loop list plus further fill.
 - Files: `internal/testreg/select.go`, `internal/testreg/select_test.go`.
 - Interfaces: consumes C1; produces what its acceptance names.
 - Tests: `TestSelectOrder`, `TestSelectBudget`, `TestSelectModelFails`.
@@ -156,10 +156,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 
 ### T6: the `test_selection` config key
 - Acceptance: `workflows.<n>.test_selection` holds `loop_budget` (10m), `final_budget` (30m) and `full_ci.workflow`; absent means off (D5000, D5009). Registry and scope tests pass. Over five files because those tests require them together.
-- Files: `internal/config/config.go`, `internal/config/scope.go`, `schemas/fugaro.schema.json`, `schemas/settings.schema.json`, `internal/settings/registry.go`, `internal/config/test_selection_test.go`, `internal/config/layer.go`, `internal/config/validate.go`, `internal/settings/meta_single.go`, `schemas/project-repos.schema.json`, `docs/repo-settings.md`, `internal/cli/docs_config_management_test.go`.
+- Files: `internal/config/config.go`, `internal/config/scope.go`, `schemas/fugaro.schema.json`, `schemas/settings.schema.json`, `internal/settings/registry.go`, `internal/config/test_selection_test.go`, `internal/config/layer.go`, `internal/config/validate.go`, `schemas/project-repos.schema.json`, `docs/repo-settings.md`, `internal/cli/docs_config_management_test.go`, `internal/settings/meta_workflows.go`, `internal/config/scope_test.go`, `internal/cli/testdata/writer_gaps.golden`.
 - Interfaces: consumes the code as it is; produces what its acceptance names.
 - Tests: `TestTestSelection`, `TestRegistry*`, `TestScopes*`.
-- Command: `go test ./internal/config/ ./internal/settings/ ./schemas/ ./internal/cli/ -run 'TestTestSelection|TestRegistry|TestScopes|Schema|Docs' -count=1`
+- Command: `go test ./internal/config/ ./internal/settings/ ./schemas/ ./internal/cli/ -run 'TestTestSelection|TestRegistry|TestScopes|Schema|Docs|WriterConformance' -count=1`
 - Red step: parsing the key fails.
 - Depends on: none.
 - Commit: `feat(tests): the test_selection config key`
@@ -167,28 +167,28 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 
 ### T7: the `test-selector` craft
 - Acceptance: An unset `test-selector` resolves to the coder's model and access (D5004, F13); no release gate. Mechanical and over five files; the closed set fails to compile or test if split.
-- Files: `internal/config/craft.go`, `internal/config/scope.go`, `internal/craft/model.go`, `internal/runner/routing.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `internal/config/layer.go`, `internal/config/lifted.go`, `internal/engine/resolve.go`, `internal/lift/models.go`, `internal/cli/craft.go`, `internal/cli/project_cmd.go`, `internal/cli/init_craft_migrate.go`, `schemas/craft-ls.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `internal/settings/testdata/writer_gaps.golden`.
+- Files: `internal/config/craft.go`, `internal/config/scope.go`, `internal/craft/model.go`, `internal/runner/routing.go`, `internal/settings/registry.go`, `schemas/fugaro.schema.json`, `internal/config/layer.go`, `internal/config/lifted.go`, `internal/engine/resolve.go`, `internal/lift/models.go`, `internal/cli/craft.go`, `internal/cli/project_cmd.go`, `internal/cli/init_craft_migrate.go`, `schemas/craft-ls.schema.json`, `schemas/project-repos.schema.json`, `schemas/settings.schema.json`, `internal/cli/testdata/writer_gaps.golden`, `internal/config/scope_test.go`.
 - Interfaces: consumes T6; produces what its acceptance names.
 - Tests: `TestCraft*`.
-- Command: `go test ./internal/config/ ./internal/craft/ ./internal/engine/ ./internal/lift/ ./internal/settings/ ./schemas/ ./internal/cli/ -run 'Craft|WriterGaps|Schema|Registry' -count=1`
+- Command: `go test ./internal/config/ ./internal/craft/ ./internal/engine/ ./internal/lift/ ./internal/settings/ ./schemas/ ./internal/cli/ -run 'Craft|WriterConformance|Scopes|Schema|Registry' -count=1`
 - Red step: resolving `test-selector` fails.
 - Depends on: T6 (same scope, registry and schema files).
 - Commit: `feat(tests): the test-selector craft`
 - Reviewer tier: opus + independent review (model access).
 
 ### T8: a direct call that cannot halt the run
-- Acceptance: A selector call over the run cap is refused and the run is not halted; `DirectCall` takes its stage name; every other stage halts as before (D5007, F11). Holds under a lease too (`leaseFailure`): no run, repo or global cap refusal halts; a kill switch still does. The call runs beside a live stage, which keeps its model, cap and report.
+- Acceptance: A selector call over the run cap is refused and the run is not halted; `DirectCall` takes its stage name; every other stage halts as before (D5007, F11). Holds under a lease too (`leaseFailure`): no run, repo or global cap refusal halts; a kill switch still does. The call runs beside a live stage, which keeps its model, cap and report. The side call has its own credential, which never reaches the agent; an agent call cannot use the side stage.
 - Files: `internal/gateway/ledger.go`, `internal/runner/directcall.go`, `internal/gateway/nohalt_test.go`, `internal/runner/directcall_test.go`, `internal/gateway/lease.go`, `internal/gateway/gateway.go`.
 - Interfaces: consumes the code as it is; produces what its acceptance names.
 - Tests: `TestNoHaltStage`, `TestDirectCall*`, `TestSideCallKeepsStage`.
-- Command: `go test ./internal/gateway/ ./internal/runner/ -run 'TestNoHalt|TestDirectCall' -count=1`
+- Command: `go test ./internal/gateway/ ./internal/runner/ -run 'TestNoHalt|TestDirectCall|TestSideCall' -count=1`
 - Red step: today the call halts the run.
 - Depends on: none.
 - Commit: `feat(tests): a direct call that cannot halt the run`
 - Reviewer tier: opus + independent review (budget guard).
 
 ### T13: selection in the run
-- Acceptance: `FUGARO_TEST_SELECTION` is set for every test verify with the loop list, and the end list at the last; reselect only when the changed set (dirty and untracked too) changes; the end verify is skipped only per D5006; a failure still ends a draft (D5003); the PR says `Tests: N of M selected` and that full CI is the backstop; compile time is recorded apart. A selected record is never whole-change (`recordChain`, `wholeChangeRecord`); the runner rewrites the selection file from its own memory before the end verify; an empty selection shows `no tests selected` in the verify record and the PR body.
+- Acceptance: `FUGARO_TEST_SELECTION` is set for every test verify with the loop list, and the end list at the last; reselect only when the changed set (dirty and untracked too) changes; the end verify is skipped only per D5006; a failure still ends a draft (D5003); the PR says `Tests: N of M selected` and that full CI is the backstop; compile time is recorded apart. A selected record is never whole-change (`recordChain`, `wholeChangeRecord`); the runner rewrites the selection file from its own memory before the end verify; an empty selection shows `no tests selected` in the verify record and the PR body. An explicit `--verify-run` wins: the variable is not set (D5013).
 - Files: `internal/runner/selection.go`, `internal/runner/gate.go`, `internal/runner/prflow.go`, `internal/verify/verify.go`, `internal/runner/selection_test.go`, `internal/runner/outcome.go`, `internal/runner/verifyserve.go`, `internal/runner/rebase.go`.
 - Interfaces: consumes C1, T12, T6, T7, T8; produces what its acceptance names.
 - Tests: `TestSelection*`, `TestSelectionTamper`, `TestSelectionEmpty`.
@@ -199,11 +199,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 - Reviewer tier: opus + independent review (verify gate).
 
 ### I1: integration: wire store, selector, summaries and ingest
-- Acceptance: Stubs are gone; a run over a seeded registry and fake model stays within budget on a change to a core package; model failure runs rules 1-3; a run at the previous release is unaffected.
-- Files: `internal/runner/selection.go`, `internal/runner/testhistory.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/runner/testselect_e2e_test.go`.
+- Acceptance: Stubs are gone; a run over a seeded registry and fake model stays within budget on a change to a core package; model failure runs rules 1-3; a run at the previous release is unaffected. At bootstrap a run ingests new full CI runs and folds pending files; a later run sees both; a failed ingest warns and never fails the run. Ships the Check 1700 and 1701 scripts, their checklist entries and the turn-on steps under `### For operators`.
+- Files: `internal/runner/selection.go`, `internal/runner/testhistory.go`, `internal/testreg/store_stub.go`, `internal/testreg/select_stub.go`, `internal/runner/testselect_e2e_test.go`, `scripts/live-checks/check1700.sh`, `scripts/live-checks/check1701.sh`, `docs/gcp-live-checklist.md`, `docs/releases/*.md`.
 - Interfaces: consumes T2, T3, T4, T5, T9, T10, T11, T12, T13, T14, T15; produces what its acceptance names.
-- Tests: `TestTestSelectionEndToEnd`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/runner/ ./internal/cli/ -run 'TestTestSelectionEndToEnd|TestUpdateLeavesARunInFlight' -count=1`
+- Tests: `TestTestSelectionEndToEnd`, `TestTestHistoryBuilds`, `TestUpdateLeavesARunInFlightRunning`.
+- Command: `go test ./internal/runner/ ./internal/cli/ -run 'TestTestSelectionEndToEnd|TestTestHistoryBuilds|TestUpdateLeavesARunInFlight' -count=1`
 - Red step: the end-to-end test with stubs.
 - Depends on: T2 (wired together here); T3 (wired together here); T4 (wired together here); T5 (wired together here); T9 (wired together here); T10 (wired together here); T11 (wired together here); T12 (wired together here); T13 (wired together here); T14 (wired together here); T15 (wired together here).
 - Commit: `feat(tests): integration: wire store, selector, summaries and ingest`
@@ -221,8 +221,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 - Reviewer tier: standard.
 
 ### T18: turn it on for this repository
-- Acceptance: `commands.test` uses the selection when `FUGARO_TEST_SELECTION` is set and behaves as today otherwise; both older rules note the override. `CLAUDE.md` says CI runs on dispatch and nightly (F10); the next release's notes carry the turn-on steps under `### For operators`.
-- Files: `fugaro.yaml`, `plugin/skills/setup/SKILL.md`, `docs/test-level-selection/README.md`, `docs/in-run-targeted-verify/README.md`, `CLAUDE.md`.
+- Acceptance: `commands.test` uses the selection when `FUGARO_TEST_SELECTION` is set and behaves as today otherwise; both older rules note the override. `CLAUDE.md` says CI runs on dispatch and nightly (F10). Ships the Check 1702 script and its checklist entry.
+- Files: `fugaro.yaml`, `plugin/skills/setup/SKILL.md`, `docs/test-level-selection/README.md`, `docs/in-run-targeted-verify/README.md`, `CLAUDE.md`, `scripts/live-checks/check1702.sh`, `docs/gcp-live-checklist.md`.
 - Interfaces: consumes I1, T14, T17; produces what its acceptance names.
 - Tests: `TestSetupSkill*`, Docs.
 - Command: `go test ./plugin/ ./internal/cli/ -run 'Setup|Docs' -count=1`
@@ -246,7 +246,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), 
 - Reviewer tier: standard.
 
 ### T16: tests section in stored reports
-- Acceptance: A stored report has the section when the period has selections, computed from `runs/` alone, beside the `ee` section (F19, F20).
+- Acceptance: A stored report has the section when the period has selections, computed from `runs/` alone, beside the `ee` section (F19, F20). Slowest and flakiest files come from the period's `tests.json` files, not the registry (F20).
 - Files: `internal/digest/tests.go`, `internal/digest/render.go`, `internal/digest/digest.go`, `internal/digest/tests_test.go`.
 - Interfaces: consumes T15; produces what its acceptance names.
 - Tests: `TestTestsSection`.
@@ -263,8 +263,8 @@ Tasks in one level run at once; no level holds two writers of a file.
 | Level | Tasks |
 | --- | --- |
 | 0 | C1, T1, T6, T8, T9, T17 |
-| 1 | T2, T3, T4, T5, T7, T10, T11 |
-| 2 | T12, T14 |
+| 1 | T2, T3, T4, T5, T7, T11 |
+| 2 | T10, T12, T14 |
 | 3 | T13, T15 |
 | 4 | T16, I1 |
 | 5 | T18 |
@@ -281,6 +281,8 @@ Tasks in one level run at once; no level holds two writers of a file.
 | `internal/settings/registry.go` | T6 then T7 |
 | `internal/config/layer.go` | T6 then T7 |
 | `schemas/project-repos.schema.json` | T6 then T7 |
+| `internal/config/scope_test.go` | T6 then T7 |
+| `internal/cli/testdata/writer_gaps.golden` | T6 then T7 |
 | `internal/verify/verify.go` | T12 then T13 |
 | `internal/runner/testhistory.go` | T12 then I1 |
 | `internal/runner/selection.go` | T13 then I1 |
@@ -288,16 +290,17 @@ Tasks in one level run at once; no level holds two writers of a file.
 | `internal/cli/root.go` | T14 then T15 |
 | `website/content/cli-reference.md` | T14 then T15 |
 | `internal/cli/noprompt_harness_test.go` | T14 then T15 |
+| `docs/gcp-live-checklist.md` | I1 then T18 |
 
 ## Dependencies broken and kept
 
-Decoupling is on; the repository's rigor is `startup`. C1 breaks five edges, and I1 re-joins them: T12←T3, T10←T3, T10←T11, T4←T3, T13←T4.
+Decoupling is on; the repository's rigor is `startup`. C1 breaks ten edges, and I1 re-joins them: T3←T2, T5←T3, T11←T3, T14←T4, T15←T12, T12←T3, T10←T3, T10←T11, T4←T3, T13←T4.
 
-Kept, because the dependent needs behaviour or the same file: T2←T1; T7←T6; T10←T1; T12←T2; T12←T6; T13←T12; T13←T6; T13←T7; T13←T8; T14←T2; T15←T14; T16←T15; T18←I1; T18←T14; T18←T17. I1 also waits on every side it re-joins.
+Kept, because the dependent needs behaviour or the same file: T2←T1; T7←T6; T10←T1; T10←T2; T12←T2; T12←T6; T13←T12; T13←T6; T13←T7; T13←T8; T14←T2; T15←T14; T16←T15; T18←I1; T18←T14; T18←T17. I1 also waits on every side it re-joins.
 
 No contract change is anticipated. One would reach T3, T4, T5, T10, T11, T12, T13, T14 and T15.
 
-**Gain** (from `fugaro plan graph`): critical path 7 tasks, weight 15, before; 6 tasks, weight 13, after. Ten edges broken, 14 reported kept, two tasks added. Fugaro 0.47.0 printed no estimate line for this plan.
+**Gain** (from `fugaro plan graph`): critical path 7 tasks, weight 15, before; 6 tasks, weight 13, after. Ten edges broken, two tasks added. Fugaro 0.47.0 printed no estimate line for this plan.
 
 ## Checks (owner-run)
 
@@ -307,6 +310,8 @@ No contract change is anticipated. One would reach T3, T4, T5, T10, T11, T12, T1
 | 1701 | A run's storage token folds and deletes under `cache2/<repo>/_tests/` (U2) |
 | 1702 | A run on this repository changing a core package stays within 10m and 30m of test time |
 
+Each is `bash scripts/live-checks/check<N>.sh`, run by the owner; it prints PASS or FAIL.
+
 ## After deploy
 
-Release, then `fugaro update`. To turn selection on: approve the App permission (T9), copy the CI step (T17), add the key (T18). The turn-on steps go in the release notes' `### For operators` (T18).
+Release, then `fugaro update`. To turn selection on: approve the App permission (T9), copy the CI step (T17), add the key (T18). The turn-on steps go in the release notes' `### For operators` (I1).

@@ -120,10 +120,12 @@
      "internal/config/test_selection_test.go",
      "internal/config/layer.go",
      "internal/config/validate.go",
-     "internal/settings/meta_single.go",
      "schemas/project-repos.schema.json",
      "docs/repo-settings.md",
-     "internal/cli/docs_config_management_test.go"
+     "internal/cli/docs_config_management_test.go",
+     "internal/settings/meta_workflows.go",
+     "internal/config/scope_test.go",
+     "internal/cli/testdata/writer_gaps.golden"
     ]
    }
   },
@@ -153,7 +155,8 @@
      "schemas/craft-ls.schema.json",
      "schemas/project-repos.schema.json",
      "schemas/settings.schema.json",
-     "internal/settings/testdata/writer_gaps.golden"
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/config/scope_test.go"
     ]
    }
   },
@@ -356,7 +359,11 @@
      "internal/runner/testhistory.go",
      "internal/testreg/store_stub.go",
      "internal/testreg/select_stub.go",
-     "internal/runner/testselect_e2e_test.go"
+     "internal/runner/testselect_e2e_test.go",
+     "scripts/live-checks/check1700.sh",
+     "scripts/live-checks/check1701.sh",
+     "docs/gcp-live-checklist.md",
+     "docs/releases/*.md"
     ]
    },
    "kind": "integration"
@@ -375,7 +382,9 @@
      "plugin/skills/setup/SKILL.md",
      "docs/test-level-selection/README.md",
      "docs/in-run-targeted-verify/README.md",
-     "CLAUDE.md"
+     "CLAUDE.md",
+     "scripts/live-checks/check1702.sh",
+     "docs/gcp-live-checklist.md"
     ]
    }
   }
@@ -415,6 +424,11 @@
    "task": "T10",
    "needs": "T1",
    "reason": "parses artifact JUnit"
+  },
+  {
+   "task": "T10",
+   "needs": "T2",
+   "reason": "files CI results per test file (F2)"
   },
   {
    "task": "T11",
