@@ -241,7 +241,7 @@ type Capped struct {
 
 // Report is what one cycle did, for the loop's log and for the tests.
 type Report struct {
-	// // Outcome is how the cycle ended.
+	// Outcome is how the cycle ended.
 	Outcome CycleOutcome
 	// Folded is how many finished runs the cycle wrote into the items.
 	Folded int
@@ -2036,7 +2036,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// that repository's items' turn and not the cycle's: the
 				// others are other work, and a daemon that stopped on one
 				// unreadable repository is a daemon a person has to restart by
-				// // hand (2026-12-08). It is a skip, and the report
+				// hand (2026-12-08). It is a skip, and the report
 				// carries the one line the loop logs.
 				//
 				// The plan is not made again over the skip the way a claim's
@@ -2257,7 +2257,7 @@ func (c *cycle) closeRetiredQuestion(ctx context.Context) error {
 	}
 	var ops []Op
 	for _, d := range c.state.Decisions {
-		if !d.Resolved() && retiredQuestion(d.ID) {
+		if !d.Resolved() && RetiredQuestion(d.ID) {
 			ops = append(ops, Op{Op: OpDecisionResolve, Resolve: &ResolveOp{ID: d.ID, Answer: retiredAnswer}})
 		}
 	}
