@@ -1022,7 +1022,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 // node (foldFlagLists), and it is named rather than left to be found because
 // the other door on those keys — fugaro user add and rm — writes this machine's
 // file alone, and a change written there is exactly what this sentence is about.
-const accessDropped = "only this machine's list has %s as %s, so they lose it; `fugaro update --operator/--admin` with the whole list keeps it"
+const accessDropped = "the grants node lacks %s as %s, so they lose that role; `fugaro update --operator/--admin` with the whole list keeps it"
 
 // accessAdded is what the roles step says when the grants node holds a member at
 // a role this installation's own outputs do not: either a member the outputs hold

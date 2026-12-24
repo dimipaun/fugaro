@@ -374,7 +374,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 	if got := lc.Terraform.Admins; !slices.Equal(got, wantAdmins) {
 		t.Errorf("the local config's admins are %v, want %v:\n%s", got, wantAdmins, all)
 	}
-	if strings.Contains(all, "accessDropped") || strings.Contains(all, "only this machine's list has") {
+	if strings.Contains(all, "accessDropped") || strings.Contains(all, "the grants node lacks") {
 		t.Errorf("the run says a member lost the role, and a legacy member keeps its grants:\n%s", all)
 	}
 }
@@ -513,7 +513,7 @@ func TestUpdateDoesNotRebuildARevokedRoster(t *testing.T) {
 	if strings.Contains(all, "migrated the member lists into the grants node") {
 		t.Errorf("the run says it migrated the lists into the node although the marker says the installation's roles have already moved there:\n%s", all)
 	}
-	if !strings.Contains(all, "only this machine's list has user:root@example.com as admin") {
+	if !strings.Contains(all, "the grants node lacks user:root@example.com as admin") {
 		t.Errorf("the run does not say the members its own list holds are not the node's, so a revocation the node records is applied without a word:\n%s", all)
 	}
 }
