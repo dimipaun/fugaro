@@ -1519,7 +1519,7 @@ finish() {
   # --help printed the usage on its own and made nothing: it is not a run, so it
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -1528,7 +1528,7 @@ finish() {
   # FAILed class row as an answer about the classes when the reads that would have
   # filled it never ran. Any such ending is an abort, and 2 says so.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit $status): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the failure classes"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -1537,13 +1537,13 @@ finish() {
   # still on the origin would read as a pass.
   if [ -z "$SCRATCH" ]; then
     facts="${facts}"$'\n'"restore|PASS|nothing was created: the run stopped before it made a scratch directory, so there is no reference to delete"
-  elif ! printf '%s' "$facts" | grep -q '^restore|'; then
+  elif ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|FAIL|the Restore recorded nothing, so the branch it made may still be on $REPO's origin: delete it by hand with 'git -C $REPO push origin --delete $BRANCH' and 'git -C $REPO branch -D $BRANCH'"
   fi
   # The verdict is taken from the facts, not from the exit path: an exit 0 beside
   # a FAILed restore row, or beside a Restore that did not finish, would read as a
   # pass.
-  if [ "$status" -eq 0 ] && printf '%s\n' "$facts" | grep -qE '^restore\|FAIL\|'; then
+  if [ "$status" -eq 0 ] && grep -qE '^restore\|FAIL\|' <<<"$facts"; then
     status=1
   fi
   if [ -n "$SCRATCH" ] && [ "$SCRATCH_REMOVED" != yes ]; then

@@ -157,10 +157,10 @@ guard_xtrace
 guard_agent
 
 [ -n "$PROJECT" ] || stop "no Fugaro project was named (usage: check-892-iam.sh <fugaro-project> [member…])"
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 for m in ${MEMBERS[@]+"${MEMBERS[@]}"}; do
-  printf '%s' "$m" | grep -Eq '^([A-Za-z]+:)?[!-~]+@[!-~]+$' ||
+  grep -Eq '^([A-Za-z]+:)?[!-~]+@[!-~]+$' <<<"$m" ||
     stop "'$m' is not an address or an IAM member (ada@example.com, user:ada@example.com)"
 done
 
@@ -184,11 +184,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -310,12 +310,12 @@ RTDB=$(cfg_get budget.rtdb_url)
 RTDB=${RTDB%/}
 FP=$(cfg_get budget.firebase_project)
 [ -z "$NAME" ] || [ "$NAME" = "$PROJECT" ] || stop "$CONFIG is the config of '$NAME', not '$PROJECT'"
-printf '%s' "$GCP" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' ||
+grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' <<<"$GCP" ||
   stop "$CONFIG names no valid gcp_project ('$GCP')"
-printf '%s' "$RTDB" | grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' ||
+grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' <<<"$RTDB" ||
   stop "$CONFIG names no Realtime Database URL (budget.rtdb_url '$RTDB'), and the grants node lives there. Run 'fugaro update' to write it"
 if [ -n "$FP" ]; then
-  printf '%s' "$FP" | grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' || stop "$CONFIG names an invalid budget.firebase_project ('$FP')"
+  grep -Eq '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' <<<"$FP" || stop "$CONFIG names an invalid budget.firebase_project ('$FP')"
 fi
 fact config PASS "read $CONFIG: GCP project $GCP, Firebase project ${FP:-<none>}, database $RTDB"
 

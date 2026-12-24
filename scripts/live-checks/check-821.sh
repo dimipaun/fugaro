@@ -399,11 +399,11 @@ cleanup() {
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -427,10 +427,10 @@ finish() {
   local facts
   facts=$(cat "$FACTS" 2>/dev/null || true)
   cleanup
-  if [ -n "$ABORT" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT"
   fi
-  if [ "$REACHED_END" = no ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ "$REACHED_END" = no ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|the run ended before its last step (exit ${status}): the rows that were not reached were NOT measured, which is this script ending on an error rather than an answer about the installation"
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
   fi
@@ -833,7 +833,7 @@ step_record() {
     "its Realtime Database is in us-central1" \
     "replicated with Google's automatic replication" \
     "its run log bucket is in global"; do
-    printf '%s' "$row" | grep -qF "$want" || missing="${missing}${missing:+; }${want}"
+    grep -qF "$want" <<<"$row" || missing="${missing}${missing:+; }${want}"
   done
   if [ -n "$missing" ]; then
     fact record FAIL "the locations record of ${NAME} does not read what that installation really has. What is missing from doctor's row: ${missing}. The row it printed: $(one_line "$row")"

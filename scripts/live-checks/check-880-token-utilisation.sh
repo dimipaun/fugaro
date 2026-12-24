@@ -171,10 +171,10 @@ guard_xtrace
 guard_agent
 
 [ -n "$PROJECT" ] || stop "no Fugaro project was named (usage: check-880-token-utilisation.sh <fugaro-project> [source…])"
-printf '%s' "$PROJECT" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' ||
+grep -Eq '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$' <<<"$PROJECT" ||
   stop "'$PROJECT' is not a Fugaro project name"
 for s in ${SOURCES[@]+"${SOURCES[@]}"}; do
-  printf '%s' "$s" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$' ||
+  grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$' <<<"$s" ||
     stop "'$s' is not a source name (a credential's name as the service serves it: the account's own name, which 'fugaro accounts ls' lists, and not the bundle key 'fugaro creds ls' prints)"
 done
 
@@ -330,7 +330,7 @@ NAME=$(cfg_get name)
 RTDB=$(cfg_get budget.rtdb_url)
 RTDB=${RTDB%/}
 [ -z "$NAME" ] || [ "$NAME" = "$PROJECT" ] || stop "$CONFIG is the config of '$NAME', not '$PROJECT'"
-printf '%s' "$RTDB" | grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' ||
+grep -Eq '^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$' <<<"$RTDB" ||
   stop "$CONFIG names no Realtime Database URL (budget.rtdb_url '$RTDB'), and the record lives there. Run 'fugaro update' to write it"
 fact config PASS "read $CONFIG: the record is in $RTDB"
 

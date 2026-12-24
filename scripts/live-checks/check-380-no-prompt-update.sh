@@ -583,7 +583,7 @@ finish() {
   # gets no block and no verdict.
   if [ "$HELPED" = yes ]; then exit 0; fi
   if [ -z "$facts" ]; then facts="aborted|FAIL|the run stopped before it recorded anything"; fi
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its verdict ends honestly, whatever stopped it: bash
@@ -591,7 +591,7 @@ finish() {
   # read as a finished run would offer the rows that read "not reached" as an
   # answer about T7 when the read that would have filled them never ran.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its verdict (exit $status): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about T7"
     fi
     status=2

@@ -644,7 +644,7 @@ step_device() {
     stop "the address the login printed is not the licence site's device page, so nothing was approved"
   fi
   fact address PASS "the login printed the licence site's own approve page $ADDRESS — https, on $SITE, path /cli/device — and no browser was opened on this machine, and none is needed (--device): the address is for a browser on ANY machine"
-  if ! printf '%s' "$CODE" | grep -Eq '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$'; then
+  if ! grep -Eq '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$' <<<"$CODE"; then
     fact code FAIL "the login printed the user code '${CODE:-none}', and K2.4's user code is eight characters of its alphabet (A-H, J-N and P-Z without I and O, and 2-9 without 0 and 1), grouped four and four with one '-': a code a person cannot read back letter by letter is the wrong shape"
     stop "the user code the login printed is not K2.4's shape"
   fi

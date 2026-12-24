@@ -824,7 +824,7 @@ guard_project() {
   # plain view finds no project line at all and stops every run with "this is
   # not the fugaro-dev installation".
   doctor_out=$(fugaro doctor --project fugaro --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep '^project: .*(GCP fugaro-dev,' >/dev/null; then
+  if ! grep '^project: .*(GCP fugaro-dev,' <<<"$doctor_out" >/dev/null; then
     stop "'fugaro doctor --project fugaro --all' printed no 'project: ... (GCP fugaro-dev,' line: this is not the fugaro-dev installation, or --project fugaro disagrees with this checkout's project:, or doctor failed (it is not offline: it needs usable credentials). This check runs on the sandbox installation only, never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -971,7 +971,7 @@ audit_read() {
     rc=0
     gcloud logging read "$filter" --project="$P" --freshness="$LOG_AGE" \
       --limit="$LOG_LIMIT" --format=json >"$out" 2>"$SCRATCH/audit.err" || rc=$?
-    if [ "$rc" -eq 0 ] && reader audit "$out" "$rid" | grep -qE '^(audit|refused)='; then return 0; fi
+    if [ "$rc" -eq 0 ] && grep -qE '^(audit|refused)=' <<<"$(reader audit "$out" "$rid")"; then return 0; fi
     if [ "$waited" -ge "$LOG_WAIT_SECONDS" ]; then
       [ "$rc" -eq 0 ] || {
         printf '%s' "the service's own lines for the run (${rid}) could not be read: 'gcloud logging read' exited ${rc} and printed: $(last_lines "$SCRATCH/audit.err"). A read that did not answer is NOT the service having written no line: nothing here says whether that run was served or not served. Read the log yourself ('gcloud logging read' with that run's id) and run this check again" >"$out.unread"

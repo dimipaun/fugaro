@@ -357,7 +357,7 @@ guard_xtrace() {
 guard_project() {
   local doctor_out v
   doctor_out=$(fugaro doctor --project "$INSTALLATION" --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep -q '^project: .*(GCP fugaro-dev,'; then
+  if ! grep -q '^project: .*(GCP fugaro-dev,' <<<"$doctor_out"; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project ${INSTALLATION} --all printed no 'project: ... (GCP fugaro-dev,' line. Run it here yourself and read its output before going on — this check's doctor reads are about ${MEMBER_PROJECT}${WORKSPACE_PROJECT:+, and about ${WORKSPACE_PROJECT},} and never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)

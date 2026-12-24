@@ -294,11 +294,11 @@ finish() {
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the message channel"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ] || [ "$status" -eq 3 ]; then status=2; fi
@@ -314,7 +314,7 @@ finish() {
     facts="${facts}"$'\n'"restore|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is STILL THERE, at $SCRATCH — remove it yourself") (the task file this check launched, the doctor's answer, the run's rows and its record, the jobs it described, the policy decisions and the bucket's lifecycle configuration). This check wrote nothing else anywhere: the run it launched, its branch and its pull request are the reading it came for and stay, and the two message objects under tokens/ go when the bucket's own lifecycle rule reaches them"
   fi
   if [ -z "$PRINTED" ] && [ "$REACHED_END" = yes ] && [ "$status" -eq 0 ]; then
-    if printf '%s\n' "$facts" | grep -q '|FAIL|'; then
+    if grep -q '|FAIL|' <<<"$facts"; then
       status=1
     elif [ -n "$(criteria_unmet "$facts")" ]; then
       status=3
@@ -1099,7 +1099,7 @@ step_release() {
   status=0
   run_call "$CALL_SECONDS" "$SCRATCH/tellhelp.out" "$SCRATCH/tellhelp.err" "$FUGARO_BIN" tell --help || status=$?
   help=$(cat "$SCRATCH/tellhelp.out" 2>/dev/null || true)
-  if printf '%s' "$help" | grep -q -- '--now' && printf '%s' "$help" | grep -q -- '--wrap-up'; then feature=yes; fi
+  if grep -q -- '--now' <<<"$help" && grep -q -- '--wrap-up' <<<"$help"; then feature=yes; fi
   if [ "$feature" = no ]; then
     fact release FAIL "this fugaro has no run-messages channel: 'fugaro tell --help' does not name --now and --wrap-up, so neither the command nor the yield the run below is messaged through is in this build. Check 740 needs release ${RELEASE} or later. Run 'fugaro update' at your terminal — that one command is the whole upgrade — and run this check again on the build it leaves you"
     stop "the installed fugaro has no run-messages channel: this check needs release ${RELEASE}"

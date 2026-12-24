@@ -1601,14 +1601,14 @@ finish() {
   CLEANUP_RUNNING=yes
   cleanup
   local facts=$FACTS_CAPTURED
-  if [ -n "$ABORT_REASON" ] && ! printf '%s' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT_REASON" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT_REASON"
   fi
   # A run that never reached its last step ends honestly, whatever stopped it: a
   # block that read as a finished run would offer a row of FAILs as a verdict
   # about the picker when the modes that would have filled them never ran.
   if [ "$REACHED_END" = no ]; then
-    if ! printf '%s' "$facts" | grep -q '^aborted|'; then
+    if ! grep -q '^aborted|' <<<"$facts"; then
       facts="${facts}"$'\n'"aborted|FAIL|the run ended before it reached its last step (exit ${status}): the rows that read 'not reached' were NOT measured, which is this script ending on an error rather than an answer about the picker"
     fi
     if [ "$status" -eq 0 ] || [ "$status" -eq 1 ]; then status=2; fi
@@ -1675,7 +1675,7 @@ print_block() { # print_block FACTS STATUS [recorded] — always on the owner's 
     case $'\n'"$printed" in *$'\n'"$key"$'\n'*) continue ;; esac
     printf 'FACT %s: %s — %s\n' "$key" "$verdict" "$detail" >&3
   done
-  if printf '%s\n' "$facts" | grep -q '|FAIL|' || [ "$status" != 0 ]; then
+  if grep -q '|FAIL|' <<<"$facts" || [ "$status" != 0 ]; then
     verdict=FAIL
   fi
   printf 'CHECK 111 RESULT END (exit %s)\n' "$status" >&3

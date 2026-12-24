@@ -483,7 +483,7 @@ guard_no_installation_project() {
   if [ "$NO_INSTALLATION" = "$PROJECT" ]; then
     die "--no-installation-project names $PROJECT, which is the installation this check reads: a project that HAS an installation cannot be the one a binding is refused for. Pass a project of your own that holds no Fugaro installation"
   fi
-  if ! printf '%s' "$NO_INSTALLATION" | grep -Eq "$shape"; then
+  if ! grep -Eq "$shape" <<<"$NO_INSTALLATION"; then
     die "--no-installation-project '$NO_INSTALLATION' is not a Firebase project id (6 to 30 characters of lower-case letters, digits and dashes, beginning with a letter): the shape is checked before the probe, and a project the check cannot name is one it will not send"
   fi
 }

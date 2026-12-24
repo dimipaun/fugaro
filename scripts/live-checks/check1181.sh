@@ -190,7 +190,7 @@ refuse)
   start=$SECONDS
   run refuse fugaro update
   took=$((SECONDS - start))
-  if [ "$RC" != 0 ] && out refuse | grep -q "is updating project" && out refuse | grep -qF -- "$HOST"; then
+  if [ "$RC" != 0 ] && grep -q "is updating project" <<<"$(out refuse)" && grep -qF -- "$HOST" <<<"$(out refuse)"; then
     fact refuse PASS "refused naming $HOST"
   else
     fact refuse FAIL "want a refusal naming $HOST; exit $RC: $(oneline refuse)"
@@ -228,7 +228,7 @@ break)
   need_held
   [ -z "$DRY" ] || plan "would run fugaro project lease break on the lease $HOST holds"
   run brk fugaro project lease break
-  if [ "$RC" = 0 ] && out brk | grep -q "removed the update lease"; then fact break PASS "the live lease was removed"; else fact break FAIL "exit $RC: $(oneline brk)"; fi
+  if [ "$RC" = 0 ] && grep -q "removed the update lease" <<<"$(out brk)"; then fact break PASS "the live lease was removed"; else fact break FAIL "exit $RC: $(oneline brk)"; fi
   lease
   if [ "$HELD" = no ]; then fact cleared PASS "no lease is held afterwards"; else fact cleared FAIL "a lease is still held by $HOST"; fi
   say "next: on machine A, bash scripts/live-checks/check1181.sh release --project $PROJECT"

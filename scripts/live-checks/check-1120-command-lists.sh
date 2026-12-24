@@ -240,10 +240,10 @@ finish() {
   if [ "$CLEANUP_RUNNING" = no ]; then trap - EXIT ERR; cleanup; fi
   local facts=$FACTS_CAPTURED
   if [ -z "$facts" ]; then facts="aborted|FAIL|the run stopped before it recorded anything"; fi
-  if [ -n "$ABORT" ] && ! printf '%s\n' "$facts" | grep -q '^aborted|'; then
+  if [ -n "$ABORT" ] && ! grep -q '^aborted|' <<<"$facts"; then
     facts="${facts}"$'\n'"aborted|FAIL|$ABORT"
   fi
-  if ! printf '%s\n' "$facts" | grep -q '^restore|'; then
+  if ! grep -q '^restore|' <<<"$facts"; then
     facts="${facts}"$'\n'"restore|PASS|${RESTORE_NOTE:-the restore did not run}"
   fi
   if [ -n "$ABORT" ]; then

@@ -124,7 +124,7 @@ recipes)
   esac
   ;;
 update)
-  printf '%s\n' "$*" | grep -q -- '--plan-only' || {
+  grep -q -- '--plan-only' <<<"$*" || {
     printf 'fake fugaro: refused: neither check runs the update without --plan-only\n' >&2
     exit 64
   }

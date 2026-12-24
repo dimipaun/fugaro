@@ -423,7 +423,7 @@ guard_xtrace() {
 guard_project() {
   local doctor_out v
   doctor_out=$(fugaro doctor --project "$INSTALLATION" --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep -q '^project: .*(GCP fugaro-dev,'; then
+  if ! grep -q '^project: .*(GCP fugaro-dev,' <<<"$doctor_out"; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project ${INSTALLATION} --all printed no 'project: ... (GCP fugaro-dev,' line. Run it here yourself and read its output before going on — this check reads the member-side role and its binding in ${P} and the workspace's service and log in ${WP}, and never belong"
   fi
   case "${P}${WP}${L}${ACCOUNT:-}${SERVICE}${ROLE:-}" in
@@ -486,7 +486,7 @@ step_binding() {
     fact binding FAIL "no member of ${P} is bound to ${ROLE}: the workspace's service reads a member's database with this role and no other grant, so with the binding gone every read it makes is refused — which is U3 answered 'not enough' for a reason that is a missing binding rather than a narrow role. Bind the service account (deploy/terraform/gcp/modules/firebase/workspace_access.tf does it when the member applies its installation)"
     return 0
   fi
-  if [ -n "$SERVICE_ACCOUNT" ] && ! printf '%s\n' "$bindings" | grep -qF "serviceAccount:${SERVICE_ACCOUNT}"; then
+  if [ -n "$SERVICE_ACCOUNT" ] && ! grep -qF "serviceAccount:${SERVICE_ACCOUNT}" <<<"$bindings"; then
     fact binding FAIL "${ROLE} is bound in ${P} to $(printf '%s' "$bindings" | tr '\n' '; ') and the deployment ${REVISION:-$SERVICE} runs as ${SERVICE_ACCOUNT}: the account that serves a member's call does not hold the member-side role, so the read U3 asks about is not the read this deployment makes — the binding names another account, and the one it should name is the workspace service's own"
     return 0
   fi

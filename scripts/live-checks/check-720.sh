@@ -292,10 +292,10 @@ guard_xtrace
 guard_agent
 
 [ -n "$ORG" ] || stop "no --org was given, and this check creates a folder under an organization: pass the numeric id \`gcloud organizations list\` prints"
-printf '%s' "$ORG" | grep -Eq '^[0-9]+$' ||
+grep -Eq '^[0-9]+$' <<<"$ORG" ||
   stop "--org $ORG is not an organization id (it is the numeric id, not the display name)"
 [ -n "$BILLING" ] || stop "no --billing was given, and this check creates two GCP projects: pass the billing account id \`gcloud billing accounts list\` prints"
-printf '%s' "$REGION" | grep -Eq '^[a-z]+(-[a-z]+)+[0-9]+$' ||
+grep -Eq '^[a-z]+(-[a-z]+)+[0-9]+$' <<<"$REGION" ||
   stop "--region $REGION is not a GCP region"
 case "$RIGOR" in poc | startup | pro | critical) ;; *) stop "--rigor $RIGOR is not one of poc, startup, pro or critical" ;; esac
 
@@ -492,11 +492,11 @@ PY
 }
 
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
@@ -568,7 +568,7 @@ if [ "$st" != 0 ] || [ -z "$ACCOUNT" ] || [ "$ACCOUNT" = "(unset)" ]; then
   stop "no authenticated gcloud account: $(g_err)"
 fi
 [ -n "$GRANTEE" ] || GRANTEE=$ACCOUNT
-printf '%s' "$GRANTEE" | grep -Eq '^[!-~]+@[!-~]+$' ||
+grep -Eq '^[!-~]+@[!-~]+$' <<<"$GRANTEE" ||
   stop "--grantee $GRANTEE is not an address"
 
 ORGS=""
@@ -578,7 +578,7 @@ if [ "$st" != 0 ]; then
   fact premise FAIL "the organizations this credential can see were not read ($(g_err)): this check creates a folder under one, so it cannot start"
   stop "the organization list was not read"
 fi
-if ! printf '%s\n' "$ORGS" | grep -qx "$ORG"; then
+if ! grep -qx "$ORG" <<<"$ORGS"; then
   fact premise FAIL "organization $ORG is not one this credential can see (it sees: $(printf '%s' "$ORGS" | tr '\n' ' ')): pass the id of an organization you are an owner of"
   stop "organization $ORG is not visible to this credential"
 fi
@@ -609,7 +609,7 @@ fact premise PASS "authenticated as $ACCOUNT, organization $ORG is visible (this
 
 st=0
 FOLDER=$(g_do resource-manager folders create --organization="$ORG" --display-name="$FOLDER_NAME" --format='value(name)') || st=$?
-if [ "$st" != 0 ] || ! printf '%s' "$FOLDER" | grep -Eq '^folders/[0-9]+$'; then
+if [ "$st" != 0 ] || ! grep -Eq '^folders/[0-9]+$' <<<"$FOLDER"; then
   fact folder FAIL "the test folder was not created ($(g_err)): this check moves a project OUT of a folder and back INTO it, so it needs a parent of its own to move back to"
   stop "the test folder was not created"
 fi
@@ -697,7 +697,7 @@ if [ "$status" != 0 ]; then
 fi
 after=$(parent_of "$WS")
 WS_FOLDER=""
-if printf '%s' "$after" | grep -Eq '^folders/[0-9]+$'; then
+if grep -Eq '^folders/[0-9]+$' <<<"$after"; then
   WS_FOLDER=$after
 fi
 WS_FOLDER_PARENT=""
@@ -806,7 +806,7 @@ fi
 after=$(parent_of "$MEMBER")
 if [ "$after" = "$WS_FOLDER" ] && [ "$before" = "folders/$FOLDER_NUM" ]; then
   MOVE_DETAIL="the member's project $MEMBER moved from $before to $WS_FOLDER (the workspace's own folder), which is the same move as the workspace project's, made by the member owner's own credentials on the member's own machine (D2819, A6). The permissions it took: the caller is an owner of $MEMBER (it created it) and can write the parent it now hangs under — the destination's owner binding is what the CLI reads before it moves (workspaceLinkPolicyReport)"
-  if printf '%s' "$OUT" | grep -q "$WS now holds $MEMBER"; then
+  if grep -q "$WS now holds $MEMBER" <<<"$OUT"; then
     fact move PASS "$MOVE_DETAIL, and the command reported that $WS now holds $MEMBER, with the member owner's own audit entry filed"
   else
     fact move UNVERIFIED "$MOVE_DETAIL, and the command's own sentence about the member holding the workspace was not read: $(log_tail "$SCRATCH/link.log")"
@@ -879,7 +879,7 @@ if [ "$status" != 0 ]; then
 else
   back=$(parent_of "$MEMBER")
   if [ "$back" = "folders/$FOLDER_NUM" ]; then
-    if printf '%s' "$OUT" | grep -q "$WS no longer holds $MEMBER"; then
+    if grep -q "$WS no longer holds $MEMBER" <<<"$OUT"; then
       fact return PASS "$MEMBER moved back from $WS_FOLDER to its original parent $back, and the command reported the authority gone (D2822). The credentials this took are the member owner's own, on the member's own machine — the return the task's acceptance names, and the command the product hands the member owner when the workspace's mechanism is the folder (workspaceProjectRmAuthority, workspace_project_rm.go)"
     else
       fact return UNVERIFIED "$MEMBER is back at $back, and the command's own sentence about the authority was not read: $(log_tail "$SCRATCH/unlink.log")"
@@ -905,7 +905,7 @@ NOORG_PARENT=$(parent_of "$NOORG")
 st=0
 g_do projects move "$NOORG" --folder="$FOLDER_NUM" >/dev/null || st=$?
 move_err=$(g_err)
-if [ "$st" != 0 ] && printf '%s' "$move_err" | grep -Eqi 'unknown command|not found|no such command|Invalid choice'; then
+if [ "$st" != 0 ] && grep -Eqi 'unknown command|not found|no such command|Invalid choice' <<<"$move_err"; then
   st=0
   g_do beta projects move "$NOORG" --folder="$FOLDER_NUM" >/dev/null || st=$?
   move_err=$(g_err)
@@ -917,7 +917,7 @@ if [ "$st" = 0 ]; then
   else
     fact noorg UNVERIFIED "gcloud projects move exited 0 and $NOORG hangs under $MOVED, which is not the test folder $FOLDER: the move's answer cannot be read"
   fi
-elif printf '%s' "$move_err" | grep -Eqi 'unknown command|not found|no such command|Invalid choice'; then
+elif grep -Eqi 'unknown command|not found|no such command|Invalid choice' <<<"$move_err"; then
   fact noorg UNVERIFIED "this gcloud has no projects move (neither 'gcloud projects move' nor 'gcloud beta projects move' answered), so whether a project with no organization can be moved by an API was not read: $move_err"
 else
   fact noorg PASS "a project created with NO organization (its parent read: $NOORG_PARENT) was NOT moved by an API call: gcloud projects move answered: $(printf '%s' "$move_err" | tr '\n' ' ' | cut -c1-400). That is U1's no-org half, in Google's own words, and it is why the CLI refuses a member under no parent rather than moving it (authority_folder.go) and why such a project joins an organization by Google's own migration"
@@ -931,7 +931,7 @@ grant_err=$(g_err)
 if [ "$st" = 0 ]; then
   u8="Google ACCEPTED an owner grant made by API on a project outside an organization ($GRANTEE as roles/owner on $NOORG)"
   u8state=PASS
-elif printf '%s' "$grant_err" | grep -Eqi 'invit'; then
+elif grep -Eqi 'invit' <<<"$grant_err"; then
   u8="Google REFUSED the owner grant made by API and answered with an invitation: $(printf '%s' "$grant_err" | tr '\n' ' ' | cut -c1-400)"
   u8state=PASS
 else
@@ -943,7 +943,7 @@ U8STEP=$(printf 'Google refuses an owner grant on the project %s made by API, wh
   "$NOORG" "$GRANTEE" "$CONSOLE_IAM")
 if [ "$st" = 0 ]; then
   U8BESIDE="The workspace side makes the same call from SAAuthority.GrantOwner (D2809), so an SA-mechanism workspace outside an organization would have made this binding by API; its console-invitation branch (ErrSAOwnerInvite, D2825) is the path Google takes when it refuses, and it prints that step rather than reporting a grant it did not make"
-elif printf '%s' "$grant_err" | grep -Eqi 'invit'; then
+elif grep -Eqi 'invit' <<<"$grant_err"; then
   U8BESIDE="The workspace side makes the same call from SAAuthority.GrantOwner, and turns exactly this refusal into the step a person takes: \"$U8STEP\""
 else
   U8BESIDE="The workspace side makes the same call from SAAuthority.GrantOwner; where Google refuses it, the CLI prints the console-invitation step instead of reporting a grant it did not make (ErrSAOwnerInvite, D2825)"

@@ -502,7 +502,7 @@ guard_xtrace() {
 guard_installation() {
   local doctor_out v
   doctor_out=$(fugaro doctor --project "$INSTALLATION" --all || true)
-  if ! printf '%s\n' "$doctor_out" | grep -q '^project: .*(GCP fugaro-dev,'; then
+  if ! grep -q '^project: .*(GCP fugaro-dev,' <<<"$doctor_out"; then
     stop "this is not the fugaro-dev installation: fugaro doctor --project ${INSTALLATION} --all printed no 'project: ... (GCP fugaro-dev,' line. Run it here yourself and read its output before going on — this check's reads land on ${WORKSPACE_PROJECT} and never belong"
   fi
   v=$(fugaro version 2>/dev/null | head -n 1 || true)
@@ -555,7 +555,7 @@ step_grants() {
   list=$(reader list "$SCRATCH/services.json")
   local bindings
   bindings=$(reader policy "$SCRATCH/project.json")
-  if printf '%s\n' "$bindings" | grep -qx "principal=user:${PERSON}"; then
+  if grep -qx "principal=user:${PERSON}" <<<"$bindings"; then
     unmeasured "$key" "the workspace's project IAM names ${PERSON} directly: $(printf '%s' "$(printf '%s\n' "$bindings" | grep "^binding=" | head -n 3 | tr '\n' '; ')" | head -c 400). The check cannot read U6 off a person who holds a role on the project itself — 'nothing but the two invoke grants' is the premise — so either this is another person's account, or the grant was made wider than WC2 asks"
     return 0
   fi
