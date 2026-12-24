@@ -160,7 +160,7 @@ The reader's own judgement, so a dead daemon reads `down`.
 | --- | --- | --- |
 | `state` | string | `healthy`, `degraded` (a breaker not closed, or no cycle finished in 3 minutes) or `down` (no lease beat for 3 minutes, or no lease) |
 | `detail` | string | what the state rests on, one line, sanitised |
-| `breakers` | array | each not closed: `dependency`, `state`, `opened_at`, `retry_at`, `last_error` |
+| `breakers` | array | each not closed: `dependency`, `state`, `kind`, `opened_at`, `retry_at`, `last_error` |
 | `active`, `landing`, `needs_person` | number | the daemon's last counts |
 | `items` | array | each: `id`, `kind` (`needs_person` or `blocked`), `reason`, `action`; quoted text, untrusted |
 

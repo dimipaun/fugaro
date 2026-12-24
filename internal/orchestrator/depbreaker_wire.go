@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -49,6 +51,8 @@ type depEntry struct {
 	// probe counts the probes let out: a failure of a call admitted before the
 	// latest one says nothing about it.
 	probe int
+	// reset is the last reset request applied.
+	reset time.Time
 }
 
 // Ticket is one admitted call.
@@ -163,12 +167,12 @@ func (t *Ticket) Done(err error) {
 		}
 		now, was := b.now(), e.State
 		e.Fail(now, f.RetryAt, false)
-		e.kind, e.lastError, b.dirty = f.Kind, safetext.OneLine(err.Error()), true
+		e.kind, e.lastError, b.dirty = f.Kind, brief(err.Error()), true
 		if was == DepClosed {
 			e.openedAt = now
 		}
 		if was != DepOpen {
-			b.logf("the %s breaker is open until %s: %s", f.Dependency, e.RetryAt.UTC().Format("15:04:05Z"), e.lastError)
+			b.logf("the %s breaker is open until %s: %s", f.Dependency, e.RetryAt.UTC().Format("15:04:05Z"), safetext.OneLine(redact.Text(err.Error(), nil)))
 		}
 	}
 }
@@ -188,7 +192,8 @@ func (t *Ticket) Release() {
 func (t *Ticket) handBack() {
 	for _, d := range t.deps {
 		if e := t.b.entry(d); e.State == DepHalfOpen && e.probe == t.probe[d] {
-			e.RetryAt, t.b.dirty = t.b.now(), true
+			// Zero and not now: the server's clock can step back between reads.
+			e.RetryAt, t.b.dirty = time.Time{}, true
 		}
 	}
 }
@@ -234,16 +239,21 @@ func (b *Breakers) Restore(ctx context.Context) {
 	b.restored = true
 	for name, s := range set {
 		state := DepState(s.State)
-		if state != DepOpen && state != DepHalfOpen {
+		// A name this release does not know is no call's to clear.
+		if state != DepOpen && state != DepHalfOpen || !slices.Contains(dependencies, Dependency(name)) {
 			continue
 		}
 		e := b.entry(Dependency(name))
 		if e.State != DepClosed {
 			continue
 		}
-		e.State, e.CoolOff = state, min(time.Duration(s.CoolOffSeconds)*time.Second, depCoolOffMax)
+		e.State, e.CoolOff = state, time.Duration(max(0, min(s.CoolOffSeconds, int(depCoolOffMax/time.Second))))*time.Second
+		// A stored time cannot hold a dependency longer than the longest cool-off.
 		e.RetryAt = s.RetryAt
-		e.kind, e.openedAt, e.lastError = FailureKind(s.Kind), s.OpenedAt, s.LastError
+		if most := b.now().Add(depCoolOffMax); e.RetryAt.After(most) {
+			e.RetryAt = most
+		}
+		e.kind, e.openedAt, e.lastError, e.reset = FailureKind(s.Kind), s.OpenedAt, brief(s.LastError), s.ResetAt
 	}
 }
 
@@ -261,7 +271,7 @@ func (b *Breakers) Snapshot() BreakerSet {
 		}
 		set[string(d)] = BreakerHealth{
 			State: string(e.State), Kind: string(e.kind), OpenedAt: e.openedAt, RetryAt: e.RetryAt,
-			CoolOffSeconds: int(e.CoolOff / time.Second), LastError: e.lastError,
+			CoolOffSeconds: int(e.CoolOff / time.Second), LastError: e.lastError, ResetAt: e.reset,
 		}
 	}
 	return set
@@ -272,20 +282,22 @@ func (b *Breakers) Save(ctx context.Context) {
 	if b == nil || b.Store == nil {
 		return
 	}
-	set := b.Snapshot()
+	// Cleared before the set is taken, so a move during the write is saved next.
 	b.mu.Lock()
 	dirty := b.dirty && b.restored
+	if dirty {
+		b.dirty = false
+	}
 	b.mu.Unlock()
 	if !dirty {
 		return
 	}
-	if err := b.Store.SaveBreakers(ctx, set); err != nil {
+	if err := b.Store.SaveBreakers(ctx, b.Snapshot()); err != nil {
 		b.logf("the breakers could not be saved: %s", safetext.OneLine(err.Error()))
-		return
+		b.mu.Lock()
+		b.dirty = true
+		b.mu.Unlock()
 	}
-	b.mu.Lock()
-	b.dirty = false
-	b.mu.Unlock()
 }
 
 func (b *Breakers) forge(repo string) Dependency {

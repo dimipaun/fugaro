@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -158,6 +159,9 @@ type orchestratorStateItem struct {
 	// line, and this is the same fact for a consumer that reads the items and
 	// not the prose. Absent for an item no one has paused.
 	Held bool `json:"held,omitempty"`
+	// BlockedBy is, for a queued item, the items it depends on that wait on a
+	// person.
+	BlockedBy []string `json:"blocked_by,omitempty"`
 	// Context is the item's own entries, and Pins what each attempt's launch
 	// pinned them to.
 	Context []string               `json:"context,omitempty"`
@@ -182,9 +186,29 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
 			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
 			Held: s.Holds(w.ID), Context: w.Context, Pins: pins,
+			BlockedBy: orchestratorBlockedBy(s, w),
 		})
 	}
 	return items
+}
+
+// orchestratorBlockedBy names the dependencies of a queued item that need a
+// person (State.NeedsPerson).
+//
+// shortcut: direct dependencies in the state node alone; a reference into
+// another node (`<orchestrator>/<item>`) is not followed. Read the other nodes
+// here when such an edge needs naming.
+func orchestratorBlockedBy(s orchestrator.State, w orchestrator.WorkItem) []string {
+	if w.Phase != orchestrator.PhaseQueued {
+		return nil
+	}
+	var out []string
+	for _, id := range slices.Concat(w.DependsOn, w.Upstreams()) {
+		if dep, ok := s.Item(id); ok && s.NeedsPerson(dep) && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error {
@@ -240,6 +264,14 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 		fmt.Fprintf(w, "orchestrator %s: rev %d, schema_version %d\n", safetext.Field(t.id), s.Rev, s.SchemaVersion)
 	}
 	fmt.Fprint(w, text)
+	// --brief stays the summary alone, the form the daemon caches.
+	if !o.brief {
+		for _, item := range s.WorkItems {
+			if by := orchestratorBlockedBy(s, item); len(by) > 0 {
+				fmt.Fprintf(w, "%s is blocked by %s, which needs a person\n", safetext.Field(item.ID), safetext.Field(strings.Join(by, ", ")))
+			}
+		}
+	}
 	return nil
 }
 

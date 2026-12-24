@@ -125,9 +125,8 @@ func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainO
 	}
 	var b strings.Builder
 	if l := v.Orchestrator; l != nil {
-		fmt.Fprintln(&b, l.head(o.ASCII))
-		for _, it := range l.Items {
-			fmt.Fprintln(&b, it.line())
+		for _, s := range l.Lines(o.ASCII) {
+			fmt.Fprintln(&b, s)
 		}
 	}
 	fmt.Fprintf(&b, "project %s%smode %s%sday %s%s%s\n", project, sep, v.Mode, sep, dashIfEmpty(v.Day), sep, ConnText(v.Conn, warn))
