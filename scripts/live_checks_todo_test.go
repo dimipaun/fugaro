@@ -58,6 +58,14 @@ bash scripts/live-checks/check-410.sh
 
 **RUN 2026-03-03 (owner): FAILED at step 2.**
 
+## Check 14: RETIRED (2026-01-01) — a check taken off the list
+
+**RETIRED.** Gone.
+
+## Check 15: WAIVED by the owner (2026-01-01) — a check nobody owes
+
+**WAIVED.** Covered by tests.
+
 ## Check 8: a run that stopped short (run by you; RAN 2026-04-04, INCOMPLETE)
 
 **RAN 2026-04-04: INCOMPLETE (exit 3).** PASS: ` + "`installation`" + `, ` + "`belong`" + `. UNVERIFIED: ` + "`iam-workflow-job`" + `.
