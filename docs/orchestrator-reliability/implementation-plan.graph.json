@@ -1,0 +1,1307 @@
+{
+ "schema_version": 3,
+ "plan": "orchestrator-reliability",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "RC1",
+   "title": "a long title never refuses a launch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_launcher_title_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC2",
+   "title": "one bad task cannot fail the cycle",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/launch.go",
+     "internal/orchestrator/carry_item_error_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC3",
+   "title": "labels resolve their host by the App ID",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/labelroute.go",
+     "internal/credsvc/labelroute_bitbucket.go",
+     "internal/credsvc/labelroute_host_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC4",
+   "title": "a refused label call says why",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/labelroute.go",
+     "internal/creds/labelclient.go",
+     "internal/credsvc/labelroute_reason_test.go",
+     "internal/creds/labelclient_reason_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC5",
+   "title": "doctor reads a running daemon as running",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/service/launchd.go",
+     "internal/orchestrator/service/launchd_nested_state_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC6",
+   "title": "a log a person can read",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_log.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/orchestrator/notify.go",
+     "internal/cli/orchestrator_log_test.go"
+    ]
+   }
+  },
+  {
+   "id": "RC7",
+   "title": "timeouts and spent budgets get a cause",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/failure/failure.go",
+     "internal/runner/runner.go",
+     "internal/runner/outcome.go",
+     "docs/failure-classes/design.md",
+     "internal/runner/failure_cause_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C-health",
+   "title": "contract: the health node",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/health.go",
+     "internal/orchestrator/health_stub.go",
+     "internal/orchestrator/health_test.go",
+     "docs/orchestrator-reliability/contract-health.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/orchestrator/health_stub.go"
+   ]
+  },
+  {
+   "id": "BR1",
+   "title": "the breaker itself",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/depbreaker.go",
+     "internal/orchestrator/depbreaker_test.go"
+    ]
+   }
+  },
+  {
+   "id": "BR2",
+   "title": "which errors count",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/errkind.go",
+     "internal/orchestrator/errkind_test.go"
+    ]
+   }
+  },
+  {
+   "id": "BR3",
+   "title": "the daemon uses the breaker",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/depbreaker_wire.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/orchestrator/depbreaker_wire_test.go"
+    ]
+   }
+  },
+  {
+   "id": "BR4",
+   "title": "remove the old breaker",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/breaker.go",
+     "internal/orchestrator/tick.go",
+     "internal/orchestrator/breaker_retired_test.go",
+     "internal/cli/breaker_notice.go",
+     "plugin/skills/orchestrator/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "BR5",
+   "title": "reset a breaker by hand",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_breaker.go",
+     "internal/cli/orchestrator_cmd.go",
+     "internal/cli/orchestrator_breaker_test.go"
+    ]
+   }
+  },
+  {
+   "id": "BR6",
+   "title": "the health line in watch",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/health.go",
+     "internal/watch/source.go",
+     "internal/watch/render.go",
+     "internal/watch/build.go",
+     "internal/watch/health_test.go"
+    ]
+   }
+  },
+  {
+   "id": "BR7",
+   "title": "desktop notifications on a Mac",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/notify_desktop.go",
+     "internal/orchestrator/notify_desktop_test.go",
+     "internal/cli/orchestrator_run.go"
+    ]
+   }
+  },
+  {
+   "id": "I-health",
+   "title": "integration: health end to end",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/health_stub.go",
+     "internal/orchestrator/tick.go",
+     "internal/cli/orchestrator_health_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "SG1",
+   "title": "deadlines are a project setting",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/policy/merge.go",
+     "internal/settings/registry.go",
+     "schemas/settings.schema.json",
+     "internal/policy/orchestrator_deadlines_test.go"
+    ]
+   }
+  },
+  {
+   "id": "SG2",
+   "title": "the sweep that never just waits",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 4,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/sweep.go",
+     "internal/orchestrator/tick.go",
+     "internal/cli/orchestrator_sweep.go",
+     "internal/orchestrator/sweep_test.go"
+    ]
+   }
+  },
+  {
+   "id": "SG3",
+   "title": "blocked work names what blocks it",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_state.go",
+     "internal/cli/orchestrator_blocked_by_test.go"
+    ]
+   }
+  },
+  {
+   "id": "SG4",
+   "title": "every transition says who and why",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/audit.go",
+     "internal/orchestrator/patch.go",
+     "internal/orchestrator/audit_actor_test.go"
+    ]
+   }
+  },
+  {
+   "id": "SG5",
+   "title": "restart at every step of a start",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/restart_start_test.go"
+    ]
+   }
+  },
+  {
+   "id": "OW1",
+   "title": "owner: slices 1 to 3 hold for 72 hours",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "C-receipt",
+   "title": "contract: the signed review receipt",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/reviewreceipt.go",
+     "internal/creds/reviewreceipt_stub.go",
+     "internal/creds/reviewreceipt_test.go",
+     "docs/orchestrator-reliability/contract-receipt.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/creds/reviewreceipt_stub.go"
+   ]
+  },
+  {
+   "id": "LD1",
+   "title": "the landing policy setting",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/policy.go",
+     "internal/settings/registry.go",
+     "schemas/settings.schema.json",
+     "internal/cli/settings_set.go",
+     "internal/projectpolicy/landing_policy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD2",
+   "title": "the service signs a review",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/reviewreceipt.go",
+     "internal/credsvc/server.go",
+     "internal/credsvc/reviewreceipt_test.go",
+     "SECURITY.md"
+    ]
+   }
+  },
+  {
+   "id": "LD3",
+   "title": "the review run asks for its receipt",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/reviewmode.go",
+     "internal/runner/reviewreceipt.go",
+     "internal/runner/reviewreceipt_test.go",
+     "internal/runstore/runstore.go"
+    ]
+   }
+  },
+  {
+   "id": "LD4",
+   "title": "read files, conflicts and reviews from the host",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/gitprov.go",
+     "internal/gitprov/github/landread.go",
+     "internal/gitprov/bitbucket/landread.go",
+     "internal/gitprov/fake/fake.go",
+     "internal/gitprov/github/landread_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD5",
+   "title": "merge on Bitbucket",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/bitbucket/escalation.go",
+     "internal/gitproxy/rules.go",
+     "internal/credsvc/bitbucketproxy.go",
+     "SECURITY.md",
+     "internal/credsvc/bitbucketproxy_merge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD6",
+   "title": "the landing gates",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/landgate.go",
+     "internal/orchestrator/landgate_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD7",
+   "title": "the daemon lands",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 4,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/land.go",
+     "internal/orchestrator/tick.go",
+     "internal/cli/orchestrator_land.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/orchestrator/land_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD8",
+   "title": "the daemon gets a signed review",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/landreview.go",
+     "internal/orchestrator/land.go",
+     "internal/cli/orchestrator_land_review.go",
+     "internal/orchestrator/landreview_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-receipt",
+   "title": "integration: a signed review lands a pull request",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/reviewreceipt_stub.go",
+     "internal/cli/orchestrator_signed_review_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "LD9",
+   "title": "restart at every step of a landing",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/restart_land_test.go"
+    ]
+   }
+  },
+  {
+   "id": "LD10",
+   "title": "the rules people read",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "CLAUDE.md",
+     "plugin/skills/landing/SKILL.md",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
+  },
+  {
+   "id": "C-move",
+   "title": "contract: the judge's brief and answer",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "schemas/merge-judge.schema.json",
+     "internal/runstore/mergejudge_v2.go",
+     "internal/runstore/mergejudge_v2_stub.go",
+     "internal/runstore/mergejudge_v2_test.go",
+     "docs/orchestrator-reliability/contract-move.md"
+    ]
+   },
+   "kind": "contract",
+   "stubs": [
+    "internal/runstore/mergejudge_v2_stub.go"
+   ]
+  },
+  {
+   "id": "MV1",
+   "title": "the judge answers with a move",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/mergejudge.go",
+     "internal/recipe/catalog/merge-judge.yaml",
+     "internal/runner/mergejudge_move_test.go"
+    ]
+   }
+  },
+  {
+   "id": "MV2",
+   "title": "which moves are allowed",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/moves.go",
+     "internal/orchestrator/moves_test.go"
+    ]
+   }
+  },
+  {
+   "id": "MV3",
+   "title": "an approval covers a task, up to a limit",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/state.go",
+     "internal/orchestrator/launch.go",
+     "internal/policy/merge.go",
+     "internal/settings/registry.go",
+     "internal/orchestrator/approval_limit_test.go"
+    ]
+   }
+  },
+  {
+   "id": "MV4",
+   "title": "the daemon asks the judge",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/judge.go",
+     "internal/cli/orchestrator_judge.go",
+     "internal/orchestrator/judge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "MV5",
+   "title": "rework, restart, rebase, retry",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 4,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/move_launch.go",
+     "internal/cli/orchestrator_launcher.go",
+     "internal/cli/orchestrator_followup.go",
+     "internal/orchestrator/followup_launch.go",
+     "internal/cli/orchestrator_move_launch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "MV6",
+   "title": "split a task",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/move_split.go",
+     "internal/orchestrator/move_split_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-move",
+   "title": "integration: a stalled pull request moves",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/mergejudge_v2_stub.go",
+     "internal/orchestrator/tick.go",
+     "internal/cli/orchestrator_run.go",
+     "internal/cli/orchestrator_move_e2e_test.go"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "MV7",
+   "title": "delete the ladder",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/orchestrator/escalate_*.go",
+     "internal/orchestrator/stalled_tick.go",
+     "internal/orchestrator/triage.go",
+     "internal/orchestrator/tick.go",
+     "internal/stalled/**"
+    ]
+   }
+  },
+  {
+   "id": "MV8",
+   "title": "retire the escalation settings",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/escalation.go",
+     "internal/localcfg/escalation.go",
+     "internal/digest/escalation.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/escalation_retired_test.go"
+    ]
+   }
+  },
+  {
+   "id": "AI1",
+   "title": "health for agents",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_health.go",
+     "internal/cli/orchestrator_health_test.go",
+     "internal/cli/orchestrator_cmd.go"
+    ]
+   }
+  },
+  {
+   "id": "AI2",
+   "title": "submit, pause, resume, land",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_tasks.go",
+     "internal/cli/orchestrator_tasks_test.go",
+     "internal/cli/orchestrator_cmd.go",
+     "internal/orchestrator/patch.go"
+    ]
+   }
+  },
+  {
+   "id": "AI3",
+   "title": "the skills tell agents",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/orchestrator/SKILL.md",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "OW2",
+   "title": "owner: a chain of three lands by itself",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "RC4",
+   "needs": "RC3",
+   "reason": "one file: labelroute.go"
+  },
+  {
+   "task": "BR3",
+   "needs": "BR1",
+   "reason": "it runs the machine"
+  },
+  {
+   "task": "BR3",
+   "needs": "BR2",
+   "reason": "it runs the sorter"
+  },
+  {
+   "task": "BR3",
+   "needs": "RC2",
+   "reason": "one file: tick.go, and the error split"
+  },
+  {
+   "task": "BR3",
+   "needs": "RC6",
+   "reason": "one file: orchestrator_run.go"
+  },
+  {
+   "task": "BR4",
+   "needs": "BR3",
+   "reason": "the new breaker must hold before the old one goes; and tick.go"
+  },
+  {
+   "task": "BR5",
+   "needs": "C-health",
+   "reason": "the node it writes"
+  },
+  {
+   "task": "BR6",
+   "needs": "C-health",
+   "reason": "the node it reads"
+  },
+  {
+   "task": "BR7",
+   "needs": "BR3",
+   "reason": "it fires on that breaker's events; and orchestrator_run.go"
+  },
+  {
+   "task": "I-health",
+   "needs": "BR3",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-health",
+   "needs": "BR4",
+   "reason": "one file: tick.go"
+  },
+  {
+   "task": "I-health",
+   "needs": "BR5",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-health",
+   "needs": "BR6",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-health",
+   "needs": "AI1",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "SG2",
+   "needs": "SG1",
+   "reason": "the durations"
+  },
+  {
+   "task": "SG2",
+   "needs": "I-health",
+   "reason": "one file: tick.go"
+  },
+  {
+   "task": "SG5",
+   "needs": "SG2",
+   "reason": "it tests the sweep's behaviour"
+  },
+  {
+   "task": "OW1",
+   "needs": "SG5",
+   "reason": "the slice is finished"
+  },
+  {
+   "task": "OW1",
+   "needs": "SG3",
+   "reason": "the slice is finished"
+  },
+  {
+   "task": "OW1",
+   "needs": "SG4",
+   "reason": "the slice is finished"
+  },
+  {
+   "task": "OW1",
+   "needs": "RC1",
+   "reason": "it must be deployed"
+  },
+  {
+   "task": "OW1",
+   "needs": "RC4",
+   "reason": "it must be deployed"
+  },
+  {
+   "task": "OW1",
+   "needs": "RC5",
+   "reason": "it must be deployed"
+  },
+  {
+   "task": "OW1",
+   "needs": "RC7",
+   "reason": "it must be deployed"
+  },
+  {
+   "task": "OW1",
+   "needs": "BR7",
+   "reason": "it must be deployed"
+  },
+  {
+   "task": "C-receipt",
+   "needs": "OW1",
+   "reason": "spec \u00a714: nothing of landing starts before"
+  },
+  {
+   "task": "LD1",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "LD2",
+   "needs": "C-receipt",
+   "reason": "the shape it serves"
+  },
+  {
+   "task": "LD3",
+   "needs": "C-receipt",
+   "reason": "the client it calls"
+  },
+  {
+   "task": "LD4",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "LD5",
+   "needs": "LD2",
+   "reason": "one file: SECURITY.md"
+  },
+  {
+   "task": "LD6",
+   "needs": "LD1",
+   "reason": "the policy type"
+  },
+  {
+   "task": "LD6",
+   "needs": "LD4",
+   "reason": "the read's type"
+  },
+  {
+   "task": "LD6",
+   "needs": "C-receipt",
+   "reason": "the receipt type"
+  },
+  {
+   "task": "LD7",
+   "needs": "LD6",
+   "reason": "it acts on the gates' answer"
+  },
+  {
+   "task": "LD8",
+   "needs": "LD7",
+   "reason": "it extends the landing step; and land.go"
+  },
+  {
+   "task": "I-receipt",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "I-receipt",
+   "needs": "LD2",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-receipt",
+   "needs": "LD3",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-receipt",
+   "needs": "LD6",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-receipt",
+   "needs": "LD8",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "LD9",
+   "needs": "LD8",
+   "reason": "it tests the finished landing step"
+  },
+  {
+   "task": "LD9",
+   "needs": "LD5",
+   "reason": "it covers Bitbucket's merge"
+  },
+  {
+   "task": "LD10",
+   "needs": "I-receipt",
+   "reason": "it describes shipped behaviour"
+  },
+  {
+   "task": "LD10",
+   "needs": "LD5",
+   "reason": "one file: SECURITY.md"
+  },
+  {
+   "task": "C-move",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "MV1",
+   "needs": "C-move",
+   "reason": "the shapes it reads and writes"
+  },
+  {
+   "task": "MV2",
+   "needs": "C-move",
+   "reason": "the move names"
+  },
+  {
+   "task": "MV2",
+   "needs": "RC7",
+   "reason": "the failure classes it reads"
+  },
+  {
+   "task": "MV3",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "MV3",
+   "needs": "LD1",
+   "reason": "one file: registry.go"
+  },
+  {
+   "task": "MV4",
+   "needs": "MV2",
+   "reason": "it needs the computed list"
+  },
+  {
+   "task": "MV4",
+   "needs": "LD7",
+   "reason": "it is offered only what the landing step did not take"
+  },
+  {
+   "task": "MV5",
+   "needs": "C-move",
+   "reason": "the move it acts on"
+  },
+  {
+   "task": "MV5",
+   "needs": "MV3",
+   "reason": "the limit it spends"
+  },
+  {
+   "task": "MV5",
+   "needs": "RC1",
+   "reason": "one file: orchestrator_launcher.go"
+  },
+  {
+   "task": "MV6",
+   "needs": "C-move",
+   "reason": "the pieces' shape"
+  },
+  {
+   "task": "MV6",
+   "needs": "MV3",
+   "reason": "the limit it divides"
+  },
+  {
+   "task": "I-move",
+   "needs": "OW1",
+   "reason": "spec \u00a714"
+  },
+  {
+   "task": "I-move",
+   "needs": "MV1",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-move",
+   "needs": "MV2",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-move",
+   "needs": "MV4",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-move",
+   "needs": "MV5",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "I-move",
+   "needs": "MV6",
+   "reason": "it wires the real side"
+  },
+  {
+   "task": "MV7",
+   "needs": "I-move",
+   "reason": "the replacement must work first; and tick.go"
+  },
+  {
+   "task": "MV8",
+   "needs": "MV7",
+   "reason": "nothing may read them"
+  },
+  {
+   "task": "AI1",
+   "needs": "C-health",
+   "reason": "the node it reads"
+  },
+  {
+   "task": "AI1",
+   "needs": "BR5",
+   "reason": "one file: orchestrator_cmd.go"
+  },
+  {
+   "task": "AI2",
+   "needs": "AI1",
+   "reason": "one file: orchestrator_cmd.go"
+  },
+  {
+   "task": "AI2",
+   "needs": "SG4",
+   "reason": "one file: patch.go"
+  },
+  {
+   "task": "AI2",
+   "needs": "LD7",
+   "reason": "`land` needs the landing step"
+  },
+  {
+   "task": "AI3",
+   "needs": "AI2",
+   "reason": "it names those commands"
+  },
+  {
+   "task": "AI3",
+   "needs": "BR4",
+   "reason": "one file: the orchestrator skill"
+  },
+  {
+   "task": "OW2",
+   "needs": "AI3",
+   "reason": "the last behaviour"
+  },
+  {
+   "task": "OW2",
+   "needs": "MV8",
+   "reason": "the last behaviour"
+  },
+  {
+   "task": "OW2",
+   "needs": "LD9",
+   "reason": "the last behaviour"
+  },
+  {
+   "task": "OW2",
+   "needs": "LD10",
+   "reason": "the last behaviour"
+  }
+ ],
+ "decoupling": [
+  {
+   "contract": "C-receipt",
+   "was": {
+    "task": "LD2",
+    "needs": "OW1"
+   },
+   "integration": "I-receipt",
+   "reason": "the signer implements the contract, which now carries its wait on the gate"
+  },
+  {
+   "contract": "C-move",
+   "was": {
+    "task": "MV1",
+    "needs": "OW1"
+   },
+   "integration": "I-move",
+   "reason": "the judge implements the contract, which now carries its wait on the gate"
+  },
+  {
+   "contract": "C-health",
+   "was": {
+    "task": "AI1",
+    "needs": "BR3"
+   },
+   "integration": "I-health",
+   "reason": "the command reads the node's shape"
+  },
+  {
+   "contract": "C-receipt",
+   "was": {
+    "task": "LD6",
+    "needs": "LD2"
+   },
+   "integration": "I-receipt",
+   "reason": "the gates need the receipt type, not the signer"
+  },
+  {
+   "contract": "C-move",
+   "was": {
+    "task": "MV2",
+    "needs": "MV1"
+   },
+   "integration": "I-move",
+   "reason": "the list needs the move names, not the judge"
+  },
+  {
+   "contract": "C-health",
+   "was": {
+    "task": "BR6",
+    "needs": "BR3"
+   },
+   "integration": "I-health",
+   "reason": "watch needs the node's shape, not the daemon that writes it"
+  },
+  {
+   "contract": "C-health",
+   "was": {
+    "task": "BR5",
+    "needs": "BR3"
+   },
+   "integration": "I-health",
+   "reason": "the reset writes the node's shape"
+  },
+  {
+   "contract": "C-receipt",
+   "was": {
+    "task": "LD3",
+    "needs": "LD2"
+   },
+   "integration": "I-receipt",
+   "reason": "the review run needs the route's shape, not the signer"
+  },
+  {
+   "contract": "C-receipt",
+   "was": {
+    "task": "LD8",
+    "needs": "LD2"
+   },
+   "integration": "I-receipt",
+   "reason": "the daemon verifies a receipt by its shape and key"
+  },
+  {
+   "contract": "C-move",
+   "was": {
+    "task": "MV4",
+    "needs": "MV1"
+   },
+   "integration": "I-move",
+   "reason": "the daemon needs the brief and answer, not the judge"
+  },
+  {
+   "contract": "C-move",
+   "was": {
+    "task": "MV5",
+    "needs": "MV4"
+   },
+   "integration": "I-move",
+   "reason": "a launch needs the move, not how it was chosen"
+  },
+  {
+   "contract": "C-move",
+   "was": {
+    "task": "MV6",
+    "needs": "MV4"
+   },
+   "integration": "I-move",
+   "reason": "a split needs the pieces, not how they were chosen"
+  }
+ ],
+ "contract_changes": []
+}
