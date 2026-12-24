@@ -171,6 +171,7 @@ const (
 	reasonStopped           labelReason = "stopped"
 	reasonStateUnreadable   labelReason = "state-unreadable"
 	reasonPolicyUnreadable  labelReason = "policy-unreadable"
+	reasonProjectUnreadable labelReason = "project-unreadable"
 	reasonUnknownRepository labelReason = "unknown-repository"
 	reasonAppID             labelReason = "app-id"
 	reasonUnsupported       labelReason = "unsupported"
@@ -609,8 +610,12 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	host, err := s.labelHostOf(ctx, s.cfg.Policy, call.req.Repository, call.req.AppID)
 	if err != nil {
-		if bodyRepoFault(err) != nil {
-			s.refuseLabel(ctx, w, caller, named.slug, credential, reasonPolicyUnreadable, StatusUnavailable, ErrorStateUnavailable, err.Error())
+		if fault := bodyRepoFault(err); fault != nil {
+			reason := reasonPolicyUnreadable
+			if fault.What == unreadProject {
+				reason = reasonProjectUnreadable
+			}
+			s.refuseLabel(ctx, w, caller, named.slug, credential, reason, StatusUnavailable, ErrorStateUnavailable, err.Error())
 			return
 		}
 		s.refuseLabel(ctx, w, caller, named.slug, credential, reasonUnknownRepository, StatusRequestRefused, ErrorRequestRefused,

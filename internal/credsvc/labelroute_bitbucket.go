@@ -187,7 +187,7 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 			s.refuseLabel(ctx, w, caller, host.slug, credential, reasonNoToken, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
 			return
 		}
-		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonNoToken, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
+		s.refuseLabel(ctx, w, caller, host.slug, credential, reasonStateUnreadable, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
 		return
 	}
 	credential = string(name)
