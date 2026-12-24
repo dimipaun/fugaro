@@ -154,6 +154,13 @@
                   }
                 }
               },
+              "blocked_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "For a queued item, the ids of the items it depends on that are blocked, or failed with no attempt left, and so wait on a person. Direct dependencies in the same node; absent when there is none."
+              },
               "held": {
                 "type": "boolean",
                 "description": "The pause a person or a session put on the item, which the daemon's launch selection skips while it stands. It is the same fact the brief prints as `held:` — the item's key `hold_<id>` in the state document's facts (internal/orchestrator.HoldFactKey) — here for a consumer that reads the items and not the prose. Absent for an item no one has paused."
