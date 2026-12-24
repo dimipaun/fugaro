@@ -16,10 +16,11 @@
 //
 // The provider is the caller's seam (gitprov.Opener), so a read is made with
 // the credential the caller already holds for that repository and no new
-// access is added. A read is a read of the repository's own default branch:
+// access is added. A read is a read of the repository's own default branch, all
+// of it at the one commit gitprov.CommitReader resolves that branch to:
 // fugaro.yaml through gitprov.ContentsReader, and the recipes folder through
-// gitprov.TreeReader at the commit gitprov.CommitReader resolves the default
-// branch to, since a tree read of a directory is a read at a commit.
+// gitprov.TreeReader. Where the provider can list the root (gitprov.DirLister),
+// a path the root does not hold is not asked for.
 //
 // A caller may ask for paths of its own beside those files (Input.ExtraPaths):
 // the plugin pin's .claude/settings.json and the backlog's docs/backlog/ are
@@ -137,8 +138,7 @@ type Repo struct {
 	// name rather than a repository nobody could read.
 	Branch string
 	// Head is the commit the default branch resolved to: the revision every
-	// tree read of this repository was made at, and the one the extra paths
-	// were read at (D1394).
+	// file of this answer was read at (D1394).
 	Head string
 	// YAML is the default branch's fugaro.yaml, and nil when the repository
 	// does not hold one, which is a repository that overrides nothing rather
@@ -279,53 +279,68 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	}
 	// The branch is the name the host itself gives, off the repository read
 	// above rather than a call of its own, and it is carried as it came: a
-	// host that names none leaves it empty, and only a read that needs the
-	// name — an adapter's own file read — refuses that.
+	// host that names none leaves it empty, and only an adapter that needs the
+	// name to resolve the commit refuses that.
 	r.Branch = info.DefaultBranch
-	data, err := contents.Contents(ctx, YAML, "")
-	if err == nil {
-		err = config.CheckFugaroYAMLSize(int64(len(data)))
+	// Bitbucket's empty ref costs a second read of the repository document, so
+	// it is asked by the name just read. Every other host is asked by the empty
+	// ref: a name there could also match a tag.
+	ref := ""
+	if n.Provider == gitprov.KindBitbucket {
+		ref = info.DefaultBranch
 	}
-	switch {
-	case err == nil:
-		r.YAML = data
-	case absent(err):
-		// Not there: the repository writes no overrides of its own, which is
-		// a repository with nothing to migrate rather than one nobody could
-		// read. Its recipes are read all the same — a repository that writes
-		// no fugaro.yaml still sends the recipes it keeps (D3301).
-	default:
-		return failed(ctx, r, "its "+YAML+" could not be read", err)
-	}
-	// The commit is resolved before the folder is listed because that is what
-	// a tree read of a directory is: both adapters read one at a commit, and
-	// one asked for a branch answers nothing (or the wrong tree) — the
-	// catalog's own copy resolves the ref the same way (D1394).
-	commit, err := commits.Commit(ctx, "")
+	// The commit is resolved before anything is read, so every file is one
+	// revision's: a tree read of a directory is made at a commit, and one asked
+	// for a branch answers nothing or the wrong tree (D1394).
+	commit, err := commits.Commit(ctx, ref)
 	if err != nil {
 		return failed(ctx, r, "its default branch could not be resolved", err)
 	}
 	r.Head = commit
-	files, err := tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
-		MaxFiles: MaxRecipeFiles,
-		MaxBytes: MaxRecipeFiles * recipe.MaxBytes,
-	})
-	switch {
-	case err == nil:
-		for _, f := range files {
-			r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
+	lacks := rootLacks(ctx, p, commit)
+	if !lacks(YAML) {
+		data, err := contents.Contents(ctx, YAML, commit)
+		if err == nil {
+			err = config.CheckFugaroYAMLSize(int64(len(data)))
 		}
-		slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	case absent(err), confirmedAbsent(ctx, p, recipe.RepoDir, commit):
-		// The folder is not there, which is the ordinary repository: most
-		// keep no recipes of their own.
-	default:
-		return failed(ctx, r, "its "+recipe.RepoDir+"/ could not be read", err)
+		switch {
+		case err == nil:
+			r.YAML = data
+		case absent(err):
+			// Not there: the repository writes no overrides of its own, which is
+			// a repository with nothing to migrate rather than one nobody could
+			// read. Its recipes are read all the same — a repository that writes
+			// no fugaro.yaml still sends the recipes it keeps (D3301).
+		default:
+			return failed(ctx, r, "its "+YAML+" could not be read", err)
+		}
+	}
+	if !lacks(recipe.RepoDir) {
+		files, err := tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
+			MaxFiles: MaxRecipeFiles,
+			MaxBytes: MaxRecipeFiles * recipe.MaxBytes,
+		})
+		switch {
+		case err == nil:
+			for _, f := range files {
+				r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
+			}
+			slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+		case absent(err), confirmedAbsent(ctx, p, recipe.RepoDir, commit):
+			// The folder is not there, which is the ordinary repository: most
+			// keep no recipes of their own.
+		default:
+			return failed(ctx, r, "its "+recipe.RepoDir+"/ could not be read", err)
+		}
 	}
 	// The caller's own paths come last, at the same commit, so a caller that
 	// asks for none pays no exchange beyond L8's read: the list is the one
 	// caller's own constants, and nothing a repository holds decides it.
 	for _, path := range extras {
+		if lacks(path) {
+			r.Extra = append(r.Extra, Extra{Path: path})
+			continue
+		}
 		e, err := readExtra(ctx, path, commit, p, contents, tree)
 		if err != nil {
 			return failed(ctx, r, "its "+path+" could not be read", err)
@@ -333,6 +348,27 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 		r.Extra = append(r.Extra, e)
 	}
 	return r, nil
+}
+
+// rootLacks lists the repository's root at commit once and answers whether a
+// path cannot be there, because the root holds no entry of its first segment.
+// Only a listing that names something proves an absence: with none, a failed
+// one or an empty one every path is read, and so is a path that is not clean,
+// whose first segment says nothing about where it leads.
+func rootLacks(ctx context.Context, p gitprov.Provider, commit string) func(path string) bool {
+	var root []gitprov.DirEntry
+	if l, ok := p.(gitprov.DirLister); ok {
+		if entries, err := l.Entries(ctx, "", commit); err == nil {
+			root = entries
+		}
+	}
+	return func(path string) bool {
+		if len(root) == 0 || !gitprov.ValidRepoPath(strings.TrimSuffix(path, "/")) {
+			return false
+		}
+		first, _, _ := strings.Cut(path, "/")
+		return !slices.ContainsFunc(root, func(e gitprov.DirEntry) bool { return e.Name == first })
+	}
 }
 
 // readExtra is one extra path's answer: a directory read through the tree read

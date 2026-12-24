@@ -385,6 +385,11 @@ func (p *Provider) Entries(ctx context.Context, dir, ref string) ([]gitprov.DirE
 		if err := p.api.Do(ctx, http.MethodGet, next, nil, &listing); err != nil {
 			return nil, fmt.Errorf("listing %s: %w", at, err)
 		}
+		// An empty body or {} is no answer: taken for a last page it would cut
+		// the listing short, and a caller reads a missing name as absent.
+		if listing.Values == nil {
+			return nil, fmt.Errorf("listing %s: the reply carries no values", at)
+		}
 		for _, e := range listing.Values {
 			out = append(out, gitprov.DirEntry{Name: path.Base(e.Path), Dir: e.Type == "commit_directory"})
 		}
