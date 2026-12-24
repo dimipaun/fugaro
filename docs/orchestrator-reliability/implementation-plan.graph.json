@@ -30,7 +30,8 @@
     "paths": [
      "internal/orchestrator/tick.go",
      "internal/orchestrator/launch.go",
-     "internal/orchestrator/carry_item_error_test.go"
+     "internal/orchestrator/carry_item_error_test.go",
+     "internal/cli/orchestrator_launcher.go"
     ]
    }
   },
@@ -195,7 +196,10 @@
     "paths": [
      "internal/orchestrator/errkind.go",
      "internal/cli/orchestrator_launcher.go",
-     "internal/orchestrator/errkind_test.go"
+     "internal/orchestrator/errkind_test.go",
+     "internal/cli/orchestrator_mergeread.go",
+     "internal/cli/orchestrator_labels.go",
+     "internal/cli/orchestrator_runlister.go"
     ]
    }
   },
@@ -338,7 +342,10 @@
      "internal/projectpolicy/policy.go",
      "internal/settings/registry.go",
      "schemas/settings.schema.json",
-     "internal/projectpolicy/orchestrator_deadlines_test.go"
+     "internal/projectpolicy/orchestrator_deadlines_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/cli/settings_set.go"
     ]
    }
   },
@@ -389,7 +396,8 @@
      "internal/orchestrator/audit.go",
      "internal/orchestrator/tick.go",
      "schemas/orchestrator-output.schema.json",
-     "internal/orchestrator/audit_actor_test.go"
+     "internal/orchestrator/audit_actor_test.go",
+     "internal/cli/orchestrator_patch.go"
     ]
    }
   },
@@ -435,7 +443,9 @@
      "internal/orchestrator/validate.go",
      "schemas/orchestrator-state.schema.json",
      "internal/orchestrator/state_v8_test.go",
-     "docs/orchestrator-reliability/contract-state.md"
+     "docs/orchestrator-reliability/contract-state.md",
+     "internal/orchestrator/planimport.go",
+     "internal/cli/update.go"
     ]
    }
   },
@@ -454,7 +464,10 @@
      "internal/orchestrator/launch.go",
      "internal/cli/orchestrator_launcher.go",
      "internal/credsvc/identity_orchestrated.go",
-     "internal/cli/orchestrator_intent_kinds_test.go"
+     "internal/cli/orchestrator_intent_kinds_test.go",
+     "internal/orchestrator/runview.go",
+     "internal/credsvc/launch.go",
+     "internal/identitywire/wire.go"
     ]
    }
   },
@@ -473,7 +486,10 @@
      "schemas/settings.schema.json",
      "internal/cli/init_policy_publish.go",
      "internal/config/config.go",
-     "internal/projectpolicy/landing_policy_test.go"
+     "internal/projectpolicy/landing_policy_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/cli/settings_set.go"
     ]
    }
   },
@@ -490,7 +506,9 @@
      "internal/credsvc/verdict.go",
      "internal/cli/orchestrator_verify.go",
      "internal/credsvc/verdict_orchestrator_test.go",
-     "internal/cli/orchestrator_verify_test.go"
+     "internal/cli/orchestrator_verify_test.go",
+     "internal/runner/reviewartifact.go",
+     ".claude/rules/credentials-service.md"
     ]
    }
   },
@@ -508,7 +526,10 @@
      "internal/credsvc/verdict.go",
      "internal/identitywire/wire.go",
      "internal/runner/runner.go",
-     "internal/runner/task_digest_test.go"
+     "internal/runner/task_digest_test.go",
+     "internal/credsvc/launch_start.go",
+     "internal/runner/reviewartifact.go",
+     "internal/budget/token/token.go"
     ]
    }
   },
@@ -543,7 +564,11 @@
      "internal/credsvc/githubread.go",
      "internal/credsvc/bitbucketproxy_person.go",
      "internal/cli/doctor_render.go",
-     "internal/credsvc/landread_route_test.go"
+     "internal/credsvc/landread_route_test.go",
+     "internal/gitproxy/rules.go",
+     "SECURITY.md",
+     "website/content/security.md",
+     ".claude/rules/credentials-service.md"
     ]
    }
   },
@@ -561,7 +586,10 @@
      "internal/settings/registry.go",
      "schemas/settings.schema.json",
      "internal/cli/init_policy_publish.go",
-     "internal/projectpolicy/runs_per_task_test.go"
+     "internal/projectpolicy/runs_per_task_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/testdata/writer_gaps.golden",
+     "internal/cli/settings_set.go"
     ]
    }
   },
@@ -580,7 +608,8 @@
      "internal/orchestrator/patch_plan.go",
      "internal/orchestrator/intent.go",
      "internal/orchestrator/launch.go",
-     "internal/orchestrator/approval_limit_test.go"
+     "internal/orchestrator/approval_limit_test.go",
+     "internal/cli/orchestrator_patch.go"
     ]
    }
   },
@@ -615,7 +644,8 @@
     "prediction": true,
     "paths": [
      "internal/orchestrator/landgate.go",
-     "internal/orchestrator/landgate_test.go"
+     "internal/orchestrator/landgate_test.go",
+     "internal/orchestrator/sensitivity/floor.go"
     ]
    }
   },
@@ -633,7 +663,8 @@
      "internal/orchestrator/tick.go",
      "internal/cli/orchestrator_land.go",
      "internal/cli/orchestrator_run.go",
-     "internal/orchestrator/land_test.go"
+     "internal/orchestrator/land_test.go",
+     "internal/orchestrator/sweep.go"
     ]
    }
   },
@@ -685,7 +716,7 @@
   },
   {
    "id": "LD10",
-   "title": "the rules people read",
+   "title": "turn landing on, and the rules people read",
    "run": null,
    "version": null,
    "tier": "small",
@@ -696,7 +727,9 @@
      "CLAUDE.md",
      "plugin/skills/landing/SKILL.md",
      "SECURITY.md",
-     "website/content/security.md"
+     "website/content/security.md",
+     "internal/projectpolicy/policy.go",
+     "internal/projectpolicy/landing_default_test.go"
     ]
    }
   },
@@ -836,7 +869,8 @@
      "internal/orchestrator/tick.go",
      "internal/orchestrator/intent.go",
      "internal/cli/orchestrator_run.go",
-     "internal/cli/orchestrator_move_e2e_test.go"
+     "internal/cli/orchestrator_move_e2e_test.go",
+     "internal/orchestrator/landreview.go"
     ]
    },
    "kind": "integration"
@@ -862,7 +896,10 @@
      "internal/orchestrator/patch.go",
      "internal/orchestrator/launch.go",
      "internal/cli/orchestrator_triage.go",
-     "internal/stalled/**"
+     "internal/stalled/**",
+     "internal/orchestrator/validate.go",
+     "internal/orchestrator/notify.go",
+     "internal/orchestrator/upstream.go"
     ]
    }
   },
@@ -883,7 +920,10 @@
      "schemas/settings.schema.json",
      "plugin/skills/working/reference/escalation.md",
      "website/content/cli-reference.md",
-     "internal/cli/escalation_retired_test.go"
+     "internal/cli/escalation_retired_test.go",
+     "internal/cli/update.go",
+     "internal/cli/settings_set.go",
+     "internal/localcfg/localcfg.go"
     ]
    }
   },
@@ -920,7 +960,8 @@
      "internal/cli/orchestrator_cmd.go",
      "internal/orchestrator/patch.go",
      "schemas/orchestrator-patch.schema.json",
-     "website/content/cli-reference.md"
+     "website/content/cli-reference.md",
+     "internal/cli/orchestrator_patch.go"
     ]
    }
   },
@@ -956,6 +997,11 @@
  ],
  "edges": [
   {
+   "task": "RC2",
+   "needs": "RC1",
+   "reason": "one file: orchestrator_launcher.go, which marks the refusal"
+  },
+  {
    "task": "RC4",
    "needs": "RC3",
    "reason": "one file: labelroute.go"
@@ -967,7 +1013,7 @@
   },
   {
    "task": "BR2",
-   "needs": "RC1",
+   "needs": "RC2",
    "reason": "one file: orchestrator_launcher.go"
   },
   {
@@ -1146,6 +1192,11 @@
    "reason": "the fields"
   },
   {
+   "task": "ST1",
+   "needs": "LD3",
+   "reason": "one file: credsvc/launch.go; and the digest it compares"
+  },
+  {
    "task": "LD1",
    "needs": "OW1",
    "reason": "spec \u00a714"
@@ -1171,6 +1222,11 @@
    "reason": "spec \u00a714"
   },
   {
+   "task": "LD11",
+   "needs": "LD2",
+   "reason": "one file: the credentials rule"
+  },
+  {
    "task": "MV9",
    "needs": "LD1",
    "reason": "one file: policy.go"
@@ -1188,7 +1244,17 @@
   {
    "task": "LD5",
    "needs": "LD4",
-   "reason": "the base read its adapter shares"
+   "reason": "the read its adapter shares"
+  },
+  {
+   "task": "LD5",
+   "needs": "LD11",
+   "reason": "one file: SECURITY.md"
+  },
+  {
+   "task": "LD6",
+   "needs": "ST0",
+   "reason": "the stored base and word"
   },
   {
    "task": "LD6",
@@ -1231,6 +1297,11 @@
    "reason": "a review run spends the limit"
   },
   {
+   "task": "LD8",
+   "needs": "LD3",
+   "reason": "a signature with no task binding must never count"
+  },
+  {
    "task": "LD12",
    "needs": "LD8",
    "reason": "the finished step"
@@ -1253,7 +1324,17 @@
   {
    "task": "LD10",
    "needs": "LD12",
-   "reason": "it describes shipped behaviour"
+   "reason": "the safeguards must pass first"
+  },
+  {
+   "task": "LD10",
+   "needs": "LD9",
+   "reason": "the safeguards must pass first"
+  },
+  {
+   "task": "LD10",
+   "needs": "MV9",
+   "reason": "one file: policy.go"
   },
   {
    "task": "LD10",
@@ -1359,6 +1440,11 @@
    "task": "I-move",
    "needs": "MV10",
    "reason": "it wires the real side"
+  },
+  {
+   "task": "I-move",
+   "needs": "LD8",
+   "reason": "one file: landreview.go"
   },
   {
    "task": "MV7",

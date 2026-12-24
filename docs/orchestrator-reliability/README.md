@@ -2,7 +2,7 @@
 
 **Status: plan only; nothing is implemented; no task approved.**
 
-Owner: Dimi Paun. Reconciled 2026-12-23 against `901e7245a4`.
+Owner: Dimi Paun. Reconciled 2026-12-23 against `af605ab4a2`.
 
 The orchestrator recovers from outages by itself, never waits in silence, lands ready pull requests, and moves the others forward.
 
