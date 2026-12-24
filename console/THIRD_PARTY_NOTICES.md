@@ -1306,13 +1306,13 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 ```
 
-## semver 7.7.4 -- ISC License
+## semver 7.8.6 -- ISC License
 
 One of the fifteen packages in `electron-updater` 6.8.11's tree, pinned in `package-lock.json`
 and packed beside it.
 
-Its source is the `semver@7.7.4` package from the npm registry
-(https://registry.npmjs.org/semver/-/semver-7.7.4.tgz), whose repository is
+Its source is the `semver@7.8.6` package from the npm registry
+(https://registry.npmjs.org/semver/-/semver-7.8.6.tgz), whose repository is
 https://github.com/npm/node-semver.git. The licence text below is copied verbatim from that
 package's `LICENSE`.
 

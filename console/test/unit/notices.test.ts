@@ -230,12 +230,10 @@ describe('the notices file lists what ships, for every platform', () => {
     expect(shipped.length).toBeGreaterThan(25)
     expect(shipped).toContain(pinned('electron-updater'))
     expect(shipped).toContain(pinned('@sentry/electron'))
-    // `semver` is the case that says the walk **resolves** rather than lists:
-    // the copy that ships is the one nested under `electron-updater` (7.7.4),
-    // not the tree root's (7.8.5) which only a development dependency needs, and
-    // a notices heading names the version that ships.
-    expect(shipped).toContain('semver 7.7.4')
-    expect(shipped).not.toContain('semver 7.8.5')
+    // `semver` ships in the one copy package.json's `overrides` holds it to
+    // (GHSA-rfgr-cjwv-66j6): `electron-updater`'s own range is still the
+    // vulnerable `~7.7.3`, so losing the override would ship that again.
+    expect(shipped.filter((one) => one.startsWith('semver '))).toEqual(['semver 7.8.6'])
   })
 
   it('names what the build-time trees leave out, and only that', () => {
