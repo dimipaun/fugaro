@@ -435,19 +435,55 @@ repos:
   acme/api: {}
 `
 	e.lc = parseLocalConfig(t, local)
+	e.r.holdEarly = true // as update does before its reporter opens
 	convergeTail(t, e, path, nil)
 	got := out.String()
-	if !strings.Contains(got, "fugaro accounts add --shared") {
-		t.Errorf("the migration wrote no table for a repository no account serves and does not name the command that adds one:\n%s", got)
+	if strings.Contains(got, "no account serves") {
+		t.Errorf("the screen says it above the plan too, not only under To do:\n%s", got)
 	}
-	if n := strings.Count(got, "no account serves"); n != 1 {
-		t.Errorf("the migration says no account serves the repository %d times, want exactly one line:\n%s", n, got)
+	if want := fmt.Sprintf(routingNoAccountWarn, "acme/api"); !slices.Contains(e.r.res.Warnings, want) {
+		t.Errorf("the --json warnings lack %q: %q", want, e.r.res.Warnings)
+	}
+	var logged []byte
+	for _, l := range e.r.early {
+		logged = append(logged, l.p...)
+	}
+	if !strings.Contains(string(logged), "no account serves the calls of acme/api") {
+		t.Errorf("the run's log lacks the warning:\n%s", logged)
 	}
 	if want := fmt.Sprintf(routingNoAccountTodo, "acme/api"); !slices.Contains(e.r.owed, want) {
 		t.Errorf("the To do list lacks %q: %q", want, e.r.owed)
 	}
 	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
 		t.Errorf("the migration wrote a table with no account to serve it: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateNoAccountToDoNamesThreeRepositories: the To do line names three
+// and counts the rest; --json names them all.
+func TestUpdateNoAccountToDoNamesThreeRepositories(t *testing.T) {
+	e, path, _ := routingMigrateRig(t, routingMigrateNoModelYAML)
+	local := `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+repos:
+  acme/api: {}
+`
+	for _, name := range []string{"b", "c", "d"} {
+		enrollRepo(t, "aurora", "acme/"+name)
+		origin := "https://github.com/acme/" + name + ".git"
+		checkoutsRemember(t, "aurora", checkoutsAt(t, filepath.Join(t.TempDir(), name), routingMigrateNoModelYAML, origin), origin)
+		local += "  acme/" + name + ": {}\n"
+	}
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	if want := fmt.Sprintf(routingNoAccountTodo, "acme/api, acme/b, acme/c and 1 more"); !slices.Contains(e.r.owed, want) {
+		t.Errorf("the To do list lacks %q: %q", want, e.r.owed)
+	}
+	if want := fmt.Sprintf(routingNoAccountWarn, "acme/api, acme/b, acme/c, acme/d"); !slices.Contains(e.r.res.Warnings, want) {
+		t.Errorf("the --json warnings lack %q: %q", want, e.r.res.Warnings)
 	}
 }
 
@@ -500,8 +536,8 @@ repos:
 	e.lc = parseLocalConfig(t, local)
 	convergeTail(t, e, path, nil)
 	got := out.String()
-	if !strings.Contains(got, "no account serves the calls of acme/api") {
-		t.Errorf("the repository this machine read and no account serves is not named, because another repository's file was not here:\n%s", got)
+	if want := fmt.Sprintf(routingNoAccountTodo, "acme/api"); !slices.Contains(e.r.owed, want) {
+		t.Errorf("the repository this machine read and no account serves is not named, because another repository's file was not here: %q", e.r.owed)
 	}
 	if !strings.Contains(got, "no checkout of acme/other is here") {
 		t.Errorf("the repository this machine holds no checkout of is not named:\n%s", got)

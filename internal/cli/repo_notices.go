@@ -166,11 +166,15 @@ func (e *initEngine) oweRepoLines(lines []initflow.RepoLine) {
 		return
 	}
 	for _, edit := range edits {
-		names := repos[edit]
-		who := strings.Join(names[:min(len(names), 3)], ", ")
-		if n := len(names) - 3; n > 0 {
-			who += fmt.Sprintf(" and %d more", n)
-		}
-		e.r.owe(who + ": " + edit)
+		e.r.owe(upToThree(repos[edit]) + ": " + edit)
 	}
+}
+
+// upToThree is the repositories one To do item names (docs/update-summary R2).
+func upToThree(names []string) string {
+	s := strings.Join(names[:min(len(names), 3)], ", ")
+	if n := len(names) - 3; n > 0 {
+		s += fmt.Sprintf(" and %d more", n)
+	}
+	return s
 }
