@@ -15,7 +15,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
-	"github.com/dimipaun/fugaro/internal/testreg"
 )
 
 // What one read of an artifact may cost. An artifact is written by whatever
@@ -54,8 +53,6 @@ type Actions struct {
 	download *http.Client // never follows a redirect
 }
 
-var _ testreg.CIRuns = (*Actions)(nil)
-
 // NewActions returns a reader for o.
 func NewActions(o ActionsOptions) (*Actions, error) {
 	if o.Owner == "" || o.Repo == "" || o.Token == nil {
@@ -93,15 +90,15 @@ func (a *Actions) path(suffix string) string {
 }
 
 // Runs implements testreg.CIRuns, newest first within each of
-// testreg.FullEvents. Other events are not asked for, so a fork's runs do not
+// gitprov.FullCIEvents. Other events are not asked for, so a fork's runs do not
 // use up the cap.
-func (a *Actions) Runs(ctx context.Context, workflow, branch string) ([]testreg.CIRun, error) {
+func (a *Actions) Runs(ctx context.Context, workflow, branch string) ([]gitprov.CIRun, error) {
 	// PathEscape leaves dots, and a ".." segment would name another endpoint.
 	if workflow == "" || workflow == "." || workflow == ".." || branch == "" {
 		return nil, errors.New("listing CI runs: a workflow and a branch are required")
 	}
-	var out []testreg.CIRun
-	for _, event := range testreg.FullEvents {
+	var out []gitprov.CIRun
+	for _, event := range gitprov.FullCIEvents {
 		runs, err := a.eventRuns(ctx, workflow, branch, event)
 		if err != nil {
 			return nil, fmt.Errorf("listing the runs of workflow %q: %w", workflow, err)
@@ -111,10 +108,10 @@ func (a *Actions) Runs(ctx context.Context, workflow, branch string) ([]testreg.
 	return out, nil
 }
 
-func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string) ([]testreg.CIRun, error) {
+func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string) ([]gitprov.CIRun, error) {
 	q := url.Values{"branch": {branch}, "event": {event}, "status": {"completed"}, "per_page": {fmt.Sprint(actionsPageSize)}}
 	next := a.path("/workflows/" + url.PathEscape(workflow) + "/runs?" + q.Encode())
-	var out []testreg.CIRun
+	var out []gitprov.CIRun
 	// shortcut: only the newest 300 runs of an event are listed; older history
 	// is not read.
 	for page := 0; next != "" && page < actionsMaxPages; page++ {
@@ -141,7 +138,7 @@ func (a *Actions) eventRuns(ctx context.Context, workflow, branch, event string)
 			}
 			// A deleted fork has no head repository: HeadRepo stays empty,
 			// which is never this repository.
-			out = append(out, testreg.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, At: r.At})
+			out = append(out, gitprov.CIRun{ID: r.ID, SHA: r.SHA, HeadRepo: r.HeadRepository.FullName, Event: r.Event, At: r.At})
 		}
 	}
 	return out, nil
@@ -156,18 +153,18 @@ type artifactRef struct {
 
 // Artifacts implements testreg.CIRuns. Any artifact past a bound fails the
 // whole read: part of a run's results must not pass for all of them. An error
-// that would come back wraps testreg.ErrBadArtifact.
-func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]testreg.Artifact, error) {
+// that would come back wraps gitprov.ErrBadArtifact.
+func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]gitprov.CIArtifact, error) {
 	refs, err := a.listArtifacts(ctx, run, prefix)
 	if err != nil {
 		return nil, fmt.Errorf("listing the artifacts of run %d: %w", run, err)
 	}
 	downloadLeft, unzippedLeft := int64(maxDownloadBytes), int64(maxUnzippedBytes)
-	var out []testreg.Artifact
+	var out []gitprov.CIArtifact
 	for _, ref := range refs {
 		limit := min(downloadLeft, maxZipBytes)
 		if ref.Size > limit {
-			return nil, fmt.Errorf("artifact %d of run %d: %w: %d bytes is over the download limit", ref.ID, run, testreg.ErrBadArtifact, ref.Size)
+			return nil, fmt.Errorf("artifact %d of run %d: %w: %d bytes is over the download limit", ref.ID, run, gitprov.ErrBadArtifact, ref.Size)
 		}
 		data, err := a.fetch(ctx, ref.ID, limit)
 		if err != nil {
@@ -176,10 +173,10 @@ func (a *Actions) Artifacts(ctx context.Context, run int64, prefix string) ([]te
 		downloadLeft -= int64(len(data))
 		files, n, err := unzip(data, unzippedLeft)
 		if err != nil {
-			return nil, fmt.Errorf("artifact %d of run %d: %w: %w", ref.ID, run, testreg.ErrBadArtifact, err)
+			return nil, fmt.Errorf("artifact %d of run %d: %w: %w", ref.ID, run, gitprov.ErrBadArtifact, err)
 		}
 		unzippedLeft -= n
-		out = append(out, testreg.Artifact{Name: ref.Name, Files: files})
+		out = append(out, gitprov.CIArtifact{Name: ref.Name, Files: files})
 	}
 	return out, nil
 }
@@ -190,7 +187,7 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 	expired := false
 	for page := 0; next != ""; page++ {
 		if page == actionsMaxPages {
-			return nil, fmt.Errorf("%w: too many pages of artifacts", testreg.ErrBadArtifact)
+			return nil, fmt.Errorf("%w: too many pages of artifacts", gitprov.ErrBadArtifact)
 		}
 		var reply struct {
 			Artifacts []artifactRef `json:"artifacts"`
@@ -208,7 +205,7 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 				continue
 			}
 			if len(out) == maxArtifacts {
-				return nil, fmt.Errorf("%w: more than %d artifacts", testreg.ErrBadArtifact, maxArtifacts)
+				return nil, fmt.Errorf("%w: more than %d artifacts", gitprov.ErrBadArtifact, maxArtifacts)
 			}
 			out = append(out, r)
 		}
@@ -216,7 +213,7 @@ func (a *Actions) listArtifacts(ctx context.Context, run int64, prefix string) (
 	// What is left of a run is not a full one. With all of it expired there is
 	// nothing to read, which is no error.
 	if expired && len(out) > 0 {
-		return nil, fmt.Errorf("%w: some of its artifacts expired", testreg.ErrBadArtifact)
+		return nil, fmt.Errorf("%w: some of its artifacts expired", gitprov.ErrBadArtifact)
 	}
 	return out, nil
 }
@@ -240,7 +237,7 @@ func (a *Actions) fetch(ctx context.Context, id, limit int64) ([]byte, error) {
 	resp.Body.Close()
 	// The listing just worked, so the artifact is gone for good.
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return nil, fmt.Errorf("%w: HTTP %d", testreg.ErrBadArtifact, resp.StatusCode)
+		return nil, fmt.Errorf("%w: HTTP %d", gitprov.ErrBadArtifact, resp.StatusCode)
 	}
 	if resp.StatusCode < 300 || resp.StatusCode > 399 {
 		return nil, fmt.Errorf("HTTP %d, not a redirect to the file", resp.StatusCode)
@@ -266,7 +263,7 @@ func (a *Actions) fetch(ctx context.Context, id, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("reading the file: %w", err)
 	}
 	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%w: over the download limit", testreg.ErrBadArtifact)
+		return nil, fmt.Errorf("%w: over the download limit", gitprov.ErrBadArtifact)
 	}
 	return data, nil
 }

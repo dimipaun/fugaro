@@ -1017,7 +1017,7 @@ func TestAManagedAgentSessionCreatesTheFirestoreLocation(t *testing.T) {
 // list, a collection list), which is an error the run tolerates and carries on
 // from (init_firebase.go). The answer it would take from that plan is false,
 // and false is the last thing the tfvars may say for an installation that
-// already has the eleven indexes: the module's for_each would be empty and the
+// already has the indexes: the module's for_each would be empty and the
 // apply would plan their destruction. The state is what says the installation
 // has them (runIndexIndexesManaged).
 //

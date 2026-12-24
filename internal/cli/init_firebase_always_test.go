@@ -433,14 +433,14 @@ func convergedFirebase(t *testing.T, r *fbRig) {
 }
 
 // TestAPlainUpdateCreatesTheRunIndexesOfAConvergedInstallation is RI2 at the
-// door the release note names. The eleven composite indexes of the run index
+// door the release note names. The composite indexes of the run index
 // are the Firebase root's — no job and no other root creates them (F10) — and a
 // plain `fugaro update` has skipped that root on every installation whose
 // config records the budget database since AB7 (F34). The skip is the stage's
 // own check, and it holds only while the root's state already carries one of
 // them: this installation's does not, so one plain update is what applies the
 // root that creates them, with the gate the module needs (the database is
-// there, so its for_each is the eleven and not an empty set).
+// there, so its for_each is every index and not an empty set).
 //
 // Red before the check read the state: the run ended with the Firebase stage
 // skipped, "the project config already records the budget database", and no
@@ -456,7 +456,7 @@ func TestAPlainUpdateCreatesTheRunIndexesOfAConvergedInstallation(t *testing.T) 
 	convergedFirebase(t, r)
 	mayCreate(t, r)
 	// The state manages nothing of the run index, and the plan the apply is made
-	// from is a create in that root. The eleven themselves are the module's and
+	// from is a create in that root. The indexes themselves are the module's and
 	// are pinned by the terraform-tagged TestFirebaseModulePlansRunIndexes: what
 	// this test is about is that a plain update reaches the root at all.
 	r.fbPlan(t, nil, nil, nil)
@@ -555,7 +555,7 @@ func TestAConvergedInstallationWithTheIndexesSkipsTheStage(t *testing.T) {
 
 // TestAConvergedInstallationMissingOneIndexRunsTheStage is the row a later
 // release adds. The indexes are a closed set the module declares, and an
-// installation whose state carries ten of the eleven is NOT one whose update
+// installation whose state carries all of them but one is NOT one whose update
 // may skip that root: the row it lacks would never reach it, and the query that
 // needs it would be refused for ever — which is the one thing `fugaro update`
 // may not be. The stage therefore runs, exactly as it does for an installation
@@ -563,7 +563,7 @@ func TestAConvergedInstallationWithTheIndexesSkipsTheStage(t *testing.T) {
 //
 // Red before the skip asked which of them the state carries (it asked whether
 // it carried any): the state's ten were read as an installation that has the
-// indexes, so the stage was skipped and the eleventh was never created.
+// indexes, so the stage was skipped and the last one was never created.
 func TestAConvergedInstallationMissingOneIndexRunsTheStage(t *testing.T) {
 	r := alwaysRig(t)
 	convergedFirebase(t, r)

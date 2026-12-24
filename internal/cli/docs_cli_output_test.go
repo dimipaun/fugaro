@@ -232,7 +232,7 @@ func docsPluginSection(t *testing.T, doc string) string {
 // it to rerun a command that already ran.
 func TestWorkingSkillPointsAtTheCommandLog(t *testing.T) {
 	skill := readDoc(t, "plugin/skills/working/SKILL.md")
-	want := "read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it"
+	want := "read its newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it"
 	if !strings.Contains(skill, want) {
 		t.Errorf("the working skill lost the command-log sentence: %q", want)
 	}

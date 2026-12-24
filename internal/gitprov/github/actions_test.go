@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/testreg"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 type fixedToken string
@@ -98,7 +98,7 @@ func TestActionsRunsArtifacts(t *testing.T) {
 func TestActionsRunsExpiredArtifacts(t *testing.T) {
 	const expired = `{"id":3,"name":"fugaro-junit-old","expired":true}`
 	a := actionsServer(t, strings.Replace(oneArtifact, "]}", ","+expired+"]}", 1), nil)
-	if _, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); !errors.Is(err, testreg.ErrBadArtifact) {
+	if _, err := a.Artifacts(context.Background(), 7, "fugaro-junit"); !errors.Is(err, gitprov.ErrBadArtifact) {
 		t.Errorf("some expired: %v", err)
 	}
 	a = actionsServer(t, `{"artifacts":[`+expired+`]}`, nil)
@@ -125,7 +125,7 @@ func TestActionsRunsHostileArtifacts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := actionsServer(t, oneArtifact, blob).Artifacts(context.Background(), 7, "fugaro-junit")
-			if !errors.Is(err, testreg.ErrBadArtifact) || got != nil {
+			if !errors.Is(err, gitprov.ErrBadArtifact) || got != nil {
 				t.Fatalf("not refused as bad: %d artifacts, %v", len(got), err)
 			}
 			if strings.Contains(err.Error(), "sig=") {

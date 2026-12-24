@@ -49,7 +49,7 @@ type egressHarness struct {
 // seams; a nil seam keeps the default.
 func startTestEgress(t *testing.T, allow []string, readTimeout time.Duration, resolve func(context.Context, string) ([]net.IP, error), dial func(context.Context, string, string) (net.Conn, error)) *egressHarness {
 	t.Helper()
-	socket := filepath.Join(t.TempDir(), egressSocketName)
+	socket := filepath.Join(socketDir(t), egressSocketName)
 	ctx, cancel := context.WithCancel(context.Background())
 	e, err := newEgress(ctx, socket, allow)
 	if err != nil {
@@ -431,7 +431,7 @@ func localEgress(t *testing.T, dockerLocal bool, addr string) string {
 	t.Cleanup(func() { egressHostResolve = old })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	e, err := newEgress(ctx, filepath.Join(t.TempDir(), egressSocketName), []string{"listed.example"})
+	e, err := newEgress(ctx, filepath.Join(socketDir(t), egressSocketName), []string{"listed.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
