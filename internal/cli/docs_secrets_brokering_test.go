@@ -493,7 +493,7 @@ func TestDocsCheck196IsRegistered(t *testing.T) {
 // a `## Check 193:` section below it. A row without its section is a promise of
 // steps that are not written, and a section without its row is a check nothing
 // points at. The section says four things a reader needs and cannot infer: the
-// check is **NOT RUN** (the owner runs it in B2.6), no agent runs any step of
+// check is the owner's run of 2026-12-24, no agent runs any step of
 // it, the owner's own steps are in the work's own file rather than in the
 // register, and it is ONE pass — one command, no mode, no `--after-flip` — so a
 // section that named a second mode, or a mode at all, would point at a step that
@@ -516,8 +516,8 @@ func TestDocsCheck193IsRegistered(t *testing.T) {
 	}
 	flat := strings.ToLower(flattenDoc(section))
 	for _, want := range []string{
-		// The banner, before either run of it: nothing has measured S2 yet.
-		"**not run",
+		// The owner's recorded result.
+		"**run 2026-12-24: pass",
 		// The register's own rule for an owner-run check: no agent runs any step
 		// of it, and the text has to say so.
 		"no agent runs any step of it",
@@ -532,7 +532,7 @@ func TestDocsCheck193IsRegistered(t *testing.T) {
 		"never a provider's key",
 	} {
 		if !strings.Contains(flat, want) {
-			t.Errorf("Check 193's section does not say %q: the check is owner-run, not yet run, its steps are the work's own file, it is one pass with one command, and a provider's key on a Claude call is the rule it exists for — a section that leaves any of them out reads as something an agent did, or as a check with a mode it no longer has", want)
+			t.Errorf("Check 193's section does not say %q: the check is owner-run and passed, its steps are the work's own file, it is one pass with one command, and a provider's key on a Claude call is the rule it exists for — a section that leaves any of them out reads as something an agent did, or as a check with a mode it no longer has", want)
 		}
 	}
 }
