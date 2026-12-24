@@ -37,15 +37,19 @@ if ! gcloud storage cat "gs://fugaro-runs-$GCP/runs/$RUN/tests.json" --project="
 else
   python3 - "$SCRATCH/show.json" "$SCRATCH/tests.json" >"$SCRATCH/rows" <<'PY' || stop "the run's record or tests.json of $RUN could not be read"
 import json, sys
-verifies = [v for v in json.load(open(sys.argv[1])).get("verify") or []
-            if v.get("runner") and v.get("test_selection") and not v.get("rerun")]
+selected = [v for v in json.load(open(sys.argv[1])).get("verify") or []
+            if v.get("runner") and v.get("test_selection")]
+verifies = [v for v in selected if not v.get("rerun")]
 tests = json.load(open(sys.argv[2]))
 covered = any(v["test_selection"].get("covered") for v in verifies)
 for name, budget, at_end in (("loop", 600, False), ("end", 1800, True)):
     n = sum(bool(v["test_selection"].get("end")) == at_end for v in verifies)
+    cut = sum(bool(v.get("timed_out")) for v in selected if bool(v["test_selection"].get("end")) == at_end)
     split = tests.get(name) or {}
     spent, compiled = split.get("seconds") or 0, split.get("compile_seconds") or 0
-    if n == 0 and at_end and covered:
+    if cut and (n == 0 or spent / n <= budget):
+        print(f"{name}|UNVERIFIED|{cut} verify(s) timed out, so the {spent:.0f}s of test time is not all of it")
+    elif n == 0 and at_end and covered:
         print("end|PASS|skipped: the loop had passed its whole list on that commit")
     elif n == 0 or spent <= 0:
         print(f"{name}|UNVERIFIED|{n} selected verify(s) and {spent:.0f}s of test time: nothing to measure")
