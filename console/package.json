@@ -150,5 +150,9 @@
   "dependencies": {
     "@sentry/electron": "8.5.0",
     "electron-updater": "6.8.11"
+  },
+  "overrides": {
+    "semver@^7.0.0": "7.8.6",
+    "tar": "8.2.0"
   }
 }
