@@ -59,6 +59,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/personid.go",
           "internal/cli/reviewverify.go",
           "internal/cli/catalog_provider.go",
           "internal/cli/update_repos_read.go",
@@ -130,7 +131,8 @@
         "prediction": true,
         "paths": [
           "docs/releases/*.md",
-          "docs/gcp-live-checklist.md"
+          "docs/gcp-live-checklist.md",
+          "website/data/release-summaries.yaml"
         ]
       }
     }
