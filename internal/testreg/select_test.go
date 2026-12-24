@@ -101,12 +101,12 @@ func TestSelectOrder(t *testing.T) {
 func TestSelectBudget(t *testing.T) {
 	root := checkout(t, "e_test.go", "a_test.go", "b_test.go", "c_test.go", "forged_test.go", "free_test.go", "new_test.go")
 	sel := run(t, answering(map[string]float64{
-		"a_test.go": 0.9, "b_test.go": 0.8, "c_test.go": 0.1, "forged_test.go": 1, "free_test.go": 0.2, "new_test.go": 0.05,
+		"a_test.go": 0.9, "b_test.go": 0.8, "c_test.go": 0.01, "forged_test.go": 1, "free_test.go": 0.2, "new_test.go": 0.05,
 	}), Request{
 		Dir: root, Changed: []string{"e_test.go"},
 		LoopBudget: 100 * time.Second, FinalBudget: 250 * time.Second,
 		Registry: Registry{Files: map[string]Entry{
-			// Over both budgets, and flaky: rule 1 takes it anyway.
+			// Flaky: rule 1 takes it anyway.
 			"e_test.go":      {Durations: []float64{90}, FlakyMarks: []bool{true}},
 			"a_test.go":      took(5),
 			"b_test.go":      took(50),
@@ -115,20 +115,51 @@ func TestSelectBudget(t *testing.T) {
 			"free_test.go":   took(1e-12),
 		}},
 	})
-	// b does not fit after e and a, and is skipped, not a stop.
+	// b ranks above c and does not fit: it is skipped, and c is still taken.
 	if got, want := paths(sel.Loop), []string{"e_test.go", "free_test.go", "a_test.go", "c_test.go"}; !slices.Equal(got, want) {
 		t.Errorf("loop = %v, want %v", got, want)
 	}
 	// The end is the loop plus further fill: new costs the median.
-	if got, want := paths(sel.End), append(paths(sel.Loop), "b_test.go", "forged_test.go"); !slices.Equal(got, want) {
+	if got, want := paths(sel.End), append(paths(sel.Loop), "b_test.go", "new_test.go"); !slices.Equal(got, want) {
 		t.Errorf("end = %v, want %v", got, want)
 	}
 	if s := sel.End[1].Seconds; s != minSeconds {
 		t.Errorf("free costs %v", s)
 	}
-	// A forged duration costs a loop budget at most, so it can still be run.
-	if s := sel.End[len(sel.End)-1].Seconds; s != 100 {
-		t.Errorf("forged costs %v", s)
+}
+
+func TestSelectSlowFiles(t *testing.T) {
+	files := []string{"e_test.go", "x.go"}
+	reg := Registry{Files: map[string]Entry{"e_test.go": took(1000), "s_test.go": took(100)}}
+	likely := map[string]float64{"s_test.go": 1}
+	for i := range 20 {
+		f := "f" + strconv.Itoa(i) + "_test.go"
+		files = append(files, f)
+		reg.Files[f], likely[f] = took(1200), 1
+	}
+	sel := run(t, answering(likely), Request{
+		Dir: checkout(t, append(files, "s_test.go")...), Changed: []string{"e_test.go"}, Registry: reg,
+		LoopBudget: 100 * time.Second, FinalBudget: 250 * time.Second,
+	})
+	// The changed file is charged a loop budget, leaving the end room for s;
+	// none of the 1200s files fits.
+	if got := paths(sel.End); !slices.Equal(got, []string{"e_test.go", "s_test.go"}) || sel.End[0].Seconds != 1000 {
+		t.Errorf("end = %v", sel.End)
+	}
+}
+
+func TestSelectNamedSource(t *testing.T) {
+	root := checkout(t, "a/x.py", "a/test_x.py", "b/test_past.py")
+	sel := run(t, nil, Request{
+		Dir: root, Changed: []string{"a/x.py"}, LoopBudget: time.Hour, FinalBudget: time.Hour,
+		// A report's file= put the source itself in the registry.
+		Registry: Registry{Files: map[string]Entry{
+			"a/x.py":         took(1),
+			"b/test_past.py": {LastFailure: &Failure{Changed: []string{"a/x.py"}}},
+		}},
+	})
+	if got, want := paths(sel.Loop), []string{"a/x.py", "a/test_x.py", "b/test_past.py"}; !slices.Equal(got, want) {
+		t.Errorf("loop = %v, want %v", got, want)
 	}
 }
 

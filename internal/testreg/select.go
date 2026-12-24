@@ -23,6 +23,8 @@ const (
 	defaultSeconds = 5.0
 	// minSeconds keeps a reported duration from making a file free.
 	minSeconds = 0.1
+	// maxSeconds only keeps sums of reported durations finite.
+	maxSeconds = 1e9
 	// batchSize is the files one model call ranks (D5014).
 	batchSize = 200
 	// maxBatches bounds a selection's cost.
@@ -30,10 +32,10 @@ const (
 	// needs more than 2000 files looked at.
 	maxBatches = 10
 
-	maxBrief   = 8 << 10
-	maxChanged = 500
-	maxNames   = 30
-	maxText    = 200
+	maxBrief         = 8 << 10
+	maxPromptChanged = 500
+	maxNames         = 30
+	maxText          = 200
 )
 
 // Budgeted is the Selector of spec section 2. A nil Model selects by rules 1-3.
@@ -52,7 +54,7 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 		return Selection{}, err
 	}
 	sel := Selection{Total: len(files)}
-	cost := costs(req.Registry, req.LoopBudget)
+	cost := costs(req.Registry)
 
 	var rules [4][]candidate
 	taken := map[string]bool{}
@@ -68,9 +70,9 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 	for _, c := range req.Changed {
 		c = path.Clean(c)
 		changed = append(changed, c)
-		if files[c] {
-			take(1, c, 1, "changed by this run")
-		} else if !isTestFile(c) {
+		take(1, c, 1, "changed by this run")
+		// A source the registry or a report names is in files, and still a source.
+		if !isTestFile(c) {
 			sources = append(sources, c)
 		}
 	}
@@ -126,7 +128,9 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 	used := 0.0
 	for _, c := range rules[0] {
 		sel.Loop = append(sel.Loop, c.Pick)
-		used += c.Seconds
+		// Charged a loop budget at most: one slow or forged file must not
+		// starve the end list.
+		used += min(c.Seconds, max(req.LoopBudget.Seconds(), minSeconds))
 	}
 	ranked := slices.Concat(rules[1], rules[2], rules[3])
 	in := map[string]bool{}
@@ -182,7 +186,7 @@ const rankSystem = preamble + `Answer with only {"picks":[{"path":"...","likelih
 // rank walks the tree: with more files than one call takes, the model first
 // opens directories, then ranks their files a batch at a time.
 func (b Budgeted) rank(ctx context.Context, req Request, changed, files []string) (picks []modelPick, cost float64, err error) {
-	prompt := modelPrompt{Brief: truncate(req.Brief, maxBrief), Changed: changed[:min(len(changed), maxChanged)]}
+	prompt := modelPrompt{Brief: truncate(req.Brief, maxBrief), Changed: changed[:min(len(changed), maxPromptChanged)]}
 	ask := func(system string, p modelPrompt, answer any) error {
 		data, err := json.Marshal(p)
 		if err != nil {
@@ -363,10 +367,8 @@ func subject(p string) string {
 }
 
 // costs estimates a file's seconds: its median, else the repository's, else 5s.
-// Durations come from reports the agent can write, so one is never below
-// minSeconds nor above the loop budget: neither free nor unaffordable.
-func costs(reg Registry, loop time.Duration) func(string) float64 {
-	upper := max(loop.Seconds(), minSeconds)
+// Durations come from reports the agent can write, so none is below minSeconds.
+func costs(reg Registry) func(string) float64 {
 	median := func(v []float64) (float64, bool) {
 		v = slices.DeleteFunc(slices.Clone(v), func(s float64) bool { return !(s > 0) })
 		if len(v) == 0 {
@@ -375,7 +377,7 @@ func costs(reg Registry, loop time.Duration) func(string) float64 {
 		slices.Sort(v)
 		// Halved before adding: two huge samples would sum to infinity.
 		m := v[(len(v)-1)/2]/2 + v[len(v)/2]/2
-		return min(max(m, minSeconds), upper), true
+		return min(max(m, minSeconds), maxSeconds), true
 	}
 	known := map[string]float64{}
 	for f, e := range reg.Files {
@@ -385,7 +387,7 @@ func costs(reg Registry, loop time.Duration) func(string) float64 {
 	}
 	fallback, ok := median(slices.Collect(maps.Values(known)))
 	if !ok {
-		fallback = min(defaultSeconds, upper)
+		fallback = defaultSeconds
 	}
 	return func(f string) float64 {
 		if m, ok := known[f]; ok {
