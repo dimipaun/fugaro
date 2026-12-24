@@ -106,7 +106,8 @@ value is stored project-wide as a new version of the secret the name derives
 key), the account's broken mark is cleared, and the publisher, the job set and
 this checkout's repository root are converged — the same stages fugaro update
 runs, invoked here rather than forked. It ends on the line that says what is
-left, which is a fugaro run and never an update.
+left: a fugaro run, or fugaro update where converging the installation would
+remove something, which this command never does.
 
 --claude runs Anthropic's own claude setup-token on your own terminal first,
 so the login is the one you would have run yourself: it gets your stdin, stdout

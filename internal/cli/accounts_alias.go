@@ -408,6 +408,16 @@ func (o *initOptions) ownerHand() bool {
 	return o.door == accountsAliasDoor || o.door == accountsSwitchDoor
 }
 
+// leavesRemovals is whether this run leaves every removal of the installation
+// root to `fugaro update`: an accounts command never destroys (D5030).
+func (o *initOptions) leavesRemovals() bool {
+	switch o.door {
+	case accountsAddDoor, accountsRmDoor, accountsAliasDoor, accountsSwitchDoor:
+		return true
+	}
+	return false
+}
+
 // accountsAliasConverge is the publish and the deploy, through `accounts add`'s
 // own runner over the registered stages (accountsAddRunStages): the node has to
 // carry the account the keys now resolve to, and the job set has to mount that
@@ -415,7 +425,7 @@ func (o *initOptions) ownerHand() bool {
 func accountsAliasConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, wrote, before []byte, path, alias, target string, removing bool) error {
 	run := stepRunFor(cmd, accountsAliasLogName(removing), cmd.ErrOrStderr())
 	defer run.close()
-	stages, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsAliasDoor)
+	stages, held, err := accountsAddRunStages(ctx, cmd, run, after, path, wrote, before, accountsAliasDoor)
 	if err != nil {
 		return err
 	}
@@ -424,7 +434,7 @@ func accountsAliasConverge(ctx context.Context, cmd *cobra.Command, after *local
 	// nothing left to run, and a line claiming a member the node does not carry
 	// would be the one sentence it may not print.
 	members, why := accountsAliasNode(ctx, after)
-	accountsAliasReport(cmd, stages, alias, target, removing, members, why)
+	accountsAliasReport(cmd, stages, alias, target, removing, members, why, held)
 	return nil
 }
 
@@ -452,12 +462,12 @@ func accountsAliasNode(ctx context.Context, lc *localcfg.Config) (map[string]str
 
 // accountsAliasReport is the command's answer: the entry that moved, the
 // members the node now carries, and the one line that says what is left — which
-// is nothing.
+// is nothing, or `fugaro update` where the fence held.
 //
 // target is the account the alias stood for, which the removal reads before the
 // edit: the block no longer holds it once the file is written, and the closing
 // line is about that account, not about the alias name.
-func accountsAliasReport(cmd *cobra.Command, stages map[string]initflow.StageResult, alias, target string, removed bool, members map[string]string, why string) {
+func accountsAliasReport(cmd *cobra.Command, stages map[string]initflow.StageResult, alias, target string, removed bool, members map[string]string, why string, held bool) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
@@ -468,6 +478,10 @@ func accountsAliasReport(cmd *cobra.Command, stages map[string]initflow.StageRes
 		row("alias", alias, "claude_account_aliases."+pluginwire.Printable(alias)+" = "+pluginwire.Printable(target))
 	}
 	row("publish", "policy node", accountsAliasPublishLine(stages[initflow.Policy], members, why))
+	if held {
+		fmt.Fprintln(w, accountsUpdateLeftLine)
+		return
+	}
 	fmt.Fprintln(w, accountsAliasLastLine(alias, target, removed))
 }
 
