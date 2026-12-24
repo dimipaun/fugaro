@@ -52,6 +52,12 @@ func TestPrintedPlanTakesTheSpinnerDown(t *testing.T) {
 			s := newVersionStampStage(stampEngine(t, r, &initOptions{door: updateDoor.name, yes: true}))
 			return s.e.r, s
 		}},
+		{"image map retire", func(t *testing.T) (*initRun, planner) {
+			rg := newMapRetireRig(t)
+			e := rg.engine(t, &initOptions{yes: true})
+			rg.node(t, withBothMembers())
+			return e.r, newImageMapRetireStage(e)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			run, s := c.rig(t)
