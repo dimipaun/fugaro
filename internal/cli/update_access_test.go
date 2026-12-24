@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -340,6 +341,9 @@ func TestANamedListIsKeptOnAnEmptiedRoster(t *testing.T) {
 		if err != nil {
 			t.Fatalf("fugaro %v: %v\n%s", args, err, all)
 		}
+		if named := len(args) > 1; strings.Contains(all, "recorded this run's --operator/--admin lists") != named {
+			t.Errorf("fugaro %v: says the lists were recorded: %v, want %v", args, !named, named)
+		}
 		if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (admin)"}) {
 			t.Errorf("after fugaro %v the node holds %v, want the admin the first run named", args, got)
 		}
@@ -477,6 +481,120 @@ func TestAShortListNamesThoseThisMachineDoesNotKnow(t *testing.T) {
 	}
 	if strings.Contains(all, "leave out user:revoked") || strings.Contains(all, "lacks user:granted") {
 		t.Errorf("the run gives the wrong cause:\n%s", all)
+	}
+}
+
+// TestAFirstNamedPersonRevokedMidRunStaysRevoked: the run that records a
+// group-only installation's marker lands its flag too, and a revoke before the
+// root's next entry stands.
+func TestAFirstNamedPersonRevokedMidRunStaysRevoked(t *testing.T) {
+	const group, person = "group:eng@example.com", "user:new@example.com"
+	r, db := accessRig(t, []string{group}, []string{group}, []string{group}, []string{group})
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{person, group}, adminsChanged: true})
+	for _, step := range []func(context.Context) error{e.syncAccess, e.landFlagLists} {
+		if err := step(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{person + " (admin)"}) {
+		t.Fatalf("the node holds %v, want the person named", got)
+	}
+	db.Set(accesslib.PathNode, nil)
+	if _, admins, ok, err := e.deriveAccessAgain(t.Context()); err != nil || !ok || !slices.Equal(admins, []string{group}) {
+		t.Errorf("the next entry applies %v (%v, %v), want the group alone", admins, ok, err)
+	}
+}
+
+// TestARunWithNoRosterKeepsItsLists: a run that derived from no node, because
+// the outputs could not be read, does not start to when the marker appears.
+func TestARunWithNoRosterKeepsItsLists(t *testing.T) {
+	r, db := accessRig(t, nil, nil, nil, nil)
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
+	cl, err := newBudgetClient(t.Context(), db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.accessDB = cl
+	db.Set(accesslib.PathMigrated, true)
+	if _, _, ok, err := e.deriveAccessAgain(t.Context()); ok || err != nil {
+		t.Errorf("the run took an empty roster for its lists: %v, %v", ok, err)
+	}
+}
+
+// TestAGrantMadeBeforeTheListLandsIsNamed: the flags replace whoever was granted
+// after the root read the node, and the run says so.
+func TestAGrantMadeBeforeTheListLandsIsNamed(t *testing.T) {
+	root := projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	r, db := accessRig(t, nil, []string{root.User}, nil, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root))
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{root.User}, adminsChanged: true})
+	out := &syncBuf{}
+	e.r.w = out
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	db.Set(accesslib.PathNode, accessNodeDoc(root, projectGrant("user:late@example.com", accesslib.RoleAdmin), projectGrant("user:ops@example.com", accesslib.RoleOperator)))
+	if err := e.landFlagLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "leave out user:late@example.com as admin") || strings.Contains(got, "user:ops@example.com") {
+		t.Errorf("the run does not name exactly the person its list replaced:\n%s", got)
+	}
+}
+
+// TestAListWithNoRosterNamesInstalledGroups: with no roster to derive from the
+// outputs are read all the same, for the group only the installation holds.
+func TestAListWithNoRosterNamesInstalledGroups(t *testing.T) {
+	const group = "group:eng@example.com"
+	for name, unset := range map[string]func(*initEngine){
+		"plan only":  func(e *initEngine) { e.r.o.planOnly = true },
+		"no backend": func(e *initEngine) { e.lc.Budget = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := accessRig(t, nil, nil, nil, []string{group})
+			e := rigEngine(t, r, &initOptions{door: updateDoor.name, admins: []string{"user:new@example.com"}, adminsChanged: true})
+			unset(e)
+			out := &syncBuf{}
+			e.r.w = out
+			if err := e.syncAccess(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); !strings.Contains(got, "leave out "+group+" as admin") {
+				t.Errorf("the run does not name the installed group:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestARetryAppliesTheRosterOfNow: a member revoked while the installation step
+// waits for Google is not in the plan the retry applies.
+func TestARetryAppliesTheRosterOfNow(t *testing.T) {
+	noAgentSession(t)
+	noPropagationWaits(t)
+	fakeTerminal(t)
+	root, ops := projectGrant("user:root@example.com", accesslib.RoleAdmin), projectGrant("user:ops@example.com", accesslib.RoleOperator)
+	both := []string{ops.User, root.User}
+	r, db := accessRig(t, both, []string{root.User}, both, []string{root.User})
+	db.Set(accesslib.PathNode, accessNodeDoc(root, ops))
+	happyInstallation(t, r)
+	installationStateRead(r)
+	r.script["apply@installation"] = []any{map[string]any{"exit": 1, "stderr": theReported404s}, map[string]any{"exit": 1, "stderr": "Error: stop here"}}
+	r.save(t)
+	propagationSleep = func(context.Context, time.Duration) error {
+		db.Set(accesslib.PathNode, accessNodeDoc(root))
+		return nil
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	all := accessOut(out, errOut, err)
+	if err == nil || !strings.Contains(all, "retrying the installation step") {
+		t.Fatalf("the step was not retried: %v\n%s", err, all)
+	}
+	v := r.tfvars(t)
+	if got := members(v["launchers"]); !slices.Equal(got, []string{root.User}) {
+		t.Errorf("the retry applied the launchers %v, want the revoked member gone", got)
+	}
+	if got := members(v["launcher_accounts"]); !slices.Equal(got, []string{"root@example.com"}) {
+		t.Errorf("the retry applied the launcher accounts %v, want the revoked member gone", got)
 	}
 }
 

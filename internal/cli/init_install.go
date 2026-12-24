@@ -2081,7 +2081,17 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	// what the new plan holds and never the saved plan of the failed attempt.
 	// stop (the caller's own) is a cycle that ended without applying:
 	// --plan-only's two ways out, and the accounts commands' fence.
+	retrying := false
 	cycle := func(ctx context.Context) (*tf.Plan, error) {
+		if retrying {
+			// The wait is long enough for a revoke made elsewhere, and the
+			// tfvars hold the lists of before it.
+			var err error
+			if spec.Launchers, spec.Operators, err = r.rosterForRetry(ctx, wd, spec.Launchers, spec.Operators); err != nil {
+				return nil, err
+			}
+		}
+		retrying = true
 		changed, err := t.Plan(ctx, infra.PlanFile)
 		if err != nil {
 			return nil, remote(err)
@@ -2280,6 +2290,26 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		}
 	}
 	return outs, false, nil
+}
+
+// rosterForRetry derives the two lists again and puts them in the tfvars the
+// retry plans. The lists it was given come back when there is no roster to read.
+func (r *initRun) rosterForRetry(ctx context.Context, wd *infra.Workdir, launchers, operators []string) ([]string, []string, error) {
+	if r.accessDerive == nil {
+		return launchers, operators, nil
+	}
+	nowLaunchers, nowOperators, ok, err := r.accessDerive(ctx)
+	if err != nil || !ok {
+		return launchers, operators, err
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return nil, nil, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if vars, err = infra.SetRoster(vars, nowLaunchers, nowOperators); err != nil {
+		return nil, nil, userErr("setting the roster in the installation's %s: %v", infra.VarsFile, err)
+	}
+	return nowLaunchers, nowOperators, wd.WriteVars(vars)
 }
 
 // keepVoiceHop re-composes the voice hop's block in the installation root's

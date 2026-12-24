@@ -134,6 +134,8 @@ type cloudEnv struct {
 	// residentService, and launch_identity.go's serviceConfig, the one place
 	// they are read). nil on every other path, whose config is its own.
 	launchService *localcfg.Config
+	// noSlip is why this launch asks for no slip, empty on one that may.
+	noSlip string
 	// personResume is set by `fugaro resume` and nowhere else (resume.go): this
 	// launch is the pause's own launcher starting the run that continues it by
 	// hand. It decides two things and nothing more — the slip asks the manual

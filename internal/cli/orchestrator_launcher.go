@@ -695,9 +695,29 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	}
 	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
 	if err != nil {
-		return "", repoLaunchRefusal(spec, tagLaunchError(err))
+		return "", holdForPool(repoLaunchRefusal(spec, tagLaunchError(err)))
 	}
 	return res.RunID, nil
+}
+
+// holdForPool marks a pool or slip refusal as one that holds the launch until it
+// lifts (D5047): it is about the daemon's operator, never the item.
+func holdForPool(err error) error {
+	var none *noPoolError
+	var several *multiplePoolsError
+	var slip *noSlipError
+	var by string
+	switch {
+	case errors.As(err, &none):
+		by = "a pool of the operator's: fugaro accounts add"
+	case errors.As(err, &several):
+		by = "the operator's choice of pool: fugaro accounts pool designate NAME"
+	case errors.As(err, &slip):
+		by = "a slip: " + slip.cause
+	default:
+		return err
+	}
+	return &orchestrator.LaunchHeld{By: by, Err: err, CycleGoesOn: true}
 }
 
 // PinRef is orchestrator.RefPinner: `run --context`'s own resolution.
