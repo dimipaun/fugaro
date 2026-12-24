@@ -58,7 +58,7 @@ Approved with this document on 2026-12-24.
 - **R1.** The line before the step list is `Checking: <stage's display name>`, under `--plan-only` too.
 - **R2.** From the moment the reporter opens until the first stage starts, a step is always in flight. After that the screen is as today. While the migration waits for image builds, the text is `Building images`.
 - **R3.** An opener mints the person's token once per service address and shares it across the repositories it opens; its alternate and a failed mint are shared the same way. No token is kept past the opener, logged or written.
-- **R4.** `repofiles.Read` reads 8 repositories at a time and reports progress to an optional callback. **Amended after review (2026-12-24):** after a throttle the read goes on, as today, unless its caller asks it to stop, which only lift does. The spec's rule rested on not knowing the merged one (F8).
+- **R4.** `repofiles.Read` reads 8 repositories at a time and reports progress to an optional callback. **Amended after review, confirmed by the owner (2026-12-24):** after a throttle the read goes on, as today, unless its caller asks it to stop, which only lift does. The spec's rule rested on not knowing the merged one (F8).
 - **R5.** Every door but `update` (`setup`, `apply`, `project repos add`) draws what it draws today, the count included. Their reads get faster all the same.
 - **R6.** While `Reading the installation` is in flight, the count replaces its text and then gives it back. Anywhere else in `update`, a read that fetches two or more repositories opens its own step.
 
@@ -73,7 +73,7 @@ None.
 
 ## Open items
 
-- The owner confirms R4 as amended.
+None.
 
 ## UNVERIFIED
 
