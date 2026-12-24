@@ -436,5 +436,7 @@ func setCraftAccess(crafts *config.Crafts, craft, access string) {
 		crafts.SecurityReview.Access = access
 	case config.CraftMergeJudge:
 		crafts.MergeJudge.Access = access
+	case config.CraftTestSelector:
+		crafts.TestSelector.Access = access
 	}
 }

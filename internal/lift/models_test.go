@@ -23,6 +23,7 @@ var wantPorts = []struct{ key, label string }{
 	{"agent.crafts.review.model", "craft review"},
 	{"agent.crafts.security-review.model", "craft security-review"},
 	{"agent.crafts.senior-review.model", "craft senior-review"},
+	{"agent.crafts.test-selector.model", "craft test-selector"},
 	{"agent.levels.l1.model", "level l1"},
 	{"agent.levels.l2.model", "level l2"},
 	{"agent.levels.l3.model", "level l3"},

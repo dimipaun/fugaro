@@ -449,6 +449,18 @@ var jsonCases = map[string]jsonCase{
 			return []string{"models", "search", "deepseek"}
 		},
 	},
+	"orchestrator breaker reset": {
+		run: func(t *testing.T) []string {
+			newOrchestratorFixture(t)
+			return []string{"orchestrator", "breaker", "reset", "github"}
+		},
+	},
+	"orchestrator health": {
+		run: func(t *testing.T) []string {
+			newOrchestratorFixture(t)
+			return []string{"orchestrator", "health"}
+		},
+	},
 	"orchestrator compact": {
 		run: func(t *testing.T) []string {
 			f := newOrchestratorFixture(t)
@@ -876,6 +888,13 @@ var jsonCases = map[string]jsonCase{
 		run: func(t *testing.T) []string {
 			jsonCloud(t)
 			return []string{"stats", "runs", "--project", "aurora"}
+		},
+	},
+	"tests report": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"tests", "report", "--repo", "acme/app"}
 		},
 	},
 	"tell": {

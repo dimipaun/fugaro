@@ -292,6 +292,17 @@ func applyDefaults(c *Config) {
 			w.Checkout = CheckoutBaked
 		}
 		w.Rebuild = w.Rebuild.Defaults()
+		if s := w.TestSelection; s != nil {
+			if !s.LoopBudget.Set {
+				s.LoopBudget.Duration = DefaultTestLoopBudget
+				if s.FinalBudget.Set && s.FinalBudget.Duration > 0 {
+					s.LoopBudget.Duration = min(DefaultTestLoopBudget, s.FinalBudget.Duration)
+				}
+			}
+			if !s.FinalBudget.Set {
+				s.FinalBudget.Duration = max(DefaultTestFinalBudget, s.LoopBudget.Duration)
+			}
+		}
 		t := &w.Timeouts
 		if t.Total.Duration == 0 {
 			t.Total.Duration = 3 * time.Hour

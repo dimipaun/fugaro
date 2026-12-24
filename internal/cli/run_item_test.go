@@ -102,6 +102,13 @@ func TestARunLaunchRecordsAnItemWithTwoAttempts(t *testing.T) {
 		t.Fatalf("the project's orchestrator node holds %d work items after a launch, want the one the run is: %+v", len(s.WorkItems), s.WorkItems)
 	}
 	w := s.WorkItems[0]
+	// The launch logs its own lines, as the person's (SG4).
+	log, _ := json.Marshal(f.ledgerDB.Value(orchestratorPath(t, orchestrator.AuditNode)))
+	for _, want := range []string{`"actor":"person"`, "approved-a1-r", "running-a1-r"} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("the launch's audit log lacks %s: %s", want, log)
+		}
+	}
 	// The item is the run (D2702): its id is the run id, it is running because
 	// the run is, and the run id it carries is the one it was launched with.
 	if w.ID != runID {

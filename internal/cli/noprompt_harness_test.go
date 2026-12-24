@@ -216,7 +216,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// closed a session lands it and asks nothing (D1225 as amended 2026-11-29).
 	// The write's own sentence is the proof the fixture reached it rather than
 	// the revision refusal a document with no node to land on would meet.
-	"fugaro orchestrator answer": {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator answer":        {args: []string{"breaker-tripped-nope"}},
+	"fugaro orchestrator breaker reset": {args: []string{"github"}},
 	"fugaro orchestrator patch": {
 		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,
 		reaches: "wrote 1 op as a session",
@@ -686,6 +687,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro orchestrator ls":      "lists what this world's database and this machine's cache directory hold: no orchestrator node here, and the cache files are the machine's own",
 	"fugaro orchestrator compact": "reads project aurora's state node out of the fixture's database, which holds none yet, and finds nothing to drop",
 	"fugaro orchestrator state":   "reads project aurora's state node out of the fixture's database, which holds none yet, and prints what an empty state is",
+	"fugaro orchestrator health":  "reads project aurora's lease, health and state nodes out of the fixture's database, which holds none yet, and says the orchestrator is absent",
 	"fugaro orchestrator events":  "reads project aurora's audit node out of the fixture's database, which holds none yet: there are no events to print",
 	"fugaro orchestrator import":  "refuses its missing -f: a dump is one patch document, and the closed stdin is no document",
 	// The resident service's own entry point, hidden like the credentials
@@ -711,6 +713,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro pair ls":                  "prints the no-project-config refusal",
 	"fugaro plan graph":               "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":              "reads the repository's plan and stream files and reports what is missing",
+	"fugaro tests filter":             "reads the file FUGARO_TEST_SELECTION names, which this world does not set, and refuses naming it",
+	"fugaro tests report":             "prints the no-project-config refusal",
 	"fugaro project clone-url ls":     "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
 	"fugaro project lease":            "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project lease break":      "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
@@ -1173,6 +1177,7 @@ func closedStdinWorld(t *testing.T) *budgetFixture {
 	// build command and take minutes, and the harness would be measuring the
 	// machine rather than the command.
 	t.Setenv("FUGARO_STATE_DIR", "")
+	t.Setenv("FUGARO_TEST_SELECTION", "")
 	// The login unit's file belongs under the person's own home on macOS —
 	// launchd reads $HOME, where Linux reads the XDG directories the fixture
 	// already isolates — and this harness drives the uninstall leaf. Without

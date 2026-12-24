@@ -47,7 +47,7 @@ const (
 	// ended, folded into its item in the same cycle.
 	NotifyRunFinished Kind = "run-finished"
 	// NotifyDecisionNeeded is a question the cycle itself committed and
-	// nobody has answered — the breaker's, in this slice — so the daemon has
+	// nobody has answered, so the daemon has
 	// stopped starting what the question holds back.
 	NotifyDecisionNeeded Kind = "decision-needed"
 	// NotifyMergedNeedsReview is a merge the escalation ladder made under its

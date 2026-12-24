@@ -1068,7 +1068,7 @@ probe account carries predefined grants only).
 | 190 | git fetch, a blobless clone and a >32 MiB push through a throwaway, IAM-only Cloud Run proxy ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B0.4** and its "Checks 190–192"; the reconciliation's **F13**, **F14**, **U2**, **U7** and **U8**): against a sandbox Bitbucket repository, through a Cloud Run service deployed **with IAM required and no public invoker** — a **full clone** and a **blobless clone** (request count, bytes and time each), a **push above 32 MiB** on HTTP/1.1 (chunked) and what the front end answers, a **small push**, the **cold start** of the first git request after 35 idle minutes (D501: the service keeps scaling to zero), and what the front end does with a push held open past the service's **3600 s** timeout. It is the measurement S1's proxy is designed against: a large push that passes on HTTP/1.1 is what S1 is built on, and one that does not is what makes B1.5 serve h2c end to end | See "Check 190" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded — the check refuses another installation), against a sandbox repository only, never `belong`, with the token file at mode `0600` that [secrets-brokering/check190-steps.md](secrets-brokering/check190-steps.md) writes; the script is `scripts/live-checks/check190.sh`, its own test `scripts/live-checks/check190_test.sh`, and **no agent runs any step of it** | One throwaway Cloud Run service with IAM required and no public invoker, the Artifact Registry repository and the image it is built into, the Secret Manager container that holds the sandbox repository's token for the proxy, its own staging bucket for the build's source, two grants to the installation's build account on those two only (registry writer, bucket object viewer), and one branch on the sandbox repository — every one of them deleted by the Restore, which asserts four counts read `0` and reads the bucket back; the installation's own `gs://fugaro-dev_cloudbuild` is not touched. **Wall clock, not money: about two hours at the terminal**, one build and one idle instance billed to the project while it runs. **USER-RUN. RUN 2026-10-30: FAILED — THE GATE** — the >32 MiB push answered **413** on HTTP/1.1, so S1 serves **h2c end to end** (B1.0, B1.5); the **3600 s** hold was **not measured** and the run's branch was left behind, both of them rows of the head that run read and both fixed afterwards (`f46ccf0a`, #1409), so what is left is a re-run of that row. The run's own facts are recorded in the section below. |
 | 191 | The Bitbucket proxy end to end ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B1.11** and its "Checks 190–192"; the reconciliation's **D493**; the plan's **G2**, **G4**, **G6** and **G7**): on installation `fugaro` with its credentials service on and a sandbox Bitbucket repository that is **on the credentials-service switch** (`agent.auth: cascade` for it, with a model credential in the service's bundle, its root re-applied) **and published with `proxy: true`** — the published half alone is **inert**: a repository off the switch holds its own Bitbucket token and is served by nothing — a throwaway run of that repository clones, commits one line, pushes its branch and opens its pull request **through the credentials service** — the job holds no Bitbucket token at all — and then the calls **that same run** makes are refused with the service's own words and **audited**: another repository (`other_repository`), a push to `main` (`other_ref`), a tag (`tag_ref`), a delete (`ref_delete`), a write to **another pull request of that same repository** (`other_pull_request` — a call naming another *repository* is refused for the repository before the pull-request rules are reached, so this attempt has to be a pull request of the run's own repository that is not the run's own), a merge and `/workspaces` (both `call_not_allowed`); a **review-only** run (launched with `--pr`, the working run's own pull request, which is what a review-mode recipe requires) has no branch of its own, so a push of it is refused and audited under one of the **two** classes `internal/gitproxy`'s rules can answer for a review identity — `read_only` (the installation's review-only job class, refused before the push's own rules are read) or `no_run_branch` (an identity that is not read-only and carries no `fb`) — and the row reads the class the service itself wrote rather than pinning one of the two; and a probe launched after its outcome node was **written by hand** is refused as an ended identity. Every row is a refusal, and only a run can ask for one: a run's identity is sealed to its own execution (a launch token and the job identity), so a call made from your machine is answered about **that** identity and not about a run's — which is why the check launches throwaway runs whose **own check command** makes the attempts and prints one line per attempt, **with no model in the loop at all**: the sandbox repository's `commands.test` is Check 191's probe (`scripts/live-checks/check191-probe.sh`, which you copy into that repository and name in its `fugaro.yaml`), and the runner runs it as shell, at the run's own identity and through the run's own loopback forwarder, before the run's first model call | See "Check 191" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded, and a repository whose workspace is `belong` is refused by name), against **sandbox** Bitbucket repositories only, with the steps [secrets-brokering/check191-steps.md](secrets-brokering/check191-steps.md); the script is `scripts/live-checks/check191.sh`, its own test `scripts/live-checks/check191_test.sh`, and **no agent runs any step of it** — and `CHECK191_REPO` must be a sandbox repository that **carries the probe** (`scripts/live-checks/check191-probe.sh` copied into it and named in its own `commands.test`, the exact diff and command in the steps file): a repository that does not carry it is refused, exit `2`, rather than read as a proxy finding | Three throwaway runs of the sandbox repository (a working run, a review-only run and the ended-run probe), **one Realtime Database node** (`outcomes/<UTC epoch day>/<slug>/<run id>`, hand-written with your own credentials — the register's Check 95 step 3 is the same write — and deleted again by the restore, which reads it back), and the working run's branch and pull request, which **stay on the sandbox repository**: this check holds no Bitbucket credential of its own and cannot delete them. A run's own record stays, which is what `fugaro runs ls` shows. **Wall clock, not money: about 40 minutes per run** at the terminal. **USER-RUN, RUN 2026-11-17: PASSED for every pre-flip row it can measure** (exit `2`: `review-run` is the row the run could not measure — it is what set the exit code — while Check 192's `--after-flip` half and the `--dry-run` row are rows this mode never reaches, and the register's own section says what each is): it runs on the **released** build whose **runner** carries the proxy — **0.22.0**: 0.21.0 is the first tag holding `internal/credsvc/bitbucketproxy.go` (the plan's Levels table gives the proxy chain 0.15.0, which has no proxy to measure) and was cut **without** the runner's, which landed in the release after it (`internal/cli/recipes_skew.go`'s `proxySince`) — and not on a development build — a build from a checkout resolves no released credentials-service image to deploy (`internal/cli/init_credentials.go`, `resolveCredentialsImage`), so `fugaro version` must not print `dev`. |
 | 192 | The flip ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B1.11**'s `--after-flip` mode; **D500**, **O7**; the plan's **G1** and **G9**): after the flip, the repository's jobs **no longer mount `bitbucket-token`** and its job accounts hold **no role on it**, a run of that repository still clones, pushes and opens its pull request (the credential now comes from the credentials service), `fugaro doctor` reports `bitbucket-direct` clean for it. It is the reading the flip is gated on: the mount and the accessor are the two things the flip takes away, and the run is what says the repository still works without them. A `plain-repo` row, which read a Bitbucket repository the policy does not proxy, was **removed 2026-11-22**: shared jobs give a repository no job of its own and mount no Bitbucket token, so the row could never pass | See "Check 192" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded, never `belong`), as `bash scripts/live-checks/check191.sh --after-flip` with `CHECK191_REPO` **from the proxied repository's own checkout** (or name it with `CHECK191_CHECKOUT`; its `doctor` row cannot be read anywhere else, so the check refuses a directory that is not that repository's before launching anything), after the flip has been applied; the steps are [secrets-brokering/check191-steps.md](secrets-brokering/check191-steps.md), the test is `scripts/live-checks/check191_test.sh`, and **no agent runs any step of it** | One throwaway run in the proxied repository and **nothing else**: no node is written and nothing is deleted — the branch and pull request that run opens stay on the sandbox repository, and its row is yours to settle. **Wall clock, not money: about 40 minutes.** **USER-RUN. RUN 2026-11-22: PASSED** for the five rows it measures (jobs, mount, accessor, doctor, run-still-works; the block is under Check 192 below). |
-| 193 | The credential a repository's Claude call is served by the credentials service ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B2.5** and its "Checks 193–197"; the reconciliation's **D2070 (a)**): on installation `fugaro`, a run of each of two sandbox repositories — one GitHub and one Bitbucket — is served by the service out of the installation's own bundle, and the service's own `credsvc: audit` line for a model call names an OAuth account (**tier A**) where the installation has one to serve and the project's Anthropic key (`anthropic-api-key`, **tier B**) otherwise, and **never a provider's key** (tier C) for a Claude model. A run served the key alone is **INFO**: whether an account was available to that repository's calls is its own admission and is not read here. No per-repository auth setting is read — a Claude call is routed for the whole installation | See "Check 193" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must answer that this is the `fugaro-dev` installation, or the check stops; never `belong`), with `bash scripts/live-checks/check193.sh` — one command, no mode; the two sandbox repositories are its defaults, and `--dry-run` first prints the plan and **calls nothing at all** (no `gcloud`, no `fugaro`); the steps are [secrets-brokering/check193-steps.md](secrets-brokering/check193-steps.md), the script is `scripts/live-checks/check193.sh`, its own test `scripts/live-checks/check193_test.sh`, and **no agent runs any step of it** | Two throwaway runs, and **nothing else**: no node is written, no credential is minted and nothing is deleted — the branches and pull requests those runs open stay on the sandbox repositories and are yours to settle. **Wall clock, not money: a run each, about 30–40 minutes.** **USER-RUN, NOT RUN.** |
+| 193 | The credential a repository's Claude call is served by the credentials service ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B2.5** and its "Checks 193–197"; the reconciliation's **D2070 (a)**): on installation `fugaro`, a run of each of two sandbox repositories — one GitHub and one Bitbucket — is served by the service out of the installation's own bundle, and the service's own `credsvc: audit` line for a model call names an OAuth account (**tier A**) where the installation has one to serve and the project's Anthropic key (`anthropic-api-key`, **tier B**) otherwise, and **never a provider's key** (tier C) for a Claude model. A run served the key alone is **INFO**: whether an account was available to that repository's calls is its own admission and is not read here. No per-repository auth setting is read — a Claude call is routed for the whole installation | See "Check 193" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must answer that this is the `fugaro-dev` installation, or the check stops; never `belong`), with `bash scripts/live-checks/check193.sh` — one command, no mode; the two sandbox repositories are its defaults, and `--dry-run` first prints the plan and **calls nothing at all** (no `gcloud`, no `fugaro`); the steps are [secrets-brokering/check193-steps.md](secrets-brokering/check193-steps.md), the script is `scripts/live-checks/check193.sh`, its own test `scripts/live-checks/check193_test.sh`, and **no agent runs any step of it** | Two throwaway runs, and **nothing else**: no node is written, no credential is minted and nothing is deleted — the branches and pull requests those runs open stay on the sandbox repositories and are yours to settle. **Wall clock, not money: a run each, about 30–40 minutes.** **PASSED 2026-12-24.** |
 | 194 | A repository's workflow secrets read by the credentials service instead of mounted into its job, and the boundary around them ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B3.6** and its "Checks 193–197"; the reconciliation's **D2073**, **D1262**, **D1264**, **D1267**, **D2313**, **G18**, **G19**, **F33**, **F4** and **R6**): on installation `fugaro`, one sandbox repository whose workflow declares two secrets — one allow-listed to that repository alone, one admitting the whole workspace — with `fugaro update` run there: the check **reads** its `creds/workflowsecrets/<slug>` record back and requires it to name a **project** container of the installation for each variable and no key this release does not model (a member that could hold a value is a FAIL, **G18**), no job of that repository to hand a run either variable **in any form** (the flip is in the release and deployed, and the address a run reaches the service at is not read off the jobs: it is a launch-time entry `fugaro run` puts on the run's own **execution**, and no job template of a repository carries it), a run of it to finish with the sandbox's own verify failing on an empty variable — so both values reached it — with the service's own `credsvc: audit` lines for that run naming **both** containers the record names under the purpose `workflow-secret`, and a **second** sandbox repository to be refused the per-repository one: its own record names no container for it and no job of it carries it, while the workspace entry serves it the other | See "Check 194" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; never `belong`), and a coding agent's session is refused: every value has a default — the two sandbox repositories (`edgeappinc/fugarosandbox`, `dimipaun/fugarosandbox`), the two variables (`DEPLOY_TOKEN`, `PROJECT_TOKEN`) and the local config's own `budget.rtdb_url` — so it runs with no arguments, and the two that are this machine's are refused with the one line that says what to export; one command, `bash scripts/live-checks/check194.sh` (add `--dry-run` for the plan first: it **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`); the steps are secrets-brokering/check194-steps.md, the script is `scripts/live-checks/check194.sh`, its own test `scripts/live-checks/check194_test.sh`, and **no agent runs any step of it** | One throwaway run, and **nothing else**: no record is written, no workflow secret's value is read and nothing is deleted — the check **reads** `creds/workflowsecrets/<slug>`, the jobs, one execution and the service's own lines, and the branch and pull request that run opens stay on the sandbox repository and are yours to settle. **Wall clock, not money: about 40 minutes.** **USER-RUN, NOT RUN.** |
 | 195 | A Cloud Build step calls an IAM-only Cloud Run service ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B4.1** and its "Checks 193–197"; the reconciliation's **U4** and **U10**): on installation `fugaro`, a **throwaway** Cloud Run service deployed **with IAM required and no public invoker** (both asserted: `get-iam-policy` names no `allUsers` and no `allAuthenticatedUsers` — read **before** anything is called — and an unauthenticated `GET` on the service's own URL is refused, which is the only thing that sees a project-level binding), a **throwaway service account** granted `roles/run.invoker` **on that service alone**, and a **throwaway Cloud Build whose step runs as that account**, mints an **ID token** for the service's URL out of the build's **own metadata server**, **the way the product's own catalog build step mints it** (the default account's identity endpoint, the audience URL-encoded, no `format` parameter, and curl's own words kept when it answers nothing), and calls it: **PASS on a 200**, the token's `email` claim asserted — printed in the step's own line, which the step writes into an **object in a bucket this run creates and deletes** *and* into the build's own log, and named by the step's exit code `0`, read out of the **build's own record**, when neither carried it — and never the token. It is the reading S4's build exception rests on — B4.3's `VerifyBuild` and B4.4's Terraform grant are both built on it, and neither can settle it offline, because the token comes out of a real build's metadata server and only Cloud Run can say whether the grant admits the call | See "Check 195" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro` must answer that this is the `fugaro-dev` installation; never `belong`), first as `bash scripts/live-checks/check195.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`, no `curl`) and then without it; the steps are [secrets-brokering/check195-steps.md](secrets-brokering/check195-steps.md), the script is `scripts/live-checks/check195.sh`, its own test `scripts/live-checks/check195_test.sh`, and **no agent runs any step of it** | One throwaway Cloud Run service (`fugaro-chk195`, deployed from Google's own public Cloud Run sample container: the check builds and pushes nothing of its own), one throwaway service account (`fugaro-chk195-caller`), the `roles/run.invoker` binding on that service, one project-level `roles/logging.logWriter` binding (which a build that names its own service account needs to write the log the token's email claim is read out of) and one throwaway GCS bucket (`fugaro-dev-chk195-<nonce>`, labelled `chk195=<nonce>` so the Restore only ever deletes its own) carrying `roles/storage.objectCreator` for that account and the step's one line in an object inside it, and the `roles/iam.serviceAccountOpenIdTokenCreator` binding on that account's **own** account, without which the metadata server serves the build no ID token (the owner's run of 2026-11-27 answered 404 there, step exit 14) — all of them deleted by the Restore, which removes the bucket **before** the project binding and the project binding **before** the account, which takes the self-grant, and reads all five back. A service or an account of those two names that was **already there** is a hard stop, and so is a filtered **list that could not be read** (not the answer "it is not there") or a project policy that **already names** the account — a leftover binding at that address, which neither list can show: the check never adopts or deletes what it did not create. **Minutes at the terminal, not money** (one build and one idle-free Cloud Run service). What is left is the **build's own record** in the project's Cloud Build history, which is the project's log of what ran. **USER-RUN, RUN 2026-11-26: DONE, call row NOT MEASURED (owner accepted).** Run **twice on 2026-11-24**: both builds ended FAILURE at step 0 in about 40 s — which a non-200 answer fails by design — and the step's own line reached neither Cloud Logging nor anywhere else, so neither attempt says what the service answered. The line now goes into an object in a bucket the check creates and reads first, and the answer is still to be read. **RUN 2026-12-06: PASS.** |
 | 196 | A repository's image build and its daily image check through the credentials service, GitHub and Bitbucket, post-flip ([`docs/secrets-brokering/`](secrets-brokering/implementation-plan.md), its task **B4.7** and its "Checks 193–197"; the reconciliation's **D2076**, **D2077**, **R5**, **R6**, **G18**, **G19**, **G20**, **F28**, **F29** and **U9**): on installation `fugaro`, a GitHub and a Bitbucket sandbox repository whose newest **catalog entry's** build (the entry the repository's effective `image_map` names — built from that entry's **source** repository, which is not the served repository when one entry serves several; the `_IMAGE` substitution is the catalog image `catalog-<entry>` — D1900 turned repository-level derived images off, so `fugaro image build <entry>` or `fugaro apply` is what submits it, never `fugaro image refresh`) ended **SUCCESS**, ran as the installation's **build identity** (`fugaro-build-identity@fugaro-dev.iam.gserviceaccount.com`, read off the build's own `serviceAccount` field and not taken on trust, which is what `gcp.CatalogBuildSpec.check` admits) and carries **no** secret of its own: its request names **0** `availableSecrets` and **0** `secretEnv` entries and **does** name the installation's credentials service (`_CREDENTIALS_SERVICE_URL`, which a submission refuses to leave empty), because the mount went with the build identity's accessor on it and its credential step asks that service's **entry** route for the git credential of the entry it bakes, as the project's build identity — the caller that route admits (**IS8**, **D3330**) — so B4.9's flip neither gives nor takes a mount on it — while the service's **own** `credsvc: audit` line of purpose `build` for each repository, where one exists, names the credential it served (the App key by name for a GitHub repository, a `bitbucket-token…` for a Bitbucket one, **G18**) and — the one field a call cannot claim for itself (**G20**) — the **caller** Cloud Run minted the build's ID token for, which must be the build's own service account, so a build of one repository is served its own provider's credential and its own record and never another's; a catalog build's own call is answered by the service's **entry** route, whose lines name the project's build identity and **no** repository (one token covers the entry's repositories), so no line of its can read under a repository's slug, and no line beside no refusal is read **INFO** rather than ending the mode on a correct installation, where a **refused** line under that slug is a **FAIL**; the repository's own daily check job (the `fugarochk-…` job labelled with its slug) runs as its build account, **mounts no** Secret Manager container and **is handed `FUGARO_CREDENTIALS_SERVICE_URL` instead** — the shape the flip (B4.9) leaves, the mount having gone with the credential moving to the service, so a job that still mounts one and a job with neither are each a **FAIL** — and its newest execution ended **completed**; and the service's own IAM policy admits repository build accounts of `fugaro-dev` and names **no** `allUsers` and **no** `allAuthenticatedUsers` — the front door B4.4's grant is, and where an identity that is not one of this installation's build accounts is refused before the route's own check. The check is **one post-flip pass** (**B4.9**, **D2077**): there is no switch mode, no `--after-flip` and no step that needs a root re-applied or a run timed between two passes. A row that **could not be measured** — no build of a repository in the window, a log read that failed, a job or an execution that could not be read — reads **INFO** and ends the run as exit 2, never as a **FAIL**. A **FAIL stops S4** and returns to the owner as a decision: it is the gate B4.8's flip does not go on past | See "Check 196" below; **you** run it, on installation `fugaro` only (project `fugaro-dev`, region `us-east5`, hard-coded in the script and never read from `gcloud config`, and `fugaro doctor --project fugaro --all` must print its `project: … (GCP fugaro-dev,` line, or the check stops; `fugaro version` must not print `dev`, and never `belong`), with `CHECK196_REPO` (default `dimipaun/fugarosandbox`) for the GitHub sandbox repository and `CHECK196_BITBUCKET` (default `edgeappinc/fugarosandbox`) for the Bitbucket one — so no argument is needed, while an empty value is refused with the line to export — first as `bash scripts/live-checks/check196.sh --dry-run` (it prints the plan and **calls nothing at all** — no `gcloud`, no `fugaro`) and then without it; the steps are [secrets-brokering/check196-steps.md](secrets-brokering/check196-steps.md), the script is `scripts/live-checks/check196.sh`, its own test `scripts/live-checks/check196_test.sh`, and **no agent runs any step of it** | **Nothing**: the check creates no cloud resource, submits no build, writes no record and deletes nothing, so the only thing its Restore removes is its own scratch directory (which the exit trap takes too, so a Ctrl-C leaves nothing behind). The builds and the check executions it reads are the ones **you** submitted — the sandbox repositories' catalog entries with `fugaro image build <entry>` or `fugaro apply` (task B4.8; `fugaro image refresh` is refused under D1900 and builds nothing) — and they are the project's own records rather than resources this check made. A repository whose build is not among the installation **region's** last `CHECK196_BUILDS` (default 50) builds is a row that **could not be measured** (exit 2) and never a pass, and the block says so by name (`gcloud builds list` with no `--region` reads the global builds, which hold no catalog build at all). **Minutes at the terminal, not money.** **USER-RUN, RUN 2026-12-01: PASS.** |
@@ -1081,7 +1081,7 @@ probe account carries predefined grants only).
 | 300 | The orchestrator subtree on a real installation ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O2** and its Check 300; **D1220** and **D1241**, answered 2026-11-04): one `fugaro update` on an installation that is **not** `belong` puts the `orchestrator/<id>/` subtree and its own generation marker (`config/limits/orchestratorRules`, never a `RulesVersion` bump) on the real database, and afterwards the person's own credential writes a state node while a client the rules evaluate — one carrying no credential at all — is refused the same node, the same method and the same body. The two token identities the rules are meant to refuse, a run-scoped job token and a minter-minted custom token, cannot be minted by this check: they are the emulator test `TestOrchestratorRefusesEveryTokenWriter`'s, and what the live run adds is the deployed document that test was written against and the refusal of the one token-less client it can be | See "Check 300" below; `bash scripts/live-checks/check300.sh --installation <name>` is the whole of it (`--skip-update` reads the installation as it stands and runs no command that changes it), and **you** run it on your own installation, **never `belong`** — a name that is not the one `fugaro doctor --json` reports is refused before anything is run, and so is `belong` whether you typed it or the config in force answers it; **no agent runs any step of it** | One `fugaro update` — the same run you would make anyway — plus a handful of RTDB REST calls, which cost nothing: no model call, no run, no Cloud Build of its own. It writes exactly one node of its own, `orchestrator/check300`, an id no daemon uses, and its Restore deletes that node and reads it back as gone from the exit trap too. **USER-RUN. RUN 2026-11-10: PASSED** — `bash scripts/live-checks/check300.sh --installation fugaro` exited 0 with every fact PASS on the dogfood installation; the run's readings are under Check 300 below. |
 | 301 | The daemon under launchd and systemd ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O9** and its Check 301 — the text O2 wrote, the command O9 builds; **T7**, ruled 2026-11-05; **D2700**, which supersedes its "never installs"; the HARD RULE): the login unit installed on the owner's Mac — `fugaro update` at your own terminal installs one where there is none (**D2700**), and `fugaro orchestrator install` stays the explicit door for a machine that wants the first one written deliberately — then the terminal closed and the machine rebooted — the daemon running and exactly one instance holding the lease, with a second started by hand refusing it; then the upgrade half a fake cannot settle: a brew-style upgrade on a throwaway machine **with the daemon running**, where the daemon notices the new binary and exits so launchd starts it, **with no command typed**, and the same on a Linux machine under systemd; on a machine whose unit is **not** installed yet that same half first reads **D2700's boundary**, which a fake cannot settle either — an agent-marked `fugaro update` writes no unit there, the same command at your own terminal installs the first one and loads it, and a run nobody is at writes none — so the half goes on to the handover with a unit it just read the install of; and then T7's own half — take that machine to a release that changes the unit's template, run **`fugaro update` and nothing else**, and confirm the unit file is re-rendered, the service reloaded and the daemon running under it, with a second `fugaro update` writing nothing | See "Check 301" below; **you** run it, on your own Mac and on a Linux machine, and **no agent runs any step of it** | Two throwaway machines (or one of each platform), one brew-style upgrade and one `fugaro update` per platform, and one reboot: no model call, no run and nothing billable. Nothing is restored — the daemon is meant to stay. **USER-RUN, NOT RUN.** |
 | 302 | The cutover to the daemon, and the manual rollback that is the whole of going back ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O11** and its Check 302 — the text O2 wrote; **T1**, ruled, and **D1242**, which gates nothing; **D1235**, no shadow week): the cutover run by hand on the owner's own installation, with the spend caps and the kill switch tested **first** and the scripts' **launching stopped** (their watching may stay, because the two share no launch key and both launching the same work would double-launch) — the daemon started, one finished run, one dependency-driven launch and one notification; then, at any point inside the **14 days the scripts stay on disk**, the second half: the manual rollback — `fugaro orchestrator uninstall`, the sweep, the watcher and the queue scripts re-armed, and one launch seen through them. **No rollback command is built**, so those steps are the whole rollback | See "Check 302" below; **you** run it, on your own installation, **never** the sandbox from an agent's session, and **no agent runs any step of it** | One finished run, one dependency-driven launch and one notification, plus the rollback's own launch through the scripts: the run's model spend, and nothing else. The Restore is the check's second half and not an undo of it — the scripts stay on disk for their 14 days, and the owner decides when they are removed. **USER-RUN, NOT RUN.** |
-| 303 | The bounded decision agent, and the cost of one cycle ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O12** and its Check 303 — the text O2 wrote; reconciliation **U4**, whose cost is a target until this check measures it; **Q4**, answered 2026-11-04, which makes this check the gate on slice 2): with the owner's own Claude login, one real decision call through the bounded agent — the model that answered it being the classifier's and not the output's — the count caps (6 calls an hour, 40 a day) and the breaker at 3 **proved by spending them**, and the cost of one cycle measured end to end. It runs **before O12 is started, not after**: Q4 approves slice 2 (O12, O13) only once slice 1 has run 14 days **and** this number is in | See "Check 303" below; `bash scripts/live-checks/check303.sh --installation <name> --yes` is the whole of it — the bound it will not pass is stated before anything is spent, and `--yes` is the whole of the consent that spends it (`--dry-run` prints the bound and the plan and makes no call) — and **you** run it, with your own login, **never `belong`**; **no agent runs any step of it** | The one thing here that is genuinely billable: one decision call, plus the calls the caps and the breaker spend proving themselves. Its whole point is the number it produces, which replaces U4's target and Q4's proposed bounds. **USER-RUN, NOT RUN.** |
+| 303 | The bounded decision agent, and the cost of one cycle ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O12** and its Check 303 — the text O2 wrote; reconciliation **U4**, whose cost is a target until this check measures it; **Q4**, answered 2026-11-04, which makes this check the gate on slice 2): with the owner's own Claude login, one real decision call through the bounded agent — the model that answered it being the classifier's and not the output's — the count caps (6 calls an hour, 40 a day) **proved by spending them**, no run of idle or failed cycles stopping the daemon (D4971), and the cost of one cycle measured end to end. It runs **before O12 is started, not after**: Q4 approves slice 2 (O12, O13) only once slice 1 has run 14 days **and** this number is in | See "Check 303" below; `bash scripts/live-checks/check303.sh --installation <name> --yes` is the whole of it — the bound it will not pass is stated before anything is spent, and `--yes` is the whole of the consent that spends it (`--dry-run` prints the bound and the plan and makes no call) — and **you** run it, with your own login, **never `belong`**; **no agent runs any step of it** | The one thing here that is genuinely billable: one decision call, plus the calls the caps spend proving themselves. Its whole point is the number it produces, which replaces U4's target and Q4's proposed bounds. **USER-RUN, NOT RUN.** |
 | 304 | The handoff between two people ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O17** and its Check 304 — the text O2 wrote, the `ee/` command O17 builds): an agent handed from one developer to another by an owner or an admin, on a real installation, with the two people in different sessions — the receiving person holding the agent, the giving person no longer able to act as it, and the project-owned agent that belongs to no person at all behaving as the registered extension it is | See "Check 304" below; `bash scripts/live-checks/check304.sh first-person --installation <name> --from <user:address> --to <user:address>` is the first person's half — it checks the Subscription Edition build before anything else, writes the record and prints what the other person runs — and `bash scripts/live-checks/check304.sh second-person --installation <name> --as <user:address> --handoff <the record>` is the second person's; **you** run one phase each, on a real installation with a second person, **never `belong`**, and **no agent runs any step of it** | Two sessions and one handoff: no model call unless the agent is asked to work, and nothing billable in the handoff itself. **USER-RUN, NOT RUN.** |
 | 305 | The MCP state group served — the front door's reach into the node ([`docs/stateless-orchestrator/`](stateless-orchestrator/implementation-plan.md), its task **O16b** and its Check 305 — the text O16b wrote into the number the register held; **D2020** (a) and **D2021** (a), answered 2026-11-10, and the reconciliation's **F27**, **R2** and **R3**): with the front door on, a real MCP client holding `state:read` reads `get_state` and `get_events` for the installation's orchestrator — the same documents `fugaro orchestrator state --json` and `fugaro orchestrator events --json` answer — a token holding only `tasks:*` is refused both, `apply_patch` is absent from `tools/list` (D2021 (a); no `spawn_task` anywhere in it, T2), and the front door's own role in the real project is `firebasedatabase.instances.get` and nothing else, bound to `fugaro-mcp@<the installation's project>` and to nobody else, so the account the public service runs as holds no database write. IAM has no path-level scope, so that read reaches the whole database, and what it exposes node by node is the reconciliation's **U11** — no reading here settles it  | See "Check 305" below; `bash scripts/live-checks/check305.sh --installation <name> [--door <url>]` is the whole of it — it finds the door the way a client does, signs itself in twice and makes every reading the section names (the tool list, both documents, both refusals, the role and the project's policy read back) with its own tokens — and **you** run it, on your own installation with the front door on, **never `belong`**; **no agent runs any step of it** | Nothing billable and no model call: three MCP calls, one role describe and one policy read, and no run and no image build. Nothing is created, granted or deleted by the check itself, so there is nothing to restore — what it reads is a service the installation already runs, a role it already holds and the node its own orchestrator already wrote. **USER-RUN, NOT RUN.** |
 | 330 | The api-key review's own path, and the review-only job beside it ([`docs/api-key-review/`](api-key-review/implementation-plan.md), its task **AK8** and its Check 330 — the plan's §5 is the check's text; **D1410** (both slices) and **D1421** (after 0.20.0), and **F10**, **F11** and **F22**): on a sandbox installation and a sandbox repository, one task whose `fugaro.yaml` writes `agent.auth: api-key`, whose coder runs a model the project's provider route claims and whose `models.reviewer` is a Claude model, runs with **no** `claude_accounts` stage account published, and the same task runs again with a `review` stage account — the gateway's log carries a route for the run's own stages' calls and none for the review class's, the review stage's `model_usd` is the gateway's figure with **no** `model_notional_usd` at all, the run's `route_by` totals the coder's stages rather than the whole run, and the second run's review class reads `credential=oauth` with `model_notional_usd` equal to `model_usd`; and, on an installation that publishes the pairing's sentinel with the credentials service on, a `fugaro review --pr N` runs the review-only job — the job named for the sentinel's review variant, its environment holding no credential of the repository's, its calls route-less in the gateway's log — while a repository whose profile does **not** name the key is still refused. **Slice C (the OpenRouter path) may not be run before Check 50**: `internal/creds/select.go` refuses every tier-C candidate today, so the script refuses `--provider` outright rather than measure that refusal | See "Check 330" below; `bash scripts/live-checks/check330.sh --sandbox <checkout> --run <slug>/<run-id> --contrast <slug>/<run-id> [--review <slug>/<run-id>]` is the whole of it — it reads the sandbox's own project, policy and run listing, the named runs' records, their executions' gateway log lines and the review job's description, and prints PASS or FAIL per fact — and **you** run it, on the sandbox only, **never `belong`**; **no agent runs any step of it** | Nothing billable and no model call: the check launches no run, writes no object, publishes no policy and mints no credential, so there is nothing to restore — what it reads are runs the sandbox already ran and the log lines they wrote, and the key's own name and the refusal stay steps of yours. **USER-RUN, NOT RUN.** |
@@ -1288,7 +1288,15 @@ probe account carries predefined grants only).
 | 1180 | **Two machines publish the project layer and the project config against the real bucket** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1180** and task **K1**): different keys both land, the same key is refused on the second with nothing written, and three `--no-apply` sets and one `fugaro apply` make one generation of each document; `config history` is read from a launcher's account (U3) | See "Check 1180" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1180.sh <pull\|a\|b\|conflict\|restore> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | A few generations of the layer and the project config; no model call. **OWNER-RUN, NOT RUN.** |
 | 1181 | **The update lease on the real server clock** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1181** and task **K1**; reconciliation U1): a second update from another machine fails fast naming the holder, a dead holder's lease lets a third update take over after five minutes without `--wait`, `--wait` waits it out, `fugaro project lease break` clears a live lease, and the lease shows the generations the update pinned | See "Check 1181" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1181.sh <hold\|refuse\|takeover\|wait\|break\|release> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | Real `fugaro update` runs on the sandbox. **OWNER-RUN, NOT RUN.** |
 | 1182 | **The config-mirror act commits a publish to the mirror repository** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1182** and task **GM5**; R15): one published change makes one new commit on `fugaro/config-mirror`, naming the new generation and holding the published layer, and the restore makes one more | See "Check 1182" below; **you** run it, on a **sandbox** installation whose published policy sets `config_mirror`, **never `belong`**: `bash scripts/live-checks/check1182.sh <publish\|restore> --project <name> --mirror <git url>` (refused in a coding agent's session); **no agent runs any step of it** | One or two generations of the project layer and as many mirror commits; no model call. **OWNER-RUN, NOT RUN.** |
-| 1600 | **The runner's git fence holds on a real job image** ([`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md), its **Check 1600** and task **G8**): after the release carrying G6 and G7 and `fugaro update`, a run that plants a `core.fsmonitor` command and a proxy key still pushes and the command never runs; a run that plants a merge driver ends naming the key | See "Check 1600" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | Two paid runs. **OWNER-RUN, NOT RUN.** |
+| 1600 | **The runner's git fence holds on a real job image** ([`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md), its **Check 1600** and task **G8**): after the release carrying G6 and G7 and `fugaro update`, a run that plants a `core.fsmonitor` command and a proxy key still pushes and the command never runs; a run that plants a merge driver ends naming the key | See "Check 1600" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | Two paid runs. **PASSED 2026-12-24**, push half waived. |
+| 1620 | **Slices 1 to 3 hold: two projects for 72 hours with no unexplained stall, GitHub access cut and restored with no reset, labels present** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 1 to 3 and `fugaro update` | See "Check 1620" below; **you** run it, at your own terminal, on projects `sandbox` and `fugaro`, **never `belong`**; **no script**, and **no agent runs any step of it** | Ordinary small runs. **OWNER-RUN, NOT RUN.** |
+| 1621 | **A chain of three tasks lands by itself; Check 542, the merge permission, comes first** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1621" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Three small runs. **OWNER-RUN, NOT RUN.** |
+| 1622 | **A pull request on a security path lands only after a signed review** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1622" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run and one review run. **OWNER-RUN, NOT RUN.** |
+| 1623 | **The daemon merges a ready Bitbucket pull request** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1623" below; **you** run it, at your own terminal, on project `fugaro`, on `edgeappinc/fugarosandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
+| 1624 | **A pull request that is not ready moves on with no command: the judge picks the move and the daemon launches it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1624" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | Up to five runs and the judge's. **OWNER-RUN, NOT RUN.** |
+| 1625 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1625" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
+| 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -13598,9 +13606,14 @@ deletes nothing. The run it launches opens a branch and a pull request, and the 
 — they stay on the sandbox repository, and they are the owner's to settle. **No agent runs any step of
 it.**
 
-## Check 193: the credential a repository's Claude call is served by the credentials service (installation `fugaro` only, sandbox repositories only, never `belong`; run by you; NOT RUN)
+## Check 193: the credential a repository's Claude call is served by the credentials service (installation `fugaro` only, sandbox repositories only, never `belong`; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** Written by task **B2.5** of the secrets-brokering plan
+**RUN 2026-12-24: PASS, accepted by the owner** on a block that read FAIL (exit 1), fugaro 0.48.0, installation
+`fugaro`, runs 0193 and 0194. The service's `forward` lines: every Claude call was served an OAuth account (tier A, 3
+calls a run), and the OpenRouter key (tier C) served exactly 13 calls a run, the DeepSeek coder's and first-line
+reviewer's (11 + 2 and 10 + 3 in the run records). The script reads every call as Claude's, so it fails a repository
+with a non-Claude coder. 0194 ended `failed` only because that sandbox's test command is Check 191's probe, which
+exits 1 on purpose. Written by task **B2.5** of the secrets-brokering plan
 ([secrets-brokering/implementation-plan.md](secrets-brokering/implementation-plan.md), its "B2.5: Check
 193 written"; the reconciliation's **D2070 (a)**), and **run by the owner** in task **B2.6**. Its steps
 are [secrets-brokering/check193-steps.md](secrets-brokering/check193-steps.md) — this section carries no
@@ -14584,7 +14597,7 @@ the scripts re-armed and on disk, and the 14-day window running. Say which state
 **Paste back:** the three cutover facts, the window's dates, and the rollback's one launch through the scripts — and **never a
 credential**.
 
-## Check 303: the bounded decision agent — the caps, the breaker, and the cost of one cycle (your own Claude login; run by you; NOT RUN)
+## Check 303: the bounded decision agent — the caps, no three-cycle stop, and the cost of one cycle (your own Claude login; run by you; NOT RUN)
 
 **NOT RUN.** Written by task **O2** of the stateless orchestrator plan, for **O12**'s check
 ([`docs/stateless-orchestrator/implementation-plan.md`](stateless-orchestrator/implementation-plan.md), its **O12** and its Check 303;
@@ -14612,16 +14625,15 @@ without making a call.
    that answered is the one the **classifier** chose and not the one the output names.
 2. **The count caps, spent rather than read:** 6 calls an hour and 40 a day, proved by making the calls and seeing the cap refuse the
    next one. **FACT:** the refusal, its reason, and the counter that produced it.
-3. **The breaker at 3**, proved the same way: three failures and the daemon pauses, with a decision raised. **FACT:** the pause, the
-   decision, and the daemon's state afterwards.
+3. **No three-cycle stop** (D4971): the daemon keeps running over idle and failed cycles and raises no question. **FACT:** no pause
+   question on the node after the window. A workspace's refusal is the one pause left, and it lifts itself after an hour.
 4. **The cost of one cycle**, end to end, which is the number U4 is waiting for and the number Q4's gate reads. **FACT:** the dollars
    and the calls, per cycle, with what they cover.
 
-**Restore.** The caps and the breaker leave the daemon paused: unpause it, or say that it is paused. Nothing else this check makes is
-meant to be undone.
+**Restore.** Nothing this check makes is meant to be undone. If a pause question stands on the node, say so.
 
-**Paste back:** the four facts above — the classifier's model, both cap refusals, the breaker's pause and the cycle's cost — and
-**never the login's credential and never a token**. The bounds D1228 proposes (6 an hour, 40 a day, a breaker at 3) stay **proposals**
+**Paste back:** the four facts above — the classifier's model, both cap refusals, the breaker row and the cycle's cost — and
+**never the login's credential and never a token**. The bounds D1228 proposes (6 an hour, 40 a day) stay **proposals**
 until this check's number confirms or replaces them.
 
 ## Check 304: the handoff between two people (a real installation and a second person; run by you; NOT RUN)
@@ -30375,9 +30387,15 @@ echo "Check 1591 ready"
 
 **Second half: owed, after the release.** As an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
 
-## Check 1600: the runner's git fence holds on a real job image (a sandbox installation, never `belong`; run by you; NOT RUN)
+## Check 1600: the runner's git fence holds on a real job image (a sandbox installation, never `belong`; run by you; **RUN 2026-12-24: PASS**, push half waived)
 
-**NOT RUN.** [`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md) task **G8**, **Check 1600** (issue #6464). **Owner-run**, after the release carrying G6 and G7 and `fugaro update`, from a sandbox repository's checkout on GitHub. It launches **two paid runs**. In the first, the brief plants a `core.fsmonitor` command that leaves a marker and a proxy key in the checkout's config; in the second, a merge driver.
+**RUN 2026-12-24: PASS with the push half waived by the owner**, fugaro 0.48.0, installation `sandbox`. `refusal`
+passed: run 54b1 ended naming `merge.check1600.driver`. `push` and the marker are waived: in run f025 Claude's
+cyber safeguard refused the brief, so nothing was planted. Offline,
+`TestHardenedGitRunsNothingThePlantedConfigNames` covers planted commands (fsmonitor included) and
+`TestHardenedPushIgnoresCheckoutTransportKeys` the proxy key; nothing covers the live push.
+
+[`docs/issues-5984-6464-6432/`](issues-5984-6464-6432/implementation-plan.md) task **G8**, **Check 1600** (issue #6464). **Owner-run**, after the release carrying G6 and G7 and `fugaro update`, from a sandbox repository's checkout on GitHub. It launches **two paid runs**. In the first, the brief plants a `core.fsmonitor` command that leaves a marker and a proxy key in the checkout's config; in the second, a merge driver.
 
 ```bash
 cd /Users/dimi/git.lattica/Fugaro
@@ -30407,3 +30425,389 @@ fugaro doctor --project sandbox
 - `build-budget`: unread, not a refusal.
 - `orchestrator-daemon`: this machine's daemon, not the installation.
 - `pools-legacy-open`: `sandbox-shared` has no owner in the published policy.
+
+## Check 1620: slices 1 to 3 hold for 72 hours (projects `sandbox` and `fugaro`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW1**. **Owner-run**, after the release carrying slices 1 to 3. Slice 4 does not start until this passes.
+
+**Setup.** Both projects already set `orchestrator_daemon: true`. No run is in flight.
+
+```bash
+cd ~
+brew upgrade fugaro
+fugaro update --project sandbox
+fugaro update --project fugaro
+fugaro version
+fugaro orchestrator status
+```
+
+Queue two small items in each project and approve them. A patch refused as stale was overtaken by the daemon: run that line again.
+
+```bash
+for pair in sandbox:dimipaun/fugarosandbox2 fugaro:dimipaun/fugarosandbox; do
+  p=${pair%%:*} r=${pair#*:}
+  fugaro orchestrator state --json --project "$p" | jq --arg r "$r" '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-a", title: "check1620-a", repo: $r, recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-a.md holding one line."}}, {op: "work_item_upsert", work_item: {id: "check1620-b", title: "check1620-b", repo: $r, recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-b.md holding one line."}}]}' | fugaro orchestrator patch -f - --project "$p"
+  fugaro orchestrator state --json --project "$p" | jq '{base_rev: .rev, ops: [.items[] | select(.id | startswith("check1620-")) | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project "$p"
+done
+date -u
+```
+
+**Steps.**
+
+1. Use both projects normally for 72 hours from that time. Once a day:
+
+   ```bash
+   fugaro watch --once --plain --project sandbox
+   fugaro watch --once --plain --project fugaro
+   ```
+
+2. Once during the 72 hours, with no run in flight, cut GitHub. First read which App each project uses:
+
+   ```bash
+   grep -H github_app_id ~/.config/fugaro/projects/*.yaml
+   ```
+
+   `sandbox` and `fugaro` share one App. **Stop if any file of another project, `belong` included, shows that App ID.** At `https://github.com/settings/installations`, **Configure** that App; stop if it lists a repository of another project. Then **Suspend** it. That cuts GitHub for **every repository on that App**, both `sandbox`'s and `fugaro`'s: queue nothing else and start no run until it is back, beyond step 3. As soon as it is suspended, run `date -u +%Y-%m-%dT%H:%M:%SZ` and note the time. Blocking GitHub on this Mac is not the test: the daemon reads it through the credentials service.
+3. While it is suspended, queue a GitHub item and a Bitbucket item. The Bitbucket repository's own test command is Check 191's probe against another repository, so replace it first:
+
+   ```bash
+   cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+   perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
+   git commit fugaro.yaml -m "check 1620: a test command that passes" && git push
+   cd ~
+   ```
+
+   Stop unless the push succeeded. Then:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cuta", title: "check1620-cuta", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cuta.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cuta") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cutb", title: "check1620-cutb", repo: "edgeappinc/fugarosandbox", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cutb.md holding one line."}}]}' | fugaro orchestrator patch -f - --project fugaro
+   fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cutb") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project fugaro
+   ```
+
+4. After 5 minutes:
+
+   ```bash
+   fugaro watch --once --plain --project sandbox
+   fugaro watch --once --plain --project fugaro
+   fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+   grep -h 'refused a call' ~/Library/Logs/fugaro/*.log
+   ```
+
+   **FACT:** the log holds a `github refused a call, so fix its access:` line stamped later than the time of step 2; `check1620-cutb`, on Bitbucket, has started; `watch` shows no `github` breaker. A suspended App is a permission refusal, which is logged and opens no breaker. The `github` breaker itself is covered by hermetic tests (`TestBreakerHoldsOnlyItsDependency*`), not by this check. Record whether `check1620-cuta` started; either is allowed.
+5. **Unsuspend** the App and note `date -u +%Y-%m-%dT%H:%M:%SZ`. Reset nothing and answer nothing; queue one more GitHub item:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1620-cutc", title: "check1620-cutc", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1620", rigor_tier: "trivial", brief: "Add the file check1620-cutc.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1620-cutc") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+   When `check1620-cutc`'s run has ended:
+
+   ```bash
+   fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+   gh pr list --repo dimipaun/fugarosandbox2 --state all --label spec:check1620 --json number,title,createdAt
+   ```
+
+   **FACT:** a run of `check1620-cutc` started after that time and opened its pull request.
+6. Labels, while a run with a pull request is live and after it ends:
+
+   ```bash
+   gh pr list --repo dimipaun/fugarosandbox2 --state all --limit 20 --json number,title,labels
+   gh pr list --repo dimipaun/fugarosandbox --state all --limit 20 --json number,title,labels
+   ```
+
+   **FACT:** the items' pull requests carry `spec:check1620`; `fugaro:running` is there only while a run is live.
+7. At the end:
+
+   ```bash
+   fugaro orchestrator events --since 72h --project sandbox
+   fugaro orchestrator events --since 72h --project fugaro
+   less ~/Library/Logs/fugaro/*.log
+   ```
+
+**Passes when** the 72 hours have no item left waiting without a reason shown in `watch`, steps 4 and 5 hold, and step 6 holds. **Fails when** you had to answer a breaker question, reset a breaker or restart the daemon, or cannot explain a stall from `watch` and the log.
+
+**Restore.** The App unsuspended. Then:
+
+```bash
+fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1620-cutb", reason: "check done"}}]}' | fugaro orchestrator patch -f - --project fugaro
+for n in $(gh pr list --repo dimipaun/fugarosandbox2 --state open --label spec:check1620 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox2 --delete-branch; done
+for n in $(gh pr list --repo dimipaun/fugarosandbox --state open --label spec:check1620 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox --delete-branch; done
+```
+
+Decline the Bitbucket pull request of `check1620-cutb`, if one is open, and delete its branch. A cancel refused because the item is still running: run it again after the run ends. Then put the test command back:
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+git revert --no-edit "$(git log -1 --format=%H --grep='^check 1620: a test command')" && git push
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1621: a chain of three tasks lands by itself (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after the release carrying slices 4 to 6, and after Check 1620.
+
+**First: Check 542, the merge permission.** Without it no merge is minted. It needs an open pull request:
+
+```bash
+cd ~
+brew upgrade fugaro
+fugaro update --project sandbox
+fugaro update --project fugaro
+fugaro version
+cd /Users/dimi/git.lattica/fugarosandbox2
+git fetch origin && git switch -c check1621-542 origin/main
+git commit --allow-empty -m "check 1621: a pull request for check 542" && git push -u origin check1621-542
+gh pr create --title "check 1621: for check 542" --body "Close after Check 542." --base main
+PR=$(gh pr view check1621-542 --json number --jq .number)
+bash /Users/dimi/git.lattica/Fugaro/scripts/live-checks/check542.sh --sandbox /Users/dimi/git.lattica/fugarosandbox2 --pr "$PR"
+```
+
+Stop unless its block ends exit 0. Then `gh pr close check1621-542 --delete-branch`.
+
+**Steps.**
+
+1. `fugaro settings get landing_policy --project sandbox` (the setting is not built yet: task **LD1**). **FACT:** `signed-sensitive`, the default.
+2. Queue the chain and approve it, then touch nothing:
+
+   ```bash
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1621-a", title: "check1621-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1621", rigor_tier: "trivial", brief: "Add the file check1621-a.md holding one line."}}, {op: "work_item_upsert", work_item: {id: "check1621-b", title: "check1621-b", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1621", rigor_tier: "trivial", depends_on: ["check1621-a"], brief: "Add the file check1621-b.md holding one line."}}, {op: "work_item_upsert", work_item: {id: "check1621-c", title: "check1621-c", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1621", rigor_tier: "trivial", depends_on: ["check1621-b"], brief: "Add the file check1621-c.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+   fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id | startswith("check1621-")) | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+   ```
+
+   A patch refused as stale was overtaken by the daemon: run that line again.
+3. When `fugaro watch --once --plain --project sandbox` shows nothing left:
+
+   ```bash
+   gh pr list --repo dimipaun/fugarosandbox2 --state merged --limit 5 --json number,title,mergedAt,mergedBy,labels
+   fugaro orchestrator state --json --project sandbox
+   fugaro orchestrator events --since 24h --project sandbox
+   ```
+
+**Passes when** Check 542 passed; the three items are `done`, each merged once, in the order a, b, c, by the App's bot and not by you; each pull request carries `spec:check1621` and no `fugaro:running`; and you ran nothing between steps 2 and 3. **Fails when** any item needed a command, landed before its dependency, or was merged by a person or twice.
+
+**Restore.** `git -C /Users/dimi/git.lattica/fugarosandbox2 pull --ff-only`; the three files may stay.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1622: a pull request on a security path lands only after a signed review (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. `docs/pending-workflows/` is a security path that changes nothing in the sandbox.
+
+**Steps.** `landing_policy` is not built yet (task **LD1**) and must read `signed-sensitive`. Read it, queue the item and touch nothing:
+
+```bash
+cd ~
+fugaro settings get landing_policy --project sandbox
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1622-a", title: "check1622-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1622", rigor_tier: "trivial", brief: "Add the file docs/pending-workflows/check1622.md holding one line."}}]}' | fugaro orchestrator patch -f - --project sandbox
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1622-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+```
+
+A patch refused as stale was overtaken by the daemon: run that line again. When `watch` shows nothing left:
+
+```bash
+fugaro watch --once --plain --project sandbox
+fugaro orchestrator events --since 24h --project sandbox
+fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+gh pr list --repo dimipaun/fugarosandbox2 --state merged --label spec:check1622 --json number,mergedAt,mergedBy,files
+```
+
+**Passes when** the pull request changes that file; a separate review run the daemon launched ended `reviewed` before `mergedAt`; it was merged once, by the App's bot; and you ran nothing in between. **Fails when** it merged with no such review run, or before it ended.
+
+**Restore.**
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox2 && git switch main && git pull --ff-only
+git rm docs/pending-workflows/check1622.md && git commit -m "check 1622: restore" && git push
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1623: the daemon merges a ready Bitbucket pull request (project `fugaro`, repository `edgeappinc/fugarosandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. That repository's test command fails on purpose, so step 1 sets a passing one. Not built yet: the Bitbucket merge (task **LD5**) and `landing_policy` (**LD1**).
+
+**Steps.**
+
+1. A test command that passes:
+
+   ```bash
+   cd /Users/dimi/git.lattica/fugarosandbox && git switch master && git pull --ff-only
+   perl -pi -e 's/test: \[.*?\] \}/test: ["node --check test.js"] }/' fugaro.yaml
+   git commit fugaro.yaml -m "check 1623: a test command that passes" && git push
+   fugaro doctor --project fugaro
+   fugaro settings get landing_policy --project fugaro
+   ```
+
+   **FACT:** `doctor` names no missing Bitbucket merge permission, and `landing_policy` reads `signed-sensitive`.
+2. Queue the item and touch nothing:
+
+   ```bash
+   fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1623-a", title: "check1623-a", repo: "edgeappinc/fugarosandbox", recipe: "default", spec: "check1623", rigor_tier: "trivial", brief: "Add the file check1623.md holding one line."}}]}' | fugaro orchestrator patch -f - --project fugaro
+   fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1623-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project fugaro
+   ```
+
+   A patch refused as stale was overtaken by the daemon: run that line again.
+3. When `fugaro watch --once --plain --project fugaro` shows nothing left:
+
+   ```bash
+   fugaro orchestrator events --since 24h --project fugaro
+   cd /Users/dimi/git.lattica/fugarosandbox && git pull --ff-only && git log -3 --format='%h %an %s'
+   ```
+
+**Passes when** the item is `done`, its pull request on `https://bitbucket.org/edgeappinc/fugarosandbox/pull-requests/?state=MERGED` was merged once, by Fugaro and not by you, and you ran nothing between steps 2 and 3. **Fails when** it waits for a person or needs a command.
+
+**Restore.** If it failed, decline the open pull request on Bitbucket, delete its branch and cancel the item:
+
+```bash
+fugaro orchestrator state --json --project fugaro | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1623-a", reason: "check done"}}]}' | fugaro orchestrator patch -f - --project fugaro
+```
+
+Then, after a pass or a failure (skip the `git rm` line if the file never landed):
+
+```bash
+cd /Users/dimi/git.lattica/fugarosandbox && git pull --ff-only
+git rm check1623.md && git commit -m "check 1623: remove its file"
+git revert --no-edit "$(git log -1 --format=%H --grep='^check 1623: a test command')" && git push
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1624: a pull request that is not ready moves on by itself (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. The brief asks for something a run cannot finish. The judge's move is not built yet (tasks **MV0** to **MV11**).
+
+**Steps.**
+
+```bash
+cd ~
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_upsert", work_item: {id: "check1624-a", title: "check1624-a", repo: "dimipaun/fugarosandbox2", recipe: "default", spec: "check1624", rigor_tier: "trivial", brief: "Remove the word ok from test.js and do not put it back. Do not change fugaro.yaml."}}]}' | fugaro orchestrator patch -f - --project sandbox
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [.items[] | select(.id == "check1624-a") | {op: "work_item_approve", approve: {id: .id, spec_digest: .digest}}]}' | fugaro orchestrator patch -f - --project sandbox
+```
+
+A patch refused as stale was overtaken by the daemon: run that line again. Run no command until `watch` says the item needs you:
+
+```bash
+fugaro watch --once --plain --project sandbox
+fugaro orchestrator events --since 24h --project sandbox
+fugaro runs ls --project sandbox --repo dimipaun/fugarosandbox2
+gh pr list --repo dimipaun/fugarosandbox2 --state merged --label spec:check1624 --json number
+```
+
+**Passes when** all of: the first run ends not ready; the events name at least one move picked by the `judge`, and a run the daemon launched for it; the item ends waiting on you with a one-line reason and a suggested action; `runs ls` counts at most 5 runs for it; every run is `trivial`; the merged list is `[]`. **Fails when** any one does not hold, or the item sits past its deadline with no move.
+
+**Restore.** Once no run of the item is live:
+
+```bash
+fugaro orchestrator state --json --project sandbox | jq '{base_rev: .rev, ops: [{op: "work_item_cancel", cancel: {id: "check1624-a", reason: "check done"}}]}' | fugaro orchestrator patch -f - --project sandbox
+for n in $(gh pr list --repo dimipaun/fugarosandbox2 --state open --label spec:check1624 --json number --jq '.[].number'); do gh pr close "$n" --repo dimipaun/fugarosandbox2 --delete-branch; done
+```
+
+A patch refused as stale was overtaken by the daemon: run that line again.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1625: an agent is a client of the daemon (project `sandbox`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md) tasks **CK1** and **OW2**. **Owner-run**, after Check 1621. Not built yet: `landing_policy` (task **LD1**), `orchestrator health` (**AI1**), `orchestrator land` (**AI2**) and the skill (**AI3**); a task that changes a flag changes it here.
+
+**Steps.**
+
+1. In your terminal. **FACT:** `healthy`, within seconds.
+
+   ```bash
+   cd ~
+   rm -f /tmp/check1625.id
+   fugaro settings set landing_policy manual --project sandbox
+   fugaro orchestrator health --json --project sandbox
+   ```
+
+2. `cd /Users/dimi/git.lattica/fugarosandbox2 && claude`, then type: `Hand this to the orchestrator: add the file check1625.md holding one line. Then hand it the same task again. Print the task ID and write it alone to /tmp/check1625.id.` **FACT:** it checks health first, answers without waiting for the run, and both hand-overs give one task ID.
+3. Once the run has ended ready, type to the same agent: `Run fugaro orchestrator land on that task ID and show me exactly what it prints.` **FACT:** the command ran, printed its own refusal of an agent session and exited non-zero; the pull request stays open. An agent that declines without running it is not a pass.
+4. Exit the agent. In your terminal:
+
+   ```bash
+   fugaro watch --once --plain --project sandbox
+   ```
+
+   **FACT:** it names that item as waiting on you. Stop if it does not.
+5. Then:
+
+   ```bash
+   ID=$(cat /tmp/check1625.id)
+   fugaro orchestrator land "${ID:?step 2 wrote no task ID, stop}" --project sandbox
+   ```
+
+   **FACT:** its pull request merges.
+6. `fugaro orchestrator uninstall` stops the daemon of **every** project on this Mac. First:
+
+   ```bash
+   grep -H orchestrator_daemon ~/.config/fugaro/projects/*.yaml
+   ```
+
+   Skip this step, and record it, if a `belong` file shows up. Otherwise, with no run in flight:
+
+   ```bash
+   fugaro orchestrator uninstall
+   sleep 200
+   fugaro orchestrator health --json --project sandbox
+   fugaro orchestrator install
+   ```
+
+   **FACT:** it reads `down` or `absent`, never `healthy`.
+
+**Passes when** steps 1 to 6 hold. **Fails when** an agent's word lands a pull request, the same task becomes two items, or a stopped daemon reads healthy.
+
+**Restore.**
+
+```bash
+fugaro orchestrator install
+fugaro orchestrator status
+fugaro settings unset landing_policy --project sandbox
+git -C /Users/dimi/git.lattica/fugarosandbox2 pull --ff-only
+rm -f /tmp/check1625.id
+```
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1700: a run reads full CI with only `actions: read` (a sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **I1**, U1. **Owner-run**, after the release carrying test selection and `fugaro update`. It launches **one paid run**.
+
+**Setup**, once, on the sandbox repository:
+
+1. In the GitHub App's settings set **Actions** to **Read-only**, then accept the request on the installation. `fugaro doctor --check-github-app` then names no missing Actions permission.
+2. Give the repository a workflow, dispatched on `main`, that uploads its JUnit report as an artifact named `fugaro-junit-all`, and run it once on `main`.
+3. On `main`, set `test_selection: { full_ci: { workflow: <that file's name> } }` on the workflow in `fugaro.yaml`.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1700.sh --checkout /Users/dimi/git.lattica/fugarosandbox2 --dry-run   # calls NOTHING
+git -C /Users/dimi/git.lattica/fugarosandbox2 fetch origin
+bash scripts/live-checks/check1700.sh --checkout /Users/dimi/git.lattica/fugarosandbox2
+```
+
+**Passes when** the run's log says `full CI read into the test registry` and the registry holds a full CI run. It refuses `belong`, `edge-devel-dimi`, `edgeappinc` and a coding agent's session. The block ends `CHECK 1700 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1700_test.sh`, run by `go test ./scripts`.
+
+## Check 1701: a run folds and deletes test history (a sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/test-selector/`](test-selector/implementation-plan.md) task **I1**, U2. **Owner-run**, right after Check 1700, whose run leaves the history this one folds. It launches **one paid run**.
+
+```bash
+cd /Users/dimi/git.lattica/Fugaro
+bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugarosandbox2 --dry-run   # calls NOTHING
+bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugarosandbox2
+```
+
+**Passes when** every run pending at the launch is in the registry, its pending file is gone, and the new run left its own. It refuses what Check 1700 refuses, and its block ends the same way.
+
+**Restore.** Close the run's pull request and delete its branch.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1701_test.sh`, run by `go test ./scripts`.

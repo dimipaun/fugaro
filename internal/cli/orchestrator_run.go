@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/orchestrator/decide"
@@ -156,6 +158,10 @@ func runOrchestratorRun(cmd *cobra.Command, o *orchestratorRunOptions) error {
 	return d.start(ctx)
 }
 
+// desktopGOOS is runtime.GOOS; the package's tests clear it, so that none posts
+// a real notification.
+var desktopGOOS = runtime.GOOS
+
 // orchestratorDaemonFor builds the daemon that drives lc's orchestrator id with
 // these flags: the wiring `fugaro orchestrator run` and `fugaro orchestrator run
 // --all` share, so a loop the supervisor starts for a discovered project is the
@@ -202,6 +208,9 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(db, id, node, warn); err != nil {
+		return nil, err
+	}
 	d = &orchestratorDaemon{
 		lc: lc, id: id, db: db, env: env, node: node, lease: lease, holder: holder,
 		interval: o.interval, beat: orchestrator.LeaseBeat,
@@ -214,6 +223,20 @@ func orchestratorDaemonFor(ctx context.Context, o *orchestratorRunOptions, lc *l
 		out:      out,
 		warn:     warn,
 		launched: &launchInFlight{},
+		// One set for this project's daemon, so one project's outage holds
+		// nothing of another's. It runs on the database's clock, which the
+		// health node's times and a reset request are read against.
+		breakers: &orchestrator.Breakers{Now: func() time.Time {
+			if now, ok := db.ServerNow(); ok {
+				return now
+			}
+			return time.Now()
+		}, Store: orchestrator.NewDaemonHealth(db, id, lease, db.ServerNow), Forge: func(repo string) orchestrator.Dependency {
+			if env.repoProvider(repo, nil) == gitprov.KindBitbucket {
+				return orchestrator.DepBitbucket
+			}
+			return orchestrator.DepGitHub
+		}},
 		// The endpoint's registry goes under the user's state directory, read
 		// from the process's own environment the way the cached brief is.
 		registryGetenv: os.Getenv, registryGOOS: runtime.GOOS,
@@ -272,6 +295,12 @@ type orchestratorDaemon struct {
 	// the item was taken.
 	claims   *orchestrator.Claim
 	launched *launchInFlight
+	// breakers hold the calls of a dependency that is failing.
+	breakers *orchestrator.Breakers
+	// desktop notifies a Mac's user of what needs them.
+	desktop *orchestrator.DesktopSink
+	// deadlines are the project's, as the last policy read left them.
+	deadlines *projectpolicy.OrchestratorDeadlines
 	// launcher is the launcher the tick starts runs through, kept here because
 	// the list of nodes it finds an item in moves with the plans (nodes,
 	// refreshNodes): the tick is built once and the launcher inside it must be
@@ -294,9 +323,8 @@ type orchestratorDaemon struct {
 	orchestratorOff bool
 	out             io.Writer
 	warn            io.Writer
-	// outputLock is what keeps the two a single stream once the local endpoint
-	// is up: see sealOutput.
-	outputLock *sync.Mutex
+	// log is what the two streams write through: see sealOutput.
+	log *daemonLog
 	// endpoint is the local endpoint this daemon serves and the registry file
 	// that tells a reader on this machine where it is, nil while none is
 	// running: the daemon is the process that starts and stops it (CG13b).
@@ -337,37 +365,26 @@ func (d *orchestratorDaemon) close() {
 	}
 }
 
-// sealOutput gives the daemon's two streams one lock, once, for the daemon's
-// life.
-//
-// From the moment the local endpoint is served the warning stream has a second
-// writer: the endpoint reports a request it refused from that connection's own
-// goroutine, while this daemon writes its lines from its loop (CG13b). An
-// io.Writer promises nothing about two goroutines at once, and a test's own
-// buffer promises even less. The streams are wrapped here rather than where the
-// endpoint is started because the run view and the launcher capture these two
-// writers when the first tick is built, before any endpoint exists, and a line
-// they write must be serialised against the endpoint's as well.
+// sealOutput puts the daemon's two streams behind its log, once, for the
+// daemon's life: every line is stamped, a repeat is counted, and one lock
+// serialises the loop with the endpoint's connection goroutines (CG13b). It runs
+// before the first tick is built, because the run view and the launcher capture
+// these two writers then.
 func (d *orchestratorDaemon) sealOutput() {
-	if d.outputLock != nil {
+	if d.log != nil {
 		return
 	}
-	d.outputLock = new(sync.Mutex)
-	d.out = syncWriter{mu: d.outputLock, w: d.out}
-	d.warn = syncWriter{mu: d.outputLock, w: d.warn}
-}
-
-// syncWriter serialises writes to w, so the daemon's loop and the endpoint's
-// connection goroutines can share one stream.
-type syncWriter struct {
-	mu *sync.Mutex
-	w  io.Writer
-}
-
-func (s syncWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.w.Write(p)
+	project := d.id
+	if d.lc != nil && d.lc.Name != "" {
+		project = d.lc.Name
+	}
+	d.log = newDaemonLog(safetext.Field(project), time.Now)
+	d.out = d.log.writer(d.out)
+	d.warn = d.log.writer(d.warn)
+	if d.breakers != nil {
+		warn, id := d.warn, safetext.Field(d.id)
+		d.breakers.Log = func(line string) { fmt.Fprintf(warn, "orchestrator %s: %s\n", id, line) }
+	}
 }
 
 // errLeaseHeld is "another daemon holds this project's lease", as a caller can
@@ -441,6 +458,7 @@ func (d *orchestratorDaemon) start(ctx context.Context) error {
 	if err := d.refreshNodes(ctx); err != nil {
 		return d.abandon(ctx, err)
 	}
+	d.breakers.Restore(ctx)
 	d.adopt(ctx)
 	tick, err := d.newTick(ctx)
 	if err != nil {
@@ -759,7 +777,7 @@ func (d *orchestratorDaemon) migrate(ctx context.Context) error {
 // orchestrator over the one step whose whole effect is to make work it does not
 // know about visible.
 func (d *orchestratorDaemon) adopt(ctx context.Context) {
-	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn}, d.node)
+	n, err := orchestrator.Adopt(ctx, &orchestratorRunLister{lc: d.lc, env: d.env, warn: d.warn, breakers: d.breakers}, d.node)
 	if err != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: the runs already in flight were not adopted (%s); they are still in flight and the next start adopts them\n",
 			safetext.Field(d.id), safetext.OneLine(err.Error()))
@@ -830,7 +848,22 @@ func (d *orchestratorDaemon) shardNode(shard orchestrator.Shard) (*orchestrator.
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	if err := auditNode(d.db, d.id, node, d.warn); err != nil {
+		return nil, err
+	}
 	return node, nil
+}
+
+// auditNode has a node the daemon writes log each phase change (SG4).
+func auditNode(db *rtdb.Client, id string, node *orchestrator.Node, warn io.Writer) error {
+	log, err := orchestrator.NewAudit(db, id, db.ServerNow)
+	if err != nil {
+		return err
+	}
+	node.SetAudit(log, func(err error) {
+		fmt.Fprintf(warn, "orchestrator %s: a phase change was not logged: %s\n", safetext.Field(id), safetext.OneLine(err.Error()))
+	})
+	return nil
 }
 
 // newTick builds the one tick this daemon runs every cycle: the node (with the
@@ -883,14 +916,18 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 	// route (orchestratorMergeSeams), and a tick that built it twice would open
 	// two clients per repository for one question.
 	merge := orchestratorMergeSeams(d)
+	merge.Reader = d.breakers.MergeReader(merge.Reader)
+	labels := orchestratorLabelSeams(d)
+	labels.Labelers = d.breakers.Labelers(labels.Labelers)
 	pauses, resume := orchestratorPauseSeams(d, merge)
+	d.desktop = &orchestrator.DesktopSink{Next: orchestrator.LogSink{W: d.out}, GOOS: desktopGOOS, Title: "Fugaro " + d.id}
 	return &orchestrator.Tick{
 		Store: d.node,
 		// The nodes beside the state node: the standing backlog's and one per
 		// imported plan (D2735), which refreshNodes has built before this tick
 		// was and rebuilds after it.
 		Nodes:    d.nodes,
-		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn},
+		Runs:     &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, db: d.db, warn: d.warn, breakers: d.breakers},
 		Upstream: (&orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: d.warn}).upstreamRecord,
 		Launcher: d.launcher,
 		// The release bump's follow-up, on the pull request the item's run left.
@@ -904,10 +941,14 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// claim comes off. The node is one under `orchestrator/~claims`, which
 		// the daemon writes with the credential it writes the state with — over
 		// IAM, since every token is refused there (F33, and no rules change).
-		Claims:  claims,
-		Mint:    func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
-		Caps:    caps,
-		Breaker: &orchestrator.Breaker{},
+		Claims:   claims,
+		Mint:     func(now time.Time) (string, error) { return task.NewRunID(now, crand.Reader) },
+		Caps:     caps,
+		Breakers: d.breakers,
+		// The clocks and counts are written with the cycle's health write.
+		SweepStore: orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow),
+		Deadlines:  d.deadlines,
+		Executions: launchedExecutions{env: d.env},
 		// A tick has six things to say — a run it folded ended, it committed
 		// a question (O7), it merged under a ceiling that tells somebody
 		// (D2030), it blocked an item on a cycle across orchestrators (D3220),
@@ -921,7 +962,8 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// nobody sees, land a merge nobody is told to read, block an item on
 		// a deadlock nobody can break, and leave a run that stopped on an
 		// exhausted chain with nobody told whether anything resumes it.
-		Notifier: orchestrator.LogSink{W: d.out},
+		// On a Mac, what a person has to act on is a desktop notification too.
+		Notifier: d.desktop,
 		Triage:   orchestratorTriageSeams(d),
 		// The labels of the pull requests the runs it launched opened (F25, T7):
 		// read back from the runs bucket by run id and written through the
@@ -931,7 +973,7 @@ func (d *orchestratorDaemon) newTick(ctx context.Context) (*orchestrator.Tick, e
 		// account from (orchestratorLabelSeams); a daemon that has both and
 		// cannot mint says so through the client's own refusal rather than
 		// labelling nothing quietly.
-		Labels: orchestratorLabelSeams(d),
+		Labels: labels,
 		// The merge read (G3, D2705): the state of the pull request each item
 		// waiting on a merge left, read through the same credentials service the
 		// labels are (orchestratorMergeSeams), which is what moves such an item
@@ -1089,7 +1131,7 @@ func (a *orchestratorDecider) Decide(ctx context.Context, s orchestrator.State, 
 	// An answer was read — whatever it asked for, an answer that asks for no
 	// change included — and a call that was refused before it was made, or one
 	// whose answer this release could not read, is left unfenced so the caps
-	// and the breaker count the retries (G10).
+	// count the retries (G10).
 	res.Answered = res.Called() && (dec.Outcome == orchestrator.CycleProgress || dec.Outcome == orchestrator.CycleEmpty)
 	if errors.Is(err, decide.ErrCallCap) {
 		return res, nil
@@ -1206,6 +1248,11 @@ func (d *orchestratorDaemon) caps(ctx context.Context) (orchestrator.Caps, error
 	if found, err := d.db.Get(ctx, budget.PathKillGlobal, &kg); err == nil {
 		killOn = found && kg.On
 	}
+	var deadlines *projectpolicy.OrchestratorDeadlines
+	if published != nil {
+		deadlines = published.OrchestratorDeadlines
+	}
+	d.deadlines = d.lc.OrchestratorDeadlinesEffective(deadlines)
 	on := published.OrchestratorOn()
 	d.noteOrchestratorSwitch(on)
 	return orchestrator.CapsOf(d.orchestratorBlockOf(published), killOn, on), nil
@@ -1232,7 +1279,13 @@ func (d *orchestratorDaemon) noteOrchestratorSwitch(on bool) {
 	if !off || was {
 		return
 	}
-	fmt.Fprintf(d.out, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	var line strings.Builder
+	fmt.Fprintf(&line, "orchestrator %s: the project turned its orchestrator off (orchestrator_enabled: false), so this daemon launches nothing while it is off and goes on folding the runs already going\n", safetext.Field(d.id))
+	// A person turning it off again is news, not a repeat.
+	if d.log != nil {
+		d.log.forget(strings.TrimSuffix(line.String(), "\n"))
+	}
+	_, _ = io.WriteString(d.out, line.String())
 }
 
 // refreshCaps re-reads the daemon's guardrails before every cycle.
@@ -1255,7 +1308,7 @@ func (d *orchestratorDaemon) refreshCaps(ctx context.Context) {
 		caps = d.tick.Caps
 		caps.KillSwitch = true
 	}
-	d.tick.Caps = caps
+	d.tick.Caps, d.tick.Deadlines = caps, d.deadlines
 }
 
 // loop is the daemon's life after start-up: beat, tick, write the cache, check
@@ -1325,10 +1378,14 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			fmt.Fprintf(d.warn, "orchestrator %s: the plans could not be listed, so this cycle works the nodes it worked last: %s\n",
 				safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
+		d.resetBreakers(ctx)
 		rep, err := orchestrator.StepWithCache(ctx, d.tick, d.cache)
 		d.report(rep, err)
+		d.writeHealth(ctx, err)
+		if err := d.desktop.Breakers(ctx, d.breakers.Snapshot()); err != nil {
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		}
 		d.publish(ctx)
-		d.rearmBreaker(ctx)
 		if d.once {
 			return d.oneCycle(ctx, err)
 		}
@@ -1351,6 +1408,28 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			}
 			return err
 		}
+	}
+}
+
+// resetBreakers applies what `orchestrator breaker reset` asked for.
+func (d *orchestratorDaemon) resetBreakers(ctx context.Context) {
+	req, err := orchestrator.ReadHealthReset(ctx, d.db, d.id)
+	if err != nil {
+		fmt.Fprintf(d.warn, "orchestrator %s: the reset requests could not be read: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
+		return
+	}
+	d.breakers.Reset(req)
+}
+
+// writeHealth says what the cycle came to in the health node. A lost lease is
+// the loop's to say, and a stopping daemon writes nothing.
+func (d *orchestratorDaemon) writeHealth(ctx context.Context, cycleErr error) {
+	if ctx.Err() != nil || errors.Is(cycleErr, orchestrator.ErrLeaseLost) {
+		return
+	}
+	h := orchestrator.NewDaemonHealth(d.db, d.id, d.lease, d.db.ServerNow)
+	if err := h.Cycle(ctx, cycleErr, d.tick.States(), d.breakers.Known(), d.tick.Sweep()); err != nil && !errors.Is(err, orchestrator.ErrLeaseLost) {
+		fmt.Fprintf(d.warn, "orchestrator %s: the health node was not written: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 	}
 }
 
@@ -1400,44 +1479,6 @@ func (d *orchestratorDaemon) handOver(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	return binaryMoved(ctx, d.binary, d.running)
-}
-
-// rearmBreaker is the loop's half of the breaker (D1228): the count is this
-// process's and the question the trip raised is the node's, so a streak a
-// person has answered has to start again here. A breaker that is never
-// re-armed is silent from the trip on — a fourth failure in a row reports the
-// question the streak already reached, so without this the daemon could never
-// ask a second person anything, and the next streak would pause it with
-// nothing for anybody to look at.
-//
-// The node is read only while the streak stands at the threshold, which is the
-// one state the answer can change: any other cycle has already settled the
-// count by its own outcome. A read that fails is logged and leaves the streak
-// where it is; the next cycle tries again.
-//
-// The read is the pause's own (orchestrator.BreakerOpen) and so it is made
-// against the server's clock: a question a workspace's refusal raised lifts
-// itself after its window (O19), and a streak that stands at the threshold
-// while such a question has lapsed has to be re-armed like any other — without
-// that, the one pause a cycle cannot lift would leave this process silent for
-// the rest of its life. A clock that cannot be read leaves the streak where it
-// is, which is the direction that keeps the guard.
-func (d *orchestratorDaemon) rearmBreaker(ctx context.Context) {
-	if d.tick == nil || d.tick.Breaker == nil || !d.tick.Breaker.Tripped() {
-		return
-	}
-	now, ok := d.tick.Now()
-	if !ok {
-		return
-	}
-	s, _, err := d.node.Load(ctx)
-	if err != nil {
-		fmt.Fprintf(d.warn, "orchestrator %s: the breaker could not be re-armed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
-		return
-	}
-	if !orchestrator.BreakerOpen(s, now) {
-		d.tick.Breaker.Reset()
-	}
 }
 
 // abandon is the daemon leaving after it has taken the lease and before it has
@@ -1543,7 +1584,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 			fmt.Fprintf(d.warn, "orchestrator %s: a cycle failed: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		}
 	default:
-		fmt.Fprintf(d.out, "orchestrator %s: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
+		fmt.Fprintf(d.out, "orchestrator %s: cycle: %s (%d folded, %d carried, %d skipped, %d judged)\n", safetext.Field(d.id), safetext.OneLine(string(rep.Outcome)), rep.Folded, rep.Carried, rep.Skipped, rep.Decided)
 		// A judgement that failed is said and not raised: the cycle it was part
 		// of still folded its runs and still carries its items, and what a
 		// person reads here is that one case went unanswered — the fence was not
@@ -1588,7 +1629,7 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		// left them out and served every other repository. The line is short
 		// and carries no token — the read's own refusal is what a launch makes
 		// of it, not this log.
-		fmt.Fprintf(d.warn, "orchestrator %s: a repository was skipped, its fugaro.yaml could not be read: %s (%s)\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the repository %s was skipped, its fugaro.yaml could not be read: %s\n",
 			safetext.Field(d.id), safetext.Field(r.Repo), safetext.OneLine(r.Why))
 	}
 }
@@ -1826,6 +1867,8 @@ type orchestratorRunView struct {
 	// bucket carries the run's own words and the pause mark is not one of them.
 	db   *rtdb.Client
 	warn io.Writer
+	// breakers is fed by the execution reads, whose failures are only warned.
+	breakers *orchestrator.Breakers
 }
 
 func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orchestrator.RunReport, error) {
@@ -1879,8 +1922,11 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			// ending it would otherwise read: the run neither finished the work
 			// nor failed at it, and which outcome a record saying `paused`
 			// means is the fold's own work (PR11, PR12) and not this reader's.
-			rep.Pause = v.pauseNode(ctx, slug, run)
+			if rep.Pause = v.pauseNode(ctx, slug, run); rep.Pause == nil {
+				rep.ExecutionErr = errors.New("it paused, and nothing readable says when it resumes")
+			}
 		}
+		rep.Deadline = runDeadline(launch, rec, rep.Pause)
 		if rec != nil && rec.PR != nil && rec.PR.Number > 0 {
 			// The pull request the run left, which is the record's own answer
 			// (F25) and the whole of what tells a fold of a succeeded run that
@@ -1937,7 +1983,11 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 		case done:
 			rep.Finished, rep.Outcome = true, outcome
 		default:
-			if state, over := v.executionOver(ctx, slug, run, launch); rep.Started && over {
+			state, over, err := v.executionOver(ctx, slug, run, launch)
+			if rep.Started || rec != nil {
+				rep.ExecutionErr = err
+			}
+			if rep.Started && over {
 				// The record said the run was still going when it was read, and
 				// the platform says the execution is over. The runner may have
 				// written its last record in between: result.json is the runner's
@@ -2113,7 +2163,7 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 // (result.json is the runner's last act, and a runner that was killed never
 // makes it), so the record says running for ever. Left at that, the attempt
 // stays open for good: recovery skips a run that started, the plan passes over
-// an item with an attempt that has not reported, the breaker reads the whole
+// an item with an attempt that has not reported, the cycle reads the whole
 // node as in flight — so the daemon does nothing but wait on a run that is not
 // there, and a person cannot close the intent for it (an intent is the daemon's
 // to write, and a person's upsert carrying one is refused). A run the platform
@@ -2140,23 +2190,30 @@ func (v *orchestratorRunView) pauseNode(ctx context.Context, slug, runID string)
 // place that says so; folded as a failure it would be a failure a standing
 // approval still covers, and the next cycle would start the second execution
 // for the run the person just stopped.
-func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID string, l *runstore.Launch) (backend.State, bool) {
+//
+// The error is why it could not say, which the sweep reads once the run is past
+// its deadline.
+func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID string, l *runstore.Launch) (backend.State, bool, error) {
 	if l == nil || l.Execution == "" {
-		return "", false
+		return "", false, errors.New("no launch record names its execution")
 	}
-	x, err := v.env.checkExecution(ctx, nil, l.Execution, slug, runID)
+	var x *backend.Execution
+	err := v.breakers.Call(func() (err error) {
+		x, err = v.env.checkExecution(ctx, nil, l.Execution, slug, runID)
+		return err
+	}, orchestrator.DepCloudRun)
 	if err != nil {
 		// The ending, not the whole ID: this line is one a person reads in the
 		// daemon's output, and every surface names a run the way a lookup takes
 		// it (spec.md §1, D1705).
 		fmt.Fprintf(v.warn, "run %s/%s: the state of its execution could not be read: %s\n",
 			slug, task.ShortRun(oneLine(runID)), safetext.OneLine(err.Error()))
-		return "", false
+		return "", false, err
 	}
 	if x == nil {
-		return "", false
+		return "", false, errors.New("the platform no longer has its execution")
 	}
-	return x.State, x.State.Terminal()
+	return x.State, x.State.Terminal(), nil
 }
 
 // orchestratorOutcome is what one run means to the state, and whether the run

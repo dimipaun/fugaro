@@ -1,15 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/orchestrator-output.schema.json",
-  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import, compact)",
-  "description": "The six documents `fugaro orchestrator ls`, `state`, `events`, `patch`, `import --plan` and `compact` print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
+  "title": "fugaro orchestrator --json documents (ls, state, events, patch, plan_import, compact, breaker_reset, health)",
+  "description": "The eight documents `fugaro orchestrator ls`, `state`, `events`, `patch`, `import --plan`, `compact`, `breaker reset` and `health` print with --json (the stateless-orchestrator plan's O5 and the cli-output-console-graph plan's CG4, D1223, D1358). They are the CLI's own contract with whatever reads them — the console, a session, a script — and they are additives-only under version 1: a field never changes meaning, a new one is added, and a renamed one is a new version. The state document carries the generated summary rather than the raw state, because the summary is what the state model itself calls the state as a person or a session reads it and it is capped (internal/orchestrator.Summarize), so a consumer that reads it pays a bounded cost whatever the node grew to; `rev` is the revision the node was at, which is the `base_rev` a patch built from that read carries. The listing document is the orchestrators an installation has, and it is the one that reads two things rather than one: the database's subtree and this machine's cached briefs. The events document is the audit log in the order the server stamped it, oldest first, and it is what `internal/orchestrator.Entry` marshals: the id and the stamp are the log's own, derived on append and never by the caller. The patch document reports the write that landed — which class of actor made it among them. That class is `session` or `person` and never `daemon` or `decision-agent`: no flag, environment variable or field of the document makes the CLI act as either (G1). Every timestamp field the commands format themselves is second-precision UTC RFC 3339 — state's and patch's, and the listing's `updated_at` and `cached_at`; the audit's own stamps are too, because internal/orchestrator.audit's Append truncates them (stamp). The brief and the event texts carry stored text, already cleaned and, for the brief, fenced by the summary that generated it (G3).",
   "oneOf": [
     { "$ref": "#/$defs/ls" },
     { "$ref": "#/$defs/state" },
     { "$ref": "#/$defs/events" },
     { "$ref": "#/$defs/patch" },
     { "$ref": "#/$defs/plan_import" },
-    { "$ref": "#/$defs/compact" }
+    { "$ref": "#/$defs/compact" },
+    { "$ref": "#/$defs/breaker_reset" },
+    { "$ref": "#/$defs/health" }
   ],
   "$defs": {
     "version": {
@@ -152,6 +154,13 @@
                   }
                 }
               },
+              "blocked_by": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "For a queued item, the ids of the items it depends on that are blocked, or failed with no attempt left, and so wait on a person. Direct dependencies in the same node; absent when there is none."
+              },
               "held": {
                 "type": "boolean",
                 "description": "The pause a person or a session put on the item, which the daemon's launch selection skips while it stands. It is the same fact the brief prints as `held:` — the item's key `hold_<id>` in the state document's facts (internal/orchestrator.HoldFactKey) — here for a consumer that reads the items and not the prose. Absent for an item no one has paused."
@@ -219,7 +228,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "description": "The derived id, `subject:transition` (internal/orchestrator.EntryID): the same event delivered twice is one entry, so a reader never sees the same thing twice."
+                "description": "The derived id, `subject:transition` (internal/orchestrator.EntryID): the same event delivered twice is one entry, so a reader never sees the same thing twice. A phase change's or approval's transition is `<what>-a<attempt>-r<rev>`."
               },
               "at": { "$ref": "#/$defs/stamp" },
               "subject": {
@@ -236,6 +245,11 @@
                 "type": "string",
                 "description": "A short line for a person reading it later, capped by the writer (internal/orchestrator.MaxAuditTextRunes). Absent when the transition carries nothing to say; what a model said goes in the run's own record and not here.",
                 "maxLength": 300
+              },
+              "actor": {
+                "type": "string",
+                "description": "Who made the change: the daemon, a person (a session acting for one included) or the decision agent. Absent on an entry an earlier release wrote.",
+                "enum": ["daemon", "person", "judge"]
               }
             }
           }
@@ -318,6 +332,158 @@
             }
           }
         }
+      }
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "id",
+        "state",
+        "detail",
+        "active",
+        "landing",
+        "needs_person"
+      ],
+      "description": "What `fugaro orchestrator health --json` prints. state, detail, breakers, the counts and items are the orchestrator of `fugaro watch --json`; absent is what watch shows no line for. Every string is stored text, cleaned.",
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "kind": {
+          "const": "health"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "enum": [
+            "healthy",
+            "degraded",
+            "down",
+            "absent"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "breakers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dependency",
+              "state"
+            ],
+            "properties": {
+              "dependency": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "opened_at": {
+                "type": "string"
+              },
+              "retry_at": {
+                "type": "string"
+              },
+              "last_error": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "active": {
+          "type": "integer"
+        },
+        "landing": {
+          "type": "integer"
+        },
+        "needs_person": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "needs_person",
+                  "blocked"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "waiting": {
+          "type": "array",
+          "description": "The items something holds, and those past their deadline. Held work is not overdue.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "held_by": {
+                "type": "string"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "last_error": {
+          "type": "string"
+        }
+      }
+    },
+    "breaker_reset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "kind", "id", "dependency"],
+      "description": "What `fugaro orchestrator breaker reset --json` prints: the request was written beside the health node. It says nothing about whether a daemon is running or has read it.",
+      "properties": {
+        "version": { "$ref": "#/$defs/version" },
+        "kind": { "const": "breaker_reset" },
+        "id": { "$ref": "#/$defs/id" },
+        "dependency": { "enum": ["github", "bitbucket", "cloud-run", "database", "credentials-service"] }
       }
     },
     "compact": {

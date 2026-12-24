@@ -78,6 +78,18 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
+	{"agent.crafts.test-selector.access", Meta{
+		Label:       "Test selector craft access",
+		Description: "The credential or pool the test selector craft's calls go out on.",
+		Group:       GroupRuns,
+		Type:        TypeString,
+	}},
+	{"agent.crafts.test-selector.model", Meta{
+		Label:       "Test selector craft model",
+		Description: "The model the test selector craft runs.",
+		Group:       GroupRuns,
+		Type:        TypeString,
+	}},
 	{"agent.crafts.review.access", Meta{
 		Label:       "Review craft access",
 		Description: "The credential or pool the review craft's calls go out on.",

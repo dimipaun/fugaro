@@ -1096,6 +1096,9 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 			out = append(out, doctorCheck{ID: id, OK: false, Severity: "warning", Problem: c.Problem,
 				Fix: "rerun doctor as a project owner with GitHub reachable, or look at the App's installation by hand (Settings, GitHub Apps, Configure)"})
 		}
+		if c.Optional != "" {
+			out = append(out, doctorCheck{ID: "github-app-optional:" + repo, Severity: "info", Problem: c.Optional, Fix: c.OptionalFix})
+		}
 		for i, w := range c.Warnings {
 			out = append(out, doctorCheck{ID: fmt.Sprintf("github-app-permissions-%d:%s", i+1, repo), OK: false, Severity: "warning", Problem: w,
 				Fix: "remove what Fugaro does not need in the App's permissions (GitHub, Settings, Developer settings, GitHub Apps, the App, Permissions & events)"})

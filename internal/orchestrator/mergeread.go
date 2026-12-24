@@ -200,9 +200,7 @@ func (c *cycle) mergeOps(ctx context.Context) [][]Op {
 //
 // An item with no repository counts here as it does not in mergeWaits: what
 // ends the wait is a person merging the pull request, with or without a
-// repository on the record, so a cycle spent waiting for one is not a cycle the
-// breaker is for — and the pause a trip raises is what refuses the launch a
-// merge unlocks.
+// repository on the record, so a cycle spent waiting for one reads as in flight.
 func hasReviewWait(s State) bool {
 	for _, w := range s.WorkItems {
 		if w.Phase == PhaseReview {
@@ -295,18 +293,28 @@ type mergeItem struct {
 // does not carry (D2742) — or for each item at all, where the host has no
 // listing (Bitbucket) — as the ops the nodes that carry those items take.
 func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []State, g mergeGroup) []nodeOp {
+	// What the sweep shows of an item that stays in review.
+	all := func(err error) {
+		for _, it := range g.items {
+			c.noteReview(states[it.node], it.id, err)
+		}
+	}
 	items, err := c.mergeItems(ctx, g)
 	if err != nil {
+		all(err)
 		warnMergeRead(ctx, seams, g.repo, err)
 		return nil
 	}
+	all(errNoPR)
 	open, supported, err := seams.Reader.ListOpen(ctx, g.repo)
 	if err != nil {
+		all(err)
 		warnMergeRead(ctx, seams, g.repo, err)
 		return nil
 	}
 	var ops []nodeOp
 	for _, it := range items {
+		c.noteReview(states[it.node], it.id, errPROpen)
 		if supported && open[it.number] {
 			// The host reports the pull request open, which is the whole
 			// answer for it: the item waits, and this cadence has nothing to
@@ -316,6 +324,7 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []S
 		}
 		state, err := seams.Reader.State(ctx, g.repo, it.number)
 		if err != nil {
+			c.noteReview(states[it.node], it.id, err)
 			warnMergeRead(ctx, seams, g.repo, err)
 			continue
 		}

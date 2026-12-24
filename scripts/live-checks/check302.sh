@@ -682,16 +682,17 @@ scripts_list() { # scripts_list DIR
 }
 
 # daemon_lines: the notification lines a foreground daemon prints, one per line
-# (internal/orchestrator's LogSink: `<kind> <subject>: <text>`), and the cycles
-# that carried something.
+# (internal/orchestrator's LogSink: `<kind> <subject>: <text>`, behind the
+# `<time> <project>: ` the daemon's log puts first, which a release before it
+# does not), and the cycles that carried something.
 log_notifications() { # log_notifications FILE
   [ -r "$1" ] || return 1
-  grep -E '^(run-finished|decision-needed) ' "$1" 2>/dev/null || true
+  grep -E '^([^ ]+ [^:]+: )?(run-finished|decision-needed) ' "$1" 2>/dev/null || true
 }
 
 log_carried() { # log_carried FILE
   [ -r "$1" ] || return 1
-  grep -E '\([0-9]+ folded, [1-9][0-9]* carried\)' "$1" 2>/dev/null || true
+  grep -E '\([0-9]+ folded, [1-9][0-9]* carried[,)]' "$1" 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------- confirm

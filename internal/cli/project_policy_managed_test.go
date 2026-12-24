@@ -842,6 +842,12 @@ func TestAnAgentsPublishRefusesAReportsCommitMember(t *testing.T) {
 		rewriteWith("reports_commit: { repo: acme/elsewhere }\n"))
 }
 
+// orchestrator_deadlines: no rule reads them, so a session cannot move them.
+func TestAnAgentsPublishRefusesAChangedOrchestratorDeadline(t *testing.T) {
+	refusedMemberChange(t, "orchestrator_deadlines", "orchestrator_deadlines: { review: 30m }\n",
+		rewriteWith("orchestrator_deadlines: { review: 1d }\n"))
+}
+
 // The plan's §5 wiring property for this command: the gate is read BEFORE the
 // first write. The world that says so is one where the mark read fails — a
 // project this program cannot prove is managed is a project whose

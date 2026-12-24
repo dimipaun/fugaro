@@ -19,6 +19,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backlog"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/digest"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -244,6 +245,8 @@ func TestDigestStepWritesDueFiles(t *testing.T) {
 	h := newHarnessFiles(t, "", spec, nil)
 	clk := digestClock(h)
 	g := digestGCSBucket(t, h, spec)
+	g.AnswerMissingAs403(digestBucket, "runs/"+repoSlug)
+	h.deps.Bucket = blobx.Wrap(h.bucket)
 	var logs bytes.Buffer
 	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
 
@@ -256,6 +259,10 @@ func TestDigestStepWritesDueFiles(t *testing.T) {
 	})
 	digestRecord(t, h.bucket, repoSlug, older, now.AddDate(0, 0, -3), 2.25, nil)
 	digestRecord(t, h.bucket, otherSlug, other, yesterday, 99, nil)
+	if err := h.bucket.WriteAll(context.Background(), "runs/"+repoSlug+"/"+own+"/tests.json",
+		[]byte(`{"selection":{"loop":[{"path":"`+digestPlantedText+`"}],"total":3}}`), nil); err != nil {
+		t.Fatal(err)
+	}
 
 	before := len(g.Requests())
 	rec, err := h.run(t, review("ship", 0))
@@ -286,6 +293,9 @@ func TestDigestStepWritesDueFiles(t *testing.T) {
 	}
 	if s := digestSummaryAt(t, h, branch, digestDayPath(now.AddDate(0, 0, -3))); s.Runs != 1 || s.Billed != "2.250000" {
 		t.Errorf("the report of three days ago = %d runs, billed %s; want 1 and 2.250000", s.Runs, s.Billed)
+	}
+	if body := fileContentAt(t, h.remote, branch, digestDayPath(yesterday)); !strings.Contains(body, "loop 1, end 0, of 3.") {
+		t.Errorf("yesterday's report has no tests section:\n%s", body)
 	}
 	// A day with no run of the repository still gets its file, and the file
 	// says zero runs rather than nothing (G5).

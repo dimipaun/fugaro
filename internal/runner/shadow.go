@@ -485,6 +485,7 @@ func (r *run) shadowFinalize(ctx context.Context) error {
 	// away, and an arm whose record said succeeded while the champion's said
 	// failed would be a pair read as two different runs of the same work.
 	dec = r.applySecurityRefusal(dec)
+	dec = r.applyLostFailures(dec)
 	// The run's own first failure outranks what Decide read and a halt outranks
 	// both, each replacement handing over the sentence it just wrote with the
 	// class and the kind that sentence carries: an arm refused for a stage it

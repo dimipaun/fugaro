@@ -164,7 +164,7 @@ var routingModelsWant = []struct {
 	crafts string
 	entry  string
 }{
-	{model: "deepseek/deepseek-v4.1-flash", crafts: config.CraftCoder + "," + config.CraftMergeJudge, entry: "deepseek/*"},
+	{model: "deepseek/deepseek-v4.1-flash", crafts: config.CraftCoder + "," + config.CraftMergeJudge + "," + config.CraftTestSelector, entry: "deepseek/*"},
 	{model: "claude-sonnet-5-5", crafts: config.CraftReview, entry: "claude-*"},
 	{model: "claude-opus-5-5", crafts: config.CraftSeniorReview, entry: "claude-*"},
 	{model: "claude-sonnet-5", crafts: config.CraftSecurityReview, entry: "claude-*"},

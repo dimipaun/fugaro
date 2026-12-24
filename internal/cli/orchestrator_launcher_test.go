@@ -523,7 +523,7 @@ func TestRunLauncherTakesNoJobFromItsWorkingDirectory(t *testing.T) {
 // that re-issue as a first launch, and the parallel cap is the one that does:
 // the run's own execution is the run the cap counts, so under max_parallel 1 the
 // run is refused by itself ("1 runs active; max_parallel is 1") every tick for
-// the rest of its life, and the breaker trips on a run that is going fine. What
+// the rest of its life, on a run that is going fine. What
 // is left of a launch that already went is the report that it went.
 //
 // Mutation (run, restored): call freshLaunchGates outside the prior == nil check

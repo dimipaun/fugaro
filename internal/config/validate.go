@@ -322,12 +322,38 @@ func Validate(c *Config) []Problem {
 			add(p+".timeouts.stage", "must not exceed timeouts.total")
 		}
 		ps = append(ps, validateInputs(p+".inputs", w.Inputs)...)
+		if s := w.TestSelection; s != nil {
+			ps = append(ps, validateTestBudgets(p+".test_selection", *s)...)
+			// Every shard would get the whole selection (D5016).
+			if w.Commands.Shards != nil {
+				add(p+".test_selection", "does not work with a sharded commands.test yet; remove one of them")
+			}
+		}
 	}
 	secrets, pubs := map[string][]Secret{}, map[string][]Publication{}
 	for name, w := range c.Workflows {
 		secrets[name], pubs[name] = w.Secrets, w.Publications
 	}
 	ps = append(ps, publicationSecretOverlaps("workflows", secrets, pubs)...)
+	return ps
+}
+
+// validateTestBudgets refuses a written budget that is not positive, and a
+// final one shorter than the loop one: the final list is the loop list and
+// more (D5005).
+func validateTestBudgets(p string, s TestSelection) []Problem {
+	var ps []Problem
+	for _, d := range []struct {
+		name string
+		v    Duration
+	}{{"loop_budget", s.LoopBudget}, {"final_budget", s.FinalBudget}} {
+		if d.v.Set && d.v.Duration <= 0 {
+			ps = append(ps, Problem{Path: p + "." + d.name, Message: "must be positive"})
+		}
+	}
+	if s.FinalBudget.Duration > 0 && s.FinalBudget.Duration < s.LoopBudget.Duration {
+		ps = append(ps, Problem{Path: p + ".final_budget", Message: "must not be shorter than loop_budget"})
+	}
 	return ps
 }
 

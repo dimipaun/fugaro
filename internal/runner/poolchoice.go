@@ -184,8 +184,8 @@ func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool, eng cr
 	// D4923): the repository's file and the project layer merged into cfg hold
 	// none a stage may read.
 	repo := cfg.Agent.Crafts
-	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort = "", "", "", "", ""
-	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens = 0, 0, 0, 0, 0
+	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort, repo.TestSelector.Effort = "", "", "", "", "", ""
+	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens, repo.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
 	layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: repo})
 	if !found || p == nil {
 		return layers
@@ -442,10 +442,14 @@ func poolMemberServesNothing(model string) string {
 // repository may name an access for a craft its recipes never reach, and a
 // refusal over a stage this run does not open would stop runs that never judge.
 func (r *run) poolStages() []string {
+	stages := slices.Clone(config.RunStages)
 	if r.rcp != nil && recipe.UsesMergeJudge(r.rcp) {
-		return append(slices.Clone(config.RunStages), stageMergeJudge)
+		stages = append(stages, stageMergeJudge)
 	}
-	return config.RunStages
+	if r.wf.TestSelection != nil {
+		stages = append(stages, selectorStage)
+	}
+	return stages
 }
 
 // vertexPoolRefusal is D1626's other half, asked once per run before any

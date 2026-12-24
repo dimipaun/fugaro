@@ -29,6 +29,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -38,7 +39,7 @@ import (
 // RunViewReader, Launcher, Notifier)` — has to carry four things a cycle reads
 // and must not reach for: the caps and the kill switch a plan is bounded by,
 // the mint that names a run, and the server clock every stamp comes from. O8's
-// loop holds one of these, wakes it, and re-arms the breaker it was given.
+// loop holds one of these and wakes it.
 //
 // Nothing here sleeps, waits, retries or reads a clock of its own: one call to
 // Step is one cycle, and the waiting between cycles is the loop's.
@@ -96,11 +97,16 @@ type Tick struct {
 	// read; a Tick built with the zero Caps starts nothing, which is the
 	// direction a guard that was never set fails in.
 	Caps Caps
-	// Breaker counts the cycles in a row that ended with nothing done, and the
-	// cycle that reaches the threshold asks a person and leaves the question
-	// on the node for the loop to re-arm it over (breaker.go). A nil one
-	// counts nothing and asks nothing.
-	Breaker *Breaker
+	// Breakers is the project's dependency breakers (depbreaker_wire.go): a
+	// cycle holds the calls of a dependency whose breaker is open, and the
+	// work stays queued. A nil one holds nothing.
+	Breakers *Breakers
+	// SweepStore keeps the sweep's clocks and counts (sweep.go); without one
+	// nothing is swept. Deadlines are the project's, nil for the defaults, and
+	// Executions is asked before an attempt is given up.
+	SweepStore SweepStore
+	Deadlines  *projectpolicy.OrchestratorDeadlines
+	Executions ExecutionFinder
 	// Notifier is where a finished run and a question for a person go, or nil
 	// for a daemon that tells nobody.
 	Notifier Notifier
@@ -196,7 +202,16 @@ type Tick struct {
 	// daemon knows it holds rather than walking the project's claims node, which
 	// grows with every claim the project ever made (claim.go's header).
 	mine []Held
+	// seen is every node as the last cycle left it, nil when it did not read
+	// them all.
+	seen []State
+	// sweep is what the sweep keeps, nil until the store was read.
+	sweep *Sweep
 }
+
+// States is every node as the last cycle left it, for the health node; nil
+// when that cycle did not read them all.
+func (t *Tick) States() []State { return slices.Clone(t.seen) }
 
 // Held is the claim of every item this daemon's own nodes carried when its cycle
 // last read them (Tick.mine, HeldClaims): what the beat between two cycles
@@ -242,7 +257,7 @@ type Capped struct {
 
 // Report is what one cycle did, for the loop's log and for the tests.
 type Report struct {
-	// Outcome is how the cycle ended, in the breaker's vocabulary.
+	// Outcome is how the cycle ended.
 	Outcome CycleOutcome
 	// Folded is how many finished runs the cycle wrote into the items.
 	Folded int
@@ -265,12 +280,12 @@ type Report struct {
 	//
 	// It is not a move and it is not a cycle that did nothing. Two orchestrators
 	// of one project are the deployment the claim exists for (D3206, D3207), and
-	// there the loser of a claim skips every item the winner holds: read as a
-	// cycle that achieved nothing, three of those in a row would reach the
-	// breaker's threshold and pause the node — refusing this daemon's own
-	// unclaimed items too, over a daemon doing exactly what the deployment asks
-	// of it (D1228).
+	// there the loser of a claim skips every item the winner holds, which is
+	// not a cycle that achieved nothing (D1228).
 	Skipped int
+	// Held is how many calls an open dependency breaker kept from going out, or
+	// failed on a dependency: that work waits, and the cycle does not fail.
+	Held int
 	// Resumed is how many paused runs the cycle started again (PR4, D3185): the
 	// pauses the credentials service recorded whose resume time had passed, that
 	// nothing had resumed and whose run really ended `paused`. It is a launch
@@ -308,9 +323,8 @@ type Report struct {
 	// found the item waiting on an upstream. It is not a move and
 	// it is not a question — nothing was launched, landed or asked — and it is
 	// what keeps such a cycle from being read as one that did nothing: the
-	// daemon is waiting on something the reading says is going, and three of
-	// those in a row would reach the breaker's threshold and pause the node over
-	// a wait the item's own question ends (D1228, mergeRetryWindow).
+	// daemon is waiting on something the reading says is going, and the item's
+	// own question ends the wait (D1228, mergeRetryWindow).
 	Waited int
 	// Stalled is how many of the cycle's items a stalled pull request was acted
 	// on for: the follow-up started, the landing made, the stop recorded. All
@@ -318,17 +332,19 @@ type Report struct {
 	// cycle from reading the same stalled pull request again — so a cycle whose
 	// only news is one of them is not a cycle that did nothing (outcome).
 	Stalled int
+	// Swept is how many times the sweep ended an attempt, asked a person or
+	// closed its own question.
+	Swept int
 	// Decided is how many judgements the cycle made: the cases it handed the
 	// decision agent and had answered. It is one a cycle at most (the decide
 	// step is one call per cycle by design).
 	Decided int
-	// DecideOutcome is how the call this cycle made reads for the breaker —
-	// O12's own reading of it (G10) — and empty for a cycle that made none.
+	// DecideOutcome is O12's reading of the call this cycle made (G10), and
+	// empty for a cycle that made none.
 	DecideOutcome CycleOutcome
 	// DecideErr is that call's own failure. It never fails the cycle: the fold,
 	// the carry and the triage that came before it stand, and what a judgement
-	// the agent could not make costs is the cycle's own outcome, which the
-	// breaker counts.
+	// the agent could not make costs is the cycle's own outcome.
 	DecideErr error
 	// NotifyErr is a notification a sink would not take. It never fails the
 	// cycle: what a cycle must not lose is the write behind the notification.
@@ -361,8 +377,7 @@ type Report struct {
 	// per entry. It never fails the cycle: the repository's items are that
 	// repository's turn, and the items beside them — in this repository and in
 	// every other the node names — are other work, so a cycle that served them
-	// is a cycle that did something and must not count toward the breaker's
-	// streak over one unreadable repository (the trip of 2026-12-08). What is
+	// is a cycle that did something. What is
 	// recorded here is only ever a skip; a failure that is the whole project's
 	// (the identity cannot be minted, the state node cannot be read) still ends
 	// the cycle as it always did.
@@ -416,14 +431,30 @@ func (t *Tick) Step(ctx context.Context) (Report, error) {
 		return Report{Outcome: CycleFailed}, err
 	}
 	c := &cycle{tick: t}
+	t.seen = nil
+	t.Breakers.Restore(ctx)
+	defer t.Breakers.Save(ctx)
+	t.loadSweep(ctx)
+	// The database is every cycle's first call: held, the cycle does nothing.
+	ticket, ok := t.Breakers.Admit(DepDatabase)
+	if !ok {
+		return Report{Outcome: CycleInFlight, Held: 1}, nil
+	}
 	err := c.run(ctx)
+	// A launch that ends every cycle must not keep the rest from being swept. A
+	// cycle that cannot write sweeps nothing.
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrStateMoved) &&
+		classify(err).Dependency != DepDatabase {
+		if serr := c.sweep(ctx); serr != nil {
+			err = errors.Join(err, serr)
+		}
+	}
+	ticket.Done(err)
+	if len(c.nodes) == 1+len(t.Nodes) {
+		t.seen = c.states()
+	}
 	if err != nil {
 		c.rep.Outcome = CycleFailed
-	}
-	if t.Breaker != nil && t.Breaker.Observe(c.rep.Outcome) {
-		if rerr := c.ask(ctx); rerr != nil {
-			err = errors.Join(err, rerr)
-		}
 	}
 	return c.rep, err
 }
@@ -509,7 +540,7 @@ type node struct {
 	fresh bool
 	// refused is which of the workspace's refusals a run of this node's own came
 	// back with, and "" when none did: the cycle asks a person about it at once
-	// rather than after BreakerThreshold more attempts into the same refusal
+	// rather than after more attempts into the same refusal
 	// (O19, D2022 (a)).
 	refused string
 	// refusedRun is the run that refusal came from, which is the audit line's
@@ -555,8 +586,8 @@ type cycle struct {
 	// planned is how many launches this cycle has decided, counted over every
 	// node it works: one project's allowance, not one per node (D2743).
 	planned int
-	// paused is the daemon's pause as the cycle plans: the question a tripped
-	// breaker or a workspace's refusal raised and nobody has answered yet. It
+	// paused is the daemon's pause as the cycle plans: the question a
+	// workspace's refusal raised and nobody has answered yet. It
 	// is read over every node the cycle works for the reason the counts are —
 	// the question is written to the state node whatever node the run behind it
 	// belonged to, so a plan node or the backlog reading its own state would
@@ -588,6 +619,14 @@ type cycle struct {
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+	// reports is what the runs said, by run id; nil until they were read.
+	reports map[string]RunReport
+	// why is the error that kept an item from starting, or what the merge read
+	// said of one in review, by claim path.
+	why map[string]error
+	// carried is which nodes' plans ran to their end, and swept that the sweep ran.
+	carried map[int]bool
+	swept   bool
 	// nodeCross is cross as each node's own upstream step left it, by node index.
 	nodeCross map[int]crossPhases
 }
@@ -603,7 +642,7 @@ type cycle struct {
 // is work nobody can read. What the cycle is left with is what outcome decides:
 // one unreadable repository beside a readable one is a cycle that carried the
 // rest, and a cycle whose every repository was unreadable carried nothing at
-// all and reaches the breaker's question like the failed cycle it replaced.
+// all and reads as a cycle that did not get there.
 // The line the loop logs is one per repository, named with the cause in a few
 // words and never a token (RepoUnavailable).
 //
@@ -1390,11 +1429,23 @@ func (c *cycle) run(ctx context.Context) error {
 		return c.settled(err)
 	}
 
+	// Before the fold and the pause are read, so this cycle already plans
+	// without an earlier release's question.
+	c.bind(0)
+	if err := c.closeRetiredQuestion(ctx); err != nil {
+		return c.settled(err)
+	}
+	c.settle()
+
 	reports, err := c.tick.Runs.Runs(ctx, c.openRunIDs())
 	if err != nil {
 		return err
 	}
 	view := viewOf(reports)
+	c.reports, c.carried = map[string]RunReport{}, map[int]bool{}
+	for _, r := range reports {
+		c.reports[r.RunID] = r
+	}
 
 	// Every node is folded before any of them is planned: a run that ended in a
 	// plan's node or the backlog's is what frees the room this cycle has, and
@@ -1411,9 +1462,7 @@ func (c *cycle) run(ctx context.Context) error {
 	// fold has just put the question on the node in the same patch as the
 	// outcome, so the plan this cycle derives already refuses over the pause
 	// (O19, D2022 (a)) and the next item is not started into the same refusal.
-	// What is left is the line the log keeps of which run it was. Every other
-	// question is the streak's and comes after the cycle has ended, where Step
-	// asks it (Observe).
+	// What is left is the line the log keeps of which run it was.
 	if c.refused != "" {
 		if err := c.auditRefusal(ctx); err != nil {
 			return c.settled(err)
@@ -1492,6 +1541,7 @@ func (c *cycle) run(ctx context.Context) error {
 	if err := c.carry(ctx, view); err != nil {
 		return c.settled(err)
 	}
+	c.carried[0] = true
 	// The project's pauses are resumed with the state node's own turn, and once
 	// for the whole cycle: a paused chain belongs to no node of the plan — the
 	// item behind it is in flight and stays so — and the reading is the
@@ -1527,7 +1577,11 @@ func (c *cycle) run(ctx context.Context) error {
 		if err := c.carry(ctx, view); err != nil {
 			return c.settled(err)
 		}
+		c.carried[i] = true
 		c.settle()
+	}
+	if err := c.sweep(ctx); err != nil {
+		return err
 	}
 
 	// The claims of the finished items are settled last, once every write that
@@ -1704,7 +1758,7 @@ func (c *cycle) capped(i int, s State) {
 // tells a refusal the workspace answered from an ordinary outage — a rule over
 // the marker and the halt beside it — is ee/'s (WorkspaceRefused, O19). A
 // refusal this build's seam claims is remembered on the cycle, which asks a
-// person at once rather than spending the attempts the streak would take.
+// person at once rather than spending more attempts.
 //
 // The question that refusal raises goes into this same patch (O19). The outcome
 // that spends the attempt and the pause that stops the next item are one write,
@@ -1751,11 +1805,11 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	}
 	base := c.state
 	var asked *DecisionOp
-	if c.refused != "" && c.tick.Breaker != nil {
+	if c.refused != "" {
 		// Against the state before this patch: the fold's ops write items and
 		// intents, and whether the node already carries the breaker's question
 		// is a read of the decisions it leaves alone.
-		if op, ok := c.tick.Breaker.WorkspaceDecision(base, c.now, c.refused); ok {
+		if op, ok := WorkspaceDecision(base, c.now, c.refused); ok {
 			// The questions whose window has passed go out with the one this
 			// patch raises: they are inert and nothing else retires them, so
 			// the document would carry one per window until it refused every
@@ -1941,8 +1995,32 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// about the repository and not about each item of it.
 				continue
 			}
+			var ticket *Ticket
+			if a.Kind != ActionAbandon {
+				w, _ := c.state.Item(a.ItemID)
+				t, ok := c.tick.Breakers.Admit(c.tick.Breakers.launchDeps(w.Repo)...)
+				if !ok {
+					// Held before the intent: the item stays queued and its
+					// slot goes to work that can start.
+					c.rep.Held++
+					c.note(a.ItemID, ErrHeld)
+					asked[a.ItemID] = true
+					c.held[claimKey(c.state.AgentID, w)] = true
+					if slot {
+						c.planned--
+					}
+					skipped = true
+					continue
+				}
+				ticket = t
+			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) || errors.Is(err, ErrContextPin) {
+				ticket.Done(err)
+				c.note(a.ItemID, err)
+				if _, serr := c.refusedReissue(ctx, a, err); serr != nil {
+					return serr
+				}
 				if errors.Is(err, ErrContextPin) {
 					c.rep.PinErr = errors.Join(c.rep.PinErr, err)
 				} else {
@@ -1973,15 +2051,25 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// (requirement 3).
 				_, moved, cerr := c.compactNode(ctx, c.at)
 				if cerr != nil {
+					ticket.Done(cerr)
 					return cerr
 				}
 				if moved {
 					next, err = starter.Start(ctx, c.state, a, c.now)
 				}
 				if errors.Is(err, ErrTooLarge) {
+					ticket.Release()
+					c.note(a.ItemID, err)
 					c.overflow()
 					return nil
 				}
+			}
+			// A start that only blocked its item (ItemRefused) says nothing
+			// about any dependency.
+			if w, ok := next.Item(a.ItemID); err != nil || !ok || w.Phase != PhaseBlocked {
+				ticket.Done(err)
+			} else {
+				ticket.Release()
 			}
 			if errors.Is(err, ErrFollowUpBusy) {
 				c.state = next
@@ -2003,7 +2091,7 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// that repository's items' turn and not the cycle's: the
 				// others are other work, and a daemon that stopped on one
 				// unreadable repository is a daemon a person has to restart by
-				// hand (the trip of 2026-12-08). It is a skip, and the report
+				// hand (2026-12-08). It is a skip, and the report
 				// carries the one line the loop logs.
 				//
 				// The plan is not made again over the skip the way a claim's
@@ -2012,13 +2100,32 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				// of the loop's own — the item's own read has not changed
 				// within one cycle (repoIsUnreadable).
 				c.state = next
+				c.note(a.ItemID, err)
+				if ended, serr := c.refusedReissue(ctx, a, err); serr != nil {
+					return errors.Join(err, serr)
+				} else if ended {
+					continue
+				}
 				if c.skipUnreadableRepo(err) {
+					continue
+				}
+				// A dependency's failure holds this work and not the cycle: an
+				// intent already committed is re-issued later. A database
+				// failure still ends the cycle, which cannot write without it.
+				if f := classify(err); c.tick.Breakers != nil && f.Kind != FailureWork && f.Dependency != "" && f.Dependency != DepDatabase {
+					c.rep.Held++
+					asked[a.ItemID] = true
+					if w, ok := c.state.Item(a.ItemID); ok {
+						c.held[claimKey(c.state.AgentID, w)] = true
+					}
+					skipped = true
 					continue
 				}
 				return err
 			}
 			c.state = next
 			c.rep.Carried++
+			c.note(a.ItemID, errStarted)
 			if a.Kind == ActionReissue {
 				asked[a.ItemID] = true
 				if w, ok := c.state.Item(a.ItemID); ok && slot {
@@ -2055,61 +2162,40 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 // — the same reading the plan is handed, over the same nodes — so a cycle that
 // is stopped resumes nothing, whatever stopped it.
 func (c *cycle) resume(ctx context.Context) error {
-	out, err := ResumePauses(ctx, c.tick.Pauses, c.tick.Resume, c.tick.Caps, c.paused, c.now)
+	out, err := ResumePauses(ctx, c.tick.Pauses, c.tick.Breakers.resumeLauncher(c.tick.Resume), c.tick.Caps, c.paused, c.now)
 	if err != nil {
 		return err
 	}
 	c.rep.Resumed += out.Resumed
 	c.rep.Closed += out.Closed
+	for _, err := range out.Refused {
+		if errors.Is(err, ErrHeld) {
+			c.rep.Held++
+		}
+	}
 	if len(out.Refused) > 0 {
 		c.rep.ResumeErr = errors.Join(out.Refused...)
 	}
 	return nil
 }
 
-// outcome is how the cycle reads itself for the breaker: a cycle that folded,
-// carried or merged something moved the work, a cycle with an attempt that has
-// not reported is waiting on a run — never a failure, however many ticks of one
-// run go by (D1228) — and anything else did nothing at all.
+// outcome is how the cycle reads itself: a cycle that folded, carried or merged
+// something moved the work, and a cycle with an attempt that has not reported is
+// waiting on a run (D1228). So are an item waiting for its pull request to merge
+// (G3, D2705), a wait a hook retried (Waited), an action skipped because another
+// orchestrator holds the item (Skipped, D3209) and a call a dependency's breaker
+// holds (Held).
 //
-// An item waiting for its pull request to merge is that same reading (G3): the
-// attempt has reported, so an unreported intent is not what says the daemon is
-// waiting, and a cycle spent waiting is not a cycle that did nothing — three of
-// them would raise the pause that refuses the very launch the merge is for
-// (D2705).
-//
-// A rung 3 hook that retried a wait is that same reading again (Waited): the
-// checks it read had not concluded, or the run it read had not ended, and the
-// cycle's news is something still going rather than nothing. The wait is not
-// left to the breaker to end — the item's own question is what a wait that never
-// ends owes a person, and the breaker names no item (boundRetry,
-// mergeRetryWindow).
-//
-// An action the cycle skipped because another orchestrator holds the item
-// (Skipped) is that same reading once more: the work is going, on the daemon
-// that holds it, and this one has nothing to do about it and nothing to ask
-// anyone. Two orchestrators of one project is the deployment the claim is for
-// (D3206, D3207), and the loser of a claim skips what the winner holds — read as
-// a cycle that did nothing, three of those stop a daemon whose own unclaimed
-// items are still there for it (D1228).
-//
-// A judgement counts as work when it landed — Decided is the case the agent
-// answered and the patch it landed is committed — and a cycle whose only news
-// is a call is read by what the call came to: a call that failed or answered
-// nothing is what the breaker counts (G10), and a cycle that also folded a run
-// is progress whatever the call beside it came to.
-//
-// A repository whose own configuration could not be read is the case nothing
-// above covers: a cycle that carried the project's other repositories is
-// progress, and one whose every repository was unreadable has nothing going and
-// counts toward the breaker as the failed cycle it replaced (openIntentElsewhere).
+// A cycle whose only news is a judgement's call is read by what the call came to
+// (G10). A repository whose own configuration could not be read is nothing going:
+// the intent its refused launch left is not a run (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
-	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0:
+	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0 || c.rep.Swept > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
-	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
+	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0 || c.rep.Held > 0:
 		return CycleInFlight
 	case c.rep.ResumeErr == nil && !c.anyActionable():
 		return CycleIdle
@@ -2224,61 +2310,27 @@ func (c *cycle) reread(ctx context.Context) error {
 	return nil
 }
 
-// ask commits the question a tripped breaker raises, and says so. The breaker
-// asks at most one question per trip (Decision and WorkspaceDecision each
-// refuse one the node already carries), so a daemon that restarted into an
-// unanswered question does not leave a second one behind — and a cycle whose
-// node is not its own to write asks nothing at all.
-//
-// The question goes on the state node whatever node the cycle was working on
-// when it ended: the streak is the daemon's and the state node is where its
-// question has always landed, beside the workspace refusals its own fold read.
-// A cycle that read no node at all — the load failed on the first one, which is
-// the one thing that can leave the cycle with none — asks nothing: the state
-// node is not among the nodes it holds, and a question is a write.
-func (c *cycle) ask(ctx context.Context) error {
-	if c.tick.Breaker == nil || len(c.nodes) == 0 {
+// closeRetiredQuestion closes an open question of an earlier release's cycle
+// counter on the bound node. A node that will not take the write keeps it for a
+// later cycle.
+func (c *cycle) closeRetiredQuestion(ctx context.Context) error {
+	if !c.fresh {
 		return nil
 	}
-	c.bind(0)
-	if !c.fresh || OverCap(c.state) {
-		// A state node over its target refuses the write, and a question is a
-		// write: the streak's question is left for the cycle that can compact
-		// the node rather than attempted into the fence (Capped).
+	var ops []Op
+	for _, d := range c.state.Decisions {
+		if !d.Resolved() && RetiredQuestion(d.ID) {
+			ops = append(ops, Op{Op: OpDecisionResolve, Resolve: &ResolveOp{ID: d.ID, Answer: retiredAnswer}})
+		}
+	}
+	if len(ops) == 0 {
 		return nil
 	}
-	op, ok := c.question()
-	if !ok {
-		return nil
-	}
-	// A question is a write like the fold's: when the size fence refuses it, the
-	// node is compacted and the question applied once more (applyOrCompact), and
-	// a node that still will not take it is left without the question rather than
-	// ending the cycle — the next cycle asks it, and one question that could not
-	// land must not stall the daemon (the resident pass's rule).
-	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: []Op{op}}, Actor{Class: Daemon, Now: c.now})
-	if err != nil {
+	next, ok, err := c.applyOrCompact(ctx, c.state, Patch{BaseRev: c.state.Rev, Ops: ops}, Actor{Class: Daemon, Now: c.now})
+	if err != nil || !ok {
 		return err
 	}
-	if !ok {
-		return nil
-	}
-	if err := c.commit(ctx, next); err != nil {
-		return err
-	}
-	c.say(ctx, Notification{Kind: NotifyDecisionNeeded, Subject: op.Decision.ID, Text: op.Decision.Question})
-	return nil
-}
-
-// question is what this cycle asks a person: the question a workspace's refusal
-// raises when one landed in this cycle's fold, and the streak's own otherwise.
-// The two never meet — a cycle that folded a refusal did work, which clears the
-// streak (Observe) — and the node carries at most one of them either way.
-func (c *cycle) question() (Op, bool) {
-	if c.refused != "" {
-		return c.tick.Breaker.WorkspaceDecision(c.state, c.now, c.refused)
-	}
-	return c.tick.Breaker.Decision(c.state, c.now)
+	return c.commit(ctx, next)
 }
 
 // auditRefusal writes the line a run a workspace refused leaves: which run it
@@ -2807,7 +2859,7 @@ type Decider interface {
 	// The error is the call's own failure, and a caller reports it on the cycle
 	// rather than raising it out of one: the fold, the carry and the triage that
 	// came before this step stand, and what a judgement the agent could not make
-	// costs is the cycle's outcome, which the breaker counts (G10, D1228).
+	// costs is the cycle's outcome (G10, D1228).
 	Decide(ctx context.Context, state State, c DecideCase) (DecideResult, error)
 }
 
@@ -2818,7 +2870,7 @@ type DecideResult struct {
 	// refused it, the state carried no such item, or the call's own record had
 	// no room in it. Nothing else here is read from a zero one.
 	Next State
-	// Outcome is how the cycle reads the wake, in the breaker's vocabulary,
+	// Outcome is how the cycle reads the wake,
 	// and empty for a call that was never made. A refusal is not a cycle that
 	// achieved nothing, and counting one would stop the loop over a bound that
 	// is doing its job (O12's own reading).
@@ -3002,7 +3054,7 @@ func newestAttempt(s State, itemID string) (Intent, bool) {
 // cycles after it — each of which re-derives them from the node it reads
 // (D1229).
 //
-// A paused daemon judges nothing: the breaker's question stands unanswered on
+// A paused daemon judges nothing: the pause's question stands unanswered on
 // the node and the pause is a person's (D1228). A daemon that may not spend does
 // not judge either — the kill switch is the person's stop, and a model call is
 // money — and neither does one whose node is no longer this cycle's to write,
@@ -3057,6 +3109,7 @@ func (c *cycle) judge(ctx context.Context, k DecideCase) error {
 		Subject:    k.ItemID,
 		Transition: decideTransition(k),
 		Text:       res.Text,
+		Actor:      ActorJudge,
 	}); err != nil {
 		return err
 	}

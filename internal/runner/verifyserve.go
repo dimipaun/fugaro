@@ -157,6 +157,10 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	if err := verify.Validate(o); err != nil {
 		return verifyRefusal(err.Error())
 	}
+	// Before the deadline is set: a selector call is not the command's time.
+	if q.Kind == verify.KindTest && !q.Rerun {
+		o.Tests = r.selectTests(s.ctx, r.frozenBase(), false)
+	}
 	deadline, _ := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
 	if !r.budget.Now().Before(deadline) {
 		return verifyRefusal("no time is left for a verify")

@@ -420,6 +420,9 @@ const (
 	// purpose is what tells an operator that a run read beyond its own
 	// repository at that instant.
 	PurposeContextToken = "context_token"
+	// PurposeActionsToken is the read-only Actions token a run reads its own
+	// repository's full CI with (D5001). Signed with the App key, no tier.
+	PurposeActionsToken = "actions_token"
 	// PurposeStorageToken is the token a RUN opens its own repository's slice of
 	// the runs bucket with (RS3, D3601, F18, F20): the act the storage token
 	// route answers when it asks the security token service for a Credential
@@ -491,7 +494,7 @@ func ValidPurpose(purpose string) bool {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
 		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePersonCheck, PurposeRunProjects, PurposePersonProjects, PurposeSettleMint, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
-		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken,
+		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken, PurposeActionsToken,
 		PurposeStorageToken,
 		PurposeMobilePair, PurposeMobileRefresh, PurposeMobileRestore, PurposeMobileRevoke:
 		return true
@@ -529,7 +532,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeIssue || purpose == PurposePersonAct || purpose == PurposePersonCheck || purpose == PurposeSettleMint ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
-		purpose == PurposeContextToken || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
+		purpose == PurposeContextToken || purpose == PurposeActionsToken || purpose == PurposeRunProjects || purpose == PurposePersonProjects ||
 		purpose == PurposeStorageToken
 }
 

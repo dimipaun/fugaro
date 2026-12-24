@@ -507,3 +507,19 @@ func TestWatchJSONRunRowHasNoProfileProviderAccount(t *testing.T) {
 		}
 	}
 }
+
+// The command reads the project's own orchestrator into --once --json.
+func TestWatchOnceJSONOrchestrator(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	f.db.Set("orchestrator/aurora/lease", map[string]any{"holder": "20261002-090000-aaaa", "at": "2026-01-01T00:00:00Z"})
+	f.db.Set("orchestrator/aurora/health", map[string]any{"needs_person": []any{map[string]any{"id": "7", "reason": "review failed"}}})
+	out, _, err := execute(t, "watch", "--once", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"orchestrator":{"state":"down"`, `{"id":"7","kind":"needs_person","reason":"review failed"}`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in %s", want, out)
+		}
+	}
+}

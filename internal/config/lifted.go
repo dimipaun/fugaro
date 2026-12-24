@@ -81,6 +81,7 @@ var LiftedKeys = []LiftedKey{
 	liftedModel("agent.crafts.review.model"),
 	liftedModel("agent.crafts.security-review.model"),
 	liftedModel("agent.crafts.senior-review.model"),
+	liftedModel("agent.crafts.test-selector.model"),
 	liftedModel("agent.levels.l1.model"),
 	liftedModel("agent.levels.l2.model"),
 	liftedModel("agent.levels.l3.model"),

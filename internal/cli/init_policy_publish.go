@@ -436,6 +436,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	if lc.Pause != nil {
 		add("pause", pauseForPublish(lc, p.Pause), p.Pause, false)
 	}
+	add("orchestrator_deadlines", lc.OrchestratorDeadlinesEffective(p.OrchestratorDeadlines), p.OrchestratorDeadlines, false)
 	// The triage switch reaches a run off this node too (D1854), so a config
 	// that states it where the node states the other answer is a difference a
 	// publish closes, and it is compared the bake switch's way: the node's value
@@ -2032,7 +2033,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	}
 	if p.Crafts != nil {
 		crafts := *p.Crafts
-		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {
+		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge, &crafts.TestSelector} {
 			craft.Access, craft.Effort, craft.MaxOutputTokens = "", "", 0 // the craft classifiers read these
 		}
 		c.Crafts = nil

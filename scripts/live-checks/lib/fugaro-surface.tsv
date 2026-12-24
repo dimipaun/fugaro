@@ -127,8 +127,11 @@ cmd	models search
 cmd	models use
 cmd	orchestrator
 cmd	orchestrator answer
+cmd	orchestrator breaker
+cmd	orchestrator breaker reset
 cmd	orchestrator compact
 cmd	orchestrator events
+cmd	orchestrator health
 cmd	orchestrator import
 cmd	orchestrator install
 cmd	orchestrator ls
@@ -247,6 +250,9 @@ cmd	skills publish
 cmd	stats
 cmd	stats runs
 cmd	tell
+cmd	tests
+cmd	tests filter
+cmd	tests report
 cmd	troubleshoot
 cmd	update
 cmd	update-skills
@@ -958,6 +964,15 @@ flag	orchestrator answer	value		--gcp-project
 flag	orchestrator answer	value		--name
 flag	orchestrator answer	value		--project
 flag	orchestrator answer	value		--region
+flag	orchestrator breaker	bool	-h	--help
+flag	orchestrator breaker	bool	-v	--verbose
+flag	orchestrator breaker reset	bool		--json
+flag	orchestrator breaker reset	bool	-h	--help
+flag	orchestrator breaker reset	value		--config
+flag	orchestrator breaker reset	value		--gcp-project
+flag	orchestrator breaker reset	value		--name
+flag	orchestrator breaker reset	value		--project
+flag	orchestrator breaker reset	value		--region
 flag	orchestrator compact	bool		--backlog
 flag	orchestrator compact	bool		--dry-run
 flag	orchestrator compact	bool		--json
@@ -976,6 +991,13 @@ flag	orchestrator events	value		--name
 flag	orchestrator events	value		--project
 flag	orchestrator events	value		--region
 flag	orchestrator events	value		--since
+flag	orchestrator health	bool		--json
+flag	orchestrator health	bool	-h	--help
+flag	orchestrator health	value		--config
+flag	orchestrator health	value		--gcp-project
+flag	orchestrator health	value		--name
+flag	orchestrator health	value		--project
+flag	orchestrator health	value		--region
 flag	orchestrator import	bool		--json
 flag	orchestrator import	bool	-h	--help
 flag	orchestrator import	value		--config
@@ -1675,6 +1697,17 @@ flag	tell	value		--config
 flag	tell	value		--gcp-project
 flag	tell	value		--project
 flag	tell	value		--region
+flag	tests	bool	-h	--help
+flag	tests	bool	-v	--verbose
+flag	tests filter	bool	-h	--help
+flag	tests report	bool		--json
+flag	tests report	bool	-h	--help
+flag	tests report	value		--config
+flag	tests report	value		--gcp-project
+flag	tests report	value		--project
+flag	tests report	value		--region
+flag	tests report	value		--repo
+flag	tests report	value		--since
 flag	troubleshoot	bool		--json
 flag	troubleshoot	bool	-h	--help
 flag	troubleshoot	value		--config

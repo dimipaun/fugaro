@@ -376,88 +376,6 @@ func TestTickIsIdempotentOnRepeat(t *testing.T) {
 	})
 }
 
-// TestTickNotifiesOnceForADecision is the other half of the notifications: the
-// question a tripped breaker raises is told to a person once, not once per
-// tick. A level-triggered loop has no cursor, so what keeps it to one is that
-// it says only what it writes — the cycle that commits the question says so,
-// and every cycle after it finds the question there and says nothing.
-func TestTickNotifiesOnceForADecision(t *testing.T) {
-	now := o6Now()
-	h := stuckHarness(t, now)
-	h.tick.Breaker = &orchestrator.Breaker{}
-
-	var outcomes []orchestrator.CycleOutcome
-	for i := 0; i < orchestrator.BreakerThreshold; i++ {
-		outcomes = append(outcomes, h.step().Outcome)
-	}
-	for i, o := range outcomes {
-		if o != orchestrator.CycleEmpty {
-			t.Fatalf("cycle %d of a stuck node ended %q, and a cycle with work and nothing done is empty", i+1, o)
-		}
-	}
-
-	got := h.state()
-	if len(got.Decisions) != 1 {
-		t.Fatalf("the node carries %d decisions after %d stuck cycles", len(got.Decisions), orchestrator.BreakerThreshold)
-	}
-	d := got.Decisions[0]
-	if !strings.HasPrefix(d.ID, orchestrator.BreakerDecisionID+"-") || d.WaitingOn != orchestrator.OnPerson || d.Resolved() {
-		t.Fatalf("the tripped breaker left %+v, and it asks a person a question nobody has answered", d)
-	}
-	if len(h.sink.got) != 1 {
-		t.Fatalf("a person was told %d times about one question", len(h.sink.got))
-	}
-	if n := h.sink.got[0]; n.Kind != orchestrator.NotifyDecisionNeeded || n.Subject != d.ID {
-		t.Errorf("the notification is %+v, and the question it is about is %s", n, d.ID)
-	}
-
-	// A fourth stuck cycle: the question stands, and the daemon says nothing
-	// about it a second time.
-	after := h.rev()
-	fourth := h.step()
-	if fourth.Outcome != orchestrator.CycleEmpty {
-		t.Errorf("the fourth stuck cycle ended %q", fourth.Outcome)
-	}
-	if h.rev() != after || len(h.state().Decisions) != 1 {
-		t.Errorf("the fourth cycle wrote the node: a second question is the one thing a tripped breaker must not ask")
-	}
-	if len(h.sink.got) != 1 {
-		t.Errorf("a person was told %d times about one question", len(h.sink.got))
-	}
-
-	// A sink that refuses: the question is on the node, which is the record,
-	// and the cycle that could not tell anybody about it still did its work.
-	t.Run("a sink that will not take it does not fail the cycle", func(t *testing.T) {
-		h := stuckHarness(t, now)
-		h.tick.Breaker = &orchestrator.Breaker{}
-		h.sink.err = errors.New("no notification channel here")
-		var asked orchestrator.Report
-		for i := 0; i < orchestrator.BreakerThreshold; i++ {
-			asked = h.step()
-			if asked.Outcome != orchestrator.CycleEmpty {
-				t.Fatalf("cycle %d ended %q", i+1, asked.Outcome)
-			}
-		}
-		if asked.NotifyErr == nil {
-			t.Errorf("a notification the sink refused was not reported on the cycle that made it")
-		}
-		if got := h.state(); len(got.Decisions) != 1 {
-			t.Errorf("the node carries %d questions, and the one the breaker asked is the record", len(got.Decisions))
-		}
-	})
-}
-
-// stuckHarness is a node with work the daemon should start and cannot: an
-// approved item under the kill switch, so every cycle over it is empty.
-func stuckHarness(t *testing.T, now time.Time) *harness {
-	t.Helper()
-	w := approvedItem(t, "wi-stuck", now, now.Add(-time.Hour))
-	w.Phase = orchestrator.PhaseQueued
-	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
-	h.tick.Caps.KillSwitch = true
-	return h
-}
-
 // TestTickIdleNodeNeverTrips is the drained queue: a node with nothing the
 // daemon could act on ends every cycle idle, and no number of them raises the
 // breaker's question, because a daemon with nothing to do is not one that spins.
@@ -487,8 +405,7 @@ func TestTickIdleNodeNeverTrips(t *testing.T) {
 				s.Facts[orchestrator.HoldFactKey("wi-1")] = orchestrator.Fact{Value: "held", By: orchestrator.Session}
 			}
 			h := newHarness(t, s, now)
-			h.tick.Breaker = &orchestrator.Breaker{}
-			for i := range 3 * orchestrator.BreakerThreshold {
+			for i := range 9 {
 				if o := h.step().Outcome; o != orchestrator.CycleIdle {
 					t.Fatalf("cycle %d of an idle node ended %q", i+1, o)
 				}
@@ -500,23 +417,17 @@ func TestTickIdleNodeNeverTrips(t *testing.T) {
 	}
 }
 
-// TestTickEscalatedItemKeepsTheBreaker: an escalated, unheld item whose ladder
+// TestTickEscalatedItemReadsEmpty: an escalated, unheld item whose ladder
 // question is not open is still the daemon's, so a cycle that does nothing for
-// it is empty and trips the breaker.
-func TestTickEscalatedItemKeepsTheBreaker(t *testing.T) {
+// it is empty rather than idle.
+func TestTickEscalatedItemReadsEmpty(t *testing.T) {
 	now := o6Now()
 	w := workItemOf("wi-1")
 	w.Phase = orchestrator.PhaseBlocked
 	w.Escalation = rebased(now, headA, 1)
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, nil), now)
-	h.tick.Breaker = &orchestrator.Breaker{}
-	for i := range orchestrator.BreakerThreshold {
-		if o := h.step().Outcome; o != orchestrator.CycleEmpty {
-			t.Fatalf("cycle %d ended %q", i+1, o)
-		}
-	}
-	if !orchestrator.BreakerOpen(h.state(), now) {
-		t.Fatalf("the breaker did not trip: %+v", h.state().Decisions)
+	if o := h.step().Outcome; o != orchestrator.CycleEmpty {
+		t.Fatalf("the cycle ended %q", o)
 	}
 }
 
@@ -646,21 +557,18 @@ func goList(t *testing.T, args ...string) string {
 	return string(raw)
 }
 
-// TestStillInFlightTicksAreNotFailures is the breaker's false positive, seen
-// from the tick: a run that is going is not a cycle that achieved nothing, so
-// any number of ticks while it runs must not count toward the streak that asks
-// a person and pauses the daemon.
+// TestStillInFlightTicksAreNotFailures reads the tick while a run is going:
+// it is not a cycle that achieved nothing.
 func TestStillInFlightTicksAreNotFailures(t *testing.T) {
 	now := o6Now()
 	const runID = "20261107-090000-abcd"
 
 	w, it := o6OpenItem("wi-1", runID, now.Add(-time.Hour), now.Add(-30*time.Minute))
 	h := newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
-	h.tick.Breaker = &orchestrator.Breaker{}
 	h.reader.reports = []orchestrator.RunReport{{RunID: runID, Started: true}}
 
 	before := h.rev()
-	for i := 0; i < orchestrator.BreakerThreshold+2; i++ {
+	for i := 0; i < 5; i++ {
 		rep := h.step()
 		if rep.Outcome != orchestrator.CycleInFlight {
 			t.Fatalf("cycle %d with a run going ended %q", i+1, rep.Outcome)

@@ -428,7 +428,7 @@ func TestPoolWriteLandsInAnAgentSession(t *testing.T) {
 					Kind:    settingsDocLocal,
 					Command: "fugaro accounts pool add claude oauth-one key-one --owner owner@example.com",
 					Managed: managed,
-				}, "pools.claude.members")
+				}, "pools.claude.members", nil)
 				if err != nil {
 					t.Fatalf("accounts pool add in a coding agent's session (managed=%v): %v\n%s", managed.Managed, err, out.String())
 				}

@@ -52,6 +52,11 @@ func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Recor
 			// The tests that failed alone: clearing them leaves the rest of
 			// the change unmeasured.
 			continue
+		case r.TestSelection != nil && r.TestSelection.Covered:
+		case r.TestSelection != nil && !r.TestSelection.End:
+			// A loop selection is less than the last verify's, whatever its
+			// scope says.
+			continue
 		case r.Scope == verify.ScopeSince:
 			if recordChain(records, r, base) == nil {
 				continue
@@ -119,7 +124,9 @@ func verifiedChainOn(records []verify.Record, head, base string) []verify.Record
 // linkRecord says whether a record can be a link of a chain (recordChain).
 func linkRecord(r verify.Record) bool {
 	return r.Kind == verify.KindTest && r.Passed && r.CleanTree && !r.Picked &&
-		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r)
+		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r) &&
+		// A selected record ran its files, never the whole change (D5006).
+		r.TestSelection == nil
 }
 
 // selfBased says whether a `since` record measured from its own head: an empty
@@ -177,6 +184,14 @@ const ReasonNoVerifiedTest = "no verified test run on the final commit"
 // directory holds, because the only records readiness reads are the ones the
 // runner returned in this process.
 const ReasonNoFinalVerify = "the run's own final verify did not run"
+
+// ReasonUnreadFailures is the reason of a follow-up that selected its tests
+// without knowing which ones the runs before it failed (applyLostFailures).
+const ReasonUnreadFailures = "an earlier run's test results could not be read, so its failed tests may not have run again"
+
+// ReasonUnplacedFailures is the reason of a follow-up of a run that ended on a
+// failure no test file is known for (applyLostFailures).
+const ReasonUnplacedFailures = "an earlier run's test failure names no test file, so nothing shows it is fixed: check it and mark the pull request ready"
 
 // ReasonVerifyTimeout is Decide's reason when the final commit's test verify
 // was still running when its own clock ran out. Its class is verify_timeout

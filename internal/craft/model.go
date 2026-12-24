@@ -146,6 +146,8 @@ func stageCraft(stage string) string {
 		return config.CraftSecurityReview
 	case "merge_judge":
 		return config.CraftMergeJudge
+	case "test-selector":
+		return config.CraftTestSelector
 	}
 	return ""
 }

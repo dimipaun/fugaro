@@ -69,8 +69,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -253,7 +255,12 @@ type launchIssuer struct {
 // thing a retry is for. It carries the sentence the launch fails with once the
 // waits are spent, so the reason a person reads is the same after one attempt
 // and after four.
-type ticketUnanswered struct{ err error }
+type ticketUnanswered struct {
+	err error
+	// mint is an attempt that never left: no identity token, so no outage of
+	// the service.
+	mint bool
+}
 
 func (u *ticketUnanswered) Error() string { return u.err.Error() }
 func (u *ticketUnanswered) Unwrap() error { return u.err }
@@ -611,7 +618,12 @@ func (i *launchIssuer) askRetry(ctx context.Context, req identitywire.TicketRequ
 			return identitywire.TicketResponse{}, err
 		}
 		if attempt >= len(ticketWaits) {
-			return identitywire.TicketResponse{}, unanswered.err
+			// Still a *ticketUnanswered, which the daemon reads as the service
+			// being away, unless the caller itself gave up.
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return identitywire.TicketResponse{}, orchestrator.TagCall(orchestrator.DepCredentialsService, context.Canceled, unanswered)
+			}
+			return identitywire.TicketResponse{}, unanswered
 		}
 		if werr := ticketSleep(ctx, ticketWaits[attempt]); werr != nil {
 			return identitywire.TicketResponse{}, werr
@@ -636,7 +648,7 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		// as the slip's is read per call: a metadata server that was not there
 		// yet is an attempt nothing answered (the runner's own reading of its
 		// claim's mint).
-		return out, i.unanswered(remote(fmt.Errorf("%w: this launch could not mint the identity it presents to the installation's credentials service, so no ticket was asked for: %s. '%s doctor' reads the installation's service, and '%s update' re-applies it; then launch again", errLaunchTicketAnswer, oneLine(err.Error()), selfCommand(), selfCommand())))
+		return out, &ticketUnanswered{mint: true, err: remote(fmt.Errorf("%w: this launch could not mint the identity it presents to the installation's credentials service, so no ticket was asked for: %s. '%s doctor' reads the installation's service, and '%s update' re-applies it; then launch again", errLaunchTicketAnswer, oneLine(err.Error()), selfCommand(), selfCommand()))}
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -673,7 +685,11 @@ func (i *launchIssuer) ask(ctx context.Context, req identitywire.TicketRequest) 
 		return out, fmt.Errorf("%w: the service answered %d, which is the answer of a service whose release does not serve this route", errLaunchTicketReleaseBehind, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return out, launchTicketRefusal(req, resp.StatusCode, data)
+		refused := launchTicketRefusal(req, resp.StatusCode, data)
+		if resp.StatusCode >= http.StatusInternalServerError && !errors.Is(refused, errLaunchTicketAbsent) {
+			refused = orchestrator.TagCall(orchestrator.DepCredentialsService, httpjson.NewServiceAnswer(resp.StatusCode, resp.Header, data), refused)
+		}
+		return out, refused
 	}
 	if len(data) > maxTicketAnswerBytes {
 		return out, i.unanswered(remote(fmt.Errorf("%w: the service's answer is larger than a ticket's, so nothing was started", errLaunchTicketAnswer)))

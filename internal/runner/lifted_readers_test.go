@@ -39,6 +39,7 @@ const liftedAgentKeys = `  model: repo-9
     review: { model: repo-9 }
     security-review: { model: repo-9 }
     senior-review: { model: repo-9 }
+    test-selector: { model: repo-9 }
   levels:
     l1: { model: repo-9 }
     l2: { model: repo-9 }

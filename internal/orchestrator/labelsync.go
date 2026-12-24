@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -84,22 +85,32 @@ type LabelLog interface {
 }
 
 // label is one cycle's turn at the labels. Left unset, the seams label nothing
-// at all; and a cycle that no longer holds its node labels nothing either, for
-// the reason the triage and the ladder act on nothing from one: the phases the
+// at all; and a node this cycle no longer holds contributes nothing, for the
+// reason the triage and the ladder act on nothing from one: the phases the
 // desired set is derived from are the state this cycle read.
+//
+// Every node's items are labelled in one pass, so that a repository in several
+// nodes is still read once.
 func (c *cycle) label(ctx context.Context) {
-	if !c.tick.Labels.Set() || !c.fresh {
+	if !c.tick.Labels.Set() {
 		return
 	}
-	syncLabels(ctx, &c.tick.Labels, c.state)
+	c.settle()
+	var states []State
+	for _, n := range c.nodes {
+		if n.fresh {
+			states = append(states, n.state)
+		}
+	}
+	syncLabels(ctx, &c.tick.Labels, states...)
 }
 
 // syncLabels is one tick's whole turn at the labels: the items that have a
 // pull request, in the repositories they are on, each repository read once
 // (D2434, D2435) and each item's difference written through it.
-func syncLabels(ctx context.Context, seams *LabelSeams, s State) {
+func syncLabels(ctx context.Context, seams *LabelSeams, states ...State) {
 	mem := seams.memory()
-	for _, g := range labelGroups(ctx, seams, mem, s) {
+	for _, g := range labelGroups(ctx, seams, mem, states) {
 		syncRepo(ctx, seams, mem, g)
 	}
 }
@@ -116,74 +127,80 @@ type labelGroup struct {
 // (labelRuns). An item whose run has opened no pull request yet is left to the
 // tick after it opens one.
 //
-// The repositories come in the order the node carries their items, and an
+// The repositories come in the order the nodes carry their items, and an
 // item's runs in the order the node records their attempts, so a test reads the
 // calls back in the order it seeded them. A run the reader cannot answer is one
 // line in the log and no item: nothing else about the cycle depends on a pull
 // request number.
 //
 // Two runs can name one pull request — an item's own run beside an attempt that
-// shares its branch, or a second item the daemon adopted for a run on a pull
-// request an earlier item opened — and the state a pull request shows is its
-// NEWEST run's: the run a person launched after a failure, or the retry that
-// replaced it, is what the label must follow, not the failure it superseded
-// (R8). The newer run is the later one in the order the node records the
-// attempts, and the later item's phase is taken over the earlier's at one number
-// rather than being added beside it. Its run id is not: see replaceLabelItem —
-// the identity a write carries has to be the run the pull request's branch
-// belongs to.
-func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s State) []labelGroup {
+// shares its branch, or a second item, in this node or another, for a run on a
+// pull request an earlier item opened — and the state a pull request shows is
+// its NEWEST run's: the run a person launched after a failure, or the retry
+// that replaced it, is what the label must follow, not the failure it
+// superseded (R8). The identity a write carries is the opener's: see
+// replaceLabelItem.
+func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, states []State) []labelGroup {
 	var (
 		out []labelGroup
 		at  = map[string]int{}
 	)
-	for _, w := range s.WorkItems {
-		if w.Repo == "" {
-			continue
-		}
-		for _, r := range labelRuns(s, w) {
-			number, ok, err := seams.PRs.PRNumber(ctx, r.runID)
-			if err != nil {
-				warnLabel(ctx, seams, fmt.Sprintf("the pull request of run %s could not be read: %s",
-					r.runID, safetext.OneLine(err.Error())))
+	for _, s := range states {
+		for _, w := range s.WorkItems {
+			if w.Repo == "" {
 				continue
 			}
-			if !ok {
-				continue
+			for _, r := range labelRuns(s, w) {
+				number, ok, err := seams.PRs.PRNumber(ctx, r.runID)
+				if err != nil {
+					warnLabel(ctx, seams, fmt.Sprintf("the pull request of run %s could not be read: %s",
+						r.runID, safetext.OneLine(err.Error())))
+					continue
+				}
+				if !ok {
+					continue
+				}
+				it := labelItem{repo: w.Repo, number: number, runID: r.runID, newest: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
+				if i, seen := at[w.Repo]; seen {
+					out[i].items = replaceLabelItem(out[i].items, it)
+					continue
+				}
+				at[w.Repo] = len(out)
+				out = append(out, labelGroup{repo: w.Repo, items: []labelItem{it}})
 			}
-			it := labelItem{repo: w.Repo, number: number, runID: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
-			if i, seen := at[w.Repo]; seen {
-				out[i].items = replaceLabelItem(out[i].items, it)
-				continue
-			}
-			at[w.Repo] = len(out)
-			out = append(out, labelGroup{repo: w.Repo, items: []labelItem{it}})
 		}
 	}
 	return out
 }
 
-// replaceLabelItem adds it to items, and for a number already there it takes the
-// newer item's phase in place of the older one's and keeps everything else.
+// replaceLabelItem adds it to items, and a number already there is merged: the
+// phase follows the newest run, and the run id and spec stay the opener's.
 //
-// The phase is what follows the newest run: a pull request's label must show
+// The phase follows the newest run because a pull request's label must show
 // what the run on it now ended with, not the failure a later run superseded
-// (R8). The run id is NOT the newest one's, and that is the whole point of this
-// function being a merge rather than a replacement: the credentials service
-// refuses a write whose pull request's head branch does not carry
-// the run id the write carries (`fugaro/<run id>[--<slug>]`) (F17, O3), and the branch is the one
-// the run that OPENED the pull request pushed. A newer run that names the same
-// pull request — a follow-up, whose push goes to its parent's branch (F21) — is
-// by construction not the opener, so a write sent with its id is refused and the
-// stale status label would stay. The opener's id is the entry already here. Its
-// spec label goes with it: the pull request is for the plan the opener's item
-// came from, and a follow-up's item need not carry that name at all.
+// (R8). The run id is NOT the newest one's: the credentials service refuses a
+// write whose pull request's head branch does not carry the run id the write
+// carries (`fugaro/<run id>[--<slug>]`) (F17, O3), and the branch is the one the
+// run that OPENED the pull request pushed. A follow-up, whose push goes to its
+// parent's branch (F21), is by construction not the opener, so a write sent with
+// its id is refused and the stale status label would stay. The spec label goes
+// with the opener: the pull request is for the plan the opener's item came from.
+//
+// Across nodes the order met is not the order launched, so older and newer are
+// read from the run ids, which begin with their mint time.
 func replaceLabelItem(items []labelItem, it labelItem) []labelItem {
 	for i := range items {
-		if items[i].number == it.number {
-			items[i].phase = it.phase
-			return items
+		cur := &items[i]
+		if cur.number != it.number {
+			continue
 		}
+		if it.runID < cur.runID {
+			cur.runID, cur.spec = it.runID, it.spec
+		}
+		if it.newest >= cur.newest {
+			cur.newest, cur.phase = it.newest, it.phase
+		}
+		return items
 	}
 	return append(items, it)
 }
@@ -388,7 +405,7 @@ func createLabels(ctx context.Context, seams *LabelSeams, mem *labelMemory, repo
 		}
 		colour, description := labelText(name)
 		if err := host.EnsureLabel(ctx, name, colour, description); err != nil {
-			if isSpecLabel(name) {
+			if isSpecLabel(name) && !errors.Is(err, ErrHeld) {
 				mem.markRefused(repo, name)
 			}
 			warnLabel(ctx, seams, fmt.Sprintf("the label %s could not be created on %s: %s",

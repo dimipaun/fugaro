@@ -274,4 +274,19 @@ func registerWorkflowMeta() {
 		Min:         "0",
 		Max:         "4294967296",
 	})
+	for to, label := range map[string]string{"loop_budget": "Loop test budget", "final_budget": "Final test budget"} {
+		each("workflows.*.test_selection."+to, Meta{
+			Label:       label,
+			Description: "The test time a run selects for, a positive duration such as 10m.",
+			Group:       GroupWorkflows,
+			Type:        TypeDuration,
+			Format:      FormatDuration,
+		})
+	}
+	each("workflows.*.test_selection.full_ci.workflow", Meta{
+		Label:       "Full CI workflow",
+		Description: "The CI workflow whose base-branch runs feed the test history.",
+		Group:       GroupWorkflows,
+		Type:        TypeString,
+	})
 }

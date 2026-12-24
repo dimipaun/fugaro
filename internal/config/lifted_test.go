@@ -26,6 +26,7 @@ var wantLifted = []LiftedKey{
 	{Key: "agent.crafts.review.model", Home: "defaults.agent.crafts.review.model"},
 	{Key: "agent.crafts.security-review.model", Home: "defaults.agent.crafts.security-review.model"},
 	{Key: "agent.crafts.senior-review.model", Home: "defaults.agent.crafts.senior-review.model"},
+	{Key: "agent.crafts.test-selector.model", Home: "defaults.agent.crafts.test-selector.model"},
 	{Key: "agent.levels.l1.model", Home: "defaults.agent.levels.l1.model"},
 	{Key: "agent.levels.l2.model", Home: "defaults.agent.levels.l2.model"},
 	{Key: "agent.levels.l3.model", Home: "defaults.agent.levels.l3.model"},

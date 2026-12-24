@@ -196,6 +196,7 @@ var managedFencedCommands = map[string]string{
 	"orchestrator compact":        "nothing was compacted: the state node it shrinks is the project's own",
 	"orchestrator import":         "nothing was loaded: the graph is written into the project's own orchestrator state",
 	"orchestrator answer":         "nothing was answered: the state node is the project's own",
+	"orchestrator breaker reset":  "nothing was asked: the reset node is the project's own",
 	"orchestrator patch":          "nothing was patched: the state node is the project's own",
 	"orchestrator run":            "no daemon was started: it takes a lease on the project and writes its state",
 	"pair":                        "nothing was paired: the pairing record is written into the project's own database",
@@ -355,6 +356,7 @@ var managedExemptCommands = map[string]string{
 	"models search":              "it only reads: it searches the built-in price catalog and the Claude table",
 	"models use":                 "it writes the repository's own fugaro.yaml in its working tree, and nothing in the project",
 	"orchestrator events":        "it only reads: the orchestrator's audit log",
+	"orchestrator health":        "it only reads: the health node the daemon keeps",
 	"orchestrator install":       "it writes the login unit on this machine, and nothing in the project",
 	"orchestrator ls":            "it only reads: a listing of the installation's orchestrators",
 	"orchestrator serve":         "the resident orchestrator's own image runs it: it is the project's own daemon",
@@ -365,6 +367,8 @@ var managedExemptCommands = map[string]string{
 	"pause":                      "the run reads its own messages (D2219: the run's own records)",
 	"plan graph":                 "it only reads: a plan's tasks, their dependencies and their footprints",
 	"plan status":                "it only reads: every plan's tasks joined to the runs working on them",
+	"tests filter":               "it only reads: the selection file and the checkout's test files",
+	"tests report":               "it only reads: run records and the test registry",
 	"project binaries allow":     "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",
 	"project binaries deny":      "it writes a binaries.allow leaf of this machine's project config, and nothing in the project",
 	"project binaries max-bytes": "it writes the binaries.max_bytes cap of this machine's project config, and nothing in the project",
@@ -567,7 +571,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(), newLocalCmd(), newTestsCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a

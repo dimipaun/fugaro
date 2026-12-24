@@ -105,12 +105,11 @@ type Decision struct {
 	Next  orchestrator.State
 	// Outcome is how this cycle ended, in O6's vocabulary: progress for a
 	// decision that landed, empty or failed for one that did not. It is the
-	// tick's own summary of itself, which is what the breaker counts (G10).
+	// tick's own summary of itself (G10).
 	//
 	// A call that was never made — a cap refused it, the state had no room for
-	// its record — leaves it unset, which the breaker reads as neither a
-	// failure nor progress: a refusal is not a cycle that achieved nothing, and
-	// counting it would stop the loop over a bound that is working.
+	// its record — leaves it unset: a
+	// refusal is neither a failure nor progress.
 	Outcome orchestrator.CycleOutcome
 	// At is the server time the call was made at, and the stamp the patch's
 	// actor carries: every stamp in the document comes from the database's
@@ -199,11 +198,7 @@ func (r *Runner) Decide(ctx context.Context, req Request) (Decision, error) {
 	if err := bounds.Allow(req.State, now); err != nil {
 		// A cap is a refusal and not a failure (ErrCallCap): nothing was
 		// attempted and nothing was spent. The outcome is left unset for that
-		// reason — the breaker counts the cycles that ended with nothing done
-		// (orchestrator.Breaker.Observe), and a daemon held back by its own
-		// bound is not one that is spinning: three refusals in a row would
-		// pause every spawn and ask a person what to do about a cap that is
-		// doing its job.
+		// reason.
 		return d, err
 	}
 	brief, err := NewBrief(req.State, req.ItemID, req.Failure)
@@ -226,8 +221,7 @@ func (r *Runner) Decide(ctx context.Context, req Request) (Decision, error) {
 		// A record that cannot be written is a call the caps cannot count, so
 		// the call is not made: the child is never started and nothing is
 		// spent. Unset rather than empty, for the reason the cap above is: the
-		// call never happened, and the breaker must not read the ledger's own
-		// size as a loop that achieved nothing.
+		// call never happened.
 		return d, err
 	}
 	d.Next = recorded
@@ -235,8 +229,7 @@ func (r *Runner) Decide(ctx context.Context, req Request) (Decision, error) {
 	reply, err := r.Agent.Run(ctx, call)
 	if err != nil {
 		// A call the daemon's own shutdown cut short is not a cycle that
-		// achieved nothing: it leaves the outcome unset, which the breaker
-		// reads as neither a failure nor progress (orchestrator.Breaker).
+		// achieved nothing: it leaves the outcome unset.
 		if ctx.Err() != nil {
 			return d, err
 		}
@@ -251,7 +244,7 @@ func (r *Runner) Decide(ctx context.Context, req Request) (Decision, error) {
 	parsed, err := ParseAnswer(reply.Structured)
 	if err != nil {
 		// An answer that asks for nothing is a cycle that achieved nothing,
-		// which is what the breaker counts; one this release cannot read at
+		// and one this release cannot read at
 		// all is a call that failed. Both are the same to a person watching
 		// (G10), and they are not the same in the record.
 		d.Outcome = orchestrator.CycleFailed
@@ -298,6 +291,7 @@ func (r *Runner) audit(ctx context.Context, d *Decision, text string) {
 		Subject:    d.ItemID,
 		Transition: "decision-" + d.At.UTC().Format("20060102-150405"),
 		Text:       text,
+		Actor:      orchestrator.ActorJudge,
 	})
 }
 

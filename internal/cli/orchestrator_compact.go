@@ -172,6 +172,9 @@ func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) e
 		Transition: orchestrator.CompactTransition(next.Rev),
 		Text:       rep.Text(),
 	}}, rep.AgedEntries()...)
+	for i := range entries {
+		entries[i].Actor = orchestrator.ActorPerson
+	}
 	if _, err := audit.AppendAll(ctx, entries); err != nil {
 		return dbErr(t.lc, err, true)
 	}

@@ -255,6 +255,18 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
+	each("layer.defaults.agent.crafts.test-selector.model", Meta{
+		Label:       "Test selector craft model",
+		Description: "The model the test-selector craft runs on for every repository of the project.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
+	each("layer.defaults.agent.crafts.test-selector.access", Meta{
+		Label:       "Test selector craft credential",
+		Description: "The credential or pool the test-selector craft's calls go out on, which no project layer may name.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
 	each("layer.defaults.agent.review_rounds", Meta{
 		Label:       "Review rounds",
 		Description: "How many review rounds a run spends for every repository of the project, where 0 leaves it to the rigor mode.",

@@ -31,7 +31,7 @@ func egressTestRun(t *testing.T, entry string, allow []string, env []string, job
 	}
 	return &run{
 		d: Deps{
-			StateDir: t.TempDir(),
+			StateDir: socketDir(t),
 			Log:      slog.New(slog.DiscardHandler),
 			Env:      env,
 		},

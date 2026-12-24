@@ -183,7 +183,8 @@ func (launchd) Status(ctx context.Context, u Unit) (Status, error) {
 func parseLaunchdStatus(out string) Status {
 	st := Status{Loaded: true}
 	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
+		// One tab only: nested blocks carry states of their own.
+		line = strings.TrimPrefix(line, "\t")
 		switch {
 		case strings.HasPrefix(line, "state = "):
 			st.Running = strings.TrimPrefix(line, "state = ") == "running"

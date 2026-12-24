@@ -409,6 +409,9 @@ type Digest struct {
 	// EscalationSection after Build, and a report with none prints the report
 	// it printed before the section existed (G3).
 	Escalation *Escalation
+	// Tests is the test selection section, nil for a period with no
+	// selections. The caller sets it from LoadTests after Build.
+	Tests *Tests
 }
 
 // Build selects the period's runs and returns its report. recs are one

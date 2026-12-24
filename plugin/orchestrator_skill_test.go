@@ -356,7 +356,7 @@ func TestSkillSaysFirestoreIsNotTheStore(t *testing.T) {
 func TestSkillSurfacesAnOpenBreakerAtOnce(t *testing.T) {
 	skill := orchestratorSkill(t)
 	start := skillSection(t, skill, "At the start of a session")
-	for _, want := range []string{"breaker:", "say so at once", "how old it is", "ask what to do"} {
+	for _, want := range []string{"breaker:", "say so at once", "how old it is", "lifts itself", "nothing to answer"} {
 		if !strings.Contains(start, want) {
 			t.Errorf("the session-start section never says %q, and an open breaker holds every launch:\n%s", want, start)
 		}
@@ -373,6 +373,11 @@ func TestSkillSurfacesAnOpenBreakerAtOnce(t *testing.T) {
 	// breaker-tripped-* decision is the daemon's, and the skill says so.
 	if !strings.Contains(writes, "the daemon's to raise") {
 		t.Errorf("the write section does not say a breaker-tripped- decision is the daemon's to raise:\n%s", writes)
+	}
+	for _, want := range []string{"closes by itself", "`fugaro orchestrator breaker reset <dependency>`"} {
+		if !strings.Contains(writes, want) {
+			t.Errorf("the write section never says %q of a dependency's breaker:\n%s", want, writes)
+		}
 	}
 }
 

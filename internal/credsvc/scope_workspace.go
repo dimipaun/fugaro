@@ -703,7 +703,7 @@ func servesWorkspaceRoute(path string) bool {
 		return true
 	}
 	switch path {
-	case MessagesPath, CountTokensPath, MintPath, ContextTokenPath, WorkspaceKeepWarmPath:
+	case MessagesPath, CountTokensPath, MintPath, ContextTokenPath, ActionsTokenPath, WorkspaceKeepWarmPath:
 		return true
 	case SlipPath, SlipClaimPath:
 		// The workspace's OWN grant and claim (WC4, R3, D2970). They are in R14's

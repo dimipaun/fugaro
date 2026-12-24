@@ -154,7 +154,9 @@ var Scopes = []ScopeRow{
 	{Key: "agent.crafts.security-review.model", In: InProject},
 	{Key: "agent.crafts.security-review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	{Key: "agent.crafts.merge-judge.model", In: InProject},
+	{Key: "agent.crafts.test-selector.model", In: InProject},
 	{Key: "agent.crafts.merge-judge.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
+	{Key: "agent.crafts.test-selector.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	// The retired grades' models (docs/grade-engines D4577) stay lifted keys: a
 	// repository's entry is dropped and named, its note pointing at an engine's
 	// strength (whyGradeModel).
@@ -274,6 +276,9 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.inputs.max_files", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.inputs.max_bytes", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.inputs.max_total_bytes", In: InProfile | InRepo, Why: whyKept},
+	{Key: "workflows.*.test_selection.loop_budget", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.test_selection.final_budget", In: InRepo, Why: whyRepoShape},
+	{Key: "workflows.*.test_selection.full_ci.workflow", In: InRepo, Why: whyRepoShape},
 	// The tags a job of the workflow needs (D1155, spec project-image-catalog
 	// §Repo configuration item 3), beside image_name: the catalog's entries are
 	// the project's policy and a repository chooses among them, so only its own

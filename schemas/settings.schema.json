@@ -322,9 +322,17 @@
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
+        "agent.crafts.test-selector.access": {
+          "default": "unset = the coder's access",
+          "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
+        },
         "agent.crafts.merge-judge.model": {
           "default": "unset = the coder's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.merge-judge.model."
+        },
+        "agent.crafts.test-selector.model": {
+          "default": "unset = the coder's model",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.test-selector.model."
         },
         "agent.crafts.review.access": {
           "default": "unset = the coder's access",
@@ -640,13 +648,25 @@
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
         },
+        "crafts.test-selector.access": {
+          "default": "unset = the coder's access"
+        },
         "crafts.merge-judge.effort": {
+          "default": "unset = the coder's effort"
+        },
+        "crafts.test-selector.effort": {
           "default": "unset = the coder's effort"
         },
         "crafts.merge-judge.max_output_tokens": {
           "default": "unset = the coder's, else the role's"
         },
+        "crafts.test-selector.max_output_tokens": {
+          "default": "unset = the coder's, else the role's"
+        },
         "crafts.merge-judge.model": {
+          "default": "unset = the coder's model"
+        },
+        "crafts.test-selector.model": {
           "default": "unset = the coder's model"
         },
         "crafts.review.access": {
@@ -1130,7 +1150,13 @@
         "layer.defaults.agent.crafts.merge-judge.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
+        "layer.defaults.agent.crafts.test-selector.access": {
+          "default": "unset = none: only the local config and the policy node name a credential"
+        },
         "layer.defaults.agent.crafts.merge-judge.model": {
+          "default": "unset = the coder's model"
+        },
+        "layer.defaults.agent.crafts.test-selector.model": {
           "default": "unset = the coder's model"
         },
         "layer.defaults.agent.crafts.review.access": {
@@ -1709,6 +1735,18 @@
         "orchestrator_daemon": {
           "default": "unset = false: this machine's daemon does not drive this project"
         },
+        "orchestrator_deadlines.ready": {
+          "default": "unset = 15m: how long an item may stay ready (projectpolicy.DefaultReadyDeadline)"
+        },
+        "orchestrator_deadlines.running": {
+          "default": "unset = 15m: added to the run's own time limit (projectpolicy.DefaultRunningGrace)"
+        },
+        "orchestrator_deadlines.review": {
+          "default": "unset = 30m: how long an item may stay in review (projectpolicy.DefaultReviewDeadline)"
+        },
+        "orchestrator_deadlines.landing": {
+          "default": "unset = 15m: how long an item may stay landing (projectpolicy.DefaultLandingDeadline)"
+        },
         "orchestrator_enabled": {
           "default": "unset = true: the project's daemon launches runs, and a written false hands orchestration back to the person and their agent"
         },
@@ -2050,6 +2088,15 @@
         },
         "workflows.*.inputs.max_total_bytes": {
           "default": "unset = the built-in cap"
+        },
+        "workflows.*.test_selection.final_budget": {
+          "default": "unset = 30m or loop_budget if longer, when test_selection is set"
+        },
+        "workflows.*.test_selection.full_ci.workflow": {
+          "default": "unset = none"
+        },
+        "workflows.*.test_selection.loop_budget": {
+          "default": "unset = 10m, when test_selection is set"
         },
         "workflows.*.job_profile": {
           "default": "unset = the project policy's default job profile"
