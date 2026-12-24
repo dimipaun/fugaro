@@ -18,8 +18,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -38,6 +41,7 @@ const fakeCanaryGH = `#!/bin/sh
 set -eu
 dir=$FAKE_GH_DIR
 printf '%s\n' "$*" >>"$dir/log"
+[ "${FAKE_STALL:-}" != "gh ${2:-}" ] || exec sleep 60
 case "$1 ${2:-}" in
 "release download")
   [ -z "${FAKE_GH_DOWNLOAD_FAIL:-}" ] || exit 1
@@ -72,6 +76,10 @@ set -eu
 dir=$FAKE_FUGARO_DIR
 printf '%s\n' "$*" >>"$dir/log"
 cmd=${1:-}
+if [ "${FAKE_STALL:-}" = "$cmd" ]; then
+  echo $$ >"$dir/stalled-pid"
+  exec sleep 60
+fi
 case $cmd in
 doctor)
   printf '{"version":1,"project":{"name":"sandbox","gcp_project":"%s"},"release":{"tag":"%s"}}\n' \
@@ -82,6 +90,7 @@ update)
   if [ -t 0 ]; then printf 'tty\n' >"$dir/update-stdin"
   elif read -r _ ; then printf 'data\n' >"$dir/update-stdin"
   else printf 'eof\n' >"$dir/update-stdin"; fi
+  echo "fake update output"
   exit "${FAKE_FUGARO_UPDATE_STATUS:-0}"
   ;;
 run)
@@ -533,6 +542,70 @@ func TestCanaryReusesAGreenRecord(t *testing.T) {
 	}
 	if calls := canaryFugaroCalls(t, f); len(calls) != 0 {
 		t.Errorf("a green record still ran the CLI: %v", calls)
+	}
+}
+
+// TestCanaryKeepsTheLogItNames: the red line's log outlives the canary.
+func TestCanaryKeepsTheLogItNames(t *testing.T) {
+	f := newCanaryFixture(t)
+	r := runCanary(t, f, []string{"FAKE_FUGARO_UPDATE_STATUS=1"}, canaryTag)
+	canaryRefuse(t, r)
+	log := filepath.Join(f.stateHome, "fugaro", "release-canary", canaryTag+".logs", "update.out")
+	if !strings.Contains(r.out, log) {
+		t.Fatalf("the red line does not name %s:\n%s", log, r.out)
+	}
+	if b, err := os.ReadFile(log); err != nil || !strings.Contains(string(b), "fake update output") {
+		t.Errorf("the named log did not survive: %q, %v", b, err)
+	}
+}
+
+// TestCanaryBoundsEveryCall: a call that stalls ends the canary's wait for it.
+// The update alone is left running: killing it can cut Terraform mid-apply.
+func TestCanaryBoundsEveryCall(t *testing.T) {
+	for _, stall := range []string{"gh download", "update", "doctor", "run", "cancel", "gh close"} {
+		t.Run(stall, func(t *testing.T) {
+			t.Parallel()
+			f := newCanaryFixture(t)
+			env := []string{
+				"FAKE_STALL=" + stall,
+				"CANARY_UPDATE_TIMEOUT_SECONDS=2",
+				"CANARY_CALL_TIMEOUT_SECONDS=2",
+				"CANARY_TIMEOUT_SECONDS=1",
+				"CANARY_POLL_SECONDS=1",
+				"FAKE_FUGARO_SHOW_PR=42",
+			}
+			if stall == "gh close" {
+				env = append(env, "FAKE_FUGARO_SHOW_OUTCOME=ready")
+			}
+			start := time.Now()
+			r := runCanary(t, f, env, canaryTag)
+			pid := 0
+			if b, err := os.ReadFile(filepath.Join(f.fugaroState, "stalled-pid")); err == nil {
+				pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+			}
+			if pid > 0 {
+				defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+			}
+			if took := time.Since(start); took > 30*time.Second {
+				t.Fatalf("the canary waited %s for a stalled call:\n%s", took, r.out)
+			}
+			// A pull request that would not close is a warning on a green run.
+			if stall == "gh close" {
+				canaryRequire(t, r)
+				return
+			}
+			canaryRefuse(t, r)
+			if stall == "update" {
+				if !strings.Contains(r.out, "NOT killed") {
+					t.Errorf("the red line does not say the update was left running:\n%s", r.out)
+				}
+				if pid == 0 || syscall.Kill(pid, 0) != nil {
+					t.Errorf("the update was killed")
+				}
+			} else if pid > 0 && syscall.Kill(pid, 0) == nil {
+				t.Errorf("the stalled %s was not killed", stall)
+			}
+		})
 	}
 }
 

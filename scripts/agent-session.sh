@@ -1,10 +1,6 @@
-# Sourced by scripts/release.sh: the one reading of "this is a coding agent's
-# session", which the release refuses in its preconditions. A release is the
-# person's to make -- the tag it cuts is permanent and the pull request it opens
-# merges the version bump to main -- so an agent's session cuts none. The
-# pre-tag rehearsal that run does at step 4 is not why: it builds in the sandbox
-# project only and tags nothing, and by the owner's ruling of 2026-11-19 an
-# agent's session runs it (scripts/release-rehearsal.sh holds no guard).
+# The shell's one reading of "this is a coding agent's session". The release no
+# longer refuses one (the owner's order of 2026-11-21), and neither does the
+# pre-tag rehearsal (the owner's ruling of 2026-11-19).
 #
 # The markers are internal/agentenv's, and the rule is that package's Session:
 # one of AgentMarkers, which an agent's own processes set and its tool calls
@@ -15,8 +11,8 @@
 #
 # It is a courtesy against the accident and not a barrier (D1590,
 # docs/roles-scopes/reconciliation.md): the markers are environment variables an
-# agent can unset, so this stops the agent that did not mean to cut a release
-# and does not stop one that means to.
+# agent can unset, so a guard built on them stops an accident
+# and not an agent that means to.
 
 # agent_session_marker prints the name of the variable that says this is a
 # coding agent's session, and prints nothing at all when it is not one. It
