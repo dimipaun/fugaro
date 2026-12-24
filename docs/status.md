@@ -157,7 +157,8 @@ As of 2026-12-23 (US Eastern), read from `main` at `dc02b2196d` (after release 0
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| test-selector | 0 of 20 merged; no task approved; C1, T1, T6, T8, T9 and T17 are first |
+| test-selector | 0 of 20 merged; all tasks approved 2026-12-23, held until the owner says; C1, T1, T6, T8, T9 and T17 are first |
+| orchestrator-reliability | plan only: 56 tasks, all approved 2026-12-23, held until the owner says; D4970–D4981 answered; docs/orchestrator-reliability |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
