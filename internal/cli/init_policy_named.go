@@ -142,7 +142,7 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 			}
 		}
 	}
-	var merge func(b, was, now any, depth int, whole bool) any
+	var merge func(b, was, now any, depth int) any
 	// list merges two or three lists as entries under their own names, so an
 	// entry is one the way a map's is.
 	list := func(b, was, now []any, depth int) []any {
@@ -151,7 +151,7 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 		nids, nv := listEntries(now)
 		vals := map[string]any{}
 		for _, id := range slices.Concat(bids, wids, nids) {
-			if v := merge(bv[id], wv[id], nv[id], depth+1, false); v != nil {
+			if v := merge(bv[id], wv[id], nv[id], depth+1); v != nil {
 				vals[id] = v
 			}
 		}
@@ -185,19 +185,9 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 		}
 		return out
 	}
-	merge = func(b, was, now any, depth int, whole bool) any {
+	merge = func(b, was, now any, depth int) any {
 		if reflect.DeepEqual(was, now) {
-			// In a new entry, what was waiting comes along, but never a list:
-			// its items are grants nobody named.
-			if _, l := now.([]any); whole && !l {
-				if m, ok := now.(map[string]any); !ok {
-					return now
-				} else if len(m) == 0 {
-					return m
-				}
-			} else {
-				return b
-			}
+			return b
 		}
 		bl, ok1 := jsonList(b)
 		wl, ok2 := jsonList(was)
@@ -214,16 +204,13 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 		if !ok1 || !ok2 || !ok3 || now == nil && depth > 1 {
 			return now
 		}
-		// An entry the node does not hold yet goes whole: half of one does
-		// not hold together. Its lists the command edited are still merged.
-		whole = whole || b == nil && depth > 1
 		out := maps.Clone(bm)
 		if out == nil {
 			out = map[string]any{}
 		}
 		keys := slices.Concat(slices.Collect(maps.Keys(wm)), slices.Collect(maps.Keys(nm)))
 		for _, k := range keys {
-			if v := merge(bm[k], wm[k], nm[k], depth+1, whole); v != nil {
+			if v := merge(bm[k], wm[k], nm[k], depth+1); v != nil {
 				out[k] = v
 			} else {
 				delete(out, k)
@@ -234,7 +221,7 @@ func ownEdit(base, before, after, whole []byte) (body []byte, rest bool, err err
 		}
 		return out
 	}
-	merged, _ := merge(b, was, now, 0, false).(map[string]any)
+	merged, _ := merge(b, was, now, 0).(map[string]any)
 	// A provider with no allow_data_to admits every repository: a new one
 	// keeps its list, the waiting entries too.
 	held, _ = jsonMap(b["providers"])
