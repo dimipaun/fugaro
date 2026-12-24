@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -91,8 +92,9 @@ func TestDigestCapBoundsACraftLimitAtTheGateway(t *testing.T) {
 	const own = "20261020-101500-aaaa"
 	g := newGW(t, reviewerBound(t, 0), "observe", "", anthropicfake.MessageOK(sonnet, pricing.Usage{Output: 10}))
 	g.setSpec(t, digestSpec(own))
-	clk := digestClock(g.harness)
-	digestRecord(t, g.bucket, repoSlug, own, clk.Now().AddDate(0, 0, -1), 1.5, nil)
+	// No digestClock: the budget token is minted and judged by the real clock,
+	// and nothing here depends on which periods are due.
+	digestRecord(t, g.bucket, repoSlug, own, time.Now().UTC().AddDate(0, 0, -1), 1.5, nil)
 	publishPolicy(t, g, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"crafts":{"senior-review":{"max_output_tokens":100000}},"budget":{"mode":"enforce","per_run_usd":20}}`, projectpolicy.Version))
 
 	var st []int
