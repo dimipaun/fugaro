@@ -77,6 +77,7 @@ Subcommands:
 - `fugaro skills` -- Publish and list the project's skills and plugins, loaded by every cloud run
 - `fugaro stats` -- Aggregate one installation's run records into figures a page can publish
 - `fugaro tell` -- Send a message to a run that is already going
+- `fugaro tests` -- Work with a run's test selection
 - `fugaro troubleshoot` -- Explain a Fugaro command that failed on this machine, locally
 - `fugaro update` -- Re-converge the installation, or a checkout's repository, after a CLI upgrade
 - `fugaro update-skills` -- Install or update the Fugaro plugin in your own Claude Code
@@ -11737,6 +11738,45 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--wrap-up` | bool | `false` | no | ask the run to commit what it has and stop |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro tests`
+
+Work with a run's test selection
+
+Usage: `fugaro tests`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for tests |
+
+Subcommands:
+
+- `fugaro tests filter` -- Print the go test package and -run lines for selected test files
+
+## `fugaro tests filter`
+
+Print the go test package and -run lines for selected test files
+
+Read a list of selected test files, one path per line, relative to the
+current directory, and print one `<package> -run '<regex>'` line to pass to
+`go test`. A long list takes several lines; none widens to a whole package.
+
+The file is the argument, else the one FUGARO_TEST_SELECTION names. An empty
+selection prints nothing and exits 0, so run `go test` once per line.
+
+Usage: `fugaro tests filter [file]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for filter |
 
 Subcommands:
 

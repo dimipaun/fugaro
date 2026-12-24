@@ -7,6 +7,7 @@ package localcfg
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -391,6 +392,9 @@ type Config struct {
 	// one on a machine whose owner has not updated — loads at all; the fold and
 	// the member both go when a later release retires this reader.
 	Pause *projectpolicy.Pause `yaml:"pause,omitempty"`
+	// OrchestratorDeadlines is the node member `orchestrator_deadlines`, carried
+	// by this file the way Pause is.
+	OrchestratorDeadlines *projectpolicy.OrchestratorDeadlines `yaml:"orchestrator_deadlines,omitempty"`
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
@@ -3360,6 +3364,25 @@ func (c *Config) ReportsCommitEffective(published *projectpolicy.ReportsCommit) 
 	return c.ReportsCommit
 }
 
+// OrchestratorDeadlinesEffective is the node's `orchestrator_deadlines`: this
+// file's members, and the published node's for each one the file leaves out.
+func (c *Config) OrchestratorDeadlinesEffective(published *projectpolicy.OrchestratorDeadlines) *projectpolicy.OrchestratorDeadlines {
+	var out projectpolicy.OrchestratorDeadlines
+	if published != nil {
+		out = *published
+	}
+	if d := c.OrchestratorDeadlines; d != nil {
+		out.Ready = cmp.Or(d.Ready, out.Ready)
+		out.Running = cmp.Or(d.Running, out.Running)
+		out.Review = cmp.Or(d.Review, out.Review)
+		out.Landing = cmp.Or(d.Landing, out.Landing)
+	}
+	if out == (projectpolicy.OrchestratorDeadlines{}) {
+		return nil
+	}
+	return &out
+}
+
 // ConfigMirrorEffective is ReportsCommitEffective's rule for the mirror.
 func (c *Config) ConfigMirrorEffective(published *projectpolicy.ConfigMirror) *projectpolicy.ConfigMirror {
 	if c.ConfigMirror == nil {
@@ -3797,6 +3820,9 @@ func (c *Config) validate() error {
 		if err := projectpolicy.ValidPause(c.Pause, "pause"); err != nil {
 			bad("%v", err)
 		}
+	}
+	if err := projectpolicy.ValidOrchestratorDeadlines(c.OrchestratorDeadlines); err != nil {
+		bad("%v", err)
 	}
 	// The catalog and the pick are held to the rule the project layer's own
 	// blocks are (config.ValidateEngines), so a catalog written here is one the

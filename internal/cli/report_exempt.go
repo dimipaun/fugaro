@@ -245,6 +245,7 @@ var exemptListings = map[string]exemptListing{
 // commands a later task moves onto the reporter, and the reason says so rather
 // than hiding them behind the word "listing".
 var exemptAnswers = map[string]string{
+	"tests filter":               "prints the go test package and -run lines a test command reads",
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
 	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
