@@ -711,6 +711,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro pair ls":                  "prints the no-project-config refusal",
 	"fugaro plan graph":               "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":              "reads the repository's plan and stream files and reports what is missing",
+	"fugaro tests filter":             "reads the file FUGARO_TEST_SELECTION names, which this world does not set, and refuses naming it",
 	"fugaro project clone-url ls":     "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
 	"fugaro project lease":            "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project lease break":      "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
@@ -1173,6 +1174,7 @@ func closedStdinWorld(t *testing.T) *budgetFixture {
 	// build command and take minutes, and the harness would be measuring the
 	// machine rather than the command.
 	t.Setenv("FUGARO_STATE_DIR", "")
+	t.Setenv("FUGARO_TEST_SELECTION", "")
 	// The login unit's file belongs under the person's own home on macOS —
 	// launchd reads $HOME, where Linux reads the XDG directories the fixture
 	// already isolates — and this harness drives the uninstall leaf. Without
