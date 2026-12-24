@@ -47,7 +47,7 @@ func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update failed: %v\n%s\n%s", err, out, errOut)
 	}
-	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --budget-admin$`)
+	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin$`)
 	screen := screenOf(out)
 	if i := strings.Index(screen, "To do"); i < 0 || !item.MatchString(screen[i:]) {
 		t.Errorf("the screen's To do list lacks the grant item:\n%s", screen)

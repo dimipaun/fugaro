@@ -374,7 +374,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 	if got := lc.Terraform.Admins; !slices.Equal(got, wantAdmins) {
 		t.Errorf("the local config's admins are %v, want %v:\n%s", got, wantAdmins, all)
 	}
-	if strings.Contains(all, "accessDropped") || strings.Contains(all, "lose the role") {
+	if strings.Contains(all, "accessDropped") || strings.Contains(all, "only this machine's list has") {
 		t.Errorf("the run says a member lost the role, and a legacy member keeps its grants:\n%s", all)
 	}
 }
@@ -412,7 +412,7 @@ func TestAMigrationWithNoUserMemberWritesNoNode(t *testing.T) {
 	if !strings.Contains(all, "member lists hold no user: member") {
 		t.Errorf("the screen does not say the roster is empty:\n%s", all)
 	}
-	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --budget-admin") {
+	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --firebase-project <gcp-project-id> --budget-admin, naming every budget admin") {
 		t.Errorf("the To do list does not carry the grant the person must add:\n%s", all)
 	}
 	if node := accessNode(t, db); node.Found {
@@ -513,7 +513,7 @@ func TestUpdateDoesNotRebuildARevokedRoster(t *testing.T) {
 	if strings.Contains(all, "migrated the member lists into the grants node") {
 		t.Errorf("the run says it migrated the lists into the node although the marker says the installation's roles have already moved there:\n%s", all)
 	}
-	if !strings.Contains(all, "the grants node lacks user:root@example.com as admin") {
+	if !strings.Contains(all, "only this machine's list has user:root@example.com as admin") {
 		t.Errorf("the run does not say the members its own list holds are not the node's, so a revocation the node records is applied without a word:\n%s", all)
 	}
 }
@@ -798,7 +798,7 @@ func TestAFlagListThatCannotBeLandedStopsTheRun(t *testing.T) {
 	for _, w := range []string{
 		"the grants node cannot be written with your credentials",
 		"roles/firebasedatabase.admin",
-		"--budget-admin",
+		"a project Owner runs this update",
 	} {
 		if !strings.Contains(ErrorText(err), w) {
 			t.Errorf("the refusal does not say %q:\n%s", w, all)
