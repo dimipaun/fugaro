@@ -75,7 +75,7 @@ func (b Budgeted) Select(ctx context.Context, req Request) (Selection, error) {
 	}
 	for _, f := range req.Failed {
 		// A registry that lost it, or never had it, does not hide it.
-		if reportedFile(req.Dir, f) == f {
+		if InCheckout(req.Dir, f) {
 			files[f] = true
 		}
 	}

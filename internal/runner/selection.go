@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/testreg"
@@ -44,8 +45,11 @@ type testSelection struct {
 	key      string
 	last     *testreg.Selection
 	registry *testreg.Registry
-	// failed is the test files the previous run of this pull request failed.
+	// failed is the test files the runs this one continues last failed.
 	failed []string
+	// failedRead is whether all of them were read; failedUnread is why not.
+	failedRead   bool
+	failedUnread error
 	// misses is what the full CI this run read says no run selected.
 	misses []testreg.Miss
 	// ranked counts the calls that rank, which maxSelectorCalls bounds.
@@ -111,10 +115,16 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	t := &r.tests
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.failedRead {
+		t.failed, t.failedUnread = r.previousFailures(ctx)
+		t.failedRead = t.failedUnread == nil
+		if t.failedUnread != nil {
+			r.d.Log.Warn("an earlier run's test results were not read; this run cannot end ready", "err", safetext.OneLine(r.redact(t.failedUnread.Error())))
+		}
+	}
 	if key := selectionKey(r.d.WorkDir, changed); t.last == nil || t.key != key {
 		if t.registry == nil {
 			t.registry = r.loadTestRegistry(ctx)
-			t.failed = r.previousFailures(ctx)
 		}
 		req := testreg.Request{
 			Dir: r.d.WorkDir, Changed: changed, Failed: t.failed, Brief: r.spec.Task, Registry: *t.registry,
@@ -146,6 +156,13 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	for _, f := range r.failedTestFiles() {
 		files[f] = true
 	}
+	// Nor would anything say an earlier run's failure is fixed: neither the
+	// budget nor a flaky mark (D5011) drops it, as for this run's own.
+	for _, f := range t.failed {
+		if testreg.InCheckout(r.d.WorkDir, f) {
+			files[f] = true
+		}
+	}
 	return &verify.TestSelection{Files: slices.Sorted(maps.Keys(files)), Total: max(t.last.Total, len(files)), End: end}
 }
 
@@ -161,26 +178,54 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 	return &reg
 }
 
-// previousFailures is the test files the run a follow-up continues failed. The
-// registry may not say so: a later run's failure of the same file replaces it.
-func (r *run) previousFailures(ctx context.Context) []string {
-	if r.d.Bucket == nil || r.spec.PreviousRun == "" {
-		return nil
+// previousFailures is the test files the runs this one continues failed, by the
+// newest result of each. The registry may not say so: a later run's failure of
+// the same file replaces it. With an error it is what was read before it.
+func (r *run) previousFailures(ctx context.Context) ([]string, error) {
+	if r.d.Bucket == nil {
+		return nil, nil
 	}
-	res, err := r.testStore().ResultMax(ctx, r.spec.PreviousRun, maxPreviousResult)
-	if err != nil {
-		r.d.Log.Warn("the previous run's test results were not read; its failures are not preferred", "err", safetext.OneLine(r.redact(err.Error())))
-	}
-	if res == nil {
-		return nil
-	}
-	var failed []string
-	for _, f := range res.Files {
-		if f.Failed {
-			failed = append(failed, f.Path)
+	newest := map[string]bool{}
+	var err error
+	id := r.spec.PreviousRun
+	// shortcut: a failure more than publishChainDepth runs back is not seen;
+	// carry failures forward in tests.json if chains get that long.
+	for n := 0; id != "" && err == nil && n < publishChainDepth; n++ {
+		var res *testreg.RunResult
+		if res, err = r.testStore().ResultMax(ctx, id, maxPreviousResult); err != nil {
+			break
+		}
+		if res != nil {
+			for _, f := range res.Files {
+				if _, ok := newest[f.Path]; !ok {
+					newest[f.Path] = f.Failed
+				}
+			}
+		}
+		var rec *runstore.Record
+		rec, err = r.d.Store.Sibling(id).ReadRecord(ctx)
+		id = ""
+		switch {
+		case errors.Is(err, runstore.ErrNotFound):
+			// It had one when it was followed: deleted, its results with it.
+			err = nil
+		case err == nil && rec.FollowUp != nil:
+			id = rec.FollowUp.PreviousRun
 		}
 	}
-	return failed
+	maps.DeleteFunc(newest, func(_ string, failed bool) bool { return !failed })
+	return slices.Sorted(maps.Keys(newest)), err
+}
+
+// applyUnreadFailures keeps a run a draft when an earlier run's failures could
+// not be read: its tests may never have run them again.
+func (r *run) applyUnreadFailures(dec Decision) Decision {
+	r.tests.mu.Lock()
+	defer r.tests.mu.Unlock()
+	if !dec.Ready || r.tests.failedUnread == nil {
+		return dec
+	}
+	return blockedDecision(ReasonUnreadFailures, failure.Unclassified)
 }
 
 // startSummaries summarizes, once a run and beside its stages, the test files

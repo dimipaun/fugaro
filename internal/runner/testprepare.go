@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -48,6 +49,11 @@ func (r *run) prepareTests(ctx context.Context) {
 	warn := func(msg string, err error) {
 		r.d.Log.Warn(msg, "err", safetext.OneLine(r.redact(err.Error())))
 	}
+	defer func() {
+		if p := recover(); p != nil {
+			warn("preparing the test history failed", fmt.Errorf("%v", p))
+		}
+	}()
 	// First, so that a miss is judged with every earlier run's selection.
 	if _, err := r.testStore().Fold(ctx, func(reg *testreg.Registry) { testreg.Prune(reg, r.d.WorkDir) }); err != nil {
 		warn("the test registry was not fully updated", err)

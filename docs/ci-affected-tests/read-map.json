@@ -175,6 +175,7 @@
     {
       "package": "./deploy/terraform",
       "reads": [
+        "*[!0-9]*",
         "SECURITY.md",
         "cmd/fugaro/**",
         "deploy/**",

@@ -113,6 +113,12 @@ func testsIn(root, dir string) map[string]string {
 	return out
 }
 
+// InCheckout is whether file is a regular file of the checkout at root, spelled
+// as the history spells it.
+func InCheckout(root, file string) bool {
+	return file != "" && reportedFile(root, file) == file
+}
+
 // reportedFile confines a reporter's `file` to the checkout, or returns "".
 func reportedFile(root, file string) string {
 	// Control characters: the path goes into a file of one path per line.

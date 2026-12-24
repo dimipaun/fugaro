@@ -327,6 +327,132 @@ func TestTestSelectionFollowsPreviousFailures(t *testing.T) {
 	}
 }
 
+type panickingToken struct{}
+
+func (panickingToken) Token(context.Context, time.Duration) (string, time.Time, error) {
+	panic("boom")
+}
+
+// TestTestHistoryPanicOnlyWarns: a defect in preparing the history is not the
+// run's end.
+func TestTestHistoryPanicOnlyWarns(t *testing.T) {
+	var logs bytes.Buffer
+	runner.SetActionsToken(t, panickingToken{})
+	h := newHarness(t, withSelection(t, testutil.FixtureFiles(t)["fugaro.yaml"], ", full_ci: { workflow: ci.yml }"), nil)
+	h.deps.Bucket = blobx.Wrap(h.bucket)
+	h.deps.Log = runner.NewLogger(&logs)
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	if err != nil || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("%v, outcome %s (%s)", err, rec.Outcome, rec.Reason)
+	}
+	if !strings.Contains(logs.String(), "preparing the test history failed") {
+		t.Error("no warning")
+	}
+}
+
+// brokenSuite commits what breaks suite/suite_test.sh, and nothing fixes it.
+func brokenSuite(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+	shell(t, req, "echo x > broken.txt")
+	return commitOnly("feature")(t, ctx, req)
+}
+
+// TestTestSelectionNeverForgetsAFailure: a follow-up that leaves a test its
+// chain failed broken never ends ready, however the selection could lose it,
+// and one that fixes it does.
+func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
+	const suite = "suite/suite_test.sh"
+	// Runs the suite only when it is selected, as a real test command does.
+	const command = `#!/bin/sh
+mkdir -p build/test-results
+if [ -n "$FUGARO_TEST_SELECTION" ] && ! grep -qx suite/suite_test.sh "$FUGARO_TEST_SELECTION"; then
+  echo '<testsuite><testcase classname="o" name="other"/></testsuite>' > build/test-results/junit.xml
+  exit 0
+fi
+if [ -f broken.txt ]; then
+  echo '<testsuite><testcase file="suite/suite_test.sh" classname="s" name="suite" time="2"><failure message="broken"/></testcase></testsuite>' > build/test-results/junit.xml
+  exit 1
+fi
+echo '<testsuite><testcase file="suite/suite_test.sh" classname="s" name="suite" time="2"/></testsuite>' > build/test-results/junit.xml
+`
+	ctx := context.Background()
+	results := func(id string) string { return "runs/" + repoSlug + "/" + id + "/tests.json" }
+	seeded := func(e testreg.Entry) func(*testing.T, *fuHarness) string {
+		return func(t *testing.T, h *fuHarness) string {
+			putRegistry(t, h.harness, testreg.Registry{Files: map[string]testreg.Entry{suite: e}})
+			return runID
+		}
+	}
+	// middle is a follow-up in between, whose agent touches nothing of it.
+	middle := func(t *testing.T, h *fuHarness) {
+		h.followUp(t, followID, runID, "Tidy up.")
+		if rec, err := h.run(t, commitOnly("middle"), review("ship", 0)); err != nil || rec.Outcome == runstore.OutcomeReady {
+			t.Fatalf("%v, outcome %s", err, rec.Outcome)
+		}
+	}
+	remove := func(t *testing.T, h *fuHarness, key string) {
+		if err := h.bucket.Delete(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		// prep sets the route up and names the run to follow.
+		prep   func(*testing.T, *fuHarness) string
+		unread bool
+	}{
+		"marked flaky": {prep: seeded(testreg.Entry{FlakyMarks: []bool{true}})},
+		"over budget":  {prep: seeded(testreg.Entry{Durations: []float64{900, 900, 900, 900, 900}})},
+		"the previous run left no results": {prep: func(t *testing.T, h *fuHarness) string {
+			middle(t, h)
+			remove(t, h, results(followID))
+			remove(t, h, "cache2/"+repoSlug+"/_tests/pending/"+followID+".json")
+			return followID
+		}},
+		"unreadable results": {unread: true, prep: func(t *testing.T, h *fuHarness) string {
+			if err := h.bucket.WriteAll(ctx, results(runID), []byte("{"), nil); err != nil {
+				t.Fatal(err)
+			}
+			return runID
+		}},
+	} {
+		for _, fixed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, fixed %v", name, fixed), func(t *testing.T) {
+				h := followUpHarness(t, withSelection(t, followUpYAML(t, ""), ""), func(h *harness) {
+					h.deps.Bucket = blobx.Wrap(h.bucket)
+					pushMain(t, h, "tests", map[string]string{"test.sh": command, suite: "# the suite\n"})
+				}, brokenSuite, review("ship", 0))
+				if h.first.Outcome != runstore.OutcomeReady {
+					// The first run's own change cannot have selected the suite.
+					t.Fatalf("first outcome = %s (%s)", h.first.Outcome, h.first.Reason)
+				}
+				failed, err := json.Marshal(testreg.RunResult{Files: []testreg.FileResult{{Path: suite, Failed: true}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.bucket.WriteAll(ctx, results(runID), failed, nil); err != nil {
+					t.Fatal(err)
+				}
+				previous := tc.prep(t, h)
+				h.followUp(t, follow2ID, previous, "Tidy up.")
+				rec, err := h.run(t, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+					if fixed {
+						shell(t, req, "git rm -q broken.txt")
+					}
+					return commitOnly("more")(t, ctx, req)
+				}, review("ship", 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ready := rec.Outcome == runstore.OutcomeReady; ready != (fixed && !tc.unread) {
+					t.Errorf("outcome = %s (%s)", rec.Outcome, rec.Reason)
+				}
+				if tc.unread != (rec.Reason == runner.ReasonUnreadFailures) {
+					t.Errorf("reason = %q", rec.Reason)
+				}
+			})
+		}
+	}
+}
+
 // failThenFix verifies a failure, then commits: a real failure, not a flaky one.
 func failThenFix(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 	fails := envValue(req.Env, "FIXTURE_FAILS_FILE")
@@ -351,6 +477,39 @@ func pushMain(t *testing.T, h *harness, msg string, files map[string]string) {
 func mainSHA(t *testing.T, h *harness) string {
 	t.Helper()
 	return strings.TrimSpace(testutil.Git(t, h.remote, "rev-parse", "refs/heads/main"))
+}
+
+// TestTestSelectionSummariesEndBeforeTheGateway: a pass still running when the
+// stages end is waited for with the gateway open, so its later calls succeed
+// and are in the run's cost.
+func TestTestSelectionSummariesEndBeforeTheGateway(t *testing.T) {
+	files := map[string]string{}
+	for i := range 60 {
+		files[fmt.Sprintf("app/m%02d_test.go", i)] = fmt.Sprintf("package app // %d\n", i)
+	}
+	g := newGWFiles(t, withSelection(t, gwConfig(t, ""), ""), "observe", "", files)
+	reviewed := make(chan struct{})
+	g.fake.Func = func(r *http.Request, body []byte) anthropicfake.Reply {
+		if !bytes.Contains(body, []byte("changed_files")) {
+			<-reviewed
+			time.Sleep(300 * time.Millisecond)
+		}
+		return selectorModel(r, body)
+	}
+	g.deps.Bucket = blobx.Wrap(g.bucket)
+	rec, err := g.run(t, implement("feature"), func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		close(reviewed)
+		return review("ship", 0)(t, ctx, req)
+	})
+	if err != nil || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("%v, outcome %s (%s)", err, rec.Outcome, rec.Reason)
+	}
+	reg := getRegistry(t, g.harness)
+	for f := range files {
+		if reg.Files[f].Summary == nil {
+			t.Fatalf("%s has no summary", f)
+		}
+	}
 }
 
 // TestTestSelectionSummariesDoNotHoldTheRun: a summary call that hangs is
