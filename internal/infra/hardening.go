@@ -88,8 +88,9 @@ func installationWriteGrant(bd *storage.PolicyBindings, member, bucket, project 
 	return false, false
 }
 
-// retiredJobAccountRE is a job, project job or build account's ID.
-var retiredJobAccountRE = regexp.MustCompile(`^serviceAccount:(?:fugaro-[a-z0-9-]+-[0-9a-f]{8}|` + tf.ProfileJobAccountID + `)@`)
+// retiredJobAccountRE is a job, project job or build account's ID. The profile
+// job's account is none of them: no release granted it the bucket.
+var retiredJobAccountRE = regexp.MustCompile(`^serviceAccount:fugaro-[a-z0-9-]+-[0-9a-f]{8}@`)
 
 // retiredJobClauseRE is one clause of the conditions earlier releases gave
 // those accounts: runs/, cache/ or locks/, whole or one repository's, and one
@@ -129,10 +130,12 @@ func removeBindingCommand(bucket, member string, bd *storage.PolicyBindings) str
 			parts = append(parts, "description="+c.Description)
 		}
 		// gcloud splits the flag at commas, which an expression can hold;
-		// "^sep^" names another separator (gcloud topic escaping).
+		// "^sep^" names another separator (gcloud topic escaping). gcloud adds
+		// one at the end before it splits, so a last field that ends in part of
+		// one would lose it, and could then name another binding.
 		sep := ""
 		for _, s := range []string{"::", "@@", "%%"} {
-			if slices.Equal(strings.Split(strings.Join(parts, s), s), parts) {
+			if slices.Equal(strings.Split(strings.Join(parts, s)+s, s), append(slices.Clone(parts), "")) {
 				sep = s
 				break
 			}
@@ -144,7 +147,7 @@ func removeBindingCommand(bucket, member string, bd *storage.PolicyBindings) str
 	}
 	cmd := "gcloud storage buckets remove-iam-policy-binding gs://" + bucket + " --member=" + shellword.Quote(member) +
 		" --role=" + shellword.Quote(bd.Role) + " --condition=" + shellword.Quote(condition)
-	if pluginwire.PrintableN(cmd, len(cmd)) != cmd || strings.Contains(cmd, "`") || len(cmd) > removeCommandMax {
+	if pluginwire.PrintableN(cmd, len(cmd)) != cmd || strings.ContainsAny(cmd, "`\t") || len(cmd) > removeCommandMax {
 		return ""
 	}
 	return cmd

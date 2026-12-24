@@ -567,7 +567,7 @@ func TestRunsBucketFindingsReadsARetiredJobGrantByItsShape(t *testing.T) {
 	}{
 		{"a job", "fugaro-acme-web-1a2b3c4d", gcp.BucketCondition(b, gcp.JobBucketPrefixes, slug), 0},
 		{"a project job", "fugaro-standard-github-1a2b3c4d", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes), 0},
-		{"the profile job", "fugaro-profile-job", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes), 0},
+		{"the profile job, which never held one", "fugaro-profile-job", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes), 1},
 		{"a build account", "fugaro-build-1a2b3c4d", gcp.BucketCondition(b, gcp.BuildBucketPrefixes, slug), 0},
 		{"a build account's records", "fugaro-build-1a2b3c4d", gcp.CatalogRepositoryRecordsCondition(b, slug), 0},
 		{"always true", "fugaro-acme-web-1a2b3c4d", "true", 1},
@@ -614,10 +614,16 @@ func TestRunsBucketRemovalNamesOneBinding(t *testing.T) {
 	if got := remove(l, &storage.Expr{Title: "t", Expression: "a:"}); !strings.Contains(got, "'^@@^expression=a:@@title=t'") {
 		t.Errorf("a separator that runs into the expression was used: %q", got)
 	}
+	for _, c := range []*storage.Expr{{Title: "t:", Expression: "true"}, {Title: "t", Expression: "true", Description: "d:"}} {
+		if got := remove(l, c); !strings.Contains(got, "'^@@^expression=true@@title=t") {
+			t.Errorf("a last field that ends in the separator's character: %q", got)
+		}
+	}
 	for name, got := range map[string]string{
 		"a space in the member":    remove("principal://x: gcloud evil", nil),
 		"a backtick in the member": remove("principal://x`id`", nil),
 		"a backtick in the title":  remove(l, &storage.Expr{Title: "`id`", Expression: "true"}),
+		"a tab":                    remove(l, &storage.Expr{Title: "t", Expression: "true\t|| false"}),
 		"a newline":                remove(l, &storage.Expr{Title: "t", Expression: "true ||\nfalse"}),
 		"a text too long to print": remove(l, &storage.Expr{Title: "t", Expression: strings.Repeat("x", removeCommandMax)}),
 		"every separator taken":    remove(l, &storage.Expr{Title: "t", Expression: "::@@%%"}),
