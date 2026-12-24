@@ -1054,6 +1054,23 @@ func doctorApp(t *testing.T, ans creds.PersonCheckAnswer, down bool) (*doctorRig
 	return r, asked
 }
 
+// An optional permission the App lacks is information: it passes --strict and
+// never tells the owner to remove anything.
+func TestDoctorGitHubAppOptionalPermission(t *testing.T) {
+	doctorApp(t, creds.PersonCheckAnswer{Installation: &creds.PersonCheckInstallation{Installed: true, Optional: []string{"Actions: Read"}}}, false)
+	checks := doctorJSON(t, "--check-github-app", "--strict").Checks
+	c, ok := doctorCheckByID(checks, "github-app-optional:acme/app")
+	if !ok || c.Severity != "info" || !strings.Contains(c.Problem, "Actions: Read") || !strings.Contains(c.Fix, "add Actions: Read") || strings.Contains(c.Fix, "remove") {
+		t.Fatalf("%+v %v", c, ok)
+	}
+	if checksFail([]doctorCheck{c}, true) {
+		t.Error("an optional permission fails --strict")
+	}
+	if _, ok := doctorCheckByID(checks, "github-app-permissions-1:acme/app"); ok {
+		t.Error("the optional gap is also a warning")
+	}
+}
+
 // doctorAppChecks is doctorJSON with the App check's own flag: doctor's
 // checks, with each recorded GitHub App's installation looked up.
 func doctorAppChecks(t *testing.T) []doctorCheck {

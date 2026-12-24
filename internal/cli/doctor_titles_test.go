@@ -48,6 +48,7 @@ var doctorFmtIDPrefixes = []string{
 	"bitbucket-token-valid--",
 	"catalog-needs-",
 	"catalog-secret-",
+	"github-app-optional:",
 	"github-app-permissions-",
 	"github-app:",
 	"image-catalog-",
