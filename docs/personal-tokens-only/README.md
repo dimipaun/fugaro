@@ -8,8 +8,8 @@ Issue [#6655](https://github.com/dimipaun/fugaro/issues/6655). Owner: Dimi Paun.
 | --- | --- |
 | [spec.md](spec.md) | The spec as approved |
 | [implementation-plan.md](implementation-plan.md) | `pool-only`, done |
-| [reconciliation.md](reconciliation.md) | Findings F1–F7, decisions D5040–D5046; wins over the spec |
-| [queued-pool-plan.md](queued-pool-plan.md) | 3 tasks for `queued-pool` |
+| [reconciliation.md](reconciliation.md) | Findings F1–F9, decisions D5040–D5047; wins over the spec |
+| [queued-pool-plan.md](queued-pool-plan.md) | 4 tasks for `queued-pool` |
 | [queued-pool-plan.graph.json](queued-pool-plan.graph.json) | The same, for `fugaro plan graph` |
 
-Numbers taken: decisions D5040–D5049 (D5040–D5046 used); no Checks. No typo was fixed in the spec.
+Numbers taken: decisions D5040–D5049 (D5040–D5047 used); no Checks. No typo was fixed in the spec.

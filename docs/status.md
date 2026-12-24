@@ -148,7 +148,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | Spec | Merged | Left |
 | --- | --- | --- |
 | orchestrator-reliability | 24/56 | OW1: the owner's 72-hour gate (Check 1620), after a release carrying slices 1 to 3 and `fugaro update`; not passed. Waiting on it, none started: ST0 to ST2, LD1 to LD12, MV0 to MV11, AI1 to AI3 and OW2; docs/orchestrator-reliability |
-| personal-tokens-only | 4/7 | queued-pool's T1–T3: planned, not approved or launched; docs/personal-tokens-only |
+| personal-tokens-only | 4/8 | queued-pool's T1–T4: planned, not approved or launched; docs/personal-tokens-only |
 
 ## To do or parked
 

@@ -5,7 +5,26 @@
   "nodes": [
     {
       "id": "T1",
-      "title": "read the file with no checkout",
+      "title": "a slip or pool refusal holds",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/orchestrator_launcher.go",
+          "internal/cli/orchestrator_launcher_refusal_test.go",
+          "internal/orchestrator/unreadable.go",
+          "internal/orchestrator/tick.go",
+          "internal/orchestrator/carry_item_error_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "name the slip's credentials with no checkout",
       "run": null,
       "version": null,
       "tier": "small",
@@ -19,8 +38,8 @@
       }
     },
     {
-      "id": "T2",
-      "title": "a pool refusal blocks the item",
+      "id": "T3",
+      "title": "a daemon's resume presents its identity",
       "run": null,
       "version": null,
       "tier": "small",
@@ -29,14 +48,12 @@
         "prediction": true,
         "paths": [
           "internal/cli/run.go",
-          "internal/cli/orchestrator_launcher.go",
-          "internal/cli/orchestrator_followup.go",
-          "internal/cli/orchestrator_launcher_test.go"
+          "internal/cli/run_slip_test.go"
         ]
       }
     },
     {
-      "id": "T3",
+      "id": "T4",
       "title": "documents",
       "run": null,
       "version": null,
@@ -48,6 +65,7 @@
           "SECURITY.md",
           "website/content/security.md",
           "docs/releases/*.md",
+          "docs/gcp-live-checklist.md",
           "scripts/live-checks/check-881-chain-falls-through.sh",
           "scripts/live-checks/check-881-chain-falls-through_test.sh"
         ]
@@ -58,17 +76,27 @@
     {
       "task": "T2",
       "needs": "T1",
-      "reason": "shared file run.go"
-    },
-    {
-      "task": "T3",
-      "needs": "T1",
-      "reason": "states T1"
+      "reason": "T2 alone ends the cycle for two pools"
     },
     {
       "task": "T3",
       "needs": "T2",
+      "reason": "shared file run.go"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "states T1"
+    },
+    {
+      "task": "T4",
+      "needs": "T2",
       "reason": "states T2"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "states T3"
     }
   ],
   "decoupling": [],
