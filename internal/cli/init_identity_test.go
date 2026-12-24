@@ -143,6 +143,9 @@ func newGrantRig(t *testing.T) *convergeRig {
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": credentialsServiceOutput(),
 		"intake":              intakeServiceOutput(),
+		// The same roster as the config: a group only this machine lists is one
+		// removed elsewhere, which an update does not carry (carriedMembers).
+		"launchers": []string{"group:eng@example.invalid", "user:bob@example.invalid"},
 	})}
 	r.script["output@firebase"] = map[string]any{"stdout": grantFirebaseOutputs(t, r)}
 	r.save(t)
