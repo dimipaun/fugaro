@@ -121,7 +121,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		// Firebase stage's own lines, which are about this run's backend.
 		if !e.firstRun() {
 			e.r.warn(accessNoBackend)
-			e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+			e.warnFlagsLeaveOut(ctx)
 		}
 		return nil
 	}
@@ -134,7 +134,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	}
 	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
 		e.r.warn(why)
-		e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+		e.warnFlagsLeaveOut(ctx)
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node
@@ -174,7 +174,7 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 				// two lists the file's — the state the installation is in, which is
 				// what a plan is a plan of — and the next update that runs migrates
 				// them.
-				e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+				e.warnFlagsLeaveOut(ctx)
 				return nil
 			}
 			if node, err = e.migrateAccess(ctx, node); err != nil {
@@ -212,6 +212,16 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	return nil
 }
 
+// warnFlagsLeaveOut is warnLeftOut where the run derives from no roster and
+// applies this machine's lists as they are. The outputs are read only for a
+// named list, so an ordinary update without a roster pays for no extra read.
+func (e *initEngine) warnFlagsLeaveOut(ctx context.Context) {
+	if e.r.o.operatorsChanged || e.r.o.adminsChanged {
+		e.readInstalled(ctx)
+	}
+	e.warnLeftOut(e.runList(accesslib.RoleOperator), e.runList(accesslib.RoleAdmin))
+}
+
 // readInstalled reads the installation's own outputs, unless the migration has
 // or this is a first run, which has none. A run that cannot read them is not a
 // run that fails: `fugaro update` is the whole upgrade. It carries this
@@ -220,7 +230,11 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	if e.accessInstalled != nil || e.firstRun() {
 		return
 	}
-	spec, err := infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
+	var spec infra.InstallationSpec
+	err := e.environment()
+	if err == nil {
+		spec, err = infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
+	}
 	if err == nil {
 		var outs infra.InstallationOutputs
 		if outs, err = e.r.installationOutputs(ctx, e.lc, e.bin, spec.StateBucket); err == nil {
@@ -450,9 +464,15 @@ func (e *initEngine) landLists(ctx context.Context) error {
 			return nil
 		}
 	}
-	if _, err = e.foldFlagLists(ctx, e.accessDB, node); err != nil {
+	folded, err := e.foldFlagLists(ctx, e.accessDB, node)
+	if err != nil {
 		return err
 	}
+	// Someone granted since the root read the node is in neither list the run
+	// has compared so far, and the write has just replaced them.
+	e.accessRoster = &node
+	kept := projectMembers(folded, accesslib.RoleAdmin)
+	e.warnLeftOut(slices.Concat(e.spec.Launchers, projectMembers(folded, accesslib.RoleOperator), kept), slices.Concat(e.spec.Operators, kept))
 	e.accessLanded = true
 	return nil
 }
@@ -986,8 +1006,9 @@ func (e *initEngine) deriveAccess(node accesslib.Node) {
 // carriedMembers is the `group:`, `domain:` and `serviceAccount:` members of the
 // two lists: the flag that names a list, else what the installation holds, else
 // (its outputs unread) this machine's own. They enter an installation by a flag
-// alone, which applies them, so a machine that lists one the installation does
-// not is out of date: carrying it would undo another admin's removal.
+// alone, so a machine that lists one the installation does not is out of date, and
+// carrying it would undo another admin's removal. A flag named in a run that
+// applied nothing has to be named again.
 func (e *initEngine) carriedMembers() (operators, admins []string) {
 	operators, admins = legacyMembers(e.runList(accesslib.RoleOperator)), legacyMembers(e.runList(accesslib.RoleAdmin))
 	if e.accessInstalled == nil {

@@ -1989,6 +1989,23 @@ func SetVoiceService(vars []byte, spec VoiceServiceSpec) ([]byte, error) {
 	return setVarsKey(vars, "voice_service", raw)
 }
 
+// SetRoster returns the installation root's tfvars vars with the two lists, and
+// the class made of them, as InstallationVars writes them, and every other entry
+// what it was.
+func SetRoster(vars []byte, launchers, operators []string) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, err
+	}
+	launchers = launchersWithOperators(launchers, operators)
+	doc["launchers"], doc["operators"] = launchers, members(operators, nil)
+	delete(doc, "launcher_accounts")
+	if accounts := launcherAccounts(launchers); len(accounts) > 0 {
+		doc["launcher_accounts"] = accounts
+	}
+	return sortedJSON(doc)
+}
+
 // VoiceServiceOf returns the block the installation root's tfvars carry for
 // the voice hop, and false when they carry none (the variable is off), an
 // empty one, or one whose service or image is missing — a block that names no
