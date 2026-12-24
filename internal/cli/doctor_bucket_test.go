@@ -80,6 +80,26 @@ func TestDoctorRunsBucketIAMOldGrantWarns(t *testing.T) {
 	}
 }
 
+// TestDoctorRunsBucketIAMOffersNoDomainOnFirebase: setup refuses a domain on an
+// installation with a Firebase budget, so doctor offers the removal alone.
+func TestDoctorRunsBucketIAMOffersNoDomainOnFirebase(t *testing.T) {
+	for name, tc := range map[string]struct {
+		budget  string
+		offered bool
+	}{"no budget": {"", true}, "a Firebase budget": {"budget: { mode: enforce, per_run_usd: 5, firebase_project: proj-1234 }\n", false}} {
+		t.Run(name, func(t *testing.T) {
+			r, g := newDoctorRig(t), gcpfake.NewGCS(t)
+			stray := hardenedPolicy()
+			stray[2].Members = append(stray[2].Members, "domain:example.com")
+			r.withRunsBucket(t, g, dbLists+tc.budget, stray...)
+			c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "runs-bucket-iam-1")
+			if !ok || !strings.Contains(c.Fix, "gcloud ") || strings.Contains(c.Fix, "--operator") != tc.offered {
+				t.Errorf("want --operator offered %v, and the removal: %+v (%v)", tc.offered, c, ok)
+			}
+		})
+	}
+}
+
 // An installation one release behind this one: its launchers hold the runs/
 // and tokens/ condition 0.9.0 wrote, which cannot upload an issue (D1727).
 // Doctor names the update that widens the grant, and never the removal command
