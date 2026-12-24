@@ -1805,3 +1805,19 @@ func TestGetFileExactlyReturnsTheGeneration(t *testing.T) {
 		t.Fatalf("mismatch gen = %d, %v; want %d with ErrMismatch", got, err, gen)
 	}
 }
+
+// Off GCS, an object grown past both the read cap and what the caller held has
+// changed: a conflict, so the caller starts over.
+func TestCompareOfAGrownObjectIsAConflict(t *testing.T) {
+	ctx := context.Background()
+	b := blobx.Wrap(memblob.OpenBucket(nil))
+	if err := b.Put(ctx, "k", make([]byte, blobx.MaxReadBytes+1), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ReplaceIf(ctx, "k", []byte("new"), 0, []byte("old")); !errors.Is(err, blobx.ErrConflict) {
+		t.Errorf("ReplaceIf = %v", err)
+	}
+	if err := b.DeleteIf(ctx, "k", 0, []byte("old")); !errors.Is(err, blobx.ErrConflict) {
+		t.Errorf("DeleteIf = %v", err)
+	}
+}

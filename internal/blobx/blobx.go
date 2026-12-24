@@ -559,9 +559,9 @@ func (b *Bucket) ReplaceIfType(ctx context.Context, key string, data []byte, ct 
 		}
 		return b.write(ctx, key, data, ct, false, &storage.Conditions{GenerationMatch: gen})
 	}
-	cur, _, err := b.Read(ctx, key)
+	cur, err := b.readCurrent(ctx, key, prev)
 	switch {
-	case errors.Is(err, ErrNotExist):
+	case errors.Is(err, ErrNotExist), errors.Is(err, ErrTooLarge):
 		return 0, ErrConflict
 	case err != nil:
 		return 0, fmt.Errorf("replacing %s: %w", key, err)
@@ -569,6 +569,13 @@ func (b *Bucket) ReplaceIfType(ctx context.Context, key string, data []byte, ct 
 		return 0, ErrConflict
 	}
 	return b.write(ctx, key, data, ct, false, nil)
+}
+
+// readCurrent reads what a compare by contents holds against prev, which may be
+// larger than MaxReadBytes.
+func (b *Bucket) readCurrent(ctx context.Context, key string, prev []byte) ([]byte, error) {
+	cur, _, err := b.ReadMax(ctx, key, max(MaxReadBytes, len(prev)))
+	return cur, err
 }
 
 // DeleteIf deletes key only if it is still generation gen (GCS) or still
@@ -590,9 +597,12 @@ func (b *Bucket) DeleteIf(ctx context.Context, key string, gen int64, prev []byt
 		}
 		return err
 	}
-	cur, _, err := b.Read(ctx, key)
+	cur, err := b.readCurrent(ctx, key, prev)
 	if errors.Is(err, ErrNotExist) {
 		return nil
+	}
+	if errors.Is(err, ErrTooLarge) {
+		return ErrConflict
 	}
 	if err != nil {
 		return err
