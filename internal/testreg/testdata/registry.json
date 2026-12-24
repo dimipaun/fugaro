@@ -1,0 +1,53 @@
+{
+  "files": {
+    "a_test.go": {
+      "hash": "h",
+      "names": [
+        "TestA"
+      ],
+      "summary": {
+        "hash": "h",
+        "text": "tests a"
+      },
+      "durations": [
+        1.5
+      ],
+      "runs": 3,
+      "failures": 2,
+      "flaky": 1,
+      "flaky_marks": [
+        true
+      ],
+      "last_failure": {
+        "at": "2026-01-02T03:04:05Z",
+        "changed": [
+          "a.go"
+        ]
+      }
+    }
+  },
+  "dirs": {
+    "internal": {
+      "hash": "h",
+      "text": "code"
+    }
+  },
+  "selected": {
+    "7": [
+      "a_test.go"
+    ]
+  },
+  "last_full": {
+    "id": 9,
+    "sha": "s1",
+    "passed": {
+      "p.TestA": true
+    }
+  },
+  "ingested": [
+    9
+  ],
+  "folded": [
+    "r1"
+  ]
+}
