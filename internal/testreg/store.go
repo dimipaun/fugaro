@@ -71,18 +71,10 @@ func (s BucketStore) Load(ctx context.Context) (Registry, error) {
 func (s BucketStore) load(ctx context.Context) (Registry, []byte, int64, error) {
 	var reg Registry
 	key := s.registryKey()
-	data, gen, err := s.Bucket.ReadMaxStrict(ctx, key, maxRegistryBytes)
+	data, gen, err := s.read(ctx, key, maxRegistryBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
 		return reg, nil, 0, nil
-	case errors.Is(err, blobx.ErrForbidden):
-		// A run's downscoped token cannot list the bucket, so GCS may answer
-		// 403 for a missing object: only a listing without it says it is missing.
-		keys, lerr := s.list(ctx, key)
-		if lerr == nil && !slices.Contains(keys, key) {
-			return reg, nil, 0, nil
-		}
-		return reg, nil, 0, fmt.Errorf("reading the test registry: %w", errors.Join(err, lerr))
 	case err != nil:
 		return reg, nil, 0, fmt.Errorf("reading the test registry: %w", err)
 	}
@@ -90,6 +82,21 @@ func (s BucketStore) load(ctx context.Context) (Registry, []byte, int64, error) 
 		return Registry{}, nil, 0, fmt.Errorf("reading the test registry: %s: %w", key, err)
 	}
 	return reg, data, gen, nil
+}
+
+// read is ReadMaxStrict, with ErrNotExist for a missing object GCS answers 403
+// for: a run's downscoped token cannot list the bucket, so only a listing
+// without the object says it is missing.
+func (s BucketStore) read(ctx context.Context, key string, limit int) ([]byte, int64, error) {
+	data, gen, err := s.Bucket.ReadMaxStrict(ctx, key, limit)
+	if !errors.Is(err, blobx.ErrForbidden) {
+		return data, gen, err
+	}
+	keys, lerr := s.list(ctx, key)
+	if lerr == nil && !slices.Contains(keys, key) {
+		return nil, 0, fmt.Errorf("%s: %w", key, blobx.ErrNotExist)
+	}
+	return nil, 0, errors.Join(err, lerr)
 }
 
 func (s BucketStore) list(ctx context.Context, prefix string) ([]string, error) {

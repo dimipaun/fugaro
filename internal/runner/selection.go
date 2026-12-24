@@ -50,6 +50,8 @@ type testSelection struct {
 	// failedRead is whether all of them were read; failedUnread is why not.
 	failedRead   bool
 	failedUnread error
+	// unplaced is whether they also failed something no test file is known for.
+	unplaced bool
 	// misses is what the full CI this run read says no run selected.
 	misses []testreg.Miss
 	// ranked counts the calls that rank, which maxSelectorCalls bounds.
@@ -116,7 +118,7 @@ func (r *run) selectTests(ctx context.Context, base string, end bool) *verify.Te
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if !t.failedRead {
-		t.failed, t.failedUnread = r.previousFailures(ctx)
+		t.failed, t.unplaced, t.failedUnread = r.previousFailures(ctx)
 		t.failedRead = t.failedUnread == nil
 		if t.failedUnread != nil {
 			r.d.Log.Warn("an earlier run's test results were not read; this run cannot end ready", "err", safetext.OneLine(r.redact(t.failedUnread.Error())))
@@ -180,13 +182,13 @@ func (r *run) loadTestRegistry(ctx context.Context) *testreg.Registry {
 
 // previousFailures is the test files the runs this one continues failed, by the
 // newest result of each. The registry may not say so: a later run's failure of
-// the same file replaces it. With an error it is what was read before it.
-func (r *run) previousFailures(ctx context.Context) ([]string, error) {
+// the same file replaces it. unplaced is whether one ended on a failure no file
+// is known for. With an error it is what was read before it.
+func (r *run) previousFailures(ctx context.Context) (failed []string, unplaced bool, err error) {
 	if r.d.Bucket == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	newest := map[string]bool{}
-	var err error
 	id := r.spec.PreviousRun
 	// shortcut: a failure more than publishChainDepth runs back is not seen;
 	// carry failures forward in tests.json if chains get that long.
@@ -198,7 +200,13 @@ func (r *run) previousFailures(ctx context.Context) ([]string, error) {
 		if res != nil {
 			for _, f := range res.Files {
 				if _, ok := newest[f.Path]; !ok {
-					newest[f.Path] = f.Failed
+					newest[f.Path] = f.Failed || slices.Contains(res.Failing, f.Path)
+				}
+			}
+			// The cases of the last verify may not have been kept.
+			for _, f := range res.Failing {
+				if _, ok := newest[f]; !ok {
+					newest[f] = true
 				}
 			}
 		}
@@ -209,23 +217,85 @@ func (r *run) previousFailures(ctx context.Context) ([]string, error) {
 		case errors.Is(err, runstore.ErrNotFound):
 			// It had one when it was followed: deleted, its results with it.
 			err = nil
-		case err == nil && rec.FollowUp != nil:
-			id = rec.FollowUp.PreviousRun
+		case err == nil:
+			passed, whole, ran := lastTestVerify(rec.Verify)
+			if passed && whole {
+				// Nothing the runs before it failed is still failing. A selected
+				// pass does not say so: it may have run none of it.
+				break
+			}
+			if ran && !passed && (res == nil || res.Unplaced) {
+				unplaced = true
+			}
+			if rec.FollowUp != nil {
+				id = rec.FollowUp.PreviousRun
+			}
 		}
 	}
 	maps.DeleteFunc(newest, func(_ string, failed bool) bool { return !failed })
-	return slices.Sorted(maps.Keys(newest)), err
+	return slices.Sorted(maps.Keys(newest)), unplaced, err
 }
 
-// applyUnreadFailures keeps a run a draft when an earlier run's failures could
-// not be read: its tests may never have run them again.
-func (r *run) applyUnreadFailures(dec Decision) Decision {
+// lastTestVerify says how the last test verify a run's own records hold ended,
+// and whether it was of the whole command. A rerun of the failed tests is the
+// end of the verify it completes.
+func lastTestVerify(records []verify.Record) (passed, whole, ran bool) {
+	for _, v := range records {
+		if v.Kind != verify.KindTest || !v.Runner {
+			continue
+		}
+		if !v.Rerun {
+			whole = v.TestSelection == nil && v.ScopeFilter == ""
+		}
+		passed, ran = v.Passed, true
+	}
+	return passed, whole, ran
+}
+
+// lastFailures is the test files the run's last test verify failed, and whether
+// it failed something no test file holds: a build, a timeout, or a report that
+// names no file.
+func (r *run) lastFailures() (files []string, unplaced bool) {
+	for _, v := range r.runnerVerifyRecords() {
+		if v.Kind != verify.KindTest {
+			continue
+		}
+		files, unplaced = nil, false
+		if v.Passed {
+			continue
+		}
+		placed, missing := testreg.MapCases(r.d.WorkDir, v.FailedCases)
+		unplaced = v.TimedOut || missing > 0 || len(v.FailedCases) == 0
+		for _, f := range slices.Sorted(maps.Keys(placed)) {
+			if strings.HasSuffix(f, ".go") && !strings.HasSuffix(f, "_test.go") {
+				// A report's `file` may name the source under test.
+				unplaced = true
+				continue
+			}
+			files = append(files, f)
+		}
+	}
+	return files, unplaced
+}
+
+// applyLostFailures keeps a run a draft when an earlier run's failures could
+// not be read or are in no known file: its selection may never have run them.
+func (r *run) applyLostFailures(dec Decision) Decision {
 	r.tests.mu.Lock()
 	defer r.tests.mu.Unlock()
-	if !dec.Ready || r.tests.failedUnread == nil {
+	if !dec.Ready {
 		return dec
 	}
-	return blockedDecision(ReasonUnreadFailures, failure.Unclassified)
+	if _, whole, _ := lastTestVerify(r.runnerVerifyRecords()); whole {
+		return dec
+	}
+	switch {
+	case r.tests.failedUnread != nil:
+		return blockedDecision(ReasonUnreadFailures, failure.Unclassified)
+	case r.tests.unplaced:
+		return blockedDecision(ReasonUnplacedFailures, failure.Unclassified)
+	}
+	return dec
 }
 
 // startSummaries summarizes, once a run and beside its stages, the test files

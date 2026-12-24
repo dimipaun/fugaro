@@ -27,6 +27,10 @@ type RunResult struct {
 	Changed []string `json:"changed,omitempty"`
 	// Files has one row per path, however many verifies ran the file.
 	Files []FileResult `json:"files,omitempty"`
+	// Failing is the test files its last test verify failed, a flaky one too,
+	// and Unplaced whether that verify failed something no test file holds.
+	Failing  []string `json:"failing,omitempty"`
+	Unplaced bool     `json:"unplaced,omitempty"`
 	// Selection is the run's last one; nil when the run selected nothing
 	// because selection is off.
 	Selection *Selection `json:"selection,omitempty"`

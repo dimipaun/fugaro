@@ -335,3 +335,16 @@ func TestPrune(t *testing.T) {
 		t.Errorf("%d directories left", len(reg.Dirs))
 	}
 }
+
+func TestResultMissingAs403(t *testing.T) {
+	ctx := context.Background()
+	g, s := gcsStore(t)
+	g.AnswerMissingAs403(bucket, "runs/")
+	if res, err := s.Result(ctx, "r1"); res != nil || err != nil {
+		t.Errorf("missing: %+v, %v", res, err)
+	}
+	record(t, s, "r1", FileResult{Path: "a_test.go"})
+	if res, err := s.Result(ctx, "r1"); err != nil || len(res.Files) != 1 {
+		t.Errorf("present: %+v, %v", res, err)
+	}
+}

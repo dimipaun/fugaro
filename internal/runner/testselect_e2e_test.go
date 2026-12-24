@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -356,80 +357,152 @@ func brokenSuite(t *testing.T, ctx context.Context, req agent.Request) (agent.Re
 	return commitOnly("feature")(t, ctx, req)
 }
 
-// TestTestSelectionNeverForgetsAFailure: a follow-up that leaves a test its
-// chain failed broken never ends ready, however the selection could lose it,
-// and one that fixes it does.
-func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
-	const suite = "suite/suite_test.sh"
-	// Runs the suite only when it is selected, as a real test command does.
-	const command = `#!/bin/sh
+const suiteFile = "suite/suite_test.sh"
+
+// suiteCommand runs suiteFile only when it is selected, as a real test command
+// does; it fails while broken.txt exists. attr is what its report says of the
+// file, and broken what the failing suite does first.
+func suiteCommand(attr, broken string) string {
+	return `#!/bin/sh
+out=build/test-results/junit.xml
 mkdir -p build/test-results
-if [ -n "$FUGARO_TEST_SELECTION" ] && ! grep -qx suite/suite_test.sh "$FUGARO_TEST_SELECTION"; then
-  echo '<testsuite><testcase classname="o" name="other"/></testsuite>' > build/test-results/junit.xml
+if [ -n "$FUGARO_TEST_SELECTION" ] && ! grep -qx ` + suiteFile + ` "$FUGARO_TEST_SELECTION"; then
+  echo '<testsuite><testcase classname="o" name="other"/></testsuite>' > $out
   exit 0
 fi
 if [ -f broken.txt ]; then
-  echo '<testsuite><testcase file="suite/suite_test.sh" classname="s" name="suite" time="2"><failure message="broken"/></testcase></testsuite>' > build/test-results/junit.xml
+  ` + broken + `
+  echo '<testsuite><testcase ` + attr + ` classname="s" name="suite" time="2"><failure message="broken"/></testcase></testsuite>' > $out
   exit 1
 fi
-echo '<testsuite><testcase file="suite/suite_test.sh" classname="s" name="suite" time="2"/></testsuite>' > build/test-results/junit.xml
+echo '<testsuite><testcase ` + attr + ` classname="s" name="suite" time="2"/></testsuite>' > $out
 `
+}
+
+// TestTestSelectionNeverForgetsAFailure: a follow-up that leaves a test its
+// chain failed broken never ends ready, however the selection could lose it.
+// One that fixes it does, unless nothing says which test file that was.
+func TestTestSelectionNeverForgetsAFailure(t *testing.T) {
+	const attr = `file="` + suiteFile + `"`
 	ctx := context.Background()
 	results := func(id string) string { return "runs/" + repoSlug + "/" + id + "/tests.json" }
-	seeded := func(e testreg.Entry) func(*testing.T, *fuHarness) string {
-		return func(t *testing.T, h *fuHarness) string {
-			putRegistry(t, h.harness, testreg.Registry{Files: map[string]testreg.Entry{suite: e}})
-			return runID
-		}
-	}
-	// middle is a follow-up in between, whose agent touches nothing of it.
-	middle := func(t *testing.T, h *fuHarness) {
-		h.followUp(t, followID, runID, "Tidy up.")
-		if rec, err := h.run(t, commitOnly("middle"), review("ship", 0)); err != nil || rec.Outcome == runstore.OutcomeReady {
-			t.Fatalf("%v, outcome %s", err, rec.Outcome)
-		}
-	}
 	remove := func(t *testing.T, h *fuHarness, key string) {
 		if err := h.bucket.Delete(ctx, key); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// forget drops what the registry could still say of the suite.
+	forget := func(t *testing.T, h *fuHarness, id string) {
+		remove(t, h, "cache2/"+repoSlug+"/_tests/pending/"+id+".json")
+		putRegistry(t, h.harness, testreg.Registry{})
+	}
+	write := func(t *testing.T, h *fuHarness, id string, res testreg.RunResult) {
+		data, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.bucket.WriteAll(ctx, results(id), data, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// middle is a follow-up in between that touches nothing of the suite.
+	middle := func(t *testing.T, h *fuHarness, reason string) string {
+		h.followUp(t, followID, runID, "Tidy up.")
+		rec, err := h.run(t, commitOnly("middle"), review("ship", 0))
+		if err != nil || rec.Outcome == runstore.OutcomeReady || !strings.Contains(rec.Reason, reason) {
+			t.Fatalf("%v, outcome %s (%s)", err, rec.Outcome, rec.Reason)
+		}
+		return followID
+	}
+	seeded := func(e testreg.Entry) func(*testing.T, *fuHarness) string {
+		return func(t *testing.T, h *fuHarness) string {
+			forget(t, h, runID)
+			putRegistry(t, h.harness, testreg.Registry{Files: map[string]testreg.Entry{suiteFile: e}})
+			return runID
+		}
+	}
+	forgotten := func(t *testing.T, h *fuHarness) string {
+		forget(t, h, runID)
+		return runID
+	}
 	for name, tc := range map[string]struct {
+		// attr and broken are suiteCommand's.
+		attr, broken string
+		// off is a first run made before test_selection was turned on.
+		off bool
 		// prep sets the route up and names the run to follow.
-		prep   func(*testing.T, *fuHarness) string
-		unread bool
+		prep func(*testing.T, *fuHarness) string
+		// reason is why even a fixed suite does not end ready.
+		reason string
 	}{
-		"marked flaky": {prep: seeded(testreg.Entry{FlakyMarks: []bool{true}})},
-		"over budget":  {prep: seeded(testreg.Entry{Durations: []float64{900, 900, 900, 900, 900}})},
-		"the previous run left no results": {prep: func(t *testing.T, h *fuHarness) string {
-			middle(t, h)
+		"marked flaky": {attr: attr, prep: seeded(testreg.Entry{FlakyMarks: []bool{true}})},
+		"over budget":  {attr: attr, prep: seeded(testreg.Entry{Durations: []float64{900, 900, 900, 900, 900}})},
+		"failed and flaky at once": {attr: attr, prep: func(t *testing.T, h *fuHarness) string {
+			write(t, h, runID, testreg.RunResult{Files: []testreg.FileResult{{Path: suiteFile, Flaky: true}}, Failing: []string{suiteFile}})
+			return forgotten(t, h)
+		}},
+		"the run between verified nothing": {attr: attr, prep: func(t *testing.T, h *fuHarness) string {
+			middle(t, h, "tests failing")
+			forget(t, h, followID)
 			remove(t, h, results(followID))
-			remove(t, h, "cache2/"+repoSlug+"/_tests/pending/"+followID+".json")
+			key := "runs/" + repoSlug + "/" + followID + "/result.json"
+			data, err := h.bucket.ReadAll(ctx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rec map[string]any
+			if err := json.Unmarshal(data, &rec); err != nil {
+				t.Fatal(err)
+			}
+			delete(rec, "verify")
+			if data, err = json.Marshal(rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.bucket.WriteAll(ctx, key, data, nil); err != nil {
+				t.Fatal(err)
+			}
 			return followID
 		}},
-		"unreadable results": {unread: true, prep: func(t *testing.T, h *fuHarness) string {
+		"unreadable results": {attr: attr, reason: runner.ReasonUnreadFailures, prep: func(t *testing.T, h *fuHarness) string {
 			if err := h.bucket.WriteAll(ctx, results(runID), []byte("{"), nil); err != nil {
 				t.Fatal(err)
 			}
+			return forgotten(t, h)
+		}},
+		"a draft made before turn-on": {attr: attr, off: true, reason: runner.ReasonUnplacedFailures, prep: func(t *testing.T, h *fuHarness) string {
+			if ok, err := h.bucket.Exists(ctx, results(runID)); err != nil || ok {
+				t.Fatalf("the first run left results: %v, %v", ok, err)
+			}
+			turnOn(t, h.harness)
+			putRegistry(t, h.harness, testreg.Registry{})
 			return runID
+		}},
+		"a lost write": {attr: attr, reason: runner.ReasonUnplacedFailures, prep: func(t *testing.T, h *fuHarness) string {
+			remove(t, h, results(runID))
+			return forgotten(t, h)
+		}},
+		"no file attribute": {reason: runner.ReasonUnplacedFailures, prep: forgotten},
+		"a timeout":         {attr: attr, broken: "sleep 60", reason: runner.ReasonUnplacedFailures, prep: forgotten},
+		"no file attribute, two runs back": {reason: runner.ReasonUnplacedFailures, prep: func(t *testing.T, h *fuHarness) string {
+			forget(t, h, runID)
+			return middle(t, h, runner.ReasonUnplacedFailures)
 		}},
 	} {
 		for _, fixed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, fixed %v", name, fixed), func(t *testing.T) {
-				h := followUpHarness(t, withSelection(t, followUpYAML(t, ""), ""), func(h *harness) {
+				cfg := strings.Replace(followUpYAML(t, ""), "verify: 1m", "verify: 3s", 1)
+				if !tc.off {
+					cfg = withSelection(t, cfg, "")
+				}
+				h := followUpHarness(t, cfg, func(h *harness) {
 					h.deps.Bucket = blobx.Wrap(h.bucket)
-					pushMain(t, h, "tests", map[string]string{"test.sh": command, suite: "# the suite\n"})
+					pushMain(t, h, "tests", map[string]string{"test.sh": suiteCommand(tc.attr, tc.broken), suiteFile: "# the suite\n"})
+					// Only the history makes the first run select the suite.
+					putRegistry(t, h, testreg.Registry{Files: map[string]testreg.Entry{
+						suiteFile: {Durations: []float64{2}, LastFailure: &testreg.Failure{Changed: []string{"broken.txt"}}}}})
 				}, brokenSuite, review("ship", 0))
-				if h.first.Outcome != runstore.OutcomeReady {
-					// The first run's own change cannot have selected the suite.
-					t.Fatalf("first outcome = %s (%s)", h.first.Outcome, h.first.Reason)
-				}
-				failed, err := json.Marshal(testreg.RunResult{Files: []testreg.FileResult{{Path: suite, Failed: true}}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := h.bucket.WriteAll(ctx, results(runID), failed, nil); err != nil {
-					t.Fatal(err)
+				if h.first.Outcome == runstore.OutcomeReady {
+					t.Fatal("the first run did not fail the suite")
 				}
 				previous := tc.prep(t, h)
 				h.followUp(t, follow2ID, previous, "Tidy up.")
@@ -442,14 +515,33 @@ echo '<testsuite><testcase file="suite/suite_test.sh" classname="s" name="suite"
 				if err != nil {
 					t.Fatal(err)
 				}
-				if ready := rec.Outcome == runstore.OutcomeReady; ready != (fixed && !tc.unread) {
+				if ready := rec.Outcome == runstore.OutcomeReady; ready != (fixed && tc.reason == "") {
 					t.Errorf("outcome = %s (%s)", rec.Outcome, rec.Reason)
 				}
-				if tc.unread != (rec.Reason == runner.ReasonUnreadFailures) {
+				if tc.reason != "" && rec.Reason != tc.reason {
 					t.Errorf("reason = %q", rec.Reason)
 				}
 			})
 		}
+	}
+}
+
+// TestTestSelectionMissingResultsAs403: a run's downscoped token may get a 403
+// for results that were never written, which are none and not unreadable.
+func TestTestSelectionMissingResultsAs403(t *testing.T) {
+	h := followUpHarness(t, "", nil, implement("feature"), review("ship", 0))
+	turnOn(t, h.harness)
+	g := gcpfake.NewGCS(t)
+	g.AddBucket("runs-bucket", 1, nil)
+	g.AnswerMissingAs403("runs-bucket", "runs/")
+	h.deps.Bucket = g.Bucket(t, "runs-bucket")
+	h.followUp(t, followID, runID, "Tidy up.")
+	rec, err := h.run(t, commitOnly("more"), review("ship", 0))
+	if err != nil || rec.Outcome != runstore.OutcomeReady {
+		t.Fatalf("%v, outcome %s (%s)", err, rec.Outcome, rec.Reason)
+	}
+	if v := rec.Verify[len(rec.Verify)-1]; v.TestSelection == nil {
+		t.Fatal("the follow-up selected nothing")
 	}
 }
 
@@ -472,6 +564,13 @@ func pushMain(t *testing.T, h *harness, msg string, files map[string]string) {
 	testutil.Git(t, seed, "add", "-A")
 	testutil.Git(t, seed, "commit", "--quiet", "-m", msg)
 	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+}
+
+// turnOn sets test_selection on the remote's main branch.
+func turnOn(t *testing.T, h *harness) {
+	t.Helper()
+	cfg := testutil.Git(t, h.remote, "show", "refs/heads/main:fugaro.yaml")
+	pushMain(t, h, "turn it on", map[string]string{"fugaro.yaml": withSelection(t, cfg, "")})
 }
 
 func mainSHA(t *testing.T, h *harness) string {

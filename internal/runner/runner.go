@@ -8246,7 +8246,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// committed work nobody reviewed, and the member's own `at` says so — and
 	// the run's own failure still outranks it (the override below).
 	dec = r.applySecurityRefusal(dec)
-	dec = r.applyUnreadFailures(dec)
+	dec = r.applyLostFailures(dec)
 	// The reason, the class and the kind follow each other, and they are chosen
 	// by this same three-way choice in the same place by the same lines (design
 	// §4.2): the run's own first failure outranks what Decide read, a halt

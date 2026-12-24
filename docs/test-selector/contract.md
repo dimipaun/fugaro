@@ -18,5 +18,5 @@ The shapes the tasks of [the plan](implementation-plan.md) build on: [`internal/
 - `CIRuns.MergedPRs` and `CIRuns.ChangedFiles` are answered from the run's clone, not by the CI host.
 - `ChangedFiles` amends the plan: T10 fills `LastFailure.Changed` from it for full CI failures, T11 takes the clone's answer by injection, and I1 wires it.
 - A run folds and ingests once, before its first stage, and summarizes once, beside its stages. Every failure of these warns; none fails the run.
-- A follow-up runs again every test file an earlier run of its chain last failed, whatever the budget or a flaky mark says. If one of those results cannot be read, it does not end ready.
+- A follow-up runs again every test file an earlier run of its chain last failed, whatever the budget or a flaky mark says. If one of those results cannot be read, or a run ended on a failure that is in no known test file, it does not end ready.
 - A model's unusable answer (`ErrUnusableAnswer`) costs its own batch; any other model error leaves rules 1-3.
