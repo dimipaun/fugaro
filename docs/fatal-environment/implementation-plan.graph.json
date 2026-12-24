@@ -59,7 +59,8 @@
           "internal/runner/gate.go",
           "internal/runner/verifyserve.go",
           "internal/runner/rebase.go",
-          "plugin/skills/setup/SKILL.md"
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/services-and-images.md"
         ]
       }
     },
@@ -77,6 +78,21 @@
           "internal/runner/nodocker_test.go",
           "internal/runner/prompts.go",
           "internal/runner/runner.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the Go converter keeps a dead package's output",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/gotestjunit/main.go",
+          "internal/verify/gotestjunit/main_test.go"
         ]
       }
     }
