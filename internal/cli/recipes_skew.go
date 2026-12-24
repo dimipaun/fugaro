@@ -642,7 +642,12 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	// gives: the resolution reads the crafts' models (CraftModels) so that its
 	// refusals name the craft key that wrote a model, and what the run reads is
 	// the set of slots its own write fills.
-	read := launchCraftsRead(cr, launchCraftWrites(cfg, cr, in, launchCatalogDefault(spec), lineup))
+	written := launchCraftWrites(cfg, cr, in, launchCatalogDefault(spec), lineup)
+	// The selector's own model, which the run holds in a field as it does the judge's.
+	if _, w, err := cfg.SelectWorkflow(spec.Workflow); err == nil && w.TestSelection != nil && runner.CraftSelectorModel(cr.eff) != "" {
+		written[config.CraftTestSelector] = true
+	}
+	read := launchCraftsRead(cr, written)
 	if fromTask || fromSwitch {
 		// Cloned: ReviewFloor hands out the policy's own slice, and appending
 		// to it would write the forced level into the merged policy.

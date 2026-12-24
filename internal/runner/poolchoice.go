@@ -184,8 +184,8 @@ func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool, eng cr
 	// D4923): the repository's file and the project layer merged into cfg hold
 	// none a stage may read.
 	repo := cfg.Agent.Crafts
-	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort = "", "", "", "", ""
-	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens = 0, 0, 0, 0, 0
+	repo.Coder.Effort, repo.Review.Effort, repo.SeniorReview.Effort, repo.SecurityReview.Effort, repo.MergeJudge.Effort, repo.TestSelector.Effort = "", "", "", "", "", ""
+	repo.Coder.MaxOutputTokens, repo.Review.MaxOutputTokens, repo.SeniorReview.MaxOutputTokens, repo.SecurityReview.MaxOutputTokens, repo.MergeJudge.MaxOutputTokens, repo.TestSelector.MaxOutputTokens = 0, 0, 0, 0, 0, 0
 	layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: repo})
 	if !found || p == nil {
 		return layers

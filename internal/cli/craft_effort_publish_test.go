@@ -47,8 +47,8 @@ func TestCraftWideningCountsARaisedEffort(t *testing.T) {
 			Engines: config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftReview: {Effort: deep}}}},
 		}
 	}
-	// review and merge-judge follow the coder.
-	const all = "crafts coder.effort, crafts review.effort, crafts merge-judge.effort"
+	// review, merge-judge and test-selector follow the coder.
+	const all = "crafts coder.effort, crafts review.effort, crafts merge-judge.effort, crafts test-selector.effort"
 	for _, tc := range []struct{ was, now, deepWas, deepNow, want string }{
 		{"low", "medium", "", "", all},
 		{"", "max", "", "", all},

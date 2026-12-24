@@ -2555,7 +2555,10 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 	}
 	if fraw, ok := doc["crafts"]; ok && !IsNull(fraw) {
 		dec := json.NewDecoder(bytes.NewReader(fraw))
-		dec.DisallowUnknownFields()
+		// A newer writer may publish a craft this reader does not know.
+		if strict {
+			dec.DisallowUnknownFields()
+		}
 		var cs config.Crafts
 		if err := dec.Decode(&cs); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: crafts: %w", err)

@@ -2033,7 +2033,7 @@ func unreadByClassifiers(p, other *projectpolicy.Policy) map[string]string {
 	}
 	if p.Crafts != nil {
 		crafts := *p.Crafts
-		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge} {
+		for _, craft := range []*config.Craft{&crafts.Coder, &crafts.Review, &crafts.SeniorReview, &crafts.SecurityReview, &crafts.MergeJudge, &crafts.TestSelector} {
 			craft.Access, craft.Effort, craft.MaxOutputTokens = "", "", 0 // the craft classifiers read these
 		}
 		c.Crafts = nil

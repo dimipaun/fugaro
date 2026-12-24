@@ -2002,6 +2002,11 @@ func publishedCrafts(lc *localcfg.Config, old *projectpolicy.Policy) *config.Cra
 		c := lc.Crafts.Of(name)
 		if held {
 			c.Effort, c.MaxOutputTokens = "", 0
+			// An older reader refuses the whole node over a craft it does not
+			// know, so the test selector's block waits as a whole.
+			if name == config.CraftTestSelector {
+				c = config.Craft{}
+			}
 		}
 		if node != nil {
 			q := node.Of(name)
