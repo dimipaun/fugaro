@@ -402,6 +402,12 @@ func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
 	if err := userFresh(lc, outs); err == nil || !strings.Contains(err.Error(), "`"+keep+"` to keep those (") {
 		t.Errorf("want %q named: %v", keep, err)
 	}
+	// An installation whose operators are its admin group alone still names one,
+	// or the update would take the operators of this config.
+	group := infra.InstallationOutputs{Launchers: []string{"group:eng@example.com"}, Operators: []string{"group:eng@example.com"}}
+	if err := userFresh(lc, group); err == nil || !strings.Contains(err.Error(), " --operator group:eng@example.com --admin group:eng@example.com`") {
+		t.Errorf("the command leaves the operators to this config: %v", err)
+	}
 	lc.Budget = &localcfg.Budget{RTDBURL: "https://aurora.example.com"}
 	if err := userFresh(lc, outs); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run fugaro update first") {
 		t.Errorf("with a grants node the update alone settles it: %v", err)

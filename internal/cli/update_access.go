@@ -149,6 +149,8 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		operators, admins := e.previewedLists()
 		e.warnLeftOut(operators, admins)
 		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
+		// The credentials service's roster is read from the config's two lists.
+		e.lc.Terraform.Operators, e.lc.Terraform.Admins = slices.Clone(e.spec.Launchers), slices.Clone(e.spec.Operators)
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node

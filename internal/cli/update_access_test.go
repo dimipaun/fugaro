@@ -1131,6 +1131,9 @@ func TestAnOutageDropsNobody(t *testing.T) {
 			if !slices.Equal(e.spec.Launchers, tc.launch) || !slices.Equal(e.spec.Operators, tc.admin) {
 				t.Errorf("applies operators %v and admins %v, want %v and %v", e.spec.Launchers, e.spec.Operators, tc.launch, tc.admin)
 			}
+			if got := e.lc.Terraform; !slices.Equal(got.Operators, tc.launch) || !slices.Equal(got.Admins, tc.admin) {
+				t.Errorf("the credentials service's roster is read from operators %v and admins %v, want %v and %v", got.Operators, got.Admins, tc.launch, tc.admin)
+			}
 		})
 	}
 }

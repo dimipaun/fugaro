@@ -677,7 +677,11 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
 // already has, which brings this config up to date and changes nobody's roles.
 func userKeepInstalled(project string, outs infra.InstallationOutputs) string {
 	line := selfCommand() + " update --project " + shellword.Quote(project)
-	for _, m := range operatorsAlone(outs) {
+	operators := operatorsAlone(outs)
+	if len(operators) == 0 {
+		operators = outs.Launchers // with no --operator the update takes this config's
+	}
+	for _, m := range operators {
 		line += " --operator " + shellword.Quote(m)
 	}
 	for _, m := range outs.Operators {
