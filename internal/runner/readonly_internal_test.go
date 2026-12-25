@@ -344,7 +344,7 @@ func TestUnreadableStartStopsAtBootstrap(t *testing.T) {
 // redaction matches.
 func TestAPathsSecretIsRedactedBeforeItIsEscaped(t *testing.T) {
 	const secret = "path_secret_value_1234"
-	r := &run{rec: &runstore.Record{ReadonlyRestored: []string{"docs/" + secret}}, binariesAdmitted: []string{"public/" + secret}}
+	r := &run{rec: &runstore.Record{ReadonlyRestored: []string{"generated/" + secret}}, binariesAdmitted: []string{"public/" + secret}}
 	r.addSecret(secret)
 	it := []backlog.Item{{ID: "20261120-01", Title: "/" + secret}}
 	r.promote = &promotePass{closed: it, kept: it}

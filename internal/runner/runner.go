@@ -2006,8 +2006,9 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 // redactRecords returns records with the text the agent can influence
 // (test names from its reports, the retried IDs and the previous record's
 // failed ones they copy, the warning quoting them, the scope filter built from
-// the settings it can rewrite, and a sharded verify's own shard names, per-shard
-// IDs and launch variables) redacted.
+// the settings it can rewrite, and a sharded verify's own shard names, reasons,
+// per-shard IDs and launch variables) redacted. The records it is given are left
+// as they are.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
@@ -2017,8 +2018,11 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 		v.Warning = r.redact(v.Warning)
 		v.ScopeFilter = r.redact(v.ScopeFilter)
 		v.ShardEnv = r.redactAll(v.ShardEnv)
+		// A copy: the runner's own records share the slice.
+		v.Shards = slices.Clone(v.Shards)
 		for j := range v.Shards {
 			v.Shards[j].Name = r.redact(v.Shards[j].Name)
+			v.Shards[j].Why = r.redact(v.Shards[j].Why)
 			v.Shards[j].Failed = r.redactAll(v.Shards[j].Failed)
 			v.Shards[j].Flaky = r.redactAll(v.Shards[j].Flaky)
 		}

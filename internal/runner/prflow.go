@@ -760,7 +760,7 @@ func verifyPart(records []verify.Record) string {
 // outside readiness, so the line only tells a reader what built and on which
 // commit; "" when no build verify ran.
 func (r *run) buildPart() string {
-	records := r.runnerVerifyRecords()
+	records := r.redactRecords(r.runnerVerifyRecords()) // before a shard's name is escaped
 	for i := len(records) - 1; i >= 0; i-- {
 		v := records[i]
 		if v.Kind != verify.KindBuild {
@@ -1422,8 +1422,9 @@ func (r *run) updated(label string) string {
 // halt recorded while the stage it stopped is still unwinding says so rather
 // than "Running" (governanceHalt writes the section before the stage ends).
 func (r *run) runningSection(stage string, during bool) string {
-	records, _ := verify.Records(r.d.StateDir)
-	records = r.redactRecords(records) // before a test's name is escaped: an escaped secret no longer matches
+	// The published records: a mark the agent wrote verifies nothing, and a
+	// test's name is redacted before it is escaped, which would hide a secret.
+	records, _ := r.verifyRecords()
 	head := "**Running**"
 	switch {
 	case r.haltValue() != nil:

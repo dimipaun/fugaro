@@ -422,8 +422,8 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 			return err
 		}
 		if userPairTakesIAM(node.Grants, next, member, role, scope, grant) {
-			// The change takes a role of the roster away — the member's last
-			// grant, or a demotion that leaves them a weaker one — so the IAM
+			// The change takes a role of the roster away — a project role, the
+			// member's last grant, or a demotion to a weaker one — so the IAM
 			// goes at once, before the node is written, and the removal is
 			// recorded for the grants on other projects this command cannot
 			// reach (DG5, D3454). The next update re-grants what the node still
@@ -467,12 +467,14 @@ func userPairWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config,
 
 // userPairTakesIAM reports whether this change takes a role away from the
 // member, which is the change whose reachable IAM the command revokes itself
-// (DG5, D3454): a revoke that leaves the member holding no grant of the roster
-// at all, or a grant that LOWERS the role they hold at that scope. A grant that
-// raises a role, or fills a scope they held nothing at, takes nothing away.
+// (DG5, D3454): a revoke of a role that carries IAM, which is operator or admin
+// at project scope (deriveAccess), or of the member's last grant, or a grant that
+// LOWERS the role they hold at that scope. A grant that raises a role, or fills a
+// scope they held nothing at, takes nothing away.
 func userPairTakesIAM(held, next []accesslib.Grant, member string, role accesslib.Role, scope accesslib.Scope, grant bool) bool {
 	if !grant {
-		return len(userGrantsOf(next, member)) == 0
+		carriesIAM := scope.Kind == accesslib.ScopeProject && role.AtLeast(accesslib.RoleOperator)
+		return carriesIAM || len(userGrantsOf(next, member)) == 0
 	}
 	old, replacing := userGrantAt(held, member, scope)
 	return replacing && !role.AtLeast(old.Role)
