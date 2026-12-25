@@ -676,9 +676,10 @@ func (p *layerPlan) planDetail() string {
 	return fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)
 }
 
-// Apply is the write. A coding agent's session reaches it only for the shell:
-// every other step of this stage can publish the object every repository of the
-// project resolves against, and that is a cloud write like any other, while the
+// Apply is the write. A coding agent's session reaches it only for the shell
+// and the generation record (the file already is the published layer, so all
+// that is written is this machine's own config): every other step of this
+// stage can publish the object every repository of the project resolves against, and that is a cloud write like any other, while the
 // shell is this machine's own file — the landing pad a project-layer write
 // needs, with nothing published — and it is the file `fugaro models use` sends
 // the session to `fugaro update` to find.
@@ -688,7 +689,7 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if marker != "" && !p.shell {
+	if marker != "" && !p.shell && !p.recordGen {
 		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 	}
 	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.pubSkip != "") {

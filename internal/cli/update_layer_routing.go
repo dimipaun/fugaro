@@ -60,9 +60,11 @@ import (
 //
 // It asks nothing, it is the update door's alone — `fugaro setup` creates an
 // installation rather than moving one, and a run that only planned wrote
-// nothing — and a coding agent's session rewrites neither layer document. The
-// offer is not gated by the session (it writes nothing), but a session's
-// enrolled read is refused (D3352), so there it has no file to show.
+// nothing — and a coding agent's session never rewrites the published object.
+// It does strip this machine's own file: that publishes nothing, and the key
+// means nothing to this release. The offer is not gated by the session (it
+// writes nothing), but a session's enrolled read is refused (D3352), so there
+// it has no file to show.
 
 // The step's lines, each a constant because a person reads them and their
 // length is pinned (TestMessagesAreLaconic, CLAUDE.md's bound on what a command
@@ -200,9 +202,13 @@ func (e *initEngine) rewritesTheLayer() bool {
 // and this machine's layer file before the first stage: this release refuses a
 // layer that writes one, and the images stage's rebuild resolves against it,
 // so a tail step would come after the stage that already failed on it.
+//
+// The file is stripped whatever became of the object: the layer stage refuses
+// a file that writes one, also where the object is clean, absent or unread.
 func (e *initEngine) stripTheLayerFirst(ctx context.Context) {
 	if e.rewritesTheLayer() {
 		e.rewriteTheLayer(ctx)
+		e.stripTheLocalLayerFile()
 	}
 }
 
@@ -261,9 +267,7 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 
 // rewriteTheLayer takes the retired routing keys out of the published layer
 // object in place, with the read it makes conditional on (so a publisher that
-// landed in between is refused rather than overwritten), and then out of this
-// machine's own layer file, so the next update finds the two equal and rewrites
-// neither.
+// landed in between is refused rather than overwritten).
 //
 // The generation is recorded against the write (D854): the object this run
 // replaced is the one this machine's file was written from, and a record left
@@ -302,8 +306,8 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		return
 	}
 	// Then the session: this step publishes the object every repository of the
-	// project resolves against, so a coding agent's session rewrites neither
-	// document — the layer stage's own rule for the same object (its Apply
+	// project resolves against, so a coding agent's session does not rewrite
+	// it — the layer stage's own rule for the same object (its Apply
 	// refuses a marker before anything else, and what the gate admits a session
 	// to is the converge the marks say has already happened, not a layer write).
 	// The read above is what decides whether there is anything to say: a layer
@@ -339,21 +343,18 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		fmt.Fprint(r.w, held.String())
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.ReposKey, safetext.FieldErr(err)))
 		// The record is the one failure that comes after the bytes landed
-		// (errLayerWritten): the object IS the stripped document, so the file
-		// and the repositories' copies are written on this path too — a file
-		// still writing the key is the difference the next update publishes
-		// straight back, and a copy still writing it is what doctor reports.
+		// (errLayerWritten): the object IS the stripped document, so the
+		// repositories' copies are written on this path too — a copy still
+		// writing the key is what doctor reports.
 		if errors.Is(err, errLayerWritten) {
 			r.pin.layerForward(gen, l.Raw)
 			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
-			e.stripTheLocalLayerFile(names)
 		}
 		return
 	}
 	r.pin.layerForward(gen, l.Raw)
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.ReposKey, names)
 	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
-	e.stripTheLocalLayerFile(names)
 }
 
 // fanOutTheLayerCopies writes each repository's copy of the layer this run
@@ -370,26 +371,18 @@ func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, 
 }
 
 // stripTheLocalLayerFile takes the same keys out of this machine's local layer
-// file, so the file and the object this run published stay the same document
-// and no later update republishes a key this one removed. The file a person
-// edits by hand is backed up first, exactly as the reseed of an older file is.
-//
-// fallback names the keys the object wrote, for the states this file cannot be
-// asked in (the path, the read): the file is a document of its own and may
-// write a different subset, so every line about a write it did make names the
-// keys it really carried.
-func (e *initEngine) stripTheLocalLayerFile(fallback string) {
+// file, so the file and the published object stay the same document and no
+// later update republishes a key this one removed. The file a person edits by
+// hand is backed up first, exactly as the reseed of an older file is. A file
+// it cannot find or read is the layer stage's to refuse, with the cause.
+func (e *initEngine) stripTheLocalLayerFile() {
 	r, lc := e.r, e.lc
 	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, "the file's path", safetext.FieldErr(err)))
 		return
 	}
 	data, err := readReposFile(path)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, path, safetext.FieldErr(err)))
-		}
 		return
 	}
 	out, notes, err := retiredKeysRemoved(data, config.InProject)
