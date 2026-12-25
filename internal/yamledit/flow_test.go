@@ -525,4 +525,9 @@ func TestSetScalarOpensAnEmptyFlowMappingOnThePath(t *testing.T) {
 	if _, err := yamledit.SetScalar([]byte("defaults: {a: 1}\n"), path, "pro"); yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
 		t.Errorf("SetScalar through a flow mapping with members = %v, want %q", err, yamledit.ReasonFlowCollection)
 	}
+	// Braces on the line after the key are not spliced: the refusal is the
+	// flow one, which a caller's fallback reads.
+	if _, err := yamledit.SetScalar([]byte("defaults:\n  {}\n"), path, "pro"); yamledit.ReasonOf(err) != yamledit.ReasonFlowCollection {
+		t.Errorf("SetScalar through an empty flow mapping on the next line = %v, want %q", err, yamledit.ReasonFlowCollection)
+	}
 }

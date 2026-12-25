@@ -813,7 +813,7 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 	if file, _ := r.repos(t); file.engines["fast"].Crafts["coder"].Model != "deepseek/model-a" {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
-	wantLines(t, all, "engine fast waits: the published project config is unread here; the next fugaro update moves it")
+	wantLines(t, all, "the engines wait in the repos file: ", "project config is invalid", "; the next fugaro update moves them")
 
 	all = r.update(t)
 	if got := r.local(t).Engines["fast"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "" {
@@ -929,7 +929,7 @@ func TestUpdateEngineMoveWaitsOnATeammatesProjectFileChange(t *testing.T) {
 			r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines = theirs }, "")
 
 			all := r.update(t)
-			wantLines(t, all, "engine deep waits: the published project config changed it; the next fugaro update moves it")
+			wantLines(t, all, "the engines wait in the repos file: the published project config changed the same keys; the next fugaro update moves them")
 			data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
 			if err != nil {
 				t.Fatal(err)
@@ -946,6 +946,124 @@ func TestUpdateEngineMoveWaitsOnATeammatesProjectFileChange(t *testing.T) {
 			}
 		})
 	}
+}
+
+// waitsThenMoves is two updates over a state where the project file's merge
+// would refuse the moved config: the first writes nothing of the stage's and
+// says the engines wait, and the publish it runs takes the teammate's side;
+// the second moves them. Neither meets a conflict or an invalid merge.
+func (r *enginesMoveRig) waitsThenMoves(t *testing.T) string {
+	t.Helper()
+	file := string(readFile(t, localLayerPath(t)))
+	all := r.update(t)
+	wantLines(t, all, "the engines wait in the repos file: ", "; the next fugaro update moves them")
+	if now := string(readFile(t, localLayerPath(t))); now != file {
+		t.Errorf("the first update wrote the repos file:\n%s", now)
+	}
+	second := r.update(t)
+	for _, out := range []string{all, second} {
+		for _, bad := range []string{"another publisher changed", "changed here and in the bucket", "nothing was published"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("an update says %q:\n%s", bad, out)
+			}
+		}
+	}
+	if f, _ := r.repos(t); f.found {
+		t.Errorf("the second update left engine keys in the repos file:\n%s", second)
+	}
+	return second
+}
+
+// base records the project file as this machine holds it.
+func (r *enginesMoveRig) base(t *testing.T) {
+	t.Helper()
+	r.appendLocal(t, "project_config_generation: "+strconv.FormatInt(r.publishProject(t, ""), 10)+"\n")
+}
+
+// M1: the provider that serves the moved model is known only to the published
+// project file, beside an effort for that craft: the merge would hold the
+// provider, the model and the effort, a document the publish refuses.
+func TestUpdateEngineMoveWaitsOnAProviderOnlyThePublishedFileKnows(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.base(t)
+	r.reposFile(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: deepseek/model-a}\n")
+	r.publishProject(t, enginesConvergeProvidersYAML+"engines:\n  fast:\n    crafts:\n      coder: {effort: high}\n")
+
+	r.waitsThenMoves(t)
+	if got := r.local(t).Engines["fast"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "" {
+		t.Errorf("the local fast coder = %+v, want the model and no effort", got)
+	}
+}
+
+// M2: the published pick holds the same areas as the repos file, written in
+// another key order: copied into this machine's file they would conflict with
+// themselves.
+func TestUpdateEngineMoveWaitsOnAreasThePublishedFileHolds(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.base(t)
+	r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n  engine:\n    areas:\n      - {match: \"acme/*\", engine: deep, name: web}\n")
+	r.publishProject(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\nengine:\n  areas:\n    - match: \"acme/*\"\n      engine: deep\n      name: web\n")
+
+	r.waitsThenMoves(t)
+	if got := r.local(t).Engine.Areas; len(got) != 1 || got[0].Engine != "deep" {
+		t.Errorf("the local areas = %+v, want the one area", got)
+	}
+}
+
+// M3: a teammate removed the engine's crafts, so the map this machine's base
+// holds is gone from the published file, and the move would write into it.
+func TestUpdateEngineMoveWaitsOnARemovedParent(t *testing.T) {
+	r := newEnginesMovePlainRig(t)
+	r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      review: {effort: high}\n")
+	r.base(t)
+	r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+	r.publishProjectWith(t, func(lc *localcfg.Config) {
+		lc.Engines = config.Engines{"deep": {Description: "the deep one"}}
+	}, "")
+
+	r.waitsThenMoves(t)
+	if got := r.local(t).Engines["deep"]; got.Crafts["coder"].Model != "claude-opus-5" || got.Description != "the deep one" || len(got.Crafts) != 1 {
+		t.Errorf("the local deep = %+v, want the teammate's engine and the moved model", got)
+	}
+}
+
+// M4: the layer's defaults held only engines, a teammate removed the last one
+// and published a layer with no defaults, and this machine's file is still
+// its base: the file is written from the published layer, not cut, so the
+// layer stage has nothing to merge.
+func TestUpdateEngineMoveWhenThePublishedLayerLostItsDefaults(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	whole := "defaults:\n  git: { provider: github }\n" + testProjectLayerAgent
+	only := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "defaults:\n"+enginesMoveBlock, 1))
+	none := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "", 1))
+	if only == none || strings.Contains(none, "defaults") {
+		t.Fatal("the fixture's defaults were not replaced")
+	}
+	gen, err := r.bucket.Create(context.Background(), config.ReposKey, []byte(only), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(localLayerPath(t)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localLayerPath(t), []byte(only), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.appendLocal(t, "layer_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
+	r.replaceLayer(t, none)
+
+	all := r.update(t)
+	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the local deep runs coder on %q, want claude-opus-5:\n%s", got, all)
+	}
+	pub, _, err := r.bucket.Read(context.Background(), config.ReposKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pub) != none || string(readFile(t, localLayerPath(t))) != none {
+		t.Errorf("the published layer or the repos file is not the teammate's layer:\n%s\n---\n%s", pub, readFile(t, localLayerPath(t)))
+	}
+	r.update(t)
 }
 
 // A repos file whose defaults held only the engines is left with an empty
@@ -983,12 +1101,11 @@ func TestEnginesLineKeepsTheFix(t *testing.T) {
 	}}
 	local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"+enginesConvergeProvidersYAML))
 	pub := &localcfg.Config{Engines: config.Engines{name + "w": {Crafts: map[string]config.Craft{craft: {Effort: "high"}}}}}
-	mv := mergeReposEngines(local, pub, nil, repos, func(model string) bool { return strings.HasPrefix(model, "vendor/") })
+	mv := mergeReposEngines(local, pub, repos, func(model string) bool { return strings.HasPrefix(model, "vendor/") })
 	lines := append(mv.named, enginesPicksLine([]string{"engine.default", "engine.repos." + strings.Repeat("o", 40) + "/" + strings.Repeat("r", 60), "engine.repos.acme/app", "engine.areas"}))
 	for _, fix := range []string{
 		": run fugaro engines set " + name + " --effort " + craft + "=medium",
 		": set crafts." + craft + ".max_output_tokens in the local config",
-		"engine " + name + "w waits: the published project config is unread here; the next fugaro update moves it",
 		"; add one with fugaro routing",
 		": once on the policy node, a repository's next run starts on its engine",
 	} {

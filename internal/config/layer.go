@@ -1416,13 +1416,14 @@ func CutLayerKeys(data []byte, paths ...[]string) (out []byte, rendered bool, er
 		if m == nil {
 			continue
 		}
+		held := false
 		for i := 0; i+1 < len(m.Content); i += 2 {
 			if m.Content[i].Value == path[len(path)-1] {
-				m.Content = slices.Delete(m.Content, i, i+2)
+				m.Content, held = slices.Delete(m.Content, i, i+2), true
 				break
 			}
 		}
-		if cutErr == nil {
+		if held && cutErr == nil {
 			out, cutErr = yamledit.RemoveKey(out, path)
 		}
 	}

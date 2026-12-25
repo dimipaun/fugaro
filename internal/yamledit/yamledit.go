@@ -59,13 +59,13 @@
 //     with one of the separators around it, every other byte of the line
 //     staying as it was written. Everything else about flow is refused rather
 //     than re-formatted: a collection that runs across lines or holds a
-//     comment, a member whose own value is a collection, and an empty `{}`,
-//     whose shape the first member written into it would decide. `settings: {}`
-//     is not rewritten into block style by any edit that walks into it, and no
-//     edit is written inside a flow sequence. The pair that names the empty
-//     mapping is the exception, and it writes the shape whole: SetEmptyMapping
-//     writes one, and ExpandEmptyMapping turns one back into the block spelling
-//     a member can be written under. A flow collection an edit only removes along with the line that
+//     comment, and a member whose own value is a collection. An empty `{}`
+//     on its key's line holds nothing to splice around: an edit that walks
+//     into `settings: {}` opens it as a block under the key, and one written
+//     on the line below its key is refused. No edit is written inside a flow
+//     sequence. SetEmptyMapping writes the empty mapping whole, and
+//     ExpandEmptyMapping turns one back into the block spelling a member can
+//     be written under. A flow collection an edit only removes along with the line that
 //     holds it is fine, as long as it stays on one line. A flow collection
 //     where a value would be replaced is this class; a block mapping or
 //     sequence there is ReasonReplacesCollection.
@@ -885,7 +885,7 @@ func (d *doc) descend(op string, cur *yaml.Node, path []string, i int, leaf leaf
 		for end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '\t') {
 			end++
 		}
-		if end >= len(d.src) || d.src[start] != '{' || d.src[end] != '}' {
+		if v.Line != e.key.Line || end >= len(d.src) || d.src[start] != '{' || d.src[end] != '}' {
 			return nil, nil, true, refuse(op, here, ReasonFlowCollection)
 		}
 		end++
