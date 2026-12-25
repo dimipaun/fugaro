@@ -638,13 +638,6 @@ type Policy struct {
 	// for byte what it was before this member existed.
 	WorkflowImages WorkflowImages `json:"workflow_images,omitempty"`
 
-	// WorkflowImagesBase is the generation of the project config this
-	// workflow_images was last settled with, written with it in one write. An
-	// entry that generation held and the current one lacks is a removal the node
-	// never heard of; without the key nothing proves one, and nothing is removed.
-	// Only the CLI's publish reads it.
-	WorkflowImagesBase string `json:"workflow_images_base,omitempty"`
-
 	// ImageMap is the project's repo-to-image map in its old form (D1906): the
 	// catalog entry each repository's jobs run, keyed by the repository's
 	// canonical name ("acme/app" — the spelling a --repo reads as and
@@ -1046,7 +1039,6 @@ var KnownTopLevelKeys = map[string]bool{
 	// the release behind lists it in UnknownKeys and reads every other member
 	// of the node.
 	"workflow_images":        true,
-	"workflow_images_base":   true,
 	"default_claude_account": true, "claude_account_stages": true,
 	"crafts": true, "craft_credentials": true, "craft_pools": true,
 	"model_grades":        true,
@@ -2890,10 +2882,6 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		if len(p.RepoImages) == 0 {
 			p.RepoImages = nil
 		}
-	}
-	if braw, ok := doc["workflow_images_base"]; ok {
-		// A value that is no string proves nothing, which is what absent says.
-		_ = json.Unmarshal(braw, &p.WorkflowImagesBase)
 	}
 	if wraw, ok := doc["workflow_images"]; ok && !IsNull(wraw) {
 		// The block's own rules — the escaped keys, no workflow twice — are

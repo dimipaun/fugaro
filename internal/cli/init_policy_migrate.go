@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -355,22 +354,19 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	m.node = old
 	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
-	cleared := lc.WorkflowImages != nil && len(lc.WorkflowImages) == 0
-	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old, behind); cleared && line != "" {
+	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind); line != "" {
 		m.dropped = append(m.dropped, line)
 	}
 	if behind {
 		// A merge replaces nothing another machine published, so a file behind
 		// the node still lands its workflow_images: patched onto the node as
 		// read, and never by the publish the generation check refuses.
-		next := workflowImagesBehind(lc, old.WorkflowImages)
-		settled := workflowImagesBaseForPublish(lc, old, next)
-		if jsonText(next) != jsonText(old.WorkflowImages) || settled != old.WorkflowImagesBase {
-			patched, err := patchWorkflowImages(base, next, settled)
+		if next := workflowImagesBehind(lc, old.WorkflowImages); jsonText(next) != jsonText(old.WorkflowImages) {
+			patched, err := patchPolicyJSON(base, "workflow_images", next)
 			if err != nil {
 				return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
 			}
-			old.WorkflowImages, old.WorkflowImagesBase = next, settled
+			old.WorkflowImages = next
 			moved, base, m.moved = patched, patched, patched
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: "workflow_images merged with this machine's entries"})
@@ -1418,46 +1414,6 @@ func (m *policyMigration) payload() []byte {
 	return m.moved
 }
 
-// settleWorkflowImagesAt moves a workflow_images_base this run writes to the
-// project config it has just published, which names what the map gained.
-func (m *policyMigration) settleWorkflowImagesAt(gen int64) error {
-	if gen == 0 || !m.writesNode() {
-		return nil
-	}
-	var was, next struct {
-		Images projectpolicy.WorkflowImages `json:"workflow_images"`
-		Base   string                       `json:"workflow_images_base"`
-	}
-	if json.Unmarshal(m.raw, &was) != nil || json.Unmarshal(m.payload(), &next) != nil ||
-		len(next.Images) == 0 || (next.Base != "" && next.Base == was.Base && maps.Equal(next.Images, was.Images)) {
-		return nil
-	}
-	at := strconv.FormatInt(gen, 10)
-	body, err := patchPolicyJSON(m.payload(), "workflow_images_base", at)
-	if err != nil {
-		return userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
-	}
-	if m.pub == nil {
-		m.moved = body
-		return nil
-	}
-	m.pub.body, m.pub.pol.WorkflowImagesBase = body, at
-	return nil
-}
-
-// patchWorkflowImages is the node raw with its workflow_images and their base
-// replaced.
-func patchWorkflowImages(raw []byte, images projectpolicy.WorkflowImages, base string) ([]byte, error) {
-	out, err := patchPolicyJSON(raw, "workflow_images", images)
-	if err != nil {
-		return nil, err
-	}
-	if base == "" {
-		return patchPolicyJSON(out, "workflow_images_base", nil)
-	}
-	return patchPolicyJSON(out, "workflow_images_base", base)
-}
-
 // doneDetail is the line both doors report the write with.
 func (m *policyMigration) doneDetail() string {
 	switch {
@@ -2201,10 +2157,10 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 
 // publishDocument publishes the project document ahead of the node (R14),
 // and says in one line when a coding agent's session cannot (D4103).
-func (s *policyMigrateStage) publishDocument(ctx context.Context) (projectPublishResult, error) {
+func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
 	res, err := publishProjectConfig(withConfigPin(ctx, s.e.r.pin), s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge, ConvergeRead: s.e.r.convergeRead})
 	if err != nil {
-		return res, err
+		return false, err
 	}
 	if res.AgentMarker != "" {
 		s.e.r.warn(projectAgentLine(res.AgentMarker))
@@ -2216,7 +2172,7 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (projectPublis
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
-	return res, nil
+	return res.Written, nil
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -2460,7 +2416,7 @@ func (m *policyMigration) planDetail() string {
 // (internal/cli/project_cmd.go).
 func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	defer s.e.reloadOld()
-	doc, err := s.publishDocument(ctx)
+	docWritten, err := s.publishDocument(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
@@ -2490,15 +2446,10 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{}, err
 	}
 	if m == nil {
-		if doc.Written {
+		if docWritten {
 			return initflow.Outcome{Changed: true, Detail: "published the project defaults", Summary: "project defaults published"}, nil
 		}
 		return initflow.Outcome{Detail: "No changes"}, nil
-	}
-	if doc.Written {
-		if err := m.settleWorkflowImagesAt(doc.Generation); err != nil {
-			return initflow.Outcome{}, err
-		}
 	}
 	m.detail = s.e.r.stageDetail()
 	// The role project policy publish asks (#5825), before the managed gate

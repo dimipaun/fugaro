@@ -210,9 +210,9 @@ func TestPolicyStepDocumentPublishIsOnThePin(t *testing.T) {
 	r := &initRun{o: &initOptions{}, w: io.Discard, lc: lc, pin: &configPin{projectGen: p.projectGen, project: p.projectBytes}}
 	moved := p.moveProject(t, []byte(string(p.projectBytes)+"update_check: false\n"))
 	s := newPolicyMigrateStage(&initEngine{r: r, lc: lc})
-	res, err := s.publishDocument(context.Background())
-	if err != nil || res.Written {
-		t.Fatalf("the policy step published past its pin: written=%v err=%v", res.Written, err)
+	written, err := s.publishDocument(context.Background())
+	if err != nil || written {
+		t.Fatalf("the policy step published past its pin: written=%v err=%v", written, err)
 	}
 	if _, gen, _ := p.bucket.Read(context.Background(), infra.ProjectConfigObject); gen != moved {
 		t.Errorf("the bucket moved from generation %d to %d", moved, gen)

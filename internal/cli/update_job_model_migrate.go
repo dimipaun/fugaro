@@ -501,13 +501,13 @@ func (e *initEngine) settleWorkflowImages(ctx context.Context, published *projec
 		}
 	}
 	behind := own != nil && (len(own) == 0 || len(differ) > 0) && e.policyMoved(ctx)
-	if line := dropRemovedWorkflowImages(ctx, e.path, e.lc, published, behind); line != "" {
-		e.r.noteShown(line)
+	if line := dropRemovedWorkflowImages(ctx, e.path, e.lc, node, behind); line != "" {
+		e.r.note(line)
+	}
+	if !behind || len(differ) == 0 {
+		return func() {}
 	}
 	for _, key := range differ {
-		if !behind {
-			break
-		}
 		// A line dropped or moved above already follows the project config.
 		if e.lc.WorkflowImages[key] == own[key] {
 			e.lc.TakeWorkflowImage(key, node[key])
@@ -516,13 +516,8 @@ func (e *initEngine) settleWorkflowImages(ctx context.Context, published *projec
 	return func() {
 		slices.Sort(differ)
 		for _, key := range differ {
-			mine := e.lc.WorkflowImages[key]
-			switch {
-			case mine == "" || e.lc.WorkflowImageMapped(key):
-			case mine == node[key]:
+			if e.lc.WorkflowImages[key] == node[key] && !e.lc.WorkflowImageMapped(key) {
 				e.r.note(fmt.Sprintf("workflow_images[%s]: took the published %s", pluginwire.Printable(key), pluginwire.Printable(node[key])))
-			default:
-				e.r.noteShown(fmt.Sprintf("workflow_images[%s]: this config's %s replaces the published %s", pluginwire.Printable(key), pluginwire.Printable(mine), pluginwire.Printable(node[key])))
 			}
 		}
 	}

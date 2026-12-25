@@ -304,7 +304,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// This door carries a written empty map out whatever the node's
 			// generation: it is the owner's explicit publish.
 			behind := len(lc.WorkflowImages) > 0 && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
-			dropRemovedWorkflowImages(ctx, configPath, lc, old, behind)
+			dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind)
 			// A seed can enrol a repository the old allow-list does not admit.
 			if agent == "" && !o.seedRepos {
 				unenrolled = dropUnenrolledWorkflowImages(lc, old)
@@ -1541,7 +1541,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		ImageMap:                imageMap,
 		RepoImages:              repoImages,
 		WorkflowImages:          workflowImages,
-		WorkflowImagesBase:      workflowImagesBaseForPublish(lc, old, workflowImages),
 		BakeRepos:               bakeRepos,
 		Triage:                  triage,
 		ReviewAgainstTask:       reviewAgainstTask,

@@ -237,7 +237,7 @@ func ownEdit(base, before, after, whole []byte, named *namedPool) (body []byte, 
 	if err := named.into(merged, now); err != nil {
 		return nil, false, err
 	}
-	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images", "workflow_images_base"} {
+	for _, k := range []string{"image_catalog", "image_map", "repo_images", "workflow_images"} {
 		if v, ok := all[k]; ok {
 			merged[k] = v
 		} else {
