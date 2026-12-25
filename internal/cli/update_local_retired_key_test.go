@@ -3,6 +3,8 @@ package cli
 //fugaro:labels update,layer
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -294,7 +296,7 @@ func TestUpdateKeepsThePublishedLayerOverAnUnrecordedStrippedFile(t *testing.T) 
 				t.Errorf("the update changed the published settings:\n%s", got)
 			}
 			r.backedUp(t, layerNewer("2"))
-			if !strings.Contains(said, "published values replaced") || !strings.Contains(said, r.path+".bak-") {
+			if !strings.Contains(said, "published values won over yours in "+r.path) || !strings.Contains(said, "backup: aurora.repos.yaml.bak-") {
 				t.Errorf("no line says the local values were replaced and where they are:\n%s", said)
 			}
 		})
@@ -427,7 +429,9 @@ func TestUpdateMovesAndStripsInOneRun(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			r.converges(t)
+			if said := r.converges(t); strings.Contains(said, "nothing was published") || strings.Contains(said, "layer file still writes") {
+				t.Errorf("an update that worked warned that it did not:\n%s", said)
+			}
 			if got := r.b.bucketText(t); got != tc.want {
 				t.Errorf("the published settings:\n%s", lineDiff(tc.want, got))
 			}
@@ -531,5 +535,145 @@ func TestTheInstallationReadsTheSchedulesOfTheFileAsItStands(t *testing.T) {
 	recordLayer(t, stopped, strconv.FormatInt(gen, 10))
 	if got := (&initRun{}).publishedJobsPaused(t.Context(), lc, spec); !got.CatalogCheck.Paused {
 		t.Error("the schedule the file stops would run until the next update")
+	}
+}
+
+// layerNewerWith is layerNewer with an edit no published copy has.
+func layerNewerWith(rounds string) string {
+	return strings.TrimSuffix(layerNewer(rounds), "\n") + "\n  rigor: { default: critical }\n"
+}
+
+// TestUpdateMergesAFileOlderThanABucketWithTheKey: the bucket still writes the
+// key and moved past what this file holds, so the rewrite of the object may not
+// make the file look current: the two are merged.
+func TestUpdateMergesAFileOlderThanABucketWithTheKey(t *testing.T) {
+	clean := func(s string) string { return layerAfterUpdate(t, s) }
+	for name, tc := range map[string]struct {
+		base, local, published string
+		edited                 bool
+	}{
+		"both hold the key":                {layerNewer("2"), layerNewer("2"), layerNewer("7"), false},
+		"both hold the key, edited here":   {layerNewer("2"), layerNewerWith("2"), layerNewer("7"), true},
+		"only the bucket holds it":         {layerNewer("2"), clean(layerNewer("2")), layerNewer("7"), false},
+		"only the bucket holds it, edited": {layerNewer("2"), clean(layerNewerWith("2")), layerNewer("7"), true},
+		"the key is back in the bucket":    {clean(layerNewer("2")), clean(layerNewer("2")), layerNewer("7"), false},
+		"the key is back, edited here":     {clean(layerNewer("2")), clean(layerNewerWith("2")), layerNewer("7"), true},
+		"the key is back in both":          {clean(layerNewer("7")), layerNewer("7"), layerNewer("7"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			base := r.b.moveBucket(t, tc.base)
+			r.b.moveBucket(t, tc.published)
+			recordLayer(t, tc.local, strconv.FormatInt(base, 10))
+			r.converges(t)
+			got := r.b.bucketText(t)
+			if !strings.Contains(got, "review_rounds: 7") {
+				t.Errorf("the newer published value is lost:\n%s", got)
+			}
+			if strings.Contains(got, "default: critical") != tc.edited {
+				t.Errorf("the local edit is published: want %v:\n%s", tc.edited, got)
+			}
+		})
+	}
+}
+
+// TestUpdateRefusesAConflictWithABucketThatHoldsTheKey: neither this update nor
+// the next settles a key changed on both sides by itself.
+func TestUpdateRefusesAConflictWithABucketThatHoldsTheKey(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	base := r.b.moveBucket(t, layerNewer("2"))
+	r.b.moveBucket(t, layerNewer("7"))
+	recordLayer(t, layerNewer("3"), strconv.FormatInt(base, 10))
+	for range 2 {
+		out, errOut, err := executeStdin(t, "", "update")
+		if err == nil || !strings.Contains(out+errOut+err.Error(), "defaults.agent.review_rounds") {
+			t.Errorf("the conflict is not refused by its key: %v\n%s%s", err, out, errOut)
+		}
+		if got := r.b.bucketText(t); !strings.Contains(got, "review_rounds: 7") {
+			t.Fatalf("the published value is lost:\n%s", got)
+		}
+		if got := readFileString(t, r.path); !strings.Contains(got, "review_rounds: 3") {
+			t.Fatalf("the local value is lost:\n%s", got)
+		}
+	}
+}
+
+// TestAFailedStripIsSafeInTheNextUpdate: the first update stops with the file
+// unmerged, so no generation is recorded for it, and the next one merges it.
+func TestAFailedStripIsSafeInTheNextUpdate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra string
+		fail  func(*testing.T, *localRetiredRig) (fix func())
+	}{
+		"the backup fails": {fail: func(t *testing.T, r *localRetiredRig) func() {
+			dir := filepath.Dir(r.path)
+			if err := os.Chmod(dir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			restore := func() { _ = os.Chmod(dir, 0o700) }
+			t.Cleanup(restore)
+			return restore
+		}},
+		"the write fails": {fail: func(t *testing.T, _ *localRetiredRig) func() {
+			old := writeStrippedLayer
+			restore := func() { writeStrippedLayer = old }
+			t.Cleanup(restore)
+			writeStrippedLayer = func(string, []byte) error { return errors.New("disk full") }
+			return restore
+		}},
+		"the merge fails, and the owner fixes the file": {extra: "nonsense: 1\n", fail: func(t *testing.T, r *localRetiredRig) func() {
+			return func() {
+				if err := os.WriteFile(r.path, []byte(strings.Replace(readFileString(t, r.path), "nonsense: 1\n", "", 1)), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newLocalRetiredRig(t)
+			fakeTerminal(t)
+			r.b.moveBucket(t, layerNewer("7"))
+			local := layerNewer("2") + tc.extra
+			recordLayer(t, local, "")
+			fix := tc.fail(t, r)
+			if out, errOut, err := executeStdin(t, "", "update"); err == nil {
+				t.Errorf("the first update went on:\n%s%s", out, errOut)
+			}
+			if got := readFileString(t, r.path); got != local {
+				t.Errorf("the first update changed the file:\n%s", got)
+			}
+			if lc, err := localcfg.Load(r.cfg); err != nil || lc.LayerGeneration != "" {
+				t.Errorf("a generation is recorded for a file that was not merged: %v, %v", lc, err)
+			}
+			fix()
+			r.converges(t)
+			if got := r.b.bucketText(t); !strings.Contains(got, "review_rounds: 7") {
+				t.Errorf("the second update published the older file:\n%s", got)
+			}
+		})
+	}
+}
+
+// TestTheStrippedFileLineIsTrueAndShort: values are said to be replaced only
+// where some were, and the backup is named beside the file it is in.
+func TestTheStrippedFileLineIsTrueAndShort(t *testing.T) {
+	r := newLocalRetiredRig(t)
+	fakeTerminal(t)
+	respelled := strings.Replace(retiredLayer(), "agent: { ", "agent: {   ", 1)
+	recordLayer(t, respelled, "")
+	said := r.converges(t)
+	if strings.Contains(said, "won over yours") || !strings.Contains(said, "rewrote "+r.path) {
+		t.Errorf("a respelled file is said to have lost values:\n%s", said)
+	}
+	const file, backup = "/Users/owner/.config/fugaro/projects/aurora.repos.yaml", "aurora.repos.yaml.bak-20261225T000000Z"
+	for _, line := range []string{
+		fmt.Sprintf(layerRoutingFileLine, file, projectRetiredKeyNames(), backup),
+		fmt.Sprintf(layerRoutingMergedLine, file, backup),
+	} {
+		if len(line) > 140 {
+			t.Errorf("%d characters: %s", len(line), line)
+		}
 	}
 }

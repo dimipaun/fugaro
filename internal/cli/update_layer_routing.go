@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,8 +90,8 @@ const (
 	// (planRowOf matches a step by any field of its line, init_report_test.go).
 	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
-	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
-	layerRoutingMergedLine = "published values replaced those that differed in %s, now without %s; the old file is at %s"
+	layerRoutingFileLine   = "rewrote %s without %s; backup: %s"
+	layerRoutingMergedLine = "published values won over yours in %s; backup: %s"
 	// And the copies of the object this step wrote: a repository's copy keeps
 	// the retired key without one, and doctor reports every one of them. The
 	// per-repository lines above it name which.
@@ -147,6 +149,9 @@ func retiredKeysRemoved(data []byte, doc config.Scope, skip ...string) ([]byte, 
 // layerRemover is a variable so a test can make the rewrite touch more than
 // the retired keys, which retiredKeysRemoved never does for a project layer.
 var layerRemover = retiredKeysRemoved
+
+// writeStrippedLayer is a seam for the test whose write of the file fails.
+var writeStrippedLayer = writeFileAtomic
 
 // sameOutsideDefaults is whether before and after are the same document outside
 // `defaults:`. Generic trees, because the original no longer parses as a layer;
@@ -271,9 +276,12 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 // object in place, with the read it makes conditional on (so a publisher that
 // landed in between is refused rather than overwritten).
 //
-// The generation is recorded against the write (D854): the object this run
-// replaced is the one this machine's file was written from, and a record left
-// at the old generation would report the file as stale on the next run.
+// The invariant every write of layer_generation keeps: a recorded generation
+// means this machine's file holds that object's content, or was merged with it.
+// So the new generation is recorded only over the one the file already records.
+// Any other record stays as it is, for the merge that is still owed, and a
+// failure or a killed run before that merge leaves nothing the next update
+// would read as a current file.
 func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	r, lc := e.r, e.lc
 	ctx = withConfigPin(ctx, r.pin)
@@ -332,7 +340,11 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	defer b.Close()
 	at := &layerAt{old: data, gen: gen, exists: true}
 	rec := layerRecord{path: policyConfigPath(lc), lc: lc}
-	e.layerUnrecorded = e.layerUnrecorded || lc.LayerGeneration == ""
+	if lc.LayerGeneration != strconv.FormatInt(gen, 10) {
+		unrecorded := *lc
+		unrecorded.LayerGeneration = ""
+		rec = layerRecord{lc: &unrecorded}
+	}
 	// The publish's own account of what it replaces is held rather than printed:
 	// this rewrite says the one thing R14 asks it to say, and the held lines
 	// belong to the refusal that points at them ("shown above"), which is the
@@ -401,15 +413,19 @@ func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) {
 	if !yamledit.Changed(data, out) {
 		return
 	}
-	names, line, gen := retiredKeyNames(notes), layerRoutingFileLine, int64(0)
-	if e.layerUnrecorded || lc.LayerGeneration == "" {
+	names, gen, replaced := retiredKeyNames(notes), int64(0), false
+	if lc.LayerGeneration == "" {
 		merged, at, err := e.publishedOver(ctx, out)
+		if errors.Is(err, errReposMoveOwed) {
+			return
+		}
 		if err != nil {
 			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 			return
 		}
 		if !bytes.Equal(merged, out) {
-			out, gen, line = merged, at, layerRoutingMergedLine
+			diff, derr := configmerge.Diff(out, merged)
+			out, gen, replaced = merged, at, derr != nil || len(diff) > 0
 		}
 	}
 	backup, err := backupFile(path, data, time.Now())
@@ -417,7 +433,7 @@ func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) {
 		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 		return
 	}
-	if err := writeFileAtomic(path, out); err != nil {
+	if err := writeStrippedLayer(path, out); err != nil {
 		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 		return
 	}
@@ -432,9 +448,16 @@ func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) {
 			return
 		}
 	}
-	e.layerUnrecorded = false
-	fmt.Fprintf(r.w, line+"\n", path, names, backup)
+	if replaced {
+		fmt.Fprintf(r.w, layerRoutingMergedLine+"\n", path, filepath.Base(backup))
+		return
+	}
+	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, filepath.Base(backup))
 }
+
+// errReposMoveOwed: the published object is still under its old name, and the
+// move strips the file once it has moved it (reposMoveStage.Apply).
+var errReposMoveOwed = errors.New("the repo settings are still under their old name")
 
 // publishedOver is ours with the published values over it, as `config pull`
 // merges a file with no recorded generation, and the generation they were read
@@ -452,7 +475,10 @@ func (e *initEngine) publishedOver(ctx context.Context, ours []byte) ([]byte, in
 			return nil, 0, err
 		}
 		defer b.Close()
-		return ours, 0, legacyReposOwed(ctx, b)
+		if legacyReposOwed(ctx, b) != nil {
+			return nil, 0, errReposMoveOwed
+		}
+		return ours, 0, nil
 	}
 	if bytes.Equal(ours, theirs) {
 		return ours, gen, nil
