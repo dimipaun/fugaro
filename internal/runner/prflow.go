@@ -77,7 +77,10 @@ type prFlow struct {
 	truncWarn  bool
 	// titleMissed: the last title sent does not match git.pr.title_pattern.
 	titleMissed bool
-	titleDigest string // the digest notePR records with a new draft
+	titleDigest string // of the title last sent (see titleDigest)
+	// opened is the pull request the run, an earlier attempt of this execution
+	// included, is known to have opened as its draft; 0 is not known.
+	opened int
 	// opening is the description a resume with no pull request sent to open one.
 	opening string
 	// briefDone: the task brief is on the pull request (postBrief), at briefURL,
@@ -93,7 +96,7 @@ func (r *run) notePR(ctx context.Context, pr gitprov.PR) {
 	if r.follow != nil || pr.Number == 0 || (r.rec.PR != nil && r.rec.PR.Number == pr.Number) {
 		return
 	}
-	r.rec.PR = &runstore.PRRef{Number: pr.Number, URL: pr.URL, TitleDigest: r.pr.titleDigest}
+	r.rec.PR = &runstore.PRRef{Number: pr.Number, URL: pr.URL}
 	r.save(ctx)
 	r.noteRegistryPRURL(r.rec.PR.URL)
 	r.noteChangeSetMember(ctx, pr)
@@ -312,7 +315,7 @@ func (r *run) openDraftPR(ctx context.Context, stage string, during bool) {
 	}
 	r.d.Log.Info("early draft pull request opened", "pr", pr.Number, "url", pr.URL, "checkpoint", during)
 	r.postBrief(ctx, pr)
-	r.linkTaskLine(ctx, pr.Number, unlinked)
+	r.settleDraft(ctx, pr.Number, unlinked)
 }
 
 func (r *run) warnTruncated(trunc bool) {
@@ -485,19 +488,19 @@ func (r *run) taskLine(summary string) string {
 	return "**Task:** " + cmp.Or(summary, r.redact(clippedInlineText(r.titleLine(), maxTaskSummary))) + " · " + brief
 }
 
-// linkTaskLine puts the brief's link in the draft's task line, which had to be
-// written before the comment existed.
-func (r *run) linkTaskLine(ctx context.Context, n int, unlinked string) {
-	linked := r.taskLine("")
-	if linked == unlinked {
-		return
-	}
+// settleDraft records whether the draft is Fugaro's own, and puts the brief's
+// link in its task line, which had to be written before the comment existed.
+func (r *run) settleDraft(ctx context.Context, n int, unlinked string) {
 	cctx, cancel := context.WithTimeout(ctx, statusCallTimeout)
 	defer cancel()
 	info, err := r.provider.PullRequest(cctx, n)
-	if err == nil {
-		if body := replaceLine(info.Body, unlinked, linked); body != info.Body {
-			_, err = r.provider.UpdatePR(cctx, n, gitprov.PRUpdate{Body: &body})
+	if err == nil && r.wroteDescription(n, info.Body) {
+		r.pr.opened, r.rec.PR.TitleDigest = n, r.pr.titleDigest
+		r.save(ctx)
+		if linked := r.taskLine(""); linked != unlinked {
+			if body := replaceLine(info.Body, unlinked, linked); body != info.Body {
+				_, err = r.provider.UpdatePR(cctx, n, gitprov.PRUpdate{Body: &body})
+			}
 		}
 	}
 	if err != nil {
@@ -1477,22 +1480,32 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 
 // ---- finalize ----
 
-// settleText writes the run's final status section to pull request n. On a
-// pull request the run opened it also writes the whole description, and the
-// title while no person has changed it; on any other it only puts the account
-// where the pending line still stands, and touches only a section that is
-// there. Best effort: a failure warns and the run goes on. A PR that is no
-// longer open is reported by the error.
+// settleText writes the run's final status section to pull request n. On one
+// whose description is the run's (wroteDescription) it also writes the whole
+// description, and the title while no person has changed it; on any other it
+// only puts the account where the pending line still stands, and a follow-up
+// touches only a section that is there. Best effort: a failure warns and the
+// run goes on. A PR that is no longer open is reported by the error.
 func (r *run) settleText(ctx context.Context, n int, section string) error {
 	return r.settleWith(ctx, n, func() string { return section })
 }
 
-// openedWith reports whether body is still the description this resume sent to
-// open a pull request, line endings and the space around it aside. EnsurePR
-// may have found one on the branch instead, with a person's words on it.
-func (r *run) openedWith(body string) bool {
-	norm := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
-	return r.pr.opening != "" && norm(gitprov.StripStatus(body)) == norm(r.pr.opening)
+// wroteDescription reports whether body, pull request n's description, is this
+// run's to replace. EnsurePR may have found a pull request on the branch
+// instead of opening one, and a person's words are theirs.
+//
+// A first run's draft stays its own whatever a person edits, and one found by
+// a restarted execution is known by the notice. That is too little for a
+// resume, which may find the paused run's draft with a person's notes on it:
+// only the very text it sent, line endings aside, is its own.
+func (r *run) wroteDescription(n int, body string) bool {
+	body = strings.TrimSpace(strings.ReplaceAll(gitprov.StripStatus(body), "\r\n", "\n"))
+	if r.follow != nil {
+		return r.pr.opening != "" && body == strings.TrimSpace(r.pr.opening)
+	}
+	return r.pr.opened == n || slices.ContainsFunc(strings.Split(body, "\n"), func(line string) bool {
+		return strings.TrimSpace(line) == descNotice
+	})
 }
 
 // settleWith is settleText with a section built after the title is settled.
@@ -1508,13 +1521,15 @@ func (r *run) settleWith(ctx context.Context, n int, build func() string) error 
 	}
 	body, section := info.Body, r.cfg.Git.PR.EarlyDraftOn()
 	var u gitprov.PRUpdate
-	if r.follow != nil && !r.openedWith(body) {
-		section = gitprov.StripStatus(body) != body
+	if !r.wroteDescription(n, body) {
+		if r.follow != nil {
+			section = gitprov.StripStatus(body) != body
+		}
 		body = r.publishPending(body)
 	} else {
 		title, desc := r.finalPRText()
 		body = desc
-		if ref := r.rec.PR; ref != nil && ref.TitleDigest != "" && ref.TitleDigest == titleDigest(info.Title) {
+		if r.pr.titleDigest == titleDigest(info.Title) {
 			r.noteTitle(title)
 			if gitprov.DraftTitle(info.Title, false) != title {
 				u.Title = &title
@@ -1533,7 +1548,8 @@ func (r *run) settleWith(ctx context.Context, n int, build func() string) error 
 		return nil
 	}
 	if _, err = r.provider.UpdatePR(cctx, n, u); err == nil && u.Title != nil {
-		r.rec.PR.TitleDigest = titleDigest(*u.Title)
+		r.pr.titleDigest = titleDigest(*u.Title)
+		r.rec.PR.TitleDigest = r.pr.titleDigest
 	}
 	return err
 }

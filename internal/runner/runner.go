@@ -1798,6 +1798,9 @@ func (r *run) claimRecord(ctx context.Context) error {
 		return ErrDuplicateExecution
 	}
 	r.owned = true
+	if prev.PR != nil && prev.PR.TitleDigest != "" {
+		r.pr.opened = prev.PR.Number
+	}
 	r.save(ctx) // this very execution restarted, or its create landed: carry on
 	return nil
 }

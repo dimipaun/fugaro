@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -42,18 +44,23 @@ func edited(h *harness, s step, edit func(pr *fake.PRState)) step {
 }
 
 func TestAnEditedDescriptionStillGetsTheAccount(t *testing.T) {
-	h := prHarness(t, prCfg(t, 2, ""))
-	_, err := h.run(t, implement("feature"), edited(h, review("ship", 0), func(pr *fake.PRState) {
-		pr.Body = "A person's note.\n\n" + pr.Body
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := outside(t, h.provider), described(linkedTask, owedBody("Adds feature.txt.")); got != want {
-		t.Fatalf("description:\n%s\nwant:\n%s", got, want)
-	}
-	if pr := onlyPR(t, h.provider); pr.Title != "Add feature" || !strings.Contains(pr.Body, "**Ready for review**") {
-		t.Fatalf("title %q, body:\n%s", pr.Title, pr.Body)
+	for name, edit := range map[string]func(body string) string{
+		"a note above":        func(body string) string { return "A person's note.\n\n" + body },
+		"all of it rewritten": func(string) string { return "A person's own words." },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := prHarness(t, prCfg(t, 2, ""))
+			_, err := h.run(t, implement("feature"), edited(h, review("ship", 0), func(pr *fake.PRState) { pr.Body = edit(pr.Body) }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := outside(t, h.provider), described(linkedTask, owedBody("Adds feature.txt.")); got != want {
+				t.Fatalf("description:\n%s\nwant:\n%s", got, want)
+			}
+			if pr := onlyPR(t, h.provider); pr.Title != "Add feature" || !strings.Contains(pr.Body, "**Ready for review**") {
+				t.Fatalf("title %q, body:\n%s", pr.Title, pr.Body)
+			}
+		})
 	}
 }
 
@@ -400,6 +407,96 @@ func TestAResumeKeepsTheWordsOnAPullRequestItFound(t *testing.T) {
 			}
 			if had := strings.Contains(tc.body, statusBegin); strings.Contains(pr.Body, statusBegin) != had || strings.Contains(pr.Body, "**Paused**") {
 				t.Fatalf("status section was there: %v, body:\n%s", had, pr.Body)
+			}
+		})
+	}
+}
+
+// A person may open a pull request by hand on the branch before the first run
+// does: its words are theirs, whatever early_draft says.
+func TestAFirstRunKeepsTheWordsOnAPersonsPullRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		early       string
+		title, body string
+		want        string // outside the status section
+	}{
+		"early draft on":               {"", "Theirs", "A person's own words.", "A person's own words."},
+		"early draft on, run's title":  {"", firstTask, "A person's own words.", "A person's own words."},
+		"early draft on, pending line": {"", "Theirs", "Mine.\n\n" + pendingLine, "Mine.\n\n" + owedBody("Adds feature.txt.")},
+		"early draft off":              {", early_draft: false", "Theirs", "A person's own words.", "A person's own words."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := prHarness(t, prCfg(t, 2, tc.early))
+			opens := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+				if _, err := h.provider.EnsurePR(ctx, gitprov.PRSpec{Branch: "fugaro/" + runID, Base: "main", Title: tc.title, Body: tc.body}); err != nil {
+					t.Fatal(err)
+				}
+				return implement("feature")(t, ctx, req)
+			}
+			rec, err := h.run(t, opens, review("ship", 0))
+			mustReady(t, rec, err)
+			pr := onlyPR(t, h.provider)
+			if got := outside(t, h.provider); got != tc.want || pr.Title != tc.title {
+				t.Fatalf("title %q, description:\n%s\nwant:\n%s", pr.Title, got, tc.want)
+			}
+			if has := strings.Contains(pr.Body, "**Ready for review**"); has != (tc.early == "") {
+				t.Fatalf("status section: %v, body:\n%s", has, pr.Body)
+			}
+			if rec.PR.TitleDigest != "" {
+				t.Fatalf("the record says the run wrote the title: %+v", rec.PR)
+			}
+		})
+	}
+}
+
+// A restarted execution finds the draft its earlier attempt opened: that one
+// is Fugaro's to rewrite, even after a person has edited it.
+func TestARetriedExecutionRewritesTheDraftItOpened(t *testing.T) {
+	draft := described(linkedTask, pendingLine)
+	for name, tc := range map[string]struct {
+		body     string
+		recorded bool // the earlier attempt lived to record the pull request
+	}{
+		"not recorded":                    {draft, false},
+		"not recorded, edited":            {"A person's note.\n\n" + strings.Replace(draft, pendingLine, "Mine.", 1), false},
+		"recorded, the notice taken away": {"A person's note.", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newBK(t, "", "off", "").harness
+			h.deps.Execution = exec1 // only a named one claims its earlier record
+			if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+				t.Fatal(err)
+			}
+			pr := &h.provider.State.PRs[0]
+			pr.Title, pr.Body, pr.Draft = firstTask, gitprov.ReplaceStatus(tc.body, "**Running**"), true
+			pr.Reviewers, pr.Labels = nil, nil
+			if !tc.recorded {
+				rec, err := h.store.ReadRecord(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec.PR = nil
+				if err := h.store.WriteRecord(context.Background(), rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The push fence refuses a branch at the earlier attempt's own
+			// commit, so only a branch put back lets the restarted one finish.
+			testutil.Git(t, h.remote, "update-ref", "refs/heads/fugaro/"+runID, "refs/heads/main")
+			for _, dir := range []string{h.deps.WorkDir, h.deps.StateDir} {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.agent = &scriptedAgent{t: t}
+			h.deps.Agent = h.agent
+			rec, err := h.run(t, implement("feature"), review("ship", 0))
+			mustReady(t, rec, err)
+			if got, want := outside(t, h.provider), described(linkedTask, owedBody("Adds feature.txt.")); got != want {
+				t.Fatalf("description:\n%s\nwant:\n%s", got, want)
+			}
+			if pr := onlyPR(t, h.provider); pr.Title != "Add feature" {
+				t.Fatalf("title %q", pr.Title)
 			}
 		})
 	}

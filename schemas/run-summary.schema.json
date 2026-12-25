@@ -326,7 +326,7 @@
             },
             "title_digest": {
               "type": "string",
-              "description": "Digest of the title the runner last wrote: finalize replaces the title only while it still matches. Absent for a follow-up's pull request and for one opened at finalize."
+              "description": "Digest of the title the runner last wrote: finalize replaces the title only while it still matches. Absent for a follow-up's pull request, for one opened at finalize and for one a person opened."
             },
             "status_at": {
               "type": "string",
