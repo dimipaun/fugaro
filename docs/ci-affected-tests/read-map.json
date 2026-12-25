@@ -21710,7 +21710,6 @@
         "brand/*.png",
         "cmd/fugaro/**",
         "deploy/terraform/**",
-        "docs/**",
         "docs/*.md",
         "docs/backlog/**",
         "docs/backlog/FORMAT.md",
