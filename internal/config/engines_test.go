@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The engines catalog (docs/engines/spec.md, D4120) and the project's pick of
@@ -129,5 +131,45 @@ func TestLayerDropsRetiredEngineBlocksAsWritten(t *testing.T) {
 	}
 	if !reflect.DeepEqual(with.Profiles, without.Profiles) {
 		t.Errorf("profiles = %+v with the retired blocks, %+v without", with.Profiles, without.Profiles)
+	}
+}
+
+// TestLayerDropsRetiredEngineBlocksReadBack: a splice that reports no error can
+// still leave a block's tail behind (a trailing comment, the end of a wrapped
+// quoted scalar), which the sibling above then swallows. The cut is read back,
+// so each file parses to the layer the same file without the blocks does.
+func TestLayerDropsRetiredEngineBlocksReadBack(t *testing.T) {
+	const tail = "default_profile: p\nprofiles:\n  p:\n    description: after\n"
+	focus := func(style string) string {
+		return "defaults:\n  agent:\n    levels:\n      l3:\n        focus: " + style + "\n          races and money\n"
+	}
+	const comment = "  engines:\n    large:\n      crafts:\n        coder:\n          model: vendor/model-a\n          # swap after the trial\n"
+	const wrapped = "  engines: {fast: {extends: base, description: \"cheap\n                    pair\"}}\n"
+	for name, tc := range map[string]struct{ with, without string }{
+		"a trailing comment under a literal": {focus("|-") + comment, focus("|-")},
+		"a trailing comment under a folded":  {focus(">-") + comment, focus(">-")},
+		"a wrapped quoted scalar":            {"defaults:\n  rigor:\n    default: pro\n" + wrapped, "defaults:\n  rigor:\n    default: pro\n"},
+		"a wrapped quoted scalar, alone":     {"defaults:\n" + wrapped, "defaults: {}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			with, ps := ParseProjectRepos([]byte(enginesHead+tc.with+tail), testAnchor)
+			if len(ps) > 0 {
+				t.Fatalf("the layer is refused for a retired block: %v", ps)
+			}
+			without := mustLayer(t, enginesHead+tc.without+tail)
+			if !reflect.DeepEqual(with.Defaults, without.Defaults) {
+				t.Errorf("defaults = %+v with the block, %+v without", with.Defaults, without.Defaults)
+			}
+			if !reflect.DeepEqual(with.Profiles, without.Profiles) {
+				t.Errorf("profiles = %+v with the block, %+v without", with.Profiles, without.Profiles)
+			}
+			// A leaf of the tree is a node carrying its own line, so the two
+			// are compared as the text they marshal to.
+			got, _ := yaml.Marshal(with.tree)
+			want, _ := yaml.Marshal(without.tree)
+			if string(got) != string(want) {
+				t.Errorf("tree =\n%s\nwith the block, want\n%s", got, want)
+			}
+		})
 	}
 }

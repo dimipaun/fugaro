@@ -131,8 +131,8 @@ func TestEnginesMergeJudgeMayDifferFromCoder(t *testing.T) {
 }
 
 // TestEnginesValidCatalogPasses: a catalog that keeps every rule yields no
-// problem — a merge judge with a model of its own included — and
-// the rule the writers call on a write.
+// problem, a merge judge with a model of its own included. It is the rule the
+// writers call on a write.
 func TestEnginesValidCatalogPasses(t *testing.T) {
 	ps := enginesProblems(t, ""+
 		"  engines:\n"+

@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1371,12 +1372,10 @@ func validateProfile(p string, pr Profile) []Problem {
 // cutLayerDefaultsKey is a layer's bytes without defaults.<key>. The key is
 // spliced out of the text so the rest reads as written: a plain re-render
 // changes a folded scalar's value, and a profile command that moved would be
-// an executable change nobody made. Only a splice that fails is re-rendered,
-// by the writers' own renderer.
+// an executable change nobody made. A splice that fails, or that does not read
+// back as the document without the key (a block's tail left behind joins the
+// sibling above), is re-rendered instead, by the writers' own renderer.
 func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
-	if out, err := yamledit.RemoveKey(data, []string{"defaults", key}); err == nil {
-		return out, nil
-	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return data, err
@@ -1390,6 +1389,11 @@ func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
 			d.Content = slices.Delete(d.Content, i, i+2)
 			break
 		}
+	}
+	out, cutErr := yamledit.RemoveKey(data, []string{"defaults", key})
+	var got, want any
+	if cutErr == nil && yaml.Unmarshal(out, &got) == nil && doc.Decode(&want) == nil && reflect.DeepEqual(got, want) {
+		return out, nil
 	}
 	out, err := configmerge.Marshal(&doc)
 	if err != nil {
