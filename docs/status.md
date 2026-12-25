@@ -146,7 +146,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | engines-one-home | 4/8 merged on `integration/0.50.0` (T1 #6805, T2 #6802, T5 #6801, CK1 #6804); T6 in review, T3 building, T4 and E1 to come; owner-run Check 1730 after the release; docs/engines-one-home |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
-| issue-6677 | 0 merged of 3: T1 (`accounts rm`), T2 (the pool commands) and T3 (the shared check), all approved 2026-12-25, none started; docs/issue-6677 |
 | update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -208,6 +207,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
 | intake-standalone | none (8/8; T7 and T8 needed no code once the shared-config fence merged, #5016); docs/intake-standalone |
+| issue-6677 | none (3/3, on `integration/0.50.0`); docs/issue-6677 |
 | issues-5984-6464-6432 | none (19/19; Check 1600 passed 2026-12-24, push half waived; #6432 out, D4927); docs/issues-5984-6464-6432 |
 | issues-6115-6138-6154-5928 | none (15/15; Check 1590 passed 2026-12-24, run step waived); docs/issues-6115-6138-6154-5928 |
 | issues-resolved-on-update | none |
