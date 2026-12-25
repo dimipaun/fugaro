@@ -14,10 +14,14 @@ func TestDocsEnginesOneHome(t *testing.T) {
 		t.Fatal("docs/multi-model.md has no Engines section")
 	}
 	section := multi[start:]
+	// The leading space keeps a `###` subsection from ending the section.
+	if end := strings.Index(section[len("## Engines"):], " ## "); end >= 0 {
+		section = section[:len("## Engines")+end]
+	}
 	for _, want := range []string{
 		"writes `engines.NAME` in the local project config (`~/.config/fugaro/projects/<project>.yaml`)",
 		"In a coding agent's session `engines set`, `rm` and `use` are refused and write nothing.",
-		"`fugaro update` moves engines an earlier release wrote to the repos file into the local config.",
+		"`fugaro update` moves engines an earlier release wrote to the repos file into the local config; in a coding agent's session it moves none.",
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("docs/multi-model.md's Engines section lacks %q", want)

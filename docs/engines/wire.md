@@ -18,8 +18,8 @@ models are the project layer's and reach a run only through the published policy
   this rule but the catalog lookup: a name the published node's `engines` does not hold is refused at
   launch (D4130).
 - **No models travel here.** The catalog is the local config's (`engines`), published on the policy
-  node. The runner reads the models from that node and never from the layer the task carries, so an
-  edited local file cannot put models into a run (D4130).
+  node. The runner reads the models from that node and never from the layer the task carries, so no
+  file a task carries can put models into a run (D4130).
 - **Absent means none.** `omitempty`: a launch that names no engine writes no key, and the run resolves
   the project's own choice exactly as it did before the field existed. Such a spec is byte-identical to
   what the previous release wrote.
