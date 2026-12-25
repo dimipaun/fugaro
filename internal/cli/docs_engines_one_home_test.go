@@ -40,7 +40,9 @@ func TestDocsEnginesOneHome(t *testing.T) {
 	if want := "The catalog is the local config's (`engines`)"; !strings.Contains(wire, want) {
 		t.Errorf("docs/engines/wire.md lacks %q", want)
 	}
-	if strings.Contains(wire, "defaults.engines") {
-		t.Error("docs/engines/wire.md still names defaults.engines")
+	for _, gone := range []string{"defaults.engines", "project layer's"} {
+		if strings.Contains(wire, gone) {
+			t.Errorf("docs/engines/wire.md still says %q", gone)
+		}
 	}
 }

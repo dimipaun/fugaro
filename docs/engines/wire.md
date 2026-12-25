@@ -6,7 +6,7 @@
 [reconciliation.md](reconciliation.md) D4126, D4130, D4131 and D4132.
 
 An engine is a named set of models, one per craft. A name is all that crosses these two documents: the
-models are the project layer's and reach a run only through the published policy node.
+models are the local config's and reach a run only through the published policy node.
 
 ## The task's `engine`
 
