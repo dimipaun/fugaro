@@ -245,13 +245,19 @@ func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
 			noAgentSession(t)
 			r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
 			set(db)
-			out, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
-			if err != nil {
-				t.Fatal(err)
-			}
-			grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`, which replaces their role there"
-			if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") {
-				t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
+			// The second add finds the member in the config, which says nothing
+			// about the roster.
+			for range 2 {
+				out, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"launchers": []string{root, "user:new@example.com"}, "operators": []string{root}})}
+				r.save(t)
+				grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`, which replaces their role there"
+				if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") || strings.Contains(out, "already") {
+					t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
+				}
 			}
 		})
 	}
@@ -497,7 +503,7 @@ func TestUpdateReadsRosterAsksTheOwnershipQuestion(t *testing.T) {
 			}
 			lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Budget: &localcfg.Budget{RTDBURL: db.URL, FirebaseProject: tc.firebase}}
 			lc.Endpoints.NoAuth = true
-			if got := updateReadsRoster(t.Context(), lc); got != tc.want {
+			if got, unread := updateReadsRoster(t.Context(), lc); got != tc.want || unread {
 				t.Errorf("updateReadsRoster = %v, want %v", got, tc.want)
 			}
 		})

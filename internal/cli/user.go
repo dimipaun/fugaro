@@ -486,7 +486,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	if p, err := localcfg.ProjectPath(os.Getenv, onDisk.Name); err != nil || p != sel.Path {
 		config = " --config " + shellword.Quote(sel.Path)
 	}
-	roster := updateReadsRoster(ctx, lc)
+	roster, unread := updateReadsRoster(ctx, lc)
+	if unread && !add {
+		return userErr("the roster is unreadable: remove %s from %s's IAM by hand, then run `%s user revoke%s %s --role %s --scope project` once it reads",
+			safetext.Field(who), safetext.Field(lc.GCPProject), selfCommand(), config, shellword.Quote(who), r)
+	}
 	if roster && !add {
 		// The grant would stay in the node, and the next update would apply it.
 		return userErr("nothing was written: updates read the roster, not this config. Run `%s user revoke%s %s --role %s --scope project`",
@@ -500,7 +504,16 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		return err
 	}
 	w := cmd.OutOrStdout()
+	nameGrant := func() {
+		fmt.Fprintf(w, "%s is in this config, but updates read the roster: run `%s user grant%s %s --role %s --scope project`, which replaces their role there\n",
+			safetext.Field(who), selfCommand(), config, shellword.Quote(who), r)
+	}
 	if r.holds(who, onDisk) == add {
+		if roster {
+			// This config may still list someone revoked since the last update.
+			nameGrant()
+			return nil
+		}
 		// Nothing to do, and nothing is written: adding a member the list
 		// already holds must not reorder or duplicate it, and removing one it
 		// does not hold must not touch the file at all. The next fugaro
@@ -583,8 +596,7 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		return nil
 	}
 	if roster {
-		fmt.Fprintf(w, "%s is in this config, but updates read the roster: run `%s user grant%s %s --role %s --scope project`, which replaces their role there\n",
-			safetext.Field(who), selfCommand(), config, shellword.Quote(who), r)
+		nameGrant()
 		return nil
 	}
 	fmt.Fprintf(w, "%s is now %s of %s\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
@@ -696,16 +708,18 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs, config strin
 // updateReadsRoster is whether fugaro update leaves this machine's people alone:
 // it reads them from the grants node, or, with the node out of reach, from the
 // installation. It reads neither for a database it does not take as its own.
-func updateReadsRoster(ctx context.Context, lc *localcfg.Config) bool {
+// unread is the second case, where no command can change the node either.
+func updateReadsRoster(ctx context.Context, lc *localcfg.Config) (reads, unread bool) {
 	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
-		return false
+		return false, false
 	}
 	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
 	if err != nil {
-		return true
+		return true, true
 	}
 	why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", "")
-	return why == "" || rosterOutage(err)
+	unread = rosterOutage(err)
+	return why == "" || unread, unread
 }
 
 // userKeepInstalled is the update that applies the lists the installation
