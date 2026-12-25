@@ -918,9 +918,12 @@ func TestPatchCancelIsRefusedWhileTheRunMayStart(t *testing.T) {
 			}
 		}},
 		{"an execution has no record yet", true, func(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState) {
-			key := strings.TrimSuffix(f.runStore(t, cs.runID).ClaimKey(), "launching") + "launch.json"
-			if err := d.env.bucket.Delete(context.Background(), key); err != nil {
-				t.Fatal(err)
+			// The claim goes too, or it alone would refuse the cancel.
+			claim := f.runStore(t, cs.runID).ClaimKey()
+			for _, key := range []string{claim, strings.TrimSuffix(claim, "launching") + "launch.json"} {
+				if err := d.env.bucket.Delete(context.Background(), key); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}},
 		{"the platform does not answer", false, func(_ *testing.T, f *daemonFixture, _ *orchestratorDaemon, _ crashState) {
