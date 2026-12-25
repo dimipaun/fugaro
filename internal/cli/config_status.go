@@ -443,7 +443,7 @@ func newConfigDiffCmd() *cobra.Command {
 					return userErr("the %s is not a document this release reads: %s", d.name, pluginwire.Printable(oneLineCLI(err.Error())))
 				}
 				for _, c := range changes {
-					fmt.Fprintf(w, "%s: %s %s\n", d.name, c.Kind, cappedLine(pluginwire.Printable(c.Key()+": "+diffValues(c))))
+					fmt.Fprintf(w, "%s: %s %s\n", d.name, c.Kind, cappedLine(pluginwire.Printable(c.ShownKey()+": "+diffValues(c))))
 				}
 			}
 			return nil

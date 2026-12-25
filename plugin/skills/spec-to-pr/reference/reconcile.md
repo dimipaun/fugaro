@@ -50,7 +50,7 @@ The factual mismatches are the easy part. Look for what the spec leaves open:
 - Legal or policy exposure, stated neutrally as the user's to confirm.
 - Migration of what exists, and what an installation at the previous version needs to converge.
 - Which parts can ship first, and the smallest useful first slice.
-- A cheaper path: a simpler design that meets the spec's objective. Say so plainly, as a decision with its cost beside the spec's own.
+- A cheaper path: a simpler design that meets the spec's objective, or a part the objective does not need. Say so plainly, as a decision with its cost beside the spec's own. Never one that cuts validation at a trust boundary, error handling that prevents data loss, security or accessibility.
 - **Where two parts meet.** Every interface between parts the spec describes loosely is a candidate contract: note it here as an open item so the plan can settle it first.
 
 ## UNVERIFIED

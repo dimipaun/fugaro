@@ -393,9 +393,9 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 			switch {
 			case out == nil:
 			case firstShared[c.Key()]:
-				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.Key(), c.Ours, fate))))
+				fmt.Fprintln(out, cappedLine(pluginwire.Printable(fmt.Sprintf("kept the published %s; this machine's %s was %s", c.ShownKey(), c.Ours, fate))))
 			case resolve.All == configmerge.SideTheirs:
-				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.Key())))
+				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.ShownKey())))
 			}
 		}
 		return merged, nil
@@ -408,7 +408,7 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	}
 	keys := make([]string, len(left))
 	for i, c := range left {
-		keys[i] = c.Key()
+		keys[i] = c.ShownKey()
 	}
 	return nil, &projectConflictError{keys: keys}
 }
@@ -550,7 +550,7 @@ func cappedLine(s string) string {
 // document's, the base's only when it is valid too.
 func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
 	const hidden = "(hidden: the published document is invalid)"
-	key := pluginwire.Printable(c.Key())
+	key := pluginwire.Printable(c.ShownKey())
 	shown, left := 3, 140-len([]rune(key))-len(":  base , yours , published ")-4
 	if hideBase {
 		shown, left = shown-1, left-len(hidden)

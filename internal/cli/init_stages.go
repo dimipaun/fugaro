@@ -1634,7 +1634,8 @@ func (s *engineStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan
 	if line := s.e.r.deferredLine(); line != "" {
 		return initflow.Plan{NothingToDo: true, Detail: line}, nil
 	}
-	if s.unchanged {
+	// A second root of the stage may have a plan of its own.
+	if s.unchanged && (s.changes == nil || *s.changes == infra.PlanCounts{}) {
 		return initflow.Plan{NothingToDo: true, Detail: "unchanged: nothing it plans with has moved"}, nil
 	}
 	return s.e.planned(s.changes), nil

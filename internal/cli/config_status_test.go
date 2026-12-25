@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -477,4 +479,103 @@ func TestStatusRefusesAnInvalidWorkingCopy(t *testing.T) {
 	// The next rig replaces the fake bucket, so it comes after the cases above.
 	r := newPubRig(t, projProjectKeys+projPersonalKeys)
 	check("never published", &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir()}, bogus, long)
+}
+
+// A token pasted into the settings by mistake is never printed, even in part,
+// by config diff: added, removed or changed, as a value or a key (#6738).
+func TestDiffHidesCredentials(t *testing.T) {
+	_, b := newCfgMachines(t)
+	tok := "ghp_" + strings.Repeat("Ab3", 12)
+	// The token starts before the 140-character cut and ends after it.
+	long := strings.Repeat("x ", 55) + tok
+	pem := "-----BEGIN " + "PRIVATE KEY-----"
+	url := "https://github.com/some-organisation/a-rather-long-repository-name.git"
+	sha := "8ddfbcc65a0123456789abcdef0123456789abcd"
+	base := b.layerText()
+	diff := func() string {
+		t.Helper()
+		out, err := b.run("config", "diff", "--document", "layer")
+		if err != nil {
+			t.Fatalf("diff: %v\n%s", err, out)
+		}
+		if strings.Contains(out, "ghp_") || strings.Contains(out, "BODY") {
+			t.Errorf("diff printed a credential:\n%s", out)
+		}
+		return out
+	}
+	// A token in a comment inside a list or a mapping prints too.
+	for _, v := range []string{"\n  # old: " + tok + "\n  y: 1\n", "\n  - a # " + tok + "\n", " [a, b] # " + tok + "\n"} {
+		b.writeLayer(base + "x:" + v)
+		if out := diff(); !strings.Contains(out, "added x: <credential>\n") {
+			t.Errorf("%q: diff = %q", v, out)
+		}
+	}
+	// A YAML error quoting a token keeps its reason.
+	b.writeLayer(base + "x: *" + tok + "\n")
+	if out, err := b.run("config", "diff", "--document", "layer"); err == nil || strings.Contains(out+err.Error(), "ghp_") ||
+		!strings.Contains(err.Error(), "unknown anchor '<credential>'") {
+		t.Errorf("a YAML error = %q, %v", out, err)
+	}
+	b.writeLayer(base + "added: " + tok + "\nlong: " + long + "\nin_list: [a, " + tok + "]\n" +
+		tok + ": v\nnested: {" + tok + ": v}\nkey_file: |\n  " + pem + "\n  BODY\n" +
+		"model: claude-opus-5-6\nimage: ghcr.io/owner/image:1.2\ncommit: " + sha + "\nurl: " + url + "\n")
+	out := diff()
+	for _, want := range []string{
+		"added added: <credential>\n", "added long: <credential>\n", "added in_list: <credential>\n",
+		"added <credential>: v\n", "added key_file: <credential>\n",
+		"added model: claude-opus-5-6\n", "added image: ghcr.io/owner/image:1.2\n",
+		"added commit: " + sha + "\n", "added url: " + url + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diff lacks %q:\n%s", want, out)
+		}
+	}
+
+	// Removed and changed: the base is the generation that holds the token,
+	// which only a by-hand write can publish.
+	held := []byte(base + "gone: " + tok + "\nswapped: " + tok + "\n")
+	read := cfgReadGeneration
+	cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) { return held, nil }
+	defer func() { cfgReadGeneration = read }()
+	b.writeLayer(base + "swapped: plain\n")
+	out = diff()
+	for _, want := range []string{"removed gone: was <credential>\n", "changed swapped: <credential> -> plain\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diff lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// The conflict lines and the key lists of pull, publish and history hide the
+// same text (#6738).
+func TestConflictTextHidesCredentials(t *testing.T) {
+	tok := "ghp_" + strings.Repeat("Ab3", 12)
+	doc := func(v string) []byte { return []byte("? " + tok + "\n: " + v + "\n") }
+	r, err := configmerge.Merge3(doc("a"), doc(tok), doc("b"))
+	if err != nil || len(r.Conflicts) != 1 {
+		t.Fatalf("merge: %v %v", r.Conflicts, err)
+	}
+	if got := r.Conflicts[0].Key(); got != tok {
+		t.Errorf("Key() = %q, want the raw key that --ours=KEY names", got)
+	}
+	commented := func(v string) []byte { return []byte("x: [" + v + "] # " + tok + "\n") }
+	cr, err := configmerge.Merge3(commented("a"), commented("b"), commented("c"))
+	if err != nil || len(cr.Conflicts) != 1 {
+		t.Fatalf("merge: %v %v", cr.Conflicts, err)
+	}
+	var w bytes.Buffer
+	fmt.Fprintln(&w, projectConflictLine(cr.Conflicts[0], false))
+	refusal := layerConflictsRefusal(&w, r.Conflicts, false, false)
+	_, merr := mergeProject(doc("a"), doc(tok), doc("b"), configmerge.Resolution{}, &w, false, nil, false)
+	_, _ = mergeProject(doc("a"), doc(tok), doc("b"), configmerge.Resolution{All: configmerge.SideTheirs}, &w, false, nil, true)
+	var ce *projectConflictError
+	if !errors.As(merr, &ce) {
+		t.Fatalf("merge: %v", merr)
+	}
+	_, derr := configmerge.Diff(doc("a"), []byte(tok+": 1\n"+tok+": 2\n"))
+	for _, s := range []string{w.String(), refusal.Error(), conflictKeys(ce.keys), summariseChange(doc("a"), doc("b")), derr.Error()} {
+		if strings.Contains(s, "ghp_") {
+			t.Errorf("printed a credential: %s", s)
+		}
+	}
 }
