@@ -376,6 +376,46 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: "workflow_images merged with this machine's entries"})
 		}
+		// The engines land the same way (D5103 as amended): the file's merged
+		// over the node's, and no other member of the node is touched. It asks
+		// the file and the node alone, so an update that stopped before this
+		// write is finished by the next one.
+		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
+			probe := *old
+			probe.Engines, probe.Engine = cat, pick
+			if problems := probe.EngineRoutingProblems(); len(problems) > 0 {
+				return nil, true, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+			}
+			patched := base
+			for _, member := range []struct {
+				key  string
+				v    any
+				same bool
+			}{{"engines", cat, jsonText(cat) == jsonText(old.Engines)}, {"engine", pick, jsonText(pick) == jsonText(old.Engine)}} {
+				if member.same {
+					continue
+				}
+				var err error
+				if patched, err = patchPolicyJSON(patched, member.key, member.v); err != nil {
+					return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+				}
+			}
+			// An engine the node held with another value is named: it may be
+			// a teammate's edit this machine's file is put over.
+			changed := "engines merged with this machine's entries"
+			var replaced []string
+			for _, name := range slices.Sorted(maps.Keys(old.Engines)) {
+				if jsonText(cat[name]) != jsonText(old.Engines[name]) {
+					replaced = append(replaced, name)
+				}
+			}
+			if len(replaced) > 0 {
+				changed = withheldLine(changed+"; replaced on the node: ", replaced, "")
+			}
+			old.Engines, old.Engine = cat, pick
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version, Changed: changed})
+		}
 	}
 	// The map `update` still has to migrate (U1b, R14): the effective one is the
 	// legacy member, so this run publishes repo_images and rewrites this
@@ -2156,7 +2196,28 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
+	s.takeMergedEngines(res.Merged)
 	return res.Written, nil
+}
+
+// takeMergedEngines brings the run's config to the engines the project file
+// holds after its merge, which can be a teammate's: the plan lays this config's
+// engines over the node's (D5103), and the ones loaded before the merge would
+// put this machine's old value back over theirs.
+func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
+	if merged == nil {
+		return
+	}
+	lc := s.e.lc
+	doc, err := parseProjectDoc(merged, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	if err != nil {
+		return
+	}
+	if jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
+		return
+	}
+	lc.Engines, lc.Engine = doc.Engines, doc.Engine
+	s.forget()
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget

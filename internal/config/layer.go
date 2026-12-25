@@ -1374,45 +1374,66 @@ func validateProfile(p string, pr Profile) []Problem {
 }
 
 // cutLayerDefaultsKeys is a layer's bytes without the keys of its defaults.
-// The keys are spliced out of the text so the rest reads as written: a plain
-// re-render changes a folded scalar's value, and a profile command that moved
-// would be an executable change nobody made.
+func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
+	paths := make([][]string, len(keys))
+	for i, key := range keys {
+		paths[i] = []string{"defaults", key}
+	}
+	out, _, err := CutLayerKeys(data, paths...)
+	return out, err
+}
+
+// CutLayerKeys is a layer's bytes without the keys at paths, and whether the
+// document had to be rendered. The keys are spliced out of the text so the
+// rest reads as written: a plain re-render changes a folded scalar's value,
+// and a profile command that moved would be an executable change nobody made.
 //
 // A splice can leave a block's tail behind as live YAML, so the spliced bytes
 // are trusted only if they pass the shape check the file passed and read back
 // as the document without the keys. Otherwise the writers' own renderer
 // renders the tree parsed from data with the keys deleted: data is what
 // layerShape vetted, and nothing derived from a splice is ever decoded
-// unguarded or rendered.
-func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
-		return data, err
+// unguarded or rendered. A second document, which a render would drop, is
+// refused.
+func CutLayerKeys(data []byte, paths ...[]string) (out []byte, rendered bool, err error) {
+	var doc, more yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&doc); err != nil || len(doc.Content) == 0 {
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
+		return data, false, err
 	}
-	d := mappingChild(doc.Content[0], "defaults")
-	if d == nil {
-		return data, nil
+	if err := dec.Decode(&more); !errors.Is(err, io.EOF) {
+		return data, false, errors.New("holds more than one YAML document")
 	}
 	out, cutErr := data, error(nil)
-	for _, key := range keys {
-		for i := 0; i+1 < len(d.Content); i += 2 {
-			if d.Content[i].Value == key {
-				d.Content = slices.Delete(d.Content, i, i+2)
+	for _, path := range paths {
+		m := doc.Content[0]
+		for _, k := range path[:len(path)-1] {
+			m = mappingChild(m, k)
+		}
+		if m == nil {
+			continue
+		}
+		held := false
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == path[len(path)-1] {
+				m.Content, held = slices.Delete(m.Content, i, i+2), true
 				break
 			}
 		}
-		if cutErr == nil {
-			out, cutErr = yamledit.RemoveKey(out, []string{"defaults", key})
+		if held && cutErr == nil {
+			out, cutErr = yamledit.RemoveKey(out, path)
 		}
 	}
 	if cutErr == nil && splicedReadsAs(out, &doc) {
-		return out, nil
+		return out, false, nil
 	}
-	out, err := configmerge.Marshal(&doc)
-	if err != nil {
-		return data, err
+	if out, err = configmerge.Marshal(&doc); err != nil {
+		return data, false, err
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // splicedReadsAs is whether spliced bytes are a document of the layer's shape
