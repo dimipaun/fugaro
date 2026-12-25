@@ -302,7 +302,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	stopped := 0
 	resend := func() {
 		if stopped > 0 {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %d %s stopped but not cancelled here: send the patch again\n", stopped, plural(stopped, "run is", "runs are"))
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %d %s told to stop but not cancelled here: send the patch again\n", stopped, plural(stopped, "run was", "runs were"))
 		}
 	}
 	for _, run := range runs.unstarted {
@@ -443,7 +443,7 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 // fenceUnstarted keeps a run that never started from starting, with the marker
 // every launch checks before and after its claim. A launch past both checks
 // holds a fresh claim or left its record, and refuses the patch. fenced is
-// whether the run was stopped, which an error after the marker leaves true.
+// whether the run was told to stop and the error, if any, does not say so.
 func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) (fenced bool, err error) {
 	if err := run.RequestCancel(ctx); err != nil {
 		return false, remote(fmt.Errorf("writing the cancel marker: %w", err))

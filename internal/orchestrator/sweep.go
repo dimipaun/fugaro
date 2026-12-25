@@ -439,6 +439,9 @@ func (c *cycle) waits(w WorkItem, was map[string]WaitingItem) (wait, bool) {
 		// Recovery first: a refusal still being counted asks nobody.
 		if n := c.tick.sweep.refusals(it.RunID); n == 0 || n >= maxRefusedReissues || classify(why).Kind != FailureWork {
 			x.ask = fmt.Sprintf("Run %s of %s never started: %s. Fix it, and the run starts by itself.", it.RunID, id, x.Reason)
+			if SpecDigest(w) != it.SpecDigest {
+				x.ask = fmt.Sprintf("%s was edited after its run %s began, and that run is not closed: %s. It closes by itself once that clears.", id, it.RunID, x.Reason)
+			}
 		}
 		return x, true
 	case w.Phase == PhaseRunning:

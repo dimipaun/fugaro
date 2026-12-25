@@ -1992,16 +1992,13 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			}
 			if rep.Started && errors.Is(err, errExecutionDeleted) {
 				// A local container is deleted as it ends, so its last record may
-				// have landed after the read above.
+				// have landed after the read above: the next cycle reads it whole.
 				fresh, err := s.ReadRecord(ctx)
 				if err != nil && !errors.Is(err, runstore.ErrNotFound) {
 					return nil, err
 				}
-				if done, o := orchestratorOutcome(fresh); done {
-					rep.Finished, rep.Outcome, rep.Ready = true, o, fresh.Outcome == runstore.OutcomeReady
-					rep.ExecutionErr = nil
-				} else if fresh != nil && fresh.Status == runstore.StatusPaused {
-					rep.ExecutionErr = errors.New("it paused as this was read")
+				if fresh != nil && fresh.Status != runstore.StatusRunning {
+					rep.ExecutionErr = errors.New("it ended as this was read")
 				}
 			}
 			if rep.Started && over {

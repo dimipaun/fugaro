@@ -189,8 +189,11 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 		return failStep(rep, step, userErr("the database answered without its own clock, and the day an item is filed is read from it (D1230)"))
 	}
 	id := backlogItemID(s, now.UTC().Format("20060102"))
-	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief}},
-		orchestrator.Op{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: orchestrator.BacklogLastIDFact, Value: id}}); err != nil {
+	var record []orchestrator.Op
+	if factsHaveRoom(s, orchestrator.BacklogLastIDFact) {
+		record = append(record, orchestrator.Op{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: orchestrator.BacklogLastIDFact, Value: id}})
+	}
+	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief}}, record...); err != nil {
 		return failStep(rep, step, backlogWriteErr(lc, s, err))
 	}
 	step.Done(id)
@@ -240,7 +243,7 @@ func backlogItemID(s orchestrator.State, day string) string {
 	used[s.Facts[orchestrator.BacklogLastIDFact].Value] = true
 	for id := range used {
 		if seq, ok := strings.CutPrefix(id, day+"-"); ok {
-			if n, err := strconv.Atoi(seq); err == nil {
+			if n, err := strconv.Atoi(seq); err == nil && n < 1e6 {
 				last = max(last, n)
 			}
 		}

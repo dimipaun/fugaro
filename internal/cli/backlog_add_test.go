@@ -202,6 +202,10 @@ func TestBacklogAddNeverReusesAnIDAfterCompaction(t *testing.T) {
 	if got := backlogItemID(s, addDay); got != addDay+"-03" {
 		t.Errorf("after the archive was dropped the next id is %s", got)
 	}
+	s.WorkItems = []orchestrator.WorkItem{{ID: addDay + "-9223372036854775807"}}
+	if got := backlogItemID(s, addDay); got != addDay+"-03" {
+		t.Errorf("beside an absurd id the next one is %s", got)
+	}
 	if got := backlogItemID(s, "20301231"); got != "20301231-01" {
 		t.Errorf("another day's first id is %s", got)
 	}

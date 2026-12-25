@@ -504,3 +504,20 @@ func TestOverdueQuestionClasses(t *testing.T) {
 		}
 	}
 }
+
+// TestSweepSaysAnEditedItemsRunIsNotClosed: its attempt is closed and never
+// started, so the question must not promise a start.
+func TestSweepSaysAnEditedItemsRunIsNotClosed(t *testing.T) {
+	now := o6Now()
+	w, it := o6OpenItem("wi-1", sweepRun, now.Add(-time.Hour), now.Add(-time.Hour))
+	w.Title = "edited since"
+	h := newSweep(t, newHarness(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now), now)
+	h.tick.Executions = executions{going: true}
+	if err := h.cycle(time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	q := h.questions()
+	if len(q) != 1 || !strings.Contains(q[0].Question, "closes by itself") || strings.Contains(q[0].Question, "starts") {
+		t.Errorf("asked %+v", q)
+	}
+}

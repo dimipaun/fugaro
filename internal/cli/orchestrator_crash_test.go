@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -1035,7 +1034,7 @@ func TestPatchCancelSaysWhatItStoppedWhenTheSaveFails(t *testing.T) {
 		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
 	f.db.Deny(f.statePath(t))
 	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
-	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again\n") {
+	if err == nil || !strings.Contains(errOut, "1 run was told to stop but not cancelled here: send the patch again\n") {
 		t.Errorf("the lost save answered %v and said %q", err, errOut)
 	}
 }
@@ -1106,24 +1105,26 @@ func (b lateRecord) Execution(ctx context.Context, name string) (backend.Executi
 }
 
 // TestRunViewReadsTheRecordAgainWhenTheExecutionIsDeleted: a run that finished
-// or paused in that moment is not a lost one.
+// or paused in that moment is not a lost one, and the next read takes its record
+// whole, pull request included.
 func TestRunViewReadsTheRecordAgainWhenTheExecutionIsDeleted(t *testing.T) {
 	for status, finished := range map[runstore.Status]bool{runstore.StatusSucceeded: true, runstore.StatusPaused: false} {
 		t.Run(string(status), func(t *testing.T) {
 			f, d, cs := crashDaemon(t, true, true)
 			loseExecution(t, f, d, cs, f.now)
 			d.env.be = lateRecord{d.env.be, func() {
-				if err := f.runStore(t, cs.runID).WriteRecord(context.Background(), &runstore.Record{Status: status}); err != nil {
+				if err := f.runStore(t, cs.runID).WriteRecord(context.Background(), &runstore.Record{Status: status, PR: &runstore.PRRef{Number: 41}}); err != nil {
 					t.Error(err)
 				}
 			}}
-			view := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: io.Discard}
-			got, err := view.Runs(context.Background(), []string{cs.runID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got[0].Finished != finished || errors.Is(got[0].ExecutionErr, errExecutionDeleted) {
-				t.Errorf("the run reads as %+v", got[0])
+			for read, want := range []bool{false, finished} {
+				got, err := d.tick.Runs.Runs(context.Background(), []string{cs.runID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got[0].Finished != want || errors.Is(got[0].ExecutionErr, errExecutionDeleted) || want && got[0].PRNumber != 41 {
+					t.Errorf("read %d: the run reads as %+v", read+1, got[0])
+				}
 			}
 		})
 	}
@@ -1140,7 +1141,7 @@ func TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead(t *testing.T) {
 	path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
 		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
 	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
-	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again\n") {
+	if err == nil || !strings.Contains(errOut, "1 run was told to stop but not cancelled here: send the patch again\n") {
 		t.Errorf("the unreadable claim answered %v and said %q", err, errOut)
 	}
 }
