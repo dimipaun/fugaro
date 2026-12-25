@@ -1263,7 +1263,7 @@ probe account carries predefined grants only).
 | 1401 | **The doctor screen's time and shape** ([`docs/doctor-output/`](doctor-output/implementation-plan.md), its **Check 1401**; U3): after the release, `time fugaro doctor` on project `fugaro`, before and after; the default screen has no line over 140 characters and its counts match its lines | See "Check 1401" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two doctor reads. **OWNER-RUN, RUN 2026-12-21: FAIL. WAIVED 2026-12-24.** |
 | 1410 | **The update screen's length** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1410**): after the release, `fugaro update` on project `fugaro` twice with no run in flight; the first screen is at most 25 lines and the second at most 12, besides warnings and To do items, both ending with the summary and a log path that opens | See "Check 1410" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two updates. **OWNER-RUN, RUN 2026-12-21: INCOMPLETE. WAIVED 2026-12-24.** |
 | 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, RUN 2026-12-21: INCOMPLETE. WAIVED 2026-12-24.** |
-| 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
+| 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, RUN 2026-12-24: PASS.** |
 | 1460 | **An engine's coder effort reaches the implement stage and the record** ([`docs/craft-effort/`](craft-effort/implementation-plan.md), task **D1**): after the release and `fugaro update`, `engines set --effort coder=high` and a policy publish put `high` on the node, and the run's JSON shows `stage_efforts.implement: high` | See "Check 1460" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
@@ -29772,9 +29772,9 @@ echo "Check 1411 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
-## Check 1440: a one-key model write prints three lines (project `fugaro`; run by you; NOT RUN)
+## Check 1440: a one-key model write prints three lines (project `fugaro`; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/write-output/`](write-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release. It writes and publishes one key of the project's config. There is **no script**: the steps are by hand.
+**RUN 2026-12-24: PASS.** [`docs/write-output/`](write-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release. It writes and publishes one key of the project's config. There is **no script**: the steps are by hand.
 
 ```bash
 # === Check 1440: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -29791,7 +29791,19 @@ echo "Check 1440 ready"
 
 **Restore.** If step 1's model differs: `FUGARO_PROJECT=fugaro fugaro models use vision <step 1's model> --layer project`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, `fugaro`): PASS.** Step 1 was `moonshotai/kimi-k3`, the value step 2 names, so
+step 2 printed one `already reads` line. The owner set `claude-sonnet-5-5` and then `moonshotai/kimi-k3` instead. Each
+printed three lines, with no confirmation, hash, generation or backup path:
+
+```
+vision → claude-sonnet-5-5
+  ✔ saved      ~/.config/fugaro/projects/fugaro.repos.yaml
+✔ Publishing the repo settings published, 3 repositories read it at their next run
+```
+
+The second run restored step 1's value.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1450: the merge judge runs the model its craft names (a project whose ladder launches the merge judge, never `belong`; run by you; NOT RUN)
 
