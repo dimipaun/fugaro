@@ -108,6 +108,9 @@ func TestRunEngineUnknownIsRefusedNamingTheList(t *testing.T) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
 	}
+	if e := unknownEngineErr("nope", nil, true).Error(); !strings.Contains(e, "fugaro engines set") || strings.Contains(e, "project layer") {
+		t.Errorf("with no engine published, the refusal does not name the command that defines one: %s", e)
+	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Errorf("%d executions were created for a refused launch", n)
 	}
@@ -309,6 +312,9 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "drop --engine") {
 		t.Errorf("the refusal tells the reader to drop a flag this launch never passed: %v", err)
+	}
+	if e := unknownEngineErr("gone", nil, false).Error(); !strings.Contains(e, "fugaro engines set") || strings.Contains(e, "project layer") {
+		t.Errorf("with no engine published, the refusal does not name the command that defines one: %s", e)
 	}
 	if storedTask(t, f) {
 		t.Error("the refused follow-up stored its task")

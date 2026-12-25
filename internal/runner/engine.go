@@ -16,7 +16,7 @@ import (
 // The runner runs the engine a run resolved (docs/engines/spec.md as amended by
 // its reconciliation, plan task T5; D4125, D4130, D4136).
 //
-// An engine is a named block of craft models defined once in the project layer
+// An engine is a named block of craft models defined once in the local config
 // (D4120). The task carries the name alone (task.Spec.Engine) and the run
 // resolves it against the published policy node and never the layer the task
 // carries (D4130): an edited local layer file cannot put a model into a run.
