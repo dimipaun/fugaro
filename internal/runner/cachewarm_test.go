@@ -262,7 +262,7 @@ func (s *treeAtStart) step(next step) step {
 // TestWarmRevertsTrackedChanges: tracked files a warm changed go back to HEAD.
 //
 // Mutation (run, restore): drop the checkout of the tracked paths in
-// undoWarmChanges; test.sh reaches the agent changed and this test fails.
+// undoChanges; test.sh reaches the agent changed and this test fails.
 func TestWarmRevertsTrackedChanges(t *testing.T) {
 	f := newWarmFixture(t, warmYAML(t, fillWarm+`; echo changed >> test.sh`))
 	var s treeAtStart
@@ -280,7 +280,7 @@ func TestWarmRevertsTrackedChanges(t *testing.T) {
 // TestWarmRemovesNewUnignoredFiles: an untracked, un-ignored path a warm
 // created is removed; an ignored one stays.
 //
-// Mutation (run, restore): drop the RemoveAll loop in undoWarmChanges; junk.txt
+// Mutation (run, restore): drop the RemoveAll loop in undoChanges; junk.txt
 // reaches the agent and this test fails.
 func TestWarmRemovesNewUnignoredFiles(t *testing.T) {
 	f := newWarmFixture(t, warmYAML(t, fillWarm+`; echo x > junk.txt; echo y > ignored.txt`))
@@ -327,7 +327,7 @@ func warmLeavesNothing(t *testing.T, warm string, gone ...string) {
 // TestWarmUndoesStagedFiles: a new file the warm staged, beside a tracked
 // change, is gone too, and the revert of the tracked file still happens.
 //
-// Mutation (run, restore): drop the `reset` in undoWarmChanges; the checkout
+// Mutation (run, restore): drop the `reset` in undoChanges; the checkout
 // of the tracked paths fails on the staged one and this test fails.
 func TestWarmUndoesStagedFiles(t *testing.T) {
 	warmLeavesNothing(t, `echo x > staged.txt; git add staged.txt; echo changed >> test.sh`, "staged.txt")
@@ -337,7 +337,7 @@ func TestWarmUndoesStagedFiles(t *testing.T) {
 // edited is still removed.
 //
 // Mutation (run, restore): list the untracked paths before the tracked revert
-// in undoWarmChanges; late.txt is still ignored then and survives.
+// in undoChanges; late.txt is still ignored then and survives.
 func TestWarmUndoesAGitignoreEdit(t *testing.T) {
 	warmLeavesNothing(t, `echo late.txt >> .gitignore; echo y > late.txt`, "late.txt")
 }

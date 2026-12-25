@@ -1328,7 +1328,10 @@ type Commands struct {
 	// Probe is the artifact recipe's optional check on what it rendered:
 	// one command, given the outputs directory and the names in its
 	// environment. "" means the recipe's outputs.probe must be none.
-	Probe       string       `yaml:"probe"`
+	Probe string `yaml:"probe"`
+	// Preflight is the commands that must all exit 0 before the first agent
+	// stage (docs/preflight/spec.md). omitempty keeps existing config hashes.
+	Preflight   []string     `yaml:"preflight" json:"Preflight,omitempty"`
 	RerunFailed *RerunFailed `yaml:"rerun_failed"`
 	Reports     []string     `yaml:"reports"`
 	// Shards is test written as a list of shards at version 2 (test-shards

@@ -65,7 +65,7 @@ Read `reference/reconcile.md` for the finding classes, the assumptions list, the
 
 ### 4. Decide with the user
 
-Turn each finding that needs a human into a decision: the question, your recommendation and why, the alternative and what it costs, and an empty answer cell. Ask up to four per call with `AskUserQuestion`, the recommended option first and marked `(Recommended)`, each option with a one-line cost. Loop until nothing is pending. Record each answer in its cell with the date and a one-line why; "your call" is recorded as your recommendation marked `(default)`. An answer that departs from your recommendation is recorded as "not the recommendation" and followed through; two answers that pull against each other are an **open tension** you list and ask about, never one you pick between.
+Turn each finding that needs a human into a decision: the question, your recommendation and why, the alternative and what it costs, and an empty answer cell. A question whose answer would not change what gets built, shipped, spent or exposed is not a decision: state your call as a resolution. Ask up to four per call with `AskUserQuestion`, the recommended option first and marked `(Recommended)`, each option with a one-line cost. Loop until nothing is pending. Record each answer in its cell with the date and a one-line why; "your call" is recorded as your recommendation marked `(default)`. An answer that departs from your recommendation is recorded as "not the recommendation" and followed through; two answers that pull against each other are an **open tension** you list and ask about, never one you pick between.
 
 ### 5. Write `reconciliation.md`, then gate
 
@@ -92,6 +92,7 @@ Run the repository's documents checks if it has any, then the checklist:
 - [ ] `spec.md` is byte for byte what was received, apart from the typos the README lists.
 - [ ] Every decision has a dated answer, or is listed as open; every decision and every finding lands in a task or in a "considered and declined" note.
 - [ ] Every task has an acceptance line and a runnable verification, and touches about five files or fewer.
+- [ ] No task line leaves its choice open, and none holds a function body its signature and test already fix.
 - [ ] No level holds two writers of one file, and a contract's files belong to the contract and its changes alone.
 - [ ] `fugaro plan graph` reads the graph and reports no refusal; each broken edge has its integration task.
 - [ ] Nothing is marked approved, and the README says so.

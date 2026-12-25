@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -323,5 +324,53 @@ func TestScriptCheckEveryItem(t *testing.T) {
 	}
 	if ps := Check(cfg, root); len(ps) != 0 {
 		t.Errorf("the check still complains once the script exists: %v", ps)
+	}
+}
+
+// Each preflight item runs as its own `sh -c`, so the list is never joined.
+func TestPreflightDecodesAsItems(t *testing.T) {
+	const wf = "  server:\n    commands:\n      test: [make test]\n"
+	w := parseV2(t, wf+"      preflight: [java -version, \"a b\"]\n")
+	if want := []string{"java -version", "a b"}; !slices.Equal(w.Commands.Preflight, want) || !slices.Equal(w.Commands.Items("preflight"), want) {
+		t.Errorf("Preflight = %q, Items = %q, want %q", w.Commands.Preflight, w.Commands.Items("preflight"), want)
+	}
+	for _, y := range []string{wf, wf + "      preflight: []\n"} {
+		if got := parseV2(t, y).Commands.Preflight; len(got) != 0 {
+			t.Errorf("Preflight = %q, want none", got)
+		}
+	}
+}
+
+func TestPreflightNeedsVersion2(t *testing.T) {
+	for _, v := range []string{"make", "[make]"} {
+		_, ps := Parse([]byte(minimalYAML + "      preflight: " + v + "\n"))
+		if !hasProblem(ps, "workflows.server.commands.preflight", "needs version: 2", 0) {
+			t.Errorf("preflight: %s at version 1: %v", v, ps)
+		}
+	}
+}
+
+func TestPreflightRefusesBadItems(t *testing.T) {
+	for _, v := range []string{"make", `["  "]`} {
+		_, ps := Parse([]byte("version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  server:\n    commands:\n      test: [make test]\n      preflight: " + v + "\n"))
+		if len(ps) == 0 {
+			t.Errorf("preflight: %s was accepted", v)
+		}
+	}
+}
+
+// A profile's list is replaced by a repository's, so a profile may set none.
+func TestPreflightRefusedInProfile(t *testing.T) {
+	_, ps := ParseProjectRepos([]byte("version: 2\nproject: aurora\nprofiles:\n  p:\n    commands:\n      test: [make test]\n      preflight: [make]\n"), testAnchor)
+	if !hasProblem(ps, "profiles.p.commands.preflight", "", 0) {
+		t.Errorf("problems = %v, want one at profiles.p.commands.preflight", ps)
+	}
+}
+
+// A config that names no preflight must keep the ConfigSHA256 it had.
+func TestConfigHashUnchangedWithoutPreflight(t *testing.T) {
+	b, err := json.Marshal(Commands{})
+	if err != nil || bytes.Contains(b, []byte("Preflight")) {
+		t.Errorf("Commands{} marshals to %s (%v)", b, err)
 	}
 }

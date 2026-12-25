@@ -11,9 +11,9 @@ import (
 // record must all fit in the task timeout's slack, with the container's
 // startup (StartedAt comes after Cloud Run's task start) to spare.
 func TestWritebackFitsTheTaskTimeoutSlack(t *testing.T) {
-	if sum := writebackGrace + releaseDeferredTimeout + recordWriteTimeout + startupMargin; sum > backend.TaskTimeoutSlack {
-		t.Fatalf("writeback grace %v + lock release %v + final record %v + startup %v = %v, past the task timeout's slack %v",
-			writebackGrace, releaseDeferredTimeout, recordWriteTimeout, startupMargin, sum, backend.TaskTimeoutSlack)
+	if sum := writebackGrace + releaseDeferredTimeout + accountStoreTimeout + recordWriteTimeout + startupMargin; sum > backend.TaskTimeoutSlack {
+		t.Fatalf("writeback grace %v + lock release %v + account %v + final record %v + startup %v = %v, past the task timeout's slack %v",
+			writebackGrace, releaseDeferredTimeout, accountStoreTimeout, recordWriteTimeout, startupMargin, sum, backend.TaskTimeoutSlack)
 	}
 	if writebackGrace < writebackFloor {
 		t.Fatalf("writeback grace %v is below its floor %v", writebackGrace, writebackFloor)

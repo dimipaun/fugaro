@@ -284,6 +284,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"layer.defaults.engines.*.description", labelFile, reasonEngines},
 	{"layer.defaults.engines.*.extends", labelFile, reasonEngines},
 	{"layer.defaults.engines.*.strength", labelFile, reasonEngines},
+	{"layer.preflight", labelFile, "the project layer file's preflight list: a person writes it and `fugaro config publish` carries it"},
 	{"layer.project", labelFile, "the project layer file's project name: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.version", labelFile, "the project layer file's own version: the layer is published from a file a person writes, and no command sets it"},
 	{"layer_generation", labelPlumbing, "the layer stage writes it as it publishes: how many times the project layer file has been published (`fugaro update`, `fugaro config publish`)"},

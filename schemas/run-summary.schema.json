@@ -212,6 +212,7 @@
             "time_budget_exhausted",
             "crash",
             "config_invalid",
+            "preflight_failed",
             "git_provider_error",
             "branch_moved",
             "infra_error",

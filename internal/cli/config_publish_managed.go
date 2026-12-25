@@ -211,7 +211,7 @@ func configPublishConverge(ctx context.Context, env *cloudEnv, data []byte, loca
 		// Whatever --executable-changes says: in a coding agent's session that
 		// flag is the session's own command line, and a change to what runs as
 		// shell is the owner's to make in their own terminal (D1015(e)).
-		rules = append(rules, "the layer changes what runs as shell in every repository that takes a profile ("+
+		rules = append(rules, "the layer changes what runs as shell in the repositories it applies to ("+
 			safetext.FieldListLine(changes)+"), which is a change the project's owner publishes from their own terminal")
 	}
 	rules = append(rules, layerWideningRules(prev, l)...)

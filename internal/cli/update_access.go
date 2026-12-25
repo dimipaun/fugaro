@@ -1239,8 +1239,9 @@ const accessDropped = "the roster lacks %s as %s, so they lose that role; if the
 // the installation stage's "unchanged" does not.
 const accessListsRecorded = "recorded this run's --operator/--admin lists in the grants node"
 
-// accessListsUnreached is a run that stopped before it wrote a named list.
-const accessListsUnreached = "the run stopped before it recorded the --operator/--admin lists: name them again when you rerun"
+// accessListsUnreached is a run that stopped before a named list was applied and
+// in the config.
+const accessListsUnreached = "the run stopped before it finished applying the --operator/--admin lists: name them again when you rerun"
 
 // accessListsUnrecorded is a named list in a run that could not read the roster.
 const accessListsUnrecorded = "the --operator/--admin lists are not in the roster, so the next fugaro update may drop them: name them again"
@@ -1258,10 +1259,10 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 
 // accessCarriesLocal is a run that could not read what the installation holds,
 // so a group another admin added may be missing from the list it applies.
-const accessCarriesLocal = ": groups and service accounts come from this machine's lists"
+const accessCarriesLocal = "; groups are this machine's"
 
 // accessUnread is the failed read itself, with its cause.
-const accessUnread = "the installation's outputs could not be read (%s)"
+const accessUnread = "the installation outputs are unreadable (%s)"
 
 // accessAdded is what the roles step says when the grants node holds a member at
 // a role this installation's own outputs do not: either a member the outputs hold

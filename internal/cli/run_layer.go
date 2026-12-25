@@ -24,7 +24,7 @@ import (
 // image.apt/image.setup run later, in Cloud Build, the next time the
 // image is rebuilt (fugaro image build/refresh or the daily check job),
 // never as part of this launch, so a launch never announces them.
-var layerAnnounceKeys = []string{"commands.build", "commands.test", "commands.lint", "commands.fix", "commands.render", "commands.probe", "commands.rerun_failed", "cache.warm", "publications"}
+var layerAnnounceKeys = []string{"commands.build", "commands.test", "commands.lint", "commands.fix", "commands.render", "commands.probe", "commands.preflight", "commands.rerun_failed", "cache.warm", "publications"}
 
 // readCheckoutFugaroYAML is readFugaroYAML; a test seam, so a read
 // failure's exact text can be controlled without touching the filesystem.
@@ -151,7 +151,8 @@ func announceProjectLayer(warn io.Writer, spec *task.Spec, data []byte) {
 // announceProfileCommands prints the L7 launch line for every profile that
 // one of the launched workflow's run-time keys (layerAnnounceKeys) came
 // from: one line per profile, naming which of its keys apply, so a launcher
-// sees exactly which shell commands run from the bucket. When the
+// sees which profile commands run from the bucket. The project's own preflight
+// runs from there too and is not announced. When the
 // checkout's fugaro.yaml can't be resolved locally against the layer (ps
 // non-empty: data and l disagree on something Resolve checks, or the
 // workflow can't be selected), the task still carries the layer

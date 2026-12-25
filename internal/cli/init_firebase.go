@@ -497,7 +497,7 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	fo, stop, err := r.applyFirebaseRoot(ctx, c, bin, lc, spec, firebaseRootInputs{
 		fp: fp, admins: admins, outs: outs, issuer: issuer, dbExists: dbExists, dbKnown: dbKnown,
 	})
-	if err != nil || stop {
+	if err != nil || stop || r.o.planOnly {
 		return err
 	}
 

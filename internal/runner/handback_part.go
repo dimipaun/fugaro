@@ -2,9 +2,7 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,24 +84,7 @@ func (r *run) handBackText() (string, bool) {
 		a := r.answer()
 		return a, strings.TrimSpace(a) != ""
 	}
-	f, err := openNoFollow(filepath.Join(r.d.StateDir, prFile))
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			r.d.Log.Warn("reading pr.md for the hand-back failed", "err", r.redact(err.Error()))
-		}
-		return "", false
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		r.d.Log.Warn("pr.md is not a regular file; not reading a hand-back from it")
-		return "", false
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxAnswerRead))
-	if err != nil {
-		r.d.Log.Warn("reading pr.md for the hand-back failed", "err", r.redact(err.Error()))
-		return "", false
-	}
-	return agent.Redact(string(data), r.secretList()), true
+	return r.agentPRFile()
 }
 
 // writeGateHandBack writes the hand-back a first run owes when the check gate's

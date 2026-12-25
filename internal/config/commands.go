@@ -12,21 +12,24 @@ import (
 // (docs/command-lists): each of the six commands is a list of lines run in
 // sequence, stopping at the first failure, where version 1 wrote one string.
 // The two versions read the same field — the joined text (F6) — so every reader
-// below this decoder is unchanged, and the join is R1's.
+// below this decoder is unchanged, and the join is R1's. preflight is the
+// exception: it stays a list (docs/preflight/spec.md).
 
-// commandKeys are the six keys of a commands: block whose value is a command:
-// a string at version 1, a list of lines at version 2 (R2).
+// commandKeys are the keys of a commands: block whose value is a command: a
+// string at version 1, a list of lines at version 2 (R2). preflight is version
+// 2 only.
 var commandKeys = map[string]bool{
 	"build": true, "test": true, "lint": true, "fix": true, "render": true, "probe": true,
+	"preflight": true,
 }
 
-// commandsKeys is every key the block accepts: the six commands, and the two
+// commandsKeys is every key the block accepts: the commands, and the two
 // keys whose shapes did not change (rerun_failed, reports). UnmarshalYAML
 // refuses the rest by hand, because a type with an unmarshaler opts out of the
 // strict decoder's KnownFields (R2, Rigor's precedent).
 var commandsKeys = map[string]bool{
 	"build": true, "test": true, "lint": true, "fix": true, "render": true, "probe": true,
-	"rerun_failed": true, "reports": true,
+	"preflight": true, "rerun_failed": true, "reports": true,
 }
 
 // commandsType and rerunFailedType are the blocks' own type names, for the
@@ -67,6 +70,7 @@ type commandsWire struct {
 	Fix         commandValue `yaml:"fix"`
 	Render      commandValue `yaml:"render"`
 	Probe       commandValue `yaml:"probe"`
+	Preflight   commandValue `yaml:"preflight"`
 	RerunFailed *RerunFailed `yaml:"rerun_failed"`
 	Reports     []string     `yaml:"reports"`
 }
@@ -110,6 +114,8 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 		return err
 	}
 	c.RerunFailed, c.Reports = w.RerunFailed, w.Reports
+	// Never joined: each item runs as its own `sh -c`.
+	c.Preflight = w.Preflight.items
 	for _, e := range []struct {
 		key string
 		v   commandValue
@@ -166,6 +172,9 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 // version 2, or the one string at version 1 (R1, F7). It is what the ./script
 // check reads, since the joined text's first word is only the first item's.
 func (c Commands) Items(key string) []string {
+	if key == "preflight" {
+		return c.Preflight
+	}
 	if items, ok := c.items[key]; ok {
 		return items
 	}
@@ -309,7 +318,7 @@ func commandsTreeProblems(data []byte, version int) []Problem {
 	return ps
 }
 
-// commandShapeProblems is the six-key half of commandsTreeProblems: each
+// commandShapeProblems is the command-key half of commandsTreeProblems: each
 // command key the block writes, judged against the version that reads it.
 func commandShapeProblems(path string, cmds *yaml.Node, version int) []Problem {
 	if cmds == nil {
@@ -326,6 +335,8 @@ func commandShapeProblems(path string, cmds *yaml.Node, version int) []Problem {
 		}
 		v := deref(cmds.Content[i+1])
 		switch {
+		case version < 2 && k.Value == "preflight":
+			ps = append(ps, Problem{Path: path + "." + k.Value, Message: "needs version: 2"})
 		case version >= 2 && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str":
 			ps = append(ps, Problem{Path: path + "." + k.Value, Message: "must be a list of lines: write " + k.Value + ": [make]"})
 		case version < 2 && v.Kind == yaml.SequenceNode:
