@@ -392,7 +392,7 @@ func TestNoTerminalPoolAddPublishesTheWaitingNamedMember(t *testing.T) {
 	}
 }
 
-// `pool add` publishes the node's own list plus the members it names (D5094):
+// `pool add` publishes the node's own list plus the members it names (D5114):
 // another one waiting in the file stays out, and one only the node has stays in.
 func TestNoTerminalPoolAddPublishesOnlyTheNamedMember(t *testing.T) {
 	const creds = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n  - { name: c, type: claude-oauth }\n"

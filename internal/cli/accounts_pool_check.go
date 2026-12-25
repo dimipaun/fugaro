@@ -20,7 +20,7 @@ import (
 )
 
 // publishRefusal asks the policy stage's own plan about doc, the config a
-// command is about to write at path, and only reads (D5092). err is why that
+// command is about to write at path, and only reads (D5112). err is why that
 // publish would be refused; nil too where nothing would be published. newer
 // says the published node has moved past the file, which a publish asks about
 // rather than refuses.
@@ -90,7 +90,7 @@ func strandedToken(err error) string {
 
 // poolEditRefusal refuses a pool edit whose publish would be refused, unless
 // the config before it is refused too: one with two problems is repaired one
-// command at a time (D5092). A newer node is the publish's own question: a pool
+// command at a time (D5112). A newer node is the publish's own question: a pool
 // edit deletes nothing.
 func poolEditRefusal(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) error {
 	_, err := publishRefusal(ctx, cmd, e.Path, e.New)

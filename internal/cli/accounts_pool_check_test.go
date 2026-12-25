@@ -109,7 +109,7 @@ func poolCheckNodePool(t *testing.T, r *addRig, credentials []string, members ..
 
 // TestAccountsRmDeletesNothingThePublishWouldRefuse: the delete cannot be
 // undone, so a removal whose publish is refused leaves the bundle, the file and
-// the secret as they were (D5092).
+// the secret as they were (D5112).
 func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 	for _, tc := range []struct {
 		name, local string
@@ -421,7 +421,7 @@ func poolCheckRefused(t *testing.T, r *addRig, args ...string) string {
 const poolCheckDropHint = "to drop the account itself, run `fugaro accounts rm "
 
 // TestPoolSetRefusesToStrandAToken: a list whose publish would be refused is
-// not saved (D5092), and the way out it names works as printed.
+// not saved (D5112), and the way out it names works as printed.
 func TestPoolSetRefusesToStrandAToken(t *testing.T) {
 	typed(t)
 	r := newAddRigWith(t, poolCheckLocal)

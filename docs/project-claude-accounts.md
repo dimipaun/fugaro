@@ -665,7 +665,7 @@ pools:
 
 `fugaro accounts pool add <name> <member>...` **adds** the members the pool lacks, in the order given,
 and creates a pool that does not exist; `fugaro accounts pool set <name> <member>...` replaces the
-**whole list** of one that does (D5090). On `add`, `--strategy failover|round-robin` says how the list
+**whole list** of one that does (D5110). On `add`, `--strategy failover|round-robin` says how the list
 is walked, and a new pool with no strategy is `failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
 named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run

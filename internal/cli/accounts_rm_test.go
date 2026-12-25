@@ -235,7 +235,7 @@ func TestAccountsRmTakesTheTypedEntryWithTheAccount(t *testing.T) {
 }
 
 // TestAccountsRmDropsTheMemberFromAPoolThatKeepsOthers: every pool that keeps
-// another member loses the account and nothing else (D5093), in the file and on
+// another member loses the account and nothing else (D5113), in the file and on
 // the node, and only a pool the account empties is recorded as removed.
 func TestAccountsRmDropsTheMemberFromAPoolThatKeepsOthers(t *testing.T) {
 	typed(t) // the publish loosens, so it needs a terminal (D4845)

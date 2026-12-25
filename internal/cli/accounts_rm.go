@@ -173,7 +173,7 @@ type accountsRmPlan struct {
 	// Empty for a run that removes no typed entry.
 	pools []string
 	// kept is the pools that lose this entry and keep another member, each with
-	// the members it keeps (D5093). They stay declared, so they are in no record
+	// the members it keeps (D5113). They stay declared, so they are in no record
 	// and a craft whose access names one is left alone.
 	kept []config.Pool
 }
@@ -519,7 +519,7 @@ func accountsRmTyped(lc *localcfg.Config, name string) bool {
 // accountsRmPoolMember answers what this account's typed entry going away does
 // to the pools that list it: a pool it was the whole of goes with it, and one
 // that keeps another member loses every occurrence of it and keeps the order of
-// the rest (D5093). A pool left listing a member no block defines is the file
+// the rest (D5113). A pool left listing a member no block defines is the file
 // this config's own loader refuses. Whether the published table can do without
 // what goes is the publish's question (accountsRmPublishable).
 //
@@ -543,7 +543,7 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) (gone []string, kept
 // accountsRmPublishable refuses a removal whose publish would be refused, while
 // the bundle entry, the config and the secret are all still there: the delete
 // cannot be undone, so what the publish would say after it is asked first
-// (D5092). A node newer than the file is refused too, since that publish
+// (D5112). A node newer than the file is refused too, since that publish
 // re-seeds the file instead of publishing the removal.
 //
 // The pools only the node holds are asked about even where the publish passes:

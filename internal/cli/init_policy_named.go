@@ -259,7 +259,7 @@ type namedPool struct {
 // into takes the stated fields as written, so that one already waiting in the
 // file goes too. Added members join the list of node, the document before the
 // merge: the file's own list may hold others that wait, and lack one only the
-// node has (D5094). A written pool the merge could not carry (the node does not
+// node has (D5114). A written pool the merge could not carry (the node does not
 // hold it, the file already did) is an error: publishing the rest would read
 // as success.
 func (n *namedPool) into(node, merged, now map[string]any) error {

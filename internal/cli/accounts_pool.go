@@ -31,7 +31,7 @@ import (
 // grant, exactly as a credential is (F12, D1628).
 //
 // `ls` reads, `add` adds members and says who the pool is served to, `set`
-// replaces the whole list (D5090), `rm` removes the pool. A shared pool
+// replaces the whole list (D5110), `rm` removes the pool. A shared pool
 // lives in the installation's config: the local file or, for `ls` on a machine
 // with none, the published copy. A person's own pools are read and written at the
 // credentials service, and the figures of `ls --json` are read from the project's

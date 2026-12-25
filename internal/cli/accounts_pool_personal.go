@@ -14,7 +14,7 @@
 //
 //   - `fugaro accounts pool add NAME [--rule R] [MEMBER...]` records
 //     the pool — its rule and the members to add to the ones it walks — and
-//     `fugaro accounts pool set NAME MEMBER...` replaces them (D5091);
+//     `fugaro accounts pool set NAME MEMBER...` replaces them (D5111);
 //   - `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing) stores the token you
 //     paste in YOUR OWN container through the intake and adds it to the pool.
 //
