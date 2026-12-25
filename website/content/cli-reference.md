@@ -1062,8 +1062,12 @@ installation on its absence.
 
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
-account. A key credential's provider-key--<provider> entry stays: the provider
+account or when the policy without it could not be published. A key credential's provider-key--<provider> entry stays: the provider
 is still declared.
+
+The account leaves every shared pool that lists it. A pool with other members
+keeps them, in their order; a pool it was the only member of is removed, and a
+craft whose access named that pool is cleared.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret

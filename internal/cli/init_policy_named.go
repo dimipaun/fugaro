@@ -294,7 +294,8 @@ func (n *namedPool) into(node, merged, now map[string]any) error {
 			}
 		}
 		if len(n.adds) > 0 {
-			members, _ := jsonList(find(node, path)["members"])
+			held := find(node, path)
+			members, _ := jsonList(held["members"])
 			members = slices.Clone(members)
 			for _, m := range n.adds {
 				if !slices.Contains(members, any(m)) {
@@ -302,6 +303,11 @@ func (n *namedPool) into(node, merged, now map[string]any) error {
 				}
 			}
 			have["members"] = members
+			// The file may be new to the pool and state no strategy, which the
+			// merge reads as one taken away.
+			if s, ok := held["strategy"]; ok && !slices.Contains(n.keys, "strategy") {
+				have["strategy"] = s
+			}
 		}
 	}
 	return nil

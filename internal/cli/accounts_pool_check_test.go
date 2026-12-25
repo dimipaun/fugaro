@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,11 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 		{name: "the database's mark cannot be read", local: poolCheckRouted,
 			world: func(t *testing.T, r *addRig) { r.db.DenyRead(budget.PathMark) },
 			want:  []string{"budget database unreadable: "}},
+		{name: "the database's mark cannot be read in an outage", local: poolCheckRouted,
+			world: func(t *testing.T, r *addRig) {
+				r.db.RefusePath(budget.PathMark, http.StatusInternalServerError, "INTERNAL", "", "backend error")
+			},
+			want: []string{"budget database unreadable: "}},
 		{name: "a refused publish is said before a live run", local: poolCheckRouted,
 			world: func(t *testing.T, r *addRig) { accountsRmSeedRun(t, r, "run-1", "team-a") },
 			want:  []string{`the source names the pool "paid"`}},
@@ -148,6 +154,9 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 				poolCheckNodePool(t, r, nil, "team-a", "team-b")
 			},
 			want: []string{"pools.theirs also lists team-a, which this config does not define: run this from the config that does"}},
+		{name: "an account only the node types, in no pool", local: poolCheckLocal,
+			world: func(t *testing.T, r *addRig) { poolCheckUntype(t, r) },
+			want:  []string{"this config has no credentials entry for team-a: run this from the config that does"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			typed(t)
@@ -388,4 +397,139 @@ func poolCheckAsk(t *testing.T, r *addRig, doc string) (bool, error) {
 	cmd.SetContext(t.Context())
 	cmd.SetIn(strings.NewReader(""))
 	return publishRefusal(t.Context(), cmd, r.cfg, []byte(doc))
+}
+
+// poolCheckRefused runs a pool command the publish would refuse and answers the
+// refusal: the file is as it was, at a terminal and in an agent's session.
+func poolCheckRefused(t *testing.T, r *addRig, args ...string) string {
+	t.Helper()
+	file := readFileString(t, r.cfg)
+	args = append([]string{"accounts", "pool"}, args...)
+	out, errOut, err := executeStdin(t, "", append(args, "--shared")...)
+	if got := readFileString(t, r.cfg); got != file {
+		t.Errorf("%v changed the file:\n%s", args, got)
+	}
+	if err == nil {
+		t.Fatalf("%v was not refused:\n%s%s", args, out, errOut)
+	}
+	if n := strings.Count(err.Error(), "nothing was written"); n != 1 {
+		t.Errorf("the refusal says %d times that nothing was written: %v", n, err)
+	}
+	return err.Error()
+}
+
+const poolCheckDropHint = "to drop the account itself, run `fugaro accounts rm "
+
+// TestPoolSetRefusesToStrandAToken: a list whose publish would be refused is
+// not saved (D5092), and the way out it names works as printed.
+func TestPoolSetRefusesToStrandAToken(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal)
+	r.add(t, "team-a")
+
+	why := poolCheckRefused(t, r, "set", "paid", "team-b")
+
+	if !strings.Contains(why, "team-a is in no pool: put it in a pool") || !strings.Contains(why, poolCheckDropHint+"team-a`") {
+		t.Fatalf("the refusal does not name the token and both ways out: %s", why)
+	}
+	r.rm(t, "team-a")
+	if p, _ := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !slices.Equal(p.Members, []string{"team-b"}) {
+		t.Errorf("the published members are %v, want [team-b]", p.Members)
+	}
+}
+
+// TestPoolSetNamesNoRemovalThatIsRefused: dropping the only member of a routed
+// pool is refused to `accounts rm` too, so the refusal does not send there.
+func TestPoolSetNamesNoRemovalThatIsRefused(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckRouted)
+
+	why := poolCheckRefused(t, r, "set", "paid", "team-b")
+
+	if !strings.Contains(why, "team-a is in no pool") || strings.Contains(why, "accounts rm") {
+		t.Errorf("the refusal names a removal that is refused: %s", why)
+	}
+}
+
+// TestPoolSetRefusesToStrandATokenInAnAgentSession: a session may write a
+// shared pool (D3425), so the check judges its edit and not the published keys.
+func TestPoolSetRefusesToStrandATokenInAnAgentSession(t *testing.T) {
+	r := newAddRigWith(t, poolCheckLocal)
+	t.Setenv("CLAUDECODE", "1")
+	for _, args := range [][]string{{"set", "paid", "team-b"}, {"rm", "rest"}} {
+		if why := poolCheckRefused(t, r, args...); !strings.Contains(why, "is in no pool") {
+			t.Errorf("%v: the refusal does not name the token: %s", args, why)
+		}
+	}
+}
+
+// TestPoolRmRefusesARoutedPool: a pool the table names, and a token's only
+// pool, are not taken out of the file.
+func TestPoolRmRefusesARoutedPool(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal+`  - name: spare
+    owner: test@example.com
+    members:
+      - team-a
+      - team-b
+`)
+	if why := poolCheckRefused(t, r, "rm", "paid"); !strings.Contains(why, `the source names the pool "paid"`) || strings.Contains(why, "accounts rm") {
+		t.Errorf("the refusal does not name the routed pool alone: %s", why)
+	}
+	if why := poolCheckRefused(t, r, "rm", "rest"); !strings.Contains(why, "team-c is in no pool") || !strings.Contains(why, poolCheckDropHint+"team-c`") {
+		t.Errorf("the refusal does not name the stranded token and its removal: %s", why)
+	}
+}
+
+// TestPoolAddRefusesToStrandAToken: a pool only the node holds is replaced by
+// the file's new one, so a token it alone listed would be left in no pool.
+func TestPoolAddRefusesToStrandAToken(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal)
+	r.add(t, "team-a")
+	poolCheckNodePool(t, r, []string{"team-z"}, "team-a", "team-z")
+
+	why := poolCheckRefused(t, r, "add", "theirs", "team-a")
+
+	if !strings.Contains(why, "team-z is in no pool") || strings.Contains(why, "accounts rm") {
+		t.Errorf("the refusal does not name the token alone: %s", why)
+	}
+}
+
+// TestPoolEditRepairsOneProblemAtATime: an edit of a config the publish already
+// refuses is saved, or one with two problems could never be repaired.
+func TestPoolEditRepairsOneProblemAtATime(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal)
+	poolCheckDrop(t, r, "paid", "team-b")
+	poolCheckDrop(t, r, "rest", "team-b")
+
+	out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "rest", "team-c", "--shared")
+	if err == nil || !strings.Contains(out+errOut, "team-a is in no pool") {
+		t.Errorf("the publish does not name what is still wrong: %v\n%s%s", err, out, errOut)
+	}
+	if p, _ := accountsPoolOf(r.addLocal(t), "rest"); !slices.Equal(p.Members, []string{"team-b", "team-c"}) {
+		t.Fatalf("the first repair was not saved: %v", p.Members)
+	}
+
+	if out, errOut, err := executeStdin(t, "", "accounts", "pool", "add", "paid", "team-a", "--shared"); err != nil {
+		t.Fatalf("the second repair: %v\n%s%s", err, out, errOut)
+	}
+	if p, _ := accountsPoolOf(&localcfg.Config{Pools: r.policy(t).CraftPools}, "paid"); !slices.Equal(p.Members, []string{"team-b", "team-a"}) {
+		t.Errorf("the published members are %v, want both", p.Members)
+	}
+}
+
+// TestPoolEditIsSavedWhenTheDatabaseIsUnreadable: a read that fails refuses the
+// config before the edit as well, and a pool edit deletes nothing.
+func TestPoolEditIsSavedWhenTheDatabaseIsUnreadable(t *testing.T) {
+	typed(t)
+	r := newAddRigWith(t, poolCheckLocal)
+	r.db.DenyRead(budget.PathMark)
+
+	_, _, _ = executeStdin(t, "", "accounts", "pool", "set", "paid", "team-b", "team-a", "--shared")
+
+	if p, _ := accountsPoolOf(r.addLocal(t), "paid"); !slices.Equal(p.Members, []string{"team-b", "team-a"}) {
+		t.Errorf("the edit was not saved: %v", p.Members)
+	}
 }

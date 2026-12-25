@@ -88,8 +88,12 @@ installation on its absence.
 
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
-account. A key credential's provider-key--<provider> entry stays: the provider
+account or when the policy without it could not be published. A key credential's provider-key--<provider> entry stays: the provider
 is still declared.
+
+The account leaves every shared pool that lists it. A pool with other members
+keeps them, in their order; a pool it was the only member of is removed, and a
+craft whose access named that pool is cleared.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret
@@ -551,6 +555,10 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg
 	switch {
 	case why != "":
 		return userErr("nothing was written: %s", why)
+	case err != nil && strandedToken(err) == name:
+		// Only the node types it, and `pool add` takes no member this config
+		// does not type.
+		return userErr("nothing was written: this config has no credentials entry for %s: run this from the config that does", pluginwire.Printable(name))
 	case err != nil:
 		return err
 	case unread != nil:

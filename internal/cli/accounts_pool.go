@@ -772,8 +772,8 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 		return userErr("%s", ps[0].Message)
 	}
 	// And the rule no reader of a pool holds, because a pool an earlier release
-	// wrote may already break it: this command is the one door a NEW member list
-	// comes through, so it is the door that refuses to write a crossing
+	// wrote may already break it: `pool add` and `pool set` are the doors a NEW
+	// member list comes through, so they refuse to write a crossing
 	// (config.ValidatePoolPaths, D1668). It judges the pool being written and not
 	// the block it lands in: a pool 0.25.0 already wrote stays exactly as it is —
 	// the split that converges it is MC21's — and a refusal over the whole block
@@ -1051,8 +1051,8 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	}, key, nil)
 }
 
-// accountsPoolWrite is the write every pool command makes: the edit, then the
-// after-write hook.
+// accountsPoolWrite is the write every pool command makes: the publish's own
+// check, the edit, then the after-write hook.
 //
 // The pools' own unconditional fence is gone (D3425 as amended, AG3): §A's row
 // for `accounts pool` is "which credential spends", and D3425 keeps only a
@@ -1060,6 +1060,9 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 // accounts a run may walk — every one of them is an account this config
 // already declares — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string, named *namedPool) error {
+	if err := poolEditRefusal(cmd.Context(), cmd, lc, e); err != nil {
+		return err
+	}
 	e.AgentWrite = true
 	// The aim is the accounts doors' own answer and not a reading of the path:
 	// the pool commands take neither --config nor --project (settingsSelection),
