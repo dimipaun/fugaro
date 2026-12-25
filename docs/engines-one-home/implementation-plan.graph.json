@@ -21,6 +21,7 @@
           "internal/cli/craft_effort_e2e_test.go",
           "internal/cli/engines_end_to_end_test.go",
           "internal/cli/noprompt_harness_test.go",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
           "website/content/cli-reference.md"
         ]
       }
@@ -97,7 +98,10 @@
           "schemas/project-repos.schema.json",
           "schemas/settings.schema.json",
           "docs/repo-settings.md",
-          "internal/cli/docs_engines_test.go"
+          "internal/cli/docs_engines_test.go",
+          "internal/cli/engines_end_to_end_test.go",
+          "internal/cli/settings_read.go",
+          "internal/settings/registry_test.go"
         ]
       }
     },
@@ -113,6 +117,7 @@
         "paths": [
           "docs/multi-model.md",
           "docs/engines/README.md",
+          "docs/engines/wire.md",
           "internal/cli/docs_engines_one_home_test.go"
         ]
       }
@@ -134,7 +139,9 @@
           "internal/config/lifted.go",
           "scripts/live-checks/check-912-lift-refusal_test.sh",
           "internal/cli/root.go",
-          "internal/cli/report_exempt.go"
+          "internal/cli/report_exempt.go",
+          "internal/config/lifted_test.go",
+          "schemas/settings.schema.json"
         ]
       }
     },
@@ -172,6 +179,11 @@
       "task": "T4",
       "needs": "T1",
       "reason": "T4 deletes LayerDefaults.Engines, which T1's writers are the last users of"
+    },
+    {
+      "task": "T4",
+      "needs": "T6",
+      "reason": "one file: schemas/settings.schema.json carries T6's lifted-row text"
     },
     {
       "task": "E1",
