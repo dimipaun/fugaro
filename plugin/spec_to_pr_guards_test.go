@@ -7,8 +7,8 @@ import (
 
 // TestSpecToPRKeepsItsGuards: the skill's text is the whole mechanism, so a
 // reword that drops one of these sentences removes the guard with no other
-// test failing. Each is pinned whole: a label with its rule reworded under it
-// is the same loss.
+// test failing. Each is pinned with its rule: a label with the rule reworded
+// under it is the same loss.
 func TestSpecToPRKeepsItsGuards(t *testing.T) {
 	const reviewPath = "plugin/skills/spec-to-pr/reference/review.md"
 	for _, g := range []struct{ path, text string }{
@@ -18,7 +18,9 @@ func TestSpecToPRKeepsItsGuards(t *testing.T) {
 		{specToPRSkillPath, "**The user decides.** Every finding that needs a human becomes a decision asked with `AskUserQuestion`, never free text and never settled silently."},
 		{specToPRSkillPath, "**Where it disagrees with `spec.md`, it wins**"},
 		{specToPRSkillPath, "### 7. Review and fix, at most three rounds"},
-		{specToPRSkillPath, "Exit when a round returns no Wrong, Missing or Unordered finding, or after round three"},
+		{specToPRSkillPath, "Exit when a round returns no Wrong, Missing or Unordered finding, or after round three; whatever is still open goes in the pull request under **Open items**."},
+		{specToPRSkillPath, "**Show the user a short summary and wait for approval before writing the plan.**"},
+		{reviewPath, "never a diff against the last round, and never by the agent that wrote them"},
 		{reviewPath, "A round of fixes adds no scope: a finding that needs a new behaviour or a product decision is reported to the user, not fixed."},
 		{reviewPath, "Stop when a round returns no Wrong, Missing or Unordered finding, or after round three."},
 		{reviewPath, "Do not start a fourth round."},

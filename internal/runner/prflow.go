@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -623,6 +624,13 @@ func (r *run) waitsOnFooter() string {
 // reads as structure or HTML are dropped. It is clipped at maxStatusText.
 func inlineText(s string) string {
 	return clippedInlineText(s, maxStatusText)
+}
+
+// reasonText is a run's reason for its report: inlineText, since a reason can
+// carry a test's name or an agent's words, but whole, since the report is where
+// a long one is read.
+func reasonText(s string) string {
+	return clippedInlineText(s, math.MaxInt)
 }
 
 // clippedInlineText is inlineText clipped at limit runes.
@@ -1395,7 +1403,7 @@ func (r *run) binariesPart() string {
 	}
 	paths := make([]string, len(shown))
 	for i, p := range shown {
-		paths[i] = inlineText(p)
+		paths[i] = inlineText(r.redact(p))
 	}
 	out := fmt.Sprintf("binaries: %d admitted (%s", len(r.binariesAdmitted), strings.Join(paths, ", "))
 	if more > 0 {
@@ -1415,6 +1423,7 @@ func (r *run) updated(label string) string {
 // than "Running" (governanceHalt writes the section before the stage ends).
 func (r *run) runningSection(stage string, during bool) string {
 	records, _ := verify.Records(r.d.StateDir)
+	records = r.redactRecords(records) // before a test's name is escaped: an escaped secret no longer matches
 	head := "**Running**"
 	switch {
 	case r.haltValue() != nil:
@@ -1464,7 +1473,7 @@ func (r *run) pushedPart(records []verify.Record) string {
 // run that held more than one review level lists each level's verdict and the
 // head it approved (levelsPart, D727).
 func (r *run) finalSection(ready bool, reason string, records []verify.Record) string {
-	head, why := "**Draft**", inlineText(reason)
+	head, why := "**Draft**", inlineText(r.redact(reason)) // redacted first: an escaped secret no longer matches
 	switch {
 	case ready:
 		head, why = "**Ready for review**", ""

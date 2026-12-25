@@ -305,6 +305,8 @@ func filledMessages() []laconicMessage {
 	r := &initRun{o: &initOptions{door: "update"}}
 	return []laconicMessage{
 		{where: "internal/cli", name: "accessStale", text: fmt.Sprintf(accessStale, "operators list", "a@example.com", "b@example.com")},
+		{where: "internal/cli", name: "accessOutage", text: fmt.Sprintf(accessOutage, "operators and admins")},
+		{where: "internal/cli", name: "accessAllLocal", text: fmt.Sprintf(accessUnread+accessAllLocal, "exit status 1", "operators and admins")},
 		{where: "internal/cli", name: "accessNeverHeld", text: fmt.Sprintf(accessNeverHeld, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessLeftOut", text: fmt.Sprintf(accessLeftOut, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessDropped", text: fmt.Sprintf(accessDropped, "a@example.com", "operator")},

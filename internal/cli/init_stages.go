@@ -79,9 +79,10 @@ type initEngine struct {
 	declined   map[string]bool // repositories the user was asked about and did not type
 	admins     []string        // the GCP project's owners and editors, read once for the review (init_review.go)
 	adminsRead bool
-	fpChecked  string // "", "yes" or "no": the Firebase project's verification, once
-	defaulted  string // the member a new config's launchers and operators defaulted to (init_members.go)
-	newMachine string // set when the installation stage wrote a new machine's config from an existing installation instead of applying
+	fpChecked  string          // "", "yes" or "no": the Firebase project's verification, once
+	defaulted  string          // the member a new config's launchers and operators defaulted to (init_members.go)
+	accessSaid map[string]bool // the access lines already on the screen (accessOnScreen)
+	newMachine string          // set when the installation stage wrote a new machine's config from an existing installation instead of applying
 	// rootCovered is the images edge's answer, memoized: whether this run's own
 	// installation-root inputs are already covered by the fingerprint the
 	// installation's last converged run stored (installationRootCovered,
@@ -722,7 +723,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.guardCatalogEntries(ctx)
 	e.announceAlreadySetUp()
 	stages := initStages(e)
-	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen}
+	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen, access: e.accessOnScreen}
 	e.gateEarly(ctx)
 	// The repository this run is about to onboard joins the local config
 	// before the first stage plans, so the installation stage's own apply

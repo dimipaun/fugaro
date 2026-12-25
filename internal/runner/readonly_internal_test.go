@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
@@ -336,5 +337,20 @@ func TestUnreadableStartStopsAtBootstrap(t *testing.T) {
 	g.r.spec.WriteReadonly = true
 	if g.r.guardCoversStart() {
 		t.Fatal("--write-readonly run stopped")
+	}
+}
+
+// Each line escapes the names it prints, and an escaped secret is one no later
+// redaction matches.
+func TestAPathsSecretIsRedactedBeforeItIsEscaped(t *testing.T) {
+	const secret = "path_secret_value_1234"
+	r := &run{rec: &runstore.Record{ReadonlyRestored: []string{"docs/" + secret}}, binariesAdmitted: []string{"public/" + secret}}
+	r.addSecret(secret)
+	it := []backlog.Item{{ID: "20261120-01", Title: "/" + secret}}
+	r.promote = &promotePass{closed: it, kept: it}
+	for _, line := range []string{r.readonlyFooter(), r.binariesPart(), r.promotePart()} {
+		if strings.Contains(strings.ReplaceAll(line, "\\", ""), secret) || !strings.Contains(line, "/REDACTED") {
+			t.Errorf("want the secret redacted: %q", line)
+		}
 	}
 }

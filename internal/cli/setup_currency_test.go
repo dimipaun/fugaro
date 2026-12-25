@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -199,6 +201,77 @@ func TestSetupScreenNamesWhoElseGetsAccess(t *testing.T) {
 	}
 	if strings.Contains(got, "Review:") || strings.Contains(got, "access as operators") {
 		t.Errorf("the screen shows more than the others:\n%s", got)
+	}
+}
+
+// A setup rerun after a billing pause is over a project this run did not
+// create and nothing marks yet: owner() answers not owned, so the review is
+// never shown — and who else gets access, with the domain warning, must reach
+// the person anyway (init_review.go, runCovers).
+func TestSetupResumeNamesWhoElseGetsAccessWithoutAReview(t *testing.T) {
+	r := forgetRig(t)
+	fakeTerminal(t)
+	noAgentSession(t)
+	e := rigEngine(t, r, &initOptions{door: setupDoor.name, operatorsChanged: true, adminsChanged: true})
+	e.spec.Launchers = []string{"user:me@example.com"}
+	e.spec.Operators = []string{"user:me@example.com", "user:other@example.com", "domain:example.com"}
+	e.defaulted, e.adminsRead = "user:me@example.com", true
+	out := &syncBuf{}
+	e.r.w = out
+	e.r.rep = report.New(report.Options{Out: out, Getenv: func(string) string { return "" }, NoColor: true, Sink: &fakeSink{}})
+	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen, access: e.accessOnScreen}
+	if why, owned := e.owner(t.Context()); owned {
+		t.Fatalf("the rig's project is owned (%s): the test needs one nothing marks", why)
+	}
+	covered, err := e.r.runCovers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if covered {
+		t.Fatalf("a project this run does not own was covered:\n%s", out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "access as admins: user:other@example.com, domain:example.com\n") || !strings.Contains(got, "WARNING: admins lists domain:example.com") {
+		t.Errorf("the screen does not name the others or warn of the domain:\n%s", got)
+	}
+	if strings.Contains(got, "Review:") || strings.Contains(got, "access as operators") {
+		t.Errorf("the screen shows more than the others:\n%s", got)
+	}
+}
+
+// A plan the review does not cover may be a run's first step, and hold the
+// domain grant itself: the access lines come before its banner, once a run.
+func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
+	grant := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Type: "google_project_iam_member", Change: tf.Change{Actions: []string{"create"}, After: map[string]any{"member": "user:node@example.com"}}}}}
+	for name, tc := range map[string]struct {
+		owned bool
+		plan  *tf.Plan
+	}{"not owned": {}, "owned": {owned: true}, "a grant only the node holds": {plan: grant}} {
+		t.Run(name, func(t *testing.T) {
+			fakeTerminal(t)
+			noAgentSession(t)
+			tr := newTeeRun(t, setupDoor.name)
+			tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
+			tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
+			tr.r.accessHeldRead = tc.plan != nil
+			e := &initEngine{r: tr.r, lc: &localcfg.Config{Name: initProjectName}, defaulted: "user:me@example.com", spec: infra.InstallationSpec{RunsBucket: initRunsBucket, StateBucket: initStateBucket,
+				Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com", "domain:example.com"}}, adminsRead: true}
+			tr.r.review = &runReview{cover: e.cover, screen: e.reviewScreen, access: e.accessOnScreen,
+				owner: func(context.Context) (string, bool) { return "the test's", tc.owned }}
+			tr.open(t)
+			if err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review"); err != nil {
+				t.Fatal(err)
+			}
+			if covered, err := tr.r.runCovers(); err != nil || covered != tc.owned {
+				t.Fatalf("covered %v, err %v", covered, err)
+			}
+			got := tr.screen.String()
+			for _, want := range []string{"access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"} {
+				if at := strings.Index(got, want); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, want) != 1 {
+					t.Errorf("want %q once, before the step's banner:\n%s", want, got)
+				}
+			}
+		})
 	}
 }
 

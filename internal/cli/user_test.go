@@ -233,6 +233,30 @@ func TestUserAddWritesAdmin(t *testing.T) {
 	r.noCloudWrites(t)
 }
 
+// TestUserAddNamesTheGrantWhereARosterDecides: with a roster the update applies
+// no person this config alone lists, so add does not say it will.
+func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, set := range map[string]func(*gcpfake.RTDB){
+		"a roster":         func(*gcpfake.RTDB) {},
+		"one that refuses": func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			set(db)
+			out, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`, which replaces their role there"
+			if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") {
+				t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
+			}
+		})
+	}
+}
+
 // TestUserAddDoesNotPersistRegion: --region addresses this invocation, and the
 // config this command writes is the one on disk — the selection's copy has the
 // flag applied to it (selectProject → announce → localcfg.Config.Override), so
@@ -411,7 +435,7 @@ func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
 		t.Errorf("the command leaves the operators to this config: %v", err)
 	}
 	roster = true
-	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run fugaro update first") {
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run `"+selfCommand()+" update --project aurora` first") {
 		t.Errorf("with a grants node the update alone settles it: %v", err)
 	}
 }
@@ -426,6 +450,7 @@ func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
 	}{
 		"its own database": {func(*gcpfake.RTDB) {}, true},
 		"an outage":        {func(db *gcpfake.RTDB) { db.Close() }, true},
+		"one that refuses": {func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) }, true},
 		"another installation's": {func(db *gcpfake.RTDB) {
 			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1})
 		}, false},
@@ -434,16 +459,46 @@ func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
 			noAgentSession(t)
 			r, db := accessRig(t, []string{root}, []string{root}, []string{root, other}, []string{root})
 			tc.set(db)
-			path := r.cfg
-			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator", "--config", path)
+			// $FUGARO_CONFIG selects the rig's config, which is not the project's
+			// default file: --project would settle another.
+			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
 			if err == nil {
 				t.Fatal("a stale list was edited")
 			}
-			if got := strings.Contains(err.Error(), "run fugaro update first"); got != tc.first {
+			update := "`" + selfCommand() + " update --config " + shellword.Quote(r.cfg)
+			if got := strings.Contains(err.Error(), "run "+update+"` first"); got != tc.first {
 				t.Errorf("the update alone is named: %v, want %v: %v", got, tc.first, err)
 			}
-			if !tc.first && !strings.Contains(err.Error(), " update --config "+shellword.Quote(path)+" --operator ") {
+			if !tc.first && !strings.Contains(err.Error(), "Run "+update+" --operator ") {
 				t.Errorf("the command does not name this config: %v", err)
+			}
+		})
+	}
+}
+
+// TestUpdateReadsRosterAsksTheOwnershipQuestion: a config that names no Firebase
+// project, or another one's unmarked database, has an update that applies this
+// machine's lists.
+func TestUpdateReadsRosterAsksTheOwnershipQuestion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		firebase string
+		marked   bool
+		want     bool
+	}{
+		"its own project":            {initProject, true, true},
+		"no firebase_project":        {"", true, false},
+		"a separate one, marked":     {"proj-other", true, true},
+		"a separate one, not marked": {"proj-other", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := gcpfake.NewRTDB(t)
+			if tc.marked {
+				db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+			}
+			lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Budget: &localcfg.Budget{RTDBURL: db.URL, FirebaseProject: tc.firebase}}
+			lc.Endpoints.NoAuth = true
+			if got := updateReadsRoster(t.Context(), lc); got != tc.want {
+				t.Errorf("updateReadsRoster = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -972,7 +1027,7 @@ func TestUserAddWritesWithAHeldDefaultProfile(t *testing.T) {
 	if !slices.Contains(lc.Terraform.Operators, "user:ops2@example.com") {
 		t.Errorf("the file's operators are %v, want the member this command was asked to add:\n%s", lc.Terraform.Operators, all)
 	}
-	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "now an operator") {
+	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "is in this config") {
 		t.Errorf("the command does not say what it did:\n%s", all)
 	}
 }

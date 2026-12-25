@@ -387,6 +387,21 @@ func TestWorkflowChangeSkipsThePushAndSavesTheWork(t *testing.T) {
 	}
 }
 
+// The refusal escapes the file's name, and an escaped secret is one no later
+// redaction matches.
+func TestARefusedFilesSecretIsRedacted(t *testing.T) {
+	const mounted = "mounted_file_value_1234"
+	h := newHarness(t, "", nil)
+	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+mounted, runner.SecretEnvsVar+"=RENAMED_TOKEN")
+	rec := runRefused(t, h, func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "mkdir -p .github/workflows && echo 'on: push' > .github/workflows/"+mounted+".yml && git add -A && git commit -qm 'Add CI'")
+		return implementVerified(t, ctx, req)
+	}, review("ship", 0))
+	if strings.Contains(strings.ReplaceAll(rec.Reason, "\\", ""), mounted) || !strings.Contains(rec.Reason, ".github/workflows/REDACTED.yml") {
+		t.Errorf("reason = %q, want the secret redacted", rec.Reason)
+	}
+}
+
 // A rejection the host sends back (here a large file; the workflow case is
 // caught earlier) is recognised too.
 func TestRefusedPushIsExplainedAndSaved(t *testing.T) {
