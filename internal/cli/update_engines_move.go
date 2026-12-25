@@ -35,7 +35,9 @@ import (
 // defaults.engines and defaults.engine into the repos file, which no publish
 // reads; the policy node is built from the local config alone. The local config
 // is written first and the repos file cut second, so a run that stops between
-// the two holds every engine twice and none nowhere.
+// the two holds every engine twice. The one exception is a file the published
+// layer replaces (own): stopped between that write and the config save, its
+// engines are in the file's backup alone.
 
 var (
 	reposEnginesKey = []string{"defaults", "engines"}
@@ -82,7 +84,9 @@ func readReposEngines(data []byte) reposEngines {
 		return out
 	}
 	defaults := mappingChildNode(doc.Content[0], "defaults")
-	out.noDefaults, out.emptyDefaults = defaults == nil, defaults != nil && len(defaults.Content) == 0
+	// A hand-written `defaults:` with no value is both.
+	out.noDefaults = defaults == nil || defaults.Tag == "!!null"
+	out.emptyDefaults = defaults != nil && len(defaults.Content) == 0
 	for i, b := range []struct {
 		key  string
 		into any
@@ -123,8 +127,9 @@ type enginesMovePlan struct {
 	stale string
 	// backup is the copy of the file made before this run first wrote it.
 	backup string
-	// own: the file is replaced by a published layer that holds no engines,
-	// and the engines moved are this file's.
+	// own: the published layer holds no engines, and the engines moved are
+	// this file's: the file is replaced by that layer, or both blocks are cut
+	// whole, so what is not moved is left in the backup.
 	own bool
 	// noDefaults: the published layer states no defaults.
 	noDefaults bool
@@ -209,6 +214,7 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 				p.found = theirs
 			}
 		case !theirs.found:
+			p.own = true
 		default:
 			// The layer stage's merge conflicts only where the published
 			// side changed the engines since the base, as that merge reads a
@@ -351,6 +357,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		case !p.own:
 		case p.backup != "":
 			line = strings.Replace(line, "stays in the repos file", "is only in the backup", 1)
+			line = strings.Replace(line, "; add one with fugaro routing", "; add one, then fugaro engines set", 1)
 		default:
 			line = strings.Replace(line, "stays in the repos file", "is not moved", 1)
 		}
@@ -368,6 +375,11 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 			r.warn(line)
 			return initflow.Outcome{Warned: true, Detail: line}, nil
 		}
+	}
+	if p.own {
+		// A block cut in part conflicts in the layer's merge with a published
+		// side that holds none of it.
+		mv.cut = [][]string{reposEnginesKey, reposEngineKey}
 	}
 	cut, rendered, cutErr := config.CutLayerKeys(p.src, mv.cut...)
 	if cutErr == nil && p.noDefaults && readReposEngines(cut).emptyDefaults {
@@ -538,6 +550,13 @@ func (s *enginesMoveStage) mergeRefusal(ctx context.Context, next *localcfg.Conf
 	switch {
 	case err != nil:
 		why = strings.TrimPrefix(oneLineCLI(err.Error()), "nothing was published: ")
+		if rest, ok := strings.CutPrefix(why, "the merged project config is invalid: "); ok {
+			return "the merged config is invalid: " + strings.Trim(strings.TrimPrefix(rest, "the project config is not valid: "), `"`), ""
+		}
+		// A rollback would undo the newer document: the fix is the upgrade.
+		if i := strings.Index(why, ": brew upgrade"); i > 0 && strings.Contains(why, errProjectNewer.Error()) {
+			return why[:i], ": brew upgrade dimipaun/tap/fugaro"
+		}
 		if i := strings.LastIndex(why, "; "); i > 0 {
 			why, fix = why[:i], why[i:]
 		}
@@ -668,7 +687,15 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			}
 			if unrouted(model) {
 				stay[name] = true
-				out.named = append(out.named, enginesLine(fmt.Sprintf("engine %s stays in the repos file: no routing entry matches %s", name, model), "; add one with fugaro routing"))
+				// Neither was validated, and the line ends in an instruction.
+				engine, shown := "an engine", "its model"
+				if config.EngineNameRE.MatchString(name) {
+					engine = "engine " + name
+				}
+				if config.ModelIDProblem(model) == "" {
+					shown = model
+				}
+				out.named = append(out.named, enginesLine(engine+" stays in the repos file: no routing entry matches "+shown, "; add one with fugaro routing"))
 				break
 			}
 		}
@@ -718,7 +745,8 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			c.Model = pick3(cat+".model", l.Crafts[cn].Model, p.Crafts[cn].Model, rc.Model)
 			// None of the three was validated: only known values make a
 			// command a person is told to run.
-			switch known := config.EngineNameRE.MatchString(name) && slices.Contains(config.CraftNames, cn) && config.ValidEffort(rc.Effort); {
+			knownCraft := slices.Contains(config.CraftNames, cn)
+			switch known := config.EngineNameRE.MatchString(name) && knownCraft && config.ValidEffort(rc.Effort); {
 			case rc.Effort == "":
 			case known:
 				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved", fmt.Sprintf(": run fugaro engines set %s --effort %s=%s", name, cn, rc.Effort)))
@@ -728,8 +756,12 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			if rc.Access != "" {
 				out.named = append(out.named, enginesLine(cat+".access in the repos file is not moved", ": route its model with fugaro routing set"))
 			}
-			if rc.MaxOutputTokens != 0 {
+			switch {
+			case rc.MaxOutputTokens == 0:
+			case knownCraft:
 				out.named = append(out.named, enginesLine(cat+".max_output_tokens in the repos file is not moved", ": set crafts."+cn+".max_output_tokens in the local config"))
+			default:
+				out.named = append(out.named, enginesLine(cat+".max_output_tokens in the repos file is not moved"))
 			}
 			// The loader refuses this pair (D5101), and a run drops the effort.
 			if provider, _, ok := config.ProviderFor(local.Providers, c.Model); ok && c.Effort != "" && own == "" {
