@@ -16,7 +16,9 @@ const (
 	// Fugaro's own — a transition an agent's quoted text carries is not —
 	// and a reader that sees only the marker still knows the rung.
 	transitionPrefix = "<!-- fugaro:escalation run="
-	markerSuffix     = " -->"
+	// briefPrefix opens the marker the task brief's comment ends with.
+	briefPrefix  = "<!-- fugaro:brief run="
+	markerSuffix = " -->"
 	// legacyHeading opens the report of a run from before markers existed.
 	legacyHeading = "### Fugaro run"
 	// legacyNotReady opens the not-ready note of a run from before
@@ -34,14 +36,31 @@ var (
 	// rung is the ladder's own spelling (R0-R4), so a body naming a rung the
 	// ladder has no name for is not a transition this code reads.
 	transitionRE = regexp.MustCompile(`<!-- fugaro:escalation run=([0-9]{8}-[0-9]{6}-[0-9a-f]{4}) rung=(R[0-4]) -->`)
+	// briefRE is a brief marker as BriefMarker writes it.
+	briefRE = regexp.MustCompile(`<!-- fugaro:brief run=([0-9]{8}-[0-9]{6}-[0-9a-f]{4}) -->`)
 	// anyMarkerRE is looser than markerRE: StripMarkers removes anything
-	// that looks like a marker of either kind, whatever its spacing, case or
+	// that looks like a marker of any kind, whatever its spacing, case or
 	// run ID.
-	anyMarkerRE = regexp.MustCompile(`(?is)<!--\s*fugaro:(?:report|escalation).*?-->`)
+	anyMarkerRE = regexp.MustCompile(`(?is)<!--\s*fugaro:(?:report|escalation|brief).*?-->`)
 )
 
 // ReportMarker is the marker that ends every comment run runID posts.
 func ReportMarker(runID string) string { return markerPrefix + runID + markerSuffix }
+
+// BriefMarker is the marker that ends the comment holding run runID's task
+// brief.
+func BriefMarker(runID string) string { return briefPrefix + runID + markerSuffix }
+
+// BriefRun reports whether body carries a brief marker, and which run's brief
+// it is; the last one wins, for FugaroRun's reason. FugaroRun and ReportRun do
+// not answer for a brief: it is posted before the run has pushed or reported
+// anything. Whether the comment is really Fugaro's is the caller's call.
+func BriefRun(body string) (runID string, ok bool) {
+	if ms := briefRE.FindAllStringSubmatch(body, -1); len(ms) > 0 {
+		return ms[len(ms)-1][1], true
+	}
+	return "", false
+}
 
 // TransitionMarker is the marker that ends the comment the ladder posts when
 // an item moves to rung: the run that wrote it and the rung it moved to.
@@ -76,6 +95,7 @@ func TransitionOf(body string) (runID, rung string, ok bool) {
 // opening with the old report heading names its run, and one opening with
 // the old not-ready note is Fugaro's with an unknown run (""). Whether the
 // comment is really Fugaro's is the caller's call: anyone can type a marker.
+// A brief is not answered for here; BriefRun reads it.
 func FugaroRun(body string) (runID string, ok bool) {
 	if id, found := lastMarkerRun(body); found {
 		return id, true
@@ -85,7 +105,7 @@ func FugaroRun(body string) (runID string, ok bool) {
 
 // ReportRun reports whether body is a run's REPORT — the comment a run posts
 // when it finishes — and which run posted it. It is deliberately narrower than
-// FugaroRun, which answers for every kind of comment Fugaro posts: a ladder
+// FugaroRun, which answers for every comment Fugaro posts but a brief: a ladder
 // transition comment is Fugaro's own and names the run that wrote it (E10a),
 // but it is not a report, and a caller asking "has THIS run already posted its
 // report" (the runner's before-posting check) must not be answered yes by one.

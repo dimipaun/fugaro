@@ -240,6 +240,33 @@ func List(ctx context.Context, creds Credentials) ([]Account, error) {
 	}
 }
 
+// Currency reads the ISO 4217 code billing account id is billed in, the only one
+// a budget on it may name.
+func Currency(ctx context.Context, creds Credentials, id string) (string, error) {
+	svc, err := newService(ctx, creds)
+	if err != nil {
+		return "", err
+	}
+	return CurrencyOf(ctx, svc, id)
+}
+
+var currencyRE = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// CurrencyOf is Currency on a client the caller already holds.
+func CurrencyOf(ctx context.Context, svc *cloudbilling.APIService, id string) (string, error) {
+	if !billingAccountIDRE.MatchString(id) {
+		return "", fmt.Errorf("%q is not a billing account ID", id)
+	}
+	a, err := svc.BillingAccounts.Get("billingAccounts/" + id).Context(ctx).Do()
+	if err != nil {
+		return "", fmt.Errorf("reading billing account %s: %w", id, err)
+	}
+	if !currencyRE.MatchString(a.CurrencyCode) {
+		return "", fmt.Errorf("billing account %s has no three-letter currency code: %q", id, a.CurrencyCode)
+	}
+	return a.CurrencyCode, nil
+}
+
 // newService connects to Cloud Billing with creds. It is the same shape as the
 // other clients' constructors (internal/infra/projectcreate.go's
 // NewProjectClients): the logger discarded, an endpoint a fake can stand in at,

@@ -279,7 +279,7 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 	if d.FollowUp != nil {
 		lines = append(lines, d.FollowUp...)
 	} else {
-		lines = append(lines, fmt.Sprintf("- Write the pull request title on the first line of %s/pr.md and the description below it.", d.StateDir))
+		lines = append(lines, fmt.Sprintf("- Write the pull request title on the first line of %s/pr.md and the description below it. Start the description with a `## Task` heading and, under it, two short sentences saying what you were asked to do; then a blank line and your account of the work.", d.StateDir))
 		if d.TitlePattern != "" {
 			line := fmt.Sprintf("- The pull request title must match this regular expression: %q.", d.TitlePattern)
 			if d.TitleFallbackPrefix != "" {

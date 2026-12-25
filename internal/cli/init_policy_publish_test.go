@@ -2341,7 +2341,7 @@ func TestConfirmEmptyAllowListNeedsSomebodyWhoCanReadIt(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a person at the terminal was refused: %v", err)
 			}
-			if !strings.Contains(out.String(), "⚠ CONFIRM (project aurora)") {
+			if !strings.Contains(out.String(), "⚠ the published policy admits no repository") {
 				t.Errorf("the warning was not shown:\n%s", out)
 			}
 			if spy.read {
@@ -2395,7 +2395,7 @@ func TestProjectPolicyPublishWarnsBeforeAnEmptyAllowList(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("the publish was refused at a terminal: %v\n%s%s", err, outBuf.String(), errOut.String())
 	}
-	for _, want := range []string{"⚠ CONFIRM (project aurora)", "every run stops before it starts", "fugaro project repos add provider/owner/name"} {
+	for _, want := range []string{"⚠ the published policy admits no repository", "every run stops before it starts", "fugaro project repos add provider/owner/name"} {
 		if !strings.Contains(outBuf.String(), want) {
 			t.Errorf("the publish does not say %q:\n%s", want, outBuf.String())
 		}

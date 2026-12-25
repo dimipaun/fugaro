@@ -193,12 +193,16 @@ func writePersonalPoolsLs(w io.Writer, pools []credsvc.PersonalPoolRecord, why s
 
 // runAccountsPoolRmPersonal removes the caller's own pool; the service drops a
 // designation that named it in the same patch.
-func runAccountsPoolRmPersonal(cmd *cobra.Command, name string, lc *localcfg.Config) error {
+func runAccountsPoolRmPersonal(cmd *cobra.Command, name string) error {
 	if secretsIntakeRefusal(os.Getenv, "removed") != nil {
 		return userErr("nothing was removed: your own pools are changed by you at your own terminal, not in an agent session")
 	}
 	if msg := config.ValidCredentialRef(name); msg != "" {
 		return userErr("accounts pool rm needs a pool's name: %s", msg)
+	}
+	lc, err := personalPoolConfig(cmd)
+	if err != nil {
+		return err
 	}
 	url, err := personalPoolServiceURL(lc)
 	if err != nil {
@@ -320,25 +324,35 @@ func exitCodeFor(status int) int {
 	return ExitUserError
 }
 
+// personalPoolConfig selects the project as `fugaro run` does: the checkout, then
+// the config an operator published. selectProject fences a published address
+// before a person's token is sent to it, but only where the caller can read the
+// installation's own service: elsewhere it prints a note and goes on. Callers run
+// their own refusals first and never select another way.
+func personalPoolConfig(cmd *cobra.Command) (*localcfg.Config, error) {
+	_, lc, err := selectProject(cmd.Context(), cloudOptions{stderr: cmd.ErrOrStderr})
+	return lc, err
+}
+
 // personalPoolServiceURL answers the credentials service's address out of the
-// project's own config file, which is the config the command in flight already
-// resolved (designateServiceURLOf reads the same key). The address is where the
-// person's own Google ID token goes, so it is never a flag's.
+// config the command in flight already selected (designateServiceURLOf reads the
+// same key). The address is where the person's own Google ID token goes, so it is
+// never a flag's.
 func personalPoolServiceURL(lc *localcfg.Config) (string, error) {
 	raw := configuredCredentialsServiceURL(lc)
 	if raw == "" {
-		return "", userErr("no credentials service in this installation's local config: there is no address to keep a pool of your own at, and `fugaro update` deploys one")
+		return "", userErr("this installation has no credentials service: an operator runs `fugaro update` to deploy it")
 	}
 	return raw, nil
 }
 
 // runAccountsPoolAddPersonal is `fugaro accounts pool add NAME`: the
 // caller's own pool in this project, recorded at the installation's credentials
-// service. lc is the config the command already selected.
+// service.
 //
 // The order is the designation command's: the refusals, the names, the address
-// out of the project's own config, and only then the call.
-func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []string, o accountsPoolWriteOptions, lc *localcfg.Config) error {
+// out of the selected project's config, and only then the call.
+func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []string, o accountsPoolWriteOptions) error {
 	if err := secretsIntakeRefusal(os.Getenv, "recorded"); err != nil {
 		return err
 	}
@@ -353,6 +367,10 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 		if msg := personalPoolMemberName(m); msg != "" {
 			return userErr("%s", msg)
 		}
+	}
+	lc, err := personalPoolConfig(cmd)
+	if err != nil {
+		return err
 	}
 	serviceURL, err := personalPoolServiceURL(lc)
 	if err != nil {
@@ -396,14 +414,13 @@ func runAccountsPoolAddPersonal(cmd *cobra.Command, name string, members []strin
 
 // runAccountsAddPersonal is `fugaro accounts add NAME [--pool POOL]` (POOL defaults to mine and is created when missing):
 // the token a person pastes goes into THEIR OWN container of this project through
-// the intake, and the pool is recorded as walking it. lc is the config the
-// command already selected.
+// the intake, and the pool is recorded as walking it.
 //
 // The value is stored first and the membership second, and the order is the safe
 // one: a token in a container the pool does not walk yet is a token the person
 // adds again, while a pool walking a container nothing wrote would serve a call
 // from a member that is not there.
-func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOptions, lc *localcfg.Config) error {
+func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOptions) error {
 	ctx := cmd.Context()
 	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
 		return err
@@ -418,12 +435,16 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	if msg := config.ValidCredentialRef(pool); msg != "" {
 		return userErr("--pool needs a pool's name: %s", msg)
 	}
+	lc, err := personalPoolConfig(cmd)
+	if err != nil {
+		return err
+	}
 	serviceURL, err := personalPoolServiceURL(lc)
 	if err != nil {
 		return err
 	}
 	// The intake is the other service of the same installation, and its address
-	// is read out of the same config file the credentials service's was
+	// is read out of the same config the credentials service's was
 	// (intakeURLOf): one selection, one document.
 	intakeURL, err := intakeURLOf(lc)
 	if err != nil {

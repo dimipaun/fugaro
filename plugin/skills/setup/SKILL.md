@@ -86,6 +86,8 @@ One workflow per buildable unit, all on the one Fugaro base. Write the runtimes 
 `commands.build`, `commands.test`, `image_name` (or `needs:`), `secrets` and the service start line are one decision; `mise.toml` is part of it. Write them together, then run
 `fugaro validate --json`: fix each problem at its `path`; warnings don't fail but tell the user.
 
+When the build or tests need a service or a secret, offer `commands.preflight`: commands that must all exit 0 in the job before the agent starts, each done in seconds. Start a service in the same command (`FUGARO_SERVICES=postgres fugaro-services start && …`); never list a test suite, a Docker or remote check, or a command that prints a secret.
+
 ## 5. Decisions, one topic at a time
 
 Ask, with your evidence and a recommendation for each, **one topic at a time**: wait, apply the answer, then ask the next. Never default silently. `reference/decisions.md` has each topic, its options and what to recommend:

@@ -379,3 +379,27 @@ func TestExecutableChangesSeesReleased(t *testing.T) {
 		t.Errorf("workflowExecutableChanges = %v", got)
 	}
 }
+
+// The project's preflight runs as shell in every repository and belongs to no
+// profile, so it has a line of its own.
+func TestExecutableChangesProjectPreflight(t *testing.T) {
+	layer := func(list string) *config.ProjectRepos {
+		return parseLayerOrFatal(t, layerPreamble+list)
+	}
+	for _, tc := range []struct {
+		name       string
+		prev, next *config.ProjectRepos
+		want       []string
+	}{
+		{"added", layer(""), layer("preflight: [a]\n"), []string{`project: preflight: [] -> ["a"]`}},
+		{"first publish", nil, layer("preflight: [a]\n"), []string{`project: preflight: [] -> ["a"]`}},
+		{"reordered", layer("preflight: [a, b]\n"), layer("preflight: [b, a]\n"), []string{`project: preflight: ["a" "b"] -> ["b" "a"]`}},
+		{"the same", layer("preflight: [a]\n"), layer("preflight: [a]\n"), nil},
+		{"empty and absent", layer(""), layer("preflight: []\n"), nil},
+	} {
+		got, err := executableChanges(tc.prev, tc.next)
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: executableChanges = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+}

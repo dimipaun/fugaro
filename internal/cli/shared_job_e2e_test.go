@@ -965,7 +965,11 @@ type sharedJobE2EService struct {
 	gitCalls []sharedJobE2EServiceCall
 	apiCalls []sharedJobE2EServiceCall
 	prs      []sharedJobE2EPR
+	comments []string
 }
+
+// sharedJobE2ESelf is the account the service's token belongs to.
+const sharedJobE2ESelf = "{99999999-8888-7777-6666-555555555555}"
 
 // sharedJobE2EServiceCall is one request that reached the service.
 type sharedJobE2EServiceCall struct {
@@ -1146,8 +1150,8 @@ type sharedJobE2EPR struct {
 }
 
 // serveAPI is the Bitbucket half of the route: the calls the adapter makes for
-// one run — a pull request it creates, reads and updates, and the comments it
-// writes on it. Every answer is the shape the real API gives, because the
+// one run — a pull request it creates, reads and updates, the token's account,
+// and the comments it writes on the pull request and lists. Every answer is the shape the real API gives, because the
 // adapter reads it.
 func (s *sharedJobE2EService) serveAPI(w http.ResponseWriter, r *http.Request, rest string) {
 	s.mu.Lock()
@@ -1205,7 +1209,22 @@ func (s *sharedJobE2EService) serveAPI(w http.ResponseWriter, r *http.Request, r
 		s.prs[0].Title, s.prs[0].Draft = in.Title, in.Draft
 		_ = json.NewEncoder(w).Encode(s.prs[0])
 	case r.Method == http.MethodPost && strings.HasSuffix(rest, "/comments"):
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": 1})
+		var in struct {
+			Content struct {
+				Raw string `json:"raw"`
+			} `json:"content"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		s.comments = append(s.comments, in.Content.Raw)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": len(s.comments)})
+	case r.Method == http.MethodGet && rest == "2.0/user":
+		_ = json.NewEncoder(w).Encode(map[string]any{"uuid": sharedJobE2ESelf})
+	case r.Method == http.MethodGet && strings.HasSuffix(rest, "/comments"):
+		values := []any{}
+		for i, raw := range s.comments {
+			values = append(values, map[string]any{"id": i + 1, "content": map[string]any{"raw": raw}, "user": map[string]any{"uuid": sharedJobE2ESelf}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"values": values})
 	default:
 		s.t.Errorf("unexpected %s %s at the service's API half", r.Method, rest)
 		http.Error(w, "unexpected", http.StatusNotFound)

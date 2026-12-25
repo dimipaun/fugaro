@@ -209,7 +209,7 @@ func TestInitFirebaseThreeAppliesConfirmedSeparately(t *testing.T) {
 	if got, want := r.applies(t), []string{"installation", "firebase", "installation"}; !slices.Equal(got, want) {
 		t.Fatalf("applies in %v, want %v", got, want)
 	}
-	if n := strings.Count(out, "⚠ CONFIRM"); n != 4 {
+	if n := strings.Count(screenOf(out), "⚠ CONFIRM"); n != 4 {
 		t.Errorf("%d confirmations, want 4 (three applies and the database):\n%s", n, out)
 	}
 	for _, want := range []string{"to the Firebase project proj-1234", "(the history job and its sweep schedule)", "writes the database as listed"} {
@@ -1834,7 +1834,7 @@ func TestTheFirebaseProjectDefaultNamesTheIdAndNotTheStage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v:\n%s", err, out)
 			}
-			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Firebase)+" no budget database was created") {
+			if l := stepLineOf(reportLines(out), initflow.Firebase); !strings.HasPrefix(l, markUnchanged+" "+initflow.Firebase+" no budget database was created") {
 				t.Errorf("with %s the Firebase stage is %q, want the no-flag arm's one line: the default names which project a backend would use, it does not ask for one\n%s", name, l, out)
 			}
 			for _, c := range r.calls(t) {

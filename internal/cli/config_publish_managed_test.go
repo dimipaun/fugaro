@@ -1825,3 +1825,21 @@ func TestConfigPublishManagedAdmitsAPersonsLoweredReviewRound(t *testing.T) {
 		})
 	}
 }
+
+// The project's preflight is shell too: no session publishes a change to it,
+// whatever its command line says.
+func TestManagedPublishRefusesProjectPreflightChange(t *testing.T) {
+	for _, flags := range [][]string{nil, {"--executable-changes"}} {
+		r := newManagedPublishRig(t)
+		agentSession(t)
+		publishedLayer(t, r.cloudFixture, minimalAnchored)
+		path := layerFile(t, minimalAnchored+"preflight: [sh probe.sh]\n")
+		_, _, err := execute(t, append(append([]string{"config", "publish"}, flags...), path)...)
+		if err == nil || !strings.Contains(err.Error(), "runs as shell") || !strings.Contains(err.Error(), "preflight") {
+			t.Errorf("%v: err = %v, want a refusal naming preflight as shell", flags, err)
+		}
+		if got := bucketText(t, r.cloudFixture, config.ReposKey); got != minimalAnchored {
+			t.Errorf("%v: the published layer moved: %q", flags, got)
+		}
+	}
+}

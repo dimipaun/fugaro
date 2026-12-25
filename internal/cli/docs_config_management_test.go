@@ -506,9 +506,12 @@ const (
 //
 // T7 of docs/test-selector/ is the last mover, by eight rows and by one: the
 // test-selector craft's keys, `crafts.test-selector.max_output_tokens` named.
+//
+// The preflight work adds one row, named: `workflows.*.commands.preflight`,
+// and one by none, the project layer's `preflight`.
 const (
-	cfmRegistryRows   = 620
-	cfmAllowlistNamed = 145
+	cfmRegistryRows   = 623
+	cfmAllowlistNamed = 146
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
@@ -807,6 +810,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 //
 // T6 of docs/test-selector/ is the last mover, by three rows and by three: the
 // repository's three `test_selection` keys, named.
+//
+// #6674 is the last mover, by one row and by none: the local config's
+// `budget_pending.currency_chosen`, written by setup alone.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

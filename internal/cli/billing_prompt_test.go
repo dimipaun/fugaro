@@ -723,7 +723,7 @@ func TestPickerStillLinksThroughTheStageConfirmation(t *testing.T) {
 		r := newProjectRig(t)
 		r.bill.AddAccountNamed(picked, "the operator's own account", true)
 		out, _, _ := r.run(t, true, "", "--create-project", "--link-billing", picked)
-		if !strings.Contains(out, "⚠ CONFIRM: this LINKS billing account "+picked) {
+		if !strings.Contains(out, "⚠ this LINKS billing account "+picked) {
 			t.Errorf("the picked account did not go through the stage's own banner:\n%s", out)
 		}
 		if links := r.bill.Links(); len(links) != 1 || links[0].Account != picked {

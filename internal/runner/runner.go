@@ -260,6 +260,9 @@ type run struct {
 	// committed on top of the autofix (handback_part.go, LV5.1).
 	gateHandBack    string
 	gateHandBackSHA string
+	// stateCleared is set once clearStateDir has run, and answerStored once
+	// followup.md is in the run's prefix (storeAccount).
+	stateCleared, answerStored bool
 	// digest is whether the resolved recipe's first step is the digest step
 	// (recipe.UsesDigest, T3.1): a report run, whose first step the runner
 	// executes itself -- the reports it writes are its own work, with no
@@ -1227,12 +1230,13 @@ func (r *run) runKeys() (slug, runID string) {
 // itself returns an error, except when this execution does not own the run
 // (ErrDuplicateExecution, or a record it may not replace): then it writes
 // nothing and returns a nil record. The error is non-nil for an
-// infra_error, for a cancellation seen during bootstrap (before any stage
-// or finalize runs, where the record's status is cancelled rather than
-// infra_error), or when writing the final record itself fails. Whatever error
-// it returns is redacted (redactedErr): the caller prints it — internal/cli's
-// exec hands it to the command's error and cmd/fugaro/main.go writes that to
-// the job's stderr — and a git failure quotes the remote it was given.
+// infra_error, for a cancellation seen during bootstrap or the preflight
+// (before any stage or finalize runs, where the record's status is cancelled
+// rather than infra_error), or when writing the final record itself fails.
+// Whatever error it returns is redacted (redactedErr): the caller prints it —
+// internal/cli's exec hands it to the command's error and cmd/fugaro/main.go
+// writes that to the job's stderr — and a git failure quotes the remote it was
+// given.
 func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -1361,6 +1365,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			err = r.redactErr(err)
 			return
 		}
+		// Here and not with the report: a failed push, a pull request that
+		// could not be opened and a panic store no report.
+		r.storeAccount(ctx)
 		wctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 		defer cancelWrite()
 		final := r.recordSnapshot()
@@ -1404,19 +1411,8 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	defer stopWatch()
 	r.runCtx = runCtx
 	if err := r.bootstrap(runCtx); err != nil {
-		var halt *HaltError
-		switch {
-		case errors.As(err, &halt):
-			// A policy halt before anything was locked, pushed or opened:
-			// an outcome, not a failure, so there is no error to return.
-			r.rec.Halt = &halt.Halt
-			r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
-			d.Log.Warn("run halted at bootstrap", "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		if r.stoppedBeforeStages(runCtx, err, "bootstrap") {
 			return r.rec, nil
-		case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
-			if r.markCancelled() {
-				r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during bootstrap")
-			}
 		}
 		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
@@ -1426,6 +1422,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// run with no list, or a local one, starts nothing (isolation.go).
 	if err := r.startEgressListener(runCtx); err != nil {
 		return nil, fmt.Errorf("starting the egress listener: %w", err)
+	}
+	// After the listener, whose socket childFence hands the commands.
+	if err := r.preflight(runCtx); err != nil {
+		if r.stoppedBeforeStages(runCtx, err, "preflight") {
+			return r.rec, nil
+		}
+		return nil, err
 	}
 	stopMessages := r.watchMessages(runCtx)
 	switch {
@@ -1528,6 +1531,26 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	r.recordBumped()
 	r.writeback(ctx)
 	return r.rec, nil
+}
+
+// stoppedBeforeStages records the halt or the cancel that err, or runCtx, says
+// ended the run in step, and reports whether it was a halt: a policy halt
+// before anything was pushed or opened is an outcome, not a failure, so Run
+// returns no error for it.
+func (r *run) stoppedBeforeStages(runCtx context.Context, err error, step string) bool {
+	var halt *HaltError
+	switch {
+	case errors.As(err, &halt):
+		r.rec.Halt = &halt.Halt
+		r.recordEnd(runstore.StatusHalted, runstore.OutcomeNone, haltClass(halt.Halt.Reason), halt.Error())
+		r.d.Log.Warn("run halted at "+step, "reason", string(halt.Halt.Reason), "detail", halt.Halt.Detail)
+		return true
+	case errors.Is(err, ErrCancelled) || errors.Is(context.Cause(runCtx), ErrCancelled):
+		if r.markCancelled() {
+			r.recordEnd(runstore.StatusCancelled, runstore.OutcomeNone, failure.Cancelled, "cancelled during "+step)
+		}
+	}
+	return false
 }
 
 // runAgentLoop runs agentLoop, recovering a panic so finalize always runs and
@@ -4715,6 +4738,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := clearStateDir(r.d.StateDir); err != nil {
 		return fmt.Errorf("clearing state dir %s: %w", r.d.StateDir, err)
 	}
+	r.stateCleared = true
 	// The commit the shard selection measures from, resolved here and never
 	// later: the agent controls the checkout from the first stage on, and a ref
 	// it can move is not a base (R3, F25). The same settings are kept in memory,
@@ -7135,6 +7159,12 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		return agent.Result{}, false, envErr
 	}
 	log.Info("stage started", "n", n)
+	if r.follow != nil && r.spec.PR != 0 && !r.rebase && n == 1 && len(r.stageN) == 1 {
+		// Not at bootstrap: a refused follow-up, a failed preflight and a
+		// release still pending leave the pull request as it was, and so may a
+		// rebase run even after this stage.
+		r.postBrief(ctx, gitprov.PR{Number: r.spec.PR, URL: r.follow.pr.URL})
+	}
 
 	var transcript bytes.Buffer
 	stderrTail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
@@ -8470,6 +8500,8 @@ func (r *run) finalize(ctx context.Context) error {
 	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
+	// Detached, as the report is: the reserve may have run out by now.
+	r.postBrief(context.WithoutCancel(ctx), pr)
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)
 	if r.narrowText != "" {
 		notes = append(notes, r.narrowText)
@@ -8564,6 +8596,8 @@ func (r *run) storeReport(ctx context.Context, report string, fu *FollowUpSectio
 	if fu != nil && fu.Answer != "" {
 		if err := r.d.Store.PutFile(ctx, followupFile, []byte(fu.Answer), "text/markdown"); err != nil {
 			r.d.Log.Warn("storing followup.md failed", "err", err)
+		} else {
+			r.answerStored = true
 		}
 	}
 }
@@ -8638,8 +8672,8 @@ func (r *run) uploadVerifyRecords(ctx context.Context, records []verify.Record) 
 // only in its title; a run without one keeps the body it always had, byte
 // for byte.
 func (r *run) rawPRText() (string, string) {
-	if data, err := os.ReadFile(filepath.Join(r.d.StateDir, prFile)); err == nil {
-		title, body, _ := strings.Cut(strings.TrimSpace(agent.Redact(string(data), r.secretList())), "\n")
+	if text, ok := r.agentPRFile(); ok {
+		title, body, _ := strings.Cut(strings.TrimSpace(text), "\n")
 		title = strings.TrimSpace(strings.TrimLeft(title, "# "))
 		if title != "" {
 			return title, strings.TrimSpace(body)

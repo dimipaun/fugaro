@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -79,6 +80,8 @@ type initRun struct {
 	// with the first thing the run says — the first question, or the converge's
 	// first block on a run that asks nothing — and never twice.
 	headed bool
+	// currencies is each billing account's own currency, as this run read it.
+	currencies map[string]string
 	// warnRepeats counts each warning text the run has said, so warn prints a
 	// text once and a step's end can show how often it came.
 	warnRepeats map[string]int
@@ -490,6 +493,18 @@ type initRun struct {
 	// extraCounts is what a stage's applies changed outside res.Changes, which
 	// is --json's and stays the installation root's: the summary adds the two.
 	extraCounts infra.PlanCounts
+	// appliedRoster is the two lists as a root last derived them, which is what
+	// the config records (rosterOfNow). nil is a run with no roster.
+	appliedRoster *infra.InstallationSpec
+
+	// listsWritten and listsReached are whether the config was given this run's
+	// --operator/--admin, and whether a root got as far as applying them
+	// (warnListsUnapplied).
+	listsWritten, listsReached bool
+	// rosterUnread is whether the budget database could not be asked whether it is
+	// this installation's, so the grants node was left out of the run.
+	rosterUnread bool
+
 	// rootDeferred is whether this root's call left a change for a later
 	// update: a retired project job or a retired project copy that could not be
 	// taken down (D3450, D3456), or a plan the guard left because a run is
@@ -680,7 +695,7 @@ func (w runWriter) Write(p []byte) (int, error) {
 		r.divert(p)
 		return len(p), nil
 	}
-	if !w.keep && r.o.doorName() == updateDoor.name && (!endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM")) {
+	if !w.keep && r.quietScreen() && (!endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM")) {
 		r.replayDiverted(w.out)
 	}
 	if r.rep != nil {
@@ -722,13 +737,20 @@ func (r *initRun) teeLog(p []byte, out io.Writer, divert bool) bool {
 	return true
 }
 
+// quietScreen is whether this run keeps its plain lines off the screen:
+// `fugaro update` always, and `fugaro setup` once its questions are over (the
+// reporter is open), whose tables a person answers from.
+func (r *initRun) quietScreen() bool {
+	return r.o.doorName() == updateDoor.name || (r.o.door == setupDoor.name && r.rep != nil && !r.repoDoor)
+}
+
 // logOnly reports whether the update screen leaves p to the log (D4448): a
 // plain line of the run, which no step surrounds or whose step summary says it.
 // What a person must read stays: screenLine names it (warnings, left-for-you,
 // stops, in-flight notes), and a prompt (a write that leaves the cursor
 // mid-line) never matches.
 func (r *initRun) logOnly(p []byte) bool {
-	if r.o.doorName() != updateDoor.name || r.o.planOnly || !endsLine(p) {
+	if !r.quietScreen() || r.o.planOnly || !endsLine(p) {
 		return false
 	}
 	s := string(p)
@@ -879,8 +901,20 @@ type questionWriter struct {
 	out io.Writer
 }
 
+// settingRemoved is a diff line that takes a value away.
+var settingRemoved = regexp.MustCompile(`(?m)^\s*- `)
+
 func (w questionWriter) Write(p []byte) (int, error) {
-	if !endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM") {
+	// setup shares its helpers with doors that print to stdout: its notes and
+	// additions are the log's, a warning, a question or a removed value stays.
+	if s := string(p); w.r.o.door == setupDoor.name && !strings.HasPrefix(s, "⚠") && !settingRemoved.MatchString(s) &&
+		(strings.HasPrefix(s, "note: ") && !strings.Contains(s, "loosens") || w.r.logOnly(p)) && w.r.quietScreen() && w.r.teeLog(p, w.out, true) {
+		w.r.divert(p)
+		return len(p), nil
+	}
+	// Setup's first policy replaces nothing, so its warning needs no diff.
+	warns := strings.HasPrefix(string(p), "⚠") && w.r.o.door != setupDoor.name
+	if !endsLine(p) || warns || strings.Contains(strings.ToUpper(string(p)), "CONFIRM") {
 		w.r.replayDiverted(w.out)
 	}
 	return w.out.Write(p)
@@ -1547,8 +1581,9 @@ func (r *initRun) confirmResumedMark() bool {
 		r.warn(later)
 		return false
 	}
-	fmt.Fprintf(r.w, "⚠ CONFIRM: this MARKS project %s as Fugaro-managed (gs://fugaro-runs-%s/%s and the label %s=%s): its applies then need no confirmation at all, and the deterministic gate, the inventory and the owner's delete list stand in for one. It carries %s=%s, %s.\n",
-		id, id, managed.MarkerObject, managed.ProjectLabelKey, managed.ProjectLabelValue, infra.CreatedLabelKey, r.resumedCreation, says)
+	fmt.Fprintf(r.screen(), "⚠ this MARKS project %s as Fugaro-managed: its applies then need no confirmation\n", id)
+	fmt.Fprintf(r.stageDetail(), "  gs://fugaro-runs-%s/%s and the label %s=%s; it carries %s=%s, %s\n",
+		id, managed.MarkerObject, managed.ProjectLabelKey, managed.ProjectLabelValue, infra.CreatedLabelKey, r.resumedCreation, says)
 	ok, err := r.confirmNow("mark project " + id + " as Fugaro-managed?")
 	if err != nil || !ok {
 		r.warn(later)
@@ -1895,7 +1930,7 @@ func (r *initRun) willDo(what string) {
 	// confirmation it sits behind, and it stays there — as the review screen and
 	// the local config's diff do.
 	w := r.w
-	if r.gateStandsIn() {
+	if r.gateStandsIn() || r.quietScreen() {
 		w = r.stageDetail()
 	}
 	fmt.Fprintf(w, "will do (project %s, GCP project %s): %s\n", r.projectName, r.gcpProject, what)

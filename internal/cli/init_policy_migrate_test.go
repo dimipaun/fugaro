@@ -2498,7 +2498,7 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	// that would put the question back.
 	t.Run("a managed project with no node and no repository listed", func(t *testing.T) {
 		h, f := firstPublishRig(t, "no-repos", true)
-		if !strings.Contains(h.out.String(), "⚠ CONFIRM (project aurora)") {
+		if !strings.Contains(h.out.String(), "⚠ the published policy admits no repository") {
 			t.Errorf("a node that admits nothing was written without the warning:\n%s", h.out)
 		}
 		if !strings.Contains(h.out.String(), "every run stops before it starts") {

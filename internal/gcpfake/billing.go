@@ -28,6 +28,7 @@ type Billing struct {
 	// added without one has none, as an account the API reports without a
 	// name.
 	names    map[string]string
+	currency map[string]string
 	crm      *CRM
 	hidden   map[string]bool
 	links    []Link
@@ -42,7 +43,8 @@ type Billing struct {
 type Link struct{ Project, Account string }
 
 var (
-	billingInfoRE = regexp.MustCompile(`^/v1/projects/([^/:]+)/billingInfo$`)
+	billingInfoRE    = regexp.MustCompile(`^/v1/projects/([^/:]+)/billingInfo$`)
+	billingAccountRE = regexp.MustCompile(`^/v1/billingAccounts/([^/:]+)$`)
 	// billingAccountsRE is the account list's path. The fake answers every
 	// account it knows, closed ones included: filtering the closed ones out is
 	// the client's rule, not the API's.
@@ -56,7 +58,7 @@ var (
 func NewBilling(t *testing.T) *Billing {
 	t.Helper()
 	f := &Billing{enabled: map[string]bool{}, account: map[string]string{}, accounts: map[string]bool{},
-		names: map[string]string{}, hidden: map[string]bool{}}
+		names: map[string]string{}, currency: map[string]string{}, hidden: map[string]bool{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -106,6 +108,13 @@ func (f *Billing) AddAccountNamed(id, displayName string, open bool) {
 	defer f.mu.Unlock()
 	f.accounts[id] = open
 	f.names[id] = displayName
+}
+
+// SetCurrency makes billing account id billed in code; USD where it is not set.
+func (f *Billing) SetCurrency(id, code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.currency[id] = code
 }
 
 // FailLinks makes every link answer code, status and msg. A code of 0 lifts it.
@@ -186,6 +195,13 @@ func (f *Billing) listAccounts(w http.ResponseWriter, r *http.Request) {
 func (f *Billing) handle(w http.ResponseWriter, r *http.Request, req []byte) {
 	if r.Method == http.MethodGet && billingAccountsRE.MatchString(r.URL.Path) {
 		f.listAccounts(w, r)
+		return
+	}
+	if a := billingAccountRE.FindStringSubmatch(r.URL.Path); a != nil && r.Method == http.MethodGet {
+		f.mu.Lock()
+		currency := cmpOr(f.currency[a[1]], "USD")
+		f.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"name": "billingAccounts/" + a[1], "open": true, "currencyCode": currency})
 		return
 	}
 	m := billingInfoRE.FindStringSubmatch(r.URL.Path)

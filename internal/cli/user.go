@@ -641,19 +641,26 @@ func userOutputs(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config) (
 // another operator's member would revoke that member in the same apply, and
 // nothing in the outputs would have said so (F42).
 func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
+	// The outputs' launchers hold every admin too, and the config's operators need
+	// not: one this machine lists as an admin is no difference.
+	operators := slices.Clone(lc.Terraform.Operators)
+	for _, m := range lc.Terraform.Admins {
+		if slices.Contains(outs.Launchers, m) && !slices.Contains(operators, m) {
+			operators = append(operators, m)
+		}
+	}
 	for _, l := range []struct {
-		name   string
-		local  []string
-		remote []string
+		name                  string
+		config, local, remote []string
 	}{
-		{"operators", lc.Terraform.Operators, outs.Launchers},
-		{"admins", lc.Terraform.Admins, outs.Operators},
+		{"operators", lc.Terraform.Operators, operators, outs.Launchers},
+		{"admins", lc.Terraform.Admins, lc.Terraform.Admins, outs.Operators},
 	} {
 		if sameUserMembers(l.local, l.remote) {
 			continue
 		}
 		return userErr("this machine's %s is not what the installation's own outputs list: the config lists %s, the installation lists %s. This machine's lists are what its next fugaro update applies, so a change written now would also replace the installation's list with this stale one: run fugaro update first, then rerun this",
-			l.name, safetext.FieldListLine(l.local), safetext.FieldListLine(l.remote))
+			l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote))
 	}
 	return nil
 }

@@ -113,6 +113,9 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly || o.forget || o.printVars {
 		return
 	}
+	if p, _, err := r.policyMemo().read(ctx, e.lc); err == nil {
+		e.dropUnenrolledMappings(p)
+	}
 	views := e.jobModelViews(ctx)
 	if len(views) == 0 {
 		return
@@ -519,6 +522,52 @@ func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published
 	// the map, and the node's own stands (localcfg's keep rule).
 	if !dropped {
 		return
+	}
+	e.lc.WorkflowImages = next
+}
+
+// dropUnenrolledMappings deletes the keys of repositories the published
+// allow-list no longer admits: `repos rm` leaves a published map's keys, and
+// a key left behind keeps a profile job deployed for nothing. A node with no
+// allow-list says nothing about enrolment, so nothing is dropped from it.
+func (e *initEngine) dropUnenrolledMappings(published *projectpolicy.Policy) {
+	if published == nil || len(published.AllowRepos) == 0 {
+		return
+	}
+	// A Bitbucket project pattern admits what only a lookup can tell: keep all.
+	for _, a := range published.AllowRepos {
+		if _, _, _, ok := projectpolicy.ProjectPattern(a); ok {
+			return
+		}
+	}
+	// A repository this machine still lists is read below and mapped again:
+	// dropping its key here would only print a removal the run undoes.
+	listed := map[string]bool{}
+	for name, r := range e.lc.Repos {
+		if c, err := projectpolicy.Canonical(r.Provider, enrolledRepoName(name)); err == nil {
+			listed[strings.ToLower(c)] = true
+		}
+	}
+	cur := e.lc.WorkflowImages
+	if cur == nil {
+		cur = published.WorkflowImages
+	}
+	var gone []string
+	for key := range cur {
+		repo, _, ok := projectpolicy.CutWorkflowImageKey(key)
+		if !ok || projectpolicy.AdmitRepo(published.AllowRepos, repo) || listed[strings.ToLower(repo)] {
+			continue
+		}
+		gone = append(gone, key)
+	}
+	if len(gone) == 0 {
+		return
+	}
+	next := maps.Clone(cur)
+	slices.Sort(gone)
+	for _, key := range gone {
+		delete(next, key)
+		e.r.note(fmt.Sprintf("workflow_images[%s]: removed, its repository is not enrolled", pluginwire.Printable(key)))
 	}
 	e.lc.WorkflowImages = next
 }

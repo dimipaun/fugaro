@@ -717,6 +717,10 @@ type Cover struct {
 	Registry, Region string
 	Buckets          []string
 	Billing          []string
+	// StateBucket is the installation's Terraform state bucket, on which only
+	// StateMembers' own grant is covered (stateBucketGrant). Empty covers none.
+	StateBucket  string
+	StateMembers []string
 	// Ghcr is the remote (pull-through) repository's ID in this run's
 	// registry ("fugaro-ghcr") and Owner the GitHub owner a base pin through
 	// it is trusted for: the owner half of the local config's recorded
@@ -1893,6 +1897,15 @@ func (c Cover) mcpauthStoreGrant(rc ResourceChange) string {
 		return "grants the front door's account its store role under a condition, which the module never sets"
 	}
 	return ""
+}
+
+// stateBucketGrant is whether rc is iam.tf's `state` grant: unconditioned
+// objectAdmin on the state bucket, to a member the review listed for it.
+func (c Cover) stateBucketGrant(rc ResourceChange) bool {
+	a := rc.Change.After
+	conds, why := grantConditions(rc.Change, "a bucket grant")
+	return rc.Type == "google_storage_bucket_iam_member" && c.StateBucket != "" && str(a["bucket"]) == c.StateBucket &&
+		str(a["role"]) == "roles/storage.objectAdmin" && slices.Contains(c.StateMembers, str(a["member"])) && why == "" && len(conds) == 0
 }
 
 // credentialsRunsBucketGrant says why a BUCKET grant to the credentials
@@ -4970,7 +4983,7 @@ func (c Cover) attributes(rc ResourceChange, creates, createdSAIDs, heldSAIDs ma
 			// store is the front door's alone — so it is admitted here for the
 			// one grant that names it (mcpauthStoreGrant, which reads the
 			// member and the role as well) and for nothing else.
-			if !slices.Contains(c.Buckets, b) && c.mcpauthStoreGrant(rc) != "" {
+			if !slices.Contains(c.Buckets, b) && c.mcpauthStoreGrant(rc) != "" && !c.stateBucketGrant(rc) {
 				return "on bucket " + b + ", which is not this run's"
 			}
 		case !unknown(rc.Change, "bucket") || !creates[pre+"|google_storage_bucket"]:

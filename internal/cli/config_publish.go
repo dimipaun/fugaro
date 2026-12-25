@@ -258,7 +258,7 @@ func newConfigPublishCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to); a coding agent's session is refused it")
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
@@ -742,14 +742,15 @@ func cappedDiffText(a, b string) string {
 // publish`, over the document it uploads, and `fugaro settings set|unset` on the
 // layer file, over the document it edits (layerExecutableGate, G4). A person who
 // reads one of them has read the other, which is what the flag on both asks.
-const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository that takes the profile ==="
+const executableChangesBanner = "=== EXECUTABLE CHANGES: these run as shell in every repository they apply to ==="
 
 // executableChanges lists, per profile, each executable key
 // (config.ExecutableKeys) whose stored value differs between prev (nil:
 // none published, or an invalid old object) and next, as
 // `profile p: commands.test: "old" -> "new"`, plus one line when
 // default_profile changes and either profile names has an executable
-// setting (decision L7; the owner's ruling on default_profile). An error
+// setting (decision L7; the owner's ruling on default_profile), plus one for
+// the project's own preflight. An error
 // names a config.ExecutableKeys entry executableKeyValues does not know
 // (a landed key missing its case): the caller must refuse the publish,
 // never guess whether it is executable.
@@ -806,6 +807,17 @@ func executableChanges(prev, next *config.ProjectRepos) ([]string, error) {
 	if c := defaultProfileChange(prev, next); c != "" {
 		out = append(out, c)
 	}
+	// The project's preflight belongs to no profile. %q of the whole list, so
+	// a reorder is a change and nil and empty are equal.
+	list := func(l *config.ProjectRepos) string {
+		if l == nil {
+			return "[]"
+		}
+		return fmt.Sprintf("%q", l.Preflight)
+	}
+	if a, b := list(prev), list(next); a != b {
+		out = append(out, fmt.Sprintf("project: preflight: %s -> %s", a, b))
+	}
 	return out, nil
 }
 
@@ -846,6 +858,9 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["commands.render"] = strconv.Quote(p.Commands.Render)
 	case "workflows.*.commands.probe":
 		out["commands.probe"] = strconv.Quote(p.Commands.Probe)
+	case "workflows.*.commands.preflight":
+		// A profile may not set it, so this is always empty here.
+		out["commands.preflight"] = fmt.Sprintf("%q", p.Commands.Preflight)
 	case "workflows.*.commands.rerun_failed":
 		var cmd, each string
 		if rf := p.Commands.RerunFailed; rf != nil {

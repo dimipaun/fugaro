@@ -736,3 +736,22 @@ func TestTitlePatternNotInAFollowUpPrompt(t *testing.T) {
 		t.Fatalf("prompt %q", got)
 	}
 }
+
+const promptTaskSummary = "`## Task`"
+
+func TestThePromptAsksForATaskSummary(t *testing.T) {
+	got := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s"}, "", "")
+	if !strings.Contains(got, promptTaskSummary) {
+		t.Fatalf("no %q in %q", promptTaskSummary, got)
+	}
+}
+
+func TestAFollowUpPromptAsksForNoTaskSummary(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	h.followUp(t, followID, runID, "")
+	rec, err := h.run(t, implement("again"), review("ship", 0))
+	mustReady(t, rec, err)
+	if got := h.agent.calls[0].AppendSystemPrompt; strings.Contains(got, promptTaskSummary) {
+		t.Fatalf("prompt %q", got)
+	}
+}

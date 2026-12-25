@@ -59,7 +59,7 @@ func newConfigRollbackCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&only, "document", "", "layer or project (default: project)")
-	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow the layer's commands, image.apt or image.setup to change")
+	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands or image steps, or the project's preflight (they run as shell in every repository they apply to)")
 	cmd.Flags().StringVarP(&merge.message, "message", "m", "", "a line saying why, kept with the published generation (at most 200 characters)")
 	return cmd
 }

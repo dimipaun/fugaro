@@ -78,9 +78,9 @@ among them — as a one-item list. A version-1 file writes the one string it alw
 already holds; ` + "`workflow rm`" + ` removes one the file holds. Both write the repository's
 own fugaro.yaml — the one document a coding agent's session may write — and both
 refuse an executable key (commands.build, commands.test, commands.lint,
-commands.fix, commands.render, commands.probe, commands.rerun_failed, image.apt,
-image.setup, image.tools, image.skip_build_scripts) without --executable-changes:
-those values run as shell in every run of this repository.
+commands.fix, commands.render, commands.probe, commands.preflight,
+commands.rerun_failed, image.apt, image.setup, image.tools, image.skip_build_scripts)
+without --executable-changes: those values run as shell in every run of this repository.
 
 Every write ends with one line: next: fugaro update.`,
 	}

@@ -244,9 +244,10 @@ func TestOpensDraftAfterTheFirstStage(t *testing.T) {
 	}
 	flip := indexOf(calls, "EnsurePR", "draft=false", 0)
 	apply := indexOf(calls, "ApplyReady", "reviewers=octocat labels=fugaro", 0)
-	comment := indexOf(calls, "Comment", "", 0)
-	if count(calls, "EnsurePR", "") != 2 || flip < 1 || apply < flip || comment < apply {
-		t.Fatalf("want create, flip, ApplyReady, Comment in that order: %q", calls)
+	brief := indexOf(calls, "Comment", "", 0)
+	report := indexOf(calls, "Comment", "", brief+1)
+	if count(calls, "EnsurePR", "") != 2 || count(calls, "Comment", "") != 2 || brief != 1 || flip < brief || apply < flip || report < apply {
+		t.Fatalf("want create, the brief, flip, ApplyReady, the report in that order: %q", calls)
 	}
 	if calls[flip] != "EnsurePR#1 draft=false" {
 		t.Fatalf("the flip must go by number: %q", calls)
@@ -335,7 +336,7 @@ func TestFailedRunLeavesDraftWithoutReviewers(t *testing.T) {
 	if !strings.Contains(pr.Body, "**Draft** · tests failing on the final commit") {
 		t.Fatalf("body:\n%s", pr.Body)
 	}
-	if len(pr.Comments) != 1 || !strings.Contains(pr.Comments[0], "tests failing") {
+	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "tests failing") {
 		t.Fatalf("comments = %q", pr.Comments)
 	}
 }
@@ -370,7 +371,7 @@ func TestReviewerFailureKeepsReady(t *testing.T) {
 	if pr.Draft || len(pr.Reviewers) != 0 {
 		t.Fatalf("PR = %+v", pr)
 	}
-	if len(pr.Comments) != 1 || !strings.Contains(pr.Comments[0], "**Note:** reviewers and labels could not be applied") {
+	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "**Note:** reviewers and labels could not be applied") {
 		t.Fatalf("comments = %q", pr.Comments)
 	}
 }
@@ -385,7 +386,7 @@ func TestRejectedReviewerNotedInReport(t *testing.T) {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Draft || !slices.Equal(pr.Labels, []string{"fugaro"}) || !strings.Contains(pr.Comments[0], "were rejected") {
+	if pr.Draft || !slices.Equal(pr.Labels, []string{"fugaro"}) || !strings.Contains(firstReport(t, h.provider), "were rejected") {
 		t.Fatalf("PR = %+v", pr)
 	}
 }
@@ -406,7 +407,7 @@ func TestHaltAfterPushLeavesDraftWithComment(t *testing.T) {
 	if !pr.Draft || len(pr.Reviewers) != 0 || !strings.Contains(pr.Body, `**Halted** · halted: run\_cap`) {
 		t.Fatalf("PR = %+v", pr)
 	}
-	if len(pr.Comments) != 1 || !strings.Contains(pr.Comments[0], "**Halted:**") {
+	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "**Halted:**") {
 		t.Fatalf("comments = %q", pr.Comments)
 	}
 }
@@ -429,7 +430,7 @@ func TestCancelFinalizesDraftWithNote(t *testing.T) {
 		t.Fatalf("rec = %+v", rec)
 	}
 	pr := onlyPR(t, h.provider)
-	if !pr.Draft || len(pr.Reviewers) != 0 || !strings.Contains(pr.Body, "**Cancelled** · cancelled during review") || len(pr.Comments) != 1 {
+	if !pr.Draft || len(pr.Reviewers) != 0 || !strings.Contains(pr.Body, "**Cancelled** · cancelled during review") || len(afterBrief(t, pr.Comments, runID)) != 1 {
 		t.Fatalf("PR = %+v", pr)
 	}
 }
@@ -440,7 +441,8 @@ func closePR(h *harness) {
 }
 
 // TestClosedMidRunEndsNone: a person closes the draft mid-run; no second PR
-// is opened, the loop stops, the branch stays pushed, nothing is posted.
+// is opened, the loop stops, the branch stays pushed, nothing is posted after
+// the brief the draft opened with.
 func TestClosedMidRunEndsNone(t *testing.T) {
 	clk := newClock()
 	h := prHarness(t, prCfg(t, 3, ""))
@@ -457,7 +459,7 @@ func TestClosedMidRunEndsNone(t *testing.T) {
 	if rec.Status != runstore.StatusFailed || rec.Outcome != runstore.OutcomeNone || rec.Reason != wantReason {
 		t.Fatalf("rec = %+v", rec)
 	}
-	if len(h.provider.State.PRs) != 1 || len(h.provider.State.PRs[0].Comments) != 0 {
+	if len(h.provider.State.PRs) != 1 || len(afterBrief(t, h.provider.State.PRs[0].Comments, runID)) != 0 {
 		t.Fatalf("PRs = %+v", h.provider.State.PRs)
 	}
 	if len(h.agent.calls) != 2 {
@@ -486,7 +488,7 @@ func TestFinalizeNeverCreatesSecondPR(t *testing.T) {
 	if rec.Status != runstore.StatusFailed || rec.Outcome != runstore.OutcomeNone || rec.Reason != "PR #1 was closed during the run; the branch was pushed" {
 		t.Fatalf("rec = %+v", rec)
 	}
-	if len(h.provider.State.PRs) != 1 || len(h.provider.State.PRs[0].Comments) != 0 || count(ops(h), "ApplyReady", "") != 0 {
+	if len(h.provider.State.PRs) != 1 || len(afterBrief(t, h.provider.State.PRs[0].Comments, runID)) != 0 || count(ops(h), "ApplyReady", "") != 0 {
 		t.Fatalf("PRs = %+v, calls = %q", h.provider.State.PRs, ops(h))
 	}
 	if _, err := h.store.ReadRecord(context.Background()); err != nil {
@@ -549,7 +551,7 @@ func TestStatusUpdateFailureOnlyWarns(t *testing.T) {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Draft || !slices.Equal(pr.Reviewers, []string{"octocat"}) || !strings.Contains(pr.Comments[0], "status section may be out of date") {
+	if pr.Draft || !slices.Equal(pr.Reviewers, []string{"octocat"}) || !strings.Contains(firstReport(t, h.provider), "status section may be out of date") {
 		t.Fatalf("PR = %+v", pr)
 	}
 }
@@ -662,8 +664,8 @@ func TestEarlyDraftFalseKeepsFinalizeOnly(t *testing.T) {
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if calls := ops(h); len(calls) != 2 || calls[0] != "EnsurePR#0 draft=false" || !strings.HasPrefix(calls[1], "Comment#") {
-		t.Fatalf("calls = %q", calls)
+	if calls := ops(h); len(calls) != 3 || calls[0] != "EnsurePR#0 draft=false" || !strings.HasPrefix(calls[1], "Comment#") || !strings.HasPrefix(calls[2], "Comment#") {
+		t.Fatalf("calls = %q, want the creation, the brief and the report", calls)
 	}
 	pr := onlyPR(t, h.provider)
 	if pr.Body != owedBody("Adds feature.txt.") || strings.Contains(pr.Body, "fugaro:status") || !slices.Equal(pr.Reviewers, []string{"octocat"}) {
@@ -783,7 +785,7 @@ func TestDraftFallbackNotReadyLooking(t *testing.T) {
 	if !pr.Draft || !strings.HasPrefix(pr.Title, gitprov.DraftPrefix) || len(pr.Reviewers) != 0 {
 		t.Fatalf("PR = %+v", pr)
 	}
-	if !strings.Contains(pr.Body, "no draft pull requests") || !strings.Contains(pr.Comments[0], "**Note:** this host has no draft pull requests") {
+	if !strings.Contains(pr.Body, "no draft pull requests") || !strings.Contains(firstReport(t, h.provider), "**Note:** this host has no draft pull requests") {
 		t.Fatalf("body:\n%s\ncomments: %q", pr.Body, pr.Comments)
 	}
 	// And a ready outcome drops the prefix.
@@ -966,7 +968,8 @@ func TestFinalizeFlipFailureLeavesDraftWithNote(t *testing.T) {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
 	pr := onlyPR(t, h.provider)
-	if !pr.Draft || len(pr.Reviewers) != 0 || len(pr.Comments) != 1 || !strings.Contains(pr.Comments[0], "not ready") ||
+	rest := afterBrief(t, pr.Comments, runID)
+	if !pr.Draft || len(pr.Reviewers) != 0 || len(rest) != 1 || !strings.Contains(rest[0], "not ready") ||
 		!strings.Contains(pr.Body, "**Stopped:**") {
 		t.Fatalf("PR = %+v", pr)
 	}
@@ -1035,8 +1038,8 @@ func TestSlowSettleDoesNotStarveTheReport(t *testing.T) {
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if pr := onlyPR(t, h.provider); len(pr.Comments) != 1 {
-		t.Fatalf("report not posted: %+v", pr.Comments)
+	if rest := afterBrief(t, onlyPR(t, h.provider).Comments, runID); len(rest) != 1 {
+		t.Fatalf("report not posted: %+v", rest)
 	}
 }
 
@@ -1124,7 +1127,7 @@ func TestCancelledRunWithClosedPRStaysCancelled(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusCancelled || rec.Outcome != runstore.OutcomeNone || !strings.Contains(rec.Reason, "was closed during the run") {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if len(onlyPR(t, h.provider).Comments) != 0 {
+	if len(afterBrief(t, onlyPR(t, h.provider).Comments, runID)) != 0 {
 		t.Fatal("something was posted on a closed PR")
 	}
 }

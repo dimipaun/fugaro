@@ -134,7 +134,7 @@ func TestAFlaglessFirstRunIsRefusedAForeignStateBucket(t *testing.T) {
 	if err := os.Remove(r.cfg); err != nil {
 		t.Fatal(err)
 	}
-	out, errOut, err := r.run(t, true, "yes\n",
+	out, errOut, err := r.run(t, true, "yes\n\n",
 		"--name", "aurora", "--rigor", "startup", "--region", "us-east5",
 		"--budget", "7", "--budget-currency", "USD", "--billing-account", billingAcc,
 		"--state-bucket", "aurora-state")
