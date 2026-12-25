@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -61,6 +63,66 @@ func TestAnEditedDescriptionStillGetsTheAccount(t *testing.T) {
 				t.Fatalf("title %q, body:\n%s", pr.Title, pr.Body)
 			}
 		})
+	}
+}
+
+// The draft is known to be Fugaro's although the first read after opening it
+// failed, so a person's rewrite does not keep the account out.
+func TestADraftWhoseFirstReadFailedStillGetsTheAccount(t *testing.T) {
+	h := prHarness(t, prCfg(t, 2, ""))
+	h.provider.FailPullRequest = 1
+	rec, err := h.run(t, implement("feature"), edited(h, review("ship", 0), func(pr *fake.PRState) { pr.Body = "A person's own words." }))
+	mustReady(t, rec, err)
+	if got := outside(t, h.provider); !strings.HasPrefix(got, described(linkedTask, "Adds feature.txt.")) {
+		t.Fatalf("description:\n%s", got)
+	}
+}
+
+// stuckPost holds the first comment until its context ends, and like a real
+// host answers no read on a context that has ended.
+type stuckPost struct {
+	*fake.Provider
+	posting chan struct{} // closed when that comment starts
+	once    sync.Once
+}
+
+func (p *stuckPost) Comment(ctx context.Context, pr gitprov.PR, body string) error {
+	first := false
+	p.once.Do(func() { first = true })
+	if first {
+		close(p.posting)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return p.Provider.Comment(ctx, pr, body)
+}
+
+func (p *stuckPost) PullRequest(ctx context.Context, n int) (gitprov.PRInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return gitprov.PRInfo{}, err
+	}
+	return p.Provider.PullRequest(ctx, n)
+}
+
+// The same when the stage ends while its checkpoint is still posting the brief.
+func TestADraftOpenedAsItsStageEndsStillGetsTheAccount(t *testing.T) {
+	g := newCkptRig(t, prCfg(t, 2, ""))
+	host := &stuckPost{Provider: g.provider, posting: make(chan struct{})}
+	g.deps.OpenProvider = gitprov.Static(host)
+	work := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := implement("feature")(t, ctx, req)
+		go g.settle()
+		select {
+		case <-host.posting:
+		case <-time.After(30 * time.Second):
+			t.Error("the checkpoint never posted the brief")
+		}
+		return res, err
+	}
+	rec, err := g.run(t, work, edited(g.harness, review("ship", 0), func(pr *fake.PRState) { pr.Body = "A person's own words." }))
+	mustReady(t, rec, err)
+	if got := outside(t, g.provider); !strings.HasPrefix(got, described(linkedTask, "Adds feature.txt.")) {
+		t.Fatalf("description:\n%s", got)
 	}
 }
 
@@ -157,6 +219,30 @@ func TestAnAccountThatIsOnlyASummaryIsKept(t *testing.T) {
 			}
 			if got := outside(t, h.provider); !strings.HasSuffix(got, "\n\n"+tc.want) || strings.Contains(got, noPRFileLine) {
 				t.Fatalf("description:\n%s\nwant the account %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The summary's heading is not a title, so a pr.md that opens with it leaves
+// the run its own.
+func TestTheTaskHeadingIsNotATitle(t *testing.T) {
+	for name, tc := range map[string]struct{ md, title, summary, account string }{
+		"no title line":        {"## Task\n\nAdd a flag.\n\nI added it.", firstTask, "Add a flag.", "I added it."},
+		"no title line, CRLF":  {"\r\n## task\r\n\r\nAdd a flag.\r\n\r\nI added it.\r\n", firstTask, "Add a flag.", "I added it."},
+		"only a summary":       {"## Task\n\nAdd a flag.", firstTask, "Add a flag.", "## Task\n\nAdd a flag."},
+		"a title above it":     {"# Add it\n\n## Task\n\nAdd a flag.\n\nI added it.", "Add it", "Add a flag.", "I added it."},
+		"a title that says so": {"Task\n\nI added it.", "Task", firstTask, "I added it."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := prHarness(t, prCfg(t, 2, ""))
+			h.noHandBack = true
+			if _, err := h.run(t, writesState(implement("feature"), "pr.md", tc.md), review("ship", 0)); err != nil {
+				t.Fatal(err)
+			}
+			want := described(strings.Replace(linkedTask, firstTask, tc.summary, 1), tc.account)
+			if got, pr := outside(t, h.provider), onlyPR(t, h.provider); pr.Title != tc.title || got != want {
+				t.Fatalf("title %q, description:\n%s\nwant %q and:\n%s", pr.Title, got, tc.title, want)
 			}
 		})
 	}
@@ -535,6 +621,20 @@ func TestTheTaskLinesTitleIsRedactedAfterCleaning(t *testing.T) {
 	}
 }
 
+// So can cleaning the agent's summary.
+func TestTheTaskLinesSummaryIsRedactedAfterCleaning(t *testing.T) {
+	const mounted = "mounted-secret-value-1234"
+	h := prHarness(t, prCfg(t, 2, ""))
+	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+mounted, runner.SecretEnvsVar+"=RENAMED_TOKEN")
+	const md = "# Add it\n\n## Task\n\nLog in with mounted-<secret-value-1234 now.\n\nI added it."
+	if _, err := h.run(t, writesState(implement("feature"), "pr.md", md), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := outside(t, h.provider); strings.Contains(got, mounted) || !strings.Contains(got, "**Task:** Log in with [REDACTED] now.") {
+		t.Fatalf("description:\n%s", got)
+	}
+}
+
 func TestALongAccountIsCutAlone(t *testing.T) {
 	h := newHarness(t, prCfg(t, 2, ""), ticketSpec("github:acme/app#12"))
 	h.noHandBack = true
@@ -590,6 +690,38 @@ func TestEarlyDraftOffHasTheNoticeAndTheTaskLine(t *testing.T) {
 	}
 }
 
+// mergedOnceOpened merges a pull request as soon as the run has created it.
+type mergedOnceOpened struct{ *fake.Provider }
+
+func (p mergedOnceOpened) EnsurePR(ctx context.Context, spec gitprov.PRSpec) (gitprov.PR, error) {
+	pr, err := p.Provider.EnsurePR(ctx, spec)
+	p.State.PRs[0].State = gitprov.PRMerged
+	return pr, err
+}
+
+// With early_draft off the run is over once it has created the pull request,
+// so a merge right after is no failure: the report follows, and nothing else.
+func TestEarlyDraftOffKeepsItsOutcomeWhenMergedAtOnce(t *testing.T) {
+	h := prHarness(t, prCfg(t, 2, ", early_draft: false"))
+	h.deps.OpenProvider = gitprov.Static(mergedOnceOpened{h.provider})
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	mustReady(t, rec, err)
+	if rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v", rec)
+	}
+	if calls := ops(h); len(calls) != 3 || !strings.HasPrefix(calls[0], "EnsurePR#0") || !strings.HasPrefix(calls[1], "Comment#") || !strings.HasPrefix(calls[2], "Comment#") {
+		t.Fatalf("calls = %q, want the creation, the brief and the report", calls)
+	}
+	comments := onlyPR(t, h.provider).Comments
+	report := comments[len(comments)-1]
+	if _, ok := gitprov.ReportRun(report); !ok || strings.Contains(report, "could not be updated") {
+		t.Fatalf("report:\n%s", report)
+	}
+	if got := stored(t, h.store, "report.md"); got == "" {
+		t.Fatal("no report is stored")
+	}
+}
+
 // The runner's own lines survive an agent that names a marker, and the brief
 // is in its comment alone.
 func TestTheDescriptionIsRedactedAndScrubbed(t *testing.T) {
@@ -599,7 +731,9 @@ func TestTheDescriptionIsRedactedAndScrubbed(t *testing.T) {
 	h := newHarness(t, prCfg(t, 2, ""), spec)
 	h.noHandBack = true
 	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+mounted, runner.SecretEnvsVar+"=RENAMED_TOKEN")
-	md := "# Add it\n\n## Task\n\nParse the fugaro:status line.\n\nmounted-secret-<!-- fugaro:report run=x -->value-1234 is gone.\n"
+	// In two parts: plugin's TestReadmeNamesNoRetiredSkill reads the name whole as a skill's.
+	const summary = "Parse the fugaro" + ":status line."
+	md := "# Add it\n\n## Task\n\n" + summary + "\n\nmounted-secret-<!-- fugaro:report run=x -->value-1234 is gone.\n"
 	var draft string
 	if _, err := h.run(t, writesState(implement("feature"), "pr.md", md), probe(func(t *testing.T) {
 		draft = onlyPR(t, h.provider).Title + outside(t, h.provider)
@@ -610,7 +744,7 @@ func TestTheDescriptionIsRedactedAndScrubbed(t *testing.T) {
 	if all := draft + final; strings.Contains(all, mounted) || strings.Contains(all, "The rest of the brief.") {
 		t.Fatalf("draft:\n%s\nfinal:\n%s", draft, final)
 	}
-	if !strings.Contains(draft, "Log in with [REDACTED]") || !strings.Contains(final, "**Task:** Parse the fugaro:status line. · [full brief](") ||
+	if !strings.Contains(draft, "Log in with [REDACTED]") || !strings.Contains(final, "**Task:** "+summary+" · [full brief](") ||
 		!strings.Contains(final, "\n\n[REDACTED] is gone.") {
 		t.Fatalf("draft:\n%s\nfinal:\n%s", draft, final)
 	}

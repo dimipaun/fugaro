@@ -31,8 +31,7 @@ func splitTaskSummary(body string) (summary, rest string) {
 		if handBackFence(line) {
 			inFence = !inFence
 		}
-		name, level, ok := handBackHeading(line)
-		return !inFence && ok && level == 2 && strings.EqualFold(name, taskSummaryHeading)
+		return !inFence && isTaskHeading(line)
 	})
 	if heading < 0 {
 		return "", body
@@ -54,6 +53,12 @@ func splitTaskSummary(body string) (summary, rest string) {
 		return clippedInlineText(paragraph, maxTaskSummary), body
 	}
 	return summary, strings.Join(slices.Delete(lines, heading, end), "\n")
+}
+
+// isTaskHeading reports whether line is the `## Task` heading.
+func isTaskHeading(line string) bool {
+	name, level, ok := handBackHeading(line)
+	return ok && level == 2 && strings.EqualFold(name, taskSummaryHeading)
 }
 
 // blockStart matches what opens a Markdown block handBackFence and

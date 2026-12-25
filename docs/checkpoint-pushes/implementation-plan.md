@@ -2063,7 +2063,7 @@ func (r *run) afterCheckpoint(ctx context.Context, stage string, during bool) {
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
-Run: `go test -race ./internal/runner/ -run 'TestCheckpoint|TestCommitThenStageEnd|TestStatusSays|TestEarlyDraft|TestBurst|TestAtMostOne|TestFailedPushRetried|TestIdlePolls|TestStageEndStops|TestNoCheckpointAfter|TestFollowUp|TestOpensDraftAfterFirstVerifiedStage|TestNoPushWithoutVerifiedTest|TestFirstRoundFailsThenFixOpensDraft|TestStatus|TestCoalesces|TestThreeFailuresStopUpdates|TestHumanEditOutsideMarkersKept|TestDraftFallbackNotReadyLooking|TestRefused|TestTokenRefreshedBetweenStages|TestTokenValidityCappedBelowTokenLife|TestNoPolicyIsM9aBehaviour'`
+Run: `go test -race ./internal/runner/ -run 'TestCheckpoint|TestCommitThenStageEnd|TestStatusSays|TestEarlyDraft|TestBurst|TestAtMostOne|TestFailedPushRetried|TestIdlePolls|TestStageEndStops|TestNoCheckpointAfter|TestFollowUp|TestOpensDraftAfterFirstVerifiedStage|TestNoPushWithoutVerifiedTest|TestFirstRoundFailsThenFixOpensDraft|TestStatus|TestCoalesces|TestThreeFailuresStopUpdates|TestHumanEditIsKeptWhileRunningThenReplaced|TestDraftFallbackNotReadyLooking|TestRefused|TestTokenRefreshedBetweenStages|TestTokenValidityCappedBelowTokenLife|TestNoPolicyIsM9aBehaviour'`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
