@@ -30934,3 +30934,9 @@ updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsC
 
 **WAIVED.** The owner waived it on 2026-12-25. Nothing was run. The check is written in
 [the plan](enrolment-after-0-41-0/implementation-plan.md).
+
+## Check 971: WAIVED by the owner (2026-12-25) — the console's Halt fleet dialog (`docs/console-fixes-late-nov`)
+
+**WAIVED.** The owner waived it on 2026-12-25. Nothing was run. The check is written in
+[the plan](console-fixes-late-nov/implementation-plan.md).
+
