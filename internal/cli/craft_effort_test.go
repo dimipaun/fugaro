@@ -65,12 +65,12 @@ func TestModelsUseCraftEffortRefusesWhatItDoesNotWrite(t *testing.T) {
 func TestEnginesSetEffort(t *testing.T) {
 	craftFixture(t)
 	path := os.Getenv("FUGARO_CONFIG")
-	out, _, err := execute(t, "engines", "set", "v8h", "--effort", "senior-review=max", "--effort", "security-review=low")
+	out, _, err := execute(t, "engines", "set", "v8h", "--craft", "senior-review=claude-opus-4-1", "--effort", "senior-review=max", "--effort", "security-review=low")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	after := readFileString(t, path)
-	for _, want := range []string{"v8h:", "effort: max", "effort: low"} {
+	for _, want := range []string{"v8h:", "model: claude-opus-4-1", "effort: max", "effort: low"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("%q missing:\n%s", want, after)
 		}
@@ -98,8 +98,8 @@ func TestCraftEffortWritesRefuseACodingAgentSession(t *testing.T) {
 	}
 }
 
-func TestEnginesSetValidatesEffortBeforeTheLayerWrite(t *testing.T) {
-	path := enginesLayer(t, "")
+func TestEnginesSetValidatesEffortBeforeTheWrite(t *testing.T) {
+	path := enginesLocal(t, "")
 	noAgentSession(t)
 	noTerminal(t)
 	before := readFileString(t, path)
@@ -107,7 +107,7 @@ func TestEnginesSetValidatesEffortBeforeTheLayerWrite(t *testing.T) {
 		t.Errorf("a bad effort was accepted:\n%s", out)
 	}
 	if readFileString(t, path) != before {
-		t.Error("the layer file changed before the effort was refused")
+		t.Error("the file changed before the effort was refused")
 	}
 	if out, _, err := execute(t, "engines", "set", "v9", "--craft", "senior-review=vendor/model-b", "--effort", "senior-review=max"); err != nil {
 		t.Fatalf("the same write with a valid effort: %v\n%s", err, out)

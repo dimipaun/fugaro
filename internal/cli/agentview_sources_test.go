@@ -172,6 +172,7 @@ var loaderReadAllow = map[string]string{
 	"init_orchestrator_stage.go:optInMissing":             "reads only orchestrator_daemon, a personal key",
 	"init_policy_migrate.go:defaultCatalogEntryAfterMove": "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_policy_migrate.go:writeLocalImageMap":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"init_policy_publish.go:workflowImageDocuments":       "compares the file's own generation and map with the published ones, which a view hides; its map can only keep a node entry",
 	"init_policy_publish.go:policyConfigPath":             "finds the file's path by name only",
 	"init_repo_stage.go:noteLocalWrite":                   "compares the file before and after a write just made, for the stage's summary line; steers nothing",
 	"init_stages.go:writeRecordedLocations":               "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",

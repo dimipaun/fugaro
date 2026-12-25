@@ -869,11 +869,11 @@ func unknownEngineErr(name string, cat config.Engines, asked bool) error {
 	held := strings.Join(names, ", ")
 	switch {
 	case asked && held == "":
-		return userErr("--engine %s: the project's published catalog holds no engines — define one in the project layer, or drop --engine", name)
+		return userErr("--engine %s: no engine is published — define one with `fugaro engines set`, then `fugaro update`, or drop --engine", name)
 	case asked:
 		return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, held)
 	case held == "":
-		return userErr("the pull request's runs recorded engine %q, and the project's published catalog holds no engines — define one in the project layer", name)
+		return userErr("the pull request's runs recorded engine %q, and no engine is published: add it with `fugaro engines set`, then `fugaro update`", name)
 	default:
 		return userErr("the pull request's runs recorded engine %q, which the project's published catalog no longer holds — pass --engine with one of %s", name, held)
 	}
@@ -904,7 +904,7 @@ func launchEngineCrafts(cr *craftResolution, name string, lineup config.Crafts, 
 		e := cr.eff[cn]
 		e.Model, e.ModelFrom = m, craft.SourceProject
 		cr.eff[cn] = e
-		path := "defaults.engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
+		path := "engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
 		for i := range cr.crafts {
 			if cr.crafts[i].Craft == cn {
 				cr.crafts[i].Model, cr.crafts[i].Path = m, path

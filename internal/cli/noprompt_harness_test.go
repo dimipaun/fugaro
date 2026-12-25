@@ -249,6 +249,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "declare pools.claude-pool.members = [team-a, team-b]",
 		seed:    closedStdinPoolSeed,
 	},
+	"fugaro accounts pool set": {
+		args:    []string{"claude-pool", "team-b", "--shared"},
+		reaches: "declare pools.claude-pool.members = [team-b]",
+		seed:    closedStdinPoolSeed,
+	},
 	"fugaro accounts pool rm": {
 		args:    []string{"claude-pool", "--shared"},
 		reaches: "remove pools.claude-pool",
@@ -527,8 +532,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// the mode it sets ranks above what the file resolves to, so the fixture is the
 	// ordinary write and not the sensitive one, and the sentence naming the key is
 	// the proof the run got past the vocabulary and the file.
-	// The three engine writers go through rigor set's write path, so each is
-	// driven to its own write over a layer file that carries a catalog.
+	// The three engine writers edit this machine's project config, so each is
+	// driven to its own write over a config that carries a catalog.
 	"fugaro engines set": {args: []string{"lean", "--craft", "coder=vendor/model-a"}, reaches: "set the engine", seed: closedStdinEnginesSeed},
 	"fugaro engines use": {args: []string{"fast"}, reaches: "the default in", seed: closedStdinEnginesSeed},
 	"fugaro engines rm":  {args: []string{"fast"}, reaches: "remove the engine", seed: closedStdinEnginesSeed},
@@ -629,7 +634,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
-	"fugaro accounts pool":     "is a name for ls, add, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
+	"fugaro accounts pool":     "is a name for ls, add, set, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
 	"fugaro backends":          "is a name for ls, use and opt-out: a bare run prints its own usage and returns",
 	"fugaro backends ls":       "lists every backend a project may name, which needs no project",
@@ -1087,11 +1092,11 @@ func closedStdinRigorLayerSeed(t *testing.T, _ *budgetFixture) {
 	settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  rigor:\n    default: pro\n")
 }
 
-// closedStdinEnginesSeed gives the engine writers a layer file with one engine
-// and no pick, so the set adds one, the use picks one and the rm drops one.
+// closedStdinEnginesSeed gives the engine writers a config with one engine and
+// no pick, so the set adds one, the use picks one and the rm drops one.
 func closedStdinEnginesSeed(t *testing.T, _ *budgetFixture) {
 	t.Helper()
-	settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n")
+	appendConfig(t, "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n")
 }
 
 // closedStdinSecurityLayerSeed gives the world the file `fugaro rigor security`

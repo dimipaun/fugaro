@@ -73,8 +73,8 @@ const personalPoolAttempts = 3
 // the service verified and a body that named one is a request of a shape this
 // route does not have, which the strict decode refuses.
 //
-// The list is the whole record every time (the idiom `fugaro accounts pool add`
-// already has): a member left out is a member dropped, which is how a member is
+// The list is the whole record every time (the idiom of `fugaro accounts pool
+// set`; `pool add` reads the list first): a member left out is a member dropped, which is how a member is
 // removed — the token itself is the person's own and stays theirs until they
 // remove it with `fugaro secrets user rm`.
 type PersonalPoolRequest struct {
