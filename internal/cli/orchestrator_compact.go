@@ -60,17 +60,19 @@ func newOrchestratorCompactCmd() *cobra.Command {
 	return cmd
 }
 
-// compactShard is the node a compaction acts on: the state node when neither
+// flagShard is the node --plan and --backlog name: the state node when neither
 // flag was given, the plan's or the backlog's otherwise (D2735). The two flags
 // name two different nodes, so giving both is refused rather than resolved to
 // one of them.
-func compactShard(o *orchestratorCompactOptions) (orchestrator.Shard, error) {
+func flagShard(cmd *cobra.Command, plan string, backlog bool) (orchestrator.Shard, error) {
 	switch {
-	case o.plan != "" && o.backlog:
+	case plan == "" && cmd.Flags().Changed("plan"):
+		return "", userErr("--plan needs a plan's folder name")
+	case plan != "" && backlog:
 		return "", userErr("--plan and --backlog name two different nodes: give one of them")
-	case o.plan != "":
-		return orchestrator.PlanShard(o.plan), nil
-	case o.backlog:
+	case plan != "":
+		return orchestrator.PlanShard(plan), nil
+	case backlog:
 		return orchestrator.ShardBacklog, nil
 	}
 	return orchestrator.ShardState, nil
@@ -103,7 +105,7 @@ type orchestratorCompactDoc struct {
 
 func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) error {
 	ctx := cmd.Context()
-	shard, err := compactShard(o)
+	shard, err := flagShard(cmd, o.plan, o.backlog)
 	if err != nil {
 		return err
 	}
