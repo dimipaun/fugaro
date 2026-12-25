@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -502,6 +503,19 @@ func TestDiffHidesCredentials(t *testing.T) {
 		}
 		return out
 	}
+	// A token in a comment inside a list or a mapping prints too.
+	for _, v := range []string{"\n  # old: " + tok + "\n  y: 1\n", "\n  - a # " + tok + "\n", " [a, b] # " + tok + "\n"} {
+		b.writeLayer(base + "x:" + v)
+		if out := diff(); !strings.Contains(out, "added x: <credential>\n") {
+			t.Errorf("%q: diff = %q", v, out)
+		}
+	}
+	// A YAML error quoting a token keeps its reason.
+	b.writeLayer(base + "x: *" + tok + "\n")
+	if out, err := b.run("config", "diff", "--document", "layer"); err == nil || strings.Contains(out+err.Error(), "ghp_") ||
+		!strings.Contains(err.Error(), "unknown anchor '<credential>'") {
+		t.Errorf("a YAML error = %q, %v", out, err)
+	}
 	b.writeLayer(base + "added: " + tok + "\nlong: " + long + "\nin_list: [a, " + tok + "]\n" +
 		tok + ": v\nnested: {" + tok + ": v}\nkey_file: |\n  " + pem + "\n  BODY\n" +
 		"model: claude-opus-5-6\nimage: ghcr.io/owner/image:1.2\ncommit: " + sha + "\nurl: " + url + "\n")
@@ -541,7 +555,16 @@ func TestConflictTextHidesCredentials(t *testing.T) {
 	if err != nil || len(r.Conflicts) != 1 {
 		t.Fatalf("merge: %v %v", r.Conflicts, err)
 	}
+	if got := r.Conflicts[0].Key(); got != tok {
+		t.Errorf("Key() = %q, want the raw key that --ours=KEY names", got)
+	}
+	commented := func(v string) []byte { return []byte("x: [" + v + "] # " + tok + "\n") }
+	cr, err := configmerge.Merge3(commented("a"), commented("b"), commented("c"))
+	if err != nil || len(cr.Conflicts) != 1 {
+		t.Fatalf("merge: %v %v", cr.Conflicts, err)
+	}
 	var w bytes.Buffer
+	fmt.Fprintln(&w, projectConflictLine(cr.Conflicts[0], false))
 	refusal := layerConflictsRefusal(&w, r.Conflicts, false, false)
 	_, merr := mergeProject(doc("a"), doc(tok), doc("b"), configmerge.Resolution{}, &w, false, nil, false)
 	_, _ = mergeProject(doc("a"), doc(tok), doc("b"), configmerge.Resolution{All: configmerge.SideTheirs}, &w, false, nil, true)

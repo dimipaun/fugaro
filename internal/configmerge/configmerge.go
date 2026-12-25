@@ -194,14 +194,14 @@ func parseDoc(which string, data []byte) (*yaml.Node, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("%s is not valid YAML: %v", which, err)
+		return nil, fmt.Errorf("%s is not valid YAML: %s", which, pluginwire.TokenRE.ReplaceAllString(err.Error(), "<credential>"))
 	}
 	var more yaml.Node
 	switch err := dec.Decode(&more); {
 	case err == nil:
 		return nil, fmt.Errorf("%s holds more than one YAML document", which)
 	case !errors.Is(err, io.EOF):
-		return nil, fmt.Errorf("%s is not valid YAML: %v", which, err)
+		return nil, fmt.Errorf("%s is not valid YAML: %s", which, pluginwire.TokenRE.ReplaceAllString(err.Error(), "<credential>"))
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%s is not a YAML mapping", which)

@@ -253,7 +253,7 @@ func nodeText(n *yaml.Node) string {
 	if err != nil {
 		return n.Tag
 	}
-	return strings.Join(strings.Fields(string(out)), " ")
+	return pluginwire.Redact(strings.Join(strings.Fields(string(out)), " "))
 }
 
 func copyNode(n *yaml.Node) *yaml.Node {
