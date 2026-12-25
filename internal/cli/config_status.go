@@ -266,7 +266,10 @@ func (st configDocStatus) words() string {
 	case st.Moved:
 		parts = append(parts, "the bucket moved (fugaro config pull)")
 	}
-	if st.Unpublished {
+	switch {
+	case st.Unpublished && st.Published && st.Base == "" && st.Document == docLayer:
+		parts = append(parts, "differs from the published copy (fugaro config pull or fugaro config publish)")
+	case st.Unpublished:
 		parts = append(parts, "unpublished changes (fugaro apply)")
 	}
 	if len(parts) == 0 {
@@ -473,6 +476,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published repo settings and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
+			"With no recorded generation the published repo settings replace the file, which is backed up. " +
 			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -521,6 +525,8 @@ type pullPlan struct {
 	d      *cfgDoc
 	ours   []byte
 	merged []byte
+	// replaces: merged is the published document whole, with none of ours.
+	replaces bool
 }
 
 // planPull merges one document and writes nothing. A document nobody
@@ -528,6 +534,11 @@ type pullPlan struct {
 func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerge.Resolution, out io.Writer) (*pullPlan, error) {
 	if err := s.read(ctx, d); err != nil {
 		return nil, err
+	}
+	if d.name == docLayer {
+		// The next update takes these out of the bucket; they do not keep a
+		// machine from the settings beside them.
+		d.theirs, _, _ = retiredKeysRemoved(d.theirs, config.InProject)
 	}
 	return s.planRead(ctx, d, resolve, out)
 }
@@ -548,6 +559,7 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err != nil {
 		return nil, err
 	}
+	toOurs := resolve.All == configmerge.SideOurs || len(resolve.Keys) > 0
 	if !known {
 		// No recorded base (R7): the published keys win.
 		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
@@ -559,11 +571,20 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
 	}
+	if _, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docLayer && perr != nil && !toOurs {
+		// Nothing says which side a key was removed on, so the pull is the
+		// published layer whole; the file it replaces is backed up.
+		return &pullPlan{d: d, ours: ours, merged: d.theirs, replaces: true}, nil
+	}
+	mine := ours
+	if d.name == docLayer {
+		mine, _, _ = retiredKeysRemoved(ours, config.InProject)
+	}
 	theirs := d.theirs
 	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
 		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
 	}
-	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
+	merged, err := mergeProject(base, mine, theirs, resolve, out, known && s.check(d, base) != nil, nil, true)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, &pullConflictError{doc: d.name, keys: ce.keys}
@@ -596,7 +617,11 @@ func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
 		return userErr("nothing was pulled: %v", err)
 	}
 	if p.d.hasOurs {
-		if err := writeMergedLayer(w, file, p.ours, p.merged); err != nil {
+		line := layerMergedLine
+		if p.replaces {
+			line = "replaced %s with the published settings (backup at %s)\n"
+		}
+		if err := writeMergedLayer(w, line, file, p.ours, p.merged); err != nil {
 			return err
 		}
 	} else if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {

@@ -207,7 +207,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   kept as a backup beside it, as every settings write already keeps one. It merges with an empty base:
   a key only this machine has is added and published conditionally, a key both have with different
   values takes the published value and is listed. No `--force`, nothing asked.
-  The layer keeps D854's existing first-run adoption.
+  The layer kept D854's first-run adoption until 2026-12-25; `update` now refuses an unrecorded file
+  that differs and names the keys (owner, #6736).
 - **R8. A policy node moved mid-update.** The update's policy stage keeps D854's refusal of a moved
   node but does not fail the update: it leaves the policy step owed and prints the one line naming
   `fugaro apply`. Nothing the update pinned changes.

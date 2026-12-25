@@ -5,14 +5,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -60,9 +65,11 @@ import (
 //
 // It asks nothing, it is the update door's alone — `fugaro setup` creates an
 // installation rather than moving one, and a run that only planned wrote
-// nothing — and a coding agent's session rewrites neither layer document. The
-// offer is not gated by the session (it writes nothing), but a session's
-// enrolled read is refused (D3352), so there it has no file to show.
+// nothing — and a coding agent's session never rewrites the published object.
+// It does strip this machine's own file: that publishes nothing, and the key
+// means nothing to this release. The offer is not gated by the session (it
+// writes nothing), but a session's enrolled read is refused (D3352), so there
+// it has no file to show.
 
 // The step's lines, each a constant because a person reads them and their
 // length is pinned (TestMessagesAreLaconic, CLAUDE.md's bound on what a command
@@ -83,9 +90,9 @@ const (
 	// And this machine's copy of it. The two lines below name the objects they
 	// rewrote and never the word one of the converge's own stages is named by
 	// (planRowOf matches a step by any field of its line, init_report_test.go).
-	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
+	layerRoutingFileWarn   = "%s still writes %s: %s"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
-	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
+	layerRoutingFileLine   = "rewrote %s without %s; backup: %s"
 	// And the copies of the object this step wrote: a repository's copy keeps
 	// the retired key without one, and doctor reports every one of them. The
 	// per-repository lines above it name which.
@@ -144,6 +151,9 @@ func retiredKeysRemoved(data []byte, doc config.Scope, skip ...string) ([]byte, 
 // the retired keys, which retiredKeysRemoved never does for a project layer.
 var layerRemover = retiredKeysRemoved
 
+// writeStrippedLayer is a seam for the test whose write of the file fails.
+var writeStrippedLayer = writeFileAtomic
+
 // sameOutsideDefaults is whether before and after are the same document outside
 // `defaults:`. Generic trees, because the original no longer parses as a layer;
 // a document that does not decode is an error, not an answer.
@@ -200,10 +210,20 @@ func (e *initEngine) rewritesTheLayer() bool {
 // and this machine's layer file before the first stage: this release refuses a
 // layer that writes one, and the images stage's rebuild resolves against it,
 // so a tail step would come after the stage that already failed on it.
-func (e *initEngine) stripTheLayerFirst(ctx context.Context) {
-	if e.rewritesTheLayer() {
-		e.rewriteTheLayer(ctx)
+//
+// The file is stripped whatever became of the object: the layer stage refuses
+// a file that writes one, also where the object is clean, absent or unread.
+//
+// An unrecorded file is settled before the object is touched.
+func (e *initEngine) stripTheLayerFirst(ctx context.Context) error {
+	if !e.rewritesTheLayer() {
+		return nil
 	}
+	if err := e.settleUnrecordedLayer(ctx); err != nil && !errors.Is(err, errReposMoveOwed) {
+		return err
+	}
+	e.rewriteTheLayer(ctx)
+	return e.stripTheLocalLayerFile(ctx)
 }
 
 // rewriteLayerRouting is the converge's tail step: the removal of the retired
@@ -261,13 +281,14 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 
 // rewriteTheLayer takes the retired routing keys out of the published layer
 // object in place, with the read it makes conditional on (so a publisher that
-// landed in between is refused rather than overwritten), and then out of this
-// machine's own layer file, so the next update finds the two equal and rewrites
-// neither.
+// landed in between is refused rather than overwritten).
 //
-// The generation is recorded against the write (D854): the object this run
-// replaced is the one this machine's file was written from, and a record left
-// at the old generation would report the file as stale on the next run.
+// The invariant every write of layer_generation keeps: a recorded generation
+// means this machine's file holds that object's content, or was merged with it.
+// So the new generation is recorded only over the one the file already records.
+// Any other record stays as it is, for the merge that is still owed, and a
+// failure or a killed run before that merge leaves nothing the next update
+// would read as a current file.
 func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	r, lc := e.r, e.lc
 	ctx = withConfigPin(ctx, r.pin)
@@ -302,8 +323,8 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		return
 	}
 	// Then the session: this step publishes the object every repository of the
-	// project resolves against, so a coding agent's session rewrites neither
-	// document — the layer stage's own rule for the same object (its Apply
+	// project resolves against, so a coding agent's session does not rewrite
+	// it — the layer stage's own rule for the same object (its Apply
 	// refuses a marker before anything else, and what the gate admits a session
 	// to is the converge the marks say has already happened, not a layer write).
 	// The read above is what decides whether there is anything to say: a layer
@@ -326,6 +347,11 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	defer b.Close()
 	at := &layerAt{old: data, gen: gen, exists: true}
 	rec := layerRecord{path: policyConfigPath(lc), lc: lc}
+	if lc.LayerGeneration != strconv.FormatInt(gen, 10) {
+		unrecorded := *lc
+		unrecorded.LayerGeneration = ""
+		rec = layerRecord{lc: &unrecorded}
+	}
 	// The publish's own account of what it replaces is held rather than printed:
 	// this rewrite says the one thing R14 asks it to say, and the held lines
 	// belong to the refusal that points at them ("shown above"), which is the
@@ -339,21 +365,18 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		fmt.Fprint(r.w, held.String())
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, names, config.ReposKey, safetext.FieldErr(err)))
 		// The record is the one failure that comes after the bytes landed
-		// (errLayerWritten): the object IS the stripped document, so the file
-		// and the repositories' copies are written on this path too — a file
-		// still writing the key is the difference the next update publishes
-		// straight back, and a copy still writing it is what doctor reports.
+		// (errLayerWritten): the object IS the stripped document, so the
+		// repositories' copies are written on this path too — a copy still
+		// writing the key is what doctor reports.
 		if errors.Is(err, errLayerWritten) {
 			r.pin.layerForward(gen, l.Raw)
 			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
-			e.stripTheLocalLayerFile(names)
 		}
 		return
 	}
 	r.pin.layerForward(gen, l.Raw)
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.ReposKey, names)
 	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
-	e.stripTheLocalLayerFile(names)
 }
 
 // fanOutTheLayerCopies writes each repository's copy of the layer this run
@@ -370,45 +393,178 @@ func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, 
 }
 
 // stripTheLocalLayerFile takes the same keys out of this machine's local layer
-// file, so the file and the object this run published stay the same document
-// and no later update republishes a key this one removed. The file a person
-// edits by hand is backed up first, exactly as the reseed of an older file is.
+// file, so the file and the published object stay the same document and no
+// later update republishes a key this one removed. The file a person edits by
+// hand is backed up first, exactly as the reseed of an older file is. A file
+// it cannot find or read is the layer stage's to refuse, with the cause.
 //
-// fallback names the keys the object wrote, for the states this file cannot be
-// asked in (the path, the read): the file is a document of its own and may
-// write a different subset, so every line about a write it did make names the
-// keys it really carried.
-func (e *initEngine) stripTheLocalLayerFile(fallback string) {
+// A file with no recorded generation is settled first.
+func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) error {
+	if err := e.settleUnrecordedLayer(ctx); errors.Is(err, errReposMoveOwed) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	r, lc := e.r, e.lc
 	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, "the file's path", safetext.FieldErr(err)))
-		return
+		return nil
 	}
 	data, err := readReposFile(path)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			r.warn(fmt.Sprintf(layerRoutingFileWarn, fallback, path, safetext.FieldErr(err)))
-		}
-		return
+		return nil
 	}
 	out, notes, err := retiredKeysRemoved(data, config.InProject)
+	names, backup := retiredKeyNames(notes), ""
+	if err == nil && !yamledit.Changed(data, out) {
+		return nil
+	}
+	if err == nil {
+		backup, err = backupFile(path, data, time.Now())
+	}
+	if err == nil {
+		err = writeStrippedLayer(path, out)
+	}
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, retiredKeyNames(notes), path, safetext.FieldErr(err)))
-		return
+		// The line names the file, and an OS error's own path would push its
+		// cause past the limit.
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		r.warn(cappedLine(oneLineCLI(fmt.Sprintf(layerRoutingFileWarn, filepath.Base(path), names, safetext.FieldErr(err)))))
+		return nil
 	}
-	if !yamledit.Changed(data, out) {
-		return
+	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, filepath.Base(backup))
+	return nil
+}
+
+// errReposMoveOwed: the published object is still under its old name, and the
+// move settles and strips the file once it has moved it (reposMoveStage.Apply).
+var errReposMoveOwed = errors.New("the repo settings are still under their old name")
+
+// settleUnrecordedLayer judges a layer file this machine records no generation
+// for against the published one: equal but for the retired keys, the generation
+// is recorded at once; different, the update refuses and changes nothing, since
+// nothing says which of the two is newer. A file or an object that cannot be
+// read or is invalid is the layer stage's to answer for.
+func (e *initEngine) settleUnrecordedLayer(ctx context.Context) error {
+	if !e.rewritesTheLayer() || layerRecorded(e.lc) {
+		return nil
 	}
-	names := retiredKeyNames(notes)
-	backup, err := backupFile(path, data, time.Now())
+	path, err := localcfg.ReposFile(os.Getenv, e.lc.Name)
 	if err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-		return
+		return nil
 	}
-	if err := writeFileAtomic(path, out); err != nil {
-		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
-		return
+	ours, err := readReposFile(path)
+	if err != nil || isLayerShell(e.lc, ours) {
+		return nil
 	}
-	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, backup)
+	clean, _, _ := retiredKeysRemoved(ours, config.InProject)
+	if _, ps := projectLayerProblems(clean, e.lc); len(ps) > 0 {
+		return nil
+	}
+	ctx = withConfigPin(ctx, e.r.pin)
+	url := recordReadURL(e.lc)
+	theirs, gen, exists, err := pinnedLayerRead(ctx, e.lc, url)
+	if err != nil {
+		return nil
+	}
+	if !exists {
+		b, err := openRecordBucket(ctx, url)
+		if err != nil {
+			return nil
+		}
+		defer b.Close()
+		if legacyReposOwed(ctx, b) != nil {
+			return errReposMoveOwed
+		}
+		return nil
+	}
+	if err := unrecordedLayerDiffers(e.lc, ours, theirs); err != nil {
+		return err
+	}
+	return layerGenerationRecord(e.r.w, policyConfigPath(e.lc), e.lc, gen)
+}
+
+// layerRecorded is whether lc records the generation its layer file was
+// written from.
+func layerRecorded(lc *localcfg.Config) bool {
+	_, err := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	return err == nil
+}
+
+// unrecordedLayerDiffers refuses two layers that differ in a value, naming the
+// keys and the two ways on. The retired keys are set aside on both sides.
+func unrecordedLayerDiffers(lc *localcfg.Config, ours, theirs []byte) error {
+	ours, _, _ = retiredKeysRemoved(ours, config.InProject)
+	theirs, _, _ = retiredKeysRemoved(theirs, config.InProject)
+	if _, ps := config.ParseProjectRepos(theirs, config.ReposAnchor{Project: lc.Name, GCPProject: lc.GCPProject}); len(ps) > 0 {
+		// A newer release's key reads the same as a mistake here.
+		return userErr("published repo settings: %s; upgrade fugaro, else run fugaro config rollback GEN --document layer", clipped(ps[0].String(), 45))
+	}
+	if _, ps := projectLayerProblems(theirs, lc); len(ps) > 0 {
+		// Valid settings that need an entry this machine lacks: the problem
+		// names it, and replacing them would drop a teammate's work.
+		return userErr("published repo settings: %s", clipped(ps[0].Message, 115))
+	}
+	changes, err := configmerge.Diff(theirs, ours)
+	if err != nil {
+		return userErr("the repo settings do not compare with the published: %s", cappedLine(pluginwire.Printable(oneLineCLI(err.Error()))))
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	return userErr("repo settings differ (%s): fugaro config pull takes the published, fugaro config publish sends yours", fewKeys(changes, 40))
+}
+
+// clipped is unvalidated text as one printable run of at most room characters.
+func clipped(s string, room int) string {
+	r := []rune(pluginwire.Printable(oneLineCLI(s)))
+	if len(r) > room {
+		return string(r[:room-3]) + "..."
+	}
+	return string(r)
+}
+
+// recordEqualLayer records the published generation for an unrecorded layer
+// file that holds the published values, before a command edits it: afterwards
+// nothing says the difference is that edit.
+func recordEqualLayer(ctx context.Context, lc *localcfg.Config, ours []byte) error {
+	if layerRecorded(lc) || isLayerShell(lc, ours) {
+		return nil
+	}
+	theirs, gen, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc))
+	if err != nil || !exists || unrecordedLayerDiffers(lc, ours, theirs) != nil {
+		return nil
+	}
+	return layerGenerationRecord(io.Discard, policyConfigPath(lc), lc, gen)
+}
+
+// fewKeys names the changed keys that fit in room, at least one, and counts the
+// rest.
+func fewKeys(changes []configmerge.Change, room int) string {
+	rest := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return fmt.Sprintf(" and %d more", n)
+	}
+	shown := ""
+	for i, c := range changes {
+		key := pluginwire.Printable(c.ShownKey())
+		next := key
+		if i > 0 {
+			next = shown + ", " + key
+		}
+		if left := rest(len(changes) - i - 1); len([]rune(next+left)) > room {
+			if i > 0 {
+				return shown + rest(len(changes)-i)
+			}
+			k := []rune(key)
+			return "..." + string(k[max(0, len(k)-(room-3-len(left))):]) + left
+		}
+		shown = next
+	}
+	return shown
 }
