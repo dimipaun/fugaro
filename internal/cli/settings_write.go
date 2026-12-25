@@ -299,6 +299,11 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	if err != nil {
 		return fail(userErr("backing up %s before writing it: %v", e.Path, err))
 	}
+	if e.Kind == settingsDocLayer {
+		if err := recordEqualLayer(cmd.Context(), lc, e.Old); err != nil {
+			return fail(err)
+		}
+	}
 	write := writeFileAtomic
 	if e.Kind == settingsDocLocal {
 		write = localcfg.WriteConfigFile

@@ -28,21 +28,48 @@ func legacyPath(t *testing.T) string {
 }
 
 func TestUpdateMovesLayerFile(t *testing.T) {
-	newLayerRig(t, "")
+	r := newLayerRig(t, "")
 	fakeTerminal(t)
-	layerRigFile(t, legacyPath(t), testProjectLayer)
+	// No commands: a first publish of some is refused, and the edit would then
+	// survive for that reason alone.
+	edited, _, _ := strings.Cut(layerWithRounds("2"), "profiles:")
+	layerRigFile(t, legacyPath(t), edited)
 	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("update: %v\n%s%s", err, out, errOut)
 	}
 	if _, err := os.Stat(legacyPath(t)); !os.IsNotExist(err) {
 		t.Errorf("the old file is still there: %v", err)
 	}
-	if data, err := os.ReadFile(localLayerPath(t)); err != nil || !strings.Contains(string(data), "project: aurora") {
-		t.Errorf("the file was not moved: %v\n%s", err, data)
+	if data, err := os.ReadFile(localLayerPath(t)); err != nil || string(data) != edited {
+		t.Errorf("the file was not moved as it was: %v\n%s", err, data)
+	}
+	if got, _ := layerObject(t, r); got != edited {
+		t.Errorf("the edit was not published:\n%s", got)
 	}
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil || strings.Contains(out+errOut, "repo settings file") {
 		t.Errorf("a repeat update is not silent: %v\n%s%s", err, out, errOut)
+	}
+}
+
+// The object is where this release reads it and the file is not: an unpublished
+// edit in the file is published, not replaced by the object.
+func TestUpdateMovesLayerFileWithAnUnpublishedEdit(t *testing.T) {
+	newLayerRig(t, "")
+	fakeTerminal(t)
+	rig, gen := layerOnGCS(t)
+	recordLayer(t, layerWithRounds("2"), strconv.FormatInt(gen, 10))
+	if err := os.Rename(localLayerPath(t), legacyPath(t)); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
+	}
+	if got := readFileString(t, localLayerPath(t)); got != layerWithRounds("2") {
+		t.Errorf("the edit was lost:\n%s", got)
+	}
+	if got := rig.bucketText(t); got != layerWithRounds("2") {
+		t.Errorf("the edit was not published:\n%s", got)
 	}
 }
 

@@ -251,11 +251,15 @@ it needs is here:
   publishes as it would, then records the generation it read, and says it adopted it. Refusing once
   was the other spelling, and it is rejected: refusing on the first run after an upgrade asks a
   question with no information in it, since the machine has no baseline to compare against, and the
-  HARD RULE wants `update` to be one command that finishes.
+  HARD RULE wants `update` to be one command that finishes. **Amended by the owner, 2026-12-25, for
+  the layer only:** a file that differs in any key from the published one, with nothing recorded, is
+  refused by name of the keys, and neither side is written; `fugaro config pull` takes the published
+  one and `fugaro config publish` this machine's. Equal values are recorded at once. The adoption
+  published older files over newer ones (#6736).
 - **The names:** `TestUpdatePolicyStageRefusesWhenThePublishedGenerationIsNewer` and
   `TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer` (one per stage), with
-  `TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded` and its layer twin for the first
-  run. `TestUpdateRefusesToPublishOverANewerGeneration` is **not** used: it is one word away from
+  `TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded` for the policy's first run and
+  `TestUpdateLayerStageRefusesWhenNothingIsRecordedAndTheFileDiffers` for the layer's. `TestUpdateRefusesToPublishOverANewerGeneration` is **not** used: it is one word away from
   R1's within-run test name and would read as the same guard twice.
 
 **D855–D859 are reserved and unused.**

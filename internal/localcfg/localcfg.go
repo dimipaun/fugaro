@@ -122,9 +122,9 @@ type Config struct {
 	// which is the owner's change to publish) from a stale copy of another
 	// machine's (the published generation has moved past it, so publishing
 	// would revert someone else's publish). A file carrying none was never
-	// written from a published object — every installation before the first
-	// `fugaro update` of this release — and the next run ADOPTS the
-	// generation it reads rather than refusing. It is the layer stage's
+	// written from a published object: the next `fugaro update` records the
+	// generation it reads when the two hold the same values, and refuses,
+	// naming the keys, when they differ. It is the layer stage's
 	// record, beside the policy stage's PolicyGeneration: one record per
 	// stage that publishes, and neither is wire.
 	LayerGeneration string `yaml:"layer_generation,omitempty"`

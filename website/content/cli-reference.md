@@ -2448,7 +2448,7 @@ This command has no subcommands.
 
 Merge the published repo settings and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A key of this machine's own <project>.local.yaml is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. With no recorded generation the published repo settings replace the file, which is backed up. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 

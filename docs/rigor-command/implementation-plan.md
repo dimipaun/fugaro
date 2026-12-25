@@ -284,13 +284,11 @@ installation that has never had one.
   and with a backup — the seeding half this same stage already carries, aimed at a file that is
   there instead of one that is not. A refusal that showed nothing would leave the owner to guess
   which of the two files to keep.
-- **First run, nothing recorded: this stage adopts.** An installation that carries no
-  `layer_generation` — every installation the release reaches — is not refused and not re-seeded: the
-  stage publishes as it would, then **records the generation it read** and says that it adopted it
-  (`TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded`, below; the settings design's
-  `reconciliation.md` §4 gives its policy stage the same first-run behaviour, so the two stages
-  answer the same question the same way). Refusing once to force a record would leave the first
-  `update` after the release incomplete, which is the HARD RULE's own objection.
+- **Nothing recorded: equal values are recorded, a difference is refused** (amended by the owner,
+  2026-12-25; the stage first adopted, which published older files over newer ones, #6736). The
+  refusal names the keys and the two ways on, `fugaro config pull` and `fugaro config publish`, and
+  writes neither side (`TestUpdateLayerStageRefusesWhenNothingIsRecordedAndTheFileDiffers`, below;
+  the settings design's `reconciliation.md` §4). The policy stage still adopts.
 - **The record is what keeps `unpublished` from being one word for two states.** The wording the
   settings read (which took R3's place, 2026-11-10) and doctor's `local-layer-file` check (R0) print
   must say which reading it is, because the
@@ -323,9 +321,8 @@ installation that has never had one.
   `TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer` (the across-runs guard: the record
   says the local file was written from an older generation than the published object's, so the stage
   refuses, prints the three-way state and offers the re-seed — and does not publish),
-  `TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded` (a local file and a published layer
-  with no `layer_generation` anywhere: the stage publishes what it would have published, records the
-  generation it read, and says it adopted it),
+  `TestUpdateLayerStageRefusesWhenNothingIsRecordedAndTheFileDiffers` (a local file and a published
+  layer that differ, with no `layer_generation` anywhere: neither is written),
   `TestInstallationAtThePreviousVersionConverges` (an installation whose local layer predates this
   release ends the update with it published — the HARD RULE's own test).
 - **Hermetic:** `internal/gcpfake` for the runs bucket, `t.TempDir()` for the state and the layer
