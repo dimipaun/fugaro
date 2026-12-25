@@ -1,0 +1,170 @@
+{
+  "schema_version": 3,
+  "plan": "docs/engines-one-home/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the writers write the local config",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_set.go",
+          "internal/cli/engines_use.go",
+          "internal/cli/engines_write_test.go",
+          "internal/cli/engines_strength_test.go",
+          "internal/cli/craft_effort_test.go",
+          "internal/cli/craft_effort_e2e_test.go",
+          "internal/cli/engines_end_to_end_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "an engine the hold empties is not published",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "update moves the repos file's engines, once",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_engines_move.go",
+          "internal/cli/update_engines_move_test.go",
+          "internal/cli/init_stages.go",
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/shared.go",
+          "internal/localcfg/shared_test.go",
+          "internal/settings/registry.go",
+          "internal/cli/writers_labels.go",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the repos file's engine keys are retired",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/engines_test.go",
+          "internal/config/engines_validate_test.go",
+          "internal/settings/registry.go",
+          "internal/cli/writers_labels.go",
+          "schemas/project-repos.schema.json",
+          "schemas/settings.schema.json",
+          "internal/cli/claude_gate.go",
+          "internal/cli/recipes_skew.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the docs name the one home",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/multi-model.md",
+          "docs/repo-settings.md",
+          "docs/engines/README.md",
+          "internal/cli/docs_engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CK1",
+      "title": "Check 1720 in the checklist",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_one_home_e2e_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "T4 deletes LayerDefaults.Engines, which T1's writers are the last users of"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "one file: registry.go, writers_labels.go and settings.schema.json carry T3's rows"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "the repo-settings key table follows the registry rows T4 removes"
+    },
+    {
+      "task": "E1",
+      "needs": "T1",
+      "reason": "E1 drives the real writers"
+    },
+    {
+      "task": "E1",
+      "needs": "T2",
+      "reason": "E1 drives the real publish"
+    },
+    {
+      "task": "E1",
+      "needs": "T3",
+      "reason": "E1 drives the real move"
+    },
+    {
+      "task": "E1",
+      "needs": "T4",
+      "reason": "E1 reads the repos file through the real parse"
+    }
+  ],
+  "decoupling": []
+}
