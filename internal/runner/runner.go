@@ -5341,6 +5341,9 @@ func (r *run) systemPromptData() PromptData {
 	pd := PromptData{Branch: r.rec.Branch, Base: r.cfg.Git.BaseBranch, StateDir: r.d.StateDir,
 		ContextRepos: r.contextRepoLines(),
 		NoWorkflows:  r.providerKind == gitprov.KindGitHub, Checkpoints: r.checkpointsOn(),
+		// A person's machine can have a daemon at the default socket, which no
+		// DOCKER_HOST names, so a local invocation is told nothing.
+		NoDocker:        r.noDockerDaemon() && !r.d.Local,
 		LintConfigured:  strings.TrimSpace(r.wf.Commands.Lint) != "",
 		BuildConfigured: strings.TrimSpace(r.wf.Commands.Build) != "",
 		Shards:          r.wf.Commands.Shards,

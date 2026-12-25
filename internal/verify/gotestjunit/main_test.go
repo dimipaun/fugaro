@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"encoding/xml"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -307,5 +310,114 @@ func TestConvertStream(t *testing.T) {
 	}
 	if err := convert(filepath.Join(dir, "absent.json"), out); err == nil {
 		t.Error("a stream that is not there converted")
+	}
+}
+
+// packageOutput is the `go test -json` line for text a package printed outside
+// any test, as a TestMain does.
+func packageOutput(t *testing.T, text string) string {
+	t.Helper()
+	line, err := json.Marshal(event{Action: "output", Package: "probe/dead", Output: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line) + "\n"
+}
+
+const packageFailed = `{"Action":"fail","Package":"probe/dead","Elapsed":0.01}` + "\n"
+
+// onlyFailure converts the stream and answers the name and the failure body of
+// the one case its report holds.
+func onlyFailure(t *testing.T, stream string) (name, body string) {
+	t.Helper()
+	var echoed strings.Builder
+	rep, err := read(strings.NewReader(stream), &echoed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "junit.xml")
+	if err := rep.write(path); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc xmlTestsuites
+	if err := xml.Unmarshal(written, &doc); err != nil {
+		t.Fatalf("the report is not valid XML: %v", err)
+	}
+	if len(doc.Suites) != 1 || len(doc.Suites[0].Cases) != 1 || doc.Suites[0].Cases[0].Failure == nil {
+		t.Fatalf("the report holds %+v, want one failed case", doc.Suites)
+	}
+	c := doc.Suites[0].Cases[0]
+	return c.Name, c.Failure.Body
+}
+
+// TestNoTestResultsKeepsThePackageOutput: a TestMain that prints and exits
+// leaves no test to carry the reason, so the package's own output does, with
+// what XML cannot hold replaced.
+func TestNoTestResultsKeepsThePackageOutput(t *testing.T) {
+	name, body := onlyFailure(t, packageOutput(t, "no <database> & no \x1b[31mtests\x00\n")+
+		`{"Action":"output","Package":"probe/dead","Output":"raw `+"\xff"+` byte\n"}`+"\n"+
+		packageOutput(t, "FAIL\tprobe/dead\t0.010s\n")+packageFailed)
+	if name != "[no test results]" {
+		t.Errorf("the case is %q, want [no test results]", name)
+	}
+	want := "no <database> & no \uFFFD[31mtests\uFFFD\nraw \uFFFD byte\nFAIL\tprobe/dead\t0.010s\n"
+	if body != want {
+		t.Errorf("the failure body is %q, want %q", body, want)
+	}
+}
+
+// TestNoTestResultsBodyIsBounded: the body is the end of the output, cut on a
+// whole character, and no more than a few times the limit is held while the
+// package prints, nor anything once its output cannot be needed.
+func TestNoTestResultsBodyIsBounded(t *testing.T) {
+	line := strings.Repeat("é", 500) + "\n"
+	full := strings.Repeat(line, 1000) + "x"
+	for _, tc := range []struct{ what, stream string }{
+		{"many lines", strings.Repeat(packageOutput(t, line), 1000) + packageOutput(t, "x")},
+		{"one long line", packageOutput(t, full)},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			_, body := onlyFailure(t, tc.stream+packageFailed)
+			if len(body) > maxPackageOutput || len(body) < maxPackageOutput-utf8.UTFMax {
+				t.Errorf("the body is %d bytes, want the last %d", len(body), maxPackageOutput)
+			}
+			if !strings.HasSuffix(full, body) || strings.ContainsRune(body, utf8.RuneError) {
+				t.Error("the body is not the end of the output, cut on a whole character")
+			}
+		})
+	}
+
+	rep := newReport()
+	s := rep.suite("probe/dead")
+	var echoed strings.Builder
+	for range 1000 {
+		rep.add(event{Action: "output", Package: "probe/dead", Output: line}, &echoed)
+		if cap(s.output) > 4*maxPackageOutput {
+			t.Fatalf("the package holds %d bytes while it prints", cap(s.output))
+		}
+	}
+	rep.add(event{Action: "run", Package: "probe/dead", Test: "TestA"}, &echoed)
+	rep.add(event{Action: "output", Package: "probe/dead", Output: line}, &echoed)
+	if s.output != nil {
+		t.Error("a package with a test still holds its own output")
+	}
+	rep.add(event{Action: "output", Package: "probe/quiet", Output: line}, &echoed)
+	rep.add(event{Action: "pass", Package: "probe/quiet"}, &echoed)
+	if rep.suite("probe/quiet").output != nil {
+		t.Error("a package that passed still holds its output")
+	}
+}
+
+// TestBuildFailedBodyStaysEmpty: a compile error is not a package that died, so
+// its text must not be read as a test failure's.
+func TestBuildFailedBodyStaysEmpty(t *testing.T) {
+	name, body := onlyFailure(t, packageOutput(t, "FAIL\tprobe/dead [build failed]\n")+
+		`{"Action":"fail","Package":"probe/dead","Elapsed":0,"FailedBuild":"probe/dead"}`+"\n")
+	if name != "[build failed]" || body != "" {
+		t.Errorf("the case is %q with the body %q, want [build failed] and none", name, body)
 	}
 }

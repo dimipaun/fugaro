@@ -24,7 +24,8 @@ Decisions are referenced by `D#`, findings by `F#`, modules by their id.
 ```markdown
 ### T4: the read command
 - Acceptance: what must be true when it is done, as a statement a test can fail.
-- Files: exact paths; a new file marked (new).
+- Files: exact paths of every file the task edits, including those the change forces an edit in (callers, tests, fixtures, configuration, the documents and skills that name it); a new file marked (new).
+- Reuses: the existing helper or pattern it builds on, by path and symbol, or none found and what was searched; none for a documents task.
 - Interfaces: what it consumes (task and contract) and what it produces.
 - Tests: named and targeted, never a whole suite.
 - Command: the one command that runs them.

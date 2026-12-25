@@ -35,6 +35,9 @@ type PromptData struct {
 	// NoWorkflows adds the rule that the run can't change GitHub workflow
 	// files (provider github): Fugaro's push of them is always refused.
 	NoWorkflows bool
+	// NoDocker adds the rule against tests that need Docker: the job has no
+	// daemon, so such a test can only fail here.
+	NoDocker bool
 	// Checkpoints adds the rule to commit early: the runner pushes new
 	// commits while the stage runs (first runs with git.pr.checkpoints on).
 	Checkpoints bool
@@ -269,6 +272,9 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 	}
 	if d.NoWorkflows {
 		lines = append(lines, "- Never create, edit or delete files under .github/workflows/: GitHub refuses Fugaro's push of workflow changes, so the whole run could not be delivered. If the task needs one, describe the change in "+explain+" instead.")
+	}
+	if d.NoDocker {
+		lines = append(lines, "- This job has no Docker daemon: do not add tests that need one.")
 	}
 	if len(d.BinariesAllow) > 0 {
 		lines = append(lines, binariesRule(d.BinariesAllow, d.BinariesMaxBytes))

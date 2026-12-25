@@ -1,6 +1,6 @@
 // Package failure is the closed vocabulary a run record's failure_class holds
 // (docs/failure-classes/design.md §3): why a run did not end succeeded, as one
-// of the twenty-six names below, or nothing at all.
+// of the twenty-seven names below, or nothing at all.
 //
 // It is a package of its own rather than part of internal/runstore because the
 // record carries the type: runstore imports this package, so this package may
@@ -19,7 +19,7 @@ import "slices"
 // Class is one cause a run's record can name.
 type Class string
 
-// The twenty-six classes, in the order the design's table lists them, which
+// The twenty-seven classes, in the order the design's table lists them, which
 // is also the order the report prints its rows in.
 const (
 	ReviewNotConverged Class = "review_not_converged"
@@ -63,7 +63,11 @@ const (
 	ConfigInvalid Class = "config_invalid"
 	// PreflightFailed is a preflight command failing before the first agent
 	// stage: the environment is broken, and no model call was made.
-	PreflightFailed  Class = "preflight_failed"
+	PreflightFailed Class = "preflight_failed"
+	// Environment is a verify that failed on something the job does not have,
+	// which only a change to the repository can mend: the same task run again
+	// meets the same job.
+	Environment      Class = "environment"
 	GitProviderError Class = "git_provider_error"
 	BranchMoved      Class = "branch_moved"
 	InfraError       Class = "infra_error"
@@ -83,7 +87,7 @@ var classes = []Class{
 	HaltedCredential, NoCredential, NoClaudeToken, HaltedKillSwitch, Cancelled,
 	ProviderAuthRefused, TransportFailed, StageErrorUnexplained,
 	StageNoResult, StageTimeout, TimeBudgetExhausted, Crash, ConfigInvalid,
-	PreflightFailed, GitProviderError,
+	PreflightFailed, Environment, GitProviderError,
 	BranchMoved, InfraError, Unclassified,
 }
 
@@ -152,6 +156,7 @@ var properties = map[Class]Properties{
 	Crash:            {Kind: KindInfra, Retryable: true, NeedsOwner: false},
 	ConfigInvalid:    {Kind: KindConfig, Retryable: false, NeedsOwner: true},
 	PreflightFailed:  {Kind: KindInfra, Retryable: true, NeedsOwner: true},
+	Environment:      {Kind: KindInfra, Retryable: false, NeedsOwner: true},
 	GitProviderError: {Kind: KindExternal, Retryable: true, NeedsOwner: false},
 	BranchMoved:      {Kind: KindExternal, Retryable: true, NeedsOwner: true},
 	InfraError:       {Kind: KindInfra, Retryable: true, NeedsOwner: true},

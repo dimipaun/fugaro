@@ -116,7 +116,8 @@ func TestBaseInstructionsBlockKeepsEverythingUnderTheCap(t *testing.T) {
 func TestSystemPromptIsUnchangedWithAnImageRate(t *testing.T) {
 	mk := func(model, auth, mode string) (PromptData, string) {
 		r := &run{
-			d:     Deps{StateDir: "/s"},
+			// A daemon, so that the rule for a job without one stays out.
+			d:     Deps{StateDir: "/s", Env: []string{"DOCKER_HOST=unix:///var/run/docker.sock"}},
 			rec:   &runstore.Record{Branch: "fugaro/x"},
 			cfg:   &config.Config{},
 			spec:  &task.Spec{},

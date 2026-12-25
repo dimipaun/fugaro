@@ -51,6 +51,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 func main() {
@@ -234,7 +235,13 @@ type suite struct {
 	elapsed     float64
 	failed      bool
 	buildFailed bool
+	// output is the end of what the package printed outside any test, held only
+	// while it could still be the one account of a package that died.
+	output []byte
 }
+
+// maxPackageOutput bounds the output kept for a package with no test result.
+const maxPackageOutput = 64 << 10
 
 type caseResult struct {
 	name string
@@ -267,7 +274,34 @@ func (s *suite) test(name string) *caseResult {
 	c := &caseResult{name: name}
 	s.byName[name] = c
 	s.cases = append(s.cases, c)
+	s.output = nil
 	return c
+}
+
+// keep adds text the package printed outside any test. It trims at twice the
+// limit rather than at each line, so a package that prints a lot is not copied
+// over and over.
+func (s *suite) keep(text string) {
+	if len(s.cases) > 0 {
+		return
+	}
+	s.output = append(s.output, lastOutput(text)...)
+	if len(s.output) > 2*maxPackageOutput {
+		s.output = []byte(lastOutput(string(s.output)))
+	}
+}
+
+// lastOutput is the last maxPackageOutput bytes of text, less the rest of a
+// character the cut fell inside.
+func lastOutput(text string) string {
+	if len(text) <= maxPackageOutput {
+		return text
+	}
+	text = text[len(text)-maxPackageOutput:]
+	for text != "" && !utf8.RuneStart(text[0]) {
+		text = text[1:]
+	}
+	return text
 }
 
 // keepOutput reports whether a line of the command's output is one a plain
@@ -304,8 +338,12 @@ func (r *report) add(ev event, echo io.Writer) {
 	s := r.suite(name)
 	switch ev.Action {
 	case "output":
-		if ev.Test != "" && kept != "" {
+		switch {
+		case kept == "":
+		case ev.Test != "":
 			s.test(ev.Test).output.WriteString(kept)
+		default:
+			s.keep(kept)
 		}
 	case "run":
 		if ev.Test != "" {
@@ -319,6 +357,9 @@ func (r *report) add(ev event, echo io.Writer) {
 			s.failed = ev.Action == "fail"
 			if ev.FailedBuild != "" {
 				s.buildFailed = true
+			}
+			if !s.failed {
+				s.output = nil
 			}
 			return
 		}
@@ -334,16 +375,19 @@ func (r *report) add(ev event, echo io.Writer) {
 // stream described plus what a package's own failure implies. A package that
 // failed with no case at all -- it never built, or its TestMain died before a
 // test ran -- gets one, so the failure is in the report rather than only in the
-// exit code; the tests it left running are failed already (finish).
+// exit code; the tests it left running are failed already (finish). A package
+// that died carries the end of its own output, the only account of why; one that
+// never built carries none, so a compile error is not read as a test's failure.
 func (s *suite) results() []*caseResult {
 	if !s.failed || len(s.cases) > 0 {
 		return s.cases
 	}
-	name := "[no test results]"
 	if s.buildFailed {
-		name = "[build failed]"
+		return []*caseResult{{name: "[build failed]", failed: true}}
 	}
-	return []*caseResult{{name: name, failed: true}}
+	c := &caseResult{name: "[no test results]", failed: true}
+	c.output.WriteString(lastOutput(string(s.output)))
+	return []*caseResult{c}
 }
 
 // write stores the report as JUnit XML at path, creating its directory.
@@ -409,8 +453,9 @@ type xmlCase struct {
 	Skipped   *struct{}   `xml:"skipped,omitempty"`
 }
 
-// xmlFailure carries the failed test's own output as the element's text, which
-// encoding/xml escapes; internal/verify reads the element's presence alone.
+// xmlFailure carries the failed test's own output, or that of a package that
+// died with no test, as the element's text. encoding/xml escapes it and replaces
+// what XML cannot hold.
 type xmlFailure struct {
 	Body string `xml:",chardata"`
 }

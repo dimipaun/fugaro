@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -408,10 +409,11 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 			continue
 		}
 		shStart := now()
+		var stdout, stderr dockerMatcher
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir,
 			Env:    shardCommandEnv(env, selectBase, scope, s, p.shard),
-			Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
+			Stdout: io.MultiWriter(&stdout, tee(o.Stdout, tail)), Stderr: io.MultiWriter(&stderr, tee(o.Stderr, tail)), Grace: commandGrace,
 		})
 		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
 		if runErr != nil && !shTimedOut {
@@ -439,6 +441,9 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 				sr.Tests, sr.Skipped = ps.Tests, ps.Skipped
 			}
 			sr.Flaky, sr.Failed = compareRerun(prevShardFailed(prev, p.shard.Name), cases)
+		}
+		if rec.NoDocker == nil {
+			rec.NoDocker = missingDocker(code, shTimedOut, cases, &stdout, &stderr)
 		}
 		sr.Failures = len(sr.Failed)
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
@@ -651,9 +656,10 @@ func runBuildShards(ctx context.Context, o Options, s Settings, repo *gitops.Rep
 			continue
 		}
 		shStart := now()
+		var stdout, stderr dockerMatcher
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir, Env: env,
-			Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
+			Stdout: io.MultiWriter(&stdout, tee(o.Stdout, tail)), Stderr: io.MultiWriter(&stderr, tee(o.Stderr, tail)), Grace: commandGrace,
 		})
 		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
 		if runErr != nil && !shTimedOut {
@@ -662,6 +668,9 @@ func runBuildShards(ctx context.Context, o Options, s Settings, repo *gitops.Rep
 		sr.Ran, sr.ExitCode = true, code
 		sr.DurationS = now().Sub(shStart).Seconds()
 		sr.Passed = code == 0 && !shTimedOut
+		if rec.NoDocker == nil {
+			rec.NoDocker = missingDocker(code, shTimedOut, nil, &stdout, &stderr)
+		}
 		rec.TimedOut = rec.TimedOut || shTimedOut
 		if !sr.Passed && rec.ExitCode == 0 {
 			if rec.ExitCode = code; rec.ExitCode == 0 {

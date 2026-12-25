@@ -186,7 +186,7 @@ func summariseChange(older, newer []byte) string {
 	}
 	keys := make([]string, len(changes))
 	for i, c := range changes {
-		keys[i] = pluginwire.Printable(c.Key())
+		keys[i] = pluginwire.Printable(c.ShownKey())
 	}
 	return "changed " + conflictKeys(keys)
 }
