@@ -149,7 +149,6 @@ endpoints.run	label:fake-endpoint
 endpoints.secret_manager	label:fake-endpoint
 endpoints.service_usage	label:fake-endpoint
 endpoints.storage	label:fake-endpoint
-engine	open:no-writer
 engine.areas.conformance.engine	open:no-writer
 engine.areas.conformance.match	open:no-writer
 engine.areas.conformance.members.conformance.paths	open:no-writer
@@ -157,7 +156,6 @@ engine.areas.conformance.members.conformance.repo	open:no-writer
 engine.areas.conformance.name	open:no-writer
 engine.default	open:no-writer
 engine.repos	open:no-writer
-engines	open:no-writer
 engines.conformance.crafts.conformance.access	open:no-writer
 engines.conformance.crafts.conformance.effort	open:writer-unproven
 engines.conformance.crafts.conformance.model	open:no-writer
@@ -231,18 +229,6 @@ layer.defaults.agent.models.diagnose	open:writer-unproven
 layer.defaults.agent.models.reviewer	open:writer-unproven
 layer.defaults.agent.models.vision	open:writer-unproven
 layer.defaults.agent.recipe	open:writer-unproven
-layer.defaults.engine.areas.conformance.engine	label:file
-layer.defaults.engine.areas.conformance.match	label:file
-layer.defaults.engine.areas.conformance.members.conformance.paths	label:file
-layer.defaults.engine.areas.conformance.members.conformance.repo	label:file
-layer.defaults.engine.areas.conformance.name	label:file
-layer.defaults.engine.default	open:writer-unproven
-layer.defaults.engine.repos	open:writer-unproven
-layer.defaults.engines.conformance.crafts.conformance.access	label:file
-layer.defaults.engines.conformance.crafts.conformance.model	label:file
-layer.defaults.engines.conformance.description	label:file
-layer.defaults.engines.conformance.extends	label:file
-layer.defaults.engines.conformance.strength	label:file
 layer.defaults.rigor.areas.src.level	open:writer-unproven
 layer.defaults.rigor.areas.src.match	open:writer-unproven
 layer.defaults.rigor.areas.src.members.conformance.paths	open:writer-unproven

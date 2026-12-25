@@ -357,13 +357,6 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"rigor.areas":   InProject,
 		"rigor.repos":   InProject,
 
-		// The engines catalog and the project's pick of one (docs/engines,
-		// D4120, D4122): the project layer alone, because a repository's file
-		// naming a block of exact model IDs is the model choice back in the
-		// hands of the branch under review.
-		"engines": InProject,
-		"engine":  InProject,
-
 		"planning.decoupling": InProject | InRepo,
 		"security.patterns":   InProject | InRepo,
 	}

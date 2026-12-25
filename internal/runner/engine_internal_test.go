@@ -125,43 +125,6 @@ func TestUnknownEngineRefusesTheRun(t *testing.T) {
 	}
 }
 
-// TestRunnerReadsEnginesFromTheNodeOnly: the catalog and the project's picks
-// come from the published node and never from the layer the task carries
-// (D4130), so an edited local layer file cannot put a model into a run.
-func TestRunnerReadsEnginesFromTheNodeOnly(t *testing.T) {
-	// The layer the task carries names V8; the node's catalog does not. The
-	// name the task carries is refused, and no model of the layer's reaches a
-	// slot.
-	r := runOnEngine(t, craftAgent(config.Crafts{}), config.Engines{}, nil)
-	r.cfg.Layer = &config.ProjectRepos{Defaults: config.LayerDefaults{
-		Engines: coderEngine(),
-		Engine:  config.LayerEngine{Default: "V8"},
-	}}
-	r.spec.Engine = "V8"
-	err := r.resolvePolicy(context.Background(), r.cfg)
-	if err == nil {
-		t.Fatal("an engine named only in the layer the task carries was resolved: the node is the only place its models come from")
-	}
-	if got := r.cfg.Agent.Models.Coder; got == theCraftModel {
-		t.Errorf("the coder slot carries %q from the layer the task carries: a run reads the engine's models from the node alone", got)
-	}
-
-	// The project's own pick from the layer is not read either: with the node
-	// silent, a layer that names a default resolves no engine at all.
-	quiet := runOnEngine(t, craftAgent(config.Crafts{}), config.Engines{}, nil)
-	quiet.cfg.Layer = &config.ProjectRepos{Defaults: config.LayerDefaults{
-		Engines: coderEngine(),
-		Engine:  config.LayerEngine{Default: "V8"},
-	}}
-	bootstrap(t, quiet)
-	if quiet.rec.Engine != nil {
-		t.Errorf("the record carries the engine %+v from the layer the task carries, want none", quiet.rec.Engine)
-	}
-	if got := quiet.cfg.Agent.Models.Coder; got == theCraftModel {
-		t.Errorf("the coder slot carries %q from the layer the task carries", got)
-	}
-}
-
 // TestEngineOnAnArmIsRefused: a challenger arm whose engine names the coder
 // model is refused, as refuseArm refuses a craft's (D4136): an arm is compared
 // by the coder model it names, so an engine that names one is a second answer

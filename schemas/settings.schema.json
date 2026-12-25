@@ -753,9 +753,6 @@
         "default_claude_account": {
           "default": "unset = none: the unsuffixed default"
         },
-        "engine": {
-          "default": "unset = none"
-        },
         "engine.areas.*.engine": {
           "default": "unset = none"
         },
@@ -776,9 +773,6 @@
         },
         "engine.repos": {
           "default": "unset = none: every repository starts from the project's own default"
-        },
-        "engines": {
-          "default": "unset = none"
         },
         "engines.*.crafts.*.access": {
           "default": "unset = none: refused, an engine names models and never a credential"
@@ -1255,42 +1249,6 @@
         },
         "layer.defaults.agent.workspace_beat": {
           "default": "unset = true"
-        },
-        "layer.defaults.engine.areas.*.engine": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.areas.*.match": {
-          "default": "unset = none: with no declared paths a rule that matches only by match matches nothing"
-        },
-        "layer.defaults.engine.areas.*.members.*.paths": {
-          "default": "unset = none: the whole repository"
-        },
-        "layer.defaults.engine.areas.*.members.*.repo": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.areas.*.name": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engine.default": {
-          "default": "unset = none: a project that names no engine runs as it did before engines existed"
-        },
-        "layer.defaults.engine.repos": {
-          "default": "unset = none: every repository starts from the project's own default"
-        },
-        "layer.defaults.engines.*.crafts.*.access": {
-          "default": "unset = none: refused, an engine names models and never a credential"
-        },
-        "layer.defaults.engines.*.crafts.*.model": {
-          "default": "unset = the engine it extends, or none"
-        },
-        "layer.defaults.engines.*.description": {
-          "default": "unset = none"
-        },
-        "layer.defaults.engines.*.extends": {
-          "default": "unset = none: the engine sets every craft it runs"
-        },
-        "layer.defaults.engines.*.strength": {
-          "default": "unset = none: never escalated to"
         },
         "layer.defaults.git.pr.checkpoints": {
           "default": "unset = inherit"
