@@ -282,3 +282,22 @@ func TestUpdateHeldEffortOnlyEngineIsNoDrift(t *testing.T) {
 		t.Errorf("a second update's effort stage would write the engines again: %+v", engines)
 	}
 }
+
+// TestUpdateHeldEffortOnlyEngineKeepsTheNodesModel: the file states only an
+// effort for an engine another machine published with a model, so the hold must
+// leave the node's entry alone rather than replace it with what is left of the
+// file's, and the effort stage patches the effort beside the model.
+func TestUpdateHeldEffortOnlyEngineKeepsTheNodesModel(t *testing.T) {
+	r := newConvergeRig(t, v3Node(map[string]any{
+		"engines": map[string]any{"deep": map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "deepseek/model-a"}}}},
+	}))
+	r.appendConfig(t, enginesConvergeProvidersYAML)
+	r.appendConfig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {effort: high}\nmodel_routing:\n  - match: deepseek/*\n    chain:\n      - {kind: provider, provider: openrouter}\n")
+	registerInstallation(t, r.initRig)
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if got := convergeNode(t, r).Engines["deep"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "high" {
+		t.Errorf("engines.deep.crafts.coder = %+v after one update, want the node's model and the file's effort:\n%s", got, nodeJSONOf(t, r))
+	}
+}

@@ -2180,7 +2180,7 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		for name, e := range lc.Engines {
 			e = withoutEngineMaxOutput(e)
 			if held {
-				if _, onNode := cat[name]; !onNode && effortOnlyEngine(e) {
+				if effortOnlyEngine(e) {
 					continue
 				}
 				e = withoutEngineEffort(e, cat[name])
@@ -2246,9 +2246,9 @@ func withoutEngineEffort(e, node config.Engine) config.Engine {
 	return e
 }
 
-// effortOnlyEngine is whether the hold would empty e: the node does not carry an
-// engine with no member back, so the policy stage leaves such an engine to the
-// effort stage rather than publish a node that never matches the config.
+// effortOnlyEngine is whether the file states e with efforts alone. Under the
+// hold such an engine says nothing the policy stage may publish, so the node's
+// entry of that name, if any, stands and the effort stage adds or patches it.
 func effortOnlyEngine(e config.Engine) bool {
 	return len(e.Crafts) > 0 && sameEncoding(withoutEngineEffort(e, config.Engine{}), config.Engine{})
 }

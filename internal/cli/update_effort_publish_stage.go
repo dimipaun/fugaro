@@ -186,7 +186,7 @@ func (s *effortPublishStage) read(ctx context.Context) (*effortPublishPlan, erro
 	if p.body != nil && (!s.e.r.stdinTerminal() || s.e.r.cmd != nil && boolFlag(s.e.r.cmd, "json")) {
 		after, err := decodedNode(p.body)
 		if err != nil || len(policyLooseningBetween(node, after, lc)) > 0 {
-			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, or a test selector change, needs a terminal: run " + selfCommand() + " update at one", undone: true}
+			return nil, &effortPublishSkip{reason: "a raised craft effort or limit, a new engine or a test selector change needs a terminal: run " + selfCommand() + " update at one", undone: true}
 		}
 	}
 	return p, nil
@@ -208,7 +208,7 @@ func sameEncoding(a, b any) bool {
 // access in want that the node does not carry yet is the policy stage's to
 // publish, so none of it is copied. The test-selector craft is the exception:
 // the policy stage holds its whole block, so it is taken whole. So is an engine
-// of efforts alone the node lacks: the policy stage left it out under the hold.
+// of efforts alone the node lacks: the policy stage leaves it out under the hold.
 func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines config.Engines) (*config.Crafts, config.Engines) {
 	var crafts *config.Crafts
 	if want != nil {
