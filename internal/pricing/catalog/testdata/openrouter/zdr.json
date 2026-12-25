@@ -69,10 +69,6 @@
    "tag": "kt/nvfp4"
   },
   {
-   "model_id": "moonshotai/kimi-k3",
-   "tag": "nebius/fp4"
-  },
-  {
    "model_id": "deepseek/deepseek-v4.1-flash",
    "tag": "wafer/us"
   },

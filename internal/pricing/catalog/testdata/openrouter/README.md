@@ -1,13 +1,13 @@
 # OpenRouter snapshots for the generator
 
-These are saved responses from OpenRouter's public API, read on **2026-12-24**.
+These are saved responses from OpenRouter's public API, read on **2026-12-25**.
 They are the generator's input on the test path: `gencatalog`'s tests and
 `TestGeneratedFileMatchesSnapshots` regenerate `catalog.json` from them, so the
 checked-in file can be reproduced without the network, and a diff of these
 files shows what a regeneration would change.
 
 They are **trimmed**, not full responses. The live API returned 490 models in
-`/api/v1/models` and 1199 endpoint rows over 422 models in
+`/api/v1/models` and 1187 endpoint rows over 420 models in
 `/api/v1/endpoints/zdr` on that date; the snapshots keep only what the
 generator reads:
 
@@ -15,7 +15,7 @@ generator reads:
 |---|---|---|
 | `models.json` | the 5 allowlisted models | 490 models |
 | `models_<id>_endpoints.json` | every endpoint row of those 5 models | one file per model, of 490 |
-| `zdr.json` | the 66 rows whose `model_id` is one of the 5 | 1199 rows over 422 models |
+| `zdr.json` | the 65 rows whose `model_id` is one of the 5 | 1187 rows over 420 models |
 
 Within a row, only the fields the generator reads are kept. **This list is
 machine-read**: `TestSnapshotsAreTrimmedToTheDocumentedFields` strips the
@@ -51,7 +51,7 @@ The generator takes a directory of snapshots instead of the network, so a
 regeneration from these files needs no credentials and no API key:
 
 ```
-scripts/gen-price-catalog.sh -from internal/pricing/catalog/testdata/openrouter -date 2026-12-24
+scripts/gen-price-catalog.sh -from internal/pricing/catalog/testdata/openrouter -date 2026-12-25
 ```
 
 `-date` is explicit because the generator never reads the wall clock: the same

@@ -270,6 +270,13 @@ features:
     plan: community
     specs:
       - shared-jobs-default
+  - id: broken-environment
+    name: "Stop early when the environment is broken"
+    explanation: "A repository or a project lists the checks that must pass before the agent starts, so a run in a broken environment ends before it spends anything on a model. A run whose tests need Docker stops and says so."
+    plan: community
+    specs:
+      - preflight
+      - fatal-environment
   - id: orchestrator
     name: "Let Fugaro work through your queue"
     explanation: "An orchestrator works through a queue of tasks on its own, keeps its state in the cloud rather than on a machine, and pauses when a repository refuses it."
@@ -370,12 +377,26 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: engines-one-home
+    reason: "Planned and not built: nothing a user can run yet."
+  - spec: issue-6658
+    reason: "Fixes to the accounts commands, not a capability of their own."
+  - spec: issue-6668
+    reason: "Lets a teammate with no local config store their own token: part of running on your own account, which is mapped."
+  - spec: issue-6677
+    reason: "Planned and not built: changes to the accounts commands, not a capability of their own."
+  - spec: personal-tokens-only
+    reason: "Widens running on your own Claude account, which is mapped: a project can now use nothing else."
+  - spec: pr-description
+    reason: "Changes how Fugaro writes a pull request's description, not a capability of its own."
+  - spec: update-progress
+    reason: "Makes fugaro update faster and shows its progress, not a capability of its own."
   - spec: account-aliases
     reason: "Whether an account alias still affects any run is being checked, so no row claims it."
   - spec: issues-5984-6464-6432
     reason: "A per-craft output limit and hardening of the tools a run uses, not a capability of its own."
   - spec: orchestrator-reliability
-    reason: "Planned and not built: nothing ships until its tasks merge, and then it extends the orchestrator row."
+    reason: "Partly built: its health report and breakers ship in 0.49.0, and it joins the orchestrator row when the rest merges."
   - spec: update-after-0-39-0
     reason: "Fixes to fugaro update, the Bitbucket person proxy and the run index after 0.39.0, not a capability of their own."
   - spec: update-after-0-41-0
@@ -591,7 +612,7 @@ excluded:
   - spec: no-repo-credential-tie
     reason: "Plumbing under the credentials already mapped: where an account's reach is enforced, with no new surface of its own."
   - spec: test-selector
-    reason: "A plan not built yet: nothing a user runs ships from it."
+    reason: "Ships in 0.49.0 with one task left, so a row would read Coming soon: it gets one when that task merges."
   - spec: test-level-selection
     reason: "Not mapped yet: a plan still being worked through; scoped verify flags land with its tasks."
   - spec: credsrv-on-exhausted
