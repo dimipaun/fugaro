@@ -786,6 +786,10 @@ func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeJSON(map[string]any{"values": []map[string]any{{"name": "master", "target": map[string]any{"hash": a.head}}}})
 	case req.URL.Path == base+"/commit/"+a.head:
 		writeJSON(map[string]any{"hash": a.head})
+	case req.URL.Path == base+"/src/"+a.head+"/":
+		writeJSON(map[string]any{"values": []map[string]any{
+			{"path": ".fugaro", "type": "commit_directory"}, {"path": "fugaro.yaml", "type": "commit_file"},
+		}})
 	case strings.HasSuffix(req.URL.Path, "/.claude/settings.json") || strings.HasSuffix(req.URL.Path, "/docs/backlog/"):
 		http.Error(w, "absent", http.StatusNotFound)
 	case strings.HasSuffix(req.URL.Path, "/fugaro.yaml") && strings.Contains(req.URL.Path, "/src/"):

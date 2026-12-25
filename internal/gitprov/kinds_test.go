@@ -131,6 +131,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/projectpolicy/bitbucket.go":         "the published policy's Bitbucket block and its canonical slug",
 	"internal/projectpolicy/issuesync.go":         "the issue adapter's provider member (issue_sync.github), which a second forge's issue route would spell beside it",
 	"internal/projectpolicy/tokens_shape.go":      "the reach one Bitbucket token's coverage may name: the provider segment itself (ValidBitbucketTokenCoverage), which a second forge's tokens would spell the same way",
+	"internal/repofiles/reader.go":                "the default branch's commit: Bitbucket is asked by the branch's name, every other host by the empty ref",
 	"internal/runner/context_repos.go":            "the kind a read-only context repository has to be on: a task that names one for another provider is refused (D613)",
 	"internal/runner/prflow.go":                   "the PR flow's Bitbucket form",
 	"internal/runner/project.go":                  "the runner's kind for a slug, and the list the refusal names",

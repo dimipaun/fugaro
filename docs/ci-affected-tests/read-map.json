@@ -13368,6 +13368,7 @@
         "internal/recipe/catalog/**",
         "internal/redact/**",
         "internal/repofiles/**",
+        "internal/repofiles/reader.go",
         "internal/report/**",
         "internal/repourl/**",
         "internal/rigor/**",
@@ -20286,6 +20287,7 @@
       "reads": [
         "*",
         ".claude/settings.json",
+        "README.md",
         "cmd/fugaro/**",
         "deploy/terraform/**",
         "docs/backlog/**",

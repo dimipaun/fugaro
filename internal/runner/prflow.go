@@ -491,9 +491,14 @@ func (r *run) taskLine(summary string) string {
 // settleDraft records whether the draft is Fugaro's own, and puts the brief's
 // link in its task line, which had to be written before the comment existed.
 func (r *run) settleDraft(ctx context.Context, n int, unlinked string) {
-	cctx, cancel := context.WithTimeout(ctx, statusCallTimeout)
+	// Detached and tried twice: once a person has rewritten the description,
+	// nothing else tells that the draft is Fugaro's.
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusCallTimeout)
 	defer cancel()
 	info, err := r.provider.PullRequest(cctx, n)
+	if err != nil {
+		info, err = r.provider.PullRequest(cctx, n)
+	}
 	if err == nil && r.wroteDescription(n, info.Body) {
 		r.pr.opened, r.rec.PR.TitleDigest = n, r.pr.titleDigest
 		r.save(ctx)

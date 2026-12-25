@@ -552,7 +552,8 @@ func newRunCmd() *cobra.Command {
 			"--pr N continues Fugaro's pull request N: the run acts on the PR's review comments\n" +
 			"by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the\n" +
 			"PR's own branch, with the base branch and workflow of the runs before it. TEXT,\n" +
-			"or --task-file, is optional then, and adds instructions.\n\n" +
+			"or --task-file, is optional then, and adds instructions, which the run posts as a\n" +
+			"comment on the PR.\n\n" +
 			"--recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,\n" +
 			"reviews any open pull request of the repository instead (not only Fugaro's own) and\n" +
 			"never pushes or opens one; repeat --pr (2 to 4 times) for pick, which compares them.\n" +

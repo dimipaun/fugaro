@@ -303,6 +303,10 @@ func (p *Provider) srcListing(ctx context.Context, path, rev string, limit gitpr
 		if err := p.api.Do(ctx, http.MethodGet, next, nil, &listing); err != nil {
 			return nil, err
 		}
+		// As in Entries: no values is no answer, and would cut the tree short.
+		if listing.Values == nil {
+			return nil, fmt.Errorf("the reply carries no values")
+		}
 		for _, e := range listing.Values {
 			if e.Type != "commit_file" {
 				continue
@@ -384,6 +388,11 @@ func (p *Provider) Entries(ctx context.Context, dir, ref string) ([]gitprov.DirE
 		}
 		if err := p.api.Do(ctx, http.MethodGet, next, nil, &listing); err != nil {
 			return nil, fmt.Errorf("listing %s: %w", at, err)
+		}
+		// An empty body or {} is no answer: taken for a last page it would cut
+		// the listing short, and a caller reads a missing name as absent.
+		if listing.Values == nil {
+			return nil, fmt.Errorf("listing %s: the reply carries no values", at)
 		}
 		for _, e := range listing.Values {
 			out = append(out, gitprov.DirEntry{Name: path.Base(e.Path), Dir: e.Type == "commit_directory"})

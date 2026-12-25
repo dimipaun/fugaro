@@ -121,3 +121,4 @@ summaries:
   v0.46.0: Runs can use your own Claude account, effort is set per craft, a run can leave its pull request a draft, and a new project sets up with fewer stops.
   v0.47.0: Runs can execute on your own machine, a run can hand a prerelease to the next one, pull request titles can follow your pattern, Bitbucket projects can be admitted whole, and a project can be destroyed with one command.
   v0.48.0: A run now waits openly on another pull request it was built on and gets its version bumped, cloud runs guard git more tightly, and a new project sets up in one go.
+  v0.49.0: fugaro update is faster and shows its progress, runs can test what a change is likely to break and check their environment first, and a project can run on personal Claude tokens alone.

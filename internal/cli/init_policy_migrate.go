@@ -2369,7 +2369,7 @@ func (s *policyMigrateStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	}
 	m.logTo = s.e.r.afterWriteLog()
 	if env.Interactive || env.Yes {
-		m.show(s.e.r.cmd.OutOrStdout())
+		m.show(streamThrough(s.e.r.rep, s.e.r.cmd.OutOrStdout()))
 	}
 	return initflow.Plan{Detail: m.planDetail()}, nil
 }
