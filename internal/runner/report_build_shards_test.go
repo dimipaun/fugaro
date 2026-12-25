@@ -212,3 +212,12 @@ func TestRedactRecordsLeavesItsInputAlone(t *testing.T) {
 		t.Errorf("the runner's own record was rewritten: %+v", in)
 	}
 }
+
+func TestStatusBuildLineRedactsAShardsName(t *testing.T) {
+	const secret = "shard_secret_value_1234"
+	r := buildStatusRun("", buildRec("abcdef1", true, true, verify.ShardResult{Name: secret, Ran: true, Why: "changed", Passed: true}))
+	r.addSecret(secret)
+	if got := r.buildPart(); strings.Contains(strings.ReplaceAll(got, "\\", ""), secret) || !strings.Contains(got, "REDACTED") {
+		t.Errorf("want the shard's name redacted: %q", got)
+	}
+}

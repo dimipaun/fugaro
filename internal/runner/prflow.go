@@ -760,7 +760,7 @@ func verifyPart(records []verify.Record) string {
 // outside readiness, so the line only tells a reader what built and on which
 // commit; "" when no build verify ran.
 func (r *run) buildPart() string {
-	records := r.runnerVerifyRecords()
+	records := r.redactRecords(r.runnerVerifyRecords()) // before a shard's name is escaped
 	for i := len(records) - 1; i >= 0; i-- {
 		v := records[i]
 		if v.Kind != verify.KindBuild {
