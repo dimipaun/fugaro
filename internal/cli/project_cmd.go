@@ -296,6 +296,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// flags, and two builds of one node from one config is a node that
 		// depends on which door the operator came through
 		// (TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
+		if old != nil {
+			dropRemovedWorkflowImages(lc, old.WorkflowImages, false)
+		}
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if err != nil {
 			return err
@@ -1369,10 +1372,8 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// step after the credentials service is the one that removes it, so a node
 	// published here carries both and repo_images wins (R2).
 	repoImages := repoImagesForPublish(lc, publishedRepoImages)
-	// The workflow-to-image map is kept by the same rule one member over (IM7,
-	// F29): the config that states workflow_images is its carrier, so a machine
-	// whose config predates the field keeps the node's own mapping rather than
-	// publishing nothing.
+	// The workflow-to-image map is merged and not kept whole (IM7, F29): this
+	// config's entries are set over the node's, and the rest stay.
 	workflowImages := workflowImagesForPublish(lc, publishedWorkflowImages)
 	bakeRepos := lc.BakeReposEffective(publishedBake)
 	// The triage switch is kept by that same rule (D1854), and the cost of the

@@ -101,24 +101,41 @@ func repoImagesForPublish(lc *localcfg.Config, published projectpolicy.RepoImage
 	return effective
 }
 
-// workflowImagesForPublish is the keep rule for the workflow-to-image map
-// (IM7, F29): repoImagesForPublish's rule one member over, and stated beside
-// it for its reason — this file's map when it writes one, a written map with
-// no entry included, which is how a published one is taken away on purpose,
-// and the published node's otherwise.
-//
-// A nil answer is the whole of the answer: the publisher omits the key when
-// the map names no entry, so a project that maps no workflow keeps the node
-// byte for byte what it was before the key existed.
+// workflowImagesForPublish is this file's workflow_images merged into the
+// published map: a publish sets this machine's own entries and keeps the ones
+// other machines published. Nil when no entry is left, and the publisher then
+// omits the key.
 func workflowImagesForPublish(lc *localcfg.Config, published projectpolicy.WorkflowImages) projectpolicy.WorkflowImages {
-	effective := published
-	if lc.WorkflowImages != nil {
-		effective = projectpolicy.WorkflowImages(lc.WorkflowImages)
+	return lc.WorkflowImagesEffective(published)
+}
+
+// dropRemovedWorkflowImages carries a written empty map out: it takes every
+// published entry away, unless the node has moved since the file was written
+// from it (behind).
+func dropRemovedWorkflowImages(lc *localcfg.Config, node projectpolicy.WorkflowImages, behind bool) {
+	if lc.WorkflowImages == nil || len(lc.WorkflowImages) > 0 {
+		return
 	}
-	if len(effective) == 0 {
-		return nil
+	lc.WorkflowImages = nil
+	if behind {
+		return
 	}
-	return effective
+	for key := range node {
+		lc.DropWorkflowImage(key)
+	}
+}
+
+// workflowImagesBehind is the map a file behind the node may publish: the node
+// wins an entry the two name differently, as it does for the file's other keys
+// (D854), except one this run mapped from the repository itself.
+func workflowImagesBehind(lc *localcfg.Config, node projectpolicy.WorkflowImages) projectpolicy.WorkflowImages {
+	out := workflowImagesForPublish(lc, node)
+	for key, entry := range node {
+		if _, ok := lc.WorkflowImages[key]; ok && !lc.WorkflowImageMapped(key) {
+			out[key] = entry
+		}
+	}
+	return out
 }
 
 // localRunsForPublish overlays this file's local_runs mode and repository
@@ -295,14 +312,9 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		add("repo_images", repoImagesForPublish(lc, nil), p.RepoImages, false)
 	}
 	// The workflow-to-image map reaches the profile-job launcher off this node
-	// (IM7, F29), so a config that maps a workflow and a node that carries no
-	// workflow_images is the gap this stage closes. It is compared by the
-	// publisher's own keep rule, like the repository map above, so a machine
-	// whose config predates the field does not report the node's own map back
-	// at it.
-	if lc.WorkflowImages != nil {
-		add("workflow_images", workflowImagesForPublish(lc, nil), p.WorkflowImages, false)
-	}
+	// (IM7, F29). It is compared through the publisher's own merge, so an entry
+	// only another machine names is no difference.
+	add("workflow_images", workflowImagesForPublish(lc, p.WorkflowImages), p.WorkflowImages, false)
 	// The bake switch reaches a run off this node too (D1901), so a config that
 	// states it where the node states the other answer is a difference a publish
 	// closes. It is compared by the publisher's own keep rule, which is the
@@ -2747,6 +2759,15 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 					set(member, []string{"local_runs", "repos", repo}, string(mode), func() { lc.LocalRuns.Repos[repo] = mode })
 				}
 			}
+		case "workflow_images":
+			// Only the entries the two name differently are drift (policyMigrationForIn).
+			next := maps.Clone(lc.WorkflowImages)
+			for _, key := range slices.Sorted(maps.Keys(next)) {
+				if entry, ok := p.WorkflowImages[key]; ok && entry != next[key] {
+					set(member, []string{"workflow_images", key}, entry, func() { next[key] = entry })
+				}
+			}
+			lc.WorkflowImages = next
 		case "base_branch":
 			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.SetBaseBranch(p.BaseBranch) })
 		case "mobile", projectpolicy.MobileCrashReportsKey:

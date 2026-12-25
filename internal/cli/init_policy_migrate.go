@@ -353,6 +353,23 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		return nil, true, policyMigrationRefusal(derr)
 	}
 	m.node = old
+	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
+	dropRemovedWorkflowImages(lc, old.WorkflowImages, behind)
+	if behind {
+		// A merge replaces nothing another machine published, so a file behind
+		// the node still lands its workflow_images: patched onto the node as
+		// read, and never by the publish the generation check refuses.
+		if next := workflowImagesBehind(lc, old.WorkflowImages); jsonText(next) != jsonText(old.WorkflowImages) {
+			patched, err := patchPolicyJSON(base, "workflow_images", next)
+			if err != nil {
+				return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+			}
+			old.WorkflowImages = next
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: "workflow_images merged with this machine's entries"})
+		}
+	}
 	// The map `update` still has to migrate (U1b, R14): the effective one is the
 	// legacy member, so this run publishes repo_images and rewrites this
 	// machine's file into it. Everything below is planned from the migrated
