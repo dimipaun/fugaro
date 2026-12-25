@@ -230,13 +230,10 @@ func backlogBrief(o *backlogAddOptions, title string) (string, error) {
 
 // backlogItemID mints the next id for a filing day (D26): the day as YYYYMMDD
 // and a two-digit sequence, the first number that day no item of the node
-// carries. The ids are read off the node the item is written to and not off the
+// carries, archived ones included: backlogUpsert writes no id it knows. The ids are read off the node the item is written to and not off the
 // retired folder, because the node is what a reader lists.
 func backlogItemID(s orchestrator.State, day string) string {
-	used := make(map[string]bool, len(s.WorkItems))
-	for _, w := range s.WorkItems {
-		used[w.ID] = true
-	}
+	used := backlogKnown(s)
 	for n := 1; ; n++ {
 		id := fmt.Sprintf("%s-%02d", day, n)
 		if !used[id] {

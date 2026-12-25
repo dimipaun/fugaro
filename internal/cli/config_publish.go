@@ -157,6 +157,10 @@ func newConfigPublishCmd() *cobra.Command {
 			if local, lerr := localcfg.ReposFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
 				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc, file: file, resolve: resolve}
 			}
+			if rec.lc != nil {
+				// The next update takes these out of the file itself.
+				data, _, _ = retiredKeysRemoved(data, config.InProject)
+			}
 			// at is the read the gate judged the layer document against, and the
 			// write below is conditioned on THAT read (the same rule D1024 gives
 			// the two mark reads, one step further out): a publisher that landed
@@ -529,7 +533,7 @@ func publishLayerSplit(ctx context.Context, w, log io.Writer, b *blobx.Bucket, l
 		}
 		if merging || stripped {
 			*l = *next
-			if err := writeMergedLayer(log, rec.file, ours, next.Raw); err != nil {
+			if err := writeMergedLayer(log, layerMergedLine, rec.file, ours, next.Raw); err != nil {
 				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
 			}
 		}
@@ -665,10 +669,13 @@ func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hid
 	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); run fugaro apply --ours or --theirs", len(cs))
 }
 
+const layerMergedLine = "merged the published layer into %s (backup at %s)\n"
+
 // writeMergedLayer puts the merged layer into the local repo settings file, which the
 // generation recorded after a publish says it is written from. The file it
-// replaces is backed up first and the write is atomic.
-func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
+// replaces is backed up first and the write is atomic. line says what became of
+// the file and where the backup is.
+func writeMergedLayer(w io.Writer, line, file string, ours, merged []byte) error {
 	if file == "" || bytes.Equal(ours, merged) {
 		return nil
 	}
@@ -679,7 +686,7 @@ func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
 	if err := writeFileAtomic(file, merged); err != nil {
 		return userErr("writing the merged layer to %s: %v", file, err)
 	}
-	fmt.Fprintf(w, "merged the published layer into %s (backup at %s)\n", file, backup)
+	fmt.Fprintf(w, line, file, backup)
 	return nil
 }
 

@@ -656,6 +656,9 @@ func jobsPaused(lc *localcfg.Config) (*bool, *bool) {
 	if err != nil {
 		return nil, nil
 	}
+	// The update strips the retired keys from this file later in the run, so
+	// they do not hide the schedules the file states.
+	data, _, _ = retiredKeysRemoved(data, config.InProject)
 	l, ps := projectLayerProblems(data, lc)
 	if len(ps) > 0 || l == nil {
 		return nil, nil
@@ -703,6 +706,10 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	case p.stale != nil || p.seed:
 	case p.publish && p.pubExists && mergedLayerPending(p):
 		doc = mergedLayerForJobs(ctx, lc, p)
+	case p.exists:
+		// The file as it stands now: this run may have renamed it, or merged the
+		// published layer into it, after installOptions read it.
+		doc = p.local
 	default:
 		return spec
 	}

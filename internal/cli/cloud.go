@@ -292,6 +292,9 @@ func openCloud(ctx context.Context, o cloudOptions) (*cloudEnv, error) {
 	return env, err
 }
 
+// openCloudBucket is a seam for a test that needs object generations.
+var openCloudBucket = blobx.Open
+
 // openCloudFor connects to the backend and the runs bucket of an already
 // selected project config.
 //
@@ -312,7 +315,7 @@ func openCloudFor(ctx context.Context, lc *localcfg.Config) (*cloudEnv, error) {
 	if err != nil {
 		return nil, remote(err)
 	}
-	b, err := blobx.Open(ctx, lc.BucketURL())
+	b, err := openCloudBucket(ctx, lc.BucketURL())
 	if err != nil {
 		return nil, remote(err)
 	}

@@ -52,6 +52,7 @@ doctor_budget_mode.go	next fugaro update
 doctor_budget_mode.go	run fugaro update
 doctor_catalog.go	then run fugaro image build
 doctor_imageenv.go	run fugaro update
+doctor_layer.go	fugaro config publish publishes this
 doctor_layer.go	now, run fugaro image build
 doctor_layer.go	run fugaro config publish
 doctor_layer.go	run fugaro image build
