@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -29,8 +30,12 @@ type orchestratorPatchOptions struct {
 	// name is --name: which of the project's orchestrators the document lands
 	// on (D3206, D3207). Empty is the project's own.
 	name string
-	file string
-	json bool
+	// plan and backlog are --plan and --backlog: the node a cancel or an archive
+	// lands on, the state node when neither is given.
+	plan    string
+	backlog bool
+	file    string
+	json    bool
 	// answer is set for `orchestrator answer`, whose patch is built on the read
 	// revision: a moved node is fixed by running it again, not by a new document.
 	answer bool
@@ -61,6 +66,10 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"digest is not the item's now is refused, and an edit to the spec revokes it.\n" +
 			"No flag, environment variable or field of the document makes this command the\n" +
 			"daemon or the decision agent: the daemon's bookkeeping is the daemon's.\n\n" +
+			"--plan and --backlog land work_item_cancel and work_item_archive ops on one\n" +
+			"imported plan's node or the standing backlog's; `fugaro orchestrator state`\n" +
+			"takes the same flags and prints the revision to build on. A running item is\n" +
+			"cancelled only when its run never started or has ended.\n\n" +
 			"--name lands the document on one of the project's named orchestrators instead of\n" +
 			"the project's own: `--name night` writes `<project>~night`'s nodes.",
 		Args: cobra.NoArgs,
@@ -68,6 +77,8 @@ func newOrchestratorPatchCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	addOrchestratorNameFlag(cmd, &o.name)
+	f.StringVar(&o.plan, "plan", "", "cancel or archive items of one imported plan's node, named by the plan's folder under `docs/`")
+	f.BoolVar(&o.backlog, "backlog", false, "cancel or archive items of the standing backlog's node")
 	f.StringVarP(&o.file, "file", "f", "", "the patch document to apply, or - to read it from stdin")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o.cloudOptions)
@@ -215,7 +226,15 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if err != nil {
 		return err
 	}
-	shard, err := patchShard(id, p)
+	shard, err := flagShard(o.plan, o.backlog)
+	if err != nil {
+		return err
+	}
+	if shard == orchestrator.ShardState {
+		shard, err = patchShard(id, p)
+	} else {
+		err = onlyStops(p)
+	}
 	if err != nil {
 		return err
 	}
@@ -249,10 +268,13 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		actor.Name = name
 	}
+	if actor.EndedRuns, err = endedRuns(ctx, cmd, lc, db, s, p, now); err != nil {
+		return err
+	}
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
-			return userErr("%v: read the state again with %s and build the patch from the revision it prints", err, orchestratorStateCommand(o.name))
+			return userErr("%v: read the state again with %s and build the patch from the revision it prints", err, o.stateCommand())
 		}
 		return userErr("%v: nothing was written", err)
 	}
@@ -275,7 +297,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 			return userErr("the state node moved while this ran, so nothing was written: run the answer again")
 		}
 		if errors.Is(err, orchestrator.ErrStateMoved) {
-			return userErr("the state node moved since this run read it (rev %d), so the patch was not written: read the state again with %s and build the patch from the revision it prints", s.Rev, orchestratorStateCommand(o.name))
+			return userErr("the state node moved since this run read it (rev %d), so the patch was not written: read the state again with %s and build the patch from the revision it prints", s.Rev, o.stateCommand())
 		}
 		return dbErr(lc, err, true)
 	}
@@ -290,6 +312,73 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	fmt.Fprintf(w, "wrote %d %s as a %s: orchestrator %s is at rev %d\n",
 		len(p.Ops), plural(len(p.Ops), "op", "ops"), actor.Class, safetext.Field(id), next.Rev)
 	return nil
+}
+
+// stateCommand is the read that prints the node this patch lands on.
+func (o *orchestratorPatchOptions) stateCommand() string {
+	switch c := orchestratorStateCommand(o.name); {
+	case o.plan != "":
+		return c + " --plan " + safetext.Field(o.plan)
+	case o.backlog:
+		return c + " --backlog"
+	default:
+		return c
+	}
+}
+
+// onlyStops refuses any op but a cancel or an archive: the commands that own a
+// plan's node and the backlog's write everything else there.
+func onlyStops(p orchestrator.Patch) error {
+	for _, op := range p.Ops {
+		if op.Op != orchestrator.OpWorkItemCancel && op.Op != orchestrator.OpWorkItemArchive {
+			return userErr("--plan and --backlog take work_item_cancel and work_item_archive only, and this document carries %s: nothing was written", safetext.Field(string(op.Op)))
+		}
+	}
+	return nil
+}
+
+// endedRuns is the runs of p's cancelled items that nothing is running: the ones
+// that ended, and the ones that never started and are past the window the daemon
+// may still be starting them in. A read that fails refuses the patch.
+func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, s orchestrator.State, p orchestrator.Patch, now time.Time) ([]string, error) {
+	var env *cloudEnv
+	var ended []string
+	for _, op := range p.Ops {
+		if op.Op != orchestrator.OpWorkItemCancel || op.Cancel == nil {
+			continue
+		}
+		w, it, ok := s.RunningAttempt(op.Cancel.ID)
+		if !ok {
+			continue
+		}
+		if env == nil {
+			var err error
+			if env, err = openCloudFor(ctx, lc); err != nil {
+				return nil, err
+			}
+			defer env.Close()
+		}
+		view := &orchestratorRunView{bucket: env.bucket.Bucket, env: env, db: db, warn: cmd.ErrOrStderr()}
+		reports, err := view.Runs(ctx, []string{it.RunID})
+		if err != nil {
+			return nil, err
+		}
+		if len(reports) == 1 && reports[0].Finished {
+			ended = append(ended, it.RunID)
+			continue
+		}
+		if len(reports) != 1 || reports[0].Started || !reports[0].Deadline.IsZero() || now.Sub(it.At) < orchestrator.ClaimTTL {
+			continue
+		}
+		going, err := launchedExecutions{env: env}.RunGoing(ctx, w, it.RunID)
+		if err != nil {
+			return nil, err
+		}
+		if !going {
+			ended = append(ended, it.RunID)
+		}
+	}
+	return ended, nil
 }
 
 func newOrchestratorAnswerCmd() *cobra.Command {

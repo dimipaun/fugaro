@@ -794,3 +794,57 @@ func replaceItem(items []orchestrator.WorkItem, w orchestrator.WorkItem) []orche
 	}
 	return out
 }
+
+// TestPatchCancelsARunningItemOnlyWhenNothingRuns: an attempt whose run never
+// started, or has ended, is one a session may cancel, and the daemon then closes
+// it without a launch. One that may still start, or runs, is refused.
+func TestPatchCancelsARunningItemOnlyWhenNothingRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		started, late bool
+		ended         runstore.Status
+		want          bool
+	}{
+		{name: "never started", late: true, want: true},
+		{name: "may still be starting"},
+		{name: "running", started: true, late: true},
+		{name: "ended", started: true, late: true, ended: runstore.StatusFailed, want: true},
+		{name: "paused", started: true, late: true, ended: runstore.StatusPaused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, d, cs := crashDaemon(t, true, tc.started)
+			if tc.late {
+				f.db.SetClock(func() time.Time { return f.now.Add(orchestrator.ClaimTTL + time.Minute) })
+			}
+			if tc.ended != "" {
+				if err := f.runStore(t, cs.runID).WriteRecord(context.Background(), &runstore.Record{Status: tc.ended}); err != nil {
+					t.Fatal(err)
+				}
+				// The container is gone, so the record alone tells a pause from an end.
+				f.run.SetState(f.run.Executions()[0], backend.StateFailed)
+			}
+			path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
+				Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
+			_, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
+			if (err == nil) != tc.want {
+				t.Fatalf("the cancel answered %v, want it taken: %v", err, tc.want)
+			}
+			if !tc.want {
+				if got := f.item(t, cs.item.ID).Phase; got != orchestrator.PhaseRunning {
+					t.Errorf("the refused cancel left the item %s", got)
+				}
+				return
+			}
+			f.recover(t, d, cs)
+			if got := f.item(t, cs.item.ID); got.Phase != orchestrator.PhaseCancelled || got.Approved != nil {
+				t.Errorf("after the daemon's next cycle the item is %+v", got)
+			}
+			if it := f.intent(t, orchestrator.IntentID(cs.item.ID, 1)); it.Outcome == "" {
+				t.Error("the attempt is still open, so the item could never be archived")
+			}
+			if _, err := f.runStore(t, cs.runID).ReadLaunch(context.Background()); (err == nil) != tc.started {
+				t.Errorf("the launch record after the cancel: %v", err)
+			}
+		})
+	}
+}

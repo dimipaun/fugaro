@@ -610,3 +610,92 @@ func TestPatchCancelsAndHoldsAWorkItem(t *testing.T) {
 		t.Fatalf("the archived record is %+v, and it carries how the work ended", after.Archived)
 	}
 }
+
+// TestPatchStopsAnItemOfAnotherNode: --plan and --backlog cancel and archive an
+// item of that node, take nothing else, and state reads the same node.
+func TestPatchStopsAnItemOfAnotherNode(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		node  string
+	}{
+		{"a plan", []string{"--plan", "graph-import"}, "graph-import"},
+		{"the backlog", []string{"--backlog"}, orchestrator.BacklogNode},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOrchestratorFixture(t)
+			asPerson(t)
+			seedOrchestratorState(t, f, workItemUpsert("T1", "the state node's own T1"))
+			run := func(args ...string) (string, error) {
+				t.Helper()
+				out, _, err := runOrchestrator(t, "", append(append([]string{"orchestrator"}, args...), tc.flags...)...)
+				return out, err
+			}
+			path := orchestratorPath(t, orchestrator.BacklogNode)
+			if tc.node != orchestrator.BacklogNode {
+				path = planImportPath(t, tc.node)
+			}
+			seed := workItemUpsert("T1", "work that merged by another route")
+			if tc.node != orchestrator.BacklogNode {
+				seed = planItemUpsert("T1", tc.node, "work that merged by another route")
+			}
+			s, err := orchestrator.Apply(orchestrator.State{SchemaVersion: orchestrator.SchemaVersion, AgentID: orchestratorTestID, Role: orchestrator.RoleOrchestrator},
+				orchestrator.Patch{Ops: []orchestrator.Op{seed}}, orchestrator.Actor{Class: orchestrator.Session, Now: orchestratorTestNow})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.WorkItems[0].Approved = &orchestrator.Approval{By: "owner", At: orchestratorTestNow, SpecDigest: specDigest(s.WorkItems[0]), Attempts: orchestrator.ApprovalAttempts}
+			raw, err := orchestrator.EncodeState(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.db.Set(path, json.RawMessage(raw))
+			read := func() orchestrator.State {
+				t.Helper()
+				raw, err := json.Marshal(f.db.Value(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				s, err := orchestrator.DecodeState(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+
+			out, err := run("state", "--json")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			orchestratorDocMatchesSchema(t, out)
+			var doc orchestratorStateDoc
+			if err := json.Unmarshal([]byte(out), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if doc.Rev == nil || *doc.Rev != s.Rev || len(doc.Items) != 1 || !doc.Items[0].Approved {
+				t.Fatalf("state read %+v, want the node's one approved item at rev %d", doc, s.Rev)
+			}
+
+			fact := patchFile(t, patchDoc(t, s.Rev, orchestrator.Op{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: "k", Value: "v"}}))
+			if _, err := run("patch", "-f", fact); err == nil || !strings.Contains(err.Error(), "fact_set") {
+				t.Errorf("an op that stops nothing: %v", err)
+			}
+			if out, err := run("patch", "-f", patchFile(t, patchDoc(t, s.Rev+7, orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: "T1", Reason: "merged"}}))); err == nil || !strings.Contains(err.Error(), "orchestrator state "+strings.Join(tc.flags, " ")) {
+				t.Errorf("a stale patch does not name the read of this node: %v\n%s", err, out)
+			}
+
+			stop := patchFile(t, patchDoc(t, s.Rev,
+				orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: "T1", Reason: "merged as #1"}},
+				orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: "T1", Outcome: "merged as #1"}}))
+			if out, err := run("patch", "-f", stop); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if after := read(); len(after.WorkItems) != 0 || len(after.Archived) != 1 {
+				t.Errorf("the node carries %+v and archived %+v", after.WorkItems, after.Archived)
+			}
+			if _, ok := storedOrchestratorState(t, f).Item("T1"); !ok {
+				t.Error("the state node's item of the same id was stopped instead")
+			}
+		})
+	}
+}
