@@ -246,8 +246,9 @@ func (r *run) asRefusal(err error) *gitops.PushRejected {
 
 // refusalText is the one-line reason a refusal gets, without the work's
 // whereabouts. File names come from the agent's commits, so they are made
-// safe for one line of Markdown (no mention, marker or backtick).
-func refusalText(rej *gitops.PushRejected) string {
+// safe for one line of Markdown (no mention, marker or backtick), and redacted
+// before that: an escaped secret no longer matches.
+func (r *run) refusalText(rej *gitops.PushRejected) string {
 	const prefix = "GitHub refused the push: "
 	switch rej.Kind {
 	case gitops.RejectWorkflows:
@@ -255,7 +256,7 @@ func refusalText(rej *gitops.PushRejected) string {
 		if len(rej.Files) > 0 {
 			names := make([]string, 0, 3)
 			for _, f := range rej.Files[:min(len(rej.Files), 3)] {
-				names = append(names, inlineText(f))
+				names = append(names, inlineText(r.redact(f)))
 			}
 			what = "this run changed " + strings.Join(names, ", ")
 			if n := len(rej.Files) - 3; n > 0 {
@@ -333,7 +334,7 @@ func (r *run) saveWork(ctx context.Context, kind gitops.RejectKind) string {
 // exists: while it is open it gets a note, and a first run's draft its
 // "Stopped" section.
 func (r *run) endRefused(ctx context.Context, rej *gitops.PushRejected, prNumber int, records []verify.Record) error {
-	reason := r.redact(refusalText(rej) + " (" + r.saveWork(ctx, rej.Kind) + ")")
+	reason := r.redact(r.refusalText(rej) + " (" + r.saveWork(ctx, rej.Kind) + ")")
 	r.recordEnd(runstore.StatusInfraError, runstore.OutcomeNone, failure.BranchMoved, reason)
 	r.d.Log.Warn("the push was refused", "reason", reason)
 	r.storeEnded(ctx, records)

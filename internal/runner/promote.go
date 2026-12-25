@@ -829,11 +829,13 @@ func (r *run) promotePart() string {
 	if len(p.closed) == 0 && len(p.stray) == 0 && len(p.kept) == 0 {
 		return line + "- the area had no item left to read at the end of the run" + promoteNoteLines(p) + promoteRaiseLine(p)
 	}
+	// Redacted before it is escaped: an escaped secret no longer matches.
+	text := func(s string) string { return inlineText(r.redact(s)) }
 	var b strings.Builder
 	b.WriteString(line)
 	b.WriteString(promoteNoteLines(p))
 	for _, it := range p.closed {
-		fmt.Fprintf(&b, "- %s %s: %s\n", inlineText(it.Status), inlineText(it.ID), inlineText(it.Title))
+		fmt.Fprintf(&b, "- %s %s: %s\n", text(it.Status), text(it.ID), text(it.Title))
 	}
 	for _, it := range p.stray {
 		// The rule has two clauses and the line names both, without saying
@@ -842,10 +844,10 @@ func (r *run) promotePart() string {
 		// ("its code is what the run must change") described as the opposite
 		// of what happened.
 		fmt.Fprintf(&b, "- %s %s, which this run's diff does not admit: the item's area is %s, and the rule admits a close only when the run changed the code the item names, inside this area's own paths — a reviewer should ask (D31)\n",
-			inlineText(it.Status), inlineText(it.ID), inlineText(it.Area))
+			text(it.Status), text(it.ID), text(it.Area))
 	}
 	for _, it := range p.kept {
-		fmt.Fprintf(&b, "- left open %s: %s\n", inlineText(it.ID), inlineText(it.Title))
+		fmt.Fprintf(&b, "- left open %s: %s\n", text(it.ID), text(it.Title))
 	}
 	b.WriteString(promoteRaiseLine(p))
 	return b.String()

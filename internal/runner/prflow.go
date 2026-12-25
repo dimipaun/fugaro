@@ -1403,7 +1403,7 @@ func (r *run) binariesPart() string {
 	}
 	paths := make([]string, len(shown))
 	for i, p := range shown {
-		paths[i] = inlineText(p)
+		paths[i] = inlineText(r.redact(p))
 	}
 	out := fmt.Sprintf("binaries: %d admitted (%s", len(r.binariesAdmitted), strings.Join(paths, ", "))
 	if more > 0 {

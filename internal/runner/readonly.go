@@ -250,7 +250,7 @@ func (r *run) guardRebase(ctx context.Context, baseSHA, head string) (string, er
 		want, wantRev := bs, baseSHA
 		if ol != fk {
 			if bs != fk && bs != ol {
-				return "", fmt.Errorf("%s is read-only and both the pull request and the base changed it; nothing was pushed", inlineText(p))
+				return "", fmt.Errorf("%s is read-only and both the pull request and the base changed it; nothing was pushed", inlineText(r.redact(p)))
 			}
 			want, wantRev = ol, old
 		}
@@ -276,7 +276,7 @@ func (r *run) readonlyFooter() string {
 	}
 	names := make([]string, len(r.rec.ReadonlyRestored))
 	for i, p := range r.rec.ReadonlyRestored {
-		names[i] = inlineText(p)
+		names[i] = inlineText(r.redact(p))
 	}
 	return "Restored to their start content (readonly_paths): " + strings.Join(names, ", ") + ". Launch with --write-readonly to change them."
 }
