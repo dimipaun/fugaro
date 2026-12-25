@@ -35,11 +35,11 @@ const lockSlack = time.Minute
 const startupMargin = 15 * time.Second
 
 // writebackGrace is how far past timeouts.total writeback's uploads may
-// run: the task timeout's slack, less what follows them (the lock release
-// and the final record, each on a bounded context of its own) and
-// startupMargin, so the task timeout never kills the run before its lock
+// run: the task timeout's slack, less what follows them (the lock release,
+// the agent's account and the final record, each on a bounded context of its
+// own) and startupMargin, so the task timeout never kills the run before its lock
 // is released and its final record is written.
-const writebackGrace = taskTimeoutSlack - releaseDeferredTimeout - recordWriteTimeout - startupMargin
+const writebackGrace = taskTimeoutSlack - releaseDeferredTimeout - accountStoreTimeout - recordWriteTimeout - startupMargin
 
 // writebackFloor is the least time writeback gets, however late it starts.
 const writebackFloor = 20 * time.Second
