@@ -153,6 +153,12 @@ func TestLayerDropsRetiredEngineBlocksReadBack(t *testing.T) {
 		// The tail the splice leaves is live YAML yaml.v3 panics on when it is
 		// decoded into `any`: a merge of a mapping with a list key.
 		"a residue that cannot be decoded": {"defaults:\n  engines: {fast: {description: \"cheap\n      1: x\n      <<: {[a]: b}\n      c: d\"}}\n", "defaults: {}\n"},
+		// The first cut's residue merges a second `engine` that only becomes
+		// live once the stated one is cut.
+		"a residue the second cut would meet": {"defaults:\n  engines: {fast: {description: \"cheap\n  <<: {engine: {1: x, <<: {[a]: b}}}\n  # \"}}\n  engine: {default: fast}\n", "defaults: {}\n"},
+		// The splice path itself: the list item below is one the re-render
+		// cannot write back, so only spliced bytes parse.
+		"a file only the splice can keep": {"preflight:\n  - |1\n     echo hi\ndefaults:\n  rigor:\n    default: pro\n  engines:\n    fast:\n      crafts: {coder: {model: vendor/model-a}}\n  engine:\n    default: fast\n", "preflight:\n  - |1\n     echo hi\ndefaults:\n  rigor:\n    default: pro\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			with, ps := ParseProjectRepos([]byte(enginesHead+tc.with+tail), testAnchor)

@@ -785,15 +785,19 @@ func ParseProjectRepos(data []byte, a ReposAnchor) (*ProjectRepos, []Problem) {
 		// An engine's one home is the local config (D5090): the two blocks an
 		// earlier release wrote here are cut whole, whatever they hold, so no
 		// catalog rule can refuse the file for them (D5097).
+		var cut []string
 		for _, key := range []string{"engines", "engine"} {
 			if _, had := d[key]; !had {
 				continue
 			}
 			delete(d, key)
+			cut = append(cut, key)
+			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: set " + key + " in the local config"})
+		}
+		if len(cut) > 0 {
 			// A cut that fails leaves the bytes as they were, and the strict
 			// decode then refuses the file for the block.
-			decoded, _ = cutLayerDefaultsKey(decoded, key)
-			ignored = append(ignored, IgnoredKeyNote{Path: "defaults." + key, Why: "defaults." + key + " is ignored: set " + key + " in the local config"})
+			decoded, _ = cutLayerDefaultsKeys(decoded, cut...)
 		}
 	}
 	var ps []Problem
@@ -1369,13 +1373,18 @@ func validateProfile(p string, pr Profile) []Problem {
 	return append(ps, validateRebuild(p+".rebuild", r)...)
 }
 
-// cutLayerDefaultsKey is a layer's bytes without defaults.<key>. The key is
-// spliced out of the text so the rest reads as written: a plain re-render
-// changes a folded scalar's value, and a profile command that moved would be
-// an executable change nobody made. A splice that fails, or that does not read
-// back as the document without the key (a block's tail left behind joins the
-// sibling above), is re-rendered instead, by the writers' own renderer.
-func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
+// cutLayerDefaultsKeys is a layer's bytes without the keys of its defaults.
+// The keys are spliced out of the text so the rest reads as written: a plain
+// re-render changes a folded scalar's value, and a profile command that moved
+// would be an executable change nobody made.
+//
+// A splice can leave a block's tail behind as live YAML, so the spliced bytes
+// are trusted only if they pass the shape check the file passed and read back
+// as the document without the keys. Otherwise the writers' own renderer
+// renders the tree parsed from data with the keys deleted: data is what
+// layerShape vetted, and nothing derived from a splice is ever decoded
+// unguarded or rendered.
+func cutLayerDefaultsKeys(data []byte, keys ...string) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return data, err
@@ -1384,18 +1393,19 @@ func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
 	if d == nil {
 		return data, nil
 	}
-	for i := 0; i+1 < len(d.Content); i += 2 {
-		if d.Content[i].Value == key {
-			d.Content = slices.Delete(d.Content, i, i+2)
-			break
+	out, cutErr := data, error(nil)
+	for _, key := range keys {
+		for i := 0; i+1 < len(d.Content); i += 2 {
+			if d.Content[i].Value == key {
+				d.Content = slices.Delete(d.Content, i, i+2)
+				break
+			}
+		}
+		if cutErr == nil {
+			out, cutErr = yamledit.RemoveKey(out, []string{"defaults", key})
 		}
 	}
-	out, cutErr := yamledit.RemoveKey(data, []string{"defaults", key})
-	var got, want any
-	// The spliced bytes are text no check has seen: a block's tail can be YAML
-	// the decode into `any` panics on.
-	read := yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) })
-	if cutErr == nil && read == nil && doc.Decode(&want) == nil && reflect.DeepEqual(got, want) {
+	if cutErr == nil && splicedReadsAs(out, &doc) {
 		return out, nil
 	}
 	out, err := configmerge.Marshal(&doc)
@@ -1403,6 +1413,18 @@ func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
 		return data, err
 	}
 	return out, nil
+}
+
+// splicedReadsAs is whether spliced bytes are a document of the layer's shape
+// holding exactly what want holds.
+func splicedReadsAs(spliced []byte, want *yaml.Node) bool {
+	var node yaml.Node
+	if yaml.Unmarshal(spliced, &node) != nil || len(node.Content) != 1 || layerShape(node.Content[0]) != nil {
+		return false
+	}
+	var got, held any
+	read := yamledit.SafeDecode(func() error { return node.Decode(&got) })
+	return read == nil && want.Decode(&held) == nil && reflect.DeepEqual(got, held)
 }
 
 // clearLocalCraftKeys zeroes what the tree drop took from the decoded defaults,
