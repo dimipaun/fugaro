@@ -11,10 +11,10 @@ Give the reviewer the paths of the documents and tell it:
 
 - Verify every claim about the code against `origin/<default>` (a graph query or `git grep`, then the lines located).
 - Check every answer cell against the user's actual answers.
-- Check that every decision and every finding lands in a task, and the reverse: every task, flag, configuration key and abstraction the plan adds traces to a requirement of the spec, a decision, a finding or an edge the plan broke.
+- Check that every decision and every finding lands in a task, and the reverse: every task, flag, configuration key and abstraction the plan adds traces to a requirement of the spec, a decision, a finding, an UNVERIFIED item, a rule of the repository or an edge the plan broke.
 - Check every edge of the plan: where the dependent needs only an interface, is there a contract task and an integration task, and where an edge was kept, does its reason say why a contract would not do?
 - Check the graph against the plan: the same tasks, the same edges, a footprint for each, and `fugaro plan graph` reads it.
-- Check each task's Files against what its change reaches: the callers of a symbol it changes, and the tests, fixtures and documents that pin it.
+- Check that each task's Files holds every file its change forces an edit in: the callers of a symbol it changes, and the tests, fixtures and documents that pin it. A caller that needs no edit is not listed.
 - Check the names across tasks: a signature, type or field in one task's Interfaces is spelled the same in the task that consumes it and in the contract.
 - Read each task as the run that gets it alone and can ask nobody: where would it have to guess, and a wrong guess would matter? Skip what a sensible builder settles alone.
 - Probe each new trust boundary as an attacker would.
@@ -28,7 +28,7 @@ It reports ranked findings, each with its location in the documents and its evid
 | Unordered | A task needs something a later task builds, or a level holds two writers of one file, or a contract waits on one of the sides it separates |
 | Untestable | A task with no acceptance line or no runnable verification |
 | Ambiguous | A task a run would have to guess at: a line that decides nothing, a name neither the repository nor a task defines, or one two tasks spell differently |
-| Unasked | A task, flag, configuration key or abstraction that no requirement of the spec, decision or finding asks for |
+| Unasked | A task, flag, configuration key or abstraction that traces to none of the sources above |
 | Convention | The plan violates a rules file or a ruling of the user |
 
 ## Then fix

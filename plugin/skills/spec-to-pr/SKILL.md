@@ -90,7 +90,7 @@ Tag every node with a `tier` — the expectation a run of that task is dispatche
 Run the repository's documents checks if it has any, then the checklist:
 
 - [ ] `spec.md` is byte for byte what was received, apart from the typos the README lists.
-- [ ] Every decision has a dated answer, or is listed as open; every decision and every finding lands in a task or in a "considered and declined" note, and every task traces back to a requirement of the spec, a decision, a finding or an edge the plan broke.
+- [ ] Every decision has a dated answer, or is listed as open; every decision and every finding lands in a task or in a "considered and declined" note, and every task traces back to a requirement of the spec, a decision, a finding, an UNVERIFIED item, a rule of the repository or an edge the plan broke.
 - [ ] Every task has an acceptance line and a runnable verification, and touches about five files or fewer.
 - [ ] No task line leaves its choice open, and none holds a function body its signature and test already fix.
 - [ ] No level holds two writers of one file, and a contract's files belong to the contract and its changes alone.
