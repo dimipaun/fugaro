@@ -670,10 +670,9 @@ serves them.
 
 With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
 machine with no local config, the config an operator published; it reads your own pools at the
-credentials service, and `--json` reads the project's database for its figures. The two shared
-writes are the **owner's**: a pool decides where a project's calls may be spent, so a
-coding agent's session is refused, whatever it passes (§7's rule, and the same one `fugaro accounts
-add` states for the token).
+credentials service, and `--json` reads the project's database for its figures. A coding
+agent's session may run the shared writes, which name only accounts this config already declares
+(D3425), and is refused for your own pools.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
 An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or
