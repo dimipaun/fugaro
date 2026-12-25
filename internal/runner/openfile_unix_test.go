@@ -3,12 +3,47 @@
 package runner
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/task"
 )
+
+// A FIFO reads like a file while a writer holds it, so only the regular-file
+// check keeps what the agent writes there from being published as its pr.md.
+func TestPRFileFIFOIsNotRead(t *testing.T) {
+	r := prTitleRun(t.TempDir(), &task.Spec{}, "20261018-120000-abcd")
+	r.d.Log = slog.New(slog.DiscardHandler)
+	p := filepath.Join(r.d.StateDir, prFile)
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Skipf("no FIFO here: %v", err)
+	}
+	w, err := os.OpenFile(p, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.WriteString("# From a pipe\n"); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan string, 1)
+	go func() {
+		text, _ := r.agentPRFile()
+		read <- text
+	}()
+	select {
+	case text := <-read:
+		if text != "" {
+			t.Fatalf("agentPRFile = %q", text)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("agentPRFile is reading the FIFO")
+	}
+}
 
 // TestOpenRootNoFollowDoesNotBlockOnAFIFO: the flags at this call site are
 // O_RDONLY|O_NOFOLLOW|O_NONBLOCK, and the root is what refuses the link — so

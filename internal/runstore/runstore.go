@@ -215,11 +215,14 @@ const (
 type PRRef struct {
 	Number int    `json:"number"`
 	URL    string `json:"url"`
-	// Desc is a digest of the title and description (outside the status
-	// section) the runner last wrote, so finalize replaces them from pr.md
-	// only while nobody has edited them. Empty for a follow-up's PR and
-	// for one the runner opened at finalize.
+	// Desc is retired: a digest of the title and description, in the records
+	// of older runners. Nothing writes or reads it.
 	Desc string `json:"desc,omitempty"`
+	// TitleDigest is a digest of the title the runner last wrote, so finalize
+	// replaces the title only while no person has changed it. Empty for a
+	// follow-up's PR, for one the runner opened at finalize and for one a
+	// person opened, so an execution that restarts knows its own draft.
+	TitleDigest string `json:"title_digest,omitempty"`
 	// StatusAt is when the runner last wrote the status section into the
 	// description. A running record whose StatusAt is long past is the
 	// stale draft of a run that died; diagnose and ls say so.

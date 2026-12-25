@@ -21,9 +21,8 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| account-token-bundle | 8/8 | owner Check 1190; decisions D4150–D4154 answered; docs/account-token-bundle |
 | accounts-add | not counted | owner checks LC1 to LC4 |
-| always-a-budget | 19/19 | owner-run Check 790 (a pass of 2026-11-29 is recorded in its section; Check 791 passed 2026-11-29; its script fixes merged, #4218) |
+| always-a-budget | 19/19 | owner-run Check 790 (never run: the pass once recorded in its section was Check 791's); Check 791 passed 2026-11-29 |
 | api-key-review | not counted | owner Check 330 (AK8); its premise `agent.auth: api-key` is gone since 0.31.0, so it wants a re-plan or a waiver |
 | batch-run-identity | 27/27 | owner-run Check 831; C1, BRS, BR0 and BR6 approved 2026-11-20; the owner settled the link on 2026-11-29: it rests on the identity token's four claims, `compute.instances.get` is a cross-check; owner 2026-12-01: best effort for 0.33.0 |
 | bitbucket-credentials | not counted | T3.3 is a parked agent task, not a check; owner Check 148's read half, once the coordinator job is deployed (`fugaro update --firebase-project <id> --coordinator`); T3.3's trust paths |
@@ -39,20 +38,19 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | catalog-downloads-mirror | 11/11 | owner-run Check 1170 (`TestLiveCatalogDownloadsMount`, its live test) and Check 1171; decisions D4070–D4077; docs/catalog-downloads-mirror |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | cloud-skills-plugins | 17/17 | owner-run Checks 1430, 1431 and 1432; the hooks-from-`--plugin-dir` smoke is unproven; D4540–D4551 answered; released in 0.45.0; docs/cloud-skills-plugins |
-| command-logs | 10/10 | optional owner re-run of Check 310 (its G7 reads the root log, #5767); decisions D4320–D4328; docs/command-logs |
 | composite-commands | not counted | owner Checks 390 to 392 (scripts on main; 390 failed on 2026-11-24, its fix is merged, #3874; rerun owed) |
 | compute-backend | not counted | owner Checks 57b and 124a; 124b to 124d cannot pass because every Batch launch is refused (AB9, D3021), so they want a waiver or a re-plan |
 | console-dependency-graph | not counted | owner Check 123 (the graph in the packed, signed macOS app, GV2.6) |
 | console-fixes | 34/37 | owner Check 871 after the build (Check 870 ran 2026-11-30: the owner accepted its timings for now, to be revisited as a separate task); owner decisions: the amended D3215, D3217, D3218, D3220, D3223, D3224, tension T1 and the reindex IAM question (O3, O4, O6, O7) |
 | console-fixes-dec | 40/40 | all tasks approved by the owner 2026-12-04 (docs/console-fixes-dec); feeds console 0.131.0 "Zwetschge" (owner 2026-12-08; no tag go; 0.130.0 "Zucchini" is released); FL8 merged (#4950); owner-run Checks 1010 to 1012 |
-| console-fixes-late-nov | 27/27 | console 0.130.0 "Zucchini" is the owner's release (scope set 2026-11-30; tagged 2026-12-07 with the CLI 0.36.0); R-window-fields and R-halt-count were never needed and are dropped from the plan; docs/console-fixes-late-nov |
+| console-fixes-late-nov | 27/27 | owner-run Check 971 (its plan; no checklist section yet); console 0.130.0 "Zucchini" tagged 2026-12-07; docs/console-fixes-late-nov |
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
 | craft-effort | 17/17 | owner-run Check 1460, after the release; effort is the node's alone (D4643–D4645); D4630–D4645 answered; docs/craft-effort |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
-| enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
+| enrolment-after-0-41-0 | 7/7 | owner-run Check 1220 (its plan; no checklist section yet); docs/enrolment-after-0-41-0 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -66,7 +64,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | hidden-prompt-echo | 3/3 | owner-run Check 1320 (a person reads the screen, no script); D4350–D4354 answered; docs/hidden-prompt-echo |
 | image-build-checkout-dockerfile | 1/1 | owner Check 1310; D4340 answered; docs/image-build-checkout-dockerfile |
 | image-build-grant-subset | 1/1 | owner U1: a live multi-repository Bitbucket catalog build (`docs/gcp-live-checklist.md`); docs/image-build-grant-subset |
-| image-build-source | 5/5 | owner Check 1280; D4310–D4313 answered; docs/image-build-source |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
@@ -88,13 +85,11 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | no-repo-credential-tie | 18/18 | owner Checks 1020 and 1021; D3800 to D3809 answered by the owner 2026-12-08; every task was a security path |
-| one-project-file | 13/13 | owner-run Checks 1380 and 1381, after the release; released in 0.45.0; docs/one-project-file |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | outer-loop-escalation | not counted | owner Checks 540 to 542, not run; 542 needs the App's merge permission on a sandbox repository |
 | own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `main`; docs/own-pool-grant |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
-| personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | preflight | 5/5 | owner live run of a preflight in a real Cloud Run job, under the Linux fence and with the docs' `fugaro-services` example; docs/preflight |
@@ -105,7 +100,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | repos-add-bulk | 4/4 | owner-run Check 1340; D4370–D4375 answered; docs/repos-add-bulk |
 | repos-management | 7/7 | owner Check 670 (needs a throwaway installation and the App's .pem; its preflight for a repository not yet enrolled merged, #4700; run 2026-12-03, blocked) after `fugaro update` on 0.29.5 |
 | required-version-stamp | 12/12 | lift L1 of the repo-coupling audit, then L8 |
-| retire-allow-data-to | 17/17 | owner Check 1230 (after `fugaro update` on 0.42.0); docs/retire-allow-data-to |
 | review-levels-ab-jobmax | about 31/34 | owner T3.2 (the store privacy forms) and T4 (Terms §7.3, with counsel); owner-run Checks 270 (a Critical run whose L3 rejects once), 271 (a scrubbed console crash report) and 272 (the app's crash reports before pairing; its paired half waits on mobile-identity-pairing M2 and M3); model-ab-testing's Check 211, until which U4's miss rate stays `unreliable` |
 | rigor-modes | about 46/48 | owner-run T7.3 (this repository's own rigor block) and T8.2 (Check 127) |
 | roles-scopes | not counted | owner live check that a viewer cannot launch or cancel |
@@ -122,7 +116,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | test-shards | 14/14 | owner-run Check 1130 (its script merged, #5559); a workflow's `test` may be a list of named shards in `fugaro.yaml` version 2, never narrowing the final verify; D3970–D3981; docs/test-shards |
 | troubleshoot-cloud | not counted | owner Check 680 (run line given 2026-12-08; part (a) retired, #4799; run 2026-12-03, blocked; part (c) FAIL 2026-12-08: the cloud diagnosis job (run 1b47) produced no diagnosis.json) |
 | update-after-0-39-0 | 15/15 | owner Check 1141 and the image rehearsal, still owed (Check 1141: a Bitbucket catalog entry over 100 context entries; Check 1140 passed 2026-12-12 on 0.39.2, run bb47 opened PR #8 on dimipaun/fugarosandbox); 0.39.1 and 0.39.2 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
-| update-after-0-41-0 | 6/6 | owner Check 1200, the image rehearsal, `brew upgrade` then `fugaro update` on 0.41.2; D4170 to D4173 answered by the owner 2026-12-14; docs/update-after-0-41-0 |
 | update-base-branch | 2/2 | owner decision U2: an entry 0.41.2 already rewrote is restored by hand, or `update` repairs it; docs/update-base-branch |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | update-reliability | 26/26 | owner-run Checks 1560 and 1561, after 0.47.0 and `fugaro update`; docs/update-reliability |
@@ -153,7 +146,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | State |
 | --- | --- |
-| fatal-environment | 0 of 5 merged; spec, reconciliation and plan written 2026-12-24 (#6700, ask 1), all 5 tasks approved 2026-12-24; docs/fatal-environment |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | pr-description | 0 of 7 merged; spec approved 2026-12-24 (#6690), all 7 tasks approved 2026-12-24, none started; docs/pr-description |
@@ -164,6 +156,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | Left |
 | --- | --- |
+| account-token-bundle | none (8/8; Check 1190 waived 2026-12-24); docs/account-token-bundle |
 | adopt-firebase-root | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | agent-env | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | always-shared | none (10/10; AS4 shipped in 0.34.0); docs/always-shared |
@@ -178,6 +171,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | ci-affected-tests | none (12/12; Check 800 passed 2026-12-06, its nightly strace-cost row unmeasured and accepted) |
 | cloud-senior-review | CSR17 and CSR18 moved to api-key-review |
 | command-lists | none (10/10; Check 1120 passed 2026-12-22, two rows waived) |
+| command-logs | none (10/10; the optional re-run of Check 310 was not made); docs/command-logs |
 | compatibility-matrix | none (CM4, the owner's read of the copy, done 2026-11-30) |
 | config-management | none |
 | config-ownership | none (22/22 merged); D2611, D2613, D2614, D2616 and T3, T5 answered 2026-11-15; no owner check; after deploy: `fugaro update` |
@@ -198,6 +192,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | doctor-output | none (Checks 1400 and 1401 waived 2026-12-24) |
 | ee-reorg | owner E3.4 (Checks 200 and 201, scripts on main, not yet run); E4.1 deferred |
 | failure-classes | none (not counted; Check 350 steps 1 to 4 passed 2026-12-23, steps 5 and 6 waived) |
+| fatal-environment | none (5/5); docs/fatal-environment |
 | feature-matrix | CR1 is not raised, so it is not counted; D2440–D2449 answered; no check taken; no after-deploy step |
 | fixes-after-0-43-0 | none (20/20; Check 980 passed 2026-12-20; D4420–D4428 answered); docs/fixes-after-0-43-0 |
 | fixes-after-0-43-0-followups | none (31/31; released in 0.45.0; #5897 closed 2026-12-22); docs/fixes-after-0-43-0-followups |
@@ -207,6 +202,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | ground-rules | none (51/51; UO6 merged, #4929; always-shared AS4 shipped in 0.34.0) |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | how-to | not a spec |
+| image-build-source | none (5/5; Check 1280 passed 2026-12-24); docs/image-build-source |
 | image-map-by-provider | none (Check 940 passed 2026-11-29; all tasks approved 2026-11-25) |
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
@@ -229,7 +225,9 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | models-commands | none |
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
+| one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
@@ -247,6 +245,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | repo-override-rulings | none (50/50; R-lift-phase and R-planner-change are contract changes never raised, and release B shipped without them); docs/repo-override-rulings |
 | repos-status-profile-jobs | none (1/1; T1 merged, #5632); docs/repos-status-profile-jobs |
 | retire-agent-auth | none (28/28; RA25 merged, #5168; RA11's review finding merged as a follow-up, #5082) |
+| retire-allow-data-to | none (17/17; Check 1230 waived 2026-12-24); docs/retire-allow-data-to |
 | retire-image-mirror | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | review-against-task | none (not counted; Check 750 passed 2026-12-23, its `unmet` row waived) |
 | review-job | none (not counted; Checks 610 and 611 passed 2026-12-23) |
@@ -261,6 +260,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | shared-table-removal | none (3/3; fixes CR7 and CR11 of coupling-rigidity-audit); T1 #4949, T2 #5011, T3 #4946 |
 | short-run-ids | none (Checks 440 and 441 passed 2026-12-24) |
 | troubleshoot-issue | none |
+| update-after-0-41-0 | none (6/6; Check 1200 and the image rehearsal waived 2026-12-24); docs/update-after-0-41-0 |
 | update-executable-changes | none (1/1; T1 merged, #5890, ships in the release after 0.43.0; D4360–D4364 answered); docs/update-executable-changes |
 | update-from-anywhere | none (21/22 merged; Check 930 passed 2026-11-30; R-view-files only if raised, never raised; U11 is cancelled, not counted) |
 | update-output | none (Checks 1410 and 1411 waived 2026-12-24) |

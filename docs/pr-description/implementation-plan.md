@@ -1,8 +1,8 @@
 # The pull request description is Fugaro's: implementation plan
 
-**Status: plan only; nothing is implemented. The owner approved all seven tasks on 2026-12-24, to be built by local agents.**
+**Status: all seven tasks are built. The owner approved them on 2026-12-24.**
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (issue #6690): the brief becomes a comment, finalize always publishes the agent's account, and `pr.md` outlives the container. Answers that shaped it: D5070 (a rename stays), D5071 (always a comment), D5072 (a follow-up swaps the pending line only), D5073 (the account survives several pauses), D5075 (a summary with a link to the comment), D5076 (mentions in the brief are disarmed).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (issue #6690): the brief becomes a comment, finalize always publishes the agent's account, and `pr.md` outlives the container. Answers that shaped it: D5070 (a rename stays), D5071 (always a comment), D5072 (a follow-up swaps the pending line only), D5073 (the account survives several pauses), D5075 (a summary with a link to the comment), D5076 (mentions in the brief are disarmed), D5077 (a person's pull request keeps its description).
 
 ## Conventions
 

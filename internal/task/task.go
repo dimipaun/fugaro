@@ -107,9 +107,9 @@ type Spec struct {
 	Task       string `json:"task,omitempty"`
 	// Title is the run's own job title, from fugaro run --title: the one
 	// line every surface that names a run shows — fugaro watch's live,
-	// queued and finished rows, the budget registry's entry, the title and
-	// the body's first heading of the pull request the run opens when the
-	// agent wrote no pr.md of its own, runs ls --json's row. Empty (the
+	// queued and finished rows, the budget registry's entry, the title of
+	// the pull request the run opens until the agent's own pr.md names
+	// another, runs ls --json's row. Empty (the
 	// common case, and every spec written before this release) means "the
 	// task prompt's own first line", exactly the rule those surfaces
 	// followed before the flag existed; TitleLine is that one rule, and no
@@ -2203,7 +2203,7 @@ func (s *Spec) Validate() error {
 			// (titleFlag), so one holding what that drops — a bidi
 			// override, a zero-width character, untrimmed or repeated
 			// spaces — was not written by it, and would otherwise reach
-			// the pull request's title (rawPRText) verbatim.
+			// the pull request's title (prTitle) verbatim.
 			bad("task spec: title %q is not in its sanitised form (bidi, zero-width or other invisible characters, or untrimmed or repeated spaces)", s.Title)
 		}
 	}

@@ -423,6 +423,27 @@ func TestResumeKeepsDeadline(t *testing.T) {
 	}
 }
 
+// A follow-up's account is read from followup.md, so its wrap-up must not ask
+// for a pr.md nothing reads.
+func TestWrapUpNamesTheFollowUpsFile(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	h.messagesOn()
+	h.followUp(t, followID, runID, "Tidy up.")
+	var resumed string
+	rec, err := h.run(t,
+		h.stoppedAt(followID, "wrap it up", agent.YieldAtQuietPoint, runmsg.FlagWrapUp),
+		func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+			resumed = req.Prompt
+			return implement("tidy")(t, ctx, req)
+		},
+		review("ship", 0),
+	)
+	mustReady(t, rec, err)
+	if !strings.Contains(resumed, "write `followup.md`, then stop") || strings.Contains(resumed, "pr.md") {
+		t.Fatalf("the wrap-up turn's prompt:\n%s", resumed)
+	}
+}
+
 // TestWrapUpBounded: a wrap-up turn that goes on is stopped at rule 3's bound,
 // and the coder stage ends there as succeeded — the run goes on to its reviews
 // and its finalize rather than waiting for the turn (D2946). The turn is also

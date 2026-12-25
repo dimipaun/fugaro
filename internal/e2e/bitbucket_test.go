@@ -154,7 +154,8 @@ func (a *bitbucketAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == prs+"/1/comments":
 		values := []any{}
 		for i, raw := range a.comments {
-			values = append(values, map[string]any{"id": i + 1, "content": map[string]any{"raw": raw}, "user": map[string]any{"uuid": bbSelf}})
+			values = append(values, map[string]any{"id": i + 1, "content": map[string]any{"raw": raw}, "user": map[string]any{"uuid": bbSelf},
+				"links": map[string]any{"html": map[string]any{"href": fmt.Sprintf("%s#comment-%d", a.prs[0].Links.HTML.Href, i+1)}}})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"values": values})
 	default:
@@ -264,6 +265,10 @@ func bitbucketRun(t *testing.T, early bool) {
 	if len(prs) != 1 || prs[0].Draft || prs[0].Title != "Add feature" || len(comments) != 2 || !strings.HasPrefix(comments[0], "### Task brief\n") || !strings.Contains(comments[1], "ready for review") {
 		t.Fatalf("PRs %+v, comments %q", prs, comments)
 	}
+	head, _, _ := strings.Cut(prs[0].Description, "Adds feature.txt.")
+	if !strings.HasPrefix(head, "> Fugaro rewrites this description.") || !strings.HasSuffix(head, " · [full brief](https://bitbucket.org/acme/app/pull-requests/1#comment-1)\n\n") {
+		t.Fatalf("description:\n%s", prs[0].Description)
+	}
 	if early {
 		pr := prs[0]
 		if len(writes) < 3 || writes[0] != "POST draft=true reviewers=0" || len(pr.Reviewers) != 1 || pr.Reviewers[0].UUID != "{11111111-2222-3333-4444-555555555555}" {
@@ -272,10 +277,10 @@ func bitbucketRun(t *testing.T, early bool) {
 		if last := writes[len(writes)-1]; !strings.Contains(last, "reviewers=true now-draft=false") {
 			t.Fatalf("the reviewers must be the last write, after the draft became ready: %q", writes)
 		}
-		if !strings.HasPrefix(pr.Description, "Adds feature.txt.") || strings.Count(pr.Description, "fugaro:status begin") != 1 || !strings.Contains(pr.Description, "**Ready for review**") {
+		if strings.Count(pr.Description, "fugaro:status begin") != 1 || !strings.Contains(pr.Description, "**Ready for review**") {
 			t.Fatalf("description:\n%s", pr.Description)
 		}
-	} else if len(writes) != 1 || strings.Contains(prs[0].Description, "fugaro:status") {
+	} else if len(writes) != 2 || !strings.Contains(writes[1], "description=true") || strings.Contains(prs[0].Description, "fugaro:status") {
 		t.Fatalf("the finalize-only flow wrote %q, description %q", writes, prs[0].Description)
 	}
 	env := testutil.FakeClaudeCalls(t, claude)[0].Env

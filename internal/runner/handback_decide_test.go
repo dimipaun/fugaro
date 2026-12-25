@@ -126,16 +126,15 @@ func TestDecideHandBackSectionsThePromiseStandsOn(t *testing.T) {
 	}
 }
 
-// TestDecideHandBackFallbackBodyIsNotTheFile: the runner's fallback body is
-// built from the task text, so a brief that spells a level's headings is not
-// the agent's account of anything (reconciliation §3b item 13). A hand-back
+// TestDecideHandBackTaskTextIsNotTheFile: a brief that spells a level's
+// headings is not the agent's account of anything (reconciliation §3b item 13). A hand-back
 // that would satisfy every level's promise is refused when it did not come from
 // a file of the agent's own.
 //
-// Mutation: read the sections out of the fallback body — or pass fromAgent as
-// true for it — and this run is ready on a task that happens to carry the
+// Mutation: read the sections out of the task — or pass fromAgent as true for
+// it — and this run is ready on a task that happens to carry the
 // headings.
-func TestDecideHandBackFallbackBodyIsNotTheFile(t *testing.T) {
+func TestDecideHandBackTaskTextIsNotTheFile(t *testing.T) {
 	for _, level := range []rigor.Rigor{rigor.Startup, rigor.Pro, rigor.Critical, rigor.Hotfix} {
 		t.Run(string(level), func(t *testing.T) {
 			hb, ok := fulfilled(level)

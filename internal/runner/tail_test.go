@@ -112,7 +112,7 @@ func TestLongPRTextIsBounded(t *testing.T) {
 		t.Fatalf("body with its status section is %d bytes, over the limit", len(pr.Body))
 	}
 	body := gitprov.StripStatus(pr.Body)
-	if len(body) > 60000 || !strings.HasSuffix(body, "longer than a pull request allows.)*") || !strings.HasPrefix(body, "éé") {
+	if len(body) > 60000 || !strings.HasSuffix(body, "longer than a pull request allows.)*") || !strings.HasPrefix(body, described(linkedTask, "éé")) {
 		t.Fatalf("body is %d bytes, ends %q", len(body), body[len(body)-40:])
 	}
 	if !utf8Valid(body) {

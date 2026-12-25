@@ -461,7 +461,7 @@ type chainLaunchRun struct {
 // launcher's own environment answer — which is where claim 5 is read.
 func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 	t := w.t
-	r, warned := w.launchChainRun(prov, repo, account, "20261129-120000-"+map[string]string{chainAppRepo: "aa11", chainOtherRepo: "bb22"}[repo])
+	r, warned := w.launchChainRun(prov, repo, account, computeRunID(time.Now(), map[string]string{chainAppRepo: "aa11", chainOtherRepo: "bb22"}[repo]))
 	if len(r.env) != 1 {
 		t.Fatalf("the launch hands the run the environment %v, want one entry: a run of a migrated installation is served under a slip (%s)", r.env, warned)
 	}

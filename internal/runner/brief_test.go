@@ -205,6 +205,47 @@ func TestAFailedBriefIsRetriedAtFinalize(t *testing.T) {
 	}
 }
 
+// The early post is the first agent stage's alone: a host that refuses it is
+// asked again at finalize and not at every stage.
+func TestAFollowUpTriesTheEarlyBriefOnce(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	h.deps.OpenProvider = gitprov.Static(&failPosts{Provider: h.provider, n: 1})
+	h.followUp(t, followID, runID, "Tidy up.")
+	var during []string
+	rec, err := h.run(t, implement("tidy"), probe(func(t *testing.T) { during = h.posted(t) }, review("ship", 0)))
+	mustReady(t, rec, err)
+	wantBriefs(t, during, runID)
+	wantBriefs(t, h.posted(t), runID, followID)
+}
+
+// spentReserve is a host whose opening of the pull request takes all of
+// finalize's reserve.
+type spentReserve struct{ *fake.Provider }
+
+func (p spentReserve) EnsurePR(ctx context.Context, spec gitprov.PRSpec) (gitprov.PR, error) {
+	pr, err := p.Provider.EnsurePR(ctx, spec)
+	<-ctx.Done()
+	return pr, err
+}
+
+func (p spentReserve) Comment(ctx context.Context, pr gitprov.PR, body string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.Provider.Comment(ctx, pr, body)
+}
+
+func TestTheBriefIsPostedAfterTheReserveRanOut(t *testing.T) {
+	cfg := strings.Replace(prCfg(t, 2, ", early_draft: false"), "finalize_reserve: 30s", "finalize_reserve: 3s", 1)
+	h := newHarness(t, cfg, nil)
+	h.deps.OpenProvider = gitprov.Static(spentReserve{h.provider})
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	mustReady(t, rec, err)
+	if pr := onlyPR(t, h.provider); len(afterBrief(t, pr.Comments, runID)) != 1 || !strings.Contains(pr.Body, linkedTask) {
+		t.Fatalf("PR = %+v", pr)
+	}
+}
+
 func TestAResumePostsNoSecondBrief(t *testing.T) {
 	h := followUpHarness(t, "", nil)
 	paused(t, h, "implement")

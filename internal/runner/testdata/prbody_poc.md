@@ -1,3 +1,7 @@
+> Fugaro rewrites this description. Put notes in comments.
+
+**Task:** Add a feature · [full brief](https://example.invalid/pr/1#fugaro-1)
+
 Adds feature.txt, and a flag to turn it off.
 
 ## Deferred
