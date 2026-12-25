@@ -239,7 +239,7 @@ func workflowImagesLines(own map[string]string, old, pol *projectpolicy.Policy) 
 		}
 	}
 	if len(own) > 0 && kept > 0 {
-		lines = append(lines, fmt.Sprintf("workflow_images: kept entries this config does not name (%d); to remove one, run fugaro config pull and delete its line", kept))
+		lines = append(lines, fmt.Sprintf("workflow_images: kept entries this config does not name (%[1]d); to remove one, add its line, run %[2]s update, delete it, run %[2]s update", kept, selfCommand()))
 	}
 	return lines
 }

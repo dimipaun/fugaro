@@ -202,6 +202,12 @@ drops it from the file; from a file older than the node it takes nothing away an
 says so. After `fugaro project policy publish` the `{}` stays in the file and
 clears the map at every publish until `fugaro update` drops it.
 
+Remove an entry with `fugaro update`, not `fugaro project policy publish` alone:
+only `update` also takes it out of the project config, from which another machine
+could publish it again. An entry the node holds and this file does not name is
+removed by adding its line, running `fugaro update`, deleting the line and running
+`fugaro update` again.
+
 A member a single file edit cannot re-seed is refused **by name** rather than
 skipped: a value the node leaves out, which the file would have to drop, a
 value written inside a flow collection (`budget: { mode: enforce, per_run_usd: 2

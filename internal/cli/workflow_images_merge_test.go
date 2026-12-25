@@ -241,7 +241,7 @@ func TestPublishKeepsAnotherMachinesKeys(t *testing.T) {
 			w.own(t, map[string]string{ownImageKey: "base"})
 			out := w.run(t, strings.Fields(door)...)
 			w.wantNode(t, map[string]string{mateImageKey: "base", ownImageKey: "base"})
-			const kept = "workflow_images: kept entries this config does not name (1); to remove one, run fugaro config pull and delete its line"
+			const kept = "workflow_images: kept entries this config does not name (1); to remove one, add its line, run fugaro update, delete it, run fugaro update"
 			if door != "update" && !strings.Contains(out, kept+"\n") {
 				t.Errorf("the publish does not say what it kept:\n%s", out)
 			}
@@ -570,6 +570,25 @@ func TestPolicyStageBehindKeepsThePublishedValue(t *testing.T) {
 	}
 	if got := lc.WorkflowImages[mateImageKey]; got != "team" {
 		t.Errorf("the config's %s is %q, want the published team", mateImageKey, got)
+	}
+}
+
+// TestKeptEntryRemovalAsTheLineSays: the published entry the kept line names
+// leaves the node by the steps it gives, whether or not the project config still
+// holds it, and no machine's next update brings it back.
+func TestKeptEntryRemovalAsTheLineSays(t *testing.T) {
+	own := map[string]string{ownImageKey: "base"}
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	for name, document := range map[string]map[string]string{"in the project config": both, "in the node alone": own} {
+		t.Run(name, func(t *testing.T) {
+			w := newImagesWorld(t, both)
+			w.own(t, document)
+			w.shareDocument(t)
+			w.own(t, both)
+			w.run(t, "update")
+			w.own(t, own)
+			w.converge(t, own)
+		})
 	}
 }
 
