@@ -322,7 +322,11 @@
             },
             "desc": {
               "type": "string",
-              "description": "Digest of the title and description the runner last wrote, outside the status section."
+              "description": "Retired: a digest of the title and description, in records of older runners. Nothing writes or reads it."
+            },
+            "title_digest": {
+              "type": "string",
+              "description": "Digest of the title the runner last wrote: finalize replaces the title only while it still matches. Absent for a follow-up's pull request and for one opened at finalize."
             },
             "status_at": {
               "type": "string",

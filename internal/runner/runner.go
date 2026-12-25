@@ -8355,20 +8355,15 @@ func (r *run) finalize(ctx context.Context) error {
 	var spec gitprov.PRSpec
 	switch {
 	case r.follow != nil && !r.noPRResume():
-		// The pull request exists: only its draft state changes, and its
-		// title and description stay as people may have edited them.
+		// The pull request exists: only its draft state changes here, and
+		// people may have edited its title and description.
 		spec = gitprov.PRSpec{Number: r.spec.PR, Branch: r.rec.Branch, Base: base, Draft: !ready}
 	case early:
 		// By the recorded number, never by branch: a PR a person closed
 		// must not be answered with a second one.
 		spec = gitprov.PRSpec{Number: r.rec.PR.Number, Branch: r.rec.Branch, Base: base, Draft: !ready}
 	default:
-		title, body := r.prText()
-		if r.cfg.Git.PR.EarlyDraftOn() || r.noPRResume() {
-			// A section will be added, so the text is scrubbed of forged
-			// markers and leaves it room.
-			title, body = r.earlyPRText()
-		}
+		title, body := r.finalPRText()
 		r.noteTitle(title)
 		spec = gitprov.PRSpec{
 			Branch: r.rec.Branch, Base: base, Title: title, Body: body, Draft: !ready,
@@ -8549,37 +8544,33 @@ func (r *run) closedWord(ctx context.Context, n int) string {
 	return "closed"
 }
 
-// settlePR does what follows a PR's flip: the final status section (and, for
-// a first run's early draft, the agent's final title and description), then,
+// settlePR does what follows a PR's flip: the final description and status
+// section (settleText says what a follow-up leaves alone), then,
 // only if the PR is now ready, the reviewers and labels. gone is true when
 // the PR turned out to be closed meanwhile; notes are for the report.
 func (r *run) settlePR(ctx context.Context, pr gitprov.PR, ready bool, reason string, records []verify.Record) (notes []string, gone bool) {
 	if pr.DraftFallback {
 		notes = append(notes, "this host has no draft pull requests: the PR is a normal one marked [DRAFT], so reviews may already have been requested")
 	}
-	// early_draft=false keeps a first run's finalize exactly as it was: no
-	// section, and the reviewers go with the creation of a ready PR.
-	early := r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
-	if early {
-		// Built inside the write, after the title swap has settled whether
-		// the title matches.
-		section := func() string { return r.finalSection(ready, reason, records) }
-		err := r.settleWith(ctx, pr.Number, section)
-		if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
-			// One more try, so a ready PR does not keep saying Running.
-			r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
-			err = r.settleWith(ctx, pr.Number, section)
-		}
-		if errors.Is(err, gitprov.ErrPRNotOpen) {
-			return nil, true
-		} else if err != nil {
-			r.d.Log.Warn("updating the pull request status failed", "pr", pr.Number, "err", r.redact(err.Error()))
-			notes = append(notes, "the pull request description could not be updated; its status section may be out of date")
-		}
+	// Built inside the write, after the title swap has settled whether
+	// the title matches.
+	section := func() string { return r.finalSection(ready, reason, records) }
+	err := r.settleWith(ctx, pr.Number, section)
+	if err != nil && !errors.Is(err, gitprov.ErrPRNotOpen) {
+		// One more try, so a ready PR does not keep saying Running.
+		r.d.Log.Warn("updating the pull request status failed; retrying once", "pr", pr.Number, "err", r.redact(err.Error()))
+		err = r.settleWith(ctx, pr.Number, section)
+	}
+	if errors.Is(err, gitprov.ErrPRNotOpen) {
+		return nil, true
+	} else if err != nil {
+		r.d.Log.Warn("updating the pull request status failed", "pr", pr.Number, "err", r.redact(err.Error()))
+		notes = append(notes, "the pull request description could not be updated; its status section may be out of date")
 	}
 	// Only a PR that is ready now gets reviewers: a follow-up only when it
-	// is the one that flipped a draft to ready.
-	if ready && !pr.Draft && (r.follow == nil && early || r.follow != nil && !r.follow.wasReady) {
+	// is the one that flipped a draft to ready, and not a first run's with
+	// early_draft off, which was created with them.
+	if ready && !pr.Draft && (r.follow == nil && r.cfg.Git.PR.EarlyDraftOn() || r.follow != nil && !r.follow.wasReady) {
 		if note := r.applyReady(ctx, pr.Number); note != "" {
 			notes = append(notes, note)
 		}
@@ -8660,42 +8651,12 @@ func (r *run) uploadVerifyRecords(ctx context.Context, records []verify.Record) 
 	}
 }
 
-// rawPRText returns the PR title and body the agent wrote to pr.md, or
-// defaults built from the task. The agent's text is redacted before it is
-// published.
-//
-// Without a pr.md the title is the run's own, from the ONE place the text
-// comes from (task.Spec.TitleLine): the title its launcher stored (fugaro
-// run --title), else the task prompt's first line. A run launched with a
-// title also carries it as the body's first heading, so a brief whose first
-// line is a shared preamble is told apart in the pull request itself and not
-// only in its title; a run without one keeps the body it always had, byte
-// for byte.
-func (r *run) rawPRText() (string, string) {
-	if text, ok := r.agentPRFile(); ok {
-		title, body, _ := strings.Cut(strings.TrimSpace(text), "\n")
-		title = strings.TrimSpace(strings.TrimLeft(title, "# "))
-		if title != "" {
-			return title, strings.TrimSpace(body)
-		}
-	}
-	first := r.titleLine()
-	// The description names the run by its short ID (spec.md §1, D1701); the
-	// branch, which a follow-up continues, keeps the full ID.
-	body := fmt.Sprintf("Opened by Fugaro run `%s`.\n\n## Task\n\n%s", task.ShortRun(r.rec.RunID), r.spec.Task)
-	if r.spec.Title != "" {
-		body = fmt.Sprintf("Opened by Fugaro run `%s`.\n\n# %s\n\n## Task\n\n%s", task.ShortRun(r.rec.RunID), first, r.spec.Task)
-	}
-	return first, body
-}
-
-// titleLine is the run's own title: the one place the fallback body's first
-// line and the title line of the hand-back the check gate writes (gateHandBackText)
-// are spelled, so the two cannot drift. The 72-rune cut and its ellipsis are the
-// fallback body's own: the title a person stored on the task, else the brief's
-// first line (task.Spec.TitleLine).
+// titleLine is the run's own title, redacted and cut to 72 runes: the title a
+// person stored on the task, else the brief's first line (task.Spec.TitleLine).
+// The draft and the hand-back the check gate writes (gateHandBackText) both
+// take it from here, so the two cannot drift.
 func (r *run) titleLine() string {
-	first := r.spec.TitleLine()
+	first := r.redact(r.spec.TitleLine())
 	if runes := []rune(first); len(runes) > 72 {
 		first = string(runes[:71]) + "…"
 	}
@@ -8712,26 +8673,10 @@ const (
 
 const truncatedNote = "\n\n*(Truncated by Fugaro: the description was longer than a pull request allows.)*"
 
-// prText returns the pull request's title and body, redacted and clipped
-// to what every provider accepts.
-//
-// It is the body of a run whose pull request is opened at finalize alone
-// (git.pr.early_draft off), and earlyPRText beside it is the body of one that
-// carries a status section: each is a run's whole published body on its own
-// path, so the closing line a run for a GitHub item owes its issue goes on
-// both (withFixes, prflow.go, D2727).
-func (r *run) prText() (string, string) {
-	title, body := r.rawPRText()
-	title = r.applyTitleRule(title)
-	if runes := []rune(title); len(runes) > maxTitleRunes {
-		title = string(runes[:maxTitleRunes-1]) + "…"
-	}
-	return title, r.withFixes(clipBody(body, maxBodyBytes))
-}
-
 // clipBody cuts body to at most limit bytes, ending with a note when it
-// was cut.
+// was cut. The note is kept whatever the limit.
 func clipBody(body string, limit int) string {
+	limit = max(limit, len(truncatedNote))
 	if len(body) > limit {
 		body = strings.ToValidUTF8(body[:limit-len(truncatedNote)], "") + truncatedNote
 	}

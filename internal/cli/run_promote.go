@@ -97,7 +97,7 @@ func promotePaths(promote *task.Promote, declared []string) []string {
 // runner's, built at bootstrap from the area's own backlog items
 // (runner.promoteBrief), so this is what the task says rather than the whole
 // of what the run reads — and it is what a reader of the stored task, the
-// record and the pull request's fallback body is told the run was for.
+// record and the pull request's brief is told the run was for.
 func promoteTaskText(area string, target rigor.Rigor) string {
 	return fmt.Sprintf("Raise the %s area to %s: work the area's code up to the level of %s, pay down the area's own recorded backlog items, and close the ones this run's diff pays down (docs/rigor-modes/levels-spec.md §4).", area, target, target)
 }

@@ -83,6 +83,25 @@ func TestPRFileIsStored(t *testing.T) {
 		})
 	}
 
+	t.Run("a stopped execution", func(t *testing.T) {
+		h := newHarness(t, "", nil)
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		h.agent.steps = []step{func(t *testing.T, sctx context.Context, req agent.Request) (agent.Result, error) {
+			if _, err := implement("feature")(t, sctx, req); err != nil {
+				return agent.Result{}, err
+			}
+			stop()
+			return blockUntilDone(t, sctx, req)
+		}}
+		if _, err := runner.Run(ctx, h.deps); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(t, h.store, "pr.md"); !strings.Contains(got, want) {
+			t.Fatalf("stored pr.md = %q, want the agent's account", got)
+		}
+	})
+
 	t.Run("a pause", func(t *testing.T) {
 		b := pauseRun(t, &pauseService{})
 		handle := watchRun(t)
@@ -229,6 +248,17 @@ func TestAPlainFollowUpStoresNoPRFile(t *testing.T) {
 	}
 	if stored(t, h.store, "followup.md") == "" {
 		t.Fatal("followup.md is not stored")
+	}
+
+	h = followUpHarness(t, "", func(h *harness) { h.noHandBack = true }, writesState(commitOnly("feature"), "pr.md", "# Add it\n\nThe first run's."), review("ship", 0))
+	h.followUp(t, followID, runID, "Tidy up.")
+	if _, err := h.run(t, commitOnly("tidy"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"pr.md", "followup.md"} {
+		if got := stored(t, h.store, name); got != "" {
+			t.Errorf("a follow-up that wrote no account stored %s = %q", name, got)
+		}
 	}
 }
 

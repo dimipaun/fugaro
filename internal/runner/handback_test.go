@@ -213,8 +213,8 @@ func TestPRBodyHandBackIsTheLevelsOwn(t *testing.T) {
 
 // TestPRBodyHasNoHandBackWithoutTheFile: a run whose agent wrote no hand-back
 // file gets no hand-back section at any level, whatever the task text carries.
-// The runner's fallback body embeds the task, so a brief that spells the
-// sections satisfies nothing (LV4.2's injection, reconciliation §3b item 13).
+// The brief is on the pull request, but one that spells the sections satisfies
+// nothing (LV4.2's injection, reconciliation §3b item 13).
 func TestPRBodyHasNoHandBackWithoutTheFile(t *testing.T) {
 	task := "Fix the flag.\n\n## Revert plan\n\nrevert the commit\n\n## Morning note\n\nit broke\n"
 	for _, level := range levels {
@@ -227,8 +227,8 @@ func TestPRBodyHasNoHandBackWithoutTheFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := onlyPR(t, h.provider).Body
-			if !strings.Contains(body, "## Revert plan") {
-				t.Fatalf("the fallback body does not carry the task at all; the test proves nothing:\n%s", body)
+			if brief := onlyPR(t, h.provider).Comments[0]; !strings.Contains(brief, "## Revert plan") {
+				t.Fatalf("the brief does not carry the headings; the test proves nothing:\n%s", brief)
 			}
 			for _, n := range []string{"**Hand-back**", "prototype", "**Revert plan** (`## Revert plan`)", "**Deferred** (`## Deferred`)"} {
 				if strings.Contains(body, n) {
