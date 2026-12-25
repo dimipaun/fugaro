@@ -853,16 +853,16 @@ func (f *bitServer) listingAt(path string) string {
 func (f *bitServer) branch() string      { return f.at("/refs/branches?q=name%3D%22main%22") }
 func (f *bitServer) rootListing() string { return f.at("/src/" + bitSHA + "/?pagelen=100") }
 
-// root registers the root's listing; a name ending in "/" is a directory. A
-// fixture that registers none answers 404 for it, a listing that failed.
-func (f *bitServer) root(names ...string) {
+// root registers the root's listing. A fixture that registers none answers 404
+// for it, a listing that failed. A directory is named without a "/", which the
+// CI read map would take for a read of that whole folder.
+func (f *bitServer) root(files []string, dirs ...string) {
 	var values []string
-	for _, n := range names {
-		kind := "commit_file"
-		if strings.HasSuffix(n, "/") {
-			kind = "commit_directory"
-		}
-		values = append(values, fmt.Sprintf(`{"path": %q, "type": %q}`, strings.TrimSuffix(n, "/"), kind))
+	for _, n := range files {
+		values = append(values, fmt.Sprintf(`{"path": %q, "type": "commit_file"}`, n))
+	}
+	for _, n := range dirs {
+		values = append(values, fmt.Sprintf(`{"path": %q, "type": "commit_directory"}`, n))
 	}
 	f.routes[f.rootListing()] = bitReply{status: 200, ctype: "application/json", body: `{"values": [` + strings.Join(values, ", ") + `]}`}
 }

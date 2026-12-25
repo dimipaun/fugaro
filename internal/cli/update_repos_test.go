@@ -88,7 +88,9 @@ func checkoutView(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		v.Head = headOfDefaultBranch(ctx, root, db.ref)
 		v.YAML = db.data
 		v.Cfg = db.cfg
-		v.Files = checkoutFiles(root, in.ExtraPaths)
+		// The Dockerfiles too: the migration asks for those through the run's own
+		// reads, which hold nothing this stand-in answered.
+		v.Files = checkoutFiles(root, slices.Concat(in.ExtraPaths, jobModelDockerfilePaths(v)))
 	}
 	if v.Unread != "" {
 		v.Unread = unreadReason(v.Unread)

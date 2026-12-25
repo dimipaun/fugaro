@@ -27,7 +27,7 @@ func typical(t *testing.T) *bitServer {
 	f.repo([]byte("agent: {}\n"), nil)
 	f.noFolder()
 	f.fileAt(settingsPath, "{}\n")
-	f.root("README.md", YAML, ".claude/", "docs/")
+	f.root([]string{"README.md", YAML}, ".claude", "docs")
 	return f
 }
 
@@ -45,7 +45,7 @@ func TestReadCostsAtMostSixBitbucketCalls(t *testing.T) {
 func TestReadSkipsWhatTheRootLacks(t *testing.T) {
 	f := newBitServer(t, "acme/web")
 	f.repo(nil, nil)
-	f.root("README.md", "docs/")
+	f.root([]string{"README.md"}, "docs")
 	r := readRepo(t, context.Background(), "acme/web", "bitbucket", f.provider(t), settingsPath, "Dockerfile", backlogPath)
 	if r.Unread != "" || r.YAML != nil || r.Recipes != nil {
 		t.Fatalf("answer = %+v, want a repository that holds none of them", r)
