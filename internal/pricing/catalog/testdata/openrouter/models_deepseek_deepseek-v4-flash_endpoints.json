@@ -27,10 +27,10 @@
     "context_length": 1024000,
     "max_completion_tokens": 384000,
     "pricing": {
-     "completion": "0.0000001652",
-     "discount": 0.41,
-     "input_cache_read": "0.00000001652",
-     "prompt": "0.0000000826"
+     "completion": "0.000000168",
+     "discount": 0.4,
+     "input_cache_read": "0.0000000168",
+     "prompt": "0.000000084"
     },
     "tag": "streamlake/fp8"
    },
