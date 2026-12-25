@@ -215,7 +215,8 @@ func TestAResumeSwapsThePendingLine(t *testing.T) {
 		account, body string
 		answer        string // the resume's followup.md
 		edit          func(body string) string
-		want          string // outside the status section
+		late          func(body string) string // edit, after the resume's own status updates
+		want          string                   // outside the status section
 		noSection     bool
 	}{
 		{name: "its own account", account: first, body: draft, answer: "The resume's account.",
@@ -234,7 +235,12 @@ func TestAResumeSwapsThePendingLine(t *testing.T) {
 		{name: "the line deleted", account: first, body: person + "No line.", want: person + "No line."},
 		{name: "the line inside a sentence", account: first, body: "It said: " + pendingLine, want: "It said: " + pendingLine},
 		{name: "the line only in the status section", account: first, body: person + "x",
-			edit: func(b string) string { return strings.Replace(b, "**Paused**", pendingLine, 1) }, want: person + "x"},
+			late: func(b string) string { return gitprov.ReplaceStatus(b, pendingLine) }, want: person + "x"},
+		{name: "the status section above the line, and holding it", account: first,
+			late: func(string) string { return gitprov.ReplaceStatus("", pendingLine) + "\n\n" + draft },
+			want: described(linkedTask, "The first run's account.")},
+		{name: "a CRLF account", account: "# Add it\r\n\r\nOne.\r\n\r\nTwo.\r\n", body: "Above.\r\n\r\n" + pendingLine + "\r\n",
+			want: "Above.\r\n\r\nOne.\r\n\r\nTwo.\r\n"},
 		{name: "text below the status section", account: first, body: draft,
 			edit: func(b string) string { return b + "\n\nA person's note below." },
 			want: described(linkedTask, "The first run's account.") + "\n\nA person's note below."},
@@ -252,7 +258,11 @@ func TestAResumeSwapsThePendingLine(t *testing.T) {
 			if tc.answer != "" {
 				work = withAnswer(work, tc.answer)
 			}
-			if _, err := h.run(t, work, review("ship", 0)); err != nil {
+			if _, err := h.run(t, work, probe(func(t *testing.T) {
+				if tc.late != nil {
+					h.editState(t, func(st *fake.State) { st.PRs[0].Body = tc.late(st.PRs[0].Body) })
+				}
+			}, review("ship", 0))); err != nil {
 				t.Fatal(err)
 			}
 			pr := h.state(t).PRs[0]
@@ -286,14 +296,24 @@ func TestAnEarlierAccountIsRedactedAgain(t *testing.T) {
 }
 
 func TestAFollowUpLeavesAPersonsDescriptionAlone(t *testing.T) {
-	h := followUpHarness(t, "", nil)
-	const body = "Written by a person.\n\n**Task:** " + firstTask + ` · full brief in the "Task brief" comment`
-	h.editState(t, func(st *fake.State) { st.PRs[0].Title, st.PRs[0].Body = "Theirs", body })
-	h.followUp(t, followID, runID, "Tidy up.")
-	rec, err := h.run(t, withAnswer(implement("tidy"), "Tidied."), review("ship", 0))
-	mustReady(t, rec, err)
-	if pr := h.state(t).PRs[0]; pr.Title != "Theirs" || pr.Body != body {
-		t.Fatalf("title %q, body:\n%s", pr.Title, pr.Body)
+	for name, body := range map[string]string{
+		"with a task line": "Written by a person.\n\n**Task:** " + firstTask + ` · full brief in the "Task brief" comment`,
+		"empty":            "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, "", nil)
+			h.editState(t, func(st *fake.State) {
+				pr := &st.PRs[0]
+				pr.Title, pr.Body = "Theirs", body
+				pr.Spec.Title, pr.Spec.Body = "Theirs", body // the fake falls back on these
+			})
+			h.followUp(t, followID, runID, "Tidy up.")
+			rec, err := h.run(t, withAnswer(implement("tidy"), "Tidied."), review("ship", 0))
+			mustReady(t, rec, err)
+			if pr := h.state(t).PRs[0]; pr.Title != "Theirs" || pr.Body != body {
+				t.Fatalf("title %q, body:\n%s", pr.Title, pr.Body)
+			}
+		})
 	}
 }
 
@@ -318,6 +338,103 @@ func TestAResumeThatOpensThePullRequestWritesTheAccount(t *testing.T) {
 				t.Fatalf("title %q, description:\n%s", pr.Title, got)
 			}
 		})
+	}
+}
+
+// crlfHost gives descriptions back with other line endings than it was sent.
+type crlfHost struct{ gitprov.Provider }
+
+func (p crlfHost) PullRequest(ctx context.Context, n int) (gitprov.PRInfo, error) {
+	info, err := p.Provider.PullRequest(ctx, n)
+	info.Body = strings.ReplaceAll(info.Body, "\n", "\r\n") + "\r\n"
+	return info, err
+}
+
+// However the opening went, the pull request is the resume's own: its text is
+// written whole, with the brief's link.
+func TestAResumeKnowsThePullRequestItOpened(t *testing.T) {
+	for name, prep := range map[string]func(h *fuHarness){
+		"the call failed after creating it": func(h *fuHarness) { h.provider.FailEnsureAfterCreate = 1 },
+		"the host changes line endings":     func(h *fuHarness) { h.deps.OpenProvider = gitprov.Static(crlfHost{h.provider}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, "", func(h *harness) { h.noHandBack = true; h.deps.RetryDelay = time.Millisecond })
+			pausedNoPR(t, h)
+			noPRResumeTask(t, h)
+			prep(h)
+			if _, err := h.run(t, withAnswer(implement("resumed"), "The resume's account."), review("ship", 0)); err != nil {
+				t.Fatal(err)
+			}
+			line := strings.Replace(linkedTask, firstTask, "Carry the change on", 1)
+			if got := gitprov.StripStatus(h.state(t).PRs[0].Body); got != described(line, "The resume's account.") {
+				t.Fatalf("description:\n%s", got)
+			}
+		})
+	}
+}
+
+// The branch may already carry a pull request the resume was not told of: a
+// person's, or the paused run's draft whose number was never recorded.
+func TestAResumeKeepsTheWordsOnAPullRequestItFound(t *testing.T) {
+	const above, below = "A person's note above.\n\n", "\n\nA person's note below."
+	draft := described(unlinkedTask, pendingLine)
+	for name, tc := range map[string]struct{ body, want string }{
+		"a person's":             {"A person's own words.", "A person's own words."},
+		"a person's, empty":      {"", ""},
+		"the paused run's draft": {gitprov.ReplaceStatus(above+draft+below, "**Paused**"), above + described(unlinkedTask, "The resume's account.") + below},
+		"notes below the notice": {gitprov.ReplaceStatus(draft+below, "**Paused**"), described(unlinkedTask, "The resume's account.") + below},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpHarness(t, "", func(h *harness) { h.noHandBack = true })
+			found := h.state(t).PRs[0]
+			pausedNoPR(t, h)
+			found.Title, found.Body = "Theirs", tc.body
+			found.Spec.Title, found.Spec.Body = "Theirs", tc.body // the fake falls back on these
+			h.editState(t, func(st *fake.State) { st.PRs = []fake.PRState{found} })
+			noPRResumeTask(t, h)
+			rec, err := h.run(t, withAnswer(implement("resumed"), "The resume's account."), review("ship", 0))
+			mustReady(t, rec, err)
+			pr := h.state(t).PRs[0]
+			if got := gitprov.StripStatus(pr.Body); got != tc.want || pr.Title != "Theirs" {
+				t.Fatalf("title %q, description:\n%s\nwant:\n%s", pr.Title, got, tc.want)
+			}
+			if had := strings.Contains(tc.body, statusBegin); strings.Contains(pr.Body, statusBegin) != had || strings.Contains(pr.Body, "**Paused**") {
+				t.Fatalf("status section was there: %v, body:\n%s", had, pr.Body)
+			}
+		})
+	}
+}
+
+// An account that quotes the pending line, in a code block or not, must not
+// read as one still to come.
+func TestAnAccountThatQuotesThePendingLineIsKept(t *testing.T) {
+	h := followUpHarness(t, "", func(h *harness) { h.noHandBack = true },
+		writesState(implement("feature"), "pr.md", "# Add it\n\nThe draft says:\n\n```\n"+pendingLine+"\n```\n\n"+pendingLine+"\n\nDone."), review("ship", 0))
+	before := gitprov.StripStatus(h.state(t).PRs[0].Body)
+	if !strings.HasSuffix(before, "Done.") {
+		t.Fatalf("description:\n%s", before)
+	}
+	h.followUp(t, followID, runID, "Tidy up.")
+	rec, err := h.run(t, withAnswer(implement("tidy"), "Tidied."), review("ship", 0))
+	mustReady(t, rec, err)
+	if got := gitprov.StripStatus(h.state(t).PRs[0].Body); got != before {
+		t.Fatalf("description:\n%s\nwas:\n%s", got, before)
+	}
+}
+
+// Cleaning the title for the task line can join a secret the redactor saw in
+// two pieces.
+func TestTheTaskLinesTitleIsRedactedAfterCleaning(t *testing.T) {
+	const mounted = "mounted-secret-value-1234"
+	spec := ticketSpec("")
+	spec.Task = "Log in with mounted-<secret-value-1234 now"
+	h := newHarness(t, prCfg(t, 2, ""), spec)
+	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+mounted, runner.SecretEnvsVar+"=RENAMED_TOKEN")
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := outside(t, h.provider); strings.Contains(got, mounted) || !strings.Contains(got, "**Task:** Log in with [REDACTED] now") {
+		t.Fatalf("description:\n%s", got)
 	}
 }
 

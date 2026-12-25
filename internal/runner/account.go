@@ -65,7 +65,10 @@ func (r *run) agentAccount() (title, summary, account string) {
 	for _, part := range parts {
 		// Scrubbed apart from the runner's own lines, which may name a marker.
 		if account = r.redact(scrubDescription(part)); account != "" {
-			return title, summary, account
+			// Broken by a zero-width space, a quoted pending line is not one
+			// that a later run would replace.
+			quoted := strings.Replace(pendingLine, " ", " \u200b", 1)
+			return title, summary, strings.ReplaceAll(account, pendingLine, quoted)
 		}
 	}
 	return title, summary, noAccount

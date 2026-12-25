@@ -1131,8 +1131,8 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("provider = %+v, %v", st, err)
 	}
 	pr := st.PRs[0]
-	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != branch {
-		t.Fatalf("the follow-up changed the PR: %+v, was %+v", pr.Spec, before.PRs[0].Spec)
+	if pr.Title != before.PRs[0].Title || gitprov.StripStatus(pr.Body) != gitprov.StripStatus(before.PRs[0].Body) || pr.Spec.Branch != branch {
+		t.Fatalf("the follow-up changed the PR: %+v, was %+v", pr, before.PRs[0])
 	}
 	if len(pr.Comments) != 4 || !strings.Contains(pr.Comments[1], "### Fugaro run `"+task.ShortRun(first)+"`") {
 		t.Fatalf("Fugaro's comments = %q", pr.Comments)
@@ -1226,8 +1226,8 @@ func TestCloudFollowUpOnePR(t *testing.T) {
 		t.Fatalf("provider after the second follow-up = %+v, %v", st, err)
 	}
 	pr = st.PRs[0]
-	if pr.Spec.Title != before.PRs[0].Spec.Title || pr.Spec.Body != before.PRs[0].Spec.Body || pr.Spec.Branch != branch {
-		t.Fatalf("the second follow-up changed the PR: %+v, was %+v", pr.Spec, before.PRs[0].Spec)
+	if pr.Title != before.PRs[0].Title || gitprov.StripStatus(pr.Body) != gitprov.StripStatus(before.PRs[0].Body) || pr.Spec.Branch != branch {
+		t.Fatalf("the second follow-up changed the PR: %+v, was %+v", pr, before.PRs[0])
 	}
 	// The second follow-up was given no text, so it adds its report alone.
 	if len(pr.Comments) != 5 || !strings.Contains(pr.Comments[4], "### Fugaro run `"+task.ShortRun(third)+"`") ||

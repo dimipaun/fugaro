@@ -78,6 +78,8 @@ type prFlow struct {
 	// titleMissed: the last title sent does not match git.pr.title_pattern.
 	titleMissed bool
 	titleDigest string // the digest notePR records with a new draft
+	// opening is the description a resume with no pull request sent to open one.
+	opening string
 	// briefDone: the task brief is on the pull request (postBrief), at briefURL,
 	// which is empty when the host could not say which comment is Fugaro's.
 	briefDone bool
@@ -479,7 +481,8 @@ func (r *run) taskLine(summary string) string {
 	if r.pr.briefURL != "" {
 		brief = "[full brief](" + r.pr.briefURL + ")"
 	}
-	return "**Task:** " + cmp.Or(summary, clippedInlineText(r.titleLine(), maxTaskSummary)) + " · " + brief
+	// Redacted again: the cleaning can join a secret.
+	return "**Task:** " + cmp.Or(summary, r.redact(clippedInlineText(r.titleLine(), maxTaskSummary))) + " · " + brief
 }
 
 // linkTaskLine puts the brief's link in the draft's task line, which had to be
@@ -525,7 +528,7 @@ func replaceLine(body, old, text string) string {
 			block += "\n"
 		}
 		if strings.HasSuffix(line, "\r") {
-			block = strings.ReplaceAll(block, "\n", "\r\n") + "\r"
+			block = strings.ReplaceAll(strings.ReplaceAll(block, "\r\n", "\n"), "\n", "\r\n") + "\r"
 		}
 		out := strings.Join(slices.Concat(lines[:i], []string{block}, lines[i+1:]), "\n")
 		if gitprov.StripStatus(out) != gitprov.StripStatus(body) {
@@ -1484,6 +1487,14 @@ func (r *run) settleText(ctx context.Context, n int, section string) error {
 	return r.settleWith(ctx, n, func() string { return section })
 }
 
+// openedWith reports whether body is still the description this resume sent to
+// open a pull request, line endings and the space around it aside. EnsurePR
+// may have found one on the branch instead, with a person's words on it.
+func (r *run) openedWith(body string) bool {
+	norm := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return r.pr.opening != "" && norm(gitprov.StripStatus(body)) == norm(r.pr.opening)
+}
+
 // settleWith is settleText with a section built after the title is settled.
 func (r *run) settleWith(ctx context.Context, n int, build func() string) error {
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), giveUpCommentTimeout)
@@ -1497,9 +1508,7 @@ func (r *run) settleWith(ctx context.Context, n int, build func() string) error 
 	}
 	body, section := info.Body, r.cfg.Git.PR.EarlyDraftOn()
 	var u gitprov.PRUpdate
-	// follow.pr is the pull request as bootstrap read it: none for a resume
-	// that opened its own.
-	if r.follow != nil && r.follow.pr.Number != 0 {
+	if r.follow != nil && !r.openedWith(body) {
 		section = gitprov.StripStatus(body) != body
 		body = r.publishPending(body)
 	} else {

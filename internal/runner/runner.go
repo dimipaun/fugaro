@@ -8365,6 +8365,7 @@ func (r *run) finalize(ctx context.Context) error {
 	default:
 		title, body := r.finalPRText()
 		r.noteTitle(title)
+		r.pr.opening = body
 		spec = gitprov.PRSpec{
 			Branch: r.rec.Branch, Base: base, Title: title, Body: body, Draft: !ready,
 		}
