@@ -2221,21 +2221,10 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	checks = append(checks, doctorCheck{ID: "policy-published", Severity: "info",
 		Problem: fmt.Sprintf("a policy is published at %s (version %d, %d allow-list entries)", shared, p.Version, len(p.AllowRepos)),
 		Fix:     "fugaro project policy show prints it"})
-	unknownKeys := refuseUnknownPolicyKeys(p)
-	if unknownKeys != nil {
-		// Published and in force by version and marker, and refused by every
-		// reader anyway: `policy show`, `project show` and `repos ls` refuse it
-		// through this same helper, and so do the launch gates that decide
-		// whether a run is bounded by it at all (projectPolicyRead). A key
-		// nobody reads is a policy that never takes effect, and doctor — the
-		// command an operator runs to find out why a run stopped — reported
-		// this node as published and said nothing else, which read as "in
-		// force". The body is the helper's own sentence rather than a second
-		// wording of it, so what doctor prints is what the command that refused
-		// the operator printed, and the two cannot drift.
+	if line := unknownPolicyKeysLine(p); line != "" {
 		checks = append(checks, doctorCheck{ID: "policy-unknown-keys", Severity: "warning",
-			Problem: "no run is bounded by the policy node: " + unknownKeys.Error(),
-			Fix:     "remove the unknown key from the node by hand (fugaro project policy show prints it), or upgrade Fugaro (brew upgrade dimipaun/tap/fugaro, then fugaro update) if a newer release writes it; 'fugaro project policy publish' refuses this node too, so publishing is not the fix"})
+			Problem: line,
+			Fix:     "brew upgrade dimipaun/tap/fugaro, if a newer Fugaro wrote it; a misspelt key has no effect: correct it in the node by hand"})
 	}
 	if len(p.AllowRepos) == 0 {
 		// Empty inside a *published* policy is deny-all (design §5), which is a
@@ -2267,13 +2256,9 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []stri
 	}
 	// A repository's own Bitbucket token copy, on the node in force (plan task
 	// T2.4): the shared-job decision is one the runs themselves make off this
-	// policy, so the check is asked only where the policy is the one they read
-	// — not for a node some unknown key has every reader refusing
-	// (policy-unknown-keys above).
-	if unknownKeys == nil {
-		checks = append(checks, doctorBitbucketOwnTokenSharedJob(ctx, projects, lc, p)...)
-		checks = append(checks, doctorProjectPins(ctx, projects, lc, p)...)
-	}
+	// policy, so the check is asked only where the policy is the one they read.
+	checks = append(checks, doctorBitbucketOwnTokenSharedJob(ctx, projects, lc, p)...)
+	checks = append(checks, doctorProjectPins(ctx, projects, lc, p)...)
 	// The two routing checks of plan task 1b.3 step 2, over the node in force:
 	// the switch is read off the policy the runs themselves read, and resolved
 	// the way a run resolves it (config.RoutingClaudeFor over the routes a run

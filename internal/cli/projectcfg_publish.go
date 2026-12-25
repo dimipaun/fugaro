@@ -352,7 +352,36 @@ func (e *projectConflictError) Error() string {
 // under one resolves to ours (R5). A moved key the base lacks that both sides
 // hold with different values resolves to theirs, the value this machine had
 // listed (R15). A --ours or --theirs naming the key comes first.
+//
+// A side that dropped the base's whole workflow_images removed its entries, so
+// the two sides merge entry by entry; the result never holds an empty map, which
+// would take every machine's entries off the policy node.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
+	const images = "workflow_images"
+	if projectKeyNodes(base)[images] != nil {
+		for _, side := range []*[]byte{&ours, &theirs} {
+			if projectKeyNodes(*side)[images] != nil {
+				continue
+			}
+			filled, err := setTopLevelKey(*side, images, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}, "")
+			if err != nil {
+				return nil, userErr("%s", pluginwire.Printable(oneLineCLI(err.Error())))
+			}
+			*side = filled
+		}
+	}
+	merged, err := mergeProjectKeys(base, ours, theirs, resolve, out, hideBase, read, pull)
+	if err != nil {
+		return nil, err
+	}
+	if n := projectKeyNodes(merged)[images]; n != nil && n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+		merged, _, err = withoutTopLevel(merged, func(k string) bool { return k == images })
+	}
+	return merged, err
+}
+
+// mergeProjectKeys is mergeProject over documents whose maps are ready to merge.
+func mergeProjectKeys(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool, read map[string]bool, pull bool) ([]byte, error) {
 	// A working copy with no change of its own takes the published bytes whole,
 	// comments and spelling included (R1, R6).
 	mbase, mtheirs := matchCacheSpellings(base, ours, theirs)

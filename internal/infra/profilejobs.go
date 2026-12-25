@@ -76,7 +76,8 @@ type ProfileJob struct {
 // it holds none for a repository's spec (Inputs.Policy). The effective catalog
 // and repo_images are then this machine's when it states them and the node's
 // otherwise, which is the answer the launcher and the runner resolve a launch
-// against, so the deployer and the launcher name one job set and neither
+// against (workflow_images is the two merged, as a publish merges them), so the
+// deployer and the launcher name one job set and neither
 // retires the other's jobs. nil is a caller that read no node (--print-vars, or
 // a read that failed): the installation's own config is then the whole of what
 // this run knows.
@@ -94,10 +95,14 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 	if lc.RepoImages == nil && published != nil {
 		repoImages = published.RepoImages
 	}
+	var workflowImages projectpolicy.WorkflowImages
+	if published != nil {
+		workflowImages = published.WorkflowImages
+	}
 	entries := (&projectpolicy.Policy{
 		ImageCatalog:   lc.ImageCatalogEffective(publishedCatalog(published)),
 		RepoImages:     repoImages,
-		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
+		WorkflowImages: lc.WorkflowImagesEffective(workflowImages),
 	}).ProfileJobEntries()
 	images, err := profileJobImages(lc, published, entries)
 	if err != nil {

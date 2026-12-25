@@ -151,14 +151,12 @@ func TestUpdateKeepsBaseKeyBesideOtherDefault(t *testing.T) {
 	}
 }
 
-// Both doors read one keep rule: a map written without the key never has it
-// merged back from the node.
+// Both doors read one merge: a key this run dropped is not merged back from the
+// node, and a key this config does not name stays.
 func TestBothPublishDoorsDropDeletedMapping(t *testing.T) {
 	node := projectpolicy.WorkflowImages{baseKeyPlain: config.DefaultCatalogEntry, "bitbucket/acme/o/web": "docker-x"}
-	lc := &localcfg.Config{
-		Name: "acme", Budget: &localcfg.Budget{Mode: "observe"},
-		WorkflowImages: map[string]string{"bitbucket/acme/o/web": "docker-x"},
-	}
+	lc := &localcfg.Config{Name: "acme", Budget: &localcfg.Budget{Mode: "observe"}}
+	lc.DropWorkflowImage(baseKeyPlain, config.DefaultCatalogEntry)
 	if got := workflowImagesForPublish(lc, node); len(got) != 1 || got[baseKeyPlain] != "" {
 		t.Errorf("the update door wrote %v", got)
 	}

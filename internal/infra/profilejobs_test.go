@@ -309,6 +309,23 @@ func TestProfileJobsCarryTheEntryStamp(t *testing.T) {
 	}
 }
 
+// TestProfileJobsKeepAnotherMachinesEntry: a workflow_images entry only the
+// node names keeps its job, beside the ones this machine's own map declares.
+func TestProfileJobsKeepAnotherMachinesEntry(t *testing.T) {
+	lc := parseLC(t, profileJobConfig(t))
+	if len(lc.WorkflowImages) == 0 {
+		t.Fatal("the fixture's config names no workflow_images")
+	}
+	node := &projectpolicy.Policy{WorkflowImages: projectpolicy.WorkflowImages{"github/acme/other/web": "mates"}}
+	jobs, err := ProfileJobs(lc, node, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name := gcp.ProfileJobName("standard", "mates"); jobs[name].Job != name {
+		t.Errorf("no job for the entry another machine published: %v", slices.Sorted(maps.Keys(jobs)))
+	}
+}
+
 // TestProfileJobFallbackStampsTheDefaultEntry: an entry the mapping names that
 // the catalog lacks, or builds from a source, runs the default entry's image,
 // so its stamp is the default's name and not its own.

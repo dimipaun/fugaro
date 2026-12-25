@@ -1130,11 +1130,15 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	// this repository can land on; the set may hold a job this repository does
 	// not use, and it never misses one. A profile job carries no repository,
 	// account or review twin, so nothing here derives one of those names (JX6).
+	var published projectpolicy.WorkflowImages
+	if p, _, err := projectPolicyRead(ctx, lc); err == nil && p != nil {
+		published = p.WorkflowImages
+	}
 	entries := map[string]bool{}
 	for _, entry := range (&projectpolicy.Policy{
 		ImageCatalog:   lc.ImageCatalogEffective(nil),
 		RepoImages:     projectpolicy.RepoImages(lc.RepoImages),
-		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
+		WorkflowImages: lc.WorkflowImagesEffective(published),
 	}).ProfileJobEntries() {
 		entries[entry] = true
 	}
