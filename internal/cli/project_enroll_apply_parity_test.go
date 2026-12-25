@@ -108,6 +108,8 @@ func enrolWithAPublishedKey(t *testing.T) *addRig {
 	if err := json.Unmarshal(raw, &block); err != nil {
 		t.Fatal(err)
 	}
+	// Enrolled, as a teammate's is: a key of a repository off the allow-list is a removed one's, and goes (#6707).
+	node["allow_repos"] = []string{"github/owner/repo-a", "github/owner/repo-z"}
 	node["workflow_images"] = block
 	r.db.Set(projectpolicy.PathShared(), node)
 	return r
@@ -117,7 +119,8 @@ func enrolWithAPublishedKey(t *testing.T) *addRig {
 // update's job-model step, and the node it publishes keeps the key a teammate
 // published for a repository this command did not read.
 //
-// Mutation (run, restore): seed the map empty again in migrateJobModelImages.
+// Mutation (run, restore): seed the map empty again in migrateJobModelImages, or drop
+// the AdmitRepo check in dropUnenrolledMappings.
 func TestReposAddKeepsAnotherRepositorysPublishedWorkflowImage(t *testing.T) {
 	r := enrolWithAPublishedKey(t)
 	if out, errOut, err := r.enrol(t, enrolRepo); err != nil {
