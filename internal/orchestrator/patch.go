@@ -233,6 +233,9 @@ type Actor struct {
 	// EndedRuns is the runs the caller read as over or never started, which is
 	// what lets a cancel stop an item the document still calls running.
 	EndedRuns []string
+	// LostRuns is the ended ones nothing will ever report on, so the cancel
+	// closes their attempt itself.
+	LostRuns []string
 }
 
 // Apply returns the state a patch makes of another one, or the refusal that
@@ -852,6 +855,13 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 		// The attempt stays open: the daemon records how it ended, or abandons
 		// one that never started, and never starts a finished item's again.
 		if _, it, ok := s.RunningAttempt(w.ID); ok && slices.Contains(a.EndedRuns, it.RunID) {
+			if slices.Contains(a.LostRuns, it.RunID) {
+				for n := range s.Intents {
+					if s.Intents[n].ID == it.ID {
+						s.Intents[n].Outcome = OutcomeAbandoned
+					}
+				}
+			}
 			break
 		}
 		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
