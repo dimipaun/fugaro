@@ -15,9 +15,11 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
@@ -384,6 +386,25 @@ func TestUserRefusesStaleLocalList(t *testing.T) {
 			r.unchanged(t)
 			r.terraformReadsOnly(t)
 		})
+	}
+}
+
+// TestAStaleListIsSettledWithoutDroppingAnyone: with no grants node a plain
+// update applies this config's lists, so the command named keeps the
+// installation's; with one the update reads the node, and names no list.
+func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
+	const root, other = "user:root@example.com", "user:o'brien@example.com"
+	outs := infra.InstallationOutputs{Launchers: []string{root, other, "group:eng@example.com"}, Operators: []string{root, "group:eng@example.com"}}
+	lc := &localcfg.Config{Name: "aurora"}
+	lc.Terraform.Operators, lc.Terraform.Admins = []string{root}, []string{root}
+	keep := selfCommand() + " update --project aurora --operator user:root@example.com --operator " + shellword.Quote(other) +
+		" --admin user:root@example.com --admin group:eng@example.com"
+	if err := userFresh(lc, outs); err == nil || !strings.Contains(err.Error(), "`"+keep+"` to keep those (") {
+		t.Errorf("want %q named: %v", keep, err)
+	}
+	lc.Budget = &localcfg.Budget{RTDBURL: "https://aurora.example.com"}
+	if err := userFresh(lc, outs); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run fugaro update first") {
+		t.Errorf("with a grants node the update alone settles it: %v", err)
 	}
 }
 

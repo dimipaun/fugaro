@@ -139,7 +139,16 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		var refused *infra.UserError
 		e.r.rosterUnread = err != nil && !errors.As(err, &refused)
 		e.r.warn(why)
-		e.warnFlagsLeaveOut(ctx)
+		if !e.r.rosterUnread {
+			e.warnFlagsLeaveOut(ctx)
+			return nil
+		}
+		// An outage changes no roles: this machine's lists may lack someone the
+		// roster holds, and the installation's own are the last it applied.
+		e.readInstalled(ctx)
+		operators, admins := e.previewedLists()
+		e.warnLeftOut(operators, admins)
+		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node
@@ -1259,7 +1268,7 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 
 // accessCarriesLocal is a run that could not read what the installation holds,
 // so a group another admin added may be missing from the list it applies.
-const accessCarriesLocal = "; groups are this machine's"
+const accessCarriesLocal = "; groups and accounts are this machine's"
 
 // accessUnread is the failed read itself, with its cause.
 const accessUnread = "the installation outputs are unreadable (%s)"

@@ -892,8 +892,9 @@ func TestRunsBucketStrayIsOfferedOnlyWhatSetupTakes(t *testing.T) {
 func TestRunsBucketStrayIsQuotedOrGivenNoCommand(t *testing.T) {
 	const b = "fugaro-runs-proj-1234"
 	for member, want := range map[string]string{
-		"user:o'brien@example.com": "if they start runs, fugaro user add " + shellword.Quote("user:o'brien@example.com") + " --role operator ",
-		"user:`id`@example.com":    "remove the grant by hand (its text is not safe to paste)",
+		"user:o'brien@example.com":                          "if they start runs, fugaro user add " + shellword.Quote("user:o'brien@example.com") + " --role operator ",
+		"user:" + strings.Repeat("x", 700) + "@example.com": "gcloud ",
+		"user:`id`@example.com":                             "remove the grant by hand (its text is not safe to paste)",
 	} {
 		p := &storage.Policy{Bindings: []*storage.PolicyBindings{{Role: "roles/storage.objectUser", Members: []string{member},
 			Condition: &storage.Expr{Title: gcp.LauncherBucketConditionTitle, Expression: gcp.LauncherBucketCondition(b)}}}}

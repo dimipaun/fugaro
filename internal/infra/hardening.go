@@ -290,7 +290,7 @@ func RunsBucketFindings(p *storage.Policy, bucket, project, firebaseProject stri
 			return remove(m, bd)
 		}
 		if strings.HasPrefix(m, "user:") {
-			if removeBindingCommand(bucket, m, bd) == "" {
+			if removeBindingCommand(bucket, m, bd) == "" || len(m) > 320 { // named twice, a longer one is cut
 				return remove(m, bd)
 			}
 			who, not := shellword.Quote(m), remove(m, bd)
