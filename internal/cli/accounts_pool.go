@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -29,14 +30,14 @@ import (
 // config and nowhere a launcher can write: a pool is a spending and data-egress
 // grant, exactly as a credential is (F12, D1628).
 //
-// The three commands are D1631's and the plan's MC5: `ls` reads, `add` declares
-// the whole list and the people it is served to, `rm` removes it. A shared pool
+// `ls` reads, `add` adds members and says who the pool is served to, `set`
+// replaces the whole list (D5090), `rm` removes the pool. A shared pool
 // lives in the installation's config: the local file or, for `ls` on a machine
 // with none, the published copy. A person's own pools are read and written at the
 // credentials service, and the figures of `ls --json` are read from the project's
 // database as the person running it (PL10).
 //
-// The two writes are the shared settings path's (settings plan F4): they resolve
+// The writes are the shared settings path's (settings plan F4): they resolve
 // their layer through settingsResolveTarget, are judged by settingsLayerGate,
 // and land through applySettingsEdit, so the diff, the sentence and the fence
 // are the ones every other settings write has. The fence D2617 put in front of a
@@ -52,10 +53,10 @@ func newAccountsPoolCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown accounts pool subcommand; want ls, add, rm, designate, contribute, withdraw or rm-member (see fugaro accounts pool --help)")
+			return userErr("unknown accounts pool subcommand; want ls, add, set, rm, designate, contribute, withdraw or rm-member (see fugaro accounts pool --help)")
 		},
 	}
-	cmd.AddCommand(newAccountsPoolLsCmd(), newAccountsPoolAddCmd(), newAccountsPoolRmCmd(),
+	cmd.AddCommand(newAccountsPoolLsCmd(), newAccountsPoolAddCmd(), newAccountsPoolSetCmd(), newAccountsPoolRmCmd(),
 		newAccountsPoolDesignateCmd(), newAccountsPoolContributeCmd(),
 		newAccountsPoolWithdrawCmd(), newAccountsPoolRmMemberCmd())
 	return cmd
@@ -72,7 +73,7 @@ type accountsPoolReadOptions struct {
 	json bool
 }
 
-// accountsPoolWriteOptions are the flags the two pool writes take, registered
+// accountsPoolWriteOptions are the flags the pool writes take, registered
 // where each is used.
 //
 // Neither takes --config/--project, exactly as `models add` and `accounts rm`
@@ -109,6 +110,8 @@ type accountsPoolWriteOptions struct {
 	// service and served to the runs that caller launches (D4761); it carries
 	// none of the config flags above, because none has a field in that record.
 	shared bool
+	// replace is `pool set`: the members given are the whole list.
+	replace bool
 }
 
 func newAccountsPoolLsCmd() *cobra.Command {
@@ -563,7 +566,7 @@ func newAccountsPoolAddCmd() *cobra.Command {
 	var o accountsPoolWriteOptions
 	cmd := &cobra.Command{
 		Use:   "add NAME [MEMBER...]",
-		Short: "Declare a pool with these members, in this order",
+		Short: "Add members to a pool, declaring it if it is new",
 		Long: `Declare a pool of your own: NAME and the containers of yours it walks (--rule
 sets how). It is served to the runs you launch and to nobody else, and writes no
 config. An agent's session is refused.
@@ -576,10 +579,9 @@ names the accounts; the Claude OAuth ones a credential entry each), and they are
 written in the order given — failover tries them in that order and round-robin
 starts from the first. A credential the config does not define, a repeated
 member, a name this command may not use and a strategy that is not failover or
-round-robin are all refused before the file is touched. A member list given on
-the command line is the whole list every time, so a member you leave out is
-dropped; leave the list off entirely and a pool that exists keeps the members it
-has.
+round-robin are all refused before the file is touched. A pool that exists keeps
+the members it has: the ones it lacks go after them, and one already there is no
+error. To replace or reorder the list, run fugaro accounts pool set.
 
 A pool is served on one half of a run — the credentials service for a Claude
 OAuth or Anthropic-key member, a run's own gateway for an OpenRouter route or
@@ -633,7 +635,53 @@ AG3).`,
 	return cmd
 }
 
-// runAccountsPoolAdd is the order every settings write here takes: everything
+func newAccountsPoolSetCmd() *cobra.Command {
+	o := accountsPoolWriteOptions{replace: true}
+	cmd := &cobra.Command{
+		Use:   "set NAME MEMBER...",
+		Short: "Replace a pool's whole member list, in this order",
+		Long: `Replace the members of a pool of your own with these, in this order: a member
+you leave out is dropped, and the pool keeps its rule. An agent's session is
+refused.
+
+With --shared, do the same to pools.<NAME> in this project's config.
+
+The pool must exist and the list may not be empty: fugaro accounts pool add
+creates a pool and changes its other fields, and fugaro accounts pool rm removes
+one.`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAccountsPoolAdd(cmd, args[0], args[1:], o)
+		},
+	}
+	cmd.Flags().BoolVar(&o.shared, "shared", false, "replace the list of a pool in this project's config instead of one of your own")
+	return cmd
+}
+
+// poolMembersRefusal is what a member list may not be, whoever's pool it is.
+func poolMembersRefusal(name string, members []string, o accountsPoolWriteOptions) error {
+	if o.replace && len(members) == 0 {
+		rm := "fugaro accounts pool rm " + quoteWord(name)
+		if o.shared {
+			rm += " --shared"
+		}
+		return userErr("a pool needs a member: to remove the pool, run `%s`; nothing was written", rm)
+	}
+	for i, m := range members {
+		if slices.Contains(members[:i], m) {
+			return userErr("%s: this credential is listed twice; a pool lists each member once", pluginwire.Printable(m))
+		}
+	}
+	return nil
+}
+
+// poolMembersToAdd is the named members the pool lacks, in the order given.
+func poolMembersToAdd(has, named []string) []string {
+	return slices.DeleteFunc(slices.Clone(named), func(m string) bool { return slices.Contains(has, m) })
+}
+
+// runAccountsPoolAdd is `pool add` and, with o.replace, `pool set`, in
+// the order every settings write here takes: everything
 // that can refuse does, and it refuses on the config this would write, before
 // the file is read for the write at all. The layer is the shared resolver's
 // answer and the document's own rules are the shared gate's (F4, T3), so the
@@ -644,6 +692,9 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 			return err
 		}
 	} else if err := poolAddSharedOnly(o); err != nil {
+		return err
+	}
+	if err := poolMembersRefusal(name, members, o); err != nil {
 		return err
 	}
 	// A personal pool is not this project's config entry, so it is not the
@@ -662,12 +713,15 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	}
 	pool, exists := accountsPoolOf(lc, name)
 	if !exists {
+		if o.replace {
+			o.replace = false
+			return userErr("no pool %s is defined here: create it with `%s`; nothing was written",
+				pluginwire.Printable(name), accountsPoolAddCommand(name, members, o))
+		}
 		if len(members) == 0 {
-			// The list on the command line is the whole of what this command
-			// declares (D1631), and a pool with no members serves nothing, so a
-			// new one has to state them: the block's own rule would refuse the
-			// empty list anyway, and this says which of the two things went
-			// wrong.
+			// A pool with no members serves nothing, so a new one has to state
+			// them: the block's own rule would refuse the empty list anyway, and
+			// this says which of the two things went wrong.
 			return userErr("pools.%s: a new pool states the members it walks; list at least one credential, or name a pool this config already defines", pluginwire.Printable(name))
 		}
 		pool = config.Pool{Name: name}
@@ -677,8 +731,18 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	// by the block's rule (config.ValidatePools) against the credentials this
 	// document defines, and its sentences are the ones the loader prints for
 	// the same block, so the two cannot part company.
-	if len(members) > 0 {
-		pool.Members = members
+	//
+	// list is the member list to write, nil where the pool's own stays: adding
+	// a member it has must not be refused over a list no edit can splice, or
+	// over a crossing an earlier release wrote.
+	var list []string
+	if o.replace {
+		list = members
+	} else if added := poolMembersToAdd(pool.Members, members); len(added) > 0 {
+		list = slices.Concat(pool.Members, added)
+	}
+	if list != nil {
+		pool.Members = list
 	}
 	if o.strategy != "" {
 		pool.Strategy = o.strategy
@@ -715,7 +779,7 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	// the split that converges it is MC21's — and a refusal over the whole block
 	// would leave an installation holding one unable to declare the two pools the
 	// sentence tells it to.
-	if ps := config.ValidatePoolPaths(poolsWithNewMembers(pool, members), lc.Credentials); len(ps) > 0 {
+	if ps := config.ValidatePoolPaths(poolsWithNewMembers(pool, list), lc.Credentials); len(ps) > 0 {
 		return userErr("%s", ps[0].Message)
 	}
 	key := accountsPoolKey(name, "members")
@@ -732,7 +796,7 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	if err != nil {
 		return err
 	}
-	next, err := accountsPoolAddEdit(old, name, members, o)
+	next, err := accountsPoolAddEdit(old, name, list, o)
 	if err != nil {
 		return err
 	}
@@ -754,12 +818,15 @@ func runAccountsPoolAdd(cmd *cobra.Command, name string, members []string, o acc
 	}, key, accountsPoolNamed(name, members, o))
 }
 
-// accountsPoolNamed is what the command line of `pool add` states, by the
-// published pool's own keys.
+// accountsPoolNamed is what the command line states, by the published pool's own
+// keys: `pool set` the list itself, `pool add` the members to add to it.
 func accountsPoolNamed(name string, members []string, o accountsPoolWriteOptions) *namedPool {
 	n := &namedPool{name: name}
+	if !o.replace {
+		n.adds = members
+	}
 	for key, stated := range map[string]bool{
-		"members": len(members) > 0, "strategy": o.strategy != "", "rule": o.rule != "",
+		"members": o.replace, "strategy": o.strategy != "", "rule": o.rule != "",
 		"principal": o.serviceAccount != "", "owner": o.owner != "", "allowed_users": len(o.allowUsers) > 0,
 	} {
 		if stated {
@@ -984,7 +1051,7 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 	}, key, nil)
 }
 
-// accountsPoolWrite is the write both pool commands make: the edit, then the
+// accountsPoolWrite is the write every pool command makes: the edit, then the
 // after-write hook.
 //
 // The pools' own unconditional fence is gone (D3425 as amended, AG3): §A's row
@@ -1059,7 +1126,11 @@ func accountsPoolNames(pools []config.Pool) string {
 // prints for the person to run at their own terminal: this same write, spelled
 // whole.
 func accountsPoolAddCommand(name string, members []string, o accountsPoolWriteOptions) string {
-	parts := []string{"fugaro", "accounts", "pool", "add", quoteWord(name), "--shared"}
+	verb := "add"
+	if o.replace {
+		verb = "set"
+	}
+	parts := []string{"fugaro", "accounts", "pool", verb, quoteWord(name), "--shared"}
 	for _, m := range members {
 		parts = append(parts, quoteWord(m))
 	}
@@ -1082,7 +1153,7 @@ func accountsPoolAddCommand(name string, members []string, o accountsPoolWriteOp
 }
 
 // poolsWithNewMembers is what the crossing rule judges: only a member list
-// this command was given, because an owner-only edit of a pool an earlier
+// this command changes, because an owner-only edit of a pool an earlier
 // release wrote must not be refused over the list it keeps.
 func poolsWithNewMembers(pool config.Pool, members []string) []config.Pool {
 	if len(members) == 0 {

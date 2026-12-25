@@ -393,6 +393,27 @@ pools:
 	}
 }
 
+// The command a pooled FROM is sent to replaces the list, so it is `pool set`,
+// and a pool of one is handed TO: a pool may not be empty.
+func TestAccountsSwitchNamesPoolSet(t *testing.T) {
+	for _, tc := range []struct{ members, want string }{
+		{"[team-cred, other-cred]", "`fugaro accounts pool set claude-pool --shared other-cred`"},
+		{"[team-cred]", "`fugaro accounts pool set claude-pool --shared team-b`"},
+	} {
+		switchFixture(t, switchChoiceTail+`credentials:
+  - name: team-cred
+    type: claude-oauth
+  - name: other-cred
+    type: claude-oauth
+pools:
+  - name: claude-pool
+    members: `+tc.members+"\n")
+		if _, _, err := execute(t, "accounts", "switch", "team-cred", "team-b"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("members %s: got %v, want %s", tc.members, err, tc.want)
+		}
+	}
+}
+
 // TestAccountsSwitchRefusesATargetItMayNotUse: TO is a declaration this file
 // already holds — an account of the claude_accounts block, never an alias
 // standing for one and never a name nothing here defines — because the switch

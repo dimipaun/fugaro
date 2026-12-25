@@ -701,17 +701,18 @@ Flags:
 
 Subcommands:
 
-- `fugaro accounts pool add` -- Declare a pool with these members, in this order
+- `fugaro accounts pool add` -- Add members to a pool, declaring it if it is new
 - `fugaro accounts pool contribute` -- Contribute your own token to a pool that takes contributions
 - `fugaro accounts pool designate` -- Record which pool of the project's your own runs go out on
 - `fugaro accounts pool ls` -- List the named pools and the members each one walks
 - `fugaro accounts pool rm` -- Remove a pool of your own, or with --shared one from this project's config
 - `fugaro accounts pool rm-member` -- Remove a member from a pool, as an admin
+- `fugaro accounts pool set` -- Replace a pool's whole member list, in this order
 - `fugaro accounts pool withdraw` -- Withdraw your own contribution from a pool
 
 ## `fugaro accounts pool add`
 
-Declare a pool with these members, in this order
+Add members to a pool, declaring it if it is new
 
 Declare a pool of your own: NAME and the containers of yours it walks (--rule
 sets how). It is served to the runs you launch and to nobody else, and writes no
@@ -725,10 +726,9 @@ names the accounts; the Claude OAuth ones a credential entry each), and they are
 written in the order given — failover tries them in that order and round-robin
 starts from the first. A credential the config does not define, a repeated
 member, a name this command may not use and a strategy that is not failover or
-round-robin are all refused before the file is touched. A member list given on
-the command line is the whole list every time, so a member you leave out is
-dropped; leave the list off entirely and a pool that exists keeps the members it
-has.
+round-robin are all refused before the file is touched. A pool that exists keeps
+the members it has: the ones it lacks go after them, and one already there is no
+error. To replace or reorder the list, run fugaro accounts pool set.
 
 A pool is served on one half of a run — the credentials service for a Claude
 OAuth or Anthropic-key member, a run's own gateway for an OpenRouter route or
@@ -987,6 +987,33 @@ Flags:
 | `--member` | string | "" | no | the member to remove, which is the name the pool's container carries |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config, else the default set by project use) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro accounts pool set`
+
+Replace a pool's whole member list, in this order
+
+Replace the members of a pool of your own with these, in this order: a member
+you leave out is dropped, and the pool keeps its rule. An agent's session is
+refused.
+
+With --shared, do the same to pools.<NAME> in this project's config.
+
+The pool must exist and the list may not be empty: fugaro accounts pool add
+creates a pool and changes its other fields, and fugaro accounts pool rm removes
+one.
+
+Usage: `fugaro accounts pool set NAME MEMBER...`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--shared` | bool | `false` | no | replace the list of a pool in this project's config instead of one of your own |
 
 Subcommands:
 

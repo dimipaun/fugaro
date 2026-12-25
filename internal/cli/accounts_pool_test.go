@@ -123,17 +123,43 @@ func accountsPoolBlock(t *testing.T, path string) string {
 	return file[i+1:]
 }
 
-// TestPoolAddReplacesTheWholeMemberListInPlace is the storage half of the
-// slice: a pool is its members in their order (D1632, spec §2), the write
+// A member the command does not name stays, one already there is no error, and
+// the new one goes last (D5091).
+func TestPoolAddKeepsTheMembersItDoesNotName(t *testing.T) {
+	path := accountsPoolHome(t, "")
+	before := readFileString(t, path)
+
+	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "key-one")
+	if err != nil {
+		t.Fatalf("adding a member the pool has: %v\n%s", err, out)
+	}
+	if got := readFileString(t, path); got != before {
+		t.Errorf("adding a member the pool has changed the file:\n%s", got)
+	}
+
+	if out, _, err = execute(t, "accounts", "pool", "add", "--shared", "claude", "oauth-two", "oauth-one"); err != nil {
+		t.Fatalf("accounts pool add: %v\n%s", err, out)
+	}
+	want := "    members:\n      - oauth-one\n      - key-one\n      - oauth-two"
+	if got := accountsPoolBlock(t, path); !strings.Contains(got, want) {
+		t.Errorf("the pools block is\n%s\nwant the members\n%s", got, want)
+	}
+	if !strings.Contains(out, "declare pools.claude.members = [oauth-one, key-one, oauth-two]") {
+		t.Errorf("the sentence does not name the list the pool now has:\n%s", out)
+	}
+}
+
+// TestPoolSetReplacesTheWholeMemberListInPlace is the storage half of the
+// slice: a pool is its members in their order (D1632, spec §2), `pool set`
 // replaces the list rather than growing it — a member left out is dropped — and
 // it lands in the file the owner wrote, comments and key order included, with
-// no strategy flag given and the strategy the pool already has left alone.
-func TestPoolAddReplacesTheWholeMemberListInPlace(t *testing.T) {
+// the strategy the pool already has left alone.
+func TestPoolSetReplacesTheWholeMemberListInPlace(t *testing.T) {
 	path := accountsPoolHome(t, "")
 
-	out, _, err := execute(t, "accounts", "pool", "add", "--shared", "claude", "key-one", "oauth-two", "oauth-one")
+	out, _, err := execute(t, "accounts", "pool", "set", "--shared", "claude", "key-one", "oauth-two", "oauth-one")
 	if err != nil {
-		t.Fatalf("accounts pool add: %v\n%s", err, out)
+		t.Fatalf("accounts pool set: %v\n%s", err, out)
 	}
 	want := `pools:
   # the owner's pool: a subscription and then the key
@@ -154,6 +180,32 @@ func TestPoolAddReplacesTheWholeMemberListInPlace(t *testing.T) {
 	}
 	if !strings.Contains(out, "declare pools.claude.members = [key-one, oauth-two, oauth-one], in this order, keeping the strategy the pool has (failover when it is new)") {
 		t.Errorf("the sentence does not name the whole list in order:\n%s", out)
+	}
+}
+
+// `pool set` replaces a list that exists: it creates no pool and empties none.
+func TestPoolSetRefusesAnUnknownPoolAndAnEmptyList(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"an unknown pool", []string{"fresh", "oauth-one"}, "`fugaro accounts pool add fresh --shared oauth-one`"},
+		{"an empty list", []string{"claude"}, "`fugaro accounts pool rm claude --shared`"},
+		{"a member listed twice", []string{"claude", "oauth-one", "oauth-one"}, "listed twice"},
+		{"a flag of pool add", []string{"claude", "oauth-one", "--owner", "owner@example.com"}, "unknown flag"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := accountsPoolHome(t, "")
+			before := readFileString(t, path)
+			out, _, err := execute(t, append([]string{"accounts", "pool", "set", "--shared"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want a refusal with %q\n%s", err, tc.want, out)
+			}
+			if got := readFileString(t, path); got != before {
+				t.Errorf("the refused write changed the file:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -766,7 +818,7 @@ func TestPoolFamilyUnknownSubcommand(t *testing.T) {
 	if err == nil {
 		t.Fatal("an unknown pool subcommand was accepted")
 	}
-	if !strings.Contains(err.Error(), "want ls, add, rm, designate, contribute, withdraw or rm-member") {
+	if !strings.Contains(err.Error(), "want ls, add, set, rm, designate, contribute, withdraw or rm-member") {
 		t.Errorf("the refusal does not name the subcommands there are: %v", err)
 	}
 }

@@ -87,6 +87,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		Project:   "aurora",
 	}
 	seen := fakePersonalPool(t, want)
+	fakePersonalPoolRead(t, "other", nil)
 
 	out, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "round-robin", "one", "two")
 	if err != nil {
@@ -115,23 +116,9 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 		t.Errorf("the request carries a principal: %s", body)
 	}
 
-	// The rule is set by a second declare, and the member list given is the
-	// WHOLE list: a member left out is one the pool no longer walks, which is
-	// how a member is removed.
-	*seen = (*seen)[:0]
-	if _, _, err := execute(t, "accounts", "pool", "add", "mine", "--rule", "ordered", "two"); err != nil {
-		t.Fatalf("re-declaring the pool: %v", err)
-	}
-	if len(*seen) != 1 {
-		t.Fatalf("the second declare made %d calls, want one", len(*seen))
-	}
-	if got := (*seen)[0].Req; got.Rule != "ordered" || strings.Join(got.Members, ",") != "two" {
-		t.Errorf("the second declare sent %#v, want the whole list with `one` gone", got)
-	}
-
 	// A flag left out is the pool's own field, which is the idiom the config
 	// sibling has: naming a rule alone keeps the members the pool walks, and
-	// naming a list alone keeps its rule. A pool the caller has not declared has
+	// naming a member alone keeps its rule. A pool the caller has not declared has
 	// nothing to keep, and a new one has to state its members.
 	fakePersonalPoolRead(t, "mine", []string{"one", "two"})
 	*seen = (*seen)[:0]
@@ -151,8 +138,8 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 	if len(*seen) != 1 {
 		t.Fatalf("setting the members alone made %d calls, want one", len(*seen))
 	}
-	if got := (*seen)[0].Req; got.Rule != string(routing.RuleFailover) || strings.Join(got.Members, ",") != "three" {
-		t.Errorf("setting the members alone sent %#v, want the rule the pool already has", got)
+	if got := (*seen)[0].Req; got.Rule != string(routing.RuleFailover) || strings.Join(got.Members, ",") != "one,two,three" {
+		t.Errorf("setting the members alone sent %#v, want the rule and the members the pool already has, then three", got)
 	}
 	*seen = (*seen)[:0]
 	if _, _, err := execute(t, "accounts", "pool", "add", "fresh"); err == nil {
@@ -199,6 +186,58 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 			}
 			if len(*seen) != 0 {
 				t.Errorf("%s reached the service: the refusal is the client's own and it comes first", env)
+			}
+		})
+	}
+}
+
+// `pool add` keeps what the caller's own pool walks, `pool set` replaces it, and
+// both keep its rule (D5091).
+func TestPersonalPoolAddAndSet(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"add", "one,two,three", []string{"add", "mine", "three", "one"}},
+		{"add with a rule", "one,two,three", []string{"add", "mine", "three", "--rule", "failover"}},
+		{"add one it has", "one,two", []string{"add", "mine", "two"}},
+		{"set", "two,one", []string{"set", "mine", "two", "one"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			intakeFixture(t)
+			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+			fakePersonalPoolRead(t, "mine", []string{"one", "two"})
+			if out, _, err := execute(t, append([]string{"accounts", "pool"}, tc.args...)...); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if len(*seen) != 1 {
+				t.Fatalf("%d calls, want one", len(*seen))
+			}
+			if got := (*seen)[0].Req; strings.Join(got.Members, ",") != tc.want || got.Rule != string(routing.RuleFailover) {
+				t.Errorf("sent %#v, want %s by the rule the pool has", got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, env, want string
+		args            []string
+	}{
+		{"an unknown pool", "", "`fugaro accounts pool add fresh one`", []string{"set", "fresh", "one"}},
+		{"an empty list", "", "`fugaro accounts pool rm mine`", []string{"set", "mine"}},
+		{"set, a member twice", "", "listed twice", []string{"set", "mine", "one", "one"}},
+		{"add, a member twice", "", "listed twice", []string{"add", "mine", "one", "one"}},
+		{"an agent's session", "CLAUDECODE", "CLAUDECODE", []string{"set", "mine", "one"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			intakeFixture(t)
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			seen := fakePersonalPool(t, credsvc.PersonalPoolRecord{})
+			fakePersonalPoolRead(t, "mine", []string{"one", "two"})
+			_, _, err := execute(t, append([]string{"accounts", "pool"}, tc.args...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || len(*seen) != 0 {
+				t.Errorf("got %v after %d calls, want a refusal with %q and none", err, len(*seen), tc.want)
 			}
 		})
 	}

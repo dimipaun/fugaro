@@ -219,7 +219,7 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 	if slices.ContainsFunc(lc.Pools, func(p config.Pool) bool { return slices.Contains(p.Members, from) }) {
 		return userErr("pools.%s.members names %s, and a switch moves the account-choice keys alone: the pool would still spend %s after the switch, whatever the keys say, because a pool's members are the pool's own — declare the pool again without it (`%s`), then run this switch again; nothing was written",
 			accountsSwitchPoolNaming(lc, from), pluginwire.Printable(from), pluginwire.Printable(from),
-			accountsPoolAddCommand(accountsSwitchPoolNaming(lc, from), accountsSwitchMembersWithout(lc, from), accountsPoolWriteOptions{}))
+			accountsPoolAddCommand(accountsSwitchPoolNaming(lc, from), accountsSwitchMembersWithout(lc, from, to), accountsPoolWriteOptions{replace: true}))
 	}
 	// TO is a declaration this file already holds, never "default": the default
 	// account is the unsuffixed secret, which no claude_accounts entry declares
@@ -250,8 +250,9 @@ func accountsSwitchPoolNaming(lc *localcfg.Config, from string) string {
 }
 
 // accountsSwitchMembersWithout is that pool's members with the account taken out:
-// what `accounts pool add` has to be given to declare the pool without it.
-func accountsSwitchMembersWithout(lc *localcfg.Config, from string) []string {
+// what `accounts pool set` has to be given to declare the pool without it. A pool
+// of one gets to instead: a pool may not be empty.
+func accountsSwitchMembersWithout(lc *localcfg.Config, from, to string) []string {
 	name := accountsSwitchPoolNaming(lc, from)
 	for _, p := range lc.Pools {
 		if p.Name != name {
@@ -262,6 +263,9 @@ func accountsSwitchMembersWithout(lc *localcfg.Config, from string) []string {
 			if m != from {
 				out = append(out, m)
 			}
+		}
+		if len(out) == 0 {
+			out = append(out, to)
 		}
 		return out
 	}

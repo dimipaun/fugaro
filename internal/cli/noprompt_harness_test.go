@@ -249,6 +249,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		reaches: "declare pools.claude-pool.members = [team-a, team-b]",
 		seed:    closedStdinPoolSeed,
 	},
+	"fugaro accounts pool set": {
+		args:    []string{"claude-pool", "team-b", "--shared"},
+		reaches: "declare pools.claude-pool.members = [team-b]",
+		seed:    closedStdinPoolSeed,
+	},
 	"fugaro accounts pool rm": {
 		args:    []string{"claude-pool", "--shared"},
 		reaches: "remove pools.claude-pool",
@@ -629,7 +634,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
-	"fugaro accounts pool":     "is a name for ls, add, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
+	"fugaro accounts pool":     "is a name for ls, add, set, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
 	"fugaro backends":          "is a name for ls, use and opt-out: a bare run prints its own usage and returns",
 	"fugaro backends ls":       "lists every backend a project may name, which needs no project",
