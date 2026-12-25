@@ -13,9 +13,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
+// e2eEffortRouting routes vendor/*, which no provider of the fixture serves by
+// its own models list: the loader refuses an effort on a model one does (D4636).
 const e2eEffortRouting = `
 model_routing:
   - match: deepseek/*
+    chain:
+      - {kind: provider, provider: openrouter}
+  - match: vendor/*
     chain:
       - {kind: provider, provider: openrouter}
 `
@@ -43,13 +48,16 @@ func TestCraftEffortEndToEnd(t *testing.T) {
 	Version = "0.46.0"
 	t.Cleanup(func() { Version = was })
 	pf := newProjectFixture(t, e2eEffortRouting)
-	if out, _, err := execute(t, "engines", "set", "deep", "--craft", "coder=deepseek/model-a", "--effort", "coder=high"); err != nil {
+	if out, _, err := execute(t, "engines", "set", "deep", "--craft", "coder=vendor/model-a", "--effort", "coder=high"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	node := publishedPolicy(t, pf)
+	if got := node.Engines["deep"].Crafts[config.CraftCoder].Model; got != "vendor/model-a" {
+		t.Fatalf("the published engine's coder model = %q, want vendor/model-a", got)
+	}
 	if got := node.Engines["deep"].Crafts[config.CraftCoder].Effort; got != "high" {
 		t.Fatalf("the published engine's coder effort = %q, want high", got)
 	}
