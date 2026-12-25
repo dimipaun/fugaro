@@ -713,7 +713,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.guardCatalogEntries(ctx)
 	e.announceAlreadySetUp()
 	stages := initStages(e)
-	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen}
+	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen, access: e.accessOnScreen}
 	e.gateEarly(ctx)
 	// The repository this run is about to onboard joins the local config
 	// before the first stage plans, so the installation stage's own apply

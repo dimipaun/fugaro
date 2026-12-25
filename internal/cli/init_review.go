@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"slices"
@@ -65,7 +66,13 @@ type runReview struct {
 	firebase func(context.Context) (bool, string)
 	owner    func(ctx context.Context) (why string, owned bool)
 	screen   func(ctx context.Context, why string)
-	state    reviewState
+	// access prints who else gets access beside the person, and the warning a
+	// member that is a whole domain or the internet earns, on the screen. The
+	// review screen keeps them where it keeps the review (reviewScreen); a
+	// project this run does not own shows no review at all and owes them
+	// anyway, which is what runCovers calls this for (accessOnScreen).
+	access func(ctx context.Context)
+	state  reviewState
 }
 
 // ctx is the command's context, or a background one in a test with none.
@@ -126,6 +133,12 @@ func (r *initRun) runCovers() (bool, error) {
 	why, owned := rv.owner(ctx)
 	if !owned {
 		rv.state = reviewNotOwned
+		// A setup over a project this run did not create and nothing marks yet —
+		// the rerun that resumes a pause at billing — shows no review at all,
+		// and the person is still owed who else gets access beside them.
+		if rv.access != nil {
+			rv.access(ctx)
+		}
 		return false, nil
 	}
 	rv.screen(ctx, why)
@@ -451,6 +464,69 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 	return out
 }
 
+// screenAccess is whether this run keeps the review in the log and leaves who
+// gets access beside the person on the screen (reviewScreen's own quiet).
+//
+// It is the setup door alone, with its reporter open, over a project the gate
+// does not stand in for and no --plan-only. It is asked here rather than
+// written twice because it is the one condition two callers share: the review
+// screen, and the not-owned path of runCovers, which shows no review at all and
+// still owes the person these lines (accessOnScreen).
+func (e *initEngine) screenAccess() bool {
+	r, o := e.r, e.r.o
+	return !r.gateStandsIn() && !o.planOnly && o.door == setupDoor.name && r.quietScreen()
+}
+
+// accessOnScreen prints who else gets access beside the person, and the warning
+// each member that is a whole domain or the internet earns, on the screen: the
+// review is the log's, and these lines are not.
+//
+// reviewScreen prints them where it prints its review, and the not-owned path
+// of runCovers prints them where there is no review to print them with — a
+// setup resumed over a project this run did not create and nothing marks yet.
+// Nothing is printed where the person reads the whole review on the screen
+// anyway (screenAccess).
+func (e *initEngine) accessOnScreen(ctx context.Context) {
+	if !e.screenAccess() {
+		return
+	}
+	w := e.r.screen()
+	e.accessLines(ctx, w)
+	e.accessWarnings(ctx, w)
+}
+
+// accessLines prints who else gets access beside the person: the members of the
+// effective lists that this run did not default, one line each (the budget
+// viewers are the operators and admins again).
+func (e *initEngine) accessLines(ctx context.Context, w io.Writer) {
+	for _, a := range e.accessLists(ctx) {
+		if a.what == "budget viewers" {
+			continue // the operators and admins again
+		}
+		var others []string
+		for _, m := range a.members {
+			if m != e.defaulted {
+				others = append(others, pluginwire.Printable(m))
+			}
+		}
+		if len(others) > 0 {
+			fmt.Fprintf(w, "access as %s: %s\n", a.what, strings.Join(others, ", "))
+		}
+	}
+}
+
+// accessWarnings prints the warning each member that is a whole domain or the
+// internet earns: a plan granting it is outside the run's one confirmation.
+func (e *initEngine) accessWarnings(ctx context.Context, w io.Writer) {
+	for _, a := range e.accessLists(ctx) {
+		for _, m := range a.members {
+			if strings.HasPrefix(m, "domain:") || m == "allUsers" || m == "allAuthenticatedUsers" {
+				fmt.Fprintf(w, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
+			}
+		}
+	}
+}
+
 // announced is one of the run's two lists as the review screen announces it:
 // the members the installation's own outputs hold AT THE ROLE THE LIST PLACES
 // THEM AT and the ones this run named itself, without the members only the
@@ -619,24 +695,11 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	w, warnTo := r.w, r.w
 	todo := e.todo()
 	managed := r.gateStandsIn()
-	quiet := !managed && !o.planOnly && o.door == setupDoor.name && r.quietScreen()
+	quiet := e.screenAccess()
 	if quiet {
 		// The review is the log's; who gets access beside the person is not.
 		warnTo = r.screen()
-		for _, a := range e.accessLists(ctx) {
-			if a.what == "budget viewers" {
-				continue // the operators and admins again
-			}
-			var others []string
-			for _, m := range a.members {
-				if m != e.defaulted {
-					others = append(others, pluginwire.Printable(m))
-				}
-			}
-			if len(others) > 0 {
-				fmt.Fprintf(r.screen(), "access as %s: %s\n", a.what, strings.Join(others, ", "))
-			}
-		}
+		e.accessLines(ctx, r.screen())
 	}
 	if (managed && !o.planOnly) || quiet {
 		// Under the gate nobody is asked anything, so this screen is the run's
@@ -717,13 +780,7 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 		}
 		fmt.Fprintln(w, line)
 	}
-	for _, a := range e.accessLists(ctx) {
-		for _, m := range a.members {
-			if strings.HasPrefix(m, "domain:") || m == "allUsers" || m == "allAuthenticatedUsers" {
-				fmt.Fprintf(warnTo, "WARNING: %s lists %s, which is everyone in a domain or on the internet: a plan granting it is NOT covered by the run confirmation, and is shown and then applied; where nobody is at the terminal the run leaves it to you.\n", a.what, pluginwire.Printable(m))
-			}
-		}
-	}
+	e.accessWarnings(ctx, warnTo)
 	alert, asrc := e.alertEmail()
 	fmt.Fprintf(w, "  %-15s %s (%s)\n", "alert email:", pluginwire.Printable(alert), asrc)
 	if b, src := e.billingAccount(); b != "" {
