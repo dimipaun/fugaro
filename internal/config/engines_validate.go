@@ -8,7 +8,7 @@ import (
 )
 
 // EngineNameRE is the form of an engine's name: 1 to 32 characters of ASCII
-// letters, digits and '-' (D4131). It is the key of defaults.engines, what
+// letters, digits and '-' (D4131). It is the key of the catalog, what
 // `fugaro run --engine` takes and what a task carries (task.EngineNameRE,
 // which is this rule), and it keeps a model ID — which carries '/' or '.' —
 // out of a field that names a catalog entry.

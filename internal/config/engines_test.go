@@ -117,9 +117,9 @@ func TestLayerDropsRetiredEngineBlocks(t *testing.T) {
 	}
 }
 
-// TestLayerDropsRetiredEngineBlocksAsWritten: the blocks are spliced out of the
-// text, not re-rendered. yaml re-emits a folded scalar with a more-indented
-// line as another value, and a profile command that read differently with the
+// TestLayerDropsRetiredEngineBlocksAsWritten: cutting the blocks leaves the
+// rest of the file's values as written. yaml re-emits a folded scalar with a
+// more-indented line as another value, and a profile command that read differently with the
 // blocks than without is an executable change nobody made, which stops
 // `fugaro update`.
 func TestLayerDropsRetiredEngineBlocksAsWritten(t *testing.T) {
@@ -150,6 +150,9 @@ func TestLayerDropsRetiredEngineBlocksReadBack(t *testing.T) {
 		"a trailing comment under a folded":  {focus(">-") + comment, focus(">-")},
 		"a wrapped quoted scalar":            {"defaults:\n  rigor:\n    default: pro\n" + wrapped, "defaults:\n  rigor:\n    default: pro\n"},
 		"a wrapped quoted scalar, alone":     {"defaults:\n" + wrapped, "defaults: {}\n"},
+		// The tail the splice leaves is live YAML yaml.v3 panics on when it is
+		// decoded into `any`: a merge of a mapping with a list key.
+		"a residue that cannot be decoded": {"defaults:\n  engines: {fast: {description: \"cheap\n      1: x\n      <<: {[a]: b}\n      c: d\"}}\n", "defaults: {}\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			with, ps := ParseProjectRepos([]byte(enginesHead+tc.with+tail), testAnchor)

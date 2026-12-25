@@ -1392,7 +1392,10 @@ func cutLayerDefaultsKey(data []byte, key string) ([]byte, error) {
 	}
 	out, cutErr := yamledit.RemoveKey(data, []string{"defaults", key})
 	var got, want any
-	if cutErr == nil && yaml.Unmarshal(out, &got) == nil && doc.Decode(&want) == nil && reflect.DeepEqual(got, want) {
+	// The spliced bytes are text no check has seen: a block's tail can be YAML
+	// the decode into `any` panics on.
+	read := yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) })
+	if cutErr == nil && read == nil && doc.Decode(&want) == nil && reflect.DeepEqual(got, want) {
 		return out, nil
 	}
 	out, err := configmerge.Marshal(&doc)
