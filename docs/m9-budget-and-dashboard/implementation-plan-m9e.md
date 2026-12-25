@@ -69,7 +69,7 @@ Link-reference definitions render nothing on GitHub and, per the backlog note, o
 The runner's PR flow touches every run's PR (user-facing risk), so **T3 gets its own review**; everything else is reviewed once on the branch at the end (user's token-economy rule).
 
 1. **A reviewer notified by a draft, or never notified when ready.** T1/T3: `TestDraftCreateSendsNoReviewers`, `TestApplyReadyOnlyAfterReadyFlip`, `TestDraftOutcomeGetsNoReviewersOrLabels`, `TestFollowUpFlipAppliesReviewers`, `TestReviewerFailureKeepsReady`.
-2. **A duplicate, closed or overwritten PR.** `TestFinalizeNeverCreatesSecondPR`, `TestClosedMidRunEndsNone`, `TestCrashAfterCreateRecoversByBranch`, `TestHumanEditOutsideMarkersKept`.
+2. **A duplicate, closed or overwritten PR.** `TestFinalizeNeverCreatesSecondPR`, `TestClosedMidRunEndsNone`, `TestCrashAfterCreateRecoversByBranch`, `TestHumanEditIsKeptWhileRunningThenReplaced`.
 3. **A status update that fails the run or blocks finalize.** `TestStatusUpdateFailureOnlyWarns`, `TestThreeFailuresStopUpdates`, `TestFinalizeStillCreatesAfterStatusFailures`, `TestCoalescesWithin20s`.
 4. **Ready when it should not be.** `TestNoPushWithoutVerifiedTest`, `TestPartialErrorNeverReportsReady` (existing, must still pass), `TestDraftFallbackNotReadyLooking`.
 5. **Hostile or forged text** in the body: `TestStatusStripsForgedMarkers` (an agent's `pr.md` carrying the status markers or a report marker), redaction of the section.
