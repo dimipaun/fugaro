@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,6 +12,21 @@ import (
 
 // MaxPrintable is the most Printable keeps of a string, in runes.
 const MaxPrintable = 200
+
+// TokenRE matches text shaped like a credential: Anthropic, OpenRouter,
+// GitHub, Slack, Google API, Bitbucket and AWS access keys, PEM private
+// keys and a GCP service-account key file.
+var TokenRE = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]{8,}|sk-or-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[osu]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|ATBB[A-Za-z0-9]{20,}|ATCTT[A-Za-z0-9_=.-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"private_key"\s*:|"type"\s*:\s*"service_account"`)
+
+// Redact is s as a person may read it: all of it "<credential>" when any part
+// is shaped like one, since a key's marker (a PEM header) is not the secret
+// itself. Call it before shortening, or a cut token no longer matches.
+func Redact(s string) string {
+	if TokenRE.MatchString(s) {
+		return "<credential>"
+	}
+	return s
+}
 
 // Printable makes a string from a repository's files safe to print to a
 // terminal: control characters (escape sequences) and invisible or
