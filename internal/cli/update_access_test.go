@@ -1181,7 +1181,7 @@ func TestAnOutageWithNoOutputsSaysWhoseRolesApply(t *testing.T) {
 			if strings.Contains(w, "the installation's") || !strings.Contains(w, "outputs are unreadable") {
 				t.Errorf("the run says the installation's roles stay, or not that they are unread: %q", w)
 			}
-			if got := strings.Contains(w, " applied are this machine's"); got != (tc.roles != "") || !strings.Contains(w, tc.roles) {
+			if got := strings.Contains(w, "; this machine's "); got != (tc.roles != "") || !strings.Contains(w, tc.roles) {
 				t.Errorf("want this machine's %q named: %q", tc.roles, w)
 			}
 		})
@@ -1191,15 +1191,38 @@ func TestAnOutageWithNoOutputsSaysWhoseRolesApply(t *testing.T) {
 // TestNeverHeldReadsOneAddressInAnyCase: a person the installation spells in
 // another case is not said to be missing from it.
 func TestNeverHeldReadsOneAddressInAnyCase(t *testing.T) {
-	const root = "user:root@example.com"
-	r, db := accessRig(t, []string{root, "user:other@example.com"}, []string{root}, []string{root, "user:other@EXAMPLE.com"}, []string{root})
-	db.Close()
-	e := rigEngine(t, r, &initOptions{door: updateDoor.name, operators: []string{root}, operatorsChanged: true})
-	if err := e.syncAccess(t.Context()); err != nil {
-		t.Fatal(err)
+	const root, lower, upper = "user:root@example.com", "user:other@example.com", "user:other@EXAMPLE.com"
+	for name, tc := range map[string]struct{ local, installed string }{
+		"the installation's": {lower, upper},
+		"this machine's":     {upper, lower},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := accessRig(t, []string{root, tc.local}, []string{root}, []string{root, tc.installed}, []string{root})
+			db.Close()
+			e := rigEngine(t, r, &initOptions{door: updateDoor.name, operators: []string{root}, operatorsChanged: true})
+			if err := e.syncAccess(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if w := strings.Join(e.r.res.Warnings, "\n"); strings.Contains(w, "the installation lacks") || !strings.Contains(w, "leave out") {
+				t.Errorf("the person is said not to be installed: %q", w)
+			}
+		})
 	}
-	if w := strings.Join(e.r.res.Warnings, "\n"); strings.Contains(w, "the installation lacks") || !strings.Contains(w, "leave out") {
-		t.Errorf("the person is said not to be installed: %q", w)
+}
+
+// TestAMissingOutputEmptiesNoList: an output the installation does not have is
+// not one that names nobody.
+func TestAMissingOutputEmptiesNoList(t *testing.T) {
+	const root, ops = "user:root@example.com", "user:ops@example.com"
+	r, _ := accessRig(t, []string{ops}, []string{root}, nil, nil)
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name})
+	e.accessInstalled = &infra.InstallationOutputs{}
+	if operators, admins := e.previewedLists(); !slices.Equal(operators, []string{ops}) || !slices.Equal(admins, []string{root}) {
+		t.Errorf("operators %v and admins %v, want this machine's", operators, admins)
+	}
+	e.accessInstalled = &infra.InstallationOutputs{Launchers: []string{}, Operators: []string{}}
+	if operators, admins := e.previewedLists(); len(operators)+len(admins) != 0 {
+		t.Errorf("operators %v and admins %v, want the installation's nobody", operators, admins)
 	}
 }
 

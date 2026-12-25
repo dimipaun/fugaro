@@ -233,6 +233,30 @@ func TestUserAddWritesAdmin(t *testing.T) {
 	r.noCloudWrites(t)
 }
 
+// TestUserAddNamesTheGrantWhereARosterDecides: with a roster the update applies
+// no person this config alone lists, so add does not say it will.
+func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, set := range map[string]func(*gcpfake.RTDB){
+		"a roster":         func(*gcpfake.RTDB) {},
+		"one that refuses": func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			set(db)
+			out, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`"
+			if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") {
+				t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
+			}
+		})
+	}
+}
+
 // TestUserAddDoesNotPersistRegion: --region addresses this invocation, and the
 // config this command writes is the one on disk — the selection's copy has the
 // flag applied to it (selectProject → announce → localcfg.Config.Override), so
@@ -1003,7 +1027,7 @@ func TestUserAddWritesWithAHeldDefaultProfile(t *testing.T) {
 	if !slices.Contains(lc.Terraform.Operators, "user:ops2@example.com") {
 		t.Errorf("the file's operators are %v, want the member this command was asked to add:\n%s", lc.Terraform.Operators, all)
 	}
-	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "now an operator") {
+	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "config's operators alone") {
 		t.Errorf("the command does not say what it did:\n%s", all)
 	}
 }

@@ -278,13 +278,14 @@ func (e *initEngine) previewedLists() (operators, admins []string) {
 	if e.accessInstalled == nil {
 		return operators, admins
 	}
-	if !e.r.o.operatorsChanged {
+	// A nil list is an output this installation does not have (carriedMembers).
+	if !e.r.o.operatorsChanged && e.accessInstalled.Launchers != nil {
 		listed := operators
 		operators = slices.DeleteFunc(slices.Clone(e.accessInstalled.Launchers), func(m string) bool {
 			return slices.Contains(e.accessInstalled.Operators, m) && (isUserMember(m) || !slices.Contains(listed, m))
 		})
 	}
-	if !e.r.o.adminsChanged {
+	if !e.r.o.adminsChanged && e.accessInstalled.Operators != nil {
 		admins = e.accessInstalled.Operators
 	}
 	return operators, admins
@@ -1311,11 +1312,11 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 const accessCarriesLocal = "; groups and accounts are this machine's"
 
 // accessAllLocal is accessCarriesLocal with the roster out of reach too.
-const accessAllLocal = "; the %s applied are this machine's: run fugaro update again later"
+const accessAllLocal = "; this machine's %s apply until an update reads the roster"
 
 // accessOutage is a run that could not read the roster. The installation still
 // holds someone revoked since its last apply, whom this one grants again.
-const accessOutage = "the roster could not be read, so the installation's %s stay: run fugaro update again later, or a recent revoke is undone"
+const accessOutage = "the roster could not be read: the installation's %s stay, and a recent revoke is undone until a fugaro update reads it"
 
 // accessNeverHeld is someone only this machine lists, in such a run.
 const accessNeverHeld = "the installation lacks %s as %s, so they do not get that role; if they should, name the whole list (--operator/--admin)"
