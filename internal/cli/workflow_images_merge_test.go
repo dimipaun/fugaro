@@ -4,12 +4,19 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -187,6 +194,61 @@ func TestUpdateBehindKeepsBothMachinesKeys(t *testing.T) {
 	}
 }
 
+// shareDocument publishes this config as the project config, the base the next
+// publishes of it are judged against.
+func (w *imagesWorld) shareDocument(t *testing.T) *blobx.Bucket {
+	t.Helper()
+	b := w.gcs.Bucket(t, "fugaro-runs-"+initProject)
+	// A published config names a real database address and never a fake's.
+	base, err := url.Parse(w.db.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
+	t.Cleanup(func() { budgetTransport = nil })
+	w.edit(t, func(data []byte) ([]byte, error) {
+		data, err := yamledit.SetScalar(data, []string{"budget", "rtdb_url"}, "https://"+initProject+"-default-rtdb.firebaseio.com")
+		if err != nil {
+			return nil, err
+		}
+		return yamledit.SetScalar(data, []string{"budget", "token_signer"}, "fugaro-token-signer@"+initProject+".iam.gserviceaccount.com")
+	})
+	old := sharedBucketOpener
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) {
+		return w.gcs.Bucket(t, "fugaro-runs-"+initProject), nil
+	}
+	t.Cleanup(func() { sharedBucketOpener = old })
+	doc := (&pinRig{initRig: &initRig{cfg: w.cfg}}).ourProjectDocument(t)
+	if err := checkProjectDocument(doc, SharedAnchor{Name: initProjectName, GCPProject: initProject, Bucket: "fugaro-runs-" + initProject, ImageSource: w.localConfig(t).ImageSource}); err != nil {
+		t.Fatal(err)
+	}
+	gen, err := b.Create(context.Background(), infra.ProjectConfigObject, doc, "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.edit(t, func(data []byte) ([]byte, error) {
+		return yamledit.SetScalar(data, []string{"project_config_generation"}, strconv.FormatInt(gen, 10))
+	})
+	return b
+}
+
+// TestPublishKeepsAnotherMachinesKeys is #6747: this machine's map sets its own
+// entries, wins the key both name, and takes nothing else away.
+func TestPublishKeepsAnotherMachinesKeys(t *testing.T) {
+	for _, door := range []string{"project policy publish", "update"} {
+		t.Run(door, func(t *testing.T) {
+			w := newImagesWorld(t, map[string]string{mateImageKey: "base", ownImageKey: "team"})
+			w.own(t, map[string]string{ownImageKey: "base"})
+			out := w.run(t, strings.Fields(door)...)
+			w.wantNode(t, map[string]string{mateImageKey: "base", ownImageKey: "base"})
+			const kept = "workflow_images: kept entries this config does not name (1); to remove one, run fugaro config pull and delete its line"
+			if door != "update" && !strings.Contains(out, kept+"\n") {
+				t.Errorf("the publish does not say what it kept:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestUpdateBehindTakesThePublishedValue: behind the node, the published value
 // wins the key both name, and this config follows it.
 func TestUpdateBehindTakesThePublishedValue(t *testing.T) {
@@ -199,6 +261,68 @@ func TestUpdateBehindTakesThePublishedValue(t *testing.T) {
 	}
 }
 
+// TestDeletedLineLeavesTheNode: a line deleted from the config takes its
+// published entry away, and an entry that config never held stays.
+func TestDeletedLineLeavesTheNode(t *testing.T) {
+	for _, door := range []string{"project policy publish", "update", "update behind"} {
+		t.Run(door, func(t *testing.T) {
+			own := map[string]string{ownImageKey: "base", "github/acme/mine/api": "base"}
+			published := maps.Clone(own)
+			published[mateImageKey] = "base"
+			w := newImagesWorld(t, published)
+			w.own(t, own)
+			w.shareDocument(t)
+			delete(own, "github/acme/mine/api")
+			w.own(t, own)
+			args, behind := strings.CutSuffix(door, " behind")
+			if behind {
+				w.record(t, generationOld)
+			}
+			want := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+			w.run(t, strings.Fields(args)...)
+			w.wantNode(t, want)
+			w.converge(t, want)
+		})
+	}
+}
+
+// TestDeletedMapLeavesTheNode: the last line deleted leaves a config with no
+// map, and the entry it held still goes.
+func TestDeletedMapLeavesTheNode(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.own(t, map[string]string{ownImageKey: "base"})
+	w.shareDocument(t)
+	w.own(t, nil)
+	w.converge(t, map[string]string{mateImageKey: "base"})
+}
+
+// TestDeletedLineKeepsAChangedEntry: the published entry another machine
+// changed since is not the one the person deleted.
+func TestDeletedLineKeepsAChangedEntry(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base", mateImageKey: "team"})
+	w.own(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.shareDocument(t)
+	w.own(t, map[string]string{ownImageKey: "base"})
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, map[string]string{ownImageKey: "base", mateImageKey: "team"})
+}
+
+// TestDeletedLineWithNoReadableBaseDeletesNothing: without the project config
+// this file was written from, a missing line is not known to be a deletion.
+func TestDeletedLineWithNoReadableBaseDeletesNothing(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.own(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.shareDocument(t)
+	w.own(t, map[string]string{ownImageKey: "base"})
+	old := cfgReadGeneration
+	t.Cleanup(func() { cfgReadGeneration = old })
+	cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) {
+		return nil, errors.New("the bucket is unreachable")
+	}
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+}
+
 // TestEmptyMapTakesThePublishedOneAway: a written empty map is still the whole
 // removal, and update converges on it.
 func TestEmptyMapTakesThePublishedOneAway(t *testing.T) {
@@ -208,6 +332,62 @@ func TestEmptyMapTakesThePublishedOneAway(t *testing.T) {
 			w.own(t, map[string]string{})
 			w.run(t, strings.Fields(door)...)
 			w.wantNode(t, nil)
+		})
+	}
+}
+
+// TestUpdateDoesNotBringBackARemovedKey: another machine removed the entry and
+// published, and this config, not pulled since, still names it.
+func TestUpdateDoesNotBringBackARemovedKey(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base"})
+	w.own(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	b := w.shareDocument(t)
+	data, gen, err := b.Read(context.Background(), infra.ProjectConfigObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ReplaceIfType(context.Background(), infra.ProjectConfigObject, next, "application/yaml", gen, data); err != nil {
+		t.Fatal(err)
+	}
+	w.record(t, generationOld)
+	w.converge(t, map[string]string{ownImageKey: "base"})
+}
+
+// TestAgentPublishRemovesNoKey: a coding agent's session publishes from the
+// project config, so a line deleted from this machine's file removes nothing.
+func TestAgentPublishRemovesNoKey(t *testing.T) {
+	own := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, own)
+	w.own(t, own)
+	w.shareDocument(t)
+	w.own(t, map[string]string{ownImageKey: "base"})
+	t.Setenv("CLAUDECODE", "1")
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, own)
+}
+
+// TestReposRmThenPublishDropsItsKeys: rm takes the keys out of this config and
+// leaves the node's map alone; the next publish or update takes them out of it.
+func TestReposRmThenPublishDropsItsKeys(t *testing.T) {
+	for _, door := range []string{"project policy publish", "update"} {
+		t.Run(door, func(t *testing.T) {
+			own := map[string]string{ownImageKey: "base"}
+			published := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+			w := newImagesWorld(t, published)
+			w.own(t, own)
+			w.shareDocument(t)
+			// No roster, so the access gate has nobody to refuse.
+			w.db.Set(accesslib.PathNode, nil)
+			w.db.Set(accesslib.PathMigrated, nil)
+			w.run(t, "project", "repos", "rm", "github/acme/mine")
+			w.wantNode(t, published)
+			w.run(t, strings.Fields(door)...)
+			w.wantNode(t, map[string]string{mateImageKey: "base"})
+			w.converge(t, map[string]string{mateImageKey: "base"})
 		})
 	}
 }

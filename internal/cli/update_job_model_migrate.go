@@ -480,7 +480,7 @@ func (e *initEngine) settleWorkflowImages(ctx context.Context, published *projec
 		}
 	}
 	behind := own != nil && (len(own) == 0 || len(differ) > 0) && e.policyMoved(ctx)
-	dropRemovedWorkflowImages(e.lc, node, behind)
+	dropRemovedWorkflowImages(ctx, e.path, e.lc, node, behind)
 	if !behind || len(differ) == 0 {
 		return func() {}
 	}

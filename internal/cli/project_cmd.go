@@ -235,6 +235,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
+	var unenrolled []string
 	for attempt := 1; attempt <= setAttempts; attempt++ {
 		etag, exists, raw, err := readPolicyNode(ctx, db, lc)
 		if err != nil {
@@ -297,7 +298,10 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// depends on which door the operator came through
 		// (TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
 		if old != nil {
-			dropRemovedWorkflowImages(lc, old.WorkflowImages, false)
+			dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, false)
+			if agent == "" {
+				unenrolled = append(unenrolled, dropUnenrolledWorkflowImages(lc, old)...)
+			}
 		}
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if err != nil {
@@ -415,7 +419,10 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// allow_repos entry qualifies is left out of the block this publish
 			// just wrote, and the operator reads why rather than finding a
 			// credential silently narrower.
-			for _, line := range warns {
+			for _, line := range append(warns, unenrolled...) {
+				fmt.Fprintln(out, line)
+			}
+			if line := workflowImagesKeptLine(lc, pol); line != "" {
 				fmt.Fprintln(out, line)
 			}
 			fmt.Fprintf(out, "set %s\n", projectpolicy.PathShared())

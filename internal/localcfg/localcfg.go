@@ -635,8 +635,9 @@ type Config struct {
 	//
 	// It is merged into the published map and never replaces it: a publish sets
 	// this file's entries and keeps the ones other machines published
-	// (WorkflowImagesEffective). A nil map says nothing; a written map with no
-	// entry takes the published one away on purpose.
+	// (WorkflowImagesEffective). A line deleted from the file is removed from
+	// the published map too, judged against project_config_generation; a written
+	// map with no entry takes the published one away on purpose.
 	WorkflowImages map[string]string `yaml:"workflow_images,omitempty"`
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901), the setup wizard's question, answered yes when it is asked with

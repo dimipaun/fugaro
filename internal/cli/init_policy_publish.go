@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/engine"
@@ -109,20 +110,78 @@ func workflowImagesForPublish(lc *localcfg.Config, published projectpolicy.Workf
 	return lc.WorkflowImagesEffective(published)
 }
 
-// dropRemovedWorkflowImages carries a written empty map out: it takes every
-// published entry away, unless the node has moved since the file was written
+// dropRemovedWorkflowImages takes out of lc, and of the map it publishes, the
+// entries a person removed: the published ones the file at path no longer
+// names, and the ones it still names that another machine took out of the
+// project config. Both are judged against the project config the file was last
+// written from: an entry changed since stays, and one that config never held is
+// another machine's own. A read that fails drops nothing. A written empty map
+// takes every entry away, unless the node has moved since the file was written
 // from it (behind).
-func dropRemovedWorkflowImages(lc *localcfg.Config, node projectpolicy.WorkflowImages, behind bool) {
-	if lc.WorkflowImages == nil || len(lc.WorkflowImages) > 0 {
+func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Config, node projectpolicy.WorkflowImages, behind bool) {
+	own := lc.WorkflowImages
+	if own != nil && len(own) == 0 {
+		lc.WorkflowImages = nil
+		if !behind {
+			for key := range node {
+				lc.DropWorkflowImage(key)
+			}
+			return
+		}
+	}
+	names := func(m map[string]string) string { return strings.Join(slices.Sorted(maps.Keys(m)), "\n") }
+	if names(own) == names(node) {
 		return
 	}
-	lc.WorkflowImages = nil
-	if behind {
+	file, base, now, ok := workflowImageDocuments(ctx, path)
+	if !ok {
 		return
 	}
-	for key := range node {
+	for key, entry := range node {
+		if own[key] == "" && file[key] == "" && base[key] == entry {
+			lc.DropWorkflowImage(key)
+		}
+	}
+	for key, entry := range own {
+		if lc.WorkflowImageMapped(key) || base[key] != entry || now[key] != "" || (node[key] != "" && node[key] != entry) {
+			continue
+		}
 		lc.DropWorkflowImage(key)
 	}
+}
+
+// workflowImageDocuments is workflow_images in the file at path, in the project
+// config that file was last written from, and in the published one now. The
+// generation is the file's own: a publish earlier in the run moves the one of a
+// config in memory and not its map. ok is false unless all three were read.
+func workflowImageDocuments(ctx context.Context, path string) (own, base, now map[string]string, ok bool) {
+	file, err := localcfg.Load(path)
+	if err != nil || file.ProjectConfigGeneration == "" {
+		return nil, nil, nil, false
+	}
+	s, err := cfgSessionFor(ctx, file)
+	if err != nil {
+		return nil, nil, nil, false
+	}
+	defer s.b.Close()
+	s.warn = io.Discard
+	if s.project == nil {
+		return nil, nil, nil, false
+	}
+	data, known, err := s.base(ctx, s.project)
+	if err != nil || !known || s.read(ctx, s.project) != nil || !s.project.exists || s.check(s.project, s.project.theirs) != nil {
+		return nil, nil, nil, false
+	}
+	images := func(data []byte) (map[string]string, bool) {
+		var doc struct {
+			WorkflowImages map[string]string `yaml:"workflow_images"`
+		}
+		err := yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, &doc) })
+		return doc.WorkflowImages, err == nil
+	}
+	base, okBase := images(data)
+	now, okNow := images(s.project.theirs)
+	return file.WorkflowImages, base, now, okBase && okNow
 }
 
 // workflowImagesBehind is the map a file behind the node may publish: the node
@@ -136,6 +195,24 @@ func workflowImagesBehind(lc *localcfg.Config, node projectpolicy.WorkflowImages
 		}
 	}
 	return out
+}
+
+// workflowImagesKeptLine says which published entries a publish kept though
+// this file does not name them, and how one is removed; "" when there is none.
+func workflowImagesKeptLine(lc *localcfg.Config, pol *projectpolicy.Policy) string {
+	if len(lc.WorkflowImages) == 0 {
+		return ""
+	}
+	kept := 0
+	for key := range pol.WorkflowImages {
+		if _, ok := lc.WorkflowImages[key]; !ok {
+			kept++
+		}
+	}
+	if kept == 0 {
+		return ""
+	}
+	return fmt.Sprintf("workflow_images: kept entries this config does not name (%d); to remove one, run fugaro config pull and delete its line", kept)
 }
 
 // localRunsForPublish overlays this file's local_runs mode and repository

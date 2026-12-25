@@ -186,6 +186,15 @@ And the generation recorded is checked against the node before it is written: a
 writer that published between this run's write and its read-back is **not**
 adopted, so the file never names a generation this machine did not write.
 
+`workflow_images` is merged and never waits for a re-seed: every publish sets
+this file's entries over the node's map and keeps the entries other machines
+published. Where both name an entry differently, the file publishing wins, except
+under `fugaro update` from a file older than the node, where the node wins and the
+file takes its value. An entry leaves the node when its line is deleted from the
+file (judged against the project config the file was last written from, so an entry
+another machine changed since stays), when its repository is no longer enrolled, or
+all at once with `workflow_images: {}`.
+
 A member a single file edit cannot re-seed is refused **by name** rather than
 skipped: a value the node leaves out, which the file would have to drop, a
 value written inside a flow collection (`budget: { mode: enforce, per_run_usd: 2
