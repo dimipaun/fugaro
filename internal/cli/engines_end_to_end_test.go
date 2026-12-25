@@ -83,7 +83,7 @@ func TestEnginesEndToEnd(t *testing.T) {
 		t.Fatalf("an unrouted engine model was published: %v", err)
 	}
 
-	path := enginesLayer(t, "")
+	path := enginesLocal(t, "")
 	before := readFileString(t, path)
 	if _, _, err := execute(t, "engines", "set", "x", "--craft", "coder.access=pool"); err == nil {
 		t.Error("engines set took an access")

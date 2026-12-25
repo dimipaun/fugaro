@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -15,7 +15,6 @@ import (
 
 type enginesUseOptions struct {
 	project, config  string
-	ask              bool
 	repo, area, name string
 }
 
@@ -24,14 +23,14 @@ func newEnginesUseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "use NAME [--repo REPO] [--area GLOB --name NAME]",
 		Short: "Make an engine the project's default, one repository's, or one area's",
-		Long: `Write which engine runs into this machine's project layer file. With no flag it
-sets ` + "`defaults.engine.default`" + `, the engine every repository starts from.
---repo owner/name sets ` + "`defaults.engine.repos`" + ` for that repository.
+		Long: `Write which engine runs into this machine's project config. With no flag it
+sets ` + "`engine.default`" + `, the engine every repository starts from.
+--repo owner/name sets ` + "`engine.repos`" + ` for that repository.
 --area GLOB --name RULE sets the engine of one path rule; with --repo it
 writes the member of that rule for the repository, as ` + "`rigor set`" + ` does.
 
 The engine must be in the catalog. The write ends with ` + "`next: fugaro update`" + `
-and asks nothing.`,
+and asks nothing. In a coding agent's session it is refused.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error { return runEnginesUse(cmd, args[0], o) },
 	}
@@ -40,11 +39,13 @@ and asks nothing.`,
 	f.StringVar(&o.repo, "repo", "", "the repository the engine is for, as owner/name or a path to its checkout")
 	f.StringVar(&o.area, "area", "", "the glob of the path rule; with --repo, the paths of that repository the member is about")
 	f.StringVar(&o.name, "name", "", "the area rule's name, required with --area")
-	f.BoolVar(&o.ask, "ask", false, enginesAskHelp)
 	return cmd
 }
 
 func runEnginesUse(cmd *cobra.Command, engineName string, o enginesUseOptions) error {
+	if err := enginesRefuseAgentSession(cmd, "use"); err != nil {
+		return err
+	}
 	if o.area != "" && o.name == "" {
 		return userErr("--area needs --name: a rule is addressed by its name; nothing was written")
 	}
@@ -68,20 +69,20 @@ func runEnginesUse(cmd *cobra.Command, engineName string, o enginesUseOptions) e
 	if o.repo != "" {
 		parts = append(parts, "--repo", quoteWord(o.repo))
 	}
-	path, rowKey, what := []string{"defaults", "engine", "default"}, "layer.defaults.engine.default", "make the engine "+safetext.Field(engineName)+" the default"
+	path, what := []string{"engine", "default"}, "make the engine "+safetext.Field(engineName)+" the default"
 	switch {
 	case o.area != "":
-		path, rowKey = []string{"defaults", "engine", "areas"}, "layer.defaults.engine.areas.*.engine"
+		path = []string{"engine", "areas"}
 		what = fmt.Sprintf("make the engine %s run the area %s", safetext.Field(engineName), safetext.Field(o.name))
 	case repo != "":
-		path, rowKey = []string{"defaults", "engine", "repos", repo}, "layer.defaults.engine.repos"
+		path = []string{"engine", "repos", repo}
 		what = fmt.Sprintf("make the engine %s run %s", safetext.Field(engineName), safetext.Field(repo))
 	}
 	return runEnginesWrite(cmd, enginesWrite{
-		project: o.project, config: o.config, ask: o.ask,
-		rowKey: rowKey, keyPath: path, subcommand: "engines use",
+		project: o.project, config: o.config,
+		keyPath: path,
 		command: strings.Join(parts, " "), what: what,
-		edit: func(old []byte, prev *config.ProjectRepos) ([]byte, error) {
+		edit: func(old []byte, prev *localcfg.Config) ([]byte, error) {
 			var next []byte
 			var err error
 			switch {
@@ -102,9 +103,9 @@ func runEnginesUse(cmd *cobra.Command, engineName string, o enginesUseOptions) e
 
 // enginesMemberEdit writes the member the way rigorMemberEdit does, with the
 // glob unioned into the paths of a member the rule already has for the repo.
-func enginesMemberEdit(old []byte, prev *config.ProjectRepos, path []string, engineName, rule, glob, repo string) ([]byte, error) {
+func enginesMemberEdit(old []byte, prev *localcfg.Config, path []string, engineName, rule, glob, repo string) ([]byte, error) {
 	var area rigor.Area
-	for _, a := range prev.Defaults.Engine.Areas {
+	for _, a := range prev.Engine.Areas {
 		if a.Name == rule {
 			area.Members = a.Members
 		}

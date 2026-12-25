@@ -3,44 +3,43 @@ package cli
 //fugaro:labels run
 
 import (
+	"os"
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // The tests here pin C1 of docs/grade-engines: `fugaro engines set --strength`
 // and the strength in `fugaro engines list`.
 
-const strengthLayerBody = "defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n    big:\n      strength: 20\n      crafts:\n        coder:\n          model: vendor/model-b\n"
+const strengthLocalBody = "engines:\n  fast:\n    crafts:\n      coder:\n        model: vendor/model-a\n  big:\n    strength: 20\n    crafts:\n      coder:\n        model: vendor/model-b\n"
 
 func TestEnginesSetStrengthAloneKeepsTheCrafts(t *testing.T) {
-	path := enginesLayer(t, strengthLayerBody)
+	path := enginesLocal(t, strengthLocalBody)
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "set", "fast", "--strength", "10"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	e := enginesRead(t, path).Defaults.Engines["fast"]
+	e := enginesRead(t, path).Engines["fast"]
 	if e.Strength == nil || *e.Strength != 10 || e.Crafts["coder"].Model != "vendor/model-a" {
 		t.Fatalf("engine = %+v, want strength 10 and its coder kept", e)
 	}
 }
 
 func TestEnginesSetStrengthWithCrafts(t *testing.T) {
-	path := enginesLayer(t, "")
+	path := enginesLocal(t, "")
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "set", "fast", "--craft", "coder=vendor/model-a", "--strength", "5"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if e := enginesRead(t, path).Defaults.Engines["fast"]; e.Strength == nil || *e.Strength != 5 {
+	if e := enginesRead(t, path).Engines["fast"]; e.Strength == nil || *e.Strength != 5 {
 		t.Fatalf("engine = %+v, want strength 5", e)
 	}
 }
 
 func TestEnginesSetStrengthDuplicateNamesTheOther(t *testing.T) {
-	path := enginesLayer(t, strengthLayerBody)
+	path := enginesLocal(t, strengthLocalBody)
 	noAgentSession(t)
 	noTerminal(t)
 	before := readFileString(t, path)
@@ -79,18 +78,15 @@ func TestEnginesListShowsTheStrength(t *testing.T) {
 func TestEnginesSetStrengthCopiesANodeOnlyEngine(t *testing.T) {
 	f := newCloudFixture(t)
 	engineCheckout(t, f, runEngineRepoYAML)
-	path := settingsManagedLayerFile(t, "version: 1\nproject: aurora\ngcp_project: proj-1234\n"+strengthLayerBody)
+	appendConfig(t, strengthLocalBody)
+	path := os.Getenv("FUGARO_CONFIG")
 	publishEngines(t, f, `"engines":{"node-only":{"description":"d","crafts":{"coder":{"model":"vendor/model-a"},"senior-review":{"model":"vendor/model-b"}}}}`)
 	noAgentSession(t)
 	noTerminal(t)
 	if out, _, err := execute(t, "engines", "set", "node-only", "--strength", "40"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	l, ps := config.ParseProjectRepos([]byte(readFileString(t, path)), config.ReposAnchor{Project: "aurora", GCPProject: "proj-1234"})
-	if len(ps) > 0 {
-		t.Fatal(ps[0].String())
-	}
-	e := l.Defaults.Engines["node-only"]
+	e := enginesRead(t, path).Engines["node-only"]
 	if e.Strength == nil || *e.Strength != 40 || e.Description != "d" || e.Crafts["coder"].Model != "vendor/model-a" || e.Crafts["senior-review"].Model != "vendor/model-b" {
 		t.Fatalf("engine = %+v, want the node's engine whole with strength 40", e)
 	}
@@ -99,7 +95,8 @@ func TestEnginesSetStrengthCopiesANodeOnlyEngine(t *testing.T) {
 func TestEnginesSetStrengthUnknownEngineRefuses(t *testing.T) {
 	f := newCloudFixture(t)
 	engineCheckout(t, f, runEngineRepoYAML)
-	path := settingsManagedLayerFile(t, "version: 1\nproject: aurora\ngcp_project: proj-1234\n"+strengthLayerBody)
+	appendConfig(t, strengthLocalBody)
+	path := os.Getenv("FUGARO_CONFIG")
 	publishEngines(t, f, `"engines":{"other":{"crafts":{"coder":{"model":"vendor/model-a"}}}}`)
 	noAgentSession(t)
 	noTerminal(t)
