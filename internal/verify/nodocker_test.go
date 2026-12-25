@@ -1,12 +1,15 @@
 package verify
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -210,6 +213,7 @@ func TestDockerMissingPerShard(t *testing.T) {
 	}
 	plain := shard("plain", report("plain", plainCase)+"exit 1")
 	silent := shard("silent", say(wantSignatures[0])+"exit 1")
+	loud := shard("loud", ">&2 "+say(wantSignatures[0])+"exit 1")
 	named := shard("named", report("named", dockerCase(wantSignatures[0]))+"exit 1")
 	passing := shard("passing", say(wantSignatures[0])+"exit 0")
 	for _, tc := range []struct {
@@ -218,6 +222,7 @@ func TestDockerMissingPerShard(t *testing.T) {
 		want   string
 	}{
 		{"a plain failure beside a silent shard", []Shard{plain, silent}, ""},
+		{"the same on stderr", []Shard{plain, loud}, ""},
 		{"a failed test's own text", []Shard{plain, named}, "T.docker"},
 		{"the first match is kept", []Shard{named, silent, plain}, "T.docker"},
 		{"a passing shard beside a plain failure", []Shard{passing, plain}, "none"},
@@ -233,25 +238,81 @@ func TestDockerMissingInBuildAndLint(t *testing.T) {
 	wantNoDocker(t, "build", dockerVerify(t, f, KindBuild, fails, nil), "")
 	wantNoDocker(t, "lint", dockerVerify(t, f, KindLint, fails, nil), "")
 
-	writeShards(t, f, buildSettings(f, []Shard{{Name: "a", Run: []string{"exit 1"}}, {Name: "b", Run: []string{fails}}, {Name: "c", Run: []string{"exit 1"}}}, "", nil))
-	wantNoDocker(t, "sharded build", buildRun(t, f, Options{}), "")
+	for _, to := range []string{"", ">&2 "} {
+		writeShards(t, f, buildSettings(f, []Shard{{Name: "a", Run: []string{"exit 1"}}, {Name: "b", Run: []string{to + fails}}, {Name: "c", Run: []string{"exit 1"}}}, "", nil))
+		wantNoDocker(t, "sharded build "+to, buildRun(t, f, Options{}), "")
+	}
 	writeShards(t, f, buildSettings(f, []Shard{{Name: "a", Run: []string{"exit 1"}}, {Name: "b", Run: []string{say(wantSignatures[0])}}}, "", nil))
 	wantNoDocker(t, "a passing build shard", buildRun(t, f, Options{}), "none")
+}
+
+// timedOutAt is a context whose deadline passes once the file marker exists, so
+// a command times out where it says and not where a slow machine has got to.
+type timedOutAt struct {
+	context.Context
+	marker string
+	done   chan struct{}
+}
+
+func (c timedOutAt) Done() <-chan struct{} { return c.done }
+
+func (c timedOutAt) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c timedOutAt) watch() {
+	for {
+		if _, err := os.Stat(c.marker); err == nil {
+			close(c.done)
+			return
+		}
+		select {
+		case <-c.Context.Done():
+			return
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func TestDockerMissingAfterATimeout(t *testing.T) {
 	f := setup(t)
 	sig := wantSignatures[0]
-	short := func(s *Settings) { s.TimeoutS = 1 }
+	marker := filepath.Join(t.TempDir(), "cut")
+	cut := ": > " + shellQuote(marker) + "; sleep 30"
+	unsharded := func(kind Kind, command string) Settings {
+		s := shardedSettings(f, nil, "", nil)
+		if s.Test = command; kind == KindBuild {
+			s.Build = command
+		}
+		return s
+	}
+	one := func(command string) []Shard { return []Shard{{Name: "one", Run: []string{command}}} }
+	failed := report("a", dockerCase(sig)) + cut
+	output := "rm -rf build; " + say(sig) + cut
 	for _, tc := range []struct {
-		name, command, want string
-		kind                Kind
+		name, want string
+		kind       Kind
+		settings   Settings
 	}{
-		{"a failed case", report("a", dockerCase(sig)) + "sleep 30", "T.docker", KindTest},
-		{"the output alone", "rm -rf build; " + say(sig) + "sleep 30", "none", KindTest},
-		{"a build", say(sig) + "sleep 30", "none", KindBuild},
+		{"a failed case", "T.docker", KindTest, unsharded(KindTest, failed)},
+		{"the output alone", "none", KindTest, unsharded(KindTest, output)},
+		{"a build", "none", KindBuild, unsharded(KindBuild, output)},
+		{"a failed case in a shard", "T.docker", KindTest, shardedSettings(f, one(failed), "", nil)},
+		{"a shard's output alone", "none", KindTest, shardedSettings(f, one(output), "", nil)},
+		{"a sharded build", "none", KindBuild, buildSettings(f, one(output), "", nil)},
 	} {
-		rec := dockerVerify(t, f, tc.kind, tc.command, short)
+		_ = os.Remove(marker)
+		ctx := timedOutAt{t.Context(), marker, make(chan struct{})}
+		go ctx.watch()
+		rec, err := Run(ctx, Options{StateDir: f.stateDir, Kind: tc.kind, Settings: &tc.settings, Stdout: io.Discard, Stderr: io.Discard})
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !rec.TimedOut {
 			t.Fatalf("setup: %s did not time out", tc.name)
 		}

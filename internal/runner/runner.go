@@ -463,8 +463,8 @@ type run struct {
 	pools poolChoice
 	// recipeCap is the recipe's own output cap by role (recipeOutputCap).
 	recipeCap config.RoleTokens
-	// mu guards halt, cancelled, failReason, failClass, tokens, gatewayTokens
-	// and haltStage: the cancel watcher and, with the gateway, its halt
+	// mu guards halt, cancelled, needsDocker, failReason, failClass, tokens,
+	// gatewayTokens and haltStage: the cancel watcher and, with the gateway, its halt
 	// callback record into them from other goroutines. Whichever of a halt
 	// and a cancel is recorded first wins (see haltNow and markCancelled).
 	mu sync.Mutex
@@ -475,6 +475,8 @@ type run struct {
 	failReason string
 	cancelled  bool
 	halt       *runstore.Halt
+	// needsDocker is a verify's match that stopped the run (stopForDocker).
+	needsDocker bool
 	// haltDone is closed by the first halt recorded (recordHaltLocked), so a
 	// caller waiting outside a stage stops at once: the credential wait
 	// (C1.17) sleeps for a reset that may be hours away, and nothing else
@@ -1473,9 +1475,10 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	// makes its own last verify, on the step's commit finalize puts the branch
 	// back to (verifyOnce, digest.go); a reviewer replay runs no test of its own
 	// (abreplay.go, D728), so it gets none here either; a run that halted,
-	// opens no pull request, or has only the reserve left, spends nothing on it.
+	// opens no pull request, or has only the reserve left, spends nothing on it,
+	// nor does one stopped for want of Docker: this verify would fail the same way.
 	_, reportRun := r.deterministicStepOf()
-	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.budget.Exhausted() {
+	if !reportRun && r.replay == "" && !r.skipPR && r.haltValue() == nil && !r.stoppedForDocker() && !r.budget.Exhausted() {
 		r.finalVerify(runCtx)
 	}
 	// The stop's own last call, before anything that cannot make one: a
@@ -5455,7 +5458,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	if len(r.gateSteps) > 0 {
 		r.rec.Stage = "check"
 		r.save(ctx)
-		switch g, err := r.runGate(ctx, r.gateSteps); {
+		g, err := r.runGate(ctx, r.gateSteps)
+		if r.stoppedForDocker() {
+			return // finalize ends the run, as it does for a failed stage
+		}
+		switch {
 		case err != nil:
 			// Halt takes priority over everything else here, the same
 			// convention the g.Clean case below follows: WatchCancel's
@@ -5505,6 +5512,9 @@ func (r *run) agentLoop(ctx context.Context) {
 		case g.Fixed:
 			r.rec.Gate = "fixed"
 			r.verifyOnce(ctx, verify.KindTest, "the check gate's autofix commit", false)
+			if r.stoppedForDocker() {
+				return
+			}
 			// A follow-up still runs implement with its own instructions,
 			// on top of the autofix commit the gate already made; only a
 			// first run (nothing else asked of it) skips straight to review.
@@ -5528,7 +5538,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	// due: no pull request to open) or hands what it committed to the review
 	// loop below, which is the recipe's one senior round.
 	if r.digest {
-		if err := r.digestStep(ctx); err != nil {
+		err := r.digestStep(ctx)
+		if r.stoppedForDocker() {
+			return
+		}
+		if err != nil {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate.
 			if h := r.haltValue(); h != nil {
@@ -5564,7 +5578,11 @@ func (r *run) agentLoop(ctx context.Context) {
 	// hands what it committed to the review loop below, which is the recipe's
 	// one senior round.
 	if r.commitReports {
-		if err := r.reportsCommitStep(ctx); err != nil {
+		err := r.reportsCommitStep(ctx)
+		if r.stoppedForDocker() {
+			return
+		}
+		if err != nil {
 			// A halt recorded while the step read or committed outranks the
 			// error, exactly as it does around the check gate and the digest
 			// step.
@@ -7074,6 +7092,9 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		r.save(ctx)
 		return agent.Result{}, false, &HaltError{*h}
 	}
+	if r.stoppedForDocker() {
+		return agent.Result{}, false, errNoDocker
+	}
 	// A run that upgraded itself re-checks the install before every stage:
 	// the binary it re-exec'd is read-only, but the job runs as one non-root
 	// user, which could plant a tool beside it for a later stage to find
@@ -7430,6 +7451,12 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	if h := r.haltValue(); h != nil {
 		r.save(ctx)
 		return res, false, &HaltError{*h}
+	}
+	// Ahead of the stage's own timeout, a pause and a skip: none of them may
+	// keep a run going whose tests cannot pass here.
+	if r.stoppedForDocker() {
+		r.save(ctx)
+		return res, false, errNoDocker
 	}
 	// A stage that reached its own governance.stage_timeout is a governance
 	// stop, not a failed stage: the run halts with the checkpoint report the
