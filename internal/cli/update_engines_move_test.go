@@ -127,7 +127,14 @@ func (r *enginesMoveRig) unrecordedReposFile(t *testing.T, engines string) int64
 // loopback database is not a URL a published document may carry.
 func (r *enginesMoveRig) publishProject(t *testing.T, extra string) int64 {
 	t.Helper()
+	return r.publishProjectWith(t, func(*localcfg.Config) {}, extra)
+}
+
+// publishProjectWith is publishProject after edit, a teammate's change.
+func (r *enginesMoveRig) publishProjectWith(t *testing.T, edit func(*localcfg.Config), extra string) int64 {
+	t.Helper()
 	lc := r.local(t)
+	edit(lc)
 	if lc.Budget != nil && lc.Budget.RTDBURL != "" {
 		lc.Budget.RTDBURL = "https://" + initProject + "-default-rtdb.firebaseio.com"
 		lc.Budget.TokenSigner = "fugaro-token-signer@" + initProject + ".iam.gserviceaccount.com"
@@ -903,6 +910,67 @@ func TestUpdateEngineMoveCutLeavesTheRestOfTheFile(t *testing.T) {
 	}
 }
 
+// The #6790 state, and a teammate who moved first and then replaced or removed
+// the engine: this machine's effort is still its recorded base, so writing the
+// model beside it would conflict with their change in the project file's
+// merge, on this update and every later one. The engine waits; the merge takes
+// theirs; the next update moves what is still to move.
+func TestUpdateEngineMoveWaitsOnATeammatesProjectFileChange(t *testing.T) {
+	for name, theirs := range map[string]config.Engines{
+		"the craft removed":  {"deep": {Crafts: map[string]config.Craft{"review": {Model: "claude-sonnet-5-5"}}}},
+		"the engine removed": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newEnginesMovePlainRig(t)
+			r.appendLocal(t, "engines:\n  deep:\n    crafts:\n      coder: {effort: high}\n")
+			r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n")
+			gen := r.publishProject(t, "")
+			r.appendLocal(t, "project_config_generation: "+strconv.FormatInt(gen, 10)+"\n")
+			r.publishProjectWith(t, func(lc *localcfg.Config) { lc.Engines = theirs }, "")
+
+			all := r.update(t)
+			wantLines(t, all, "engine deep waits: the published project config changed it; the next fugaro update moves it")
+			data, _, err := r.bucket.ReadMaxStrict(context.Background(), infra.ProjectConfigObject, projectConfigMaxBytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := parseLocalConfigBytes(t, data).Engines["deep"].Crafts["coder"]; got != (config.Craft{}) {
+				t.Errorf("the published deep coder = %+v, want the teammate's removal kept:\n%s", got, all)
+			}
+			// This rig has no policy stage, where the conflict is fatal: its
+			// project file's publish reports it in a line.
+			for _, out := range []string{all, r.update(t)} {
+				if strings.Contains(out, "another publisher changed") || strings.Contains(out, "changed here and in the bucket") {
+					t.Errorf("the project file's merge met a conflict:\n%s", out)
+				}
+			}
+		})
+	}
+}
+
+// A repos file whose defaults held only the engines is left with an empty
+// defaults, which the layer's writers still write into.
+func TestUpdateEngineMoveLeavesAWritableDefaults(t *testing.T) {
+	cut, _, err := config.CutLayerKeys([]byte(rigorAnchors+"defaults:\n"+enginesMoveBlock), reposEnginesKey, reposEngineKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsWriteHomeWith(t, "")
+	path := settingsManagedLayerFile(t, string(cut))
+	noAgentSession(t)
+	noTerminal(t)
+
+	out, _, err := execute(t, "rigor", "set", "critical")
+	if err != nil {
+		t.Fatalf("rigor set after the cut: %v\n%s\nthe cut file:\n%s", err, out, cut)
+	}
+	got := readFileString(t, path)
+	if !strings.Contains(got, "default: critical") {
+		t.Errorf("the layer file does not carry the mode:\n%s", got)
+	}
+	rigorReadsBack(t, got)
+}
+
 // A line's fix is never what the cap cuts, at the longest legal names, and the
 // cap leaves room for the prefix a line is printed with.
 func TestEnginesLineKeepsTheFix(t *testing.T) {
@@ -915,7 +983,7 @@ func TestEnginesLineKeepsTheFix(t *testing.T) {
 	}}
 	local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"+enginesConvergeProvidersYAML))
 	pub := &localcfg.Config{Engines: config.Engines{name + "w": {Crafts: map[string]config.Craft{craft: {Effort: "high"}}}}}
-	mv := mergeReposEngines(local, pub, repos, func(model string) bool { return strings.HasPrefix(model, "vendor/") })
+	mv := mergeReposEngines(local, pub, nil, repos, func(model string) bool { return strings.HasPrefix(model, "vendor/") })
 	lines := append(mv.named, enginesPicksLine([]string{"engine.default", "engine.repos." + strings.Repeat("o", 40) + "/" + strings.Repeat("r", 60), "engine.repos.acme/app", "engine.areas"}))
 	for _, fix := range []string{
 		": run fugaro engines set " + name + " --effort " + craft + "=medium",
@@ -975,11 +1043,15 @@ func (r *enginesMoveRig) wantNodeEngines(t *testing.T, all string) *projectpolic
 func TestUpdateEngineMovePublishesPastAStaleGeneration(t *testing.T) {
 	r := newEnginesMoveRig(t, "")
 	r.staleMachine(t, func(node map[string]any) {
-		node["engines"] = map[string]any{"theirs": map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "claude-sonnet-5-5"}}}}
+		theirs := map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": "claude-sonnet-5-5"}}}
+		node["engines"] = map[string]any{"theirs": theirs, "deep": theirs}
 	})
 	r.reposFile(t, enginesMoveBlock)
 
-	p := r.wantNodeEngines(t, r.update(t))
+	all := r.update(t)
+	// The node's own deep is replaced, which is never silent.
+	wantLines(t, all, "replaced on the node: deep")
+	p := r.wantNodeEngines(t, all)
 	if got := p.Engines["theirs"].Crafts["coder"].Model; got != "claude-sonnet-5-5" {
 		t.Errorf("the teammate's engine runs coder on %q after the update, want claude-sonnet-5-5", got)
 	}

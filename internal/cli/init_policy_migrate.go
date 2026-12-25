@@ -400,10 +400,21 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 					return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
 				}
 			}
+			// An engine the node held with another value is named: it may be
+			// a teammate's edit this machine's file is put over.
+			changed := "engines merged with this machine's entries"
+			var replaced []string
+			for _, name := range slices.Sorted(maps.Keys(old.Engines)) {
+				if jsonText(cat[name]) != jsonText(old.Engines[name]) {
+					replaced = append(replaced, name)
+				}
+			}
+			if len(replaced) > 0 {
+				changed = withheldLine(changed+"; replaced on the node: ", replaced, "")
+			}
 			old.Engines, old.Engine = cat, pick
 			moved, base, m.moved = patched, patched, patched
-			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
-				Changed: "engines merged with this machine's entries"})
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version, Changed: changed})
 		}
 	}
 	// The map `update` still has to migrate (U1b, R14): the effective one is the

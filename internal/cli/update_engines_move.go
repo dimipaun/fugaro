@@ -312,7 +312,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		r.warn(line)
 		return initflow.Outcome{Warned: true, Detail: line}, nil
 	}
-	mv := mergeReposEngines(cur, pub, p.found, unrouted)
+	mv := mergeReposEngines(cur, pub, s.projectBase(ctx), p.found, unrouted)
 	next := *cur
 	next.Engines, next.Engine = mv.engines, mv.pick
 	if p.record != "" {
@@ -477,6 +477,32 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 	return pub, ""
 }
 
+// projectBase is the project file at the generation this machine records, the
+// base of that file's merge; nil when there is none or it does not read, which
+// asks nothing more of the move.
+func (s *enginesMoveStage) projectBase(ctx context.Context) *localcfg.Config {
+	lc := s.e.lc
+	a := SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource}
+	gen, err := strconv.ParseInt(lc.ProjectConfigGeneration, 10, 64)
+	if err != nil || lc.RunsBucketName() != a.Bucket || fakeEndpointsOnGS(lc, lc.BucketURL()) {
+		return nil
+	}
+	b, err := sharedBucketOpener(ctx, lc.BucketURL())
+	if err != nil {
+		return nil
+	}
+	defer b.Close()
+	data, err := b.ReadGeneration(ctx, infra.ProjectConfigObject, gen)
+	if err != nil {
+		return nil
+	}
+	base, err := parseProjectDoc(data, a)
+	if err != nil {
+		return nil
+	}
+	return base
+}
+
 // unrouted says whether the table the node will hold matches no entry for a
 // model (D5102): the one the policy stage publishes, or the node's own where
 // that stage publishes none or this machine's file is behind the node, whose
@@ -554,8 +580,8 @@ type enginesMerge struct {
 // D5098, member by member: the local file's value wins, else the published
 // project file's, which is then written locally so the policy stage's merge
 // meets equal values, else the repos file's. pub is nil when no project file
-// is published.
-func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
+// is published, base when this machine records no generation of it.
+func mergeReposEngines(local, pub, base *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
 	if pub == nil {
 		pub = &localcfg.Config{}
 	}
@@ -589,7 +615,37 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	extends := func(name string) string {
 		return cmp.Or(local.Engines[name].Extends, pub.Engines[name].Extends, repos.engines[name].Extends)
 	}
+	// The move changes this engine in the local file. Where a teammate took
+	// the engine or the craft out of the project file since this machine's
+	// base, or changed the effort the move would drop, that file's merge would
+	// conflict on every update: the engine waits, the merge takes theirs, and
+	// the next update moves what is still to move.
+	theirs := func(name string) bool {
+		if base == nil {
+			return false
+		}
+		was, held := base.Engines[name]
+		now, kept := pub.Engines[name]
+		if held && !kept {
+			return true
+		}
+		for craft, rc := range repos.engines[name].Crafts {
+			b, p := was.Crafts[craft], now.Crafts[craft]
+			if b != (config.Craft{}) && p == (config.Craft{}) {
+				return true
+			}
+			if _, _, served := config.ProviderFor(local.Providers, cmp.Or(local.Engines[name].Crafts[craft].Model, p.Model, rc.Model)); served && b.Effort != p.Effort {
+				return true
+			}
+		}
+		return false
+	}
 	for _, name := range names {
+		if theirs(name) {
+			stay[name] = true
+			out.named = append(out.named, enginesLine("", "engine "+name+" waits: the published project config changed it; the next fugaro update moves it"))
+			continue
+		}
 		for _, craft := range slices.Sorted(maps.Keys(repos.engines[name].Crafts)) {
 			model := repos.engines[name].Crafts[craft].Model
 			if model == "" || local.Engines[name].Crafts[craft].Model != "" || pub.Engines[name].Crafts[craft].Model != "" {

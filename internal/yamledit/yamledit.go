@@ -864,6 +864,38 @@ func (d *doc) descend(op string, cur *yaml.Node, path []string, i int, leaf leaf
 		out, err := d.openChild(op, e, chain(path[i+1:], indent, d.step, leaf))
 		return out, nil, true, err
 	}
+	// `{}` holds no member to splice around: its two bytes go and the block
+	// opens under the key, as under one written with no value
+	// (ExpandEmptyMapping). A flow mapping with members keeps its refusal.
+	if v := e.value; v.Kind == yaml.MappingNode && v.Style&yaml.FlowStyle != 0 && len(v.Content) == 0 {
+		if err := d.anchorFree(op, e, here); err != nil {
+			return nil, nil, true, err
+		}
+		colon, err := d.keyColon(op, e, here)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		start, err := d.offset(v)
+		if err != nil {
+			return nil, nil, true, withOp(err, op)
+		}
+		// Braces on one line with nothing between them: a comment after them
+		// stays on the key's line.
+		end := start + 1
+		for end < len(d.src) && (d.src[end] == ' ' || d.src[end] == '\t') {
+			end++
+		}
+		if end >= len(d.src) || d.src[start] != '{' || d.src[end] != '}' {
+			return nil, nil, true, refuse(op, here, ReasonFlowCollection)
+		}
+		end++
+		// The later offset first, so the earlier one still holds.
+		out, err := d.openChild(op, e, chain(path[i+1:], d.entryIndent(cur)+d.step, d.step, leaf))
+		if err != nil {
+			return nil, nil, true, err
+		}
+		return splice(out, colon+1, end, nil), nil, true, nil
+	}
 	return nil, e.value, false, nil
 }
 
