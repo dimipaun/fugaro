@@ -88,7 +88,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | more-fixes-after-0-41-0 | 9/9 | owner Checks 1240 to 1242, after `fugaro update`; D4240–D4243 and D4247 answered 2026-12-15; docs/more-fixes-after-0-41-0 |
 | more-fixes-after-0-45-1 | 20/20 | owner-run Checks 1550, 1551 and 1552; in the 0.46.0 list, not its gate; D4820–D4832 answered; docs/more-fixes-after-0-45-1 |
 | no-repo-credential-tie | 18/18 | owner Checks 1020 and 1021; D3800 to D3809 answered by the owner 2026-12-08; every task was a security path |
-| one-project-file | 13/13 | owner-run Checks 1380 and 1381, after the release; released in 0.45.0; docs/one-project-file |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | outer-loop-escalation | not counted | owner Checks 540 to 542, not run; 542 needs the App's merge permission on a sandbox repository |
 | own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `main`; docs/own-pool-grant |
@@ -229,6 +228,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | models-commands | none |
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
+| one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |

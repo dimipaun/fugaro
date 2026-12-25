@@ -30244,9 +30244,9 @@ gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; NOT RUN)
+## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
 
 ```bash
 # === Check 1380: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30265,7 +30265,21 @@ echo "Check 1380 ready"
 
 **Restore.** Nothing to undo: the update is the change this check makes.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** `update` changed nothing (43 steps unchanged) and `cmp` printed
+nothing. `sandbox.local.yaml` holds the generation records and no `user`; `sandbox.yaml` has no `user` either. 10
+backups.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1381: the repo settings live under their own names (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
+
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md), its **Check 1381**.
+**Owner-run**. After `fugaro update`, `~/.config/fugaro/projects/sandbox.repos.yaml` exists and `sandbox.layer.yaml`
+does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed and `project-layer.yaml` matches no object.
+
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** All four read as written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
 
