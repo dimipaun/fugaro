@@ -455,8 +455,8 @@ func TestPushedHeadOnFirstRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	remoteTip := testutil.Git(t, h.remote, "rev-parse", "refs/heads/"+rec.Branch)
-	if rec.PushedHead != remoteTip || len(seen) != 1 || seen[0] != remoteTip {
-		t.Fatalf("pushed_head = %q, stored before the report = %q, remote tip %s", rec.PushedHead, seen, remoteTip)
+	if rec.PushedHead != remoteTip || len(seen) != 2 || seen[0] != remoteTip || seen[1] != remoteTip {
+		t.Fatalf("pushed_head = %q, stored before the brief and the report = %q, remote tip %s", rec.PushedHead, seen, remoteTip)
 	}
 }
 

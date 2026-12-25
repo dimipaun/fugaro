@@ -7159,6 +7159,12 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 		return agent.Result{}, false, envErr
 	}
 	log.Info("stage started", "n", n)
+	if r.follow != nil && r.spec.PR != 0 && !r.rebase && n == 1 && len(r.stageN) == 1 {
+		// Not at bootstrap: a refused follow-up, a failed preflight and a
+		// release still pending leave the pull request as it was, and so may a
+		// rebase run even after this stage.
+		r.postBrief(ctx, gitprov.PR{Number: r.spec.PR, URL: r.follow.pr.URL})
+	}
 
 	var transcript bytes.Buffer
 	stderrTail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
@@ -8494,6 +8500,8 @@ func (r *run) finalize(ctx context.Context) error {
 	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
+	// Detached, as the report is: the reserve may have run out by now.
+	r.postBrief(context.WithoutCancel(ctx), pr)
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)
 	if r.narrowText != "" {
 		notes = append(notes, r.narrowText)

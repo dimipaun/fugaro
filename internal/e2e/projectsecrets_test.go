@@ -373,7 +373,7 @@ func (r *psRig) serve(t *testing.T) {
 		if rest, ok := strings.CutPrefix(req.URL.Path, credsvc.BitbucketProxyPrefix+"2.0/repositories/"+psRepoName+"/pullrequests"); ok {
 			// One open pull request, which the branch it was created from names.
 			w.Header().Set("Content-Type", "application/json")
-			if req.Method == http.MethodPost {
+			if req.Method == http.MethodPost && rest == "" {
 				var in struct {
 					Source struct{ Branch struct{ Name string } }
 				}
