@@ -13,4 +13,4 @@ Owner: Dimi Paun. Reconciled and planned on 2026-12-24.
 
 Numbers taken: decisions D5080–D5089 (D5080–D5082 used), Checks 1720–1729 (none used).
 
-No typo was fixed in `spec.md`. Its link to `../preflight/spec.md` resolves once the preflight spec is merged.
+No typo was fixed in `spec.md`. The preflight check merged first (#6721), so its spec link resolves.

@@ -110,7 +110,7 @@ Critical path: two tasks, T2 → T3 by weight (3.5). The graph read counts tasks
 | `internal/runner/runner.go` | T4 → T3 |
 | `internal/runner/nodocker.go` | T4 → T3 |
 
-No other file is written by two tasks. Outside this plan, the preflight plan (not merged) writes some of the same files: its Task 3 T1's (F14), its Task 4 `internal/runner/runner.go`, its Task 5 the setup skill. Those pairs do not run at once.
+No other file is written by two tasks. The preflight check merged after this was written (#6721) and changed some of these files: line references and counts are read from the code as it is now.
 
 ### Contract changes anticipated
 

@@ -41,7 +41,7 @@ A broken environment (a missing tool, a dead service, a bad secret) shows up tod
 - **Failure.** A non-zero exit, a timeout or a command that cannot start ends the run with status `infra_error` (what every run stopped before its first stage records), outcome `none`, class `preflight_failed`: no agent, commit, push or new pull request. A cancel or a halt during it keeps its own ending.
 - **Message.** One redacted line: whose list it is, the command, the exit code or timeout, the last output line. The log keeps the output's tail.
   `project preflight failed: "git lfs version" exited 1: git: 'lfs' is not a git command.` (`repo preflight failed: …` for the repository's)
-- **Class.** `preflight_failed` is kind `infra`, retryable, and needs a person: the stalled-pull-request rule stops on it and does not relaunch.
+- **Class.** `preflight_failed` is kind `infra`, retryable, and needs a person: the stalled-pull-request rule stops on it and does not relaunch. It stays apart from `environment`, the class of a fault a verify shows once the agent is working ([fatal-environment](../fatal-environment/spec.md)).
 
 ## Not in scope
 
