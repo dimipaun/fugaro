@@ -5,11 +5,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -261,6 +263,10 @@ func TestUpdateMovesReposFileEngines(t *testing.T) {
 	r.appendLocal(t, "project_config_generation: "+strconv.FormatInt(gen, 10)+"\n")
 
 	all := r.update(t)
+	baks, _ := filepath.Glob(localLayerPath(t) + ".bak-*")
+	if len(baks) != 1 || !strings.Contains(string(readFile(t, baks[0])), "claude-opus-5") || !strings.Contains(all, "the repos file as it was is in "+filepath.Base(baks[0])) {
+		t.Errorf("want one backup of the repos file as it was, named in a line; got %v:\n%s", baks, all)
+	}
 	p := convergeNode(t, r.conv)
 	if got := p.Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
 		t.Fatalf("the node's deep runs coder on %q, want claude-opus-5: %+v\n%s", got, p.Engines, all)
@@ -507,6 +513,130 @@ func TestUpdateEngineMoveLeavesAnEditedFileBehindAChangedLayer(t *testing.T) {
 	}
 }
 
+// M1: the file is edited between the stage's read and its write, in the run
+// that would take the published layer whole. The published generation is not
+// recorded for a file that was not written from it, so the layer stage merges
+// and the teammate's change stays published.
+func TestUpdateEngineMoveRecordsNoGenerationForAnUnwrittenFile(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.reposFile(t, enginesMoveBlock)
+	r.replaceLayer(t, layerAfterUpdate(t, layerWithDefaults(strings.Replace(enginesMoveBlock, "thorough", "slow", 1))))
+	path := localLayerPath(t)
+	mine := strings.Replace(string(readFile(t, path)), "      acme/app: wide\n", "      acme/app: wide\n      acme/api: deep\n", 1)
+	open, edited := openRecordBucket, false
+	openRecordBucket = func(ctx context.Context, url string) (*blobx.Bucket, error) {
+		// The stage reads the layer's base generation after the file.
+		if !edited && strings.Contains(string(debug.Stack()), "(*enginesMoveStage).Apply") {
+			edited = true
+			if err := os.WriteFile(path, []byte(mine), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		return open(ctx, url)
+	}
+	t.Cleanup(func() { openRecordBucket = open })
+
+	all := r.update(t)
+	if !edited {
+		t.Fatal("the stage's apply never read the base generation")
+	}
+	file, pub := r.repos(t)
+	if pub.engines["deep"].Description != "slow" {
+		t.Errorf("the published deep is described %q, want the teammate's slow:\n%s", pub.engines["deep"].Description, all)
+	}
+	if file.pick.Repos["acme/api"] != "deep" || pub.pick.Repos["acme/api"] != "deep" {
+		t.Errorf("this machine's edit is gone from the file (%+v) or the layer (%+v)", file.pick, pub.pick)
+	}
+}
+
+// M2 (a): the file and the published layer are the same bytes, and the
+// recorded generation is an older one: the record is what is behind.
+func TestUpdateEngineMoveWithAStaleRecordOfTheSameLayer(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.reposFile(t, enginesMoveBlock)
+	theirs := layerAfterUpdate(t, layerWithDefaults(strings.Replace(enginesMoveBlock, "thorough", "slow", 1)))
+	r.replaceLayer(t, theirs)
+	if err := os.WriteFile(localLayerPath(t), []byte(theirs), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t)
+	if got := convergeNode(t, r.conv).Engines["deep"].Description; got != "slow" {
+		t.Errorf("the node's deep is described %q, want slow:\n%s", got, all)
+	}
+	if file, pub := r.repos(t); file.found || pub.found {
+		t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+	}
+	r.secondUpdateWritesNothing(t)
+}
+
+// M2 (b): only this machine changed its engines; the published layer moved
+// for another key. The engines move in this run.
+func TestUpdateEngineMoveWhenTheLayerMovedForAnotherKey(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.reposFile(t, enginesMoveBlock)
+	r.replaceLayer(t, layerAfterUpdate(t, layerWithDefaults(enginesMoveBlock+"  rigor:\n    default: pro\n")))
+	path := localLayerPath(t)
+	mine := strings.Replace(string(readFile(t, path)), "thorough", "mine", 1)
+	if err := os.WriteFile(path, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	all := r.update(t)
+	if got := r.local(t).Engines["deep"].Description; got != "mine" {
+		t.Errorf("the local deep is described %q, want mine:\n%s", got, all)
+	}
+	if strings.Contains(all, "were not moved") {
+		t.Errorf("the update says the engines were not moved:\n%s", all)
+	}
+	if file, pub := r.repos(t); file.found || pub.found {
+		t.Errorf("the repos file (%v) or the published layer (%v) still holds an engine key", file.found, pub.found)
+	}
+}
+
+// C1: the policy node does not read, so no model can be asked against its
+// table: nothing moves, and the line says why.
+func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
+	dir := t.TempDir()
+	isolateProjects(t, dir)
+	text := "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file://" + t.TempDir() + "\n" +
+		"budget: { mode: enforce, per_run_usd: 5, rtdb_url: https://proj-1234-default-rtdb.firebaseio.com, firebase_project: proj-1234 }\n"
+	path, err := localcfg.ProjectPath(os.Getenv, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n" + enginesMoveBlock
+	reposPath, _ := localcfg.ReposFile(os.Getenv, "aurora")
+	if err := os.WriteFile(reposPath, []byte(layer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, run := enginesMoveBareStage()
+	s.e.lc, s.e.path = lc, path
+	s.e.policy = &policyMigrateStage{e: s.e, planned: true, err: errors.New("the database timed out")}
+
+	got, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil || got.Changed {
+		t.Fatalf("the stage = %+v, %v; want nothing changed and no error", got, err)
+	}
+	if string(readFile(t, path)) != text || string(readFile(t, reposPath)) != layer {
+		t.Errorf("a file changed though the node did not read")
+	}
+	want := "the engines stay in the repos file: reading the policy node: the database timed out; the next fugaro update moves them"
+	if len(run.res.Warnings) != 1 || run.res.Warnings[0] != want {
+		t.Errorf("the warnings = %q, want %q", run.res.Warnings, want)
+	}
+}
+
 // Another machine updated first: the published layer holds no engine key any
 // more and has moved on. This machine's engines still move.
 func TestUpdateEngineMoveAfterAnotherMachineCut(t *testing.T) {
@@ -558,7 +688,7 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 	if file, _ := r.repos(t); file.engines["fast"].Crafts["coder"].Model != "deepseek/model-a" {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
-	wantLines(t, all, "engine fast stays in the repos file: this machine has not read the published project config; the next fugaro update moves it")
+	wantLines(t, all, "engine fast waits: the published project config is unread here; the next fugaro update moves it")
 
 	all = r.update(t)
 	if got := r.local(t).Engines["fast"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "" {
@@ -583,18 +713,18 @@ func TestUpdateEngineMoveLeavesAFileEditedUnderIt(t *testing.T) {
 	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, run := enginesMoveBareStage()
-	next, err := reposWithout([]byte(read), [][]string{reposEnginesKey, reposEngineKey})
+	s, _ := enginesMoveBareStage()
+	next, _, err := reposWithout([]byte(read), [][]string{reposEnginesKey, reposEngineKey})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s.writeReposFile(&enginesMovePlan{path: path, src: []byte(read), was: []byte(read)}, next)
+	line := s.writeReposFile(&enginesMovePlan{path: path, src: []byte(read), was: []byte(read)}, next)
 	if string(readFile(t, path)) != edited {
 		t.Errorf("the edited repos file was rewritten:\n%s", readFile(t, path))
 	}
-	if len(run.res.Warnings) != 1 || !strings.Contains(run.res.Warnings[0], "changed during the update") || len(run.res.Warnings[0]) > enginesLineMax {
-		t.Errorf("the warnings = %q, want the one line that the file changed", run.res.Warnings)
+	if !strings.Contains(line, "changed during the update") || len(line) > enginesLineMax {
+		t.Errorf("the line = %q, want the one that the file changed", line)
 	}
 }
 
@@ -634,9 +764,12 @@ func TestUpdateEngineMoveCutLeavesTheRestOfTheFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			delete(want["defaults"].(map[string]any), "engines")
-			next, err := reposWithout([]byte(text), [][]string{reposEnginesKey})
+			next, rendered, err := reposWithout([]byte(text), [][]string{reposEnginesKey})
 			if err != nil {
 				t.Fatalf("the cut refused the file: %v", err)
+			}
+			if !rendered {
+				t.Error("the cut does not say the file was rendered again")
 			}
 			var got map[string]any
 			if err := yaml.Unmarshal(next, &got); err != nil || !reflect.DeepEqual(got, want) {
@@ -646,13 +779,35 @@ func TestUpdateEngineMoveCutLeavesTheRestOfTheFile(t *testing.T) {
 	}
 }
 
-// A line's fix is never what the cap cuts, and the cap leaves room for the
-// prefix a line is printed with.
+// A line's fix is never what the cap cuts, at the longest legal names, and the
+// cap leaves room for the prefix a line is printed with.
 func TestEnginesLineKeepsTheFix(t *testing.T) {
-	fix := "; add one with fugaro routing"
-	got := enginesLine("engine lost stays in the repos file: no routing entry matches "+strings.Repeat("vendor/", 30)+"model", fix)
-	if n := len([]rune(got)); n+len("fugaro update: ") > 140 || !strings.HasSuffix(got, fix) {
-		t.Errorf("the line is %d characters and ends %q, want it within 140 with its prefix and ending in the fix", n, got[len(got)-20:])
+	name := strings.Repeat("n", 32)
+	craft := config.CraftSecurityReview
+	repos := reposEngines{hasEngines: true, engines: config.Engines{
+		name:       {Crafts: map[string]config.Craft{craft: {Model: "claude-opus-5", Effort: "medium", MaxOutputTokens: 9000}}},
+		name + "w": {Crafts: map[string]config.Craft{craft: {Model: "deepseek/model-a"}}},
+		"lost":     {Crafts: map[string]config.Craft{craft: {Model: strings.Repeat("vendor/", 30) + "model"}}},
+	}}
+	local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"+enginesConvergeProvidersYAML))
+	pub := &localcfg.Config{Engines: config.Engines{name + "w": {Crafts: map[string]config.Craft{craft: {Effort: "high"}}}}}
+	mv := mergeReposEngines(local, pub, repos, func(model string) bool { return strings.HasPrefix(model, "vendor/") })
+	lines := append(mv.named, enginesPicksLine([]string{"engine.default", "engine.repos." + strings.Repeat("o", 40) + "/" + strings.Repeat("r", 60), "engine.repos.acme/app", "engine.areas"}))
+	for _, fix := range []string{
+		": run fugaro engines set " + name + " --effort " + craft + "=medium",
+		": set crafts." + craft + ".max_output_tokens in the local config",
+		"engine " + name + "w waits: the published project config is unread here; the next fugaro update moves it",
+		"; add one with fugaro routing",
+		": once on the policy node, a repository's next run starts on its engine",
+	} {
+		if !slices.ContainsFunc(lines, func(l string) bool { return strings.HasSuffix(l, fix) }) {
+			t.Errorf("no line ends in the fix %q:\n%s", fix, strings.Join(lines, "\n"))
+		}
+	}
+	for _, l := range lines {
+		if n := len([]rune(l)); n+len("fugaro update: ") > 140 {
+			t.Errorf("a line is %d characters, over 140 with its prefix: %q", n, l)
+		}
 	}
 }
 
@@ -755,10 +910,11 @@ func TestUpdateEngineMoveStaleGenerationConvergesOnARerun(t *testing.T) {
 	r.reposFile(t, enginesMoveBlock)
 	old := stdinIsTerminal
 	stdinIsTerminal = func(io.Reader) bool { return false }
-	_, _, _ = executeStdin(t, "", "update")
+	out, errOut, _ := executeStdin(t, "", "update")
 	stdinIsTerminal = old
+	wantLines(t, out+errOut, "the policy node is left as it is: a widening needs a terminal; run fugaro update at a terminal")
 	if file, _ := r.repos(t); file.found {
-		t.Skip("the update with no terminal moved nothing")
+		t.Fatal("the update with no terminal moved nothing")
 	}
 
 	r.wantNodeEngines(t, r.update(t))
