@@ -959,7 +959,7 @@ func TestFollowUpPRClosedDuringFinalizeNoNote(t *testing.T) {
 		t.Fatalf("EnsurePR calls %d, pushed_head %q, remote %s", hp.ensureCalls, rec.PushedHead, h.remoteTip(t))
 	}
 	report, err := h.bucket.ReadAll(context.Background(), h.store.Prefix()+"report.md")
-	if err != nil || !strings.Contains(string(report), "**Outcome:** stopped — PR #1 was closed during finalize; the branch was pushed") || strings.Contains(string(report), "not updated") {
+	if err != nil || !strings.Contains(string(report), "**Outcome:** stopped — PR 1 was closed during finalize; the branch was pushed") || strings.Contains(string(report), "not updated") {
 		t.Fatalf("report.md = %s, %v", report, err)
 	}
 	h.nothingAfterItsBrief(t)

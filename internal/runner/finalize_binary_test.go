@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -447,5 +448,29 @@ func TestFinalizeCommitsNormalFiles(t *testing.T) {
 	}
 	if subject := testutil.Git(t, h.remote, "log", "-1", "--format=%s", rec.Branch); subject != "fugaro: uncommitted work at finalize" {
 		t.Errorf("the branch's tip is %q; want finalize's own leftover commit", subject)
+	}
+}
+
+// The report and the status section escape the reason, and an escaped secret is
+// one no later redaction matches: "_" becomes "\\_", which a reader sees as "_".
+func TestAReasonsSecretIsRedactedBeforeItIsEscaped(t *testing.T) {
+	const mounted = "mounted_reason_value_1234"
+	h := followUpHarness(t, "", nil)
+	h.followUp(t, followID, runID, "Tidy up.")
+	h.deps.Env = append(h.deps.Env, "RENAMED_TOKEN="+mounted, runner.SecretEnvsVar+"=RENAMED_TOKEN")
+	rec, err := h.run(t, then(implement("tidy"), func(t *testing.T, req agent.Request) { compiledBinary(t, req, mounted) }), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeDraft || !strings.Contains(rec.Reason, "it is not text") {
+		t.Fatalf("outcome %s, reason %q; want a draft refused for the binary", rec.Outcome, rec.Reason)
+	}
+	pr := h.state(t).PRs[0]
+	for where, text := range map[string]string{
+		"the record's reason": rec.Reason, "the description": pr.Body, "the comments": strings.Join(h.posted(t), "\n"),
+	} {
+		if plain := strings.ReplaceAll(text, "\\", ""); strings.Contains(plain, mounted) || !strings.Contains(plain, "REDACTED") {
+			t.Errorf("%s: want the secret redacted:\n%s", where, text)
+		}
 	}
 }

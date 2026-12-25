@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -234,6 +236,42 @@ func TestSetupResumeNamesWhoElseGetsAccessWithoutAReview(t *testing.T) {
 	}
 	if strings.Contains(got, "Review:") || strings.Contains(got, "access as operators") {
 		t.Errorf("the screen shows more than the others:\n%s", got)
+	}
+}
+
+// A plan the review does not cover may be a run's first step, and hold the
+// domain grant itself: the access lines come before its banner, once a run.
+func TestSetupNamesWhoElseGetsAccessBeforeAnUncoveredPlan(t *testing.T) {
+	grant := &tf.Plan{ResourceChanges: []tf.ResourceChange{{Type: "google_project_iam_member", Change: tf.Change{Actions: []string{"create"}, After: map[string]any{"member": "user:node@example.com"}}}}}
+	for name, tc := range map[string]struct {
+		owned bool
+		plan  *tf.Plan
+	}{"not owned": {}, "owned": {owned: true}, "a grant only the node holds": {plan: grant}} {
+		t.Run(name, func(t *testing.T) {
+			fakeTerminal(t)
+			noAgentSession(t)
+			tr := newTeeRun(t, setupDoor.name)
+			tr.r.projectName, tr.r.gcpProject = initProjectName, initProject
+			tr.r.o.operatorsChanged, tr.r.o.adminsChanged = true, true
+			tr.r.accessHeldRead = tc.plan != nil
+			e := &initEngine{r: tr.r, lc: &localcfg.Config{Name: initProjectName}, defaulted: "user:me@example.com", spec: infra.InstallationSpec{RunsBucket: initRunsBucket, StateBucket: initStateBucket,
+				Launchers: []string{"user:me@example.com"}, Operators: []string{"user:me@example.com", "domain:example.com"}}, adminsRead: true}
+			tr.r.review = &runReview{cover: e.cover, screen: e.reviewScreen, access: e.accessOnScreen,
+				owner: func(context.Context) (string, bool) { return "the test's", tc.owned }}
+			tr.open(t)
+			if err := tr.r.confirmPlanned("applies the domain grant", "nothing was applied", tc.plan, "outside the review"); err != nil {
+				t.Fatal(err)
+			}
+			if covered, err := tr.r.runCovers(); err != nil || covered != tc.owned {
+				t.Fatalf("covered %v, err %v", covered, err)
+			}
+			got := tr.screen.String()
+			for _, want := range []string{"access as admins: domain:example.com\n", "WARNING: admins lists domain:example.com"} {
+				if at := strings.Index(got, want); at < 0 || at > strings.Index(got, "CONFIRM (") || strings.Count(got, want) != 1 {
+					t.Errorf("want %q once, before the step's banner:\n%s", want, got)
+				}
+			}
+		})
 	}
 }
 

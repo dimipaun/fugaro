@@ -24,7 +24,9 @@ func (r *run) recordEnd(status runstore.Status, outcome runstore.Outcome, class 
 	// landed during the implement or fix stage is on the record rather than
 	// lost to a boundary nothing reads it at.
 	r.copyDiscovered()
-	writeEnd(r.rec, status, outcome, class, reason)
+	// Redacted before the report escapes it: an escaped secret no longer matches
+	// the value the report's own redaction looks for.
+	writeEnd(r.rec, status, outcome, class, r.redact(reason))
 }
 
 // writeEnd is recordEnd's rule for a record the run does not own: the copy of

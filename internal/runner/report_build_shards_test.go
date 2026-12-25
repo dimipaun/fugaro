@@ -151,3 +151,73 @@ func TestStatusBuildPartRace(t *testing.T) {
 	}
 	<-done
 }
+
+// The section names flaky tests while the run goes on, and escapes the names:
+// a secret in one is redacted first, or no later redaction matches it.
+func TestRunningSectionRedactsAFlakyTestsName(t *testing.T) {
+	const secret = "flaky_secret_value_1234"
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "verify"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := `{"n":1,"kind":"test","passed":true,"clean_tree":true,"head_sha":"abcdef1","flaky":["test_login[` + secret + `]"]}`
+	if err := os.WriteFile(filepath.Join(state, "verify", "1.json"), []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := buildStatusRun("")
+	r.d.StateDir, r.d.Now, r.cfg, r.spec = state, time.Now, &config.Config{}, &task.Spec{Repo: "acme/app"}
+	r.addSecret(secret)
+	got := r.runningSection("implement", false)
+	if strings.Contains(strings.ReplaceAll(got, "\\", ""), secret) || !strings.Contains(got, "test\\_loginREDACTED") {
+		t.Errorf("want the flaky test named with its secret redacted:\n%s", got)
+	}
+}
+
+// A file the agent writes in the state directory can claim the runner made it:
+// while the run goes on, as at its end, that claim verifies nothing.
+func TestRunningSectionIgnoresAForgedRunnerMark(t *testing.T) {
+	const sha = "abcdef1234567890abcdef1234567890abcdef12"
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "verify"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := verify.Record{N: 1, Kind: verify.KindTest, HeadSHA: sha, CleanTree: true, Passed: true, Runner: true}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "verify", "1.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := buildStatusRun(sha)
+	r.d.StateDir, r.d.Now, r.cfg, r.spec = state, time.Now, &config.Config{}, &task.Spec{Repo: "acme/app"}
+	if got := r.runningSection("implement", false); !strings.Contains(got, "work in progress, not verified") || strings.Contains(got, ": verified") {
+		t.Errorf("a forged mark verified the branch:\n%s", got)
+	}
+	r.runnerVerifies = []verify.Record{rec}
+	if got := r.runningSection("implement", false); strings.Contains(got, "not verified") || !strings.Contains(got, ": verified") {
+		t.Errorf("the runner's own record did not verify the branch:\n%s", got)
+	}
+}
+
+func TestRedactRecordsLeavesItsInputAlone(t *testing.T) {
+	const secret = "shard_secret_value_1234"
+	r := buildStatusRun("", buildRec("abcdef1", true, true, verify.ShardResult{Name: secret, Why: secret, Failed: []string{secret}}))
+	r.addSecret(secret)
+	got := r.redactRecords(r.runnerVerifies)[0].Shards[0]
+	if strings.Contains(got.Name+got.Why+got.Failed[0], secret) {
+		t.Errorf("the shard kept a secret: %+v", got)
+	}
+	if in := r.runnerVerifies[0].Shards[0]; in.Name != secret || in.Why != secret || in.Failed[0] != secret {
+		t.Errorf("the runner's own record was rewritten: %+v", in)
+	}
+}
+
+func TestStatusBuildLineRedactsAShardsName(t *testing.T) {
+	const secret = "shard_secret_value_1234"
+	r := buildStatusRun("", buildRec("abcdef1", true, true, verify.ShardResult{Name: secret, Ran: true, Why: "changed", Passed: true}))
+	r.addSecret(secret)
+	if got := r.buildPart(); strings.Contains(strings.ReplaceAll(got, "\\", ""), secret) || !strings.Contains(got, "REDACTED") {
+		t.Errorf("want the shard's name redacted: %q", got)
+	}
+}

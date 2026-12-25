@@ -12138,9 +12138,8 @@ repository.
 add and rm are the older door, and they change THIS MACHINE's own copy of the
 two IAM lists — terraform.operators and terraform.admins in this machine's own project config. They are what an installation
 with no Firebase budget backend has: there is no grants node there, so the two
-lists are the roles. On an installation that has a node, a member written here
-alone is dropped by that machine's next fugaro update, which says so; use grant
-and revoke.
+lists are the roles. Where the roles are in a node, updates read it and not
+these lists: add names the grant to run, and rm refuses, naming the revoke.
 
 Every member every subcommand writes is one person, written as user:<email>:
 domain:, group:, serviceAccount:, allUsers, allAuthenticatedUsers and
@@ -12189,7 +12188,10 @@ lists are what the next fugaro update applies: a config that predates a member
 another admin added would revoke that member. The refusal names the list
 that differs and the command that settles it (fugaro update).
 
-It prints an invite naming the project, the install line and the fact that the
+With a Firebase budget, updates read the roster instead of these lists: use
+fugaro user grant and fugaro user revoke there.
+
+Where these lists decide, it prints an invite naming the project, the install line and the fact that the
 repository's fugaro.yaml names the project, to paste wherever the person will
 read it: no email is sent.
 
@@ -12449,6 +12451,9 @@ refuse when they disagree with this machine's config, because this machine's
 lists are what the next fugaro update applies: a config that predates a member
 another admin added would revoke that member. The refusal names the list
 that differs and the command that settles it (fugaro update).
+
+With a Firebase budget, updates read the roster instead of these lists: use
+fugaro user grant and fugaro user revoke there.
 
 Run it in your own terminal, with your own credentials. A coding agent's
 session is refused.

@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
 
@@ -71,17 +72,11 @@ func removedRecord(t *testing.T, db *gcpfake.RTDB) []string {
 	return out
 }
 
-// TestUserRmRevokesAtOnce: taking a member off one of the installation's two
-// lists revokes their IAM grants on its own project at once — the red step,
-// which finds the grant still bound before the command does this — and records
-// the removal in the roster.
+// TestUserRmRevokesAtOnce: where the two lists are the roles, removing a member
+// takes their IAM grant away with the change.
 func TestUserRmRevokesAtOnce(t *testing.T) {
 	r := userRigFor(t, []string{revokeMember}, nil)
-	db := gcpfake.NewRTDB(t)
-	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 5, firebase_project: "+initProject+", rtdb_url: "+db.URL+" }\n")
-	r.save(t)
 	r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember, revokeOther}})
-	r.before = r.configNow(t)
 
 	out, _, err := userCommand(t, "rm", revokeMember, "--role", "operator")
 	if err != nil {
@@ -90,14 +85,62 @@ func TestUserRmRevokesAtOnce(t *testing.T) {
 	if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 1 || members[0] != revokeOther {
 		t.Errorf("the grant is still bound after user rm: %v", members)
 	}
-	if removed := removedRecord(t, db); len(removed) != 1 || removed[0] != revokeMember {
-		t.Errorf("the removal was not recorded in the roster: %v", removed)
+	if operators, _ := r.lists(t); len(operators) != 0 {
+		t.Errorf("the list still holds the member: %v", operators)
+	}
+}
+
+// TestUserRmRefusesWhereARosterDecides: the member's grant would stay in the
+// node and the next update would apply it, so rm changes nothing and names the
+// revoke. A database that is another installation's is no roster of this one, and
+// nothing is recorded in it.
+func TestUserRmRefusesWhereARosterDecides(t *testing.T) {
+	other := map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1}
+	for name, tc := range map[string]struct {
+		set     func(*gcpfake.RTDB)
+		refused bool
+	}{
+		"a roster":               {func(*gcpfake.RTDB) {}, true},
+		"one that refuses":       {func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) }, true},
+		"an outage":              {func(db *gcpfake.RTDB) { db.Close() }, true},
+		"another installation's": {func(db *gcpfake.RTDB) { db.Set(budget.PathMark, other) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := userRigFor(t, []string{revokeMember}, nil)
+			db := gcpfake.NewRTDB(t)
+			tc.set(db)
+			r.appendConfig(t, "budget: { mode: observe, per_run_usd: 5, firebase_project: "+initProject+", rtdb_url: "+db.URL+" }\n")
+			r.save(t)
+			r.before = r.configNow(t)
+			r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
+
+			out, _, err := userCommand(t, "rm", revokeMember, "--role", "operator")
+			if got := err != nil; got != tc.refused {
+				t.Fatalf("refused = %v, want %v: %v\n%s", got, tc.refused, err, out)
+			}
+			if removed := removedRecord(t, db); len(removed) != 0 {
+				t.Errorf("a removal was recorded: %v", removed)
+			}
+			if !tc.refused {
+				return
+			}
+			revoke := "`" + selfCommand() + " user revoke --config " + shellword.Quote(r.cfg) + " " + revokeMember + " --role operator --scope project`"
+			if !strings.Contains(err.Error(), revoke) {
+				t.Errorf("want %s named: %v", revoke, err)
+			}
+			if got := strings.Contains(err.Error(), "'s IAM by hand"); got != (name != "a roster") {
+				t.Errorf("the way out without a roster is named: %v: %v", got, err)
+			}
+			if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 1 {
+				t.Errorf("a refused rm changed the project's policy: %v", members)
+			}
+			r.unchanged(t)
+		})
 	}
 }
 
 // TestRoleChangeRevokesAtOnce: a revoke that leaves a member holding no grant
-// of the roster at all takes their IAM away at once and records the removal,
-// exactly as `user rm` does.
+// of the roster at all takes their IAM away at once and records the removal.
 func TestRoleChangeRevokesAtOnce(t *testing.T) {
 	r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, accesslib.RoleOperator, "project"))
 	userPairAs(t, revokeAdmin)
@@ -140,45 +183,64 @@ func TestOffboardRevokesAtOnce(t *testing.T) {
 	}
 }
 
-// TestPartialRevokeReRunConverges: a first run whose IAM half landed and whose
-// record write could not (the database is unreachable) leaves the grant gone;
-// running the same command again finishes the record and writes the list, so
-// the state converges.
+// TestPartialRevokeReRunConverges: a revoke whose IAM half landed and whose
+// record write was refused leaves the IAM gone and the grant in the node; the
+// same command again finishes both.
 func TestPartialRevokeReRunConverges(t *testing.T) {
-	r := userRigFor(t, []string{revokeMember}, nil)
-	db := gcpfake.NewRTDB(t)
-	dead := closedLoopbackURL(t)
-	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 5, firebase_project: "+initProject+", rtdb_url: "+dead+" }\n")
-	r.save(t)
+	r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, accesslib.RoleOperator, "project"))
+	userPairAs(t, revokeAdmin)
 	r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
-
-	if out, _, err := userCommand(t, "rm", revokeMember, "--role", "operator"); err == nil {
-		t.Fatalf("the first run was not refused by the unreachable roster:\n%s", out)
-	}
-	if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 0 {
-		t.Errorf("the IAM half did not land before the record failed: %v", members)
-	}
-	if removed := removedRecord(t, db); len(removed) != 0 {
-		t.Errorf("the failed run recorded a removal anyway: %v", removed)
-	}
-
-	// The database is reachable now: the same command converges.
-	now := strings.Replace(string(r.configNow(t)), dead, db.URL, 1)
-	if err := os.WriteFile(r.cfg, []byte(now), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, _, err := userCommand(t, "rm", revokeMember, "--role", "operator")
-	if err != nil {
-		t.Fatalf("the re-run did not converge: %v\n%s", err, out)
-	}
-	if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 0 {
-		t.Errorf("the re-run put the grant back: %v", members)
+	for _, denied := range []string{PathRemoved, ""} {
+		db.Deny(denied)
+		out, err := userPairRun(t, "revoke", revokeMember, "operator", "project")
+		if (err != nil) != (denied != "") {
+			t.Fatalf("with writes to %q denied: %v\n%s", denied, err, out)
+		}
+		if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 0 {
+			t.Errorf("the grant is still bound: %v", members)
+		}
+		if held := len(accessNode(t, db).Grants); held != 0 && denied == "" || held != 1 && denied != "" {
+			t.Errorf("with writes to %q denied the node holds %d grants", denied, held)
+		}
 	}
 	if removed := removedRecord(t, db); len(removed) != 1 || removed[0] != revokeMember {
 		t.Errorf("the re-run did not finish the record: %v", removed)
 	}
-	if operators, _ := r.lists(t); len(operators) != 0 {
-		t.Errorf("the re-run did not write the list: %v", operators)
+}
+
+// TestAProjectRevokeTakesIAMWhateverElseIsHeld: IAM follows the project role, so
+// revoking it takes the bindings at once although a repository role stays, and
+// revoking a repository role leaves the project role's bindings alone.
+func TestAProjectRevokeTakesIAMWhateverElseIsHeld(t *testing.T) {
+	const repo = "github/acme/api"
+	for _, tc := range []struct {
+		role  accesslib.Role
+		scope string
+		bound int
+	}{
+		{accesslib.RoleOperator, "project", 0},
+		{accesslib.RoleAdmin, "project", 0},
+		{accesslib.RoleViewer, "project", 1},
+		{accesslib.RoleOperator, repo, 1},
+	} {
+		t.Run(string(tc.role)+" at "+tc.scope, func(t *testing.T) {
+			other := repo
+			if tc.scope == repo {
+				other = "project"
+			}
+			r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, tc.role, tc.scope), userStored(t, revokeMember, accesslib.RoleOperator, other), userStored(t, revokeAdmin, accesslib.RoleAdmin, "project"))
+			userPairAs(t, revokeAdmin)
+			r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
+			if out, err := userPairRun(t, "revoke", revokeMember, string(tc.role), tc.scope); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != tc.bound {
+				t.Errorf("bound members %v, want %d", members, tc.bound)
+			}
+			if removed := removedRecord(t, db); len(removed) != 1-tc.bound {
+				t.Errorf("recorded removals %v, want %d", removed, 1-tc.bound)
+			}
+		})
 	}
 }
 
@@ -188,9 +250,6 @@ func TestPartialRevokeReRunConverges(t *testing.T) {
 // logging off it.
 func TestUserRmKeepsTheProjectsAuditConfigs(t *testing.T) {
 	r := userRigFor(t, []string{revokeMember}, nil)
-	db := gcpfake.NewRTDB(t)
-	r.appendConfig(t, "budget: { mode: observe, per_run_usd: 5, firebase_project: "+initProject+", rtdb_url: "+db.URL+" }\n")
-	r.save(t)
 	r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
 	r.crm.SetAuditConfigs(initProject, gcpfake.AuditConfig{Service: "allServices",
 		AuditLogConfigs: []gcpfake.AuditLogConfig{{LogType: "DATA_READ"}, {LogType: "DATA_WRITE"}}})

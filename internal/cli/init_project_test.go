@@ -1357,7 +1357,10 @@ func TestBillingLeftForTheAdminAndTheRerunResumes(t *testing.T) {
 	// budget answer, which no config member holds either (askBudget is asked on
 	// a resumed creation too, R8) — before the typed confirmations of the
 	// creation it resumes.
-	out, errOut, err = r.run(t, true, string(rigor.Critical)+"\n"+resumedBudget+"\n"+initProjectName+"\n"+initProjectName+"\n"+newProj+"\n", "--operator", "user:dev@example.com", "--admin", "user:dev@example.com")
+	out, errOut, err = r.run(t, true, string(rigor.Critical)+"\n"+resumedBudget+"\n"+initProjectName+"\n"+initProjectName+"\n"+newProj+"\n", "--operator", "user:dev@example.com", "--admin", "user:dev@example.com", "--admin", "user:other@example.com")
+	if n := strings.Count(screenOf(out), "access as admins: user:dev@example.com, user:other@example.com\n"); n != 1 {
+		t.Errorf("the resumed setup's screen names who else gets access %d times, want once:\n%s", n, screenOf(out))
+	}
 	all = refusalText(out, errOut, err)
 	if err != nil || strings.Contains(all, "already exists") {
 		t.Fatalf("the rerun after billing was linked did not complete: %v\n%s", err, all)

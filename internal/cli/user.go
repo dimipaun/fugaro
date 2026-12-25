@@ -233,9 +233,8 @@ repository.
 add and rm are the older door, and they change THIS MACHINE's own copy of the
 two IAM lists — ` + userListSource + `. They are what an installation
 with no Firebase budget backend has: there is no grants node there, so the two
-lists are the roles. On an installation that has a node, a member written here
-alone is dropped by that machine's next fugaro update, which says so; use grant
-and revoke.
+lists are the roles. Where the roles are in a node, updates read it and not
+these lists: add names the grant to run, and rm refuses, naming the revoke.
 
 Every member every subcommand writes is one person, written as user:<email>:
 domain:, group:, serviceAccount:, allUsers, allAuthenticatedUsers and
@@ -283,10 +282,13 @@ refuse when they disagree with this machine's config, because this machine's
 lists are what the next fugaro update applies: a config that predates a member
 another admin added would revoke that member. The refusal names the list
 that differs and the command that settles it (fugaro update).
+
+With a Firebase budget, updates read the roster instead of these lists: use
+fugaro user grant and fugaro user revoke there.
 `
 	if add {
 		long += `
-It prints an invite naming the project, the install line and the fact that the
+Where these lists decide, it prints an invite naming the project, the install line and the fact that the
 repository's fugaro.yaml names the project, to paste wherever the person will
 read it: no email is sent.
 `
@@ -480,19 +482,38 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	if err != nil {
 		return userErr("the project config %s: %v", safetext.Field(sel.Path), err)
 	}
-	outs, err := userOutputs(ctx, cmd, lc)
-	if err != nil {
-		return err
-	}
 	config := " --project " + shellword.Quote(onDisk.Name)
 	if p, err := localcfg.ProjectPath(os.Getenv, onDisk.Name); err != nil || p != sel.Path {
 		config = " --config " + shellword.Quote(sel.Path)
 	}
-	if err := userFresh(onDisk, outs, config, func() bool { return updateReadsRoster(ctx, lc) }); err != nil {
+	roster, unread := updateReadsRoster(ctx, lc)
+	if unread && !add {
+		return userErr("the roster is unreadable: remove %s from %s's IAM by hand, then run `%s user revoke%s %s --role %s --scope project` once it reads",
+			safetext.Field(who), safetext.Field(lc.GCPProject), selfCommand(), config, shellword.Quote(who), r)
+	}
+	if roster && !add {
+		// The grant would stay in the node, and the next update would apply it.
+		return userErr("nothing was written: updates read the roster, not this config. Run `%s user revoke%s %s --role %s --scope project`",
+			selfCommand(), config, shellword.Quote(who), r)
+	}
+	outs, err := userOutputs(ctx, cmd, lc)
+	if err != nil {
+		return err
+	}
+	if err := userFresh(onDisk, outs, config, func() bool { return roster }); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()
+	nameGrant := func() {
+		fmt.Fprintf(w, "%s is in this config, but updates read the roster: run `%s user grant%s %s --role %s --scope project`, which replaces their role there\n",
+			safetext.Field(who), selfCommand(), config, shellword.Quote(who), r)
+	}
 	if r.holds(who, onDisk) == add {
+		if roster {
+			// This config may still list someone revoked since the last update.
+			nameGrant()
+			return nil
+		}
 		// Nothing to do, and nothing is written: adding a member the list
 		// already holds must not reorder or duplicate it, and removing one it
 		// does not hold must not touch the file at all. The next fugaro
@@ -555,11 +576,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	if !add {
 		// The IAM half first, and before the file is written (DG5, D3454): the
 		// member loses the cloud access the lists grant them now rather than at
-		// the next fugaro update, and the removal is recorded in the roster for
-		// the grants on other projects this command cannot reach. A re-run after
-		// a failure between the two halves converges — the revoke is a removal,
-		// so the second run finds nothing left to take and goes on to write.
-		revoked, err := memberRevokeAtOnce(ctx, lc, nil, who)
+		// the next fugaro update. A re-run after a failure between the two halves
+		// converges — the revoke is a removal, so the second run finds nothing
+		// left to take and goes on to write. No roster records it: this line is
+		// reached only where there is none, or the database is another's.
+		revoked, err := revokeMemberGrants(ctx, lc, who)
 		if err != nil {
 			return err
 		}
@@ -572,6 +593,10 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	}
 	if !add {
 		fmt.Fprintf(w, "%s is no longer %s of %s; the change takes effect on the operator's next fugaro update: nothing was applied here, and no email is sent\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
+		return nil
+	}
+	if roster {
+		nameGrant()
 		return nil
 	}
 	fmt.Fprintf(w, "%s is now %s of %s\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
@@ -683,16 +708,18 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs, config strin
 // updateReadsRoster is whether fugaro update leaves this machine's people alone:
 // it reads them from the grants node, or, with the node out of reach, from the
 // installation. It reads neither for a database it does not take as its own.
-func updateReadsRoster(ctx context.Context, lc *localcfg.Config) bool {
+// unread is the second case, where no command can change the node either.
+func updateReadsRoster(ctx context.Context, lc *localcfg.Config) (reads, unread bool) {
 	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
-		return false
+		return false, false
 	}
 	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
 	if err != nil {
-		return true
+		return true, true
 	}
 	why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", "")
-	return why == "" || rosterOutage(err)
+	unread = rosterOutage(err)
+	return why == "" || unread, unread
 }
 
 // userKeepInstalled is the update that applies the lists the installation
