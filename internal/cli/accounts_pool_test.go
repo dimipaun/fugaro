@@ -124,7 +124,7 @@ func accountsPoolBlock(t *testing.T, path string) string {
 }
 
 // A member the command does not name stays, one already there is no error, and
-// the new one goes last (D5091).
+// the new one goes last (D5111).
 func TestPoolAddKeepsTheMembersItDoesNotName(t *testing.T) {
 	path := accountsPoolHome(t, "")
 	before := readFileString(t, path)

@@ -89,7 +89,7 @@ deleting it:
    `allow_data_to`: an absent one admits every repository), and a ceiling
    or anything else a comparison reads is not waived, except the account choice
    for the command that makes it (D2097). `accounts pool add` publishes every member and field
-   its command line states, already in the file or not, and keeps the node's other members (D5094);
+   its command line states, already in the file or not, and keeps the node's other members (D5114);
    `accounts pool set` publishes the list as written. A pool the node does not
    hold yet, already in the file, waits for `fugaro update` at a terminal. In a coding agent's
    session, and in `fugaro update` or `fugaro apply` with no terminal, nothing

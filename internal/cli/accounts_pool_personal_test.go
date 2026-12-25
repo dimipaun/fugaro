@@ -192,7 +192,7 @@ func TestAPersonCreatesTheirOwnPool(t *testing.T) {
 }
 
 // `pool add` keeps what the caller's own pool walks, `pool set` replaces it, and
-// both keep its rule (D5091).
+// both keep its rule (D5111).
 func TestPersonalPoolAddAndSet(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string

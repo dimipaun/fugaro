@@ -392,7 +392,7 @@ func TestNoTerminalPoolAddPublishesTheWaitingNamedMember(t *testing.T) {
 	}
 }
 
-// `pool add` publishes the node's own list plus the members it names (D5094):
+// `pool add` publishes the node's own list plus the members it names (D5114):
 // another one waiting in the file stays out, and one only the node has stays in.
 func TestNoTerminalPoolAddPublishesOnlyTheNamedMember(t *testing.T) {
 	const creds = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n  - { name: c, type: claude-oauth }\n"
@@ -412,6 +412,33 @@ func TestNoTerminalPoolAddPublishesOnlyTheNamedMember(t *testing.T) {
 			for block, v := range map[string]any{"craft_pools": got["craft_pools"], "model_routing.pools": routing["pools"]} {
 				if j := jsonText(v); !strings.Contains(j, `{"members":`+want+`,"name":"team","owner":"o@example.com"}`) {
 					t.Errorf("%s %s, want the members %s:\n%s", block, j, want, screen)
+				}
+			}
+		})
+	}
+}
+
+// Without --strategy the node's own stays, as the screen says, also where the
+// file did not hold the pool and its new entry states none.
+func TestNoTerminalPoolAddKeepsTheNodesStrategy(t *testing.T) {
+	const creds = "credentials:\n  - { name: a, type: claude-oauth }\n  - { name: b, type: claude-oauth }\n"
+	const pools = `[{"name":"team","members":["a"],"owner":"o@example.com","strategy":"round-robin"},{"name":"spare","members":["a","b"],"owner":"o@example.com"}]`
+	const node = `,"craft_credentials":[{"name":"a","type":"claude-oauth"},{"name":"b","type":"claude-oauth"}],"craft_pools":` + pools +
+		`,"model_routing":{"migrated_release":2,"entries":[{"match":"claude-*","chain":[{"kind":"pool","pool":"team"}]}],"pools":` + pools + `}`
+	for _, tc := range []struct {
+		name, plant, want string
+		args              []string
+	}{
+		{"the file does not hold the pool", "", "round-robin", nil},
+		{"the file states another", "pools:\n  - name: team\n    strategy: failover\n    owner: o@example.com\n    members:\n      - a\n", "round-robin", nil},
+		{"--strategy names it", "", "failover", []string{"--strategy", "failover"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, screen := noTerminalNode(t, node, creds+tc.plant, append([]string{"accounts", "pool", "add", "--shared", "team", "b"}, tc.args...)...)
+			routing, _ := got["model_routing"].(map[string]any)
+			for block, v := range map[string]any{"craft_pools": got["craft_pools"], "model_routing.pools": routing["pools"]} {
+				if j := jsonText(v); !strings.Contains(j, `"members":["a","b"]`) || !strings.Contains(j, `"strategy":"`+tc.want+`"`) {
+					t.Errorf("%s %s, want b added and the strategy %s:\n%s", block, j, tc.want, screen)
 				}
 			}
 		})

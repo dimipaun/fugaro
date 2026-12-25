@@ -88,8 +88,12 @@ installation on its absence.
 
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
-account. A key credential's provider-key--<provider> entry stays: the provider
+account or when the policy without it could not be published. A key credential's provider-key--<provider> entry stays: the provider
 is still declared.
+
+The account leaves every shared pool that lists it. A pool with other members
+keeps them, in their order; a pool it was the only member of is removed, and a
+craft whose access named that pool is cleared.
 
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret
@@ -169,7 +173,7 @@ type accountsRmPlan struct {
 	// Empty for a run that removes no typed entry.
 	pools []string
 	// kept is the pools that lose this entry and keep another member, each with
-	// the members it keeps (D5093). They stay declared, so they are in no record
+	// the members it keeps (D5113). They stay declared, so they are in no record
 	// and a craft whose access names one is left alone.
 	kept []config.Pool
 }
@@ -515,7 +519,7 @@ func accountsRmTyped(lc *localcfg.Config, name string) bool {
 // accountsRmPoolMember answers what this account's typed entry going away does
 // to the pools that list it: a pool it was the whole of goes with it, and one
 // that keeps another member loses every occurrence of it and keeps the order of
-// the rest (D5093). A pool left listing a member no block defines is the file
+// the rest (D5113). A pool left listing a member no block defines is the file
 // this config's own loader refuses. Whether the published table can do without
 // what goes is the publish's question (accountsRmPublishable).
 //
@@ -539,7 +543,7 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) (gone []string, kept
 // accountsRmPublishable refuses a removal whose publish would be refused, while
 // the bundle entry, the config and the secret are all still there: the delete
 // cannot be undone, so what the publish would say after it is asked first
-// (D5092). A node newer than the file is refused too, since that publish
+// (D5112). A node newer than the file is refused too, since that publish
 // re-seeds the file instead of publishing the removal.
 //
 // The pools only the node holds are asked about even where the publish passes:
@@ -551,6 +555,10 @@ func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg
 	switch {
 	case why != "":
 		return userErr("nothing was written: %s", why)
+	case err != nil && strandedToken(err) == name:
+		// Only the node types it, and `pool add` takes no member this config
+		// does not type.
+		return userErr("nothing was written: this config has no credentials entry for %s: run this from the config that does", pluginwire.Printable(name))
 	case err != nil:
 		return err
 	case unread != nil:

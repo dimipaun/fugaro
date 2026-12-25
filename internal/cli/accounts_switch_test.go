@@ -396,20 +396,22 @@ pools:
 // The command a pooled FROM is sent to replaces the list, so it is `pool set`,
 // and a pool of one is handed TO: a pool may not be empty.
 func TestAccountsSwitchNamesPoolSet(t *testing.T) {
-	for _, tc := range []struct{ members, want string }{
-		{"[team-cred, other-cred]", "`fugaro accounts pool set claude-pool --shared other-cred`"},
-		{"[team-cred]", "`fugaro accounts pool set claude-pool --shared team-b`"},
+	// With no routing table: one refuses to leave team-a in no pool.
+	accounts, _, _ := strings.Cut(poolCheckAccounts, "model_routing:")
+	for _, tc := range []struct{ members, want, left string }{
+		{"      - team-a\n      - team-c\n", "accounts pool set paid --shared team-c", "team-c"},
+		{"      - team-a\n", "accounts pool set paid --shared team-b", "team-b"},
 	} {
-		switchFixture(t, switchChoiceTail+`credentials:
-  - name: team-cred
-    type: claude-oauth
-  - name: other-cred
-    type: claude-oauth
-pools:
-  - name: claude-pool
-    members: `+tc.members+"\n")
-		if _, _, err := execute(t, "accounts", "switch", "team-cred", "team-b"); err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("members %s: got %v, want %s", tc.members, err, tc.want)
+		typed(t)
+		r := newAddRigWith(t, accounts+"pools:\n  - name: paid\n    owner: test@example.com\n    members:\n"+tc.members)
+		if _, _, err := execute(t, "accounts", "switch", "team-a", "team-b"); err == nil || !strings.Contains(err.Error(), "`fugaro "+tc.want+"`") {
+			t.Errorf("got %v, want %s", err, tc.want)
+		}
+		if out, errOut, err := execute(t, strings.Fields(tc.want)...); err != nil {
+			t.Errorf("fugaro %s: %v\n%s%s", tc.want, err, out, errOut)
+		}
+		if p, _ := accountsPoolOf(r.addLocal(t), "paid"); !slices.Equal(p.Members, []string{tc.left}) {
+			t.Errorf("fugaro %s left the members %v, want [%s]", tc.want, p.Members, tc.left)
 		}
 	}
 }
