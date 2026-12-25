@@ -2,10 +2,10 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
-**Status: nothing is implemented; no task is approved, and each needs the owner's explicit go.** Answers that shaped the plan:
-- D5070: the run stops at the first match; the agent is not asked to work around it (T3).
-- D5071: `environment` is its own class beside `preflight_failed` (T1).
-- D5072: the output counts only when the command wrote no test result (T2).
+**Status: nothing is implemented; the owner approved all 5 tasks on 2026-12-24.** Answers that shaped the plan:
+- D5080: the run stops at the first match; the agent is not asked to work around it (T3).
+- D5081: `environment` is its own class beside `preflight_failed` (T1).
+- D5082: the output counts only when the command wrote no test result (T2).
 
 ## Conventions
 
@@ -42,7 +42,7 @@ One slice. T1, T2 and T5 are inert until T3; T4 is useful alone.
 - Acceptance: `verify.Run` of any kind, sharded or not, sets `Record.NoDocker` when a command of it failed and matches one of R5's signatures by R3's rule. `NoDocker` is a pointer to the matched test's name, empty when the output matched instead; it is `json:"-"`. The match ignores case, holds across two writes of one stream (standard output and error are matched apart), and does not depend on the stored tail or on the caller's writer.
 - Files: `internal/verify/nodocker.go` (new: the signatures and the matching writer), `internal/verify/nodocker_test.go` (new), `internal/verify/junit.go` (match the `message` attribute and the body of every `failure` and `error` while decoding; `TestCase` keeps one `json:"-"` flag), `internal/verify/verify.go`, `internal/verify/shards.go` (`executeShards`, `runBuildShards`).
 - Interfaces: produces `Record.NoDocker *string`, used by T3.
-- Tests: `TestDockerMissingSignatures` (each one, and in other case), `TestDockerMissingNeedsAFailure`, `TestDockerMissingReadsOnlyFailedTests`, `TestDockerMissingTwoFailuresInOneCase` (the signature in the first), `TestDockerMissingBuildFailureBesideASkip` (an empty failed case and a signature in the output: no match), `TestDockerMissingNeedsAFreshFailure` (F22), `TestDockerMissingSkipBesideACompileError` (D5072: skipped and passed cases, a signature in the output, exit 1: no match), `TestDockerMissingInOutput` (no reports, past the first 1 MiB, before the last stored line, split across writes), `TestDockerMissingPerShard` (each shard with its own `reports`: one fails a plain test, another prints a signature and has no reports), `TestDockerMissingInBuildAndLint`, `TestDockerMissingAfterATimeout` (a failed case matches, the output alone does not), `TestDockerMissingIgnoresAConnectionRefused` (`Connection refused: localhost:4566`), `TestDockerMissingIsNotStored`.
+- Tests: `TestDockerMissingSignatures` (each one, and in other case), `TestDockerMissingNeedsAFailure`, `TestDockerMissingReadsOnlyFailedTests`, `TestDockerMissingTwoFailuresInOneCase` (the signature in the first), `TestDockerMissingBuildFailureBesideASkip` (an empty failed case and a signature in the output: no match), `TestDockerMissingNeedsAFreshFailure` (F22), `TestDockerMissingSkipBesideACompileError` (D5082: skipped and passed cases, a signature in the output, exit 1: no match), `TestDockerMissingInOutput` (no reports, past the first 1 MiB, before the last stored line, split across writes), `TestDockerMissingPerShard` (each shard with its own `reports`: one fails a plain test, another prints a signature and has no reports), `TestDockerMissingInBuildAndLint`, `TestDockerMissingAfterATimeout` (a failed case matches, the output alone does not), `TestDockerMissingIgnoresAConnectionRefused` (`Connection refused: localhost:4566`), `TestDockerMissingIsNotStored`.
 - Command: `go test ./internal/verify/ -run 'DockerMissing|ParseJUnit|Shard|ReadCases' -count=1`
 - Red step: `TestDockerMissingSignatures` finds `NoDocker` nil.
 - Depends on: none.
@@ -126,8 +126,8 @@ None: the release's `### For operators` stays "run `fugaro update`". Its Highlig
 
 ## Considered and declined
 
-- Telling the agent first and stopping at the second match (D5070).
-- One class shared with preflight (D5071).
+- Telling the agent first and stopping at the second match (D5080).
+- One class shared with preflight (D5081).
 - Matching a refused connection on LocalStack's port, a per-project pattern list, and an off switch (spec, "Not in scope").
 - Fixing two holes this found in today's code, each with its own issue: a dead sidecar under a skippable stage (#6719), and a queued pause that hides an ordinary failed stage (#6718). #6718 edits `pauseAtStageBoundary` too: it and T3 do not run at once.
 - Reading the whole output when a failed case has no text (F20).

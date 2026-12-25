@@ -48,15 +48,15 @@ One capability (one rule in the verify, one stop in the runner, one class): no c
 - **F23 Gap.** `serveVerify` gives an unfenced stage no socket (`agentFence`: no gateway, or a stage on an account of its own), `executeShards` runs every shard, and `verify.Run` returns an error and no record for a report it cannot parse → R8.
 - **F24 Gap.** A stage with no fence can time out on Docker before the runner's own verify sees it. The first failure is kept (`failWithClass`), so the class would stay `stage_timeout`, on which `Decide` launches a follow-up → R1.
 - **F25 Gap.** After the autofix's, the digest's and the commit-reports step's verify, `agentLoop` does more before the next stage: it can take queued messages, and `beforeReview` can record a governance halt → R1.
-- **F26 Gap.** By the spec's rule the whole output counts when no test failed. A Maven build whose one module skips its Docker tests, and says so, while another has a compile error would stop as `environment` → D5072.
+- **F26 Gap.** By the spec's rule the whole output counts when no test failed. A Maven build whose one module skips its Docker tests, and says so, while another has a compile error would stop as `environment` → D5082.
 
 ## Decisions
 
 | # | Question | Answer (owner, 2026-12-24) |
 | --- | --- | --- |
-| D5070 | Stop at the first match, or tell the agent and stop at the second? | **Stop at the first** (not the recommendation, which was the second). An agent told to work around it would do so in run after run, and nobody would fix the repository |
-| D5071 | One class for this and preflight, or two? | **Two** (not the recommendation, which was one): `environment` here, `preflight_failed` for the preflight check |
-| D5072 | When no test failed, when does the output count? | **Only when the command wrote no test result at all** (the recommendation; it narrows the spec's rule). A Docker failure that comes after some tests have reported is missed |
+| D5080 | Stop at the first match, or tell the agent and stop at the second? | **Stop at the first** (not the recommendation, which was the second). An agent told to work around it would do so in run after run, and nobody would fix the repository |
+| D5081 | One class for this and preflight, or two? | **Two** (not the recommendation, which was one): `environment` here, `preflight_failed` for the preflight check |
+| D5082 | When no test failed, when does the output count? | **Only when the command wrote no test result at all** (the recommendation; it narrows the spec's rule). A Docker failure that comes after some tests have reported is missed |
 
 ## Resolutions
 
@@ -72,7 +72,7 @@ Each has one defensible answer.
 - **R2 (F4).** Each run ends the way it ends today when it fails, the empty commit of a first run included. Only the class and the reason are new. In `rebaseStep`'s own verify the class is `environment` in place of `tests_failed`, and nothing is pushed.
 - **R3 (F5, F6, F7, F20, F21, F22, F26).** The match is made inside `internal/verify`, per command, for a command that itself failed: a non-zero exit, a timeout, or a failed case in the reports it just wrote.
   - If any case failed, only the failed cases' failure and error text counts, as the spec says.
-  - If the command wrote no test result at all, its whole output counts, matched as it streams, unless it timed out (D5072). That covers every build and lint. Each of the two streams has its own matcher.
+  - If the command wrote no test result at all, its whole output counts, matched as it streams, unless it timed out (D5082). That covers every build and lint. Each of the two streams has its own matcher.
   - If it wrote results and none failed, nothing counts.
   - The text is matched and dropped while the report is decoded, every `failure` and `error` of a case included. The record carries the answer in one in-memory field (`json:"-"`): matched or not, and the test's name.
 - **R4 (F8).** The stop needs only what the spec says: no `DOCKER_HOST` in the job's environment. On a person's machine a match still means Docker could not be reached. The prompt line also needs the run not to be a local invocation (`Deps.Local`).
