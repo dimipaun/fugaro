@@ -21,12 +21,13 @@ One capability, so no capability map.
 | F5 | Gap | Dropping a member can also break the table: a pool of provider keys can be left with no member that serves a model the table sends to it. Refusing kept pools hides this case today. | D5092 covers it |
 | F6 | Gap | `accounts pool rm --shared` has the same trap. **Reproduced**: the config is saved, the publish refuses, and `accounts rm` does not get out of it when the table names the pool. | D5092 |
 | F7 | Gap | With no terminal, a publish carries only the command's own edit, and `namedPool.into` copies the pool's **whole** local list to the node. For an `add`, that would also publish members waiting in the file and drop members only the node has. | D5094 |
-| F8 | Gap | `accounts switch` refuses an account in a pool and prints `accounts pool add` with the other members (`accountsSwitchRefusals`). Once `add` adds, that line does nothing. | It prints `pool set` |
+| F8 | Gap | `accounts switch` refuses an account in a pool and prints `accounts pool add` with the other members (`accountsSwitchRefusals`). Once `add` adds, that line does nothing. For a pool of one it already prints no member at all. | It prints `pool set` with the other members, or with TO for a pool of one |
 | F9 | Gap | The settings row `pools.*.members` prints `accounts pool add --shared <pool> <value>` as the way to set the list (`accountsPoolWriters`). | It names `pool set` |
 | F10 | Exists | The credentials service takes a person's whole pool on every write (`PersonalPoolRequest`). `accounts add` already reads it, adds a name and sends it back (`personalPoolWithMember`). | No service change |
 | F11 | Exists | A member list written on one line (`members: [a, b]`) is refused by `yamledit.UpsertSeqItemListByKey`. | `accounts rm` refuses it too, before it writes anything |
 | F12 | Exists | `accounts rm` refuses while a live run is served by the account. A run served by another member keeps going: the pool stays. | Nothing to add |
 | F13 | Exists | `accounts pool rm-member` removes a container contributed through the intake, not a config member. | Unchanged |
+| F14 | Gap | The publish refuses for more than the routing table. **Reproduced in review**: a project with no published node yet; a pool only the node holds, which still lists the removed account (`publishedCraftPools` keeps it); a node newer than this file (D854). In the first and the last the secret was already deleted. | D5092, amended |
 
 ## Decisions
 
@@ -34,7 +35,7 @@ One capability, so no capability map.
 | --- | --- | --- | --- |
 | D5090 | How is replacing the whole list spelled? | `pool add --replace`: no new command. Alternative: `pool set`, which reads better and costs a command | 2026-12-25, Dimi: `pool set`; not the recommendation |
 | D5091 | Do a person's own pools change too? | Yes: one command, one meaning. Alternative: shared only | 2026-12-25, Dimi: as recommended |
-| D5092 | Which commands check the publish's rules before they write? | `accounts rm`, `pool add` and `pool rm`. Alternatives: `accounts rm` alone, or none | 2026-12-25, Dimi: as recommended |
+| D5092 | Which commands check the publish's rules before they write? | `accounts rm`, `pool add` and `pool rm`. Alternatives: `accounts rm` alone, or none | 2026-12-25, Dimi: as recommended. **Amended after review**: the question spoke of the routing table; F14 shows the publish refuses for other reasons too, so the check is the publish's whole plan. The three commands and "nothing written or deleted" stand |
 
 ## Resolutions
 
@@ -44,13 +45,13 @@ One capability, so no capability map.
   - A pool that does not exist is refused, naming `pool add`. So is an empty list, naming `pool rm`.
   - An agent's session may run it with `--shared`, as it may run `pool add --shared`, and is refused for its own pools, as today.
 - **D5091, applied.** `accounts pool add NAME MEMBER...` appends the members the pool lacks, in the order given, and leaves the rest in place. One already there is not an error. One named twice on the command line is refused, as today. A new pool is created as today. `--allow-user` still states the whole list of people: the issue does not ask for that.
-- **D5092, applied.** One check, run on the config the command would write.
-  - It asks for the routing problems of the node the publish would build, through the publish's own code, so the two cannot disagree.
-  - `accounts rm` refuses on **any** problem, before the bundle entry goes: its publish would be refused after the delete.
-  - `pool add`, `pool set` and `pool rm` refuse only a problem the edit **introduces**. Otherwise a config with two problems could not be repaired one command at a time.
-  - With no published node, no table, or a node that cannot be read, the check passes and the publish answers as today (unknown is not a refusal).
-  - A token left in no pool: ``<name> would be in no pool: run `fugaro accounts rm <name>`, or add it to another pool first; nothing was written``. Any other problem: the check's own path and message, then ``fix the table with `fugaro routing set`; nothing was written``.
-- **D5094.** With no terminal, `pool add` publishes the node's list plus the members named on the command line, those already waiting in the file included. `pool set` publishes the list as written.
+- **D5092, applied.** One check: the policy stage's own plan (`policyMigrateStage.plan`), run on the config the command would write. It only reads, and it is what the publish runs a moment later, so the two cannot disagree.
+  - `accounts rm` asks it before the bundle entry goes, and refuses on any error it returns and on a node newer than this file (`policyMigration.generations`).
+  - `pool add`, `pool set` and `pool rm`, with `--shared`, refuse only when the config **before** the edit passes and the one after does not. Otherwise a config with two problems could not be repaired one command at a time.
+  - Where the stage would skip (no budget database, or one that is not this project's), the check passes: nothing will be published.
+  - The refusal is `nothing was written: ` and the stage's own reason, which names the fix for a token left in no pool ("put it in a pool"). `pool set` and `pool rm` add ``to drop the account itself, run `fugaro accounts rm NAME` ``. `accounts rm` does not: with two stranded tokens it would send the person round in a circle.
+  - For a pool only the node holds, `accounts rm` names the way out: ``pools.<pool> is published but not in this config: run `fugaro accounts pool add --shared <pool> <its members>` first``.
+- **D5094.** With no terminal, `pool add` publishes the node's list plus the members named on the command line, those already waiting in the file included. The node's list is the one read before the merge: `ownEdit` has already dropped a member only the node has by the time `into` runs. `pool set` publishes the list as written. A pool the file does not hold is new to this file, so at a terminal the file's list is published, as today.
 
 Every state has a way out: to retire a routed pool, point the table elsewhere (`fugaro routing set`), then `accounts rm` each token. The last one takes the pool with it.
 
@@ -61,8 +62,10 @@ None.
 ## Open items
 
 - O1. `accounts switch FROM TO` refuses while FROM is in a pool and says to take it out first. On a project with a routing table, that leaves FROM in no pool, which is refused unless another pool holds it. The switch had this problem before #6677. It needs its own issue.
+- O2. Confirm D5092 as amended.
+- O3. With no terminal, a publish that loosens can still be refused after `accounts rm` has deleted the token: that refusal is made at the publish's confirmation, not in its plan. It is so today. A person at a terminal is not affected, and an agent's session is refused the command.
 
 ## UNVERIFIED
 
-- U1. That no script of a user's relies on `pool add` replacing the list. The repository's own do not: `check631.sh` creates its pool, and `check629.sh` prints a line that is right only once `add` adds.
+- U1. That no script of a user's relies on `pool add` replacing the list. The repository's own do not: `check631.sh` creates its pool (its step on the refusal T1 removes is changed by T1), and `check629.sh` prints a line that is right only once `add` adds.
 - U2. O1 was read in the code, not run.
