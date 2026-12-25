@@ -162,15 +162,16 @@ type accountsRmPlan struct {
 	// a model of their own.
 	craftsGone []string
 	// pools is the pools this entry was the whole of: a pool whose every member
-	// is the typed entry this removal takes away. They go with it rather than
-	// being refused over, because a pool left listing a member no block defines
-	// is the file this config's own loader refuses (config.ValidatePools), and
-	// no command takes a member away from a pool — `accounts pool rm` removes
-	// the whole pool — so a refusal would send the owner to a hand edit of the
-	// very pool this removal has already emptied. They are recorded in
+	// is the typed entry this removal takes away. They go with it, because a
+	// pool left listing a member no block defines is the file this config's own
+	// loader refuses (config.ValidatePools). They are recorded in
 	// node_removals.pools, the record `accounts pool rm` writes for itself.
 	// Empty for a run that removes no typed entry.
 	pools []string
+	// kept is the pools that lose this entry and keep another member, each with
+	// the members it keeps (D5093). They stay declared, so they are in no record
+	// and a craft whose access names one is left alone.
+	kept []config.Pool
 }
 
 // runAccountsRm is the order spec §4 forces: everything that can refuse does,
@@ -288,6 +289,9 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if err := accountsRmInFlight(cmd.Context(), lc, plan.name); err != nil {
 		return err
 	}
+	if err := accountsRmPublishable(cmd.Context(), cmd, lc, sel.Path, next, plan); err != nil {
+		return err
+	}
 	// The bundle entry goes first: while the config still lists the account a
 	// failed run is safe to repeat, and the other order can orphan the entry.
 	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName, false); err != nil {
@@ -394,11 +398,8 @@ func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte
 	// credentials block by this removal is a credential whose secret and job are
 	// gone that a pool would still be admitted to list.
 	if plan.typed {
-		poolsGone, err := accountsRmPoolMember(lc, name)
-		if err != nil {
-			return accountsRmPlan{}, nil, nil, err
-		}
-		plan.pools = poolsGone
+		poolsGone, kept := accountsRmPoolMember(lc, name)
+		plan.pools, plan.kept = poolsGone, kept
 		// A craft's access is one value, so no craft names both this entry and a
 		// pool it empties: the two lists are appended rather than merged.
 		for _, pool := range poolsGone {
@@ -410,8 +411,15 @@ func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte
 			return accountsRmPlan{}, nil, nil, userErr("credentials.%s: %v", pluginwire.Printable(name), err)
 		}
 		next = n
-		// A pool this entry was the whole of goes on the same bytes, for the
-		// reason it is not refused over (accountsRmPoolMember).
+		for _, p := range kept {
+			n, err := yamledit.UpsertSeqItemListByKey(next, []string{"pools"}, "name", p.Name, "members", p.Members)
+			if err != nil {
+				return accountsRmPlan{}, nil, nil, userErr("nothing was written: pools.%s.members: %v", pluginwire.Printable(p.Name), err)
+			}
+			next = n
+		}
+		// A pool this entry was the whole of goes on the same bytes
+		// (accountsRmPoolMember).
 		for _, pool := range poolsGone {
 			n, err := yamledit.RemoveSeqItemByKeyWithOptions(next, []string{"pools"}, "name", pool,
 				yamledit.RemoveOptions{DropEmptyParents: true})
@@ -504,42 +512,48 @@ func accountsRmTyped(lc *localcfg.Config, name string) bool {
 }
 
 // accountsRmPoolMember answers what this account's typed entry going away does
-// to the pools that list it: a pool it was the whole of goes with it, and a
-// pool that keeps another member is the refusal. The entry goes with the
-// account, and a pool left listing a member no block defines is the file this
-// config's own loader refuses — the state the --type guard in `accounts add`
-// exists to keep out of the file. That same rule is why the emptied pool is not
-// refused over: the pool has no member left at all, and no command takes one
-// member away from a pool, so the refusal's remedy — a pool the owner names —
-// is the hand edit this command can make itself.
+// to the pools that list it: a pool it was the whole of goes with it, and one
+// that keeps another member loses every occurrence of it and keeps the order of
+// the rest (D5093). A pool left listing a member no block defines is the file
+// this config's own loader refuses. Whether the published table can do without
+// what goes is the publish's question (accountsRmPublishable).
 //
-// The refusal is reserved for a pool that still holds a member, where the
-// remedy it names is a command the owner can run — `accounts pool add` for the
-// member the pool should keep instead, or `accounts pool rm` for a pool that
-// should go whole — which is what makes it worth printing.
-//
-// A craft's access is not refused here: the removal takes the entry away and
-// an access left naming it is a craft whose next call is refused, so the key
-// goes with the entry and the craft's own block stays (craftsNaming).
-func accountsRmPoolMember(lc *localcfg.Config, name string) ([]string, error) {
-	var gone, keeps []string
+// A craft's access that names the entry goes with it, and the craft's own block
+// stays (craftsNaming).
+func accountsRmPoolMember(lc *localcfg.Config, name string) (gone []string, kept []config.Pool) {
 	for _, p := range lc.Pools {
 		if !slices.Contains(p.Members, name) {
 			continue
 		}
-		// A member written twice still leaves the pool with none, so the test is
-		// whether any member survives rather than how many the list has.
-		if slices.ContainsFunc(p.Members, func(m string) bool { return m != name }) {
-			keeps = append(keeps, "pools."+pluginwire.Printable(p.Name)+".members")
+		p.Members = slices.DeleteFunc(slices.Clone(p.Members), func(m string) bool { return m == name })
+		if len(p.Members) == 0 {
+			gone = append(gone, p.Name)
 			continue
 		}
-		gone = append(gone, p.Name)
+		kept = append(kept, p)
 	}
-	if len(keeps) > 0 {
-		return nil, userErr("credentials.%s is still a member of %s, so removing the account would leave the pool with a member no block defines: run `fugaro accounts pool add --shared` for the member that pool should keep, or `fugaro accounts pool rm --shared` for the pool, and run this again; nothing was written",
-			pluginwire.Printable(name), strings.Join(keeps, " and "))
+	return gone, kept
+}
+
+// accountsRmPublishable refuses a removal whose publish would be refused, while
+// the bundle entry, the config and the secret are all still there: the delete
+// cannot be undone, so what the publish would say after it is asked first
+// (D5092). A node newer than the file is refused too, since that publish
+// re-seeds the file instead of publishing the removal.
+func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, next []byte, plan accountsRmPlan) error {
+	newer, err := publishRefusal(ctx, cmd, path, next)
+	if err == nil && !newer {
+		return nil
 	}
-	return gone, nil
+	if plan.typed {
+		if nerr := nodeOnlyPoolRefusal(ctx, lc, plan.name); nerr != nil {
+			return nerr
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return userErr("nothing was written: the published policy is newer than this config: run `fugaro update` first")
 }
 
 // craftsNaming is the crafts whose access names this credential or pool, in
@@ -1035,6 +1049,10 @@ func accountsRmWhat(plan accountsRmPlan) string {
 		if len(plan.crafts) > 0 {
 			parts = append(parts, fmt.Sprintf("clear %s, which named that entry and would have nothing to spend without it",
 				craftAccessKeys(plan.crafts)))
+		}
+		for _, p := range plan.kept {
+			parts = append(parts, fmt.Sprintf("remove %s from pools.%s.members (keeps %s)",
+				pluginwire.Printable(plan.name), pluginwire.Printable(p.Name), strings.Join(p.Members, ", ")))
 		}
 		if len(plan.pools) > 0 {
 			parts = append(parts, fmt.Sprintf("remove %s (the entry was every member) and record them in node_removals.pools, so the publish takes them off the node instead of leaving them served",

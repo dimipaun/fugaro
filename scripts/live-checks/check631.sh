@@ -52,12 +52,10 @@
 #     the credentials service's own audit line for that run — the credential's
 #     NAME, never a value;
 #   * **`fugaro accounts rm` and the pool that listed it**: the acceptance's
-#     last clause, read as this build has it. This build refuses `accounts rm`
-#     while a pool lists the credential, naming `fugaro accounts pool rm` — so
-#     the check measures the refusal, then the pool's removal, then that
-#     `accounts rm` succeeds and `fugaro accounts ls` no longer names it, and
-#     says in its own row that the acceptance's "clearing a pool that listed it"
-#     is this build's two steps rather than one.
+#     last clause. The pool has the credential as its only member, so one
+#     `accounts rm` takes both; the check then reads `fugaro accounts pool ls`
+#     and `fugaro accounts ls` to see that neither is named. A pool the removal
+#     left behind is a finding, and is cleared with `fugaro accounts pool rm`.
 #
 # Nothing here reads a credential value out of the installation: names, types,
 # paths, prompts, statuses and reason words only. This check holds no value of
@@ -211,6 +209,7 @@ DECLARED_BEFORE=no
 ANTHROPIC_DECLARED=no
 OPENROUTER_DECLARED=no
 POOL_WRITTEN=no
+ANTHROPIC_REMOVED=no
 ACCESS_TAKEN=no
 PUBLISHED=no
 RUN_ID=""
@@ -1599,16 +1598,16 @@ step_unwiring() {
   fact unwiring PASS "the craft ${CRAFT}'s access is back to ${PREV_ACCESS} and the policy node of ${INSTALLATION} was published again from that config, so no run reads the check's own pool ${POOL} any more: the two writes the wiring row made are unwound"
 }
 
-# step_rm_refusal: the acceptance's "fugaro accounts rm clearing a pool that
-# listed it", read as this build has it — the removal is refused while the pool
-# lists the credential, and the sentence names the command that clears it.
-step_rm_refusal() {
+# step_rm_pool: the acceptance's "fugaro accounts rm clearing a pool that listed
+# it": the check's own pool has the credential as its only member, so the one
+# removal takes both.
+step_rm_pool() {
   if [ "$ANTHROPIC_DECLARED" != yes ]; then
-    unmeasured rm-refusal "the credential was not declared (its row above says why), so there is nothing to remove"
+    unmeasured rm-pool "the credential was not declared (its row above says why), so there is nothing to remove"
     return 0
   fi
   if [ "$POOL_WRITTEN" != yes ]; then
-    unmeasured rm-refusal "the check's own pool was not written (the wiring row above says why), so this build's refusal — a removal is refused while a pool lists the credential — has no pool to be refused over"
+    unmeasured rm-pool "the check's own pool was not written (the wiring row above says why), so there is no pool for the removal to clear"
     return 0
   fi
   say "removing the credential while the pool lists it: fugaro accounts rm ${ANTHROPIC}"
@@ -1616,49 +1615,53 @@ step_rm_refusal() {
   local out
   out=$(cat "$SCRATCH/rm.out" "$SCRATCH/rm.err" 2>/dev/null | tr -s ' ' || true)
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
-    unmeasured rm-refusal "fugaro accounts rm ${ANTHROPIC} did not finish inside ${CLI_TIMEOUT}s and was ended: what it printed is in $SCRATCH/rm.out and $SCRATCH/rm.err"
+    unmeasured rm-pool "fugaro accounts rm ${ANTHROPIC} did not finish inside ${CLI_TIMEOUT}s and was ended: what it printed is in $SCRATCH/rm.out and $SCRATCH/rm.err"
     return 0
   fi
-  if [ "$BOUNDED_STATUS" = 0 ]; then
-    fact rm-refusal FAIL "fugaro accounts rm ${ANTHROPIC} exited 0 while the pool ${POOL} listed it: the acceptance's clause is that the removal and the pool that listed the credential are reconciled, and this build's own rule is that the removal is refused, naming the pool and the command that clears it. Its own words are in $SCRATCH/rm.out"
+  if [ "$BOUNDED_STATUS" != 0 ]; then
+    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited ${BOUNDED_STATUS} while the pool ${POOL} listed it: '${out}'. The removal takes the credential out of its pools, and this pool had no other member and no route names it"
     return 0
   fi
-  case "$out" in
-  *"is still a member of"*)
-    case "$out" in
-    *"accounts pool rm"*)
-      fact rm-refusal PASS "fugaro accounts rm ${ANTHROPIC} exited ${BOUNDED_STATUS} while the pool ${POOL} listed it, and its sentence names the pool and the step that clears it: '${out}' — this build reconciles the two by refusing the removal and naming 'fugaro accounts pool rm', which the row below runs. The acceptance's own words ('clearing a pool that listed it') name a removal that does this in one step, and it is this build's two"
-      ;;
-    *)
-      fact rm-refusal FAIL "fugaro accounts rm ${ANTHROPIC} was refused (exit ${BOUNDED_STATUS}) and its sentence names no step that clears it: '${out}'. The acceptance's clause is that the two are reconciled, and a refusal whose reader is given no next step leaves the credential and the pool in the state they were already in"
-      ;;
-    esac
-    ;;
-  *)
-    fact rm-refusal FAIL "fugaro accounts rm ${ANTHROPIC} exited ${BOUNDED_STATUS} while the pool ${POOL} listed it, and its own words are not this build's refusal over a pool that lists the credential: '${out}'. Nothing was removed, and the check will not remove anything it cannot account for"
-    ;;
-  esac
-}
-
-# step_rm_clears: the pool's removal, and then the credential's — the two steps
-# this build's reconciliation takes.
-step_rm_clears() {
-  if [ "$POOL_WRITTEN" != yes ] || [ "$ANTHROPIC_DECLARED" != yes ]; then
-    unmeasured rm-clears "there is no pool and credential pair to reconcile (the rows above say why)"
-    return 0
-  fi
-  say "clearing the pool: fugaro accounts pool rm ${POOL}"
-  run_bounded "$CLI_TIMEOUT" pool-rm "$SANDBOX" "$FUGARO_BIN" accounts pool rm "$POOL"
+  ANTHROPIC_REMOVED=yes
+  local pflag=()
+  [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
+  run_bounded "$CLI_TIMEOUT" pools-after "$SANDBOX" "$FUGARO_BIN" accounts pool ls ${pflag[@]+"${pflag[@]}"}
   if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured rm-clears "fugaro accounts pool rm ${POOL} did not remove the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): the pool that lists the credential is still the one the removal is refused over. Its own words are in $SCRATCH/pool-rm.err — remove it yourself with that command, then the two credentials with 'fugaro accounts rm'"
+    unmeasured rm-pool "fugaro accounts rm ${ANTHROPIC} succeeded, and fugaro accounts pool ls did not answer (exit ${BOUNDED_STATUS}), so whether the pool ${POOL} went with it is not known"
+    return 0
+  fi
+  if awk -v p="$POOL" 'NR > 2 && $1 == p { found = 1 } END { exit !found }' "$SCRATCH/pools-after.out"; then
+    fact rm-pool FAIL "fugaro accounts rm ${ANTHROPIC} exited 0 and the pool ${POOL}, whose only member it was, is still declared: a pool goes with its last member"
     return 0
   fi
   POOL_WRITTEN=no
-  say "removing the credential: fugaro accounts rm ${ANTHROPIC}"
-  run_bounded "$CLI_TIMEOUT" rm-after "$SANDBOX" "$FUGARO_BIN" accounts rm "$ANTHROPIC"
-  if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-    unmeasured rm-clears "fugaro accounts rm ${ANTHROPIC} did not remove the credential once the pool ${POOL} was gone (exit ${BOUNDED_STATUS}): its own words are in $SCRATCH/rm-after.err"
+  fact rm-pool PASS "fugaro accounts rm ${ANTHROPIC} removed the credential and the pool ${POOL}, whose only member it was, in one step: fugaro accounts pool ls no longer names the pool"
+}
+
+# step_rm_clears: a pool the removal left behind is cleared first, then the
+# second credential goes and the listing is read back.
+step_rm_clears() {
+  if [ "$ANTHROPIC_DECLARED" != yes ]; then
+    unmeasured rm-clears "the credential was not declared (its row above says why), so there is nothing to clear"
     return 0
+  fi
+  if [ "$POOL_WRITTEN" = yes ]; then
+    say "clearing the pool the removal left: fugaro accounts pool rm ${POOL}"
+    run_bounded "$CLI_TIMEOUT" pool-rm "$SANDBOX" "$FUGARO_BIN" accounts pool rm "$POOL"
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      unmeasured rm-clears "fugaro accounts pool rm ${POOL} did not remove the pool in ${SANDBOX} (exit ${BOUNDED_STATUS}): its own words are in $SCRATCH/pool-rm.err — remove it yourself with that command, then the two credentials with 'fugaro accounts rm'"
+      return 0
+    fi
+    POOL_WRITTEN=no
+  fi
+  if [ "$ANTHROPIC_REMOVED" != yes ]; then
+    say "removing the credential: fugaro accounts rm ${ANTHROPIC}"
+    run_bounded "$CLI_TIMEOUT" rm-after "$SANDBOX" "$FUGARO_BIN" accounts rm "$ANTHROPIC"
+    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      unmeasured rm-clears "fugaro accounts rm ${ANTHROPIC} did not remove the credential once the pool ${POOL} was gone (exit ${BOUNDED_STATUS}): its own words are in $SCRATCH/rm-after.err"
+      return 0
+    fi
+    ANTHROPIC_REMOVED=yes
   fi
   local pflag=()
   [ -z "$PROJECT_ARG" ] || pflag=(--project "$PROJECT_ARG")
@@ -1667,7 +1670,7 @@ step_rm_clears() {
     say "removing the second credential: fugaro accounts rm ${OPENROUTER}"
     run_bounded "$CLI_TIMEOUT" rm-openrouter "$SANDBOX" "$FUGARO_BIN" accounts rm "$OPENROUTER"
     if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      fact rm-clears FAIL "fugaro accounts pool rm ${POOL} and fugaro accounts rm ${ANTHROPIC} both succeeded, and fugaro accounts rm ${OPENROUTER} exited ${BOUNDED_STATUS}: the second credential this check declared is still in ${INSTALLATION}'s config. Its own words are in $SCRATCH/rm-openrouter.err — remove it yourself with that command"
+      fact rm-clears FAIL "the pool ${POOL} and the credential ${ANTHROPIC} are gone, and fugaro accounts rm ${OPENROUTER} exited ${BOUNDED_STATUS}: the second credential this check declared is still in ${INSTALLATION}'s config. Its own words are in $SCRATCH/rm-openrouter.err — remove it yourself with that command"
       return 0
     fi
     openrouter_note="the OpenRouter credential is removed too"
@@ -1685,7 +1688,7 @@ step_rm_clears() {
     return 0
   fi
   REMOVED=yes
-  fact rm-clears PASS "fugaro accounts pool rm ${POOL} cleared the pool that listed ${ANTHROPIC}, fugaro accounts rm then removed it, ${openrouter_note}, and fugaro accounts ls --json names neither in ${INSTALLATION}: the acceptance's clause — the removal and the pool that listed the credential — is settled by these two steps in this build, and the refusal the row above read is the first of them"
+  fact rm-clears PASS "the pool ${POOL} and the credential ${ANTHROPIC} are gone, ${openrouter_note}, and fugaro accounts ls --json names neither in ${INSTALLATION}"
 }
 
 restore() {
@@ -1768,8 +1771,8 @@ plan() {
   say "  [write] fugaro project policy publish — the node the run's access half is read from"
   say "  [network, BILLABLE] fugaro run --repo ${SANDBOX}${RECIPE:+ --recipe ${RECIPE}} --json \"${TASK}\" — one sandbox run, followed to its end"
   say "  [read] gcloud storage cat gs://fugaro-runs-<gcp-project>/runs/<slug>/<run>/result.json and gcloud logging read (credsvc: audit for the run)"
-  say "  [write] fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS:-<the access it had>}, fugaro project policy publish, fugaro accounts pool rm ${POOL}, fugaro accounts rm ${ANTHROPIC} and fugaro accounts rm ${OPENROUTER} — the unwinding"
-  for key in installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-refusal rm-clears; do
+  say "  [write] fugaro accounts craft set ${CRAFT} --access ${PREV_ACCESS:-<the access it had>}, fugaro project policy publish, fugaro accounts rm ${ANTHROPIC} (and fugaro accounts pool rm ${POOL} if it leaves the pool) and fugaro accounts rm ${OPENROUTER} — the unwinding"
+  for key in installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-pool rm-clears; do
     fact "$key" INFO "planned: only a real run with your own two declarations at your terminal measures this row; --dry-run did not"
   done
   fact dry-run PASS "the plan was printed and nothing was run: no credential, no pool, no publish, no run and no read"
@@ -1778,7 +1781,7 @@ plan() {
 BLOCK_KEYS=(fugaro-version xtrace agent-session belong installation declaration
   agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed
   no-file no-history serving-path wiring publish run-launched
-  terminal record served-by unwiring rm-refusal rm-clears restore
+  terminal record served-by unwiring rm-pool rm-clears restore
   scratch-removed)
 
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
@@ -2000,7 +2003,7 @@ main() {
   step_record
   step_served_by
   step_unwiring
-  step_rm_refusal
+  step_rm_pool
   step_rm_clears
 }
 
