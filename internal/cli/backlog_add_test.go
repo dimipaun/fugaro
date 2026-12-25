@@ -166,6 +166,32 @@ func TestBacklogAddAllocatesTheDaysNextID(t *testing.T) {
 	}
 }
 
+// TestBacklogAddAfterTheDaysItemIsArchivedStoresTheNewOne: an archived item's id
+// is taken, or the write drops the new item and the command still says "queued".
+func TestBacklogAddAfterTheDaysItemIsArchivedStoresTheNewOne(t *testing.T) {
+	isolateState(t)
+	f := newOrchestratorFixture(t)
+	if _, _, err := execute(t, addArgs()...); err != nil {
+		t.Fatal(err)
+	}
+	first := addDay + "-01"
+	path := patchFile(t, patchDoc(t, storedBacklogState(t, f).Rev,
+		orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: first, Reason: "merged"}},
+		orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: first, Outcome: "merged"}}))
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "--backlog", "-f", path); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	const title = "Hotfix left the migration unrun"
+	out, _, err := execute(t, addArgs("--title", title)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := addDay + "-02"
+	if w, ok := storedBacklogState(t, f).Item(want); !ok || w.Title != title || !strings.Contains(out, want) {
+		t.Errorf("the node carries %+v (found: %v) and the command printed %q, want %s stored", w, ok, out, want)
+	}
+}
+
 // TestBacklogAddBriefFileCarriesTheBrief: --brief-file's contents are the brief
 // the run is launched with, which is what makes a filed item more than its
 // title; without the flag the title is the brief.
