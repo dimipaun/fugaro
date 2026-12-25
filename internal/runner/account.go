@@ -56,7 +56,11 @@ func (r *run) agentAccount() (title, summary, account string) {
 	parts := []string{text}
 	if name == prFile {
 		first, body, _ := strings.Cut(strings.TrimSpace(text), "\n")
-		title = strings.TrimSpace(strings.TrimLeft(first, "# "))
+		if isTaskHeading(first) {
+			body = text // it has no title line
+		} else {
+			title = strings.TrimSpace(strings.TrimLeft(first, "# "))
+		}
 		var rest string
 		summary, rest = splitTaskSummary(body)
 		summary = r.redact(summary) // again: the cleaning can join a secret, as scrubbing can below

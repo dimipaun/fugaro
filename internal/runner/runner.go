@@ -8596,7 +8596,9 @@ func (r *run) settlePR(ctx context.Context, pr gitprov.PR, ready bool, reason st
 		err = r.settleWith(ctx, pr.Number, section)
 	}
 	if errors.Is(err, gitprov.ErrPRNotOpen) {
-		return nil, true
+		// With early_draft off a first run has only just created it, so its
+		// work is delivered and its outcome stands.
+		return notes, r.follow != nil || r.cfg.Git.PR.EarlyDraftOn()
 	} else if err != nil {
 		r.d.Log.Warn("updating the pull request status failed", "pr", pr.Number, "err", r.redact(err.Error()))
 		notes = append(notes, "the pull request description could not be updated; its status section may be out of date")
