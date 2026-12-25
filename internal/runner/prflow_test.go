@@ -229,10 +229,10 @@ func TestOpensDraftAfterTheFirstStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seen != 1 || !draft || len(reviewers) != 0 || saved == nil || saved.Number != 1 || saved.Desc == "" || saved.StatusAt == nil {
+	if seen != 1 || !draft || len(reviewers) != 0 || saved == nil || saved.Number != 1 || saved.TitleDigest == "" || saved.StatusAt == nil {
 		t.Fatalf("at the review stage: PRs=%d draft=%v reviewers=%v saved=%+v", seen, draft, reviewers, saved)
 	}
-	if !strings.Contains(body, statusBegin) || !strings.Contains(body, "**Running: work in progress, not verified**") || !strings.HasPrefix(body, "Adds feature.txt.") {
+	if !strings.Contains(body, statusBegin) || !strings.Contains(body, "**Running: work in progress, not verified**") || !strings.HasPrefix(body, described(linkedTask, pendingLine)) {
 		t.Fatalf("early body:\n%s", body)
 	}
 	if rec.Status != runstore.StatusSucceeded || rec.Outcome != runstore.OutcomeReady || rec.PR.Number != 1 {
@@ -256,7 +256,7 @@ func TestOpensDraftAfterTheFirstStage(t *testing.T) {
 	if pr.Draft || !slices.Equal(pr.Reviewers, []string{"octocat"}) || !slices.Equal(pr.Labels, []string{"fugaro"}) {
 		t.Fatalf("final PR = %+v", pr)
 	}
-	if !strings.Contains(pr.Body, "**Ready for review**") || strings.Count(pr.Body, statusBegin) != 1 || !strings.HasPrefix(pr.Body, "Adds feature.txt.") {
+	if !strings.Contains(pr.Body, "**Ready for review**") || strings.Count(pr.Body, statusBegin) != 1 || !strings.HasPrefix(pr.Body, described(linkedTask, "Adds feature.txt.")) {
 		t.Fatalf("final body:\n%s", pr.Body)
 	}
 	if pr.Title != "Add feature" {
@@ -562,7 +562,7 @@ func TestThreeFailuresStopUpdates(t *testing.T) {
 	clk := newClock()
 	h := prHarness(t, prCfg(t, 4, ""))
 	h.deps.Now = clk.Now
-	h.provider.FailUpdatePR = 3
+	h.provider.FailUpdatePR = 4 // the brief's link, then three boundaries
 	rec, err := h.run(t, afterStep(clk, implement("feature")),
 		afterStep(clk, review("changes", 1)), afterStep(clk, fixVerified),
 		afterStep(clk, review("changes", 1)), afterStep(clk, fixVerified),
@@ -571,10 +571,10 @@ func TestThreeFailuresStopUpdates(t *testing.T) {
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// Three boundary updates failed; the other three boundaries were skipped;
+	// The brief's link and three boundary updates failed; the other three boundaries were skipped;
 	// finalize wrote once more, and that one succeeded.
-	if n := count(ops(h), "UpdatePR", ""); n != 4 {
-		t.Fatalf("%d UpdatePR calls, want 3 failing boundary updates and finalize's: %q", n, ops(h))
+	if n := count(ops(h), "UpdatePR", ""); n != 5 {
+		t.Fatalf("%d UpdatePR calls, want the link's, 3 failing boundary updates and finalize's: %q", n, ops(h))
 	}
 	if !strings.Contains(onlyPR(t, h.provider).Body, "**Ready for review**") {
 		t.Fatalf("finalize did not write the final section:\n%s", onlyPR(t, h.provider).Body)
@@ -587,7 +587,7 @@ func TestSuccessResetsFailureCount(t *testing.T) {
 	clk := newClock()
 	h := prHarness(t, prCfg(t, 4, ""))
 	h.deps.Now = clk.Now
-	h.provider.FailUpdatePR = 2
+	h.provider.FailUpdatePR = 3 // the brief's link, then two boundaries
 	steps := []step{afterStep(clk, implement("feature")),
 		afterStep(clk, review("changes", 1)), afterStep(clk, fixVerified),
 		afterStep(clk, review("changes", 1)), afterStep(clk, fixVerified),
@@ -596,9 +596,9 @@ func TestSuccessResetsFailureCount(t *testing.T) {
 	if rec, err := h.run(t, steps...); err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	// Six boundaries (two failed, four written) and finalize's.
-	if n := count(ops(h), "UpdatePR", ""); n != 7 {
-		t.Fatalf("%d UpdatePR calls, want 7: %q", n, ops(h))
+	// The brief's link, six boundaries (two failed, four written) and finalize's.
+	if n := count(ops(h), "UpdatePR", ""); n != 8 {
+		t.Fatalf("%d UpdatePR calls, want 8: %q", n, ops(h))
 	}
 }
 
@@ -612,8 +612,8 @@ func TestCoalescesWithin20s(t *testing.T) {
 	if rec, err := h.run(t, steps...); err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if n := count(ops(h), "UpdatePR", ""); n != 1 {
-		t.Fatalf("%d UpdatePR calls, want only finalize's: %q", n, ops(h))
+	if n := count(ops(h), "UpdatePR", ""); n != 2 {
+		t.Fatalf("%d UpdatePR calls, want only the brief's link and finalize's: %q", n, ops(h))
 	}
 	// One boundary after 25 seconds writes.
 	clk2 := newClock()
@@ -623,13 +623,14 @@ func TestCoalescesWithin20s(t *testing.T) {
 	if rec, err := h2.run(t, steps...); err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if n := count(ops(h2), "UpdatePR", ""); n != 2 {
-		t.Fatalf("%d UpdatePR calls, want the boundary after 25s (the later ones coalesced) and finalize's: %q", n, ops(h2))
+	if n := count(ops(h2), "UpdatePR", ""); n != 3 {
+		t.Fatalf("%d UpdatePR calls, want the brief's link, the boundary after 25s (the later ones coalesced) and finalize's: %q", n, ops(h2))
 	}
 }
 
 // TestHumanEditOutsideMarkersKept: a person's edit of the description survives
-// the status updates and finalize; only the section changes.
+// the status updates while the run works, and finalize writes the account over
+// it (docs/pr-description).
 func TestHumanEditOutsideMarkersKept(t *testing.T) {
 	clk := newClock()
 	h := prHarness(t, prCfg(t, 2, ""))
@@ -639,19 +640,24 @@ func TestHumanEditOutsideMarkersKept(t *testing.T) {
 		pr.Body = "Reviewer note: please look at the cache.\n\n" + pr.Body[strings.Index(pr.Body, statusBegin):]
 		return review("changes", 1)(t, ctx, req)
 	})
-	rec, err := h.run(t, implement("feature"), edit, fixVerified, review("ship", 0))
+	var during string
+	rec, err := h.run(t, implement("feature"), edit, afterStep(clk, fixVerified), probe(func(t *testing.T) { during = onlyPR(t, h.provider).Body }, review("ship", 0)))
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
+	if !strings.HasPrefix(during, "Reviewer note: please look at the cache.\n\n"+statusBegin) || !strings.Contains(during, "after stage `fix`") {
+		t.Fatalf("body while the run works:\n%s", during)
+	}
 	body := onlyPR(t, h.provider).Body
-	if !strings.HasPrefix(body, "Reviewer note: please look at the cache.\n\n"+statusBegin) || strings.Contains(body, "Adds feature.txt.") || !strings.Contains(body, "**Ready for review**") {
+	if !strings.HasPrefix(body, described(linkedTask, "Adds feature.txt.")) || !strings.Contains(body, "**Ready for review**") {
 		t.Fatalf("body:\n%s", body)
 	}
 }
 
 // TestEarlyDraftFalseKeepsFinalizeOnly: the old flow. Nothing is pushed or
 // opened before finalize, the PR is created once with the description from
-// pr.md and no status section, and reviewers come with it. Checkpoints are
+// pr.md and no status section, and reviewers come with it; one more write
+// links the brief, whose comment needs the PR to exist. Checkpoints are
 // off too, so no mid-run push at all; TestEarlyDraftFalseCheckpointsWithoutPR
 // covers early_draft false with checkpoints on.
 func TestEarlyDraftFalseKeepsFinalizeOnly(t *testing.T) {
@@ -664,15 +670,15 @@ func TestEarlyDraftFalseKeepsFinalizeOnly(t *testing.T) {
 	if err != nil || rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if calls := ops(h); len(calls) != 3 || calls[0] != "EnsurePR#0 draft=false" || !strings.HasPrefix(calls[1], "Comment#") || !strings.HasPrefix(calls[2], "Comment#") {
-		t.Fatalf("calls = %q, want the creation, the brief and the report", calls)
+	if calls := ops(h); len(calls) != 4 || calls[0] != "EnsurePR#0 draft=false" || !strings.HasPrefix(calls[1], "Comment#") || calls[2] != "UpdatePR#1 body" || !strings.HasPrefix(calls[3], "Comment#") {
+		t.Fatalf("calls = %q, want the creation, the brief, its link and the report", calls)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Body != owedBody("Adds feature.txt.") || strings.Contains(pr.Body, "fugaro:status") || !slices.Equal(pr.Reviewers, []string{"octocat"}) {
+	if pr.Body != described(linkedTask, owedBody("Adds feature.txt.")) || strings.Contains(pr.Body, "fugaro:status") || !slices.Equal(pr.Reviewers, []string{"octocat"}) {
 		t.Fatalf("PR = %+v", pr)
 	}
-	if rec.PR.Desc != "" {
-		t.Fatalf("desc digest recorded without an early PR: %+v", rec.PR)
+	if rec.PR.TitleDigest != "" {
+		t.Fatalf("title digest recorded without an early PR: %+v", rec.PR)
 	}
 }
 
@@ -715,7 +721,7 @@ func TestStatusStripsForgedMarkers(t *testing.T) {
 	}
 }
 
-// TestTaskTextCannotForgeSection: the default description quotes the task,
+// TestTaskTextCannotForgeSection: the title and the task line quote the task,
 // whose text may carry markers.
 func TestTaskTextCannotForgeSection(t *testing.T) {
 	h := prHarness(t, prCfg(t, 2, ""))
@@ -1360,7 +1366,7 @@ func TestTaskWithoutExternalUnchanged(t *testing.T) {
 	if strings.Contains(body, "Fixes") {
 		t.Errorf("a run for no issue carries a closing line:\n%s", body)
 	}
-	if want := owedBody("Adds feature.txt.") + "\n\n" + statusBegin; !strings.HasPrefix(body, want) {
+	if want := described(linkedTask, owedBody("Adds feature.txt.")) + "\n\n" + statusBegin; !strings.HasPrefix(body, want) {
 		t.Errorf("the description and the section must follow each other as they did before the field, want %q:\n%s", want, body)
 	}
 }
@@ -1412,7 +1418,7 @@ func TestPRBodyIgnoresAnIdItCannotName(t *testing.T) {
 			if strings.Contains(body, "@") {
 				t.Errorf("the body carries a mention out of the task's external id:\n%s", body)
 			}
-			if want := owedBody("Adds feature.txt.") + "\n\n" + statusBegin; !strings.HasPrefix(body, want) {
+			if want := described(linkedTask, owedBody("Adds feature.txt.")) + "\n\n" + statusBegin; !strings.HasPrefix(body, want) {
 				t.Errorf("the body must be the one a task with no external id opens, want %q:\n%s", want, body)
 			}
 		})

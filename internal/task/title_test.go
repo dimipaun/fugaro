@@ -104,7 +104,7 @@ func TestValidateRefusesABadTitle(t *testing.T) {
 		// The launcher stores only safetext.Field's form of a title, so a
 		// stored title holding what that sanitiser drops was not written by
 		// it: a bidi override would otherwise reach the pull request's
-		// title verbatim (rawPRText does not sanitise the stored title).
+		// title verbatim (prTitle does not sanitise the stored title).
 		{"evil‮gnp.exe", "is not in its sanitised form"},
 		{"zero​width", "is not in its sanitised form"},
 		{"two  spaces", "is not in its sanitised form"},

@@ -603,7 +603,7 @@ func TestReadyPR(t *testing.T) {
 		t.Fatalf("record = %+v", rec)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Draft || pr.Title != "Add feature" || gitprov.StripStatus(pr.Body) != owedBody("Adds feature.txt.") || pr.Spec.Base != "main" || pr.Spec.Branch != "fugaro/"+runID {
+	if pr.Draft || pr.Title != "Add feature" || gitprov.StripStatus(pr.Body) != described(linkedTask, owedBody("Adds feature.txt.")) || pr.Spec.Base != "main" || pr.Spec.Branch != "fugaro/"+runID {
 		t.Fatalf("PR = %+v", pr)
 	}
 	if rest := afterBrief(t, pr.Comments, runID); len(rest) != 1 || !strings.Contains(rest[0], "ready for review") {
@@ -1287,7 +1287,7 @@ func TestPRTextIsRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	pr := onlyPR(t, h.provider)
-	if pr.Title != "Add feature [REDACTED]" || gitprov.StripStatus(pr.Body) != owedBody("The key is [REDACTED].") {
+	if pr.Title != "Add feature [REDACTED]" || gitprov.StripStatus(pr.Body) != described(linkedTask, owedBody("The key is [REDACTED].")) {
 		t.Fatalf("PR text is not redacted: title %q, body %q", pr.Title, pr.Body)
 	}
 }

@@ -41,6 +41,39 @@ func (r *run) agentPRFile() (text string, ok bool) {
 	return r.redact(string(data)), true
 }
 
+// agentAccount is what the agent says of the run, scrubbed and redacted: a
+// first run's pr.md, a follow-up's followup.md, or else the account the run
+// before it stored. A pr.md also gives the title and the summary of the task,
+// which are taken out of the account unless nothing else would be left.
+func (r *run) agentAccount() (title, summary, account string) {
+	name, text := prFile, ""
+	if r.follow == nil {
+		text, _ = r.agentPRFile()
+	} else if name, text = followupFile, r.answer(); strings.TrimSpace(text) == "" {
+		name, text = r.follow.prevAccountFile, r.follow.prevAccount
+	}
+	text = r.redact(text)
+	parts := []string{text}
+	if name == prFile {
+		first, body, _ := strings.Cut(strings.TrimSpace(text), "\n")
+		title = strings.TrimSpace(strings.TrimLeft(first, "# "))
+		var rest string
+		summary, rest = splitTaskSummary(body)
+		summary = r.redact(summary) // again: the cleaning can join a secret, as scrubbing can below
+		parts = []string{rest, body, title}
+	}
+	for _, part := range parts {
+		// Scrubbed apart from the runner's own lines, which may name a marker.
+		if account = r.redact(scrubDescription(part)); account != "" {
+			// Broken by a zero-width space, a quoted pending line is not one
+			// that a later run would replace.
+			quoted := strings.Replace(pendingLine, " ", " \u200b", 1)
+			return title, summary, strings.ReplaceAll(account, pendingLine, quoted)
+		}
+	}
+	return title, summary, noAccount
+}
+
 // storeAccount keeps the agent's account in the run's prefix: a first run's
 // pr.md, or the followup.md of a follow-up no report stored. A resume that
 // wrote none stores the one it read, so the account outlives any number of

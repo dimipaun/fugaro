@@ -23,8 +23,7 @@ const (
 // the summary with no heading between them (F29). With no summary, or one
 // that had to be cut, rest is body, so nothing the agent wrote is lost.
 //
-// body must be the agent's own text: rawPRText's fallback puts the whole
-// brief under the same heading.
+// body must be the agent's own text.
 func splitTaskSummary(body string) (summary, rest string) {
 	lines := strings.Split(body, "\n")
 	inFence := false
@@ -59,8 +58,8 @@ func splitTaskSummary(body string) (summary, rest string) {
 
 // blockStart matches what opens a Markdown block handBackFence and
 // handBackBullet do not know: a heading of any level, an ordered item, a
-// quote, a table row, a tilde fence or a rule.
-var blockStart = regexp.MustCompile(`^(#+(\s|$)|[0-9]+[.)](\s|$)|>|\||~~~|(-{3,}|\*{3,}|_{3,})$)`)
+// quote, a table row, an HTML block, a tilde fence or a rule.
+var blockStart = regexp.MustCompile(`^(#+(\s|$)|[0-9]+[.)](\s|$)|[><|]|~~~|(-{3,}|\*{3,}|_{3,})$)`)
 
 // endsParagraph reports whether line is blank or opens a block of its own:
 // an agent may write its account right under the summary with no blank line,

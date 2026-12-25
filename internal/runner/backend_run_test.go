@@ -924,7 +924,7 @@ func TestBudgetSecretScan(t *testing.T) {
 	secrets := append(b.registered(), custom, bkAPIKey, bkTicket)
 	stored, _ := b.store.ReadFile(context.Background(), "result.json")
 	haystacks := map[string]string{"log": b.logs.String(), "record": string(stored), "pr comments": strings.Join(onlyPR(t, b.provider).Comments, "\n"),
-		"pr body": onlyPR(t, b.provider).Spec.Body}
+		"pr body": onlyPR(t, b.provider).Body}
 	for k, v := range allObjects(t, b.harness.bucket) {
 		haystacks["bucket "+k] = v
 	}
