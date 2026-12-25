@@ -1112,8 +1112,10 @@ type Config struct {
 	effortHold string
 	effortHeld bool
 	// workflowMapped is the workflow_images keys this run mapped itself, and
-	// workflowGone the published ones it takes away; no file carries either.
-	workflowMapped, workflowGone map[string]bool
+	// workflowGone the published ones it takes away with the value each was
+	// judged at; no file carries either.
+	workflowMapped map[string]bool
+	workflowGone   map[string]string
 }
 
 // SetEffortHold records, for the publishes made from this value, why the node
@@ -3273,8 +3275,8 @@ func (c *Config) WorkflowImagesEffective(published map[string]string) map[string
 	}
 	out := make(map[string]string, len(published)+len(c.WorkflowImages))
 	maps.Copy(out, published)
+	maps.DeleteFunc(out, func(key, entry string) bool { return c.workflowGone[key] == entry })
 	maps.Copy(out, c.WorkflowImages)
-	maps.DeleteFunc(out, func(key, _ string) bool { return c.workflowGone[key] })
 	if len(out) == 0 {
 		return nil
 	}
@@ -3284,20 +3286,20 @@ func (c *Config) WorkflowImagesEffective(published map[string]string) map[string
 // MapWorkflowImage sets one workflow_images entry this run worked out from the
 // repository itself. The maps are replaced, never edited: copies share them.
 func (c *Config) MapWorkflowImage(key, entry string) {
-	next := maps.Clone(c.WorkflowImages)
-	if next == nil {
-		next = map[string]string{}
-	}
-	next[key] = entry
-	c.WorkflowImages = next
-	c.workflowMapped = withKey(c.workflowMapped, key)
-	c.workflowGone = maps.Clone(c.workflowGone)
-	delete(c.workflowGone, key)
+	c.TakeWorkflowImage(key, entry)
+	c.workflowMapped = withKey(c.workflowMapped, key, true)
+}
+
+// TakeWorkflowImage sets one workflow_images entry to the value another machine
+// published.
+func (c *Config) TakeWorkflowImage(key, entry string) {
+	c.WorkflowImages = withKey(c.WorkflowImages, key, entry)
 }
 
 // DropWorkflowImage takes one workflow_images entry out of this config and out
-// of the map the next publish of this value writes.
-func (c *Config) DropWorkflowImage(key string) {
+// of the map the next publish of this value writes, unless the published value
+// is no longer the one the drop was judged at.
+func (c *Config) DropWorkflowImage(key, published string) {
 	if _, ok := c.WorkflowImages[key]; ok {
 		next := maps.Clone(c.WorkflowImages)
 		delete(next, key)
@@ -3306,18 +3308,18 @@ func (c *Config) DropWorkflowImage(key string) {
 		}
 		c.WorkflowImages = next
 	}
-	c.workflowGone = withKey(c.workflowGone, key)
+	c.workflowGone = withKey(c.workflowGone, key, published)
 }
 
 // WorkflowImageMapped is whether this run mapped the key itself.
 func (c *Config) WorkflowImageMapped(key string) bool { return c.workflowMapped[key] }
 
-func withKey(m map[string]bool, key string) map[string]bool {
+func withKey[V any](m map[string]V, key string, v V) map[string]V {
 	next := maps.Clone(m)
 	if next == nil {
-		next = map[string]bool{}
+		next = map[string]V{}
 	}
-	next[key] = true
+	next[key] = v
 	return next
 }
 

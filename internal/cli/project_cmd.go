@@ -235,8 +235,11 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
 	var emptyAllowListConfirmed bool
-	var unenrolled []string
+	// Each attempt judges the config as written, never what the last one read.
+	stated := *lc
 	for attempt := 1; attempt <= setAttempts; attempt++ {
+		*lc = stated
+		var unenrolled []string
 		etag, exists, raw, err := readPolicyNode(ctx, db, lc)
 		if err != nil {
 			return err
@@ -298,9 +301,13 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// depends on which door the operator came through
 		// (TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
 		if old != nil {
-			dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, false)
-			if agent == "" {
-				unenrolled = append(unenrolled, dropUnenrolledWorkflowImages(lc, old)...)
+			// This door carries a written empty map out whatever the node's
+			// generation: it is the owner's explicit publish.
+			behind := len(lc.WorkflowImages) > 0 && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
+			dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind)
+			// A seed can enrol a repository the old allow-list does not admit.
+			if agent == "" && !o.seedRepos {
+				unenrolled = dropUnenrolledWorkflowImages(lc, old)
 			}
 		}
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
@@ -419,10 +426,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// allow_repos entry qualifies is left out of the block this publish
 			// just wrote, and the operator reads why rather than finding a
 			// credential silently narrower.
-			for _, line := range append(warns, unenrolled...) {
-				fmt.Fprintln(out, line)
-			}
-			if line := workflowImagesKeptLine(lc, pol); line != "" {
+			for _, line := range slices.Concat(warns, unenrolled, workflowImagesLines(stated.WorkflowImages, old, pol)) {
 				fmt.Fprintln(out, line)
 			}
 			fmt.Fprintf(out, "set %s\n", projectpolicy.PathShared())

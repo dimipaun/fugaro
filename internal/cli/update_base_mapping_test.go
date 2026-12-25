@@ -156,7 +156,7 @@ func TestUpdateKeepsBaseKeyBesideOtherDefault(t *testing.T) {
 func TestBothPublishDoorsDropDeletedMapping(t *testing.T) {
 	node := projectpolicy.WorkflowImages{baseKeyPlain: config.DefaultCatalogEntry, "bitbucket/acme/o/web": "docker-x"}
 	lc := &localcfg.Config{Name: "acme", Budget: &localcfg.Budget{Mode: "observe"}}
-	lc.DropWorkflowImage(baseKeyPlain)
+	lc.DropWorkflowImage(baseKeyPlain, config.DefaultCatalogEntry)
 	if got := workflowImagesForPublish(lc, node); len(got) != 1 || got[baseKeyPlain] != "" {
 		t.Errorf("the update door wrote %v", got)
 	}

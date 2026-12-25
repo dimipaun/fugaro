@@ -354,7 +354,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	m.node = old
 	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
-	dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind)
+	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind); line != "" {
+		m.dropped = append(m.dropped, line)
+	}
 	if behind {
 		// A merge replaces nothing another machine published, so a file behind
 		// the node still lands its workflow_images: patched onto the node as

@@ -188,12 +188,19 @@ adopted, so the file never names a generation this machine did not write.
 
 `workflow_images` is merged and never waits for a re-seed: every publish sets
 this file's entries over the node's map and keeps the entries other machines
-published. Where both name an entry differently, the file publishing wins, except
-under `fugaro update` from a file older than the node, where the node wins and the
-file takes its value. An entry leaves the node when its line is deleted from the
+published. A line still as it was in the project config the file was last written
+from is not this file's change: where another machine changed that entry, the
+change stays and the file takes it. Where both changed it, or there is no project
+config to compare with, the file publishing wins, except under `fugaro update`
+from a file older than the node, where the node wins and the file takes its value.
+A change that reached only the node counts as another machine's only while the
+file is older than the node. An entry leaves the node when its line is deleted from the
 file (judged against the project config the file was last written from, so an entry
 another machine changed since stays), when its repository is no longer enrolled, or
-all at once with `workflow_images: {}`.
+all at once with `workflow_images: {}`. `fugaro update` carries the `{}` out and
+drops it from the file; from a file older than the node it takes nothing away and
+says so. After `fugaro project policy publish` the `{}` stays in the file and
+clears the map at every publish until `fugaro update` drops it.
 
 A member a single file edit cannot re-seed is refused **by name** rather than
 skipped: a value the node leaves out, which the file would have to drop, a

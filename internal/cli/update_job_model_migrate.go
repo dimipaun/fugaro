@@ -480,15 +480,18 @@ func (e *initEngine) settleWorkflowImages(ctx context.Context, published *projec
 		}
 	}
 	behind := own != nil && (len(own) == 0 || len(differ) > 0) && e.policyMoved(ctx)
-	dropRemovedWorkflowImages(ctx, e.path, e.lc, node, behind)
+	if line := dropRemovedWorkflowImages(ctx, e.path, e.lc, node, behind); line != "" {
+		e.r.note(line)
+	}
 	if !behind || len(differ) == 0 {
 		return func() {}
 	}
-	next := maps.Clone(e.lc.WorkflowImages)
 	for _, key := range differ {
-		next[key] = node[key]
+		// A line dropped or moved above already follows the project config.
+		if e.lc.WorkflowImages[key] == own[key] {
+			e.lc.TakeWorkflowImage(key, node[key])
+		}
 	}
-	e.lc.WorkflowImages = next
 	return func() {
 		slices.Sort(differ)
 		for _, key := range differ {
@@ -529,7 +532,7 @@ func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published
 			continue
 		}
 		if _, ok := held[key]; ok {
-			e.lc.DropWorkflowImage(key)
+			e.lc.DropWorkflowImage(key, node[key])
 		}
 	}
 }
@@ -574,7 +577,7 @@ func dropUnenrolledWorkflowImages(lc *localcfg.Config, published *projectpolicy.
 	}
 	slices.Sort(gone)
 	for _, key := range gone {
-		lc.DropWorkflowImage(key)
+		lc.DropWorkflowImage(key, published.WorkflowImages[key])
 		lines = append(lines, fmt.Sprintf("workflow_images[%s]: removed, its repository is not enrolled", pluginwire.Printable(key)))
 	}
 	return lines

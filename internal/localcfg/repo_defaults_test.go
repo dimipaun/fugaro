@@ -276,3 +276,19 @@ func TestACacheForeignThroughoutFillsNothing(t *testing.T) {
 		t.Fatalf("filled %q", got)
 	}
 }
+
+// TestDroppedWorkflowImageFollowsTheRun: a drop outlives a re-read of the config
+// and takes away only the value it was judged at.
+func TestDroppedWorkflowImageFollowsTheRun(t *testing.T) {
+	const key = "github/acme/other/web"
+	run := &Config{WorkflowImages: map[string]string{key: "base"}}
+	run.DropWorkflowImage(key, "base")
+	reread := &Config{}
+	reread.FillLike(run)
+	if got := reread.WorkflowImagesEffective(map[string]string{key: "base"}); got != nil {
+		t.Errorf("the dropped entry is published again: %v", got)
+	}
+	if got := reread.WorkflowImagesEffective(map[string]string{key: "team"}); got[key] != "team" {
+		t.Errorf("an entry changed since was dropped: %v", got)
+	}
+}

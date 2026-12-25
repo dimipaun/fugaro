@@ -342,19 +342,235 @@ func TestUpdateDoesNotBringBackARemovedKey(t *testing.T) {
 	w := newImagesWorld(t, map[string]string{ownImageKey: "base"})
 	w.own(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
 	b := w.shareDocument(t)
+	moveDocument(t, b, func(data []byte) ([]byte, error) {
+		return yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	})
+	w.record(t, generationOld)
+	w.converge(t, map[string]string{ownImageKey: "base"})
+}
+
+// moveDocument is another machine's publish of the project config.
+func moveDocument(t *testing.T, b *blobx.Bucket, f func([]byte) ([]byte, error)) (gen int64) {
+	t.Helper()
 	data, gen, err := b.Read(context.Background(), infra.ProjectConfigObject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	next, err := f(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.ReplaceIfType(context.Background(), infra.ProjectConfigObject, next, "application/yaml", gen, data); err != nil {
+	if gen, err = b.ReplaceIfType(context.Background(), infra.ProjectConfigObject, next, "application/yaml", gen, data); err != nil {
 		t.Fatal(err)
 	}
+	return gen
+}
+
+func setImage(key, entry string) func([]byte) ([]byte, error) {
+	return func(b []byte) ([]byte, error) {
+		return yamledit.SetScalar(b, []string{"workflow_images", key}, entry)
+	}
+}
+
+// TestUntouchedLineKeepsTheOtherMachinesChange: machine B changes an entry and
+// publishes; machine A's line, untouched since the config both had, never puts
+// the old value back, and B's next update finds its change everywhere.
+func TestUntouchedLineKeepsTheOtherMachinesChange(t *testing.T) {
+	for _, door := range []string{"project policy publish", "update"} {
+		for _, gen := range []string{"recorded", "behind", "absent"} {
+			t.Run(door+" "+gen, func(t *testing.T) {
+				both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+				changed := map[string]string{ownImageKey: "base", mateImageKey: "team"}
+				w := newImagesWorld(t, both)
+				w.own(t, both)
+				b := w.shareDocument(t)
+				docGen := moveDocument(t, b, setImage(mateImageKey, "team"))
+				w.publish(t, changed)
+				etag := nodeEtagOf(t, w.convergeRig)
+				w.record(t, map[string]string{"recorded": etag, "behind": generationOld}[gen])
+				out := w.run(t, strings.Fields(door)...)
+				w.wantNode(t, changed)
+				if want := "workflow_images[" + mateImageKey + "]: took the published team\n"; door != "update" && !strings.Contains(out, want) {
+					t.Errorf("the publish does not say it took the published value:\n%s", out)
+				}
+
+				w.own(t, changed) // machine B's config
+				w.record(t, etag)
+				w.edit(t, func(data []byte) ([]byte, error) {
+					return yamledit.SetScalar(data, []string{"project_config_generation"}, strconv.FormatInt(docGen, 10))
+				})
+				w.converge(t, changed)
+				if got := w.localConfig(t).WorkflowImages; !maps.Equal(got, changed) {
+					t.Errorf("machine B's workflow_images = %v, want %v", got, changed)
+				}
+			})
+		}
+	}
+}
+
+// TestUntouchedLineAndHalfPublishedChange: the change reached only one of the
+// node and the project config.
+func TestUntouchedLineAndHalfPublishedChange(t *testing.T) {
+	base, team := map[string]string{mateImageKey: "base"}, map[string]string{mateImageKey: "team"}
+	const policyPublish = "project policy publish"
+	for _, tc := range []struct {
+		name, door, gen string
+		node            map[string]string // published by the other machine
+		document        bool              // whether the change is in the project config
+		want            map[string]string
+		line            string
+	}{
+		{"document only, publish", policyPublish, "recorded", base, true, team, "took the published team"},
+		{"document only, update", "update", "recorded", base, true, team, ""},
+		{"document only, behind", "update", "behind", base, true, team, ""},
+		{"node only, publish behind", policyPublish, "behind", team, false, team, "took the published team"},
+		{"node only, update behind", "update", "behind", team, false, team, ""},
+		// The node is where this machine left it, so the config is what moved.
+		{"node only, publish", policyPublish, "recorded", team, false, base, "replaced the published team with base"},
+		{"node only, publish absent", policyPublish, "absent", team, false, base, "replaced the published team with base"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newImagesWorld(t, base)
+			w.own(t, base)
+			b := w.shareDocument(t)
+			if tc.document {
+				moveDocument(t, b, setImage(mateImageKey, "team"))
+			}
+			w.publish(t, tc.node)
+			w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig), "behind": generationOld}[tc.gen])
+			out := w.run(t, strings.Fields(tc.door)...)
+			w.wantNode(t, tc.want)
+			if !strings.Contains(out, tc.line) {
+				t.Errorf("the publish does not say %q:\n%s", tc.line, out)
+			}
+			w.converge(t, tc.want)
+		})
+	}
+}
+
+// TestPublishRetryJudgesTheEntryAgain: an entry changed between the read the
+// deletion was judged on and the write is not the one the person deleted.
+func TestPublishRetryJudgesTheEntryAgain(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.own(t, map[string]string{ownImageKey: "base", mateImageKey: "base"})
+	w.shareDocument(t)
+	w.own(t, map[string]string{ownImageKey: "base"})
+	changed := map[string]string{ownImageKey: "base", mateImageKey: "team"}
+	node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	node["workflow_images"] = policyMapBlockOn(t, projectpolicy.WorkflowImages(changed))
+	c := &conflictOnce{rt: budgetTransport, f: &budgetFixture{db: w.db}, path: projectpolicy.PathShared(), val: node}
+	budgetTransport = c
+	w.run(t, "project", "policy", "publish")
+	if !c.done {
+		t.Fatal("the conflict never happened")
+	}
+	w.wantNode(t, changed)
+}
+
+// TestEmptyMapBehindClearsNothing: another machine published since this config
+// was written, so update leaves its entries and says how to clear them.
+func TestEmptyMapBehindClearsNothing(t *testing.T) {
+	published := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, published)
+	w.own(t, map[string]string{})
 	w.record(t, generationOld)
-	w.converge(t, map[string]string{ownImageKey: "base"})
+	out := w.converge(t, published)
+	const left = "workflow_images: {} left 2 entries: another machine published since; to clear them, add it back and run fugaro update"
+	if !strings.Contains(out+updateLogs(t), left) {
+		t.Errorf("update does not say what it left:\n%s", out)
+	}
+	w.own(t, map[string]string{})
+	w.converge(t, nil)
+}
+
+// TestSeedReposKeepsTheKeysItEnrols: the old allow-list does not judge the keys
+// of a repository this publish enrols from the shared config.
+func TestSeedReposKeepsTheKeysItEnrols(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{goneImageKey: "base"})
+	w.run(t, "project", "policy", "publish", "--seed-repos")
+	w.wantNode(t, map[string]string{goneImageKey: "base"})
+}
+
+// TestAgentPublishKeepsAnUnenrolledKey: dropping the keys of a repository no
+// longer enrolled is a person's publish.
+func TestAgentPublishKeepsAnUnenrolledKey(t *testing.T) {
+	published := map[string]string{goneImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, published)
+	w.own(t, nil)
+	w.shareDocument(t)
+	t.Setenv("CLAUDECODE", "1")
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, published)
+}
+
+// TestPublishedEmptyMapIsFinishedByUpdate: the policy door leaves the {} in the
+// config and says so; update takes it out, and what another machine adds stays.
+func TestPublishedEmptyMapIsFinishedByUpdate(t *testing.T) {
+	images := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, images)
+	w.own(t, images)
+	b := w.shareDocument(t)
+	w.own(t, map[string]string{})
+	out := w.run(t, "project", "policy", "publish")
+	const line = "workflow_images: {} clears the published map at every publish while it is in this config; run fugaro update to drop it"
+	if !strings.Contains(out, line+"\n") {
+		t.Errorf("the publish does not say the {} stays:\n%s", out)
+	}
+	w.converge(t, nil)
+	if got := w.localConfig(t).WorkflowImages; got != nil {
+		t.Errorf("the config still holds workflow_images %v", got)
+	}
+	data, _, err := b.Read(context.Background(), infra.ProjectConfigObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "workflow_images") {
+		t.Errorf("the project config still holds workflow_images:\n%s", data)
+	}
+	mate := map[string]string{mateImageKey: "team"}
+	w.publish(t, mate)
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, mate)
+}
+
+// TestEmptyMapClearsNothingOverAnUnreadableNode: whether the node moved cannot
+// be read, so nothing is taken from it.
+func TestEmptyMapClearsNothingOverAnUnreadableNode(t *testing.T) {
+	e := repoJobImagesEngine(t, newInitRig(t))
+	e.lc.Budget = nil
+	e.lc.PolicyGeneration = generationOld
+	e.lc.WorkflowImages = map[string]string{}
+	node := projectpolicy.WorkflowImages{mateImageKey: "base"}
+	e.settleWorkflowImages(t.Context(), &projectpolicy.Policy{WorkflowImages: node})
+	if got := workflowImagesForPublish(e.lc, node); !maps.Equal(got, node) {
+		t.Errorf("the publish would write %v, want %v kept", got, node)
+	}
+}
+
+// TestPolicyStageBehindKeepsThePublishedValue: a door that settles nothing first
+// (settings set) reaches the policy stage with its own older line.
+func TestPolicyStageBehindKeepsThePublishedValue(t *testing.T) {
+	f := newProjectFixture(t, "policy_generation: "+generationOld+"\nworkflow_images:\n  "+mateImageKey+": base\n")
+	node := currentPolicyNode()
+	node["workflow_images"] = policyMapBlockOn(t, projectpolicy.WorkflowImages{mateImageKey: "team"})
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+	if err := h.check(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := publishedPolicy(t, f).WorkflowImages[mateImageKey]; got != "team" {
+		t.Errorf("the node's %s is %q, want the published team", mateImageKey, got)
+	}
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lc.WorkflowImages[mateImageKey]; got != "team" {
+		t.Errorf("the config's %s is %q, want the published team", mateImageKey, got)
+	}
 }
 
 // TestAgentPublishRemovesNoKey: a coding agent's session publishes from the
