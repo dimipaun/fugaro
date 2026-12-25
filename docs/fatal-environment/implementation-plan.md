@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
-**Status: nothing is implemented; the owner approved all 5 tasks on 2026-12-24.** Answers that shaped the plan:
+**Status: all 5 tasks approved and merged on 2026-12-24.** Answers that shaped the plan:
 - D5080: the run stops at the first match; the agent is not asked to work around it (T3).
 - D5081: `environment` is its own class beside `preflight_failed` (T1).
 - D5082: the output counts only when the command wrote no test result (T2).
