@@ -315,6 +315,59 @@ func personMintTokens(mint func(ctx context.Context) (personMint, error)) (prese
 	return present, alternate
 }
 
+// personTokens is the pair personMintTokens answers.
+type personTokens struct {
+	present, alternate func(context.Context) (string, error)
+}
+
+// sharedPersonTokens is the token pair one opener shares across the
+// repositories it opens, one per service address. It lives as long as the
+// opener and is never logged or written.
+//
+// Beyond personMintTokens it mints the alternate once and asks a failed mint
+// once. The other callers must keep retrying, so neither belongs there.
+func sharedPersonTokens(what string) func(serviceURL string) personTokens {
+	var mu sync.Mutex
+	byURL := map[string]personTokens{}
+	return func(serviceURL string) personTokens {
+		mu.Lock()
+		defer mu.Unlock()
+		t, ok := byURL[serviceURL]
+		if !ok {
+			t = shareMint(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, serviceURL, what) })
+			byURL[serviceURL] = t
+		}
+		return t
+	}
+}
+
+func shareMint(mint func(context.Context) (personMint, error)) personTokens {
+	present, alternate := personMintTokens(failOnce(mint))
+	// The alternate goes through the same cache, so it refreshes near its own exp.
+	once, _ := personMintTokens(failOnce(func(ctx context.Context) (personMint, error) {
+		tok, err := alternate(ctx)
+		return personMint{Token: tok}, err
+	}))
+	return personTokens{present: present, alternate: once}
+}
+
+// failOnce keeps mint's first failure, unless the caller's own context ended:
+// that says nothing about the next repository. It needs no lock because
+// personMintTokens calls mint under its own.
+func failOnce(mint func(context.Context) (personMint, error)) func(context.Context) (personMint, error) {
+	var failed error
+	return func(ctx context.Context) (personMint, error) {
+		if failed != nil {
+			return personMint{}, failed
+		}
+		m, err := mint(ctx)
+		if err != nil && ctx.Err() == nil {
+			failed = err
+		}
+		return m, err
+	}
+}
+
 // personMintRefreshSkew is how long before its `exp` a cached person token is
 // minted again: a token presented in the last minutes of its hour can expire
 // between the mint and the service reading it.

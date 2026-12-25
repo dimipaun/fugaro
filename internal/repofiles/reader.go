@@ -16,10 +16,11 @@
 //
 // The provider is the caller's seam (gitprov.Opener), so a read is made with
 // the credential the caller already holds for that repository and no new
-// access is added. A read is a read of the repository's own default branch:
+// access is added. A read is a read of the repository's own default branch, all
+// of it at the one commit gitprov.CommitReader resolves that branch to:
 // fugaro.yaml through gitprov.ContentsReader, and the recipes folder through
-// gitprov.TreeReader at the commit gitprov.CommitReader resolves the default
-// branch to, since a tree read of a directory is a read at a commit.
+// gitprov.TreeReader. Where the provider can list the root (gitprov.DirLister),
+// a path the root does not hold is not asked for.
 //
 // A caller may ask for paths of its own beside those files (Input.ExtraPaths):
 // the plugin pin's .claude/settings.json and the backlog's docs/backlog/ are
@@ -27,6 +28,8 @@
 // read only when asked for, and the answer carries the default branch's name
 // and its head commit beside every file, which is what tells a caller which
 // revision it is looking at (R1).
+//
+// Repositories are read atOnce at a time, so an Opener is called concurrently.
 package repofiles
 
 import (
@@ -37,10 +40,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -48,6 +53,9 @@ import (
 
 // YAML is the file a repository writes its own overrides in.
 const YAML = "fugaro.yaml"
+
+// atOnce is how many repositories one read has in flight.
+const atOnce = 8
 
 // MaxRecipeFiles bounds one repository's recipes folder by count, and
 // MaxRecipeFiles*recipe.MaxBytes by size in all: a tree read's ceiling is the
@@ -101,6 +109,18 @@ type Input struct {
 	// None is read when the list is empty, so a caller that needs only L8's
 	// files pays no exchange for them.
 	ExtraPaths []string
+	// Progress, when set, is told how many of the repositories a read fetches
+	// are answered: none before the first, then after each. Calls never overlap.
+	Progress func(answered, total int)
+	// StopOnThrottle starts no further repository once one is throttled: each
+	// is answered unread with that Throttle.
+	StopOnThrottle bool
+}
+
+// Want is a repository already read and the paths still wanted from it.
+type Want struct {
+	Repo  Repo
+	Paths []string
 }
 
 // File is one file of a repository's recipes folder: its path relative to
@@ -137,8 +157,7 @@ type Repo struct {
 	// name rather than a repository nobody could read.
 	Branch string
 	// Head is the commit the default branch resolved to: the revision every
-	// tree read of this repository was made at, and the one the extra paths
-	// were read at (D1394).
+	// file of this answer was read at (D1394).
 	Head string
 	// YAML is the default branch's fugaro.yaml, and nil when the repository
 	// does not hold one, which is a repository that overrides nothing rather
@@ -172,18 +191,90 @@ type Repo struct {
 // reason to refuse the others.
 func Read(ctx context.Context, in Input, open gitprov.Opener) ([]Repo, []string, error) {
 	named, patterns := listed(in)
-	out := make([]Repo, 0, len(named))
-	for _, n := range named {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, err
-		}
-		r, err := readOne(ctx, n, in.ExtraPaths, open)
-		if err != nil {
-			return nil, nil, err
-		}
-		out = append(out, r)
+	out := make([]Repo, len(named))
+	todo := make([]int, len(named))
+	for i, n := range named {
+		out[i], todo[i] = Repo{Repo: n.Repo, Provider: n.Provider}, i
+	}
+	if err := each(ctx, in, out, todo, func(i int) (Repo, error) {
+		return readOne(ctx, named[i], in.ExtraPaths, open)
+	}); err != nil {
+		return nil, nil, err
 	}
 	return out, patterns, nil
+}
+
+// ReadPaths reads each want's paths at its repository's Head, and answers the
+// repositories in want's order, each with those paths appended to Extra. One
+// that was unread, or wants no path, is answered as it came. A failed read
+// answers that repository unread, so the caller keeps what it held; a GitHub
+// directory at a commit since gone answers no files instead. Of in, only
+// Progress and StopOnThrottle apply.
+func ReadPaths(ctx context.Context, in Input, want []Want, open gitprov.Opener) ([]Repo, error) {
+	out := make([]Repo, len(want))
+	var todo []int
+	for i, w := range want {
+		out[i] = w.Repo
+		if w.Repo.Unread == "" && len(w.Paths) > 0 {
+			todo = append(todo, i)
+		}
+	}
+	if err := each(ctx, in, out, todo, func(i int) (Repo, error) {
+		return readPaths(ctx, want[i], open)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// each replaces out[i] by read(i) for every i of todo, atOnce at a time. read
+// fails only for a done context.
+func each(ctx context.Context, in Input, out []Repo, todo []int, read func(int) (Repo, error)) error {
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex // held over Progress, so its calls never overlap
+		stopped  *Throttled
+		answered int
+	)
+	report := func() {
+		if in.Progress != nil && len(todo) > 0 {
+			in.Progress(answered, len(todo))
+		}
+	}
+	report()
+	slots := make(chan struct{}, atOnce)
+	for _, i := range todo {
+		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			// Freed last, so the next repository sees this one's throttle.
+			defer func() { <-slots }()
+			mu.Lock()
+			t := stopped
+			mu.Unlock()
+			var r Repo
+			if t != nil {
+				r = Repo{Repo: out[i].Repo, Provider: out[i].Provider, Unread: t.Error(), Throttle: t}
+			} else {
+				var err error
+				if r, err = read(i); err != nil {
+					return
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if in.StopOnThrottle && stopped == nil {
+				stopped = r.Throttle
+			}
+			out[i] = r
+			answered++
+			report()
+		})
+	}
+	wg.Wait()
+	return ctx.Err()
 }
 
 // listed is every repository the reader can name, in the order it can name
@@ -231,26 +322,31 @@ func listed(in Input) ([]Listed, []string) {
 	return out, patterns
 }
 
-// readOne reads one repository's default branch, or answers the reason it
-// could not, and reads the extra paths of its caller when it holds any. The
-// only error it returns is the caller's own cancellation: a read that failed
-// is a field of the answer (surveyRepo's rule).
-func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener) (Repo, error) {
-	r := Repo{Repo: n.Repo, Provider: n.Provider}
+// reads is one opened repository and the three reads it must have.
+type reads struct {
+	gitprov.Provider
+	contents gitprov.ContentsReader
+	tree     gitprov.TreeReader
+	commits  gitprov.CommitReader
+}
+
+// opened opens r's repository. With no reads, the Repo is the answer: r and why.
+func opened(ctx context.Context, r Repo, open gitprov.Opener) (*reads, Repo, error) {
 	switch {
-	case n.Repo == "":
+	case r.Repo == "":
 		r.Unread = "the entry names no repository"
-		return r, nil
-	case n.Provider == "":
+		return nil, r, nil
+	case r.Provider == "":
 		r.Unread = "no git provider is known for it: name one in the local config's repos entry for this repository, or admit it as <provider>/<owner>/<name>"
-		return r, nil
+		return nil, r, nil
 	case open == nil:
 		r.Unread = "no git provider was given to read it with"
-		return r, nil
+		return nil, r, nil
 	}
-	p, _, err := open(ctx, n.Provider, n.Repo)
+	p, _, err := open(ctx, r.Provider, r.Repo)
 	if err != nil {
-		return failed(ctx, r, "its provider could not be opened", err)
+		r, err = failed(ctx, r, "its provider could not be opened", err)
+		return nil, r, err
 	}
 	// A host that cannot answer one of these three reads cannot answer the
 	// repository: a file read is how its fugaro.yaml is read, a commit read is
@@ -260,18 +356,48 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	// would move half a repository (D3306).
 	contents, ok := p.(gitprov.ContentsReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a file")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a file")
+		return nil, r, nil
 	}
 	tree, ok := p.(gitprov.TreeReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a directory")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a directory")
+		return nil, r, nil
 	}
 	commits, ok := p.(gitprov.CommitReader)
 	if !ok {
-		r.Unread = cannotRead(n.Provider, "a ref")
-		return r, nil
+		r.Unread = cannotRead(r.Provider, "a ref")
+		return nil, r, nil
+	}
+	return &reads{p, contents, tree, commits}, r, nil
+}
+
+// readPaths reads w's paths at the commit w's repository was read at.
+func readPaths(ctx context.Context, w Want, open gitprov.Opener) (Repo, error) {
+	p, r, err := opened(ctx, Repo{Repo: w.Repo.Repo, Provider: w.Repo.Provider}, open)
+	if p == nil {
+		return r, err
+	}
+	r = w.Repo
+	r.Extra = slices.Clip(r.Extra)
+	for _, path := range w.Paths {
+		e, err := readExtra(ctx, path, r.Head, p.Provider, p.contents, p.tree)
+		if err != nil {
+			return failed(ctx, r, "its "+path+" could not be read", err)
+		}
+		r.Extra = append(r.Extra, e)
+	}
+	return r, nil
+}
+
+// readOne reads one repository's default branch, or answers the reason it
+// could not, and reads the extra paths of its caller when it holds any. The
+// only error it returns is the caller's own cancellation: a read that failed
+// is a field of the answer (surveyRepo's rule).
+func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener) (Repo, error) {
+	p, r, err := opened(ctx, Repo{Repo: n.Repo, Provider: n.Provider}, open)
+	if p == nil {
+		return r, err
 	}
 	info, err := p.Repository(ctx)
 	if err != nil {
@@ -279,60 +405,96 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	}
 	// The branch is the name the host itself gives, off the repository read
 	// above rather than a call of its own, and it is carried as it came: a
-	// host that names none leaves it empty, and only a read that needs the
-	// name — an adapter's own file read — refuses that.
+	// host that names none leaves it empty, and only an adapter that needs the
+	// name to resolve the commit refuses that.
 	r.Branch = info.DefaultBranch
-	data, err := contents.Contents(ctx, YAML, "")
-	if err == nil {
-		err = config.CheckFugaroYAMLSize(int64(len(data)))
+	// Bitbucket's empty ref costs a second read of the repository document, so
+	// it is asked by the name just read. Every other host is asked by the empty
+	// ref: a name there could also match a tag.
+	ref := ""
+	if n.Provider == gitprov.KindBitbucket {
+		ref = info.DefaultBranch
 	}
-	switch {
-	case err == nil:
-		r.YAML = data
-	case absent(err):
-		// Not there: the repository writes no overrides of its own, which is
-		// a repository with nothing to migrate rather than one nobody could
-		// read. Its recipes are read all the same — a repository that writes
-		// no fugaro.yaml still sends the recipes it keeps (D3301).
-	default:
-		return failed(ctx, r, "its "+YAML+" could not be read", err)
-	}
-	// The commit is resolved before the folder is listed because that is what
-	// a tree read of a directory is: both adapters read one at a commit, and
-	// one asked for a branch answers nothing (or the wrong tree) — the
-	// catalog's own copy resolves the ref the same way (D1394).
-	commit, err := commits.Commit(ctx, "")
+	// The commit is resolved before anything is read, so every file is one
+	// revision's: a tree read of a directory is made at a commit, and one asked
+	// for a branch answers nothing or the wrong tree (D1394).
+	commit, err := p.commits.Commit(ctx, ref)
 	if err != nil {
 		return failed(ctx, r, "its default branch could not be resolved", err)
 	}
 	r.Head = commit
-	files, err := tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
-		MaxFiles: MaxRecipeFiles,
-		MaxBytes: MaxRecipeFiles * recipe.MaxBytes,
-	})
-	switch {
-	case err == nil:
-		for _, f := range files {
-			r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
+	lacks := rootLacks(ctx, p.Provider, commit)
+	if !lacks(YAML) {
+		data, err := p.contents.Contents(ctx, YAML, commit)
+		if err == nil {
+			err = config.CheckFugaroYAMLSize(int64(len(data)))
 		}
-		slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	case absent(err), confirmedAbsent(ctx, p, recipe.RepoDir, commit):
-		// The folder is not there, which is the ordinary repository: most
-		// keep no recipes of their own.
-	default:
-		return failed(ctx, r, "its "+recipe.RepoDir+"/ could not be read", err)
+		switch {
+		case err == nil:
+			r.YAML = data
+		case absent(err):
+			// Not there: the repository writes no overrides of its own, which is
+			// a repository with nothing to migrate rather than one nobody could
+			// read. Its recipes are read all the same — a repository that writes
+			// no fugaro.yaml still sends the recipes it keeps (D3301).
+		default:
+			return failed(ctx, r, "its "+YAML+" could not be read", err)
+		}
+	}
+	if !lacks(recipe.RepoDir) {
+		files, err := p.tree.Tree(ctx, recipe.RepoDir, commit, gitprov.TreeLimit{
+			MaxFiles: MaxRecipeFiles,
+			MaxBytes: MaxRecipeFiles * recipe.MaxBytes,
+		})
+		switch {
+		case err == nil:
+			for _, f := range files {
+				r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
+			}
+			slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+		case absent(err), confirmedAbsent(ctx, p.Provider, recipe.RepoDir, commit):
+			// The folder is not there, which is the ordinary repository: most
+			// keep no recipes of their own.
+		default:
+			return failed(ctx, r, "its "+recipe.RepoDir+"/ could not be read", err)
+		}
 	}
 	// The caller's own paths come last, at the same commit, so a caller that
 	// asks for none pays no exchange beyond L8's read: the list is the one
 	// caller's own constants, and nothing a repository holds decides it.
 	for _, path := range extras {
-		e, err := readExtra(ctx, path, commit, p, contents, tree)
+		if lacks(path) {
+			r.Extra = append(r.Extra, Extra{Path: path})
+			continue
+		}
+		e, err := readExtra(ctx, path, commit, p.Provider, p.contents, p.tree)
 		if err != nil {
 			return failed(ctx, r, "its "+path+" could not be read", err)
 		}
 		r.Extra = append(r.Extra, e)
 	}
 	return r, nil
+}
+
+// rootLacks lists the repository's root at commit once and answers whether a
+// path cannot be there, because the root holds no entry of its first segment.
+// Only a listing that names something proves an absence: with none, a failed
+// one or an empty one every path is read, and so is a path that is not clean,
+// whose first segment says nothing about where it leads.
+func rootLacks(ctx context.Context, p gitprov.Provider, commit string) func(path string) bool {
+	var root []gitprov.DirEntry
+	if l, ok := p.(gitprov.DirLister); ok {
+		if entries, err := l.Entries(ctx, "", commit); err == nil {
+			root = entries
+		}
+	}
+	return func(path string) bool {
+		if len(root) == 0 || !gitprov.ValidRepoPath(strings.TrimSuffix(path, "/")) {
+			return false
+		}
+		first, _, _ := strings.Cut(path, "/")
+		return !slices.ContainsFunc(root, func(e gitprov.DirEntry) bool { return e.Name == first })
+	}
 }
 
 // readExtra is one extra path's answer: a directory read through the tree read
@@ -528,16 +690,11 @@ func cannotRead(kind, what string) string {
 // paths, which a repository need not hold either. Neither is a repository
 // nobody could read.
 //
-// The two adapters answer it differently, and only one of them types it:
-// GitHub's calls and Bitbucket's listing carry httpjson.StatusError, while
-// Bitbucket's src file read answers a plain error whose first field is the
-// status ("GET: HTTP 404: ..."), which is the only handle that read gives. So
-// the status is read off the error when it is typed and off that field when it
-// is not — the same thing internal/gitprov/github's launcher reader does with
-// GitHub's own untyped "Not Found" body (fileread.go's confirmAbsent), and for
-// the same reason that reader confirms the repository first: a repository this
-// credential cannot reach was refused by the repository read the caller has
-// already made, so what is left here is a path this repository does not hold.
+// The two adapters answer it differently. GitHub's calls and Bitbucket's
+// listing carry httpjson.StatusError, and GitHub's 404 about the ref ("No
+// commit found for the ref") says nothing about the path. Bitbucket's src file
+// read answers ErrFileNotFound once it has confirmed the repository and the
+// ref, and marks a 404 it could not confirm with ErrUnconfirmed.
 //
 // Which way a mistake would fall is why it is worth deciding at all. A failure
 // read as absence leaves a repository's own keys unlifted, which is D3306's
@@ -546,9 +703,13 @@ func cannotRead(kind, what string) string {
 // repository without a fugaro.yaml unmigrated, its recipes unrenamed, and its
 // launches refused by R16's gate with no `fugaro update` able to clear them.
 func absent(err error) bool {
+	// Also a 404: a commit gone since it was resolved says nothing about a path.
+	if errors.Is(err, bitbucket.ErrRefNotFound) || errors.Is(err, bitbucket.ErrUnconfirmed) {
+		return false
+	}
 	var se *httpjson.StatusError
 	if errors.As(err, &se) {
-		return se.Status == http.StatusNotFound
+		return se.Status == http.StatusNotFound && !strings.Contains(se.Body, "No commit found")
 	}
-	return strings.Contains(err.Error(), "HTTP 404:")
+	return errors.Is(err, bitbucket.ErrFileNotFound)
 }

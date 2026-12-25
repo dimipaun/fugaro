@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mirror"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -93,6 +94,10 @@ type initEngine struct {
 	// another terminal queued while the run was going stays owed.
 	owedBefore    *apply.Pending
 	owedBeforeErr error
+
+	// The update's progress lines in flight (update_progress.go): the one
+	// ahead of the first stage, and a repository count's own.
+	early, counting *report.Step
 
 	// The one confirmation's review screen is built from the preview's stages
 	// and the two stages it asks about (init_review.go).
@@ -424,6 +429,7 @@ func (e *initEngine) options() initflow.Options {
 		// A stage's step line is its summary or its name, and what led to a
 		// failed stage is shown with it (D4445, D4448).
 		opts.SummaryOnly = true
+		opts.OnChecking = e.endEarly
 		prev := opts.OnStage
 		opts.OnStage = func(s initflow.StageResult) {
 			r.stageEnded(s)
@@ -685,6 +691,9 @@ func stagesNamed(e *initEngine, names ...string) (stages []initflow.Stage, unans
 // decides is what is applied and in what order — the canonical one
 // (initflow.Names), not the order the questions were asked in.
 func (e *initEngine) converge(ctx context.Context) error {
+	e.openEarly()
+	defer e.endEarly()
+	e.reposState.count, e.reposState.countEnd = e.readingRepos, e.readingDone
 	// TN1's stop, at the head of the engine and before anything of this run
 	// touches the installation (F16): a project the managed read answers is not
 	// managed is refused here, with the one command that flags it, and the
@@ -820,6 +829,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	if err := e.announceRunsInFlight(ctx); err != nil {
 		return err
 	}
+	e.openEarly()
 	// The record as this door finds it, read before the first stage: what
 	// clearAnsweredSteps drops when the run ends are the entries still
 	// identical to these, so a step queued while the run was going — which no
@@ -842,6 +852,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// its end, however it ends.
 	e.r.sharedOwed = e.r.deferShared
 	res, err := e.r.runStages(ctx, stages, opts)
+	// A run refused before its preview still has the early line up.
+	e.endEarly()
 	e.flushWarnRepeats()
 	// The steps this run answered are steps nothing owes any more: `update`
 	// runs every stage, and the entries of the stages it ran successfully are

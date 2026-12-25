@@ -351,7 +351,7 @@ func (s *versionStampStage) Plan(ctx context.Context, env initflow.Env) (initflo
 		return initflow.Plan{NothingToDo: true, Detail: line}, nil
 	}
 	if env.Interactive || env.Yes {
-		fmt.Fprintln(s.e.r.cmd.OutOrStdout(), line)
+		fmt.Fprintln(streamThrough(s.e.r.rep, s.e.r.cmd.OutOrStdout()), line)
 	}
 	return initflow.Plan{Detail: line}, nil
 }

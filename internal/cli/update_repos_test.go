@@ -3,15 +3,20 @@ package cli
 //fugaro:labels update
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -21,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/spf13/cobra"
 )
 
 // C1's tests are about the contract around the reader: the order of the list
@@ -82,7 +88,9 @@ func checkoutView(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		v.Head = headOfDefaultBranch(ctx, root, db.ref)
 		v.YAML = db.data
 		v.Cfg = db.cfg
-		v.Files = checkoutFiles(root, in.ExtraPaths)
+		// The Dockerfiles too: the migration asks for those through the run's own
+		// reads, which hold nothing this stand-in answered.
+		v.Files = checkoutFiles(root, slices.Concat(in.ExtraPaths, jobModelDockerfilePaths(v)))
 	}
 	if v.Unread != "" {
 		v.Unread = unreadReason(v.Unread)
@@ -552,6 +560,11 @@ type onceRepo struct {
 	gitprov.Provider
 	reads  int
 	refuse bool
+	// yaml is its fugaro.yaml (anywhereSandboxYAML when empty), asked the
+	// paths read from it, and refuseFiles refuses those reads.
+	yaml        string
+	asked       []string
+	refuseFiles bool
 }
 
 func (r *onceRepo) Repository(context.Context) (gitprov.RepoInfo, error) {
@@ -562,8 +575,12 @@ func (r *onceRepo) Repository(context.Context) (gitprov.RepoInfo, error) {
 	return gitprov.RepoInfo{DefaultBranch: "main"}, nil
 }
 
-func (*onceRepo) Contents(context.Context, string, string) ([]byte, error) {
-	return []byte(anywhereSandboxYAML), nil
+func (r *onceRepo) Contents(_ context.Context, path, _ string) ([]byte, error) {
+	r.asked = append(r.asked, path)
+	if r.refuseFiles {
+		return nil, errors.New("the service refused the read")
+	}
+	return []byte(cmp.Or(r.yaml, anywhereSandboxYAML)), nil
 }
 
 func (*onceRepo) Commit(context.Context, string) (string, error) { return reviewHeadSHA, nil }
@@ -630,12 +647,163 @@ func TestFailedWiderReadKeepsTheGoodOne(t *testing.T) {
 		return out[0]
 	}
 	read()
-	repos["acme/web"].refuse = true
+	repos["acme/web"].refuseFiles = true
 	if r := read("x.yaml"); r.Unread == "" {
 		t.Fatal("the wider read did not fail")
 	}
-	if r := read(); r.Unread != "" || repos["acme/web"].reads != 2 {
+	if r := read(); r.Unread != "" || repos["acme/web"].reads != 1 {
 		t.Errorf("after the failure: unread %q, %d reads", r.Unread, repos["acme/web"].reads)
+	}
+}
+
+// meetingRepo answers its repository document only once a second read is in
+// flight.
+type meetingRepo struct {
+	*onceRepo
+	met *sync.WaitGroup
+}
+
+func (r meetingRepo) Repository(ctx context.Context) (gitprov.RepoInfo, error) {
+	r.met.Done()
+	both := make(chan struct{})
+	go func() { r.met.Wait(); close(both) }()
+	select {
+	case <-both:
+		return r.onceRepo.Repository(ctx)
+	case <-time.After(10 * time.Second):
+		return gitprov.RepoInfo{}, errors.New("no second read is in flight")
+	}
+}
+
+func TestReadOnceFetchesInParallel(t *testing.T) {
+	e, _ := onceEngine(t)
+	var met sync.WaitGroup
+	met.Add(2)
+	in := repofiles.Input{Repos: []repofiles.Listed{{Repo: "acme/app", Provider: "github"}, {Repo: "acme/web", Provider: "github"}}}
+	out, _, err := e.reposState.readOnce(context.Background(), in, func(context.Context, string, string) (gitprov.Provider, []string, error) {
+		return meetingRepo{&onceRepo{}, &met}, nil, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range out {
+		if r.Unread != "" {
+			t.Errorf("%s: %s", r.Repo, r.Unread)
+		}
+	}
+}
+
+// TestReadOnceCountsOnlyWhatItFetches: the count is of the repositories this
+// read fetches, and a read of fewer than two draws none.
+func TestReadOnceCountsOnlyWhatItFetches(t *testing.T) {
+	e, _ := onceEngine(t)
+	var counts []string
+	e.reposState.count = func(n, total int) { counts = append(counts, fmt.Sprintf("%d/%d", n, total)) }
+	e.reposState.countEnd = func() { counts = append(counts, "end") }
+	read := func(names ...string) {
+		t.Helper()
+		var in repofiles.Input
+		for _, n := range names {
+			in.Repos = append(in.Repos, repofiles.Listed{Repo: n, Provider: "github"})
+		}
+		if _, _, err := e.reposState.readOnce(context.Background(), in, enrolledReadOpener(nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("acme/app")
+	read("acme/app", "acme/web", "acme/admitted")
+	read("acme/app", "acme/web", "acme/admitted")
+	if want := []string{"0/2", "1/2", "2/2", "end"}; !slices.Equal(counts, want) {
+		t.Errorf("counts %v, want %v", counts, want)
+	}
+}
+
+// TestDockerfilePassFetchesOnlyMissingPaths: a repository is asked for the
+// Dockerfiles its own workflows name, at the commit held, and read once.
+func TestDockerfilePassFetchesOnlyMissingPaths(t *testing.T) {
+	e, repos := onceEngine(t)
+	repos["acme/app"].yaml = jobModelReaderYAML
+	ctx := context.Background()
+	e.jobModelViews(ctx)
+	views := e.jobModelViews(ctx)
+	count := func(repo, path string) (n int) {
+		for _, p := range repos[repo].asked {
+			if p == path {
+				n++
+			}
+		}
+		return n
+	}
+	for name, want := range map[string]int{"acme/app": 1, "acme/web": 0} {
+		if got := count(name, "docker/web.Dockerfile"); got != want {
+			t.Errorf("%s: the Dockerfile read %d times, want %d", name, got, want)
+		}
+		if got := count(name, repofiles.YAML); got != 1 || repos[name].reads != 1 {
+			t.Errorf("%s: fugaro.yaml read %d times and the repository %d, want once", name, got, repos[name].reads)
+		}
+	}
+	for _, v := range views {
+		if _, ok := v.Files["docker/web.Dockerfile"]; ok != (v.Repo == "acme/app") {
+			t.Errorf("%s: holds the Dockerfile = %v", v.Repo, ok)
+		}
+	}
+}
+
+// TestMigrationBuildsAreNamedOnScreen: the early line says what the run waits
+// for, and gets its text back.
+func TestMigrationBuildsAreNamedOnScreen(t *testing.T) {
+	e, out := progressEngine(updateDoor.name)
+	e.r.cmd = &cobra.Command{Use: "update"}
+	label := func() string {
+		e.r.rep.Step("").Abandon() // a text change is drawn at the next redraw
+		m := spinLineRe.FindAllStringSubmatch(termText(out.String()), -1)
+		if len(m) == 0 {
+			return ""
+		}
+		return m[0][1]
+	}
+	old := catalogRebuild
+	t.Cleanup(func() { catalogRebuild = old })
+	var during string
+	catalogRebuild = func(*cobra.Command, string, imageBuildOptions) error {
+		during = label()
+		return nil
+	}
+	e.openEarly()
+	e.startJobModelBuilds(context.Background(), []jobModelEntry{{Name: "web", New: true}})
+	if after := label(); during != "Building images" || after != "Reading the installation" {
+		t.Errorf("the line read %q during the build and %q after", during, after)
+	}
+	e.endEarly()
+}
+
+// TestUpdateCountsTheRepositoriesItReads: the run's memo draws on the screen.
+func TestUpdateCountsTheRepositoriesItReads(t *testing.T) {
+	newAnywhereRig(t, currentNode())
+	fakeTerminal(t)
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm")
+	oldTerm, oldOpener := writerIsTerminal, enrolledReadOpener
+	t.Cleanup(func() { writerIsTerminal, enrolledReadOpener = oldTerm, oldOpener })
+	writerIsTerminal = func(io.Writer) bool { return true }
+	enrolledReadOpener = func(env *cloudEnv) gitprov.Opener {
+		open := oldOpener(env)
+		return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+			time.Sleep(300 * time.Millisecond) // long enough for a redraw
+			return open(ctx, kind, repo)
+		}
+	}
+	out := &lockedBuf{}
+	cmd := NewRootCmd()
+	cmd.SetIn(strings.NewReader("aurora\n"))
+	cmd.SetOut(out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"update"})
+	if err := cmd.Execute(); err != nil && !strings.Contains(err.Error(), "left for you") {
+		t.Fatalf("update: %v\n%s", err, termText(out.String()))
+	}
+	if !strings.Contains(out.String(), "Reading repositories 0/2") {
+		t.Errorf("no count was drawn:\n%s", termText(out.String()))
 	}
 }
 
