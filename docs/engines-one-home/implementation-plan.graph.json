@@ -20,13 +20,14 @@
           "internal/cli/craft_effort_test.go",
           "internal/cli/craft_effort_e2e_test.go",
           "internal/cli/engines_end_to_end_test.go",
+          "internal/cli/noprompt_harness_test.go",
           "website/content/cli-reference.md"
         ]
       }
     },
     {
       "id": "T2",
-      "title": "an engine the hold empties is not published",
+      "title": "an engine the hold empties is published when the hold lifts",
       "run": null,
       "version": null,
       "tier": "small",
@@ -35,29 +36,32 @@
         "prediction": true,
         "paths": [
           "internal/cli/project_cmd.go",
+          "internal/cli/update_effort_publish_stage.go",
           "internal/cli/update_engines_test.go"
         ]
       }
     },
     {
       "id": "T3",
-      "title": "update moves the repos file's engines, once",
+      "title": "update moves the repos file's engines",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2.5,
+      "tier": "large",
+      "size": 3,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/update_engines_move.go",
           "internal/cli/update_engines_move_test.go",
           "internal/cli/init_stages.go",
-          "internal/localcfg/localcfg.go",
-          "internal/localcfg/shared.go",
-          "internal/localcfg/shared_test.go",
-          "internal/settings/registry.go",
-          "internal/cli/writers_labels.go",
-          "schemas/settings.schema.json"
+          "internal/initflow/stage.go",
+          "internal/initflow/groups.go",
+          "internal/initflow/loop_test.go",
+          "internal/cli/setup_refusals_test.go",
+          "internal/cli/testdata/setup_events.golden.ndjson",
+          "console/test/support/newOpAnswers.ts",
+          "docs/design/update-in-flight.md",
+          "internal/cli/update_in_flight_test.go"
         ]
       }
     },
@@ -66,20 +70,34 @@
       "title": "the repos file's engine keys are retired",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1.5,
+      "tier": "medium",
+      "size": 2.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/config/layer.go",
+          "internal/config/scope.go",
+          "internal/config/scope_test.go",
           "internal/config/engines_test.go",
           "internal/config/engines_validate_test.go",
+          "internal/config/resolve_test.go",
+          "internal/config/craft_effort_ignored_test.go",
+          "internal/config/craft_effort_validate_test.go",
+          "internal/config/craft_max_output_ignored_test.go",
+          "internal/runner/engine_internal_test.go",
           "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
+          "internal/settings/registry_new_rows_test.go",
           "internal/cli/writers_labels.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/cli/settings_set.go",
+          "internal/cli/docs_config_management_test.go",
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md",
           "schemas/project-repos.schema.json",
           "schemas/settings.schema.json",
-          "internal/cli/claude_gate.go",
-          "internal/cli/recipes_skew.go"
+          "docs/repo-settings.md",
+          "internal/cli/docs_engines_test.go"
         ]
       }
     },
@@ -94,9 +112,29 @@
         "prediction": true,
         "paths": [
           "docs/multi-model.md",
-          "docs/repo-settings.md",
           "docs/engines/README.md",
-          "internal/cli/docs_engines_test.go"
+          "internal/cli/docs_engines_one_home_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the messages name the local key",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/claude_gate.go",
+          "internal/cli/recipes_skew.go",
+          "internal/cli/run_engine_test.go",
+          "internal/runner/engine.go",
+          "internal/config/lifted.go",
+          "scripts/live-checks/check-912-lift-refusal_test.sh",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go"
         ]
       }
     },
@@ -134,16 +172,6 @@
       "task": "T4",
       "needs": "T1",
       "reason": "T4 deletes LayerDefaults.Engines, which T1's writers are the last users of"
-    },
-    {
-      "task": "T4",
-      "needs": "T3",
-      "reason": "one file: registry.go, writers_labels.go and settings.schema.json carry T3's rows"
-    },
-    {
-      "task": "T5",
-      "needs": "T4",
-      "reason": "the repo-settings key table follows the registry rows T4 removes"
     },
     {
       "task": "E1",
