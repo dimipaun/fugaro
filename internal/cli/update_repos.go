@@ -150,6 +150,9 @@ type reposState struct {
 	// own lock: readOnce runs under mu (enrolledRepos) and without it (lift).
 	readMu sync.Mutex
 	reads  map[string]repofiles.Repo
+	// count and countEnd, when set, draw a read's progress (converge).
+	count    func(answered, total int)
+	countEnd func()
 	// throttleSaid holds the rate-limit line to one per run (sayThrottle).
 	throttleSaid bool
 }
@@ -182,8 +185,10 @@ func (s *reposState) notice(name string, lines []initflow.RepoLine) {
 }
 
 // readOnce is repofiles.Read through the run's memo: a repository this run has
-// already fetched is not fetched again, unless it asks for an extra path that
-// read did not carry.
+// already fetched is not fetched again, and one asked for an extra path its
+// read did not carry is asked for that path alone. in's Progress and
+// StopOnThrottle do not apply: the memo counts its own fetches, and a throttle
+// does not stop them.
 func (s *reposState) readOnce(ctx context.Context, in repofiles.Input, open gitprov.Opener) ([]repofiles.Repo, []string, error) {
 	s.readMu.Lock()
 	defer s.readMu.Unlock()
@@ -192,27 +197,92 @@ func (s *reposState) readOnce(ctx context.Context, in repofiles.Input, open gitp
 	if err != nil {
 		return nil, nil, err
 	}
+	var fetch []repofiles.Listed
+	var widen []repofiles.Want
+	at := map[string]int{}
 	for i, l := range list {
+		at[l.Repo] = i
 		r, ok := s.reads[l.Repo]
-		if !ok || (r.Unread == "" && !holdsExtras(r, in.ExtraPaths)) {
-			one, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: l.Repo, Provider: l.Provider}}, ExtraPaths: in.ExtraPaths}, open)
-			if err != nil {
-				return nil, nil, err
-			}
-			// A wider read that failed must not replace a good one.
-			if ok && one[0].Unread != "" {
-				list[i] = one[0]
-				continue
-			}
-			r = one[0]
-			if s.reads == nil {
-				s.reads = map[string]repofiles.Repo{}
-			}
-			s.reads[l.Repo] = r
+		if !ok {
+			fetch = append(fetch, repofiles.Listed{Repo: l.Repo, Provider: l.Provider})
+			continue
 		}
 		list[i] = r
+		if missing := lacking(r, in.ExtraPaths); r.Unread == "" && len(missing) > 0 {
+			widen = append(widen, repofiles.Want{Repo: r, Paths: missing})
+		}
+	}
+	if len(fetch) > 0 {
+		input, end := s.counted(repofiles.Input{Repos: fetch, ExtraPaths: in.ExtraPaths}, len(fetch))
+		got, _, err := repofiles.Read(ctx, input, open)
+		end()
+		if err != nil {
+			return nil, nil, err
+		}
+		if s.reads == nil {
+			s.reads = map[string]repofiles.Repo{}
+		}
+		for _, r := range got {
+			s.reads[r.Repo], list[at[r.Repo]] = r, r
+		}
+	}
+	got, err := s.widen(ctx, widen, open)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, r := range got {
+		list[at[r.Repo]] = r
 	}
 	return list, patterns, nil
+}
+
+// readPathsOnce reads, for each repository the memo holds, those of its paths
+// the memo does not, and answers the repositories it asked: one it does not
+// hold, could not read or holds every path of is not among them.
+func (s *reposState) readPathsOnce(ctx context.Context, paths map[string][]string, open gitprov.Opener) ([]repofiles.Repo, error) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	var want []repofiles.Want
+	for _, name := range slices.Sorted(maps.Keys(paths)) {
+		r, ok := s.reads[name]
+		if !ok || r.Unread != "" {
+			continue
+		}
+		if missing := lacking(r, paths[name]); len(missing) > 0 {
+			want = append(want, repofiles.Want{Repo: r, Paths: missing})
+		}
+	}
+	return s.widen(ctx, want, open)
+}
+
+// widen is repofiles.ReadPaths into the memo, under readMu. A failed read is
+// answered and never replaces the good one the memo holds.
+func (s *reposState) widen(ctx context.Context, want []repofiles.Want, open gitprov.Opener) ([]repofiles.Repo, error) {
+	if len(want) == 0 {
+		return nil, nil
+	}
+	input, end := s.counted(repofiles.Input{}, len(want))
+	got, err := repofiles.ReadPaths(ctx, input, want, open)
+	end()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range got {
+		if r.Unread == "" {
+			s.reads[r.Repo] = r
+		}
+	}
+	return got, nil
+}
+
+// counted is in with the run's count, for a read that fetches two or more
+// repositories; the returned func ends it.
+func (s *reposState) counted(in repofiles.Input, n int) (repofiles.Input, func()) {
+	if n < 2 || s.count == nil {
+		return in, func() {}
+	}
+	in.Progress = s.count
+	return in, s.countEnd
 }
 
 // holds reports whether repo has already been fetched by this run.
@@ -244,9 +314,10 @@ func (e *initEngine) sayThrottle(untils []time.Time) {
 	fmt.Fprintf(e.r.screen(), "Bitbucket rate limit reached for %d %s; retry %s\n", n, plural(n, "repository", "repositories"), wait)
 }
 
-func holdsExtras(r repofiles.Repo, paths []string) bool {
-	return !slices.ContainsFunc(paths, func(p string) bool {
-		return !slices.ContainsFunc(r.Extra, func(e repofiles.Extra) bool { return e.Path == p })
+// lacking is those of paths r was not read for.
+func lacking(r repofiles.Repo, paths []string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		return slices.ContainsFunc(r.Extra, func(e repofiles.Extra) bool { return e.Path == p })
 	})
 }
 

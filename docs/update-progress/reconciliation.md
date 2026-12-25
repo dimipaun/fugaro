@@ -40,7 +40,7 @@ One capability, so no capability map.
 | F13 | Gap | Bitbucket's `Entries` answers an empty body as an empty listing, with no error | An empty root listing counts as a failed one (T2) |
 | F14 | Gap | GitHub resolves the empty ref as `HEAD` in one call; a name there could also match a tag | Only Bitbucket is asked by name (T2) |
 | F15 | Gap | The job-model migration can wait for image builds before the first stage (`startJobModelBuilds`) | The line then says `Building images` (R2) |
-| F16 | Gap | Five stages print their plan straight to the command's stdout (`policyMigrateStage`, `copyStage`, `routeStage`, `workspaceStage`, `versionStampStage`), which takes no spinner down | T9 |
+| F16 | Gap | Six stages print their plan straight to the command's stdout (`policyMigrateStage`, `copyStage`, `routeStage`, `workspaceStage`, `versionStampStage`, `imageMapRetireStage`), which takes no spinner down | T9 |
 | F17 | Gap | After the runs-in-flight count, `inFlightSteps` and `holdUpdateLease` still read the cloud with no step open | T5 covers both |
 | F18 | Gap | `project repos add` runs the same migration and read (`runsUpdatePreamble`) with a live reporter | The count is drawn at the `update` door alone (R5) |
 

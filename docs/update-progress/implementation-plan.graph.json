@@ -152,6 +152,7 @@
           "internal/cli/update_route.go",
           "internal/cli/update_workspace.go",
           "internal/cli/update_version_stamp.go",
+          "internal/cli/repo_images_retire.go",
           "internal/cli/update_plan_print_test.go"
         ]
       }

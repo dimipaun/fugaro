@@ -114,8 +114,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: **opus** with an independent review: which opener an agent's session uses.
 
 ### T9: a printed plan takes the spinner down
-- Acceptance: the five stages that print their plan from `Plan` write it through `streamThrough` (`restore.go`), so a step in flight comes down first and is drawn again after. The text and the stream it goes to do not change, and nothing new reaches the log.
-- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/update_keys.go`, `internal/cli/update_route.go`, `internal/cli/update_workspace.go`, `internal/cli/update_version_stamp.go`, `internal/cli/update_plan_print_test.go` (new). One line in each of the five.
+- Acceptance: the six stages that print their plan from `Plan` write it through `streamThrough` (`restore.go`), so a step in flight comes down first and is drawn again after. The text and the stream it goes to do not change, and nothing new reaches the log.
+- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/update_keys.go`, `internal/cli/update_route.go`, `internal/cli/update_workspace.go`, `internal/cli/update_version_stamp.go`, `internal/cli/repo_images_retire.go`, `internal/cli/update_plan_print_test.go` (new). One line in each of the six.
 - Interfaces: none.
 - Tests: `TestPrintedPlanTakesTheSpinnerDown` (one case per stage).
 - Command: `go test ./internal/cli/ -run 'TestPrintedPlan|TestVersionStamp|TestStamp|TestPlanOnlyWritesNoStamp|TestTheCopy|TestTheRoute|TestUpdatePublishesTheRoute|TestUpdatePublishesTheWorkspace|TestUpdatePolicyMigration' -count=1`.

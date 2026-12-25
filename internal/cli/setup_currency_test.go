@@ -202,6 +202,41 @@ func TestSetupScreenNamesWhoElseGetsAccess(t *testing.T) {
 	}
 }
 
+// A setup rerun after a billing pause is over a project this run did not
+// create and nothing marks yet: owner() answers not owned, so the review is
+// never shown — and who else gets access, with the domain warning, must reach
+// the person anyway (init_review.go, runCovers).
+func TestSetupResumeNamesWhoElseGetsAccessWithoutAReview(t *testing.T) {
+	r := forgetRig(t)
+	fakeTerminal(t)
+	noAgentSession(t)
+	e := rigEngine(t, r, &initOptions{door: setupDoor.name, operatorsChanged: true, adminsChanged: true})
+	e.spec.Launchers = []string{"user:me@example.com"}
+	e.spec.Operators = []string{"user:me@example.com", "user:other@example.com", "domain:example.com"}
+	e.defaulted, e.adminsRead = "user:me@example.com", true
+	out := &syncBuf{}
+	e.r.w = out
+	e.r.rep = report.New(report.Options{Out: out, Getenv: func(string) string { return "" }, NoColor: true, Sink: &fakeSink{}})
+	e.r.review = &runReview{cover: e.cover, firebase: e.firebaseVerified, owner: e.owner, screen: e.reviewScreen, access: e.accessOnScreen}
+	if why, owned := e.owner(t.Context()); owned {
+		t.Fatalf("the rig's project is owned (%s): the test needs one nothing marks", why)
+	}
+	covered, err := e.r.runCovers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if covered {
+		t.Fatalf("a project this run does not own was covered:\n%s", out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "access as admins: user:other@example.com, domain:example.com\n") || !strings.Contains(got, "WARNING: admins lists domain:example.com") {
+		t.Errorf("the screen does not name the others or warn of the domain:\n%s", got)
+	}
+	if strings.Contains(got, "Review:") || strings.Contains(got, "access as operators") {
+		t.Errorf("the screen shows more than the others:\n%s", got)
+	}
+}
+
 // Setup is silent on an undeployed service only until its first apply and its
 // database are there.
 func TestSetupSaysNotDeployedOnceItCouldBe(t *testing.T) {

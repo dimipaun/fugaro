@@ -388,7 +388,7 @@ func (s *imageMapRetireStage) Plan(ctx context.Context, env initflow.Env) (initf
 		return initflow.Plan{NothingToDo: true, Detail: p.line()}, nil
 	}
 	if env.Interactive || env.Yes {
-		fmt.Fprintln(s.e.r.cmd.OutOrStdout(), imageMapRetireWhat)
+		fmt.Fprintln(streamThrough(s.e.r.rep, s.e.r.cmd.OutOrStdout()), imageMapRetireWhat)
 	}
 	return initflow.Plan{Detail: p.line()}, nil
 }

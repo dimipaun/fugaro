@@ -1117,13 +1117,20 @@ func TestAnOutageDropsNobody(t *testing.T) {
 	for name, tc := range map[string]struct {
 		o             *initOptions
 		launch, admin []string
+		denied        bool
+		stay          string
 	}{
-		"a plain update":     {&initOptions{}, []string{other, root}, []string{other, root}},
-		"a named admin list": {&initOptions{admins: []string{named}, adminsChanged: true}, []string{named}, []string{named}},
+		"a plain update":          {&initOptions{}, []string{other, root}, []string{other, root}, false, "operators and admins"},
+		"a database that refuses": {&initOptions{}, []string{other, root}, []string{other, root}, true, "operators and admins"},
+		"a named admin list":      {&initOptions{admins: []string{named}, adminsChanged: true}, []string{named}, []string{named}, false, "operators"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, db := accessRig(t, []string{root, only}, []string{root}, []string{other, root}, []string{other, root})
-			db.Close()
+			if tc.denied {
+				db.DenyRead(budget.PathMark)
+			} else {
+				db.Close()
+			}
 			tc.o.door = updateDoor.name
 			e := rigEngine(t, r, tc.o)
 			if err := e.syncAccess(t.Context()); err != nil {
@@ -1135,7 +1142,7 @@ func TestAnOutageDropsNobody(t *testing.T) {
 			if got := e.lc.Terraform; !slices.Equal(got.Operators, tc.launch) || !slices.Equal(got.Admins, tc.admin) {
 				t.Errorf("the credentials service's roster is read from operators %v and admins %v, want %v and %v", got.Operators, got.Admins, tc.launch, tc.admin)
 			}
-			if w := e.r.res.Warnings; !slices.Contains(w, accessOutage) || !slices.Contains(w, fmt.Sprintf(accessNeverHeld, only, "operator")) {
+			if w := e.r.res.Warnings; !slices.Contains(w, fmt.Sprintf(accessOutage, tc.stay)) || !slices.Contains(w, fmt.Sprintf(accessNeverHeld, only, "operator")) {
 				t.Errorf("the run does not say what it applies: %q", w)
 			}
 			if tc.o.adminsChanged {
@@ -1145,6 +1152,54 @@ func TestAnOutageDropsNobody(t *testing.T) {
 				t.Errorf("the review says the operators are %s", got)
 			}
 		})
+	}
+}
+
+// TestAnOutageWithNoOutputsSaysWhoseRolesApply: nothing of the installation
+// stays when its outputs cannot be read either, so the run does not say so.
+func TestAnOutageWithNoOutputsSaysWhoseRolesApply(t *testing.T) {
+	const root = "user:root@example.com"
+	for name, tc := range map[string]struct {
+		o     *initOptions
+		roles string
+	}{
+		"a plain update":     {&initOptions{}, "operators and admins"},
+		"a named admin list": {&initOptions{admins: []string{root}, adminsChanged: true}, "operators"},
+		"both lists named":   {&initOptions{admins: []string{root}, adminsChanged: true, operators: []string{root}, operatorsChanged: true}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root}, []string{root})
+			r.script["output"] = map[string]any{"exit": 1, "stderr": "no outputs"}
+			r.save(t)
+			db.Close()
+			tc.o.door = updateDoor.name
+			e := rigEngine(t, r, tc.o)
+			if err := e.syncAccess(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			w := strings.Join(e.r.res.Warnings, "\n")
+			if strings.Contains(w, "the installation's") || !strings.Contains(w, "outputs are unreadable") {
+				t.Errorf("the run says the installation's roles stay, or not that they are unread: %q", w)
+			}
+			if got := strings.Contains(w, " applied are this machine's"); got != (tc.roles != "") || !strings.Contains(w, tc.roles) {
+				t.Errorf("want this machine's %q named: %q", tc.roles, w)
+			}
+		})
+	}
+}
+
+// TestNeverHeldReadsOneAddressInAnyCase: a person the installation spells in
+// another case is not said to be missing from it.
+func TestNeverHeldReadsOneAddressInAnyCase(t *testing.T) {
+	const root = "user:root@example.com"
+	r, db := accessRig(t, []string{root, "user:other@example.com"}, []string{root}, []string{root, "user:other@EXAMPLE.com"}, []string{root})
+	db.Close()
+	e := rigEngine(t, r, &initOptions{door: updateDoor.name, operators: []string{root}, operatorsChanged: true})
+	if err := e.syncAccess(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if w := strings.Join(e.r.res.Warnings, "\n"); strings.Contains(w, "the installation lacks") || !strings.Contains(w, "leave out") {
+		t.Errorf("the person is said not to be installed: %q", w)
 	}
 }
 

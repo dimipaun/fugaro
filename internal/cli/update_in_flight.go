@@ -140,12 +140,18 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// the run's own one read of it (readRunsInFlight), so the credentials
 	// service's phase-2 gate reads the same document rather than a second one.
 	var step *report.Step
+	e.endEarly()
 	if r.rep != nil {
 		step = r.rep.Step("Checking for runs in flight")
 	}
 	db, err := e.readRunsInFlight(ctx)
 	paused := e.inFlightPaused
 	n := runsCount(e.inFlightAgents) + paused
+	// Asked under the step's line: these are cloud reads too.
+	var steps []inFlightStep
+	if err == nil && n > 0 {
+		steps = e.inFlightSteps(ctx, db, paused)
+	}
 	if step != nil {
 		if err != nil {
 			// A count that could not be read is silence: a step abandoned
@@ -167,7 +173,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// count's line, then one short line per step (r.screen tees into the log; the reporter's stream is the terminal
 	// under --verbose too and would print it twice there).
 	w := r.screen()
-	if steps := e.inFlightSteps(ctx, db, paused); len(steps) > 0 {
+	if len(steps) > 0 {
 		fmt.Fprintf(w, "%s, and these steps can still reach them:\n", note)
 		for _, s := range steps {
 			fmt.Fprintf(w, "  %s\n", s.line)

@@ -485,8 +485,8 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		return err
 	}
 	config := " --project " + shellword.Quote(onDisk.Name)
-	if o.config != "" {
-		config = " --config " + shellword.Quote(o.config)
+	if p, err := localcfg.ProjectPath(os.Getenv, onDisk.Name); err != nil || p != sel.Path {
+		config = " --config " + shellword.Quote(sel.Path)
 	}
 	if err := userFresh(onDisk, outs, config, func() bool { return updateReadsRoster(ctx, lc) }); err != nil {
 		return err
@@ -671,8 +671,8 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs, config strin
 		if reads() {
 			// The update takes people from the grants node, whose list may be newer
 			// than the outputs named here.
-			return userErr("this config's %s are %s; the installation's are %s: run fugaro update first, then rerun this",
-				l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote))
+			return userErr("this config's %s are %s; the installation's are %s: run `%s update%s` first, then rerun this",
+				l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote), selfCommand(), config)
 		}
 		return userErr("this config's %s are %s; the installation's are %s. Run `%s` to keep those (a plain fugaro update applies this config's), then rerun",
 			l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote), userKeepInstalled(config, outs))

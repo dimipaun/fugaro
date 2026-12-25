@@ -62,7 +62,7 @@ func TestReadmeNamesNoRetiredSkill(t *testing.T) {
 	// which the rest of the pattern lists.
 	retired := regexp.MustCompile("(?i)(fugaro:(onboard|launch|logs|diagnose|followup)\\b|fugaro:status\\b|\\b(onboard|launch|status|logs|diagnose|followup) skill\\b|skills/(onboard|launch|status|logs|diagnose|followup)\\b|six per-command)")
 	// fugaro:status is also the pull request body's status marker.
-	marker := regexp.MustCompile(`\[//\]|<!--|fugaro:status (begin|end)|fugaro:status["')]|rendered description|StripMarkers|fugaro:status\\n`)
+	marker := regexp.MustCompile(`\[//\]|<!--|fugaro:status (begin|end)|fugaro:status["')]|rendered description|StripMarkers|fugaro:status line|fugaro:status\\n`)
 	// docs/plans, the M11 folder (its design, brief and plan) and the M9
 	// milestone plans that once sat in docs/plans describe the change itself.
 	skip := regexp.MustCompile(`^(docs/plans/|docs/m11-setup-and-skills/|docs/m9-budget-and-dashboard/implementation-plan-|plugin/.*_test\.go)`)

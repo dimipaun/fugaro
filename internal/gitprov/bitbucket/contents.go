@@ -47,6 +47,9 @@ var (
 	// the answer to a read that named no ref: the default branch this package
 	// resolves is one the repository has.
 	ErrRefNotFound = errors.New("bitbucket: the repository has no such ref")
+	// ErrUnconfirmed marks a 404 whose repository or ref could not be asked
+	// about, so it says nothing about the path.
+	ErrUnconfirmed = errors.New("bitbucket: the 404 could not be confirmed")
 )
 
 // Contents implements gitprov.ContentsReader: one file of this repository,
@@ -161,14 +164,14 @@ func (p *Provider) srcReadAnswer(ctx context.Context, at, rev string, err error)
 		return err
 	}
 	if _, cerr := p.Repository(ctx); cerr != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrUnconfirmed, err)
 	}
 	if _, cerr := p.Commit(ctx, rev); cerr != nil {
 		var missed *httpjson.StatusError
 		if errors.As(cerr, &missed) && missed.Status == http.StatusNotFound {
 			return fmt.Errorf("%w: %s at %s: %w", ErrRefNotFound, at, pluginwire.Printable(rev), err)
 		}
-		return err
+		return fmt.Errorf("%w: %w", ErrUnconfirmed, err)
 	}
 	return fmt.Errorf("%w: %s at %s: %w", ErrFileNotFound, at, pluginwire.Printable(rev), err)
 }

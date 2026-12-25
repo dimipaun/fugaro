@@ -434,21 +434,20 @@ func liftProjectAdmits(ctx context.Context, e *initEngine, lc *localcfg.Config, 
 // names what the others write.
 //
 // The read is the run's own (readOnce), except in a coding agent's session,
-// where that one is refused and lift keeps reading as its own opener does.
+// where that one is refused and lift reads its whole list through its own opener.
 func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Config, admits []string) ([]lift.Repo, []string, error) {
 	in := repofiles.Input{Admits: admits}
 	for name, r := range lc.Repos {
 		in.Repos = append(in.Repos, repofiles.Listed{Repo: name, Provider: r.Provider})
 	}
-	read, open := repofiles.Read, liftOpener(ctx, e, lc)
-	if refuseKeyReadInAgent(os.Getenv, enrolledReadCommand, enrolledReadWhat) == nil {
+	agent := refuseKeyReadInAgent(os.Getenv, enrolledReadCommand, enrolledReadWhat) != nil
+	if !agent {
 		// The memo is keyed by the name the enrolled read uses, and its entry
 		// answers every later step, so it is read with their extra paths.
 		for i := range in.Repos {
 			in.Repos[i].Repo = enrolledRepoName(in.Repos[i].Repo)
 		}
 		in.ExtraPaths = enrolledExtraPathsFor(updateExtraPaths)
-		read, open = e.reposState.readOnce, enrolledReadOpener(&cloudEnv{lc: lc, enrolledInRun: true})
 	}
 	slices.SortFunc(in.Repos, func(a, b repofiles.Listed) int { return strings.Compare(a.Repo, b.Repo) })
 	// With no opener Read answers the list it would read.
@@ -459,28 +458,51 @@ func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Confi
 	out := make([]lift.Repo, 0, len(list))
 	// Lift is advisory: after the first throttle it fetches nothing more, and
 	// only names what the run already holds.
+	if agent {
+		in.StopOnThrottle = true
+		if len(list) > 1 {
+			in.Progress = e.readingRepos
+			defer e.readingDone()
+		}
+		read, _, err := repofiles.Read(ctx, in, liftOpener(ctx, e, lc))
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, r := range read {
+			out = append(out, liftRepo(r))
+		}
+		return out, patterns, nil
+	}
+	open := enrolledReadOpener(&cloudEnv{lc: lc, enrolledInRun: true})
 	var throttled *time.Time
 	for _, l := range list {
 		if throttled != nil && !e.reposState.holds(l.Repo) {
 			out = append(out, lift.Repo{Repo: l.Repo, Provider: l.Provider, Unreadable: "not read: rate limit", Throttled: throttled})
 			continue
 		}
-		one, _, err := read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: l.Repo, Provider: l.Provider}}, ExtraPaths: in.ExtraPaths}, open)
+		one, _, err := e.reposState.readOnce(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: l.Repo, Provider: l.Provider}}, ExtraPaths: in.ExtraPaths}, open)
 		if err != nil {
 			return nil, nil, err
 		}
-		r := one[0]
-		lr := lift.Repo{Repo: r.Repo, Provider: r.Provider, Config: r.YAML, Branch: r.Branch, Unreadable: r.Unread}
-		if r.Throttle != nil {
-			throttled = &r.Throttle.Until
-			lr.Throttled = throttled
+		r := liftRepo(one[0])
+		if r.Throttled != nil {
+			throttled = r.Throttled
 		}
-		for _, f := range r.Recipes {
-			lr.Recipes = append(lr.Recipes, lift.RecipeFile{Path: f.Path, Data: f.Data})
-		}
-		out = append(out, lr)
+		out = append(out, r)
 	}
 	return out, patterns, nil
+}
+
+// liftRepo is one read repository in C2's picture.
+func liftRepo(r repofiles.Repo) lift.Repo {
+	lr := lift.Repo{Repo: r.Repo, Provider: r.Provider, Config: r.YAML, Branch: r.Branch, Unreadable: r.Unread}
+	if r.Throttle != nil {
+		lr.Throttled = &r.Throttle.Until
+	}
+	for _, f := range r.Recipes {
+		lr.Recipes = append(lr.Recipes, lift.RecipeFile{Path: f.Path, Data: f.Data})
+	}
+	return lr
 }
 
 // liftOpener is the provider this stage reads repositories through: the same
@@ -491,6 +513,7 @@ func readLiftRepositories(ctx context.Context, e *initEngine, lc *localcfg.Confi
 // which repofiles records as the repository's unreadable reason.
 func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov.Opener {
 	r := e.r
+	tokens := sharedPersonTokens(catalogDockerfileRead)
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
 		rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
 		if err != nil {
@@ -501,7 +524,8 @@ func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov
 		if err != nil {
 			return nil, nil, err
 		}
-		open, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(s string) {
+		serviceURL := repoServiceURL(lc, rs.Name)
+		open, err := openRepoProviderAs(openCatalogProvider, provEnv, serviceURL, tokens(serviceURL), func(s string) {
 			fmt.Fprintf(r.stageDetail(), "fugaro: warning: %s\n", s)
 		})
 		if err != nil {

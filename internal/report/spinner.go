@@ -96,7 +96,7 @@ func (r *Reporter) drawRunning() {
 		s := r.running[0]
 		frame := spinFrames[r.spinFrame%len(spinFrames)]
 		elapsed := " (" + r.elapsedOf(s) + ")"
-		fmt.Fprintf(&b, "\r%s %s%s", r.painted(frame, colourRunning), clipLabel(s.label(), elapsed, width, len(frame)+1), elapsed)
+		fmt.Fprintf(&b, "\r%s %s%s", r.painted(frame, colourRunning), clipLabel(s.inFlight(), elapsed, width, len(frame)+1), elapsed)
 		r.blockDrawn = 1
 	default:
 		for i, s := range r.running {
@@ -105,7 +105,7 @@ func (r *Reporter) drawRunning() {
 			}
 			frame := spinFrames[(r.spinFrame+i)%len(spinFrames)]
 			elapsed := " (" + r.elapsedOf(s) + ")"
-			fmt.Fprintf(&b, "\r\x1b[K%s %s%s", r.painted(frame, colourRunning), clipLabel(s.label(), elapsed, width, len(frame)+1), elapsed)
+			fmt.Fprintf(&b, "\r\x1b[K%s %s%s", r.painted(frame, colourRunning), clipLabel(s.inFlight(), elapsed, width, len(frame)+1), elapsed)
 		}
 		r.blockDrawn = n
 	}
@@ -187,7 +187,7 @@ func (r *Reporter) appendErase(b *strings.Builder) {
 // the log holds the step's own output. Called with the lock held.
 func (r *Reporter) beat() {
 	for _, s := range r.running {
-		fmt.Fprintf(r.human, "still %s (%s)\n", s.label(), r.elapsedOf(s))
+		fmt.Fprintf(r.human, "still %s (%s)\n", s.inFlight(), r.elapsedOf(s))
 	}
 }
 

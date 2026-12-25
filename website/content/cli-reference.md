@@ -9491,7 +9491,8 @@ launch a new run once it has ended without one, or wait while it is still going.
 --pr N continues Fugaro's pull request N: the run acts on the PR's review comments
 by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the
 PR's own branch, with the base branch and workflow of the runs before it. TEXT,
-or --task-file, is optional then, and adds instructions.
+or --task-file, is optional then, and adds instructions, which the run posts as a
+comment on the PR.
 
 --recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,
 reviews any open pull request of the repository instead (not only Fugaro's own) and
