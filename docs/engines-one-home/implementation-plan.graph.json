@@ -62,7 +62,9 @@
           "internal/cli/testdata/setup_events.golden.ndjson",
           "console/test/support/newOpAnswers.ts",
           "docs/design/update-in-flight.md",
-          "internal/cli/update_in_flight_test.go"
+          "internal/cli/update_in_flight_test.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/agentview_sources_test.go"
         ]
       }
     },
@@ -118,7 +120,8 @@
           "docs/multi-model.md",
           "docs/engines/README.md",
           "docs/engines/wire.md",
-          "internal/cli/docs_engines_one_home_test.go"
+          "internal/cli/docs_engines_one_home_test.go",
+          "docs/rigor-modes/reconciliation.md"
         ]
       }
     },
@@ -141,13 +144,15 @@
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
           "internal/config/lifted_test.go",
-          "schemas/settings.schema.json"
+          "schemas/settings.schema.json",
+          "schemas/task.schema.json",
+          "schemas/result.schema.json"
         ]
       }
     },
     {
       "id": "CK1",
-      "title": "Check 1720 in the checklist",
+      "title": "Check 1730 in the checklist",
       "run": null,
       "version": null,
       "tier": "trivial",

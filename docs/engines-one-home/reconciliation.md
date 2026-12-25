@@ -1,6 +1,6 @@
 # Reconciliation: an engine has one home
 
-Checked against `main` at `673b055b4d`, 2026-12-25; amended the same day after review rounds 1 and 2. Where this disagrees with [spec.md](spec.md), this wins.
+Checked against `main` at `673b055b4d`, 2026-12-25; amended the same day after review rounds 1, 2 and 3. Where this disagrees with [spec.md](spec.md), this wins.
 
 One capability, so no capability map.
 
@@ -49,6 +49,10 @@ One capability, so no capability map.
 - **F22 (Gap, review round 2).** The layer stage runs after the policy stage, caches its plan in the preview pass (`layerStage.forget`, which `reposMoveStage` calls), and seeds a missing local repos file from the published bytes, engines included (`layerPlan.effortAnswer` reads the published object for the same case). → T3.
 - **F23 (Gap, review round 2).** Adding an engine is a loosening (`unknownWidening`), so `effortPublishStage.read` skips it under `--json` or with no terminal. → D5095.
 - **F24 (Exists, review round 2).** `plugin/skills/working/reference/escalation.md` names `fugaro engines set NAME --strength N` as the project's. It stays true; no edit.
+- **F25 (Gap, review round 3).** The `update` that failed in #6790 had already published the effort-only engine to the bucket's project file: `policyMigrateStage.Apply` calls `publishDocument` before it writes the node. So "the published file already holds the engine" is the normal state, and a rule that skipped such an engine would lose its models. → D5098, per member.
+- **F26 (Gap, review round 3).** Moved engines are new drift. Where the node has moved past this machine's `policy_generation`, `publishPlanFor` takes the D854 branch, and `reseedPolicyKeys` has no case for `engines` or `engine`, so `update` fails on every rerun. `migratesTheNodesOwnMap` is the existing exception of that shape. → D5103.
+- **F27 (Exists, review round 3).** `EngineRoutingProblems` reports an unrouted model once, at the first engine that names it. The table the publish judges by is `modelRoutingForPublish` after `routingForPublish`, not the local file's alone. → D5102.
+- **F28 (Rule, review round 3).** `TestEveryStageReadGoesThroughTheLoader` and `TestConfigReadsGoThroughTheSeam` (`agentview_sources_test.go`) allow-list every function that parses or reads a config raw; `TestDocsRigorModesReconciliationCountsTheConfigManagementPin` counts the docs test files. `layerPlanFor` fails the run for a local repos file that does not parse. → T1, T3, T5.
 - **F16 (Rule).** `update` is safe with runs in flight: a run resolved its engine at bootstrap from the node (`engineConfig`, `internal/runner/engine.go`), so the move and the publish change nothing it holds. The pick's line (D5096) is the one a later run meets.
 
 ## Decisions
@@ -64,16 +68,17 @@ One capability, so no capability map.
 | D5096 | A pick that starts to apply (F10) | Resolution, as the spec: it is published, and `update` prints one line naming `engine.default` and each repository or area entry it now publishes. No hold, no question. |
 | D5097 | The retired layer keys (F12) | Resolution: `defaults.engines` and `defaults.engine` are cut from the tree before the decode, one `IgnoredKeyNote` per block naming the local key; the fields, the registry rows, the labels and the schema entries go. The file is never refused for them. |
 | D5099 | A second `engines set` with `--craft` or `--extends` (F17) | Resolution: it replaces `engines.NAME` whole, efforts included, as the help says; the diff the write prints shows what went. A bare `--effort` or a bare `--strength` still changes only that. |
-| D5098 | The merge rule of the move (F19) | Resolution: by engine, then by member (description, extends, strength, each craft's model); a member that `<project>.yaml` states wins, and is named when the two differ. An engine the bucket's project file (`infra.ProjectConfigObject`, read as `publishProjectOnce` reads it) already holds is not moved: the policy stage's merge brings it. If that read fails the move goes on and says the read failed. An effort or an `access` in the repos file's block is named and not moved. The pick merges by member: `default`, each `repos` entry by repository, and `areas` whole when the local file states none (the list's order is the answer, D4135). The merged bytes must load with `localcfg.Parse`; if they do not, nothing moves and the loader's line is the warning. |
+| D5098 | The merge rule of the move (F19, F25) | Resolution: by engine, then by member (description, extends, strength, each craft's model). A member `<project>.yaml` states wins; else the one the bucket's project file states (`infra.ProjectConfigObject`, read as `publishProjectOnce` reads it), written into the local file so the policy stage's merge meets equal values; else the repos file's. A value that lost is named. If the bucket read fails the move goes on and says the read failed. An effort or an `access` in the repos file's block is named and not moved. The pick merges the same way: `default`, each `repos` entry by repository, and `areas` whole when neither file states any (the list's order is the answer, D4135). The merged bytes must load with `localcfg.Parse`; if they do not, nothing moves and the loader's line is the warning. |
 | D5100 | `update` in an agent's session (F18) | Resolution: the move does nothing there and prints one line saying the owner's `update` moves them. |
-
 | D5101 | A local effort on a craft whose moved model a provider serves (F20) | Resolution: the move drops that effort from `<project>.yaml` and names it. A run would drop it anyway (D4636), and leaving the engine unmoved would keep #6790's state for good. |
-| D5102 | A moved engine with a model no routing entry matches (F21) | Resolution: that engine stays in the repos file, with every engine that extends it and every pick that names it, and `update` prints one line naming the model and `fugaro routing`. The rest moves. |
+| D5102 | A moved engine with a model no routing entry matches (F21) | Resolution: that engine stays in the repos file, with every engine that extends it and every pick that names it, and `update` prints one line naming the model and `fugaro routing`. The rest moves. The table is the publish's own (`modelRoutingForPublish` after `routingForPublish`), and `EngineRoutingProblems` is asked again until it reports nothing, since it names a model once (F27). |
+| D5103 | The moved engines and the generation refusal (F26) | Resolution, **for the owner's confirmation** (it touches D854): `publishPlanFor` does not take the generation branch when the only drift is what this run moved, `migratesTheNodesOwnMap`'s shape. Every other member then equals the node's, so nothing newer is overwritten. |
 
-D5103–D5109 are reserved and unused.
+D5104–D5109 are reserved and unused.
 
 ## Open items
 
+- **O2.** D5103 narrows D854's refusal for one case. It is a resolution written in review round 3, not an answer: the owner confirms it before T3 is approved.
 - **O1.** `engines rm` does not take an engine off the node (F14). Out of this spec; it wants its own issue.
 
 ## Open tensions
@@ -82,6 +87,6 @@ None.
 
 ## UNVERIFIED
 
-- **U1.** Why the node does not carry back an engine with no member (F8). The likely cause is the database dropping an empty object. T2's test settles it against the fake; Check 1720 settles it live.
+- **U1.** Why the node does not carry back an engine with no member (F8). The likely cause is the database dropping an empty object. T2's test settles it against the fake; Check 1730 settles it live.
 - **U3.** What a teammate still on 0.48.0 meets when they edit `defaults.engines` after the keys were cut: probably a merge conflict in the layer stage (`layerToWrite`). Read only, not run; T3's builder checks it and says what happens.
 - **U2.** Whether any installation but the owner's holds engines in a repos file. Nothing in the repository can tell.

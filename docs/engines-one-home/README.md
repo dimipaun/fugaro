@@ -6,9 +6,9 @@ An engine's models, efforts and picks live in `<project>.yaml` and nowhere else.
 
 - Owner: Dimi Paun. Written 2026-12-25.
 - [spec.md](spec.md): the spec as received, byte for byte (no typo fixed).
-- [reconciliation.md](reconciliation.md): checked against `main` at `673b055b4d`, with the owner's answers; amended after review rounds 1 and 2. Where it disagrees with the spec, it wins.
+- [reconciliation.md](reconciliation.md): checked against `main` at `673b055b4d`, with the owner's answers; amended after review rounds 1, 2 and 3. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 8 tasks in 3 levels. Nothing in it is approved.
 
-Numbers taken: decisions **D5090–D5109** (D5090–D5102 written, the rest reserved and unused), above D5080–D5089. **Check 1720**, above Check 1710.
+Numbers taken: decisions **D5090–D5109** (D5090–D5103 written, the rest reserved and unused), above D5080–D5089. **Checks 1730–1739** (1730 used), above fatal-environment's 1720–1729.
 
 Amends [docs/engines](../engines/README.md): D4128's file and D4138 (D5090, D5091).
