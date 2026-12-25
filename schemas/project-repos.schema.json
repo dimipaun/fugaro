@@ -88,40 +88,6 @@
             "recipe": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" }
           }
         },
-        "engines": {
-          "type": ["object", "null"],
-          "description": "The project's engines, by name: a named block of craft models defined once for every repository of the project (D4120). An engine's crafts are the five craft names and each holds a model and never an access (D4131): the craft's access stays the project's, and the routing table is what serves the model. Engines live in the project layer and nowhere else — a repository's own file names no engine, because a model choice written in a repository's file is one its branch can change (D4122) — and a run reaches one by name, `fugaro run --engine`, never by naming a model (D4130). The layer is decoded strictly, so a job image older than the release that reads it fails at bootstrap on a key its runner does not know; the runner upgrades itself to the launcher's release before it reads the task, so no per-key image gate is needed (D4134).",
-          "propertyNames": { "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "An engine's name, which is what `fugaro run --engine` takes and what the run record carries. A name is 1 to 32 characters of letters, digits and dash (D4131)." },
-          "additionalProperties": {
-            "$ref": "#/$defs/engine"
-          }
-        },
-        "engine": {
-          "type": ["object", "null"],
-          "additionalProperties": false,
-          "description": "The project's own choice of engine for its repositories (D4124), resolved once at the runner's bootstrap from the repository and the paths a run declares — never from the run's diff, because an engine has to be settled before the coder starts. The ranks, narrowest last, are default, an area whose `match` glob matches, `repos` under the repository's own `owner/name`, an area whose `members` name the repository, and the request (`fugaro run --engine`, or the engine a `--pr` follow-up keeps). An engine beats every project model key and loses only to the escalation ladder's grade (D4125). Two areas of one rank naming different engines are not an error: the first in file order wins (D4135).",
-          "properties": {
-            "default": {
-              "type": "string",
-              "description": "The engine every repository of the project starts from when nothing narrower names one. A name is 1 to 32 characters of letters, digits and dash (D4131)."
-            },
-            "repos": {
-              "type": ["object", "null"],
-              "propertyNames": { "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", "maxLength": 200 },
-              "additionalProperties": {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9-]{1,32}$"
-              },
-              "description": "The engine the project names for one of its repositories, keyed by owner/name, the spelling a run's own repository and a rigor area's members carry. A name is 1 to 32 characters of letters, digits and dash (D4131)."
-            },
-            "areas": {
-              "type": ["array", "null"],
-              "maxItems": 100,
-              "items": { "$ref": "#/$defs/engineArea" },
-              "description": "The project's named engine rules, in file order — the order two rules of one rank are resolved by (D4135), so the list's order is part of the answer. With no declared paths a rule that matches only by `match` matches nothing (D4137), and the repository entry or the default decides."
-            }
-          }
-        },
         "rigor": {
           "type": "object",
           "additionalProperties": false,
@@ -633,82 +599,6 @@
             "base": { "type": "boolean" },
             "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } }
           }
-        }
-      }
-    },
-    "engine": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "One engine: a named block of craft models (D4120). It may extend one other engine, one level only — an engine that extends an engine that extends one is refused, because a chain is a catalog nobody can read a craft's model off — and a craft it leaves out is the one it extends, craft by craft.",
-      "properties": {
-        "description": {
-          "type": "string",
-          "maxLength": 200,
-          "description": "What a person reads in `fugaro engines list`, so two engines of a project can be told apart without reading their models."
-        },
-        "extends": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9-]{1,32}$",
-          "description": "The engine every craft this one leaves out inherits from, one level only. A name is 1 to 32 characters of letters, digits and dash (D4131). It is refused where it names no engine."
-        },
-        "strength": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "The engine's place in the escalation ladder's order: rung 2 picks the next strength up (D4571). Unique across the catalog, and not passed down by `extends`; an engine with none is never escalated to."
-        },
-        "crafts": {
-          "type": ["object", "null"],
-          "propertyNames": {
-            "enum": [
-              "coder",
-              "review",
-              "senior-review",
-              "security-review",
-              "merge-judge",
-              "test-selector"
-            ],
-            "description": "The six crafts, the closed set of D4131: a craft outside it is refused rather than quietly setting nothing, because the crafts are what a run's stages are (config.CraftNames)."
-          },
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "model": {
-                "type": "string",
-                "maxLength": 100,
-                "pattern": "^\\S*$",
-                "description": "The exact model ID this craft of the engine runs. A model ID and never an alias, and one a routing entry matches: an engine that names an unrouted model is refused at publish."
-              },
-              "max_output_tokens": { "type": "integer", "description": "Accepted and ignored: only the local config's crafts.<craft>.max_output_tokens sets it, and no publish writes it here." }
-            },
-            "description": "One craft of an engine: a model only. The access is deliberately absent — the craft's access stays the project's, and the routing table is what serves the model with it — and an access written here is refused (D4131)."
-          },
-          "description": "The models this engine runs, by craft name. A craft that sets no model here is the one the engine it extends sets."
-        }
-      }
-    },
-    "engineArea": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "One rule of the project layer's defaults.engine.areas: a name to print, what the rule is made of, and the engine it picks. What it is made of is `match` — a doublestar glob in effect for every repository of the project — or `members`, in the shape a rigor area's members have (config.EngineArea reuses rigor.Member): each a repository of the project, or a repository with the paths of it that are in the rule. The two are a union: a rule that matches by either decides. The name is what the run record, the pull request body and `fugaro engines list` print when they say which rule governed a run (D4132).",
-      "properties": {
-        "name": {
-          "type": "string",
-          "description": "The rule's name, which the run record and the pull request body print when they say which rule decided the engine."
-        },
-        "match": {
-          "type": "string",
-          "description": "The repository-relative glob whose matching picks this rule's engine for a run. With no declared paths it matches nothing, and the repository entry or the default decides (D4137)."
-        },
-        "members": {
-          "type": ["array", "null"],
-          "maxItems": 100,
-          "items": { "$ref": "#/$defs/rigorMember" },
-          "description": "The repositories this rule is made of, each a whole repository or a repository with the paths of it that are in the rule. The shape is the one a rigor area's members have, and the two blocks answer the same question about the same tree: config.EngineArea reuses rigor.Member, so a member parses the same way in both."
-        },
-        "engine": {
-          "type": "string",
-          "description": "The engine a run takes when this rule matches. It names a catalog engine: one that names none is refused (D4131). A name is 1 to 32 characters of letters, digits and dash (D4131)."
         }
       }
     },

@@ -11,16 +11,16 @@ import (
 
 // The engines catalog (docs/engines/spec.md as amended by its reconciliation,
 // D4120): a named block of crafts each set to an exact model ID, defined once
-// in the project layer, and the project's own pick of the name a run of one of
+// in the project's local config, and the project's own pick of the name a run of one of
 // its repositories starts from.
 //
-// Engines live in the project layer and nowhere else (D4122): a repository's
+// Engines live in the local config and nowhere else (D4122, D5090): a repository's
 // file names no engine, because a model choice written in a repository's own
 // file is one the repository's branch can change — the reason the five crafts'
 // models are lifted to the project (D3237, config.LiftedKeys). A run names a
 // name too (`fugaro run --engine`, task.Spec.Engine) and never a model: the
 // models come from the published policy node the runner reads, so an edited
-// layer file cannot put a model into a run (D4130).
+// file cannot put a model into a run (D4130).
 
 // Engine is one named block of craft models. Its name is the map key of
 // Engines, not a field of its own, because the name is what a person types at
@@ -55,7 +55,7 @@ type Engine struct {
 type Engines map[string]Engine
 
 // LayerEngine is the project's own choice of engine for its repositories
-// (defaults.engine): what a run of every repository of the project starts
+// (the local config's engine): what a run of every repository of the project starts
 // from, unless something narrower says otherwise.
 //
 // The three members are the ranks rigor already has (D4124), resolved once at
@@ -79,7 +79,7 @@ type LayerEngine struct {
 	Areas []EngineArea `yaml:"areas,omitempty" json:"areas,omitempty"`
 }
 
-// EngineRepos is defaults.engine.repos: the engine one repository of the
+// EngineRepos is engine.repos: the engine one repository of the
 // project runs, by the "owner/name" a run's own Repo carries.
 //
 // A map type of its own rather than map[string]string for the published node's
@@ -91,7 +91,7 @@ type LayerEngine struct {
 //
 // The escape lives in the two JSON methods rather than in a step a writer has
 // to remember: every JSON form of a LayerEngine is then a document RTDB
-// accepts, and the two directions cannot drift apart. A layer file is YAML,
+// accepts, and the two directions cannot drift apart. The local config is YAML,
 // which these methods do not touch — a person writes and reads
 // `repos: {acme/app: large}` there as the doc shows.
 type EngineRepos map[string]string
@@ -170,7 +170,7 @@ func unescRepoKey(s string) (string, error) {
 	return b.String(), nil
 }
 
-// EngineArea is one area rule of defaults.engine: a name, what the rule is
+// EngineArea is one area rule of engine: a name, what the rule is
 // made of, and the engine it picks.
 //
 // The members are rigor.Member, the project layer's own spelling of a part of

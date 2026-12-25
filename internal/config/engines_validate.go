@@ -8,7 +8,7 @@ import (
 )
 
 // EngineNameRE is the form of an engine's name: 1 to 32 characters of ASCII
-// letters, digits and '-' (D4131). It is the key of defaults.engines, what
+// letters, digits and '-' (D4131). It is the key of the catalog, what
 // `fugaro run --engine` takes and what a task carries (task.EngineNameRE,
 // which is this rule), and it keeps a model ID — which carries '/' or '.' —
 // out of a field that names a catalog entry.
@@ -16,8 +16,7 @@ var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
 
 // ValidateEngines reports every rule the engines catalog and the project's pick
 // of one break, the shape ValidateModelGrades has: `at` is the catalog block's
-// path ("defaults.engines" in the project layer, "engines" in the local
-// config) and `pickAt` is the pick's ("defaults.engine", "engine"). Both are
+// path ("engines" in the local config) and `pickAt` is the pick's ("engine"). Both are
 // asked here because a pick that names no catalog engine is a rule about the
 // catalog the pick is written against, and the two blocks are one statement of
 // the project's engines.

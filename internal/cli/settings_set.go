@@ -55,6 +55,7 @@ var settingsFamilyCommands = map[string]string{
 	"accounts":    "fugaro accounts",
 	"secrets":     "fugaro secrets",
 	"project":     "fugaro project",
+	"engines":     "fugaro engines",
 	"workspace":   "fugaro workspace",
 	// The image map is a family of one command (D1906): the map is the project's
 	// image policy keyed by repository, and `fugaro image map set` is where the
@@ -1180,7 +1181,7 @@ func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localc
 // The layer file may set a repository key only inside one of them, so the
 // short spelling a person types — `agent.max_budget_usd`, `rigor.floor` — is
 // one segment shorter than the path it lands on.
-var settingsLayerDefaultsBlocks = []string{"agent", "engine", "engines", "git", "planning", "rigor"}
+var settingsLayerDefaultsBlocks = []string{"agent", "git", "planning", "rigor"}
 
 // settingsLayerKeyPath is where a key lands in the project layer file, from the
 // spelling the command was given (D2606). The long spelling (`layer.` prefixed)
