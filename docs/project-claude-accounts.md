@@ -660,20 +660,19 @@ pools:
     members: [acme-main, acme-spare]
 ```
 
-`fugaro accounts pool add <name> <member>...` declares the **whole list**, in the order given, so a
-second run of the command replaces the members rather than adding to them;
-`--strategy failover|round-robin` says how the list is walked, and a new pool with no strategy is
-`failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
+`fugaro accounts pool add <name> <member>...` **adds** the members the pool lacks, in the order given,
+and creates a pool that does not exist; `fugaro accounts pool set <name> <member>...` replaces the
+**whole list** of one that does (D5090). On `add`, `--strategy failover|round-robin` says how the list
+is walked, and a new pool with no strategy is `failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
 named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
 serves them.
 
-With `--shared`, the two writes edit this config file. `ls` reads it too or, in a checkout on a
+With `--shared`, the three writes edit this config file. `ls` reads it too or, in a checkout on a
 machine with no local config, the config an operator published; it reads your own pools at the
-credentials service, and `--json` reads the project's database for its figures. The two shared
-writes are the **owner's**: a pool decides where a project's calls may be spent, so a
-coding agent's session is refused, whatever it passes (§7's rule, and the same one `fugaro accounts
-add` states for the token).
+credentials service, and `--json` reads the project's database for its figures. A coding
+agent's session may run the shared writes, which name only accounts this config already declares
+(D3425), and is refused for your own pools.
 
 **A pool's members are all served by one half of a run, and a pool may not name members of both.**
 An `openrouter` or `vertex` member is served by the run's own gateway; a `claude-oauth` or
