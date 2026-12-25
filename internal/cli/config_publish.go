@@ -637,7 +637,7 @@ func unresolvedConflicts(cs []configmerge.Conflict, res configmerge.Resolution) 
 func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hideTheirs bool) error {
 	const hidden = "(hidden: the published layer is invalid)"
 	for _, c := range cs {
-		key := pluginwire.Printable(c.Key())
+		key := pluginwire.Printable(c.ShownKey())
 		// The values that print share what the line keeps after its fixed words
 		// and the hidden ones.
 		shown, left := 3, 140-len(key)-len(":  base , yours , published ")-4

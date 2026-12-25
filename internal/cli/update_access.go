@@ -136,10 +136,26 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	if why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this run migrates no roles there", selfCommand()+" update"); why != "" {
 		// A refusal says whose database it is; any other error is an outage, and
 		// the next update may read the roster this one could not.
-		var refused *infra.UserError
-		e.r.rosterUnread = err != nil && !errors.As(err, &refused)
+		e.r.rosterUnread = rosterOutage(err)
 		e.r.warn(why)
-		e.warnFlagsLeaveOut(ctx)
+		if !e.r.rosterUnread {
+			e.warnFlagsLeaveOut(ctx)
+			return nil
+		}
+		// An outage changes no roles: this machine's lists may lack someone the
+		// roster holds, and the installation's own are the last it applied.
+		e.r.warn(accessOutage)
+		e.readInstalled(ctx)
+		operators, admins := e.previewedLists()
+		for _, m := range admins { // as deriveAccess lists a person who is one
+			if isUserMember(m) && !slices.Contains(operators, m) {
+				operators = append(slices.Clone(operators), m)
+			}
+		}
+		e.warnLeftOut(operators, admins)
+		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
+		// The credentials service's roster is read from the config's two lists.
+		e.lc.Terraform.Operators, e.lc.Terraform.Admins = slices.Clone(e.spec.Launchers), slices.Clone(e.spec.Operators)
 		return nil
 	}
 	// The client outlives the step: the installation root re-reads the node
@@ -219,6 +235,13 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 	return nil
 }
 
+// rosterOutage reports whether err is the budget database out of reach, and not
+// its answer that it is another installation's.
+func rosterOutage(err error) bool {
+	var refused *infra.UserError
+	return err != nil && !errors.As(err, &refused)
+}
+
 // warnFlagsLeaveOut is warnLeftOut where the run derives from no roster and
 // applies this machine's lists as they are. The outputs are read only for a
 // named list, so an ordinary update without a roster pays for no extra read.
@@ -275,7 +298,11 @@ func (e *initEngine) readInstalled(ctx context.Context) {
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	msg := fmt.Sprintf(accessUnread, report.Short(safetext.Field(cause)))
-	if !e.r.o.operatorsChanged || !e.r.o.adminsChanged {
+	switch {
+	case e.r.o.operatorsChanged && e.r.o.adminsChanged:
+	case e.r.rosterUnread:
+		msg += accessAllLocal
+	default:
 		msg += accessCarriesLocal
 	}
 	e.r.warn(msg)
@@ -1121,7 +1148,7 @@ func (e *initEngine) warnLeftOut(operators, admins []string) {
 		{accesslib.RoleOperator, heldOperators, slices.Concat(operators, admins), rosterOperators, slices.Concat(installed.Launchers, installed.Operators)},
 		{accesslib.RoleAdmin, heldAdmins, admins, rosterAdmins, installed.Operators},
 	} {
-		var lacking, unnamed []string
+		var lacking, unnamed, never []string
 		for _, m := range leftOut(l.held, l.now) {
 			key := string(l.role) + "\x00" + canonicalMember(m)
 			if e.accessTold[key] {
@@ -1138,7 +1165,9 @@ func (e *initEngine) warnLeftOut(operators, admins []string) {
 			if isUserMember(m) {
 				gone = !slices.Contains(l.roster, canonicalMember(m))
 			}
-			if e.accessRoster != nil && gone {
+			if e.r.rosterUnread && e.accessInstalled != nil && !slices.Contains(l.installed, m) {
+				never = append(never, m)
+			} else if e.accessRoster != nil && gone {
 				lacking = append(lacking, m)
 			} else {
 				unnamed = append(unnamed, m)
@@ -1146,6 +1175,9 @@ func (e *initEngine) warnLeftOut(operators, admins []string) {
 		}
 		if len(lacking) > 0 {
 			e.r.warn(fmt.Sprintf(accessDropped, safetext.FieldListLine(lacking), l.role))
+		}
+		if len(never) > 0 {
+			e.r.warn(fmt.Sprintf(accessNeverHeld, safetext.FieldListLine(never), l.role))
 		}
 		if len(unnamed) > 0 {
 			e.r.warn(fmt.Sprintf(accessLeftOut, safetext.FieldListLine(unnamed), l.role))
@@ -1259,7 +1291,17 @@ const accessLeftOut = "this run's lists leave out %s as %s: they lose that role;
 
 // accessCarriesLocal is a run that could not read what the installation holds,
 // so a group another admin added may be missing from the list it applies.
-const accessCarriesLocal = "; groups are this machine's"
+const accessCarriesLocal = "; groups and accounts are this machine's"
+
+// accessAllLocal is accessCarriesLocal with the roster out of reach too.
+const accessAllLocal = "; the roles applied are this machine's"
+
+// accessOutage is a run that could not read the roster. The installation still
+// holds someone revoked since its last apply, whom this one grants again.
+const accessOutage = "the roster could not be read, so the installation's roles stay: run fugaro update again later, or a recent revoke is undone"
+
+// accessNeverHeld is someone only this machine lists, in such a run.
+const accessNeverHeld = "the installation lacks %s as %s, so they do not get that role; if they should, name the whole list (--operator/--admin)"
 
 // accessUnread is the failed read itself, with its cause.
 const accessUnread = "the installation outputs are unreadable (%s)"

@@ -1268,7 +1268,7 @@ probe account carries predefined grants only).
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
-| 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
+| 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, RUN 2026-12-24: PASS.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
 | 1552 | **A run's branch may carry a subject slug, and its pull request and follow-up work** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **B5** and **B7**): the first run's branch is `fugaro/<run-id>--<slug>`, its pull request opens, a GitHub one takes its status labels (the project's orchestrator daemon must be running), and a follow-up pushes to the same branch | See "Check 1552" below; **you** run it, at your own terminal; **no agent runs any step of it** | Four short runs. **OWNER-RUN, NOT RUN.** |
 | 1551 | **`fugaro image build` reads a context fast and says so** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **K1** and **K2**, issue #6126): the progress line moves, the build succeeds, the context read takes under a fifth of the old time, and the credentials service log shows no 429 | See "Check 1551" below; **you** run it, at your own terminal; **no agent runs any step of it** | One image build. **OWNER-RUN, NOT RUN.** |
@@ -1298,7 +1298,7 @@ probe account carries predefined grants only).
 | 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
-| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
+| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
@@ -1662,14 +1662,14 @@ M9e (design §4.2a) opens a draft PR at a run's first checkpoint push (its first
 3. Know the sandbox token's one-line way to read a PR (`GET /2.0/repositories/<ws>/<repo>/pullrequests/<id>`) for the read-backs below, with the token out of argv (as in git-providers.md).
 
 **Steps.**
-1. **⚠ CONFIRM, a passing run.** Launch a task the sandbox's verify passes. While it runs, `fugaro runs ls --repo $SANDBOX` shows the PR column with `(draft)` once the first checkpoint push happened (the agent's first commit, within about a minute), and not before; the draft's status section says `Running: work in progress, not verified` until a passing test covers the pushed commit. Record `FACT:` lines for: the delay from the agent's first commit to the draft (about a minute at most); the PR is a real draft (`draft: true` on read-back); the status section updates at each stage boundary (note the latency, and that two boundaries under 20 s apart coalesce); at the end the PR is ready, the description before the status section is the agent's `pr.md`, and the section says `Ready for review`.
+1. **⚠ CONFIRM, a passing run.** Launch a task the sandbox's verify passes. While it runs, `fugaro runs ls --repo $SANDBOX` shows the PR column with `(draft)` once the first checkpoint push happened (the agent's first commit, within about a minute), and not before; the draft's status section says `Running: work in progress, not verified` until a passing test covers the pushed commit. Record `FACT:` lines for: the delay from the agent's first commit to the draft (about a minute at most); the PR is a real draft (`draft: true` on read-back); the status section updates at each stage boundary (note the latency, and that two boundaries under 20 s apart coalesce); at the end the PR is ready, the description before the status section is the notice, the task line and the agent's `pr.md`, one "Task brief" comment is on the PR, and the section says `Ready for review`.
 2. **⚠ CONFIRM, the marker rendering (A2).** Open the PR in the Bitbucket web UI at each stage: **do the `[//]: # (fugaro:status begin)` and `end)` lines render as nothing?** Expected: only the `### Fugaro status` block shows. If the markers are visible, stop here: record it and switch the runner's Bitbucket form to HTML comments (`gitprov.StatusHTML`) before merging.
-3. **⚠ CONFIRM, a human edit survives.** While a run is in a later stage, add a sentence above the status section in the web UI. After the next update and after finalize, the sentence is still there (finalize replaces the title and description from `pr.md` only if you did not touch them: then it must leave your edit; record which happened).
+3. **⚠ CONFIRM, a human edit during the run.** While a run is in a later stage, add a sentence above the status section and rename the PR in the web UI. After the next update both are still there. After finalize the new title stays, the sentence is gone and the agent's account is there.
 4. **⚠ CONFIRM, reviewers appear only at ready (A1, A3).** Add a throwaway reviewer account you own to the sandbox's `git.pr.reviewers` (an account UUID, git-providers.md), merged to the default branch. Run a passing task and read the PR back: **no reviewers on the draft**; the reviewer list contains the account after the flip to ready; the draft-to-ready request kept the description and the draft state in that one `PUT` (A3: the description is intact, `draft` is false). **This must be settled before the M9e runner PR merges:** the adapter re-sends the description, title and draft in every `PUT` rather than relying on omitted fields being kept; confirm that this works (and, if you can, what a `PUT` without `description` does), and record it. Check the reviewer's inbox: the notification arrives at ready, not at creation. `FACT:` the time of each.
 5. **⚠ CONFIRM, a failing task.** A task the verify cannot pass (your text). Expected: the draft appears at the first checkpoint push if the agent commits (none if it never commits), marked not verified and never ready; at finalize it carries the failure explanation; no reviewers; the run ends `failed`.
 6. **⚠ CONFIRM, a budget halt after the first push.** Set a small `budget.per_run_usd` in the project config that the implement stage fits under and the review does not (tune it; check with `fugaro budget show`), run a passing task. Expected: the draft stays a draft, its section says `Halted: run_cap`, the report comment starts `Halted:`, no reviewers; `fugaro diagnose` shows the halt and `PR: <url> (draft)`. Restore the cap afterwards.
 7. **⚠ CONFIRM, `fugaro cancel` and `cancel --now`.** On a run that has opened its draft, `fugaro cancel <run>`: it finalizes; the draft stays with `Cancelled` in the section and the report comment. On a second run, `fugaro cancel --now <run>` after its draft appeared: finalize is skipped; the draft keeps saying `Running`; once the execution is gone `fugaro runs ls` shows `(draft, stale)` and `fugaro diagnose` says `draft PR #N last updated <age> ago; the run may have crashed` (this uses `pr.status_at` and the gone execution, not the sweeper's flag: record what `ls` and `diagnose` actually print).
-8. **⚠ CONFIRM, a follow-up.** `fugaro run --repo $SANDBOX --pr N "..."` on a **ready** PR from step 1 and on a **draft** one from step 5: each updates the same PR (no second PR), keeps the status section (rewritten), requests reviewers only for the draft that became ready, and posts its report. Also a follow-up of a PR whose description has no status section: it changes nothing but the draft state. This relies on a pre-M9e PR existing in the sandbox. Create one **before** step 1 (or before building the new image): set `git.pr.early_draft: false` in the sandbox's `fugaro.yaml` on the default branch, run a passing task, which opens its PR only at finalize and without a status section, then set it back. Deleting the section from a PR by hand also works.
+8. **⚠ CONFIRM, a follow-up.** `fugaro run --repo $SANDBOX --pr N "..."` on a **ready** PR from step 1 and on a **draft** one from step 5: each updates the same PR (no second PR), keeps the status section (rewritten), requests reviewers only for the draft that became ready, and posts its instructions as a "Task brief" comment and its report. Also a follow-up of a PR whose description has no status section: it changes nothing but the draft state. This relies on a pre-M9e PR existing in the sandbox. Create one **before** step 1 (or before building the new image): set `git.pr.early_draft: false` in the sandbox's `fugaro.yaml` on the default branch, run a passing task, which opens its PR only at finalize and without a status section, then set it back. Deleting the section from a PR by hand also works.
 9. **Clean up** (below), and remove the throwaway reviewer from the sandbox config.
 
 **Not verified (GitHub, and what only a real host can say).** No GitHub sandbox exists, so these stay assumptions, recorded in the plan (`docs/m9-budget-and-dashboard/implementation-plan-m9e.md`) and design §4.2a:
@@ -1704,7 +1704,7 @@ curl -fsS --config <(printf 'header = "Authorization: Bearer %s"\n' "$(cat <toke
 | Status update latency; coalescing (`FACT`) | |
 | Ready at the end; description kept; section says `Ready for review` | |
 | A2: markers render as nothing on Bitbucket | |
-| Human edit outside the section survives | |
+| Human edit: kept by a status update, replaced at the end; a renamed title stays | |
 | A1/A3: no reviewers on the draft; added at ready; description and draft kept by one PUT | |
 | Reviewer notification time vs creation and ready (`FACT`) | |
 | Failing task: no early PR; draft at finalize; no reviewers | |
@@ -24252,7 +24252,7 @@ bash scripts/live-checks/check-760-runs-ls-speed.sh --installation <installation
 
 ## Check 790: the upgrade that gives an installation its budget database, watched across a run already in flight (an installation at the previous release, never `belong`; run by you; NOT RUN)
 
-**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
+**NOT RUN.** Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the two questions it answers are **U1** and
 **U2** of [always-a-budget/reconciliation.md](always-a-budget/reconciliation.md) §7, and the behaviour it reads
@@ -29422,7 +29422,9 @@ It refuses a repository that is not version 2, names it does not find in `fugaro
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check-1300-build-shards_test.sh`, run by `go test ./scripts`.
 
-## Check 1200: the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you; NOT RUN)
+## Check 1200: WAIVED by the owner (2026-12-24) — the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you)
+
+**WAIVED.** The owner waived it on 2026-12-24, with the image rehearsal its spec also listed: the 0.41.x upgrade it reads is long past. `TestUpdateOriginCheckUsesTheRepoBaseBranch` covers the base-branch read. Nothing was run.
 
 **Check 1200** is [`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md) (tasks **T1** to **T5**; #5495, #5496, #5497, #5499). It is **owner-run**, after 0.41.2, `brew upgrade` and one `fugaro update`, and **NOT RUN**.
 
@@ -29456,7 +29458,7 @@ echo "Check 1200 ready"
 
 **Restore.** `rm -f /tmp/check1200.txt`. Nothing else was written.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1210: a service in a fenced verify starts as the run user (a repository whose catalog entry lists `postgres` in `services`, never `belong`; run by you; NOT RUN)
 
@@ -29983,9 +29985,9 @@ echo "Check 1540 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1520: a member's own pool serves their run by default (a sandbox project, never `belong`; run by you; NOT RUN)
+## Check 1520: a member's own pool serves their run by default (a sandbox project, never `belong`; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md) task **D2**. **Owner-run**, on the release carrying it, after `fugaro update`, as a member account that holds no pool yet.
+**RUN 2026-12-24: PASS.** [`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md) task **D2**. **Owner-run**, on the release carrying it, after `fugaro update`, as a member account that holds no pool yet.
 
 ```bash
 # === Check 1520: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30003,7 +30005,12 @@ echo "Check 1520 ready"
 
 **Restore.** Cancel the run; `fugaro accounts pool rm mine`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, installation `fugaro`, not a sandbox project): PASS.** `pool ls` showed no pool of the
+owner's before `fugaro accounts add claude-a1 --claude` and `mine` alone after it. Run d933, launched with no `--pool`,
+drew its Claude stages from `launcher-pool` on `mine` and ended `ready`. The pool was kept, on the owner's plan to make
+it their only one.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1541: a `--context <repo>@<ref>` on a private Bitbucket repository launches (a sandbox project, never `belong`; run by you; NOT RUN)
 
@@ -30244,9 +30251,9 @@ gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; NOT RUN)
+## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
 
 ```bash
 # === Check 1380: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30265,7 +30272,21 @@ echo "Check 1380 ready"
 
 **Restore.** Nothing to undo: the update is the change this check makes.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** `update` changed nothing (43 steps unchanged) and `cmp` printed
+nothing. `sandbox.local.yaml` holds the generation records and no `user`; `sandbox.yaml` has no `user` either. No `user` is set on this installation, so step 3's `user` does not apply, and the failure it guards against (`user` left in `sandbox.yaml`) does not occur. 10
+backups.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1381: the repo settings live under their own names (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
+
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md), its **Check 1381**.
+**Owner-run**. After `fugaro update`, `~/.config/fugaro/projects/sandbox.repos.yaml` exists and `sandbox.layer.yaml`
+does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed and `project-layer.yaml` matches no object.
+
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** All four read as written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
 
@@ -30866,3 +30887,26 @@ rm -r "$HOME/check1710"
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1190: WAIVED by the owner (2026-12-24) — an account token outside the bundle is copied by `update` (`docs/account-token-bundle`)
+
+**WAIVED.** The owner waived it on 2026-12-24: it needs a token still missing from the bundle, which installations
+updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsCopied` and
+`TestDoctorAccountInBundleAbsentFails` cover it. Nothing was run.
+
+## Check 1230: WAIVED by the owner (2026-12-24) — `update` strips `allow_data_to` once (`docs/retire-allow-data-to`)
+
+**WAIVED.** The owner waived it on 2026-12-24: on an updated installation the one-time line it reads can no longer print. The cover is weak:
+`TestModelsProviderSetHasNoAllowDataTo` holds only that the setting is gone from `models provider set`. Nothing was run.
+
+## Check 1280: a Dockerfile entry's build names its source and commit (project `fugaro`; run by you; **RUN 2026-12-24: PASS**)
+
+**RUN 2026-12-24: PASS.** [`docs/image-build-source/`](image-build-source/implementation-plan.md), its **Check 1280**.
+**Owner-run**. `fugaro image build <entry>` prints the source line and names the commit in its end line, and
+`fugaro image ls` shows the same commit beside the digest.
+
+**RUN 2026-12-24 (owner, 0.48.0, `fugaro`, entry `sandbox-web-gh`): PASS.** The source line named
+`dimipaun/fugarosandbox@main at 6bd0ea7`, the end line `from 6bd0ea7`, and `image ls --json` gave `source_commit`
+`6bd0ea71b26c6e9bf0f21ce7e5159a82c720f831` beside the new digest.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**

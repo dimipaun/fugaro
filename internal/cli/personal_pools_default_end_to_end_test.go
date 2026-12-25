@@ -163,7 +163,7 @@ func TestPersonalPoolsByDefaultEndToEnd(t *testing.T) {
 	}
 
 	// No designation is written anywhere, and the sole pool serves.
-	run1, warned := w.launchChainRun(chainProviderA, chainAppRepo, chainAppAccount, "20261129-120000-aa11")
+	run1, warned := w.launchChainRun(chainProviderA, chainAppRepo, chainAppAccount, computeRunID(time.Now(), "aa11"))
 	if len(run1.env) != 1 {
 		t.Fatalf("the first grant gave the run no slip: %s", warned)
 	}
@@ -184,7 +184,7 @@ func TestPersonalPoolsByDefaultEndToEnd(t *testing.T) {
 	if src, auth := ppServedBy(t, w, run1, served); src.Name != "mine" || auth != first {
 		t.Errorf("the run in flight was served by %+v after a second pool was added, want its pinned pool mine", src)
 	}
-	_, _, err := w.tryLaunchChainRun(chainProviderA, chainAppRepo, chainAppAccount, "20261129-120000-aa22")
+	_, _, err := w.tryLaunchChainRun(chainProviderA, chainAppRepo, chainAppAccount, computeRunID(time.Now(), "aa22"))
 	if err == nil || err.Error() != ppTwoPoolsLine {
 		t.Errorf("a launch with two pools and no designation gave %v, want %q", err, ppTwoPoolsLine)
 	}
@@ -203,7 +203,7 @@ func TestPersonalPoolsByDefaultEndToEnd(t *testing.T) {
 	if pools := ppOwnPools(t); len(pools) != 1 || pools[0].Name != "mine" {
 		t.Fatalf("personal_pools = %+v after the removal, want mine alone", pools)
 	}
-	run3, warned := w.launchChainRun(chainProviderA, chainAppRepo, chainAppAccount, "20261129-120000-aa33")
+	run3, warned := w.launchChainRun(chainProviderA, chainAppRepo, chainAppAccount, computeRunID(time.Now(), "aa33"))
 	if len(run3.env) != 1 {
 		t.Fatalf("the grant after the removal gave the run no slip: %s", warned)
 	}

@@ -99,6 +99,13 @@ func TestFinalVerifyTimeoutStillRetries(t *testing.T) {
 // TestEveryRunnerVerifyCallsTheHook fails on a verify.Run call in a function
 // that never sets BeforeShards, so a new call path cannot skip the lazy restore.
 func TestEveryRunnerVerifyCallsTheHook(t *testing.T) {
+	everyRunnerVerifyHas(t, "BeforeShards")
+}
+
+// everyRunnerVerifyHas fails on each function of the package that calls
+// verify.Run and does not name want.
+func everyRunnerVerifyHas(t *testing.T, want string) {
+	t.Helper()
 	files, _ := filepath.Glob("*.go")
 	n := 0
 	for _, name := range files {
@@ -134,8 +141,8 @@ func TestEveryRunnerVerifyCallsTheHook(t *testing.T) {
 				continue
 			}
 			n++
-			if !strings.Contains(string(src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset]), "BeforeShards") {
-				t.Errorf("%s: %s calls verify.Run and never sets Options.BeforeShards", name, fn.Name.Name)
+			if !strings.Contains(string(src[fset.Position(fn.Pos()).Offset:fset.Position(fn.End()).Offset]), want) {
+				t.Errorf("%s: %s calls verify.Run and has no %s", name, fn.Name.Name, want)
 			}
 		}
 	}

@@ -14,13 +14,11 @@ import (
 //
 // The sections live in the agent's own hand-back file — pr.md for a first
 // run, followup.md for a follow-up (followupFile) — and never in the task
-// text: the runner's fallback body embeds the task under `## Task`
-// (rawPRText), and a brief that happens to carry a `## Revert plan` heading
-// would otherwise satisfy a check only the agent's own account may
+// text: a brief that happens to carry a `## Revert plan` heading would
+// otherwise satisfy a check only the agent's own account may
 // (docs/rigor-modes/levels-reconciliation.md §3b item 13). The parser is
-// handed the redacted text (agent.Redact, as rawPRText applies it) and a
-// flag saying whether that text is the agent's file at all, so the fallback
-// can never be read as one.
+// handed the redacted text (handBackText) and a flag saying whether that text
+// is the agent's file at all, so no other can be read as one.
 //
 // A level uses a subset of the six, so a section the file does not carry is
 // empty rather than an error, and nothing here decides what a level does
@@ -83,10 +81,9 @@ type HandBackSection struct {
 
 // parseHandBack reads the hand-back sections out of redacted, the text of
 // the file the agent wrote. fromAgent says whether redacted is that file at
-// all: when the runner fell back to the body built from the task text
-// (rawPRText finds no pr.md, followupFile no followup.md) the hand-back is
-// empty, whatever headings the task happens to carry, because only the
-// agent's own account may answer what the agent left open.
+// all: for any other text the hand-back is empty, whatever headings it
+// happens to carry, because only the agent's own account may answer what the
+// agent left open.
 //
 // A section the text does not carry is empty, not an error — every level
 // uses a subset of the six — while a section named twice is an error: two

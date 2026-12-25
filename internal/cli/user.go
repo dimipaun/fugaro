@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
 
@@ -483,7 +484,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	if err != nil {
 		return err
 	}
-	if err := userFresh(onDisk, outs); err != nil {
+	config := " --project " + shellword.Quote(onDisk.Name)
+	if o.config != "" {
+		config = " --config " + shellword.Quote(o.config)
+	}
+	if err := userFresh(onDisk, outs, config, func() bool { return updateReadsRoster(ctx, lc) }); err != nil {
 		return err
 	}
 	w := cmd.OutOrStdout()
@@ -639,8 +644,12 @@ func userOutputs(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config) (
 // Why refuse at all: this machine's lists are what its operator's next
 // `fugaro update` applies, so a change written from a list that predates
 // another operator's member would revoke that member in the same apply, and
-// nothing in the outputs would have said so (F42).
-func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
+// nothing in the outputs would have said so (F42). So would a plain update run
+// to settle it, where there is no grants node: the command named keeps them.
+//
+// config is the flag that selects this config, and reads whether the update
+// takes people from the grants node; it is asked only of a stale config.
+func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs, config string, reads func() bool) error {
 	// The outputs' launchers hold every admin too, and the config's operators need
 	// not: one this machine lists as an admin is no difference.
 	operators := slices.Clone(lc.Terraform.Operators)
@@ -659,10 +668,48 @@ func userFresh(lc *localcfg.Config, outs infra.InstallationOutputs) error {
 		if sameUserMembers(l.local, l.remote) {
 			continue
 		}
-		return userErr("this machine's %s is not what the installation's own outputs list: the config lists %s, the installation lists %s. This machine's lists are what its next fugaro update applies, so a change written now would also replace the installation's list with this stale one: run fugaro update first, then rerun this",
-			l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote))
+		if reads() {
+			// The update takes people from the grants node, whose list may be newer
+			// than the outputs named here.
+			return userErr("this config's %s are %s; the installation's are %s: run fugaro update first, then rerun this",
+				l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote))
+		}
+		return userErr("this config's %s are %s; the installation's are %s. Run `%s` to keep those (a plain fugaro update applies this config's), then rerun",
+			l.name, safetext.FieldListLine(l.config), safetext.FieldListLine(l.remote), userKeepInstalled(config, outs))
 	}
 	return nil
+}
+
+// updateReadsRoster is whether fugaro update leaves this machine's people alone:
+// it reads them from the grants node, or, with the node out of reach, from the
+// installation. It reads neither for a database it does not take as its own.
+func updateReadsRoster(ctx context.Context, lc *localcfg.Config) bool {
+	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return false
+	}
+	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
+	if err != nil {
+		return true
+	}
+	why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", "")
+	return why == "" || rosterOutage(err)
+}
+
+// userKeepInstalled is the update that applies the lists the installation
+// already has, which brings this config up to date and changes nobody's roles.
+func userKeepInstalled(config string, outs infra.InstallationOutputs) string {
+	line := selfCommand() + " update" + config
+	operators := operatorsAlone(outs)
+	if len(operators) == 0 {
+		operators = outs.Launchers // with no --operator the update takes this config's
+	}
+	for _, m := range operators {
+		line += " --operator " + shellword.Quote(m)
+	}
+	for _, m := range outs.Operators {
+		line += " --admin " + shellword.Quote(m)
+	}
+	return line
 }
 
 // sameUserMembers reports whether two member lists hold the same members. The

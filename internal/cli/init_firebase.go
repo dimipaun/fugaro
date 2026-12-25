@@ -235,6 +235,7 @@ func (r *initRun) applyRoot(ctx context.Context, c *infra.Clients, t *tf.TF, wd 
 			if r.o.planOnly {
 				fmt.Fprintln(r.w, r.planOnlyLine(filepath.Join(wd.Root, infra.PlanFile)))
 				stop = true
+				r.countExtra(counts) // the stage's row says what this root would do
 				return plan, nil
 			}
 			if err := r.confirmPlanned(counts.String()+" applied "+what, "nothing was applied", plan, r.notCoveredFirebase(plan, imports)); err != nil {
@@ -464,6 +465,9 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 	outs, stop, err := r.installRoot(ctx, c, t, wd, lc, spec)
 	if err != nil || stop {
 		return err
+	}
+	if r.o.planOnly && (outs.HistoryServiceAccount == "" || spec.Coordinator != nil && outs.CoordinatorServiceAccount == "") {
+		return nil // the apply this preview left out creates them
 	}
 	if outs.HistoryServiceAccount == "" {
 		return remote(errors.New("the installation has no history account in its outputs; the first apply did not create it"))
@@ -975,6 +979,9 @@ func adoptOrder(name string) int {
 // what initFirebase did.
 func (r *initRun) firebaseHistory(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) error {
 	if r.fb == nil {
+		if r.o.planOnly {
+			return nil // a preview has no Firebase outputs to plan the job with
+		}
 		return errors.New("the Firebase root's outputs are not known: the firebase stage did not run before the history job")
 	}
 	r.installLabel = " (the history job and its sweep schedule)"

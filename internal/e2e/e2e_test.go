@@ -187,7 +187,7 @@ func TestReadyRun(t *testing.T) {
 	if r.exitCode != 0 || r.rec.Status != runstore.StatusSucceeded || r.rec.Outcome != runstore.OutcomeReady {
 		t.Fatalf("exit %d, record %+v", r.exitCode, r.rec)
 	}
-	if len(r.provider.PRs) != 1 || r.provider.PRs[0].Draft || r.provider.PRs[0].Spec.Title != "Add feature" {
+	if len(r.provider.PRs) != 1 || r.provider.PRs[0].Draft || r.provider.PRs[0].Title != "Add feature" {
 		t.Fatalf("provider = %+v", r.provider)
 	}
 	if len(r.calls) != 2 || r.calls[0].Prompt != "Add a feature" || !slices.Contains(r.calls[1].Args, "--json-schema") {

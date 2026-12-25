@@ -70,12 +70,11 @@ func handBackWant() HandBack {
 }
 
 // A first run's hand-back is its pr.md, as the runner reads it: the parser is
-// handed the body rawPRText built from that file, already redacted, and reads
-// every section out of it.
+// handed the text of that file, already redacted, and reads every section out
+// of it.
 //
 // Mutation (match a heading only at column zero, or read the first line as a
-// section): the sections of a pr.md body — the file the agent wrote, minus
-// the title line rawPRText cut off — no longer parse, and this test fails.
+// section): the sections of a pr.md no longer parse, and this test fails.
 func TestHandBackParsesEverySectionFromPRFile(t *testing.T) {
 	dir := t.TempDir()
 	body := "# Fix the flaky checkout test\n\n" + handBackFixture
@@ -83,9 +82,7 @@ func TestHandBackParsesEverySectionFromPRFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := &task.Spec{Repo: "acme/app", Task: "Fix the flaky checkout test"}
-	_, prBody := prTitleRun(dir, spec, "20261018-120000-abcd").rawPRText()
-
-	hb, err := parseHandBack(prBody, true)
+	hb, err := parseHandBack(prTitleRun(dir, spec, "20261018-120000-abcd").handBackText())
 	if err != nil {
 		t.Fatalf("parseHandBack(pr.md) = %v", err)
 	}
@@ -172,17 +169,14 @@ func TestHandBackReadsEitherLineEnding(t *testing.T) {
 
 // The hand-back comes from the file the agent wrote and never from the task
 // text. A brief can carry a `## Revert plan` heading of its own — a plan
-// document pasted as a task, a section the task quotes as an example — and
-// the runner's fallback body embeds the brief verbatim under `## Task`
-// (rawPRText), so a parser that read whatever text it was handed would let
-// the task answer a Hotfix's revert plan and a Critical's verification.
+// document pasted as a task, a section the task quotes as an example — so a
+// parser that read whatever text it was handed would let the task answer a
+// Hotfix's revert plan and a Critical's verification.
 //
-// Mutation (drop the fromAgent guard in parseHandBack): the fallback body's
-// own heading is read as the run's hand-back, and this test fails.
-func TestHandBackOfTheFallbackBodyIsEmpty(t *testing.T) {
-	brief := "# Task: keep the checkout up\n\n## Revert plan\n\n- the section the task text carries\n"
-	spec := &task.Spec{Repo: "acme/app", Task: brief}
-	_, body := prTitleRun(t.TempDir(), spec, "20261018-120000-abcd").rawPRText()
+// Mutation (drop the fromAgent guard in parseHandBack): the brief's own
+// heading is read as the run's hand-back, and this test fails.
+func TestHandBackOfTheTaskTextIsEmpty(t *testing.T) {
+	body := "# Task: keep the checkout up\n\n## Revert plan\n\n- the section the task text carries\n"
 
 	// The text really does carry the heading: without this the test would
 	// pass on a parser that reads no revert plan at all, whatever the flag
@@ -193,10 +187,10 @@ func TestHandBackOfTheFallbackBodyIsEmpty(t *testing.T) {
 
 	hb, err := parseHandBack(body, false)
 	if err != nil {
-		t.Fatalf("parseHandBack(fallback) = %v", err)
+		t.Fatalf("parseHandBack(brief) = %v", err)
 	}
 	if !reflect.DeepEqual(hb, HandBack{}) {
-		t.Fatalf("the fallback body's hand-back =\n%+v\nwant nothing", hb)
+		t.Fatalf("the brief's hand-back =\n%+v\nwant nothing", hb)
 	}
 }
 
@@ -252,8 +246,8 @@ func TestHandBackBoundsASectionAndRecordsTheDrop(t *testing.T) {
 	}
 }
 
-// The parser is handed redacted text — rawPRText runs agent.Redact over the
-// agent's file before the pull request body is built from it — so an entry
+// The parser is handed redacted text — agentPRFile and answer run agent.Redact
+// over the agent's file — so an entry
 // that quoted a credential arrives holding [REDACTED]: the parser is not a
 // redaction point, and what reaches a body or an item is what the caller may
 // publish.

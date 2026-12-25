@@ -14,10 +14,13 @@ import (
 	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
@@ -383,6 +386,65 @@ func TestUserRefusesStaleLocalList(t *testing.T) {
 			}
 			r.unchanged(t)
 			r.terraformReadsOnly(t)
+		})
+	}
+}
+
+// TestAStaleListIsSettledWithoutDroppingAnyone: with no grants node a plain
+// update applies this config's lists, so the command named keeps the
+// installation's; with one the update reads the node, and names no list.
+func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
+	const root, other = "user:root@example.com", "user:o'brien@example.com"
+	outs := infra.InstallationOutputs{Launchers: []string{root, other, "group:eng@example.com"}, Operators: []string{root, "group:eng@example.com"}}
+	lc, roster := &localcfg.Config{Name: "aurora"}, false
+	reads := func() bool { return roster }
+	lc.Terraform.Operators, lc.Terraform.Admins = []string{root}, []string{root}
+	keep := selfCommand() + " update --project aurora --operator user:root@example.com --operator " + shellword.Quote(other) +
+		" --admin user:root@example.com --admin group:eng@example.com"
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || !strings.Contains(err.Error(), "`"+keep+"` to keep those (") {
+		t.Errorf("want %q named: %v", keep, err)
+	}
+	// An installation whose operators are its admin group alone still names one,
+	// or the update would take the operators of this config.
+	group := infra.InstallationOutputs{Launchers: []string{"group:eng@example.com"}, Operators: []string{"group:eng@example.com"}}
+	if err := userFresh(lc, group, " --project aurora", reads); err == nil || !strings.Contains(err.Error(), " --operator group:eng@example.com --admin group:eng@example.com`") {
+		t.Errorf("the command leaves the operators to this config: %v", err)
+	}
+	roster = true
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run fugaro update first") {
+		t.Errorf("with a grants node the update alone settles it: %v", err)
+	}
+}
+
+// TestAStaleListNamesTheUpdateThatIsSafe: "run fugaro update first" is said only
+// where that update reads the roster, and the command settles the config named.
+func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
+	const root, other = "user:root@example.com", "user:other@example.com"
+	for name, tc := range map[string]struct {
+		set   func(*gcpfake.RTDB)
+		first bool
+	}{
+		"its own database": {func(*gcpfake.RTDB) {}, true},
+		"an outage":        {func(db *gcpfake.RTDB) { db.Close() }, true},
+		"another installation's": {func(db *gcpfake.RTDB) {
+			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1})
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			noAgentSession(t)
+			r, db := accessRig(t, []string{root}, []string{root}, []string{root, other}, []string{root})
+			tc.set(db)
+			path := r.cfg
+			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator", "--config", path)
+			if err == nil {
+				t.Fatal("a stale list was edited")
+			}
+			if got := strings.Contains(err.Error(), "run fugaro update first"); got != tc.first {
+				t.Errorf("the update alone is named: %v, want %v: %v", got, tc.first, err)
+			}
+			if !tc.first && !strings.Contains(err.Error(), " update --config "+shellword.Quote(path)+" --operator ") {
+				t.Errorf("the command does not name this config: %v", err)
+			}
 		})
 	}
 }

@@ -73,7 +73,7 @@ const maxMessageChars = 140
 // TestLaconicAllowlistOnlyShrinks: it comes down with the list and never goes
 // up, so a message that would have to be added is a message to shorten
 // instead.
-const laconicAllowlistMax = 1059
+const laconicAllowlistMax = 1058
 
 // laconicCalls are the calls whose string argument is a message, and which
 // argument it is: this package's own refusal builder and fmt.Errorf, whose
@@ -305,6 +305,7 @@ func filledMessages() []laconicMessage {
 	r := &initRun{o: &initOptions{door: "update"}}
 	return []laconicMessage{
 		{where: "internal/cli", name: "accessStale", text: fmt.Sprintf(accessStale, "operators list", "a@example.com", "b@example.com")},
+		{where: "internal/cli", name: "accessNeverHeld", text: fmt.Sprintf(accessNeverHeld, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessLeftOut", text: fmt.Sprintf(accessLeftOut, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessDropped", text: fmt.Sprintf(accessDropped, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessAdded", text: fmt.Sprintf(accessAdded, "a@example.com")},

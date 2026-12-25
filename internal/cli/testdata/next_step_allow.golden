@@ -172,6 +172,7 @@ skillwarn.go	run fugaro update
 tell.go	Run fugaro update
 update.go	next fugaro update
 update_access.go	next fugaro update
+update_access.go	run fugaro update
 update_access.go	runs migration was not written, so the next fugaro update
 update_budget_mode.go	next fugaro update
 update_check.go	run fugaro update
@@ -181,7 +182,10 @@ update_selfflag.go	Run fugaro update
 upgrade_cloud.go	next fugaro update
 upgrade_cloud.go	re-run fugaro update
 upgrade_cloud.go	run picks a mount change up at the next fugaro update
+user.go	Run %s to keep those (a plain fugaro update
+user.go	fugaro update applies this
 user.go	next fugaro update
+user.go	run fugaro update
 user_grant.go	next fugaro update
 user_grant.go	run fugaro update
 user_ls.go	next fugaro update

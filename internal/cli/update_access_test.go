@@ -8,8 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -913,13 +915,13 @@ func TestUnreadOutputsCarryThisMachinesGroups(t *testing.T) {
 	if !slices.Equal(e.spec.Operators, []string{"group:eng@example.com"}) {
 		t.Errorf("the run applies %v, want this machine's group", e.spec.Operators)
 	}
-	if !strings.Contains(out.String(), "no outputs") || !strings.Contains(out.String(), "groups are this machine's") {
+	if !strings.Contains(out.String(), "no outputs") || !strings.Contains(out.String(), "are this machine's") {
 		t.Errorf("the run does not say why, and whose groups it applies: %q", out.String())
 	}
 	out = &syncBuf{}
 	e.r.w, e.r.o.operatorsChanged, e.r.o.adminsChanged = out, true, true
 	e.readInstalled(t.Context())
-	if !strings.Contains(out.String(), "no outputs") || strings.Contains(out.String(), "groups are this machine's") {
+	if !strings.Contains(out.String(), "no outputs") || strings.Contains(out.String(), "are this machine's") {
 		t.Errorf("with both lists named the flags decide: %q", out.String())
 	}
 }
@@ -1108,6 +1110,106 @@ func TestAnUnreadRosterIsNoRefusal(t *testing.T) {
 	}
 }
 
+// TestAnOutageDropsNobody: with the roster out of reach the run applies what the
+// installation holds, not this machine's older lists; a named list still decides.
+func TestAnOutageDropsNobody(t *testing.T) {
+	const root, other, named, only = "user:root@example.com", "user:other@example.com", "user:named@example.com", "user:only-here@example.com"
+	for name, tc := range map[string]struct {
+		o             *initOptions
+		launch, admin []string
+	}{
+		"a plain update":     {&initOptions{}, []string{other, root}, []string{other, root}},
+		"a named admin list": {&initOptions{admins: []string{named}, adminsChanged: true}, []string{named}, []string{named}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, db := accessRig(t, []string{root, only}, []string{root}, []string{other, root}, []string{other, root})
+			db.Close()
+			tc.o.door = updateDoor.name
+			e := rigEngine(t, r, tc.o)
+			if err := e.syncAccess(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(e.spec.Launchers, tc.launch) || !slices.Equal(e.spec.Operators, tc.admin) {
+				t.Errorf("applies operators %v and admins %v, want %v and %v", e.spec.Launchers, e.spec.Operators, tc.launch, tc.admin)
+			}
+			if got := e.lc.Terraform; !slices.Equal(got.Operators, tc.launch) || !slices.Equal(got.Admins, tc.admin) {
+				t.Errorf("the credentials service's roster is read from operators %v and admins %v, want %v and %v", got.Operators, got.Admins, tc.launch, tc.admin)
+			}
+			if w := e.r.res.Warnings; !slices.Contains(w, accessOutage) || !slices.Contains(w, fmt.Sprintf(accessNeverHeld, only, "operator")) {
+				t.Errorf("the run does not say what it applies: %q", w)
+			}
+			if tc.o.adminsChanged {
+				return
+			}
+			if got := e.accessLists(t.Context())[0].source; got != "from the installation" {
+				t.Errorf("the review says the operators are %s", got)
+			}
+		})
+	}
+}
+
+// TestAPreviewShowsTheFirebasePlan: an unchanged installation root hides neither
+// the Firebase root's plan nor its row, and the preview ends well.
+func TestAPreviewShowsTheFirebasePlan(t *testing.T) {
+	noAgentSession(t)
+	fakeTerminal(t)
+	r := newFBRigFor(t, initProject)
+	r.historyImage()
+	root := projectGrant("user:root@example.com", accesslib.RoleAdmin)
+	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+	r.db.Set(budget.PathProject, initProjectName)
+	r.db.Set(accesslib.PathNode, accessNodeDoc(root))
+	r.appendConfig(t, "budget: { mode: observe, rtdb_url: "+r.db.URL+", firebase_project: "+initProject+" }\nterraform:\n  launchers: "+yamlList([]string{root.User})+"\n  operators: "+yamlList([]string{root.User})+"\n")
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"launchers": []string{root.User}, "operators": []string{root.User}, "history_service_account": historyAccount})}
+	r.script["show -json"] = map[string]any{"stdout": userStateJSON}
+	r.script["show -json@firebase"] = map[string]any{"stdout": emptyStateDoc}
+	happyInstallation(t, r.initRig)
+	installationStateRead(r.initRig)
+	r.installationState(t)
+	r.script["plan@installation"] = map[string]any{"exit": 0}
+	r.script["plan@firebase"] = map[string]any{"exit": 2}
+	r.script["show@firebase"] = map[string]any{"stdout": planJSON(t, credentialsServiceChanges()...)}
+	r.save(t)
+	if out, errOut, err := executeStdin(t, names(4), "update", "--firebase-project", initProject); err != nil {
+		t.Logf("the first update: %s", accessOut(out, errOut, err))
+	}
+	applies := len(r.ran(t, "apply"))
+	out, errOut, err := executeStdin(t, "", "update", "--plan-only", "--firebase-project", initProject)
+	all := accessOut(out, errOut, err)
+	if err != nil || len(r.ran(t, "apply")) != applies {
+		t.Errorf("the preview failed or applied: %v", err)
+	}
+	if !regexp.MustCompile(`firebase +0 imports, 4 creates`).MatchString(all) {
+		t.Errorf("the preview hides the Firebase plan:\n%s", all)
+	}
+	// With nothing to do there the history job is planned next, with no outputs.
+	r.script["plan@firebase"] = map[string]any{"exit": 0}
+	r.save(t)
+	out, errOut, err = executeStdin(t, "", "update", "--plan-only", "--firebase-project", initProject)
+	all = accessOut(out, errOut, err)
+	if err != nil || regexp.MustCompile(`installation-2 +No changes`).MatchString(all) {
+		t.Errorf("the preview of a settled Firebase root failed, or says the history job was planned:\n%s", all)
+	}
+	// Outputs of before the history account existed: only an apply creates it.
+	stored := rootFingerprints
+	t.Cleanup(func() { rootFingerprints = stored })
+	rootFingerprints = func(c *infra.Clients, bucket string) infra.FingerprintStore {
+		return noHistoryFingerprintStore{stored(c, bucket)}
+	}
+	out, errOut, err = executeStdin(t, "", "update", "--plan-only", "--firebase-project", initProject)
+	if err != nil {
+		t.Errorf("the preview fails for an account it cannot have: %s", accessOut(out, errOut, err))
+	}
+}
+
+type noHistoryFingerprintStore struct{ infra.FingerprintStore }
+
+func (s noHistoryFingerprintStore) Read(ctx context.Context, root string) (infra.Fingerprint, time.Time, bool, error) {
+	fp, at, ok, err := s.FingerprintStore.Read(ctx, root)
+	fp.Outputs = []byte(strings.ReplaceAll(string(fp.Outputs), "history_service_account", "history_service_account_later"))
+	return fp, at, ok, err
+}
+
 // TestPlanOnlyPreviewsAnEmptiedRoster: the preview plans what the update would,
 // and writes nothing.
 func TestPlanOnlyPreviewsAnEmptiedRoster(t *testing.T) {
@@ -1134,12 +1236,13 @@ func TestPlanOnlyPreviewsAnEmptiedRoster(t *testing.T) {
 func TestUserAddTakesAConfigWhoseAdminsAreNoOperators(t *testing.T) {
 	const eng, ops = "group:eng@example.com", "user:ops@example.com"
 	lc := &localcfg.Config{Terraform: localcfg.Terraform{Operators: []string{ops}, Admins: []string{eng}}}
-	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops}, Operators: []string{eng}}); err != nil {
+	noRoster := func() bool { return false }
+	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops}, Operators: []string{eng}}, "", noRoster); err != nil {
 		t.Error(err)
 	}
-	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops, "user:new@example.com"}, Operators: []string{eng}}); err == nil {
+	if err := userFresh(lc, infra.InstallationOutputs{Launchers: []string{eng, ops, "user:new@example.com"}, Operators: []string{eng}}, "", noRoster); err == nil {
 		t.Error("an operator this machine has not seen is a stale config")
-	} else if !strings.Contains(err.Error(), "the config lists "+ops+", the installation") {
+	} else if !strings.Contains(err.Error(), "config's operators are "+ops+"; the installation") {
 		t.Errorf("the refusal does not quote the config's own list: %v", err)
 	}
 }
