@@ -940,8 +940,10 @@ var propertyAgentSites = map[string]string{
 	"init_images.go copyHistoryFirst": "TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy",
 	// The base pin read before the first plan is the same shape: it skips under
 	// a marker, so the session's first plan keeps the recorded pin.
-	"init_images.go pinBaseFirst":      "TestPinBaseFirstKeepsItsGuards (an agent session makes no pin before the first plan)",
-	"init_stages.go fillAudienceFirst": "TestFillAudienceFirstKeepsItsGuards (an agent session writes no URL before the first plan)",
+	"init_images.go pinBaseFirst": "TestPinBaseFirstKeepsItsGuards (an agent session makes no pin before the first plan)",
+	// The marker only drops the way to remove an entry, which a session cannot take.
+	"init_policy_publish.go keptWorkflowImagesLine": "TestUpdateNamesAnEntryTheProjectConfigLost (the line with that way for a person, without it under a marker)",
+	"init_stages.go fillAudienceFirst":              "TestFillAudienceFirstKeepsItsGuards (an agent session writes no URL before the first plan)",
 }
 
 // The policy tail (init_policy_migrate.go policyMigrationConfirm) is not in
