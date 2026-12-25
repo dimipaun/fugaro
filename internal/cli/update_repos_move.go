@@ -136,6 +136,8 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		}
 		fmt.Fprintf(r.w, "moved %s to %s\n", p.oldPath, p.newPath)
 		changed = true
+		// The layer stage planned before the rename, for a file that was not there.
+		s.forgetLayer()
 	case p.fileBoth:
 		fmt.Fprintf(r.w, "warning: kept %s; compare it with %s, then delete the old file\n", p.newPath, p.oldPath)
 	}
