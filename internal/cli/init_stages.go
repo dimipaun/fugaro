@@ -124,6 +124,9 @@ type initEngine struct {
 	// (update_lift.go), and the layer stage after it.
 	lift  *liftStage
 	layer *layerStage
+	// layerUnrecorded: this run recorded a generation for a layer file that had
+	// none, and that file has not taken the published values yet.
+	layerUnrecorded bool
 
 	// The credentials service's image as this run resolved it
 	// (credentialsResolve): the policy stage asks for it before it raises the

@@ -498,7 +498,9 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	case !p.pubExists:
 		p.publish = true
 	case bytes.Equal(p.local, p.published):
-		p.recordGen = !hasRecord || recorded != gen
+		// Equal only once the level efforts are out of the file: a write is due
+		// even where the generation is already recorded.
+		p.recordGen = !hasRecord || recorded != gen || p.effort != nil
 	default:
 		// Differing bytes are never the whole answer (D854): a record that is not
 		// the generation published now means this file was written from an object
@@ -619,6 +621,8 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and leaves the project layer unpublished, because %s", p.path, p.pubSkip)}, nil
 	case p.effort != nil && p.publish:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s and publishes the project layer, after your confirmation", p.path)}, nil
+	case p.effort != nil && p.recordGen:
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the layer's level efforts move into the local config's crafts: this run writes %s", p.path)}, nil
 	case p.shell:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s and this project has published no layer: this run writes the minimal one (version, project, gcp_project)", p.path)}, nil
 	case p.seed:
@@ -662,6 +666,8 @@ func (p *layerPlan) planDetail() string {
 		return fmt.Sprintf("move the layer's level efforts into the local config's crafts and leave the project layer unpublished (%s)", p.pubSkip)
 	case p.effort != nil && p.publish:
 		return "move the layer's level efforts into the local config's crafts and publish the project layer, after your confirmation"
+	case p.effort != nil && p.recordGen:
+		return "move the layer's level efforts into the local config's crafts"
 	case p.shell:
 		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project): it is a new file, so nothing is asked", p.path)
 	case p.seed:
@@ -679,20 +685,21 @@ func (p *layerPlan) planDetail() string {
 // Apply is the write. A coding agent's session reaches it only for the shell
 // and the generation record (the file already is the published layer, so all
 // that is written is this machine's own config): every other step of this
-// stage can publish the object every repository of the project resolves against, and that is a cloud write like any other, while the
-// shell is this machine's own file — the landing pad a project-layer write
-// needs, with nothing published — and it is the file `fugaro models use` sends
-// the session to `fugaro update` to find.
+// stage can publish the object every repository of the project resolves
+// against, and that is a cloud write like any other, while the shell is this
+// machine's own file — the landing pad a project-layer write needs, with
+// nothing published — and it is the file `fugaro models use` sends the session
+// to `fugaro update` to find. A move of the level efforts is neither.
 func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	marker := agentMarker(os.Getenv, s.e.r.stdinTerminal())
 	p, err := s.plan(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
-	if marker != "" && !p.shell && !p.recordGen {
+	if marker != "" && !p.shell && !(p.recordGen && p.effort == nil) {
 		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 	}
-	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.pubSkip != "") {
+	if p.effort != nil && p.skip == "" && p.rigor == nil && (p.publish || p.recordGen || p.pubSkip != "") {
 		if err := s.writeEffort(p); err != nil {
 			return initflow.Outcome{}, err
 		}

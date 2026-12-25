@@ -138,6 +138,9 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		changed = true
 		// The layer stage planned before the rename, for a file that was not there.
 		s.forgetLayer()
+		if s.e.rewritesTheLayer() {
+			s.e.stripTheLocalLayerFile(ctx)
+		}
 	case p.fileBoth:
 		fmt.Fprintf(r.w, "warning: kept %s; compare it with %s, then delete the old file\n", p.newPath, p.oldPath)
 	}
@@ -164,6 +167,8 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 		}
 		changed = true
+		// The object was not where the first strip read it.
+		s.e.stripTheLayerFirst(ctx)
 		s.e.layer.forget()
 	}
 	return initflow.Outcome{Changed: changed, Detail: "moved the repo settings", Summary: "moved the repo settings"}, nil
@@ -204,7 +209,9 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 	case !errors.Is(nerr, blobx.ErrNotExist):
 		return remote(fmt.Errorf("reading %s: %w", config.ReposKey, nerr))
 	default:
-		if err := reposMergeBeforeMove(ctx, r.w, b, lc, p.newPath, old, oldGen, r.o.layerMerge); err != nil {
+		// Merged without the retired keys, which this update strips once it is moved.
+		clean, _, _ := retiredKeysRemoved(old, config.InProject)
+		if err := reposMergeBeforeMove(ctx, r.w, b, lc, p.newPath, clean, oldGen, r.o.layerMerge); err != nil {
 			return err
 		}
 		newGen, err := b.Create(ctx, config.ReposKey, old, "application/yaml")

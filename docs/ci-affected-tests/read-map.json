@@ -10005,6 +10005,7 @@
         "internal/cli/update_layer_routing.go",
         "internal/cli/update_layer_routing_test.go",
         "internal/cli/update_lift.go",
+        "internal/cli/update_local_retired_key_test.go",
         "internal/cli/update_repoauth.go",
         "internal/cli/update_retired_auth_file.go",
         "internal/cli/update_retired_auth_file_test.go",

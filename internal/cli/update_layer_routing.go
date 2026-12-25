@@ -13,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -88,6 +89,7 @@ const (
 	layerRoutingFileWarn   = "the local layer file still writes %s: %s (%s)"
 	layerRoutingObjectLine = "rewrote %s without %s: no release reads it any more"
 	layerRoutingFileLine   = "rewrote %s without %s (the file this run replaced is at %s)"
+	layerRoutingMergedLine = "published values replaced those that differed in %s, now without %s; the old file is at %s"
 	// And the copies of the object this step wrote: a repository's copy keeps
 	// the retired key without one, and doctor reports every one of them. The
 	// per-repository lines above it name which.
@@ -208,7 +210,7 @@ func (e *initEngine) rewritesTheLayer() bool {
 func (e *initEngine) stripTheLayerFirst(ctx context.Context) {
 	if e.rewritesTheLayer() {
 		e.rewriteTheLayer(ctx)
-		e.stripTheLocalLayerFile()
+		e.stripTheLocalLayerFile(ctx)
 	}
 }
 
@@ -330,6 +332,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	defer b.Close()
 	at := &layerAt{old: data, gen: gen, exists: true}
 	rec := layerRecord{path: policyConfigPath(lc), lc: lc}
+	e.layerUnrecorded = e.layerUnrecorded || lc.LayerGeneration == ""
 	// The publish's own account of what it replaces is held rather than printed:
 	// this rewrite says the one thing R14 asks it to say, and the held lines
 	// belong to the refusal that points at them ("shown above"), which is the
@@ -375,7 +378,12 @@ func (e *initEngine) fanOutTheLayerCopies(ctx context.Context, b *blobx.Bucket, 
 // later update republishes a key this one removed. The file a person edits by
 // hand is backed up first, exactly as the reseed of an older file is. A file
 // it cannot find or read is the layer stage's to refuse, with the cause.
-func (e *initEngine) stripTheLocalLayerFile() {
+//
+// A file with no recorded generation may be older than the bucket, and
+// stripped it would be published over it. It takes the published values first,
+// and where it cannot it keeps the key, so that the layer stage refuses it in
+// this run and in the next.
+func (e *initEngine) stripTheLocalLayerFile(ctx context.Context) {
 	r, lc := e.r, e.lc
 	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
 	if err != nil {
@@ -393,7 +401,17 @@ func (e *initEngine) stripTheLocalLayerFile() {
 	if !yamledit.Changed(data, out) {
 		return
 	}
-	names := retiredKeyNames(notes)
+	names, line, gen := retiredKeyNames(notes), layerRoutingFileLine, int64(0)
+	if e.layerUnrecorded || lc.LayerGeneration == "" {
+		merged, at, err := e.publishedOver(ctx, out)
+		if err != nil {
+			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
+			return
+		}
+		if !bytes.Equal(merged, out) {
+			out, gen, line = merged, at, layerRoutingMergedLine
+		}
+	}
 	backup, err := backupFile(path, data, time.Now())
 	if err != nil {
 		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
@@ -403,5 +421,53 @@ func (e *initEngine) stripTheLocalLayerFile() {
 		r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
 		return
 	}
-	fmt.Fprintf(r.w, layerRoutingFileLine+"\n", path, names, backup)
+	if gen != 0 {
+		if err := layerGenerationRecord(r.w, policyConfigPath(lc), lc, gen); err != nil {
+			// Unrecorded, the next update would take this file for one it may
+			// publish: the key goes back, so that it merges again instead.
+			if werr := writeFileAtomic(path, data); werr != nil {
+				err = errors.Join(err, werr)
+			}
+			r.warn(fmt.Sprintf(layerRoutingFileWarn, names, path, safetext.FieldErr(err)))
+			return
+		}
+	}
+	e.layerUnrecorded = false
+	fmt.Fprintf(r.w, line+"\n", path, names, backup)
+}
+
+// publishedOver is ours with the published values over it, as `config pull`
+// merges a file with no recorded generation, and the generation they were read
+// at. With nothing published it is ours.
+func (e *initEngine) publishedOver(ctx context.Context, ours []byte) ([]byte, int64, error) {
+	ctx = withConfigPin(ctx, e.r.pin)
+	url := recordReadURL(e.lc)
+	theirs, gen, exists, err := pinnedLayerRead(ctx, e.lc, url)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !exists {
+		b, err := openRecordBucket(ctx, url)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer b.Close()
+		return ours, 0, legacyReposOwed(ctx, b)
+	}
+	if bytes.Equal(ours, theirs) {
+		return ours, gen, nil
+	}
+	if _, notes, _ := retiredKeysRemoved(theirs, config.InProject); len(notes) > 0 {
+		return nil, 0, errors.New("the published copy still writes it")
+	}
+	s := &cfgSession{lc: e.lc}
+	p, err := s.planRead(ctx, &cfgDoc{name: docLayer, ours: ours, hasOurs: true, theirs: theirs, exists: true, gen: gen}, configmerge.Resolution{}, e.r.stageDetail())
+	if err != nil {
+		return nil, 0, err
+	}
+	// The same keys and values are the published bytes, not another publish.
+	if left, err := configmerge.Diff(theirs, p.merged); err == nil && len(left) == 0 {
+		return theirs, gen, nil
+	}
+	return p.merged, gen, nil
 }
