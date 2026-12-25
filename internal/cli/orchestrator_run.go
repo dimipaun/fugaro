@@ -2214,10 +2214,17 @@ func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID str
 		return "", false, err
 	}
 	if x == nil {
-		return "", false, errors.New("the platform no longer has its execution")
+		if m, ok := localMachine(v.env, l.Execution); ok && m != localMachineName() {
+			// The same answer, and not the same fact: it may be running there.
+			return "", false, errors.New("the platform no longer has its execution")
+		}
+		return "", false, errExecutionDeleted
 	}
 	return x.State, x.State.Terminal(), nil
 }
+
+// errExecutionDeleted is a run whose own platform has deleted its execution.
+var errExecutionDeleted = errors.New("the platform no longer has its execution")
 
 // orchestratorOutcome is what one run means to the state, and whether the run
 // is over at all.

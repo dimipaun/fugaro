@@ -269,14 +269,14 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		actor.Name = name
 	}
-	env, ended, unstarted, err := endedRuns(ctx, cmd, lc, db, s, p, now)
-	if env != nil {
-		defer env.Close()
+	runs, err := endedRuns(ctx, cmd, lc, db, s, p, now)
+	if runs.env != nil {
+		defer runs.env.Close()
 	}
 	if err != nil {
 		return err
 	}
-	actor.EndedRuns = ended
+	actor.EndedRuns, actor.LostRuns = runs.ended, runs.lost
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
@@ -299,12 +299,21 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 	}
 	// Last before the write: from here on none of these runs can start.
-	for id, run := range unstarted {
-		if err := fenceUnstarted(ctx, run, id); err != nil {
-			return err
+	stopped := 0
+	resend := func() {
+		if stopped > 0 {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %d %s stopped but not cancelled here: send the patch again now\n", stopped, plural(stopped, "run is", "runs are"))
 		}
 	}
+	for _, run := range runs.unstarted {
+		if err := fenceUnstarted(ctx, run.store, run.id); err != nil {
+			resend()
+			return err
+		}
+		stopped++
+	}
 	if err := node.Save(ctx, next, etag); err != nil {
+		resend()
 		if errors.Is(err, orchestrator.ErrStateMoved) && o.answer {
 			return userErr("the state node moved while this ran, so nothing was written: run the answer again")
 		}
@@ -349,13 +358,28 @@ func onlyStops(p orchestrator.Patch) error {
 	return nil
 }
 
-// endedRuns is the runs of p's cancelled items that nothing is running: the ones
-// that ended with no work left to review, and the ones that never started and are
-// past the window the daemon may still be starting them in, which the caller
-// fences before it writes. A read that fails refuses the patch. env is nil when
-// no item needed one, and is the caller's to close.
-func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, s orchestrator.State, p orchestrator.Patch, now time.Time) (env *cloudEnv, ended []string, unstarted map[string]*runstore.Store, err error) {
-	unstarted = map[string]*runstore.Store{}
+// patchRuns is what the runs of a patch's cancelled items came to. env is nil
+// when no item needed one, and is the caller's to close.
+type patchRuns struct {
+	env *cloudEnv
+	// ended is the runs nothing is running, lost and unstarted ones included.
+	ended []string
+	// lost is the runs nothing will ever report on.
+	lost []string
+	// unstarted is the runs the caller fences before it writes.
+	unstarted []unstartedRun
+}
+
+type unstartedRun struct {
+	id    string
+	store *runstore.Store
+}
+
+// endedRuns reads the runs of p's cancelled items that are still open: one that
+// failed, was refused or was cancelled is over; so is one past its time limit
+// whose execution the platform deleted; and one past the window the daemon may
+// still be starting it in never started. A read that fails refuses the patch.
+func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, s orchestrator.State, p orchestrator.Patch, now time.Time) (runs patchRuns, err error) {
 	for _, op := range p.Ops {
 		if op.Op != orchestrator.OpWorkItemCancel || op.Cancel == nil {
 			continue
@@ -364,15 +388,15 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 		if !ok {
 			continue
 		}
-		if env == nil {
-			if env, err = openCloudFor(ctx, lc); err != nil {
-				return nil, nil, nil, err
+		if runs.env == nil {
+			if runs.env, err = openCloudFor(ctx, lc); err != nil {
+				return runs, err
 			}
 		}
-		view := &orchestratorRunView{bucket: env.bucket.Bucket, env: env, db: db, warn: cmd.ErrOrStderr()}
+		view := &orchestratorRunView{bucket: runs.env.bucket.Bucket, env: runs.env, db: db, warn: cmd.ErrOrStderr()}
 		reports, err := view.Runs(ctx, []string{it.RunID})
 		if err != nil {
-			return env, nil, nil, err
+			return runs, err
 		}
 		if len(reports) != 1 {
 			continue
@@ -381,28 +405,36 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 		if r.Finished {
 			switch r.Outcome {
 			case orchestrator.OutcomeFailed, orchestrator.OutcomeRefused, orchestrator.OutcomeCancelled:
-				ended = append(ended, it.RunID)
+				runs.ended = append(runs.ended, it.RunID)
 			}
+			continue
+		}
+		if errors.Is(r.ExecutionErr, errExecutionDeleted) && !r.Deadline.IsZero() && now.After(r.Deadline) {
+			runs.ended, runs.lost = append(runs.ended, it.RunID), append(runs.lost, it.RunID)
 			continue
 		}
 		if r.Started || !r.Deadline.IsZero() || now.Sub(it.At) < orchestrator.ClaimTTL {
 			continue
 		}
-		going, err := launchedExecutions{env: env}.RunGoing(ctx, w, it.RunID)
+		if orchestrator.SpecDigest(w) != it.SpecDigest {
+			// The repository may be what changed, and the run belongs to the old one.
+			return runs, userErr("%s was edited after its attempt began: send the patch again once the orchestrator has closed that attempt", safetext.Field(w.ID))
+		}
+		going, err := launchedExecutions{env: runs.env}.RunGoing(ctx, w, it.RunID)
 		if err != nil {
-			return env, nil, nil, err
+			return runs, err
 		}
 		if going {
 			continue
 		}
-		slug, err := env.repoSlug(w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
+		slug, err := runs.env.repoSlug(w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
 		if err != nil {
-			return env, nil, nil, err
+			return runs, err
 		}
-		ended = append(ended, it.RunID)
-		unstarted[it.RunID] = runstore.Open(env.bucket.Bucket, slug, it.RunID)
+		runs.ended = append(runs.ended, it.RunID)
+		runs.unstarted = append(runs.unstarted, unstartedRun{it.RunID, runstore.Open(runs.env.bucket.Bucket, slug, it.RunID)})
 	}
-	return env, ended, unstarted, nil
+	return runs, nil
 }
 
 // fenceUnstarted keeps a run that never started from starting, with the marker

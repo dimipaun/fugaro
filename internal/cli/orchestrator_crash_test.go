@@ -918,13 +918,19 @@ func TestPatchCancelIsRefusedWhileTheRunMayStart(t *testing.T) {
 			}
 		}},
 		{"an execution has no record yet", true, func(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState) {
-			// The claim goes too, or it alone would refuse the cancel.
-			claim := f.runStore(t, cs.runID).ClaimKey()
-			for _, key := range []string{claim, strings.TrimSuffix(claim, "launching") + "launch.json"} {
-				if err := d.env.bucket.Delete(context.Background(), key); err != nil {
-					t.Fatal(err)
-				}
+			dropLaunch(t, f, d, cs)
+		}},
+		{"only its own record says it started", true, func(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState) {
+			dropLaunch(t, f, d, cs)
+			f.run.SetState(f.run.Executions()[0], backend.StateFailed)
+			if err := f.runStore(t, cs.runID).WriteRecord(context.Background(), &runstore.Record{Status: runstore.StatusRunning, StartedAt: f.now}); err != nil {
+				t.Fatal(err)
 			}
+		}},
+		{"its item was edited since", false, func(t *testing.T, f *daemonFixture, _ *orchestratorDaemon, cs crashState) {
+			w := f.item(t, cs.item.ID)
+			w.Title = "edited after the attempt began"
+			f.putItem(t, w)
 		}},
 		{"the platform does not answer", false, func(_ *testing.T, f *daemonFixture, _ *orchestratorDaemon, _ crashState) {
 			f.run.FailListWith = http.StatusForbidden
@@ -940,5 +946,95 @@ func TestPatchCancelIsRefusedWhileTheRunMayStart(t *testing.T) {
 				t.Errorf("the refused cancel left the item %s", got)
 			}
 		})
+	}
+}
+
+// dropLaunch deletes a run's launch record, and its claim, which alone would
+// refuse the cancel.
+func dropLaunch(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState) {
+	t.Helper()
+	claim := f.runStore(t, cs.runID).ClaimKey()
+	for _, key := range []string{claim, strings.TrimSuffix(claim, "launching") + "launch.json"} {
+		if err := d.env.bucket.Delete(context.Background(), key); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestPatchCancelsALostRunPastItsLimit: a run whose execution the platform
+// deleted will never report, so once its limit passed the cancel closes its
+// attempt too. One that may be running on another machine is not that.
+func TestPatchCancelsALostRunPastItsLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		elsewhere bool
+		after     time.Duration
+		want      bool
+	}{
+		{"past its limit", false, unrecordedRunLimit + time.Minute, true},
+		{"inside its limit", false, unrecordedRunLimit - time.Minute, false},
+		{"another machine's", true, unrecordedRunLimit + time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, d, cs, cancel := neverStarted(t, true)
+			s := f.runStore(t, cs.runID)
+			l, err := s.ReadLaunch(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dropLaunch(t, f, d, cs)
+			if l.Execution += "gone"; tc.elsewhere {
+				id, err := d.env.be.Codec().ParseInRegion(l.Execution, d.env.lc.Region)
+				if err != nil {
+					t.Fatal(err)
+				}
+				id.Job, id.Name = "another-machine", "a-container"
+				l.Execution = backend.DockerLocalCodec().Format(id)
+			}
+			l.LaunchedAt = f.now
+			if err := s.WriteLaunch(context.Background(), l); err != nil {
+				t.Fatal(err)
+			}
+			f.db.SetClock(func() time.Time { return f.now.Add(tc.after) })
+			if err := cancel(); (err == nil) != tc.want {
+				t.Fatalf("the cancel answered %v, want it taken: %v", err, tc.want)
+			}
+			w, it := f.item(t, cs.item.ID), f.intent(t, orchestrator.IntentID(cs.item.ID, 1))
+			if tc.want && (w.Phase != orchestrator.PhaseCancelled || it.Outcome != orchestrator.OutcomeAbandoned) {
+				t.Errorf("the item is %s and its attempt %q", w.Phase, it.Outcome)
+			}
+			if !tc.want && (w.Phase != orchestrator.PhaseRunning || it.Outcome != "") {
+				t.Errorf("the refused cancel left the item %s and its attempt %q", w.Phase, it.Outcome)
+			}
+		})
+	}
+}
+
+// TestFenceRefusesALaunchThatLeftItsRecord: a launch that ended between the
+// first read and the fence has a record, and may have no claim left.
+func TestFenceRefusesALaunchThatLeftItsRecord(t *testing.T) {
+	f := newLauncherFixture(t)
+	s := f.runStore(t, "20261225-000000-abcd")
+	if err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err != nil {
+		t.Fatalf("a run nobody launched: %v", err)
+	}
+	if err := s.WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: "20261225-000000-abcd", LaunchedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err == nil {
+		t.Error("a launched run was taken for one that never started")
+	}
+}
+
+// TestPatchCancelSaysWhatItStoppedWhenTheSaveFails: the marker is written before
+// the save, so a save that loses the node leaves a run stopped and an item not.
+func TestPatchCancelSaysWhatItStoppedWhenTheSaveFails(t *testing.T) {
+	f, _, cs, _ := neverStarted(t, false)
+	path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
+		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
+	f.db.Deny(f.statePath(t))
+	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
+	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again now") {
+		t.Errorf("the lost save answered %v and said %q", err, errOut)
 	}
 }
