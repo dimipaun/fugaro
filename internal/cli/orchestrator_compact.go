@@ -64,8 +64,10 @@ func newOrchestratorCompactCmd() *cobra.Command {
 // flag was given, the plan's or the backlog's otherwise (D2735). The two flags
 // name two different nodes, so giving both is refused rather than resolved to
 // one of them.
-func flagShard(plan string, backlog bool) (orchestrator.Shard, error) {
+func flagShard(cmd *cobra.Command, plan string, backlog bool) (orchestrator.Shard, error) {
 	switch {
+	case plan == "" && cmd.Flags().Changed("plan"):
+		return "", userErr("--plan needs a plan's folder name")
 	case plan != "" && backlog:
 		return "", userErr("--plan and --backlog name two different nodes: give one of them")
 	case plan != "":
@@ -103,7 +105,7 @@ type orchestratorCompactDoc struct {
 
 func runOrchestratorCompact(cmd *cobra.Command, o *orchestratorCompactOptions) error {
 	ctx := cmd.Context()
-	shard, err := flagShard(o.plan, o.backlog)
+	shard, err := flagShard(cmd, o.plan, o.backlog)
 	if err != nil {
 		return err
 	}

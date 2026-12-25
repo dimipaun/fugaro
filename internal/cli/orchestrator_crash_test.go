@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -809,6 +810,7 @@ func TestPatchCancelsARunningItemOnlyWhenNothingRuns(t *testing.T) {
 		{name: "may still be starting"},
 		{name: "running", started: true, late: true},
 		{name: "ended", started: true, late: true, ended: runstore.StatusFailed, want: true},
+		{name: "ended with work to review", started: true, late: true, ended: runstore.StatusSucceeded},
 		{name: "paused", started: true, late: true, ended: runstore.StatusPaused},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -844,6 +846,95 @@ func TestPatchCancelsARunningItemOnlyWhenNothingRuns(t *testing.T) {
 			}
 			if _, err := f.runStore(t, cs.runID).ReadLaunch(context.Background()); (err == nil) != tc.started {
 				t.Errorf("the launch record after the cancel: %v", err)
+			}
+		})
+	}
+}
+
+// raceLauncher runs before inside the daemon's own launch, after the cycle read
+// the state it launches from.
+type raceLauncher struct {
+	real   *orchestratorLauncher
+	before func()
+}
+
+func (l raceLauncher) Launch(ctx context.Context, spec orchestrator.Spec, runID string) (string, error) {
+	l.before()
+	return l.real.Launch(ctx, spec, runID)
+}
+
+// neverStarted is an attempt past the claim window with no run under it, and the
+// cancel a session sends for its item.
+func neverStarted(t *testing.T, started bool) (*daemonFixture, *orchestratorDaemon, crashState, func() error) {
+	t.Helper()
+	f, d, cs := crashDaemon(t, true, started)
+	f.db.SetClock(func() time.Time { return f.now.Add(orchestrator.ClaimTTL + time.Minute) })
+	return f, d, cs, func() error {
+		path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
+			Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
+		_, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
+		return err
+	}
+}
+
+// TestPatchCancelDuringAReissueStartsNoRun: the daemon re-issues an attempt from
+// a state it read earlier and writes nothing first, so only the run's own marker
+// can stop a launch the cancel meets half way.
+func TestPatchCancelDuringAReissueStartsNoRun(t *testing.T) {
+	f, d, cs, cancel := neverStarted(t, false)
+	if err := d.lease.Beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raced := false
+	d.tick.Launcher = raceLauncher{real: f.launcher(t), before: func() {
+		raced = true
+		if err := cancel(); err != nil {
+			t.Errorf("the cancel: %v", err)
+		}
+	}}
+	_, _ = d.tick.Step(context.Background())
+	if !raced {
+		t.Fatal("the cycle re-issued nothing, so this raced nothing")
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Errorf("%d executions started for a cancelled item", n)
+	}
+	if got := f.item(t, cs.item.ID).Phase; got != orchestrator.PhaseCancelled {
+		t.Errorf("the item is %s", got)
+	}
+}
+
+// TestPatchCancelIsRefusedWhileTheRunMayStart: a launch holding its claim, one
+// whose execution is up before its record is, and a platform that cannot say.
+func TestPatchCancelIsRefusedWhileTheRunMayStart(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		started bool
+		arrange func(*testing.T, *daemonFixture, *orchestratorDaemon, crashState)
+	}{
+		{"a claim is held", false, func(t *testing.T, f *daemonFixture, _ *orchestratorDaemon, cs crashState) {
+			if ok, _, err := f.runStore(t, cs.runID).Claim(context.Background(), "another launcher", time.Now()); err != nil || !ok {
+				t.Fatalf("taking the claim: %v %v", ok, err)
+			}
+		}},
+		{"an execution has no record yet", true, func(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState) {
+			key := strings.TrimSuffix(f.runStore(t, cs.runID).ClaimKey(), "launching") + "launch.json"
+			if err := d.env.bucket.Delete(context.Background(), key); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the platform does not answer", false, func(_ *testing.T, f *daemonFixture, _ *orchestratorDaemon, _ crashState) {
+			f.run.FailListWith = http.StatusForbidden
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, d, cs, cancel := neverStarted(t, tc.started)
+			tc.arrange(t, f, d, cs)
+			if err := cancel(); err == nil {
+				t.Error("the cancel was taken")
+			}
+			if got := f.item(t, cs.item.ID).Phase; got != orchestrator.PhaseRunning {
+				t.Errorf("the refused cancel left the item %s", got)
 			}
 		})
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -226,7 +227,7 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 	if err != nil {
 		return err
 	}
-	shard, err := flagShard(o.plan, o.backlog)
+	shard, err := flagShard(cmd, o.plan, o.backlog)
 	if err != nil {
 		return err
 	}
@@ -268,9 +269,14 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		actor.Name = name
 	}
-	if actor.EndedRuns, err = endedRuns(ctx, cmd, lc, db, s, p, now); err != nil {
+	env, ended, unstarted, err := endedRuns(ctx, cmd, lc, db, s, p, now)
+	if env != nil {
+		defer env.Close()
+	}
+	if err != nil {
 		return err
 	}
+	actor.EndedRuns = ended
 	next, err := orchestrator.Apply(s, p, actor)
 	if err != nil {
 		if errors.Is(err, orchestrator.ErrStaleRev) {
@@ -290,6 +296,12 @@ func applyOrchestratorPatch(cmd *cobra.Command, o *orchestratorPatchOptions, p o
 		}
 		if issues != "" && !o.json {
 			fmt.Fprint(cmd.OutOrStdout(), issues)
+		}
+	}
+	// Last before the write: from here on none of these runs can start.
+	for id, run := range unstarted {
+		if err := fenceUnstarted(ctx, run, id); err != nil {
+			return err
 		}
 	}
 	if err := node.Save(ctx, next, etag); err != nil {
@@ -338,11 +350,12 @@ func onlyStops(p orchestrator.Patch) error {
 }
 
 // endedRuns is the runs of p's cancelled items that nothing is running: the ones
-// that ended, and the ones that never started and are past the window the daemon
-// may still be starting them in. A read that fails refuses the patch.
-func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, s orchestrator.State, p orchestrator.Patch, now time.Time) ([]string, error) {
-	var env *cloudEnv
-	var ended []string
+// that ended with no work left to review, and the ones that never started and are
+// past the window the daemon may still be starting them in, which the caller
+// fences before it writes. A read that fails refuses the patch. env is nil when
+// no item needed one, and is the caller's to close.
+func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, s orchestrator.State, p orchestrator.Patch, now time.Time) (env *cloudEnv, ended []string, unstarted map[string]*runstore.Store, err error) {
+	unstarted = map[string]*runstore.Store{}
 	for _, op := range p.Ops {
 		if op.Op != orchestrator.OpWorkItemCancel || op.Cancel == nil {
 			continue
@@ -352,33 +365,65 @@ func endedRuns(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, db 
 			continue
 		}
 		if env == nil {
-			var err error
 			if env, err = openCloudFor(ctx, lc); err != nil {
-				return nil, err
+				return nil, nil, nil, err
 			}
-			defer env.Close()
 		}
 		view := &orchestratorRunView{bucket: env.bucket.Bucket, env: env, db: db, warn: cmd.ErrOrStderr()}
 		reports, err := view.Runs(ctx, []string{it.RunID})
 		if err != nil {
-			return nil, err
+			return env, nil, nil, err
 		}
-		if len(reports) == 1 && reports[0].Finished {
-			ended = append(ended, it.RunID)
+		if len(reports) != 1 {
 			continue
 		}
-		if len(reports) != 1 || reports[0].Started || !reports[0].Deadline.IsZero() || now.Sub(it.At) < orchestrator.ClaimTTL {
+		r := reports[0]
+		if r.Finished {
+			switch r.Outcome {
+			case orchestrator.OutcomeFailed, orchestrator.OutcomeRefused, orchestrator.OutcomeCancelled:
+				ended = append(ended, it.RunID)
+			}
+			continue
+		}
+		if r.Started || !r.Deadline.IsZero() || now.Sub(it.At) < orchestrator.ClaimTTL {
 			continue
 		}
 		going, err := launchedExecutions{env: env}.RunGoing(ctx, w, it.RunID)
 		if err != nil {
-			return nil, err
+			return env, nil, nil, err
 		}
-		if !going {
-			ended = append(ended, it.RunID)
+		if going {
+			continue
 		}
+		slug, err := env.repoSlug(w.Repo, checkoutOf(withoutCheckout(ctx), w.Repo))
+		if err != nil {
+			return env, nil, nil, err
+		}
+		ended = append(ended, it.RunID)
+		unstarted[it.RunID] = runstore.Open(env.bucket.Bucket, slug, it.RunID)
 	}
-	return ended, nil
+	return env, ended, unstarted, nil
+}
+
+// fenceUnstarted keeps a run that never started from starting, with the marker
+// every launch checks before and after its claim. A launch past both checks
+// holds a fresh claim or left its record, and refuses the patch.
+func fenceUnstarted(ctx context.Context, run *runstore.Store, id string) error {
+	if err := run.RequestCancel(ctx); err != nil {
+		return remote(fmt.Errorf("writing the cancel marker: %w", err))
+	}
+	claim, err := absent(run.ReadClaim(ctx))
+	if err != nil {
+		return remote(err)
+	}
+	launch, err := absent(run.ReadLaunch(ctx))
+	if err != nil {
+		return remote(err)
+	}
+	if launch != nil || claim != nil && time.Since(claim.At) < runstore.ClaimTTL {
+		return userErr("run %s is starting, and was told to stop: send the patch again in ten minutes", safetext.Field(id))
+	}
+	return nil
 }
 
 func newOrchestratorAnswerCmd() *cobra.Command {

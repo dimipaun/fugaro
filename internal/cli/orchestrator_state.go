@@ -232,7 +232,7 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 	if o.sizes && o.brief {
 		return userErr("--sizes prints the node's bytes and not the summary, so it is used without --brief: fugaro orchestrator state --sizes")
 	}
-	shard, err := flagShard(o.plan, o.backlog)
+	shard, err := flagShard(cmd, o.plan, o.backlog)
 	if err != nil {
 		return err
 	}

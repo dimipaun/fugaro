@@ -684,6 +684,10 @@ func TestPatchStopsAnItemOfAnotherNode(t *testing.T) {
 				t.Errorf("a stale patch does not name the read of this node: %v\n%s", err, out)
 			}
 
+			if _, _, err := runOrchestrator(t, "", "orchestrator", "patch", "--plan", "", "-f", fact); err == nil || !strings.Contains(err.Error(), "--plan needs") {
+				t.Errorf("an empty --plan fell through to the state node: %v", err)
+			}
+
 			stop := patchFile(t, patchDoc(t, s.Rev,
 				orchestrator.Op{Op: orchestrator.OpWorkItemCancel, Cancel: &orchestrator.CancelOp{ID: "T1", Reason: "merged as #1"}},
 				orchestrator.Op{Op: orchestrator.OpWorkItemArchive, Archive: &orchestrator.ArchiveOp{ID: "T1", Outcome: "merged as #1"}}))
