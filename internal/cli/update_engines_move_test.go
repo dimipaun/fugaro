@@ -813,7 +813,10 @@ func TestUpdateEngineMoveWaitsForTheProjectFilesBase(t *testing.T) {
 	if file, _ := r.repos(t); file.engines["fast"].Crafts["coder"].Model != "deepseek/model-a" {
 		t.Errorf("the repos file's fast = %+v, want it left there:\n%s", file.engines["fast"], all)
 	}
-	wantLines(t, all, "the engines wait in the repos file: ", "project config is invalid", "; the next fugaro update moves them")
+	wantLines(t, all, "the engines wait in the repos file: the merged project config is invalid")
+	if strings.Contains(all, "the next fugaro update moves them") {
+		t.Errorf("a refusal that is no conflict promises the next update:\n%s", all)
+	}
 
 	all = r.update(t)
 	if got := r.local(t).Engines["fast"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "" {
@@ -952,11 +955,11 @@ func TestUpdateEngineMoveWaitsOnATeammatesProjectFileChange(t *testing.T) {
 // would refuse the moved config: the first writes nothing of the stage's and
 // says the engines wait, and the publish it runs takes the teammate's side;
 // the second moves them. Neither meets a conflict or an invalid merge.
-func (r *enginesMoveRig) waitsThenMoves(t *testing.T) string {
+func (r *enginesMoveRig) waitsThenMoves(t *testing.T, cause string) string {
 	t.Helper()
 	file := string(readFile(t, localLayerPath(t)))
 	all := r.update(t)
-	wantLines(t, all, "the engines wait in the repos file: ", "; the next fugaro update moves them")
+	wantLines(t, all, "the engines wait in the repos file: "+cause)
 	if now := string(readFile(t, localLayerPath(t))); now != file {
 		t.Errorf("the first update wrote the repos file:\n%s", now)
 	}
@@ -989,7 +992,7 @@ func TestUpdateEngineMoveWaitsOnAProviderOnlyThePublishedFileKnows(t *testing.T)
 	r.reposFile(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: deepseek/model-a}\n")
 	r.publishProject(t, enginesConvergeProvidersYAML+"engines:\n  fast:\n    crafts:\n      coder: {effort: high}\n")
 
-	r.waitsThenMoves(t)
+	r.waitsThenMoves(t, "the merged project config is invalid")
 	if got := r.local(t).Engines["fast"].Crafts["coder"]; got.Model != "deepseek/model-a" || got.Effort != "" {
 		t.Errorf("the local fast coder = %+v, want the model and no effort", got)
 	}
@@ -1004,7 +1007,7 @@ func TestUpdateEngineMoveWaitsOnAreasThePublishedFileHolds(t *testing.T) {
 	r.reposFile(t, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n  engine:\n    areas:\n      - {match: \"acme/*\", engine: deep, name: web}\n")
 	r.publishProject(t, "engines:\n  deep:\n    crafts:\n      coder: {model: claude-opus-5}\nengine:\n  areas:\n    - match: \"acme/*\"\n      engine: deep\n      name: web\n")
 
-	r.waitsThenMoves(t)
+	r.waitsThenMoves(t, "the published project config changed the same keys; the next fugaro update moves them")
 	if got := r.local(t).Engine.Areas; len(got) != 1 || got[0].Engine != "deep" {
 		t.Errorf("the local areas = %+v, want the one area", got)
 	}
@@ -1021,7 +1024,7 @@ func TestUpdateEngineMoveWaitsOnARemovedParent(t *testing.T) {
 		lc.Engines = config.Engines{"deep": {Description: "the deep one"}}
 	}, "")
 
-	r.waitsThenMoves(t)
+	r.waitsThenMoves(t, "the published project config changed the same keys; the next fugaro update moves them")
 	if got := r.local(t).Engines["deep"]; got.Crafts["coder"].Model != "claude-opus-5" || got.Description != "the deep one" || len(got.Crafts) != 1 {
 		t.Errorf("the local deep = %+v, want the teammate's engine and the moved model", got)
 	}
@@ -1033,24 +1036,7 @@ func TestUpdateEngineMoveWaitsOnARemovedParent(t *testing.T) {
 // layer stage has nothing to merge.
 func TestUpdateEngineMoveWhenThePublishedLayerLostItsDefaults(t *testing.T) {
 	r := newEnginesMoveRig(t, "")
-	whole := "defaults:\n  git: { provider: github }\n" + testProjectLayerAgent
-	only := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "defaults:\n"+enginesMoveBlock, 1))
-	none := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "", 1))
-	if only == none || strings.Contains(none, "defaults") {
-		t.Fatal("the fixture's defaults were not replaced")
-	}
-	gen, err := r.bucket.Create(context.Background(), config.ReposKey, []byte(only), "application/yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(localLayerPath(t)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(localLayerPath(t), []byte(only), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r.appendLocal(t, "layer_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
-	r.replaceLayer(t, none)
+	none := r.lostDefaults(t, enginesMoveBlock, "", "")
 
 	all := r.update(t)
 	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
@@ -1064,6 +1050,118 @@ func TestUpdateEngineMoveWhenThePublishedLayerLostItsDefaults(t *testing.T) {
 		t.Errorf("the published layer or the repos file is not the teammate's layer:\n%s\n---\n%s", pub, readFile(t, localLayerPath(t)))
 	}
 	r.update(t)
+}
+
+// lostDefaults is a layer whose defaults held only block, recorded here, and
+// a teammate's published layer without defaults, which it returns. This
+// machine's file is the recorded layer with was replaced by now.
+func (r *enginesMoveRig) lostDefaults(t *testing.T, block, was, now string) string {
+	t.Helper()
+	whole := "defaults:\n  git: { provider: github }\n" + testProjectLayerAgent
+	only := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "defaults:\n"+block, 1))
+	none := layerAfterUpdate(t, strings.Replace(testProjectLayer, whole, "", 1))
+	if only == none || strings.Contains(none, "defaults") || !strings.Contains(only, was) {
+		t.Fatal("the fixture's defaults were not replaced")
+	}
+	gen, err := r.bucket.Create(context.Background(), config.ReposKey, []byte(only), "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(localLayerPath(t)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localLayerPath(t), []byte(strings.Replace(only, was, now, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.appendLocal(t, "layer_generation: \""+strconv.FormatInt(gen, 10)+"\"\n")
+	r.replaceLayer(t, none)
+	return none
+}
+
+// The same teammate's layer, and this machine's file holds an unpublished
+// edit elsewhere: the cut takes defaults out with the engines, as the
+// published layer has it, so the layer's merge publishes the edit.
+func TestUpdateEngineMoveCutsDefaultsThePublishedLayerDropped(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.lostDefaults(t, enginesMoveBlock, "  svc:\n", "  svc:\n    description: the service\n")
+
+	for range 2 {
+		all := r.update(t)
+		for _, bad := range []string{"another publisher changed", "changed here and in the bucket"} {
+			if strings.Contains(all, bad) {
+				t.Errorf("an update says %q:\n%s", bad, all)
+			}
+		}
+	}
+	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the local deep runs coder on %q, want claude-opus-5", got)
+	}
+	pub, _, err := r.bucket.Read(context.Background(), config.ReposKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"published layer": string(pub), "repos file": string(readFile(t, localLayerPath(t)))} {
+		if !strings.Contains(text, "description: the service") || strings.Contains(text, "defaults") {
+			t.Errorf("the %s does not hold the edit without defaults:\n%s", name, text)
+		}
+	}
+}
+
+// The teammate's layer replaces a file equal to its base, so an engine that
+// is not moved is said to be in the backup, not in the repos file.
+func TestUpdateEngineMoveNamesTheBackupForAnEngineThatIsNotMoved(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.update(t)
+	r.update(t)
+	r.lostDefaults(t, strings.Replace(enginesMoveBlock, "    deep:", "    lost:\n      crafts:\n        coder: {model: vendor/model-x}\n    deep:", 1), "", "")
+
+	all := r.update(t)
+	wantLines(t, all, "engine lost is only in the backup: no routing entry matches vendor/model-x", "the repos file as it was is in ")
+	if strings.Contains(all, "stays in the repos file") {
+		t.Errorf("the update says an engine stays in a file it replaced:\n%s", all)
+	}
+}
+
+// The bucket's project file reads, and this machine refuses it: the publish
+// would refuse too, so nothing moves and the update does not fail.
+func TestUpdateEngineMoveWaitsOnAProjectFileThisMachineRefuses(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.update(t)
+	r.update(t)
+	r.reposFile(t, enginesMoveBlock)
+	if _, err := r.bucket.Create(context.Background(), infra.ProjectConfigObject, []byte("engines: [1]\n"), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	file := string(readFile(t, localLayerPath(t)))
+
+	all := r.update(t)
+	wantLines(t, all, "the engines wait in the repos file: the published project config", "fugaro config rollback restores a valid one")
+	if strings.Contains(all, "the next fugaro update moves them") {
+		t.Errorf("the wait promises the next update:\n%s", all)
+	}
+	if now := string(readFile(t, localLayerPath(t))); now != file {
+		t.Errorf("the update wrote the repos file:\n%s", now)
+	}
+	if len(r.local(t).Engines) != 0 {
+		t.Errorf("the local config took the engines: %+v", r.local(t).Engines)
+	}
+}
+
+// A repos-file effort is not validated, as it is not moved: one that is no
+// effort is named without a command to run.
+func TestEnginesLineSuggestsNoCommandFromUnvalidatedText(t *testing.T) {
+	local := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file:///tmp/none\n"))
+	routed := func(string) bool { return false }
+	for _, repos := range []config.Engines{
+		{"deep": {Crafts: map[string]config.Craft{config.CraftCoder: {Effort: "high; touch x"}}}},
+		{"deep": {Crafts: map[string]config.Craft{"coder; touch x": {Effort: "high"}}}},
+		{"deep; touch x": {Crafts: map[string]config.Craft{config.CraftCoder: {Effort: "high"}}}},
+	} {
+		lines := strings.Join(mergeReposEngines(local, nil, reposEngines{hasEngines: true, engines: repos}, routed).named, "\n")
+		if strings.Contains(lines, "run fugaro") || !strings.Contains(lines, ".effort in the repos file is not moved") {
+			t.Errorf("the lines suggest a command, or do not name the effort:\n%s", lines)
+		}
+	}
 }
 
 // A repos file whose defaults held only the engines is left with an empty

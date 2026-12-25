@@ -246,8 +246,9 @@ func SetEmptyMapping(src []byte, path []string) ([]byte, error) {
 
 // ExpandEmptyMapping rewrites the empty mapping at path as a key written with no
 // value, which is block style's spelling of the same empty mapping. It is the
-// edit that makes the key writable into again: a member cannot be spliced into
-// `{}`, and AddListItem needs a key it can open a block under. Nothing else
+// edit that makes the key writable into again where an edit does not open it
+// itself: `{}` on the line below its key, and AddListItem, which needs a key
+// it can open a block under. Nothing else
 // moves — the key's line and the comment block above it stay where they were —
 // and a value that is not the empty mapping, an absent key included, is left
 // alone.
