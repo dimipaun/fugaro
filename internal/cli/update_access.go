@@ -147,6 +147,12 @@ func (e *initEngine) syncAccess(ctx context.Context) error {
 		// roster holds, and the installation's own are the last it applied.
 		e.readInstalled(ctx)
 		operators, admins := e.previewedLists()
+		// A healthy update makes each user: admin an operator too (deriveAccess).
+		for _, m := range admins {
+			if isUserMember(m) {
+				operators = append(operators, m)
+			}
+		}
 		e.warnLeftOut(operators, admins)
 		e.spec.Launchers, e.spec.Operators = sortedMembers(operators), sortedMembers(admins)
 		// The credentials service's roster is read from the config's two lists.

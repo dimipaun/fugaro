@@ -1117,8 +1117,8 @@ func TestAnOutageDropsNobody(t *testing.T) {
 		o             *initOptions
 		launch, admin []string
 	}{
-		"a plain update":     {&initOptions{}, nil, []string{other, root}},
-		"a named admin list": {&initOptions{admins: []string{named}, adminsChanged: true}, nil, []string{named}},
+		"a plain update":     {&initOptions{}, []string{other, root}, []string{other, root}},
+		"a named admin list": {&initOptions{admins: []string{named}, adminsChanged: true}, []string{named}, []string{named}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, db := accessRig(t, []string{root}, []string{root}, []string{other, root}, []string{other, root})
