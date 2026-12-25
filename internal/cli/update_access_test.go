@@ -1145,6 +1145,9 @@ func TestAnOutageDropsNobody(t *testing.T) {
 			if w := e.r.res.Warnings; !slices.Contains(w, fmt.Sprintf(accessOutage, tc.stay)) || !slices.Contains(w, fmt.Sprintf(accessNeverHeld, only, "operator")) {
 				t.Errorf("the run does not say what it applies: %q", w)
 			}
+			if !strings.Contains(accessOutage, "a recent revoke is undone") {
+				t.Error("the warning does not say what an outage does to a revoke")
+			}
 			if tc.o.adminsChanged {
 				return
 			}
