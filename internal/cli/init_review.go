@@ -425,7 +425,7 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 			return "from a flag"
 		case e.accessRoster != nil && e.accessInstalled == nil:
 			return "from the roster, and this machine's groups"
-		case e.accessRoster != nil:
+		case e.accessRoster != nil, e.r.rosterUnread && e.accessInstalled != nil:
 			return "from the installation"
 		}
 		return "from the local config"
