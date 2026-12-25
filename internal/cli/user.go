@@ -574,6 +574,11 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 		fmt.Fprintf(w, "%s is no longer %s of %s; the change takes effect on the operator's next fugaro update: nothing was applied here, and no email is sent\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
 		return nil
 	}
+	if updateReadsRoster(ctx, lc) {
+		fmt.Fprintf(w, "%s is in this config's %ss alone, and updates read the roster: run `%s user grant%s %s --role %s --scope project`\n",
+			safetext.Field(who), r, selfCommand(), config, shellword.Quote(who), r)
+		return nil
+	}
 	fmt.Fprintf(w, "%s is now %s of %s\n", safetext.Field(who), r.phrase(), safetext.Field(lc.Name))
 	userInvite(w, who, lc)
 	fmt.Fprintf(w, "the change takes effect on the operator's next fugaro update: nothing was applied here, and no email is sent\n")
