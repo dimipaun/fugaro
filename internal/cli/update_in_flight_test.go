@@ -309,6 +309,9 @@ func updateLeavesARunInFlightRunning(t *testing.T, oldLayout bool) {
 	// (docs/design/update-in-flight.md): the runs' writes below are what says the
 	// write was made beside them and not before them.
 	node := convergeNode(t, r)
+	if got := node.Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the node's deep runs coder on %q after the update, want the model the layer held: the engines did not move over the runs in flight", got)
+	}
 	if got := node.RepoImages["github/acme/app"]; got != "app" || len(node.RepoImages) != 1 {
 		t.Errorf("the published node's repo_images reads %v after the update, want the one key of acme/app at github on the entry its legacy map named: the migration did not land over the runs in flight",
 			node.RepoImages)
@@ -1087,8 +1090,11 @@ type inFlightHold struct {
 // inFlightLayer is the project layer the run's task carried: the document the
 // migration edits and republishes. The fixture layer's agent line goes, because
 // the migration writes defaults.agent, and yamledit cannot write a key inside a
-// flow map.
-func inFlightLayer() string { return strings.Replace(testProjectLayer, layerAgentLine, "", 1) }
+// flow map. In its place is an engine as 0.44.0 to 0.48.0 wrote one into the
+// layer, which the update moves into the local config (engines-one-home T3).
+func inFlightLayer() string {
+	return strings.Replace(testProjectLayer, layerAgentLine, "  engines:\n    deep:\n      crafts:\n        coder: {model: claude-opus-5}\n", 1)
+}
 
 // holdRunInFlight is the world around the run in flight that acceptance 8 is
 // read over: the bucket holds the layer the run's task carried (dir, the

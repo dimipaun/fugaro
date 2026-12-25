@@ -132,6 +132,10 @@ const (
 	// boot. The node has no spelling for the order to fix — it carries each
 	// price as the folded multiplier, with no key name on it (policyPrices).
 	ModelPrices = "model-prices"
+	// EnginesMove takes defaults.engines and defaults.engine out of the repos
+	// file into the owner's local config, the one home the policy stage
+	// publishes engines from (docs/engines-one-home, D5092).
+	EnginesMove = "engines-move"
 	// Policy is the published policy node's migration in place
 	// (internal/cli/init_policy_migrate.go, the owner's rule of 2026-10-30:
 	// fugaro update is the whole upgrade). It comes after the repository
@@ -389,7 +393,10 @@ var order = []slot{
 	// ModelPrices gives, and that rename is a need here and not an order in a
 	// table: two stages the graph leaves free of each other run at once, and
 	// the node would then carry whichever names it happened to read first.
-	{name: Policy, needs: []string{Repository, Rules, ModelPrices}},
+	// The node is published from the local config's engines, so the move into
+	// that config is a need of the policy stage, as the rename above is.
+	{name: EnginesMove, needs: []string{Repository}},
+	{name: Policy, needs: []string{Repository, Rules, ModelPrices, EnginesMove}},
 	// The credentials service's image moves after the node does, and nothing
 	// else in the run is between them: the service refuses a node its own
 	// binary does not understand, so the node has to be this release's before
@@ -561,6 +568,7 @@ var displayNames = map[string]string{
 	Repository:         "Onboarding the repositories",
 	Rules:              "Deploying the security rules",
 	ModelPrices:        "Renaming the config keys",
+	EnginesMove:        "Moving the engines",
 	Policy:             "Publishing the policy",
 	CredentialsService: "Updating the credentials service",
 	CredentialsCopy:    "Copying the model keys",

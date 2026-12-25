@@ -50,6 +50,10 @@ type initEngine struct {
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
 
+	// enginesMoved is set by the engines-move stage once it wrote the local
+	// config, for the policy stage's generation check (D5103).
+	enginesMoved *enginesMoved
+
 	// launcherPoolInserted: this run put launcher-pool first in a chain, which a
 	// run in flight meets at its next call (update_launcher_pool.go).
 	launcherPoolInserted bool
@@ -491,6 +495,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	// from the renamed copy. The node is the same either way — its prices are
 	// the folded multipliers, not key names (update_model_prices.go).
 	stages = append(stages, newModelPricesStage(e))
+	// The repos file's engines move into the config the policy stage publishes
+	// from, so the node carries them in this same run (update_engines_move.go).
+	stages = append(stages, newEnginesMoveStage(e))
 	e.policy = newPolicyMigrateStage(e)
 	// The run's own local-config write drops the read this stage's plan is made
 	// from (initRun.writeConfig), so the stage is reachable from there too.

@@ -1,0 +1,620 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/yamledit"
+)
+
+// The repos file's engines, moved into the local config by `fugaro update`
+// (docs/engines-one-home, D5092). Releases 0.44.0 to 0.48.0 wrote
+// defaults.engines and defaults.engine into the repos file, which no publish
+// reads; the policy node is built from the local config alone. The local config
+// is written first and the repos file cut second, so a run that stops between
+// the two holds every engine twice and none nowhere.
+
+var (
+	reposEnginesKey = []string{"defaults", "engines"}
+	reposEngineKey  = []string{"defaults", "engine"}
+)
+
+const (
+	enginesMoveNone  = "the repos file holds no engines"
+	enginesMoveAgent = "the repos file's engines were not moved: the owner's own fugaro update moves them"
+	enginesMoveStale = "the repos file's engines were not moved: the published repo settings changed them since this machine read them"
+	enginesNotMoved  = "the repos file's engines were not moved: "
+
+	enginesFromLocal     = "this machine's config"
+	enginesFromPublished = "the published project config"
+)
+
+// reposEngines is the two blocks as one repos document states them, read raw
+// so the read outlives the layer's own fields (T4 retires them).
+type reposEngines struct {
+	engines config.Engines
+	pick    config.LayerEngine
+	// found: the document holds either key; hasEngines and hasPick say which.
+	found, hasEngines, hasPick bool
+	// bad is why a block that is there, or the document, does not read.
+	bad string
+}
+
+func readReposEngines(data []byte) reposEngines {
+	var out reposEngines
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		out.bad = err.Error()
+		return out
+	}
+	if len(doc.Content) != 1 {
+		return out
+	}
+	defaults := mappingChildNode(doc.Content[0], "defaults")
+	for _, b := range []struct {
+		key  string
+		into any
+		has  *bool
+	}{{"engines", &out.engines, &out.hasEngines}, {"engine", &out.pick, &out.hasPick}} {
+		block := mappingChildNode(defaults, b.key)
+		if block == nil {
+			continue
+		}
+		out.found, *b.has = true, true
+		if err := yamledit.SafeDecode(func() error { return block.Decode(b.into) }); err != nil {
+			out.bad = "defaults." + b.key + ": " + err.Error()
+		}
+	}
+	return out
+}
+
+// enginesMovePlan is one read of where the two keys are.
+type enginesMovePlan struct {
+	path string
+	// src is the document that holds the keys: the local repos file, or the
+	// published layer when this machine has no file of its own (F22).
+	src    []byte
+	seeded bool
+	// record is the layer generation the local config takes with the move: the
+	// one src is written from, where the config records none. Without it the
+	// layer stage refuses a file that differs from the published one.
+	record string
+	found  reposEngines
+	// stale: the published layer states other engines than this file and has
+	// moved past the generation the file was written from, so cutting them
+	// here would conflict in the layer stage's merge.
+	stale bool
+}
+
+// enginesMoved is the local config's engines as the move found them, which is
+// what tells the policy stage that a drift is this run's own (D5103).
+type enginesMoved struct {
+	engines config.Engines
+	pick    config.LayerEngine
+}
+
+type enginesMovedKey struct{}
+
+func withEnginesMoved(ctx context.Context, m *enginesMoved) context.Context {
+	if m == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, enginesMovedKey{}, m)
+}
+
+// enginesMoveIsTheDrift is whether lc differs from the node only by the engines
+// this run moved: with the engines as they were before the move, nothing drifts.
+func enginesMoveIsTheDrift(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, identities map[string]string) bool {
+	m, _ := ctx.Value(enginesMovedKey{}).(*enginesMoved)
+	if m == nil {
+		return false
+	}
+	before := *lc
+	before.Engines, before.Engine = m.engines, m.pick
+	return len(policyConfigDrift(&before, old, identities)) == 0
+}
+
+type enginesMoveStage struct{ e *initEngine }
+
+func newEnginesMoveStage(e *initEngine) *enginesMoveStage { return &enginesMoveStage{e: e} }
+
+func (enginesMoveStage) Name() string     { return initflow.EnginesMove }
+func (enginesMoveStage) SelfConfirming()  {}
+func (enginesMoveStage) LocalUnderAgent() {}
+
+func (enginesMoveStage) Left() initflow.Left {
+	return promptLeft(initflow.EnginesMove, "run the command below: it asks you nothing and moves the engines into your own config file", "update")
+}
+
+// plan is read at every call and never kept: the repos-move stage renames the
+// file and the lift stage writes it, both between the preview and this apply.
+func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
+	lc := s.e.lc
+	if lc == nil || s.e.path == "" {
+		return nil
+	}
+	if _, err := os.Stat(s.e.path); err != nil {
+		return nil
+	}
+	path, err := localcfg.ReposFile(os.Getenv, lc.Name)
+	if err != nil {
+		return nil
+	}
+	p := &enginesMovePlan{path: path}
+	local, lerr := readReposFile(path)
+	if lerr != nil && !errors.Is(lerr, fs.ErrNotExist) {
+		p.found.bad = oneLineCLI(lerr.Error())
+		return p
+	}
+	var (
+		pub       []byte
+		gen       int64
+		pubExists bool
+	)
+	if projectLayerBucketNote(lc) == "" {
+		if data, g, ok, err := pinnedLayerRead(withConfigPin(ctx, s.e.r.pin), lc, recordReadURL(lc)); err == nil && ok {
+			pub, gen, pubExists = data, g, true
+		}
+	}
+	recorded, rerr := strconv.ParseInt(lc.LayerGeneration, 10, 64)
+	hasRecord := lc.LayerGeneration != "" && rerr == nil
+	if lerr != nil || (pubExists && isLayerShell(lc, local)) {
+		if !pubExists {
+			return nil
+		}
+		p.src, p.seeded, p.record = pub, true, strconv.FormatInt(gen, 10)
+		p.found = readReposEngines(pub)
+		return p
+	}
+	p.src, p.found = local, readReposEngines(local)
+	if !p.found.found || !pubExists {
+		return p
+	}
+	switch theirs := readReposEngines(pub); {
+	case !hasRecord && bytes.Equal(local, pub):
+		p.record = strconv.FormatInt(gen, 10)
+	case hasRecord && recorded != gen && gen != 0:
+		p.stale = !reflect.DeepEqual(theirs.engines, p.found.engines) || !reflect.DeepEqual(theirs.pick, p.found.pick)
+	}
+	return p
+}
+
+func (p *enginesMovePlan) idle() bool {
+	return p == nil || (!p.found.found && p.found.bad == "")
+}
+
+func (s *enginesMoveStage) Check(ctx context.Context) (initflow.Status, error) {
+	if s.plan(ctx).idle() {
+		return initflow.Status{State: initflow.Done, Detail: enginesMoveNone}, nil
+	}
+	return initflow.Status{State: initflow.Todo, Detail: "the repos file holds engines: this run moves them into the local config"}, nil
+}
+
+func (s *enginesMoveStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	if s.plan(ctx).idle() {
+		return initflow.Plan{NothingToDo: true, Detail: enginesMoveNone}, nil
+	}
+	return initflow.Plan{Detail: "move defaults.engines and defaults.engine from the repos file into the local config"}, nil
+}
+
+func (enginesMoveStage) Verify(context.Context) error { return nil }
+
+// Apply never fails the run: whatever it cannot move stays in the repos file,
+// where the next update finds it, and the line says the real cause.
+func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+	r := s.e.r
+	p := s.plan(ctx)
+	if p.idle() {
+		return initflow.Outcome{Detail: enginesMoveNone}, nil
+	}
+	left := func(line string) (initflow.Outcome, error) {
+		line = enginesLine(line)
+		r.warn(line)
+		return initflow.Outcome{Warned: true, Detail: line}, nil
+	}
+	switch {
+	case agentMarker(os.Getenv, r.stdinTerminal()) != "":
+		r.noteShown(enginesMoveAgent)
+		return initflow.Outcome{Detail: enginesMoveAgent}, nil
+	case p.found.bad != "":
+		return left(enginesNotMoved + oneLineCLI(p.found.bad))
+	case p.stale:
+		return left(enginesMoveStale)
+	}
+	old, err := localcfg.ReadConfigFile(s.e.path)
+	if err != nil {
+		return left(enginesNotMoved + oneLineCLI(err.Error()))
+	}
+	cur, err := localcfg.ParseJoined(old)
+	if err != nil {
+		return left(enginesNotMoved + oneLineCLI(err.Error()))
+	}
+	pub, note := s.publishedProject(ctx)
+	if note != "" {
+		r.warn(enginesLine(note))
+	}
+	mv := mergeReposEngines(cur, pub, p.found, s.unrouted(ctx))
+	next := *cur
+	next.Engines, next.Engine = mv.engines, mv.pick
+	if p.record != "" {
+		next.LayerGeneration = p.record
+	}
+	data, err := next.Marshal()
+	if err == nil {
+		_, err = localcfg.Parse(data)
+	}
+	if err != nil {
+		return left(enginesNotMoved + oneLineCLI(err.Error()))
+	}
+	if len(mv.cut) == 0 {
+		for _, line := range mv.named {
+			r.warn(enginesLine(line))
+		}
+		return initflow.Outcome{Warned: true, Detail: "left the engines in the repos file"}, nil
+	}
+	if !reflect.DeepEqual(cur.Engines, next.Engines) || !reflect.DeepEqual(cur.Engine, next.Engine) || cur.LayerGeneration != next.LayerGeneration {
+		if err := userSave(r.stageDetail(), s.e.path, old, &next); err != nil {
+			return left(enginesNotMoved + oneLineCLI(err.Error()))
+		}
+	}
+	s.e.enginesMoved = &enginesMoved{engines: cur.Engines, pick: cur.Engine}
+	s.e.lc.Engines, s.e.lc.Engine = next.Engines, next.Engine
+	if p.record != "" {
+		s.e.lc.LayerGeneration = p.record
+	}
+	s.e.reloadOld()
+	s.cutReposFile(p, mv.cut)
+	// Both stages planned in the preview pass, from the files as they were.
+	s.e.policy.forget()
+	if s.e.layer != nil {
+		s.e.layer.forget()
+	}
+	for _, line := range mv.moved {
+		r.noteShown(enginesLine(line))
+	}
+	for _, line := range mv.named {
+		r.warn(enginesLine(line))
+	}
+	if len(mv.picks) > 0 {
+		r.noteShown(enginesLine("update publishes " + strings.Join(mv.picks, ", ") + ": a repository's next run starts on its engine"))
+	}
+	n := len(mv.moved)
+	return initflow.Outcome{Changed: true, Warned: len(mv.named) > 0, Detail: fmt.Sprintf("moved %d engine %s into the local config", n, plural(n, "entry", "entries")),
+		Summary: fmt.Sprintf("moved %d engine %s", n, plural(n, "entry", "entries"))}, nil
+}
+
+// enginesLine is a line of this stage as a person reads it: the names in it
+// come from a file, and no line passes 140 characters.
+func enginesLine(s string) string { return cappedLine(pluginwire.Printable(s)) }
+
+// cutReposFile writes the repos file without the keys that moved. A cut that
+// fails loses nothing: the keys are in both files, and the next update, which
+// finds them equal, cuts them again.
+func (s *enginesMoveStage) cutReposFile(p *enginesMovePlan, keys [][]string) {
+	next := p.src
+	for _, key := range keys {
+		cut, err := cutKey(next, key)
+		if err != nil {
+			s.e.r.warn(enginesLine(gradesByHand(p.path, key, err)))
+			continue
+		}
+		next = cut
+	}
+	if !p.seeded && !yamledit.Changed(p.src, next) {
+		return
+	}
+	err := os.MkdirAll(filepath.Dir(p.path), 0o700)
+	if err == nil {
+		err = writeFileAtomic(p.path, next)
+	}
+	if err != nil {
+		s.e.r.warn(enginesLine(fmt.Sprintf("%s: delete defaults.engines and defaults.engine by hand: %s", p.path, oneLineCLI(err.Error()))))
+	}
+}
+
+// publishedProject is the bucket's project file, read as the publish reads it
+// (D5098): the update's pinned bytes, else the object. nil with no note is a
+// project that has published none.
+func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Config, string) {
+	lc := s.e.lc
+	a := SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource}
+	if lc.RunsBucketName() != a.Bucket || fakeEndpointsOnGS(lc, lc.BucketURL()) {
+		return nil, ""
+	}
+	const unread = "the published project config could not be read, so the engines moved without it: "
+	var data []byte
+	if pin := s.e.r.pin; pin != nil && pin.projectGen != 0 {
+		data = pin.project
+	} else {
+		b, err := sharedBucketOpener(ctx, lc.BucketURL())
+		if err != nil {
+			return nil, unread + oneLineCLI(err.Error())
+		}
+		defer b.Close()
+		data, _, err = b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+		if errors.Is(err, blobx.ErrNotExist) {
+			return nil, ""
+		}
+		if err != nil {
+			return nil, unread + oneLineCLI(err.Error())
+		}
+	}
+	pub, err := parseProjectDoc(data, a)
+	if err != nil {
+		// The published text is unvalidated: no part of it is echoed.
+		return nil, unread + "it is invalid"
+	}
+	return pub, ""
+}
+
+// unrouted says whether the table the policy stage would publish matches no
+// entry for a model (D5102). With no table nothing is routed and every model
+// is served as it was, EngineRoutingProblems' own gate.
+func (s *enginesMoveStage) unrouted(ctx context.Context) func(model string) bool {
+	var node *projectpolicy.Policy
+	if s.e.policy != nil {
+		if m, _, err := s.e.policy.plan(ctx); err == nil && m != nil {
+			node = m.node
+		}
+	}
+	table := modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), node, nil, nil)
+	return func(model string) bool {
+		// One engine of one craft at a time: the check names a model once, at
+		// the first engine that runs it (F27).
+		one := &projectpolicy.Policy{ModelRouting: table, Engines: config.Engines{
+			"e": {Crafts: map[string]config.Craft{config.CraftNames[0]: {Model: model}}},
+		}}
+		return len(one.EngineRoutingProblems()) > 0
+	}
+}
+
+// enginesMerge is the local config's engines after the move and what to say.
+type enginesMerge struct {
+	engines config.Engines
+	pick    config.LayerEngine
+	// cut is the repos file's keys that moved; what stays is not in it.
+	cut [][]string
+	// moved is one line per engine and per pick that left the repos file,
+	// named one per value that lost, stayed or was dropped, and picks the pick
+	// members the node now carries (D5096).
+	moved, named, picks []string
+}
+
+// mergeReposEngines merges the repos file's engines into the local config's by
+// D5098, member by member: the local file's value wins, else the published
+// project file's, which is then written locally so the policy stage's merge
+// meets equal values, else the repos file's. pub is nil when no project file
+// is published.
+func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted func(string) bool) *enginesMerge {
+	if pub == nil {
+		pub = &localcfg.Config{}
+	}
+	out := &enginesMerge{engines: maps.Clone(local.Engines), pick: local.Engine}
+	if out.engines == nil {
+		out.engines = config.Engines{}
+	}
+	out.pick.Repos = maps.Clone(local.Engine.Repos)
+	lost := func(key, kept, from, dropped string) {
+		if dropped != "" && dropped != kept {
+			out.named = append(out.named, fmt.Sprintf("%s: kept %s from %s; the repos file's %s is dropped", key, kept, from, dropped))
+		}
+	}
+	// pick3 is D5098 for one string member.
+	pick3 := func(key, l, p, r string) string {
+		switch {
+		case l != "":
+			lost(key, l, enginesFromLocal, r)
+			return l
+		case p != "":
+			lost(key, p, enginesFromPublished, r)
+			return p
+		}
+		return r
+	}
+
+	// An engine stays when a model the repos file would give it has no routing
+	// entry, and so does every engine that extends one that stays (D5102).
+	stay := map[string]bool{}
+	names := slices.Sorted(maps.Keys(repos.engines))
+	extends := func(name string) string {
+		return cmp.Or(local.Engines[name].Extends, pub.Engines[name].Extends, repos.engines[name].Extends)
+	}
+	for _, name := range names {
+		for _, craft := range slices.Sorted(maps.Keys(repos.engines[name].Crafts)) {
+			model := repos.engines[name].Crafts[craft].Model
+			if model == "" || local.Engines[name].Crafts[craft].Model != "" || pub.Engines[name].Crafts[craft].Model != "" {
+				continue
+			}
+			if unrouted(model) {
+				stay[name] = true
+				out.named = append(out.named, fmt.Sprintf("engine %s stays in the repos file: no routing entry matches %s; add one with fugaro routing", name, model))
+				break
+			}
+		}
+	}
+	for again := true; again; {
+		again = false
+		for _, name := range names {
+			if base := extends(name); !stay[name] && stay[base] {
+				stay[name], again = true, true
+				out.named = append(out.named, fmt.Sprintf("engine %s stays in the repos file: it extends %s, which stays", name, base))
+			}
+		}
+	}
+
+	for _, name := range names {
+		if stay[name] {
+			continue
+		}
+		l, inLocal := local.Engines[name]
+		p, inPub := pub.Engines[name]
+		r := repos.engines[name]
+		at := "engines." + name
+		e := config.Engine{
+			Description: pick3(at+".description", l.Description, p.Description, r.Description),
+			Extends:     pick3(at+".extends", l.Extends, p.Extends, r.Extends),
+			Strength:    l.Strength,
+		}
+		if e.Strength == nil {
+			e.Strength = cmp.Or(p.Strength, r.Strength)
+		}
+		if r.Strength != nil && *e.Strength != *r.Strength {
+			from := enginesFromLocal
+			if l.Strength == nil {
+				from = enginesFromPublished
+			}
+			lost(at+".strength", strconv.Itoa(*e.Strength), from, strconv.Itoa(*r.Strength))
+		}
+		crafts := map[string]config.Craft{}
+		for _, cn := range slices.Sorted(maps.Keys(mergedKeys(l.Crafts, p.Crafts, r.Crafts))) {
+			c, stated := l.Crafts[cn]
+			if !stated {
+				c = p.Crafts[cn]
+			}
+			rc := r.Crafts[cn]
+			cat := at + ".crafts." + cn
+			own := c.Model
+			c.Model = pick3(cat+".model", l.Crafts[cn].Model, p.Crafts[cn].Model, rc.Model)
+			if rc.Effort != "" {
+				out.named = append(out.named, fmt.Sprintf("%s.effort in the repos file is not moved: set it with fugaro engines set %s --effort %s=%s", cat, name, cn, rc.Effort))
+			}
+			if rc.Access != "" {
+				out.named = append(out.named, fmt.Sprintf("%s.access in the repos file is not moved: route its model with fugaro routing set", cat))
+			}
+			// The loader refuses this pair (D5101), and a run drops the effort.
+			if provider, _, ok := config.ProviderFor(local.Providers, c.Model); ok && c.Effort != "" && own == "" {
+				out.named = append(out.named, fmt.Sprintf("%s.effort (%s) is dropped: provider %s serves %s with no thinking", cat, c.Effort, provider, c.Model))
+				c.Effort = ""
+			}
+			if c != (config.Craft{}) {
+				crafts[cn] = c
+			}
+		}
+		if len(crafts) > 0 {
+			e.Crafts = crafts
+		}
+		if inLocal || inPub || !reflect.DeepEqual(e, config.Engine{}) {
+			out.engines[name] = e
+		}
+		out.moved = append(out.moved, fmt.Sprintf("engine %s moved from the repos file into the local config", name))
+	}
+	switch {
+	case !repos.hasEngines:
+	case len(stay) == 0:
+		out.cut = append(out.cut, reposEnginesKey)
+	default:
+		for _, name := range names {
+			if !stay[name] {
+				out.cut = append(out.cut, append(slices.Clone(reposEnginesKey), name))
+			}
+		}
+	}
+	if len(out.engines) == 0 {
+		out.engines = local.Engines
+	}
+
+	// The pick, the same way; a member that names an engine that stays, stays.
+	kept := false
+	var pickCut [][]string
+	movePick := func(key []string, shown, value string) {
+		pickCut = append(pickCut, append(slices.Clone(reposEngineKey), key...))
+		out.picks = append(out.picks, shown)
+		out.moved = append(out.moved, fmt.Sprintf("%s (%s) moved from the repos file into the local config", shown, value))
+	}
+	stays := func(shown, engine string) {
+		kept = true
+		out.named = append(out.named, fmt.Sprintf("%s stays in the repos file: it names %s, which stays", shown, engine))
+	}
+	if d := repos.pick.Default; d != "" {
+		if stay[d] {
+			stays("engine.default", d)
+		} else {
+			out.pick.Default = pick3("engine.default", local.Engine.Default, pub.Engine.Default, d)
+			movePick([]string{"default"}, "engine.default", out.pick.Default)
+		}
+	}
+	reposKept := false
+	var reposCut [][]string
+	for _, repo := range slices.Sorted(maps.Keys(repos.pick.Repos)) {
+		shown := "engine.repos." + repo
+		if name := repos.pick.Repos[repo]; stay[name] {
+			stays(shown, name)
+			reposKept = true
+			continue
+		}
+		if out.pick.Repos == nil {
+			out.pick.Repos = config.EngineRepos{}
+		}
+		out.pick.Repos[repo] = pick3(shown, local.Engine.Repos[repo], pub.Engine.Repos[repo], repos.pick.Repos[repo])
+		out.picks = append(out.picks, shown)
+		out.moved = append(out.moved, fmt.Sprintf("%s (%s) moved from the repos file into the local config", shown, out.pick.Repos[repo]))
+		reposCut = append(reposCut, append(slices.Clone(reposEngineKey), "repos", repo))
+	}
+	switch {
+	case reposKept:
+		kept = true
+		pickCut = append(pickCut, reposCut...)
+	case len(reposCut) > 0:
+		pickCut = append(pickCut, append(slices.Clone(reposEngineKey), "repos"))
+	}
+	if areas := repos.pick.Areas; len(areas) > 0 {
+		if i := slices.IndexFunc(areas, func(a config.EngineArea) bool { return stay[a.Engine] }); i >= 0 {
+			stays("engine.areas", areas[i].Engine)
+		} else {
+			// The list moves whole: its order is the answer (D4135).
+			from := ""
+			switch {
+			case len(local.Engine.Areas) > 0:
+				from = enginesFromLocal
+			case len(pub.Engine.Areas) > 0:
+				out.pick.Areas, from = slices.Clone(pub.Engine.Areas), enginesFromPublished
+			default:
+				out.pick.Areas = slices.Clone(areas)
+			}
+			if from != "" && !reflect.DeepEqual(out.pick.Areas, areas) {
+				out.named = append(out.named, fmt.Sprintf("engine.areas: kept the list from %s; the repos file's is dropped", from))
+			}
+			pickCut = append(pickCut, append(slices.Clone(reposEngineKey), "areas"))
+			out.picks = append(out.picks, "engine.areas")
+			out.moved = append(out.moved, "engine.areas moved from the repos file into the local config")
+		}
+	}
+	if !kept {
+		pickCut = [][]string{reposEngineKey}
+	}
+	if repos.hasPick {
+		out.cut = append(out.cut, pickCut...)
+	}
+	return out
+}
+
+// mergedKeys is the union of the three maps' keys.
+func mergedKeys(ms ...map[string]config.Craft) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range ms {
+		for k := range m {
+			out[k] = true
+		}
+	}
+	return out
+}
