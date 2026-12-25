@@ -509,6 +509,11 @@ func (r *run) waitsOnFooter() string {
 // characters and line breaks become spaces, and the characters Markdown
 // reads as structure or HTML are dropped. It is clipped at maxStatusText.
 func inlineText(s string) string {
+	return clippedInlineText(s, maxStatusText)
+}
+
+// clippedInlineText is inlineText clipped at limit runes.
+func clippedInlineText(s string, limit int) string {
 	var b strings.Builder
 	for _, c := range s {
 		switch {
@@ -528,8 +533,8 @@ func inlineText(s string) string {
 		}
 	}
 	out := strings.Join(strings.Fields(b.String()), " ")
-	if runes := []rune(out); len(runes) > maxStatusText {
-		out = string(runes[:maxStatusText-1]) + "…"
+	if runes := []rune(out); len(runes) > limit {
+		out = string(runes[:limit-1]) + "…"
 	}
 	return out
 }
