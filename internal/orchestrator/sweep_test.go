@@ -171,7 +171,7 @@ type executions struct {
 	err   error
 }
 
-func (e executions) RunGoing(context.Context, orchestrator.WorkItem, string) (bool, error) {
+func (e executions) RunGoing(context.Context, string) (bool, error) {
 	return e.going, e.err
 }
 

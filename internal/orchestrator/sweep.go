@@ -57,7 +57,7 @@ type SweepStore interface {
 // ExecutionFinder says whether the platform is running an execution of a run
 // the runs bucket holds no launch of.
 type ExecutionFinder interface {
-	RunGoing(ctx context.Context, w WorkItem, runID string) (bool, error)
+	RunGoing(ctx context.Context, runID string) (bool, error)
 }
 
 // LaunchHeld is a launch refused for want of room (a cap or a full project) or
@@ -227,16 +227,27 @@ func (c *cycle) refusedReissue(ctx context.Context, a Action, err error) (bool, 
 	if rerr != nil || slices.ContainsFunc(reports, func(r RunReport) bool { return r.Started || !r.Deadline.IsZero() }) {
 		return false, nil
 	}
-	if f := c.tick.Executions; f != nil {
-		going, ferr := f.RunGoing(ctx, w, it.RunID)
-		if going {
-			c.note(w.ID, errors.New("an execution of it is running with no launch record"))
-		}
-		if ferr != nil || going {
-			return false, nil
-		}
+	if c.mayBeGoing(ctx, w.ID, it.RunID) {
+		return false, nil
 	}
 	return c.giveUp(ctx, w, &it, fmt.Sprintf("the run never started: %d re-issues were refused: %s", n, brief(err.Error())))
+}
+
+// mayBeGoing reports whether a run with no launch record has an execution, or
+// the platform cannot say: closing its attempt would leave it running unseen.
+func (c *cycle) mayBeGoing(ctx context.Context, itemID, runID string) bool {
+	if c.tick.Executions == nil {
+		return false
+	}
+	going, err := c.tick.Executions.RunGoing(ctx, runID)
+	if going {
+		err = errors.New("an execution of it is running with no launch record")
+	}
+	if err == nil {
+		return false
+	}
+	c.note(itemID, err)
+	return true
 }
 
 // giveUp ends the bound node's attempt as abandoned and its item as failed. The

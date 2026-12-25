@@ -187,8 +187,23 @@ func TestBacklogAddAfterTheDaysItemIsArchivedStoresTheNewOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := addDay + "-02"
+	if got := storedBacklogState(t, f).Facts[orchestrator.BacklogLastIDFact].Value; got != want {
+		t.Errorf("the node records %q as the last id given out, want %s", got, want)
+	}
 	if w, ok := storedBacklogState(t, f).Item(want); !ok || w.Title != title || !strings.Contains(out, want) {
 		t.Errorf("the node carries %+v (found: %v) and the command printed %q, want %s stored", w, ok, out, want)
+	}
+}
+
+// TestBacklogAddNeverReusesAnIDAfterCompaction: a compaction may empty the
+// archive, and the day's next item must still not take a used id.
+func TestBacklogAddNeverReusesAnIDAfterCompaction(t *testing.T) {
+	s := orchestrator.State{Facts: map[string]orchestrator.Fact{orchestrator.BacklogLastIDFact: {Value: addDay + "-02"}}}
+	if got := backlogItemID(s, addDay); got != addDay+"-03" {
+		t.Errorf("after the archive was dropped the next id is %s", got)
+	}
+	if got := backlogItemID(s, "20301231"); got != "20301231-01" {
+		t.Errorf("another day's first id is %s", got)
 	}
 }
 

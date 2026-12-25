@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -1000,7 +1001,7 @@ func TestPatchCancelsALostRunPastItsLimit(t *testing.T) {
 				t.Fatalf("the cancel answered %v, want it taken: %v", err, tc.want)
 			}
 			w, it := f.item(t, cs.item.ID), f.intent(t, orchestrator.IntentID(cs.item.ID, 1))
-			if tc.want && (w.Phase != orchestrator.PhaseCancelled || it.Outcome != orchestrator.OutcomeAbandoned) {
+			if tc.want && (w.Phase != orchestrator.PhaseCancelled || it.Outcome != orchestrator.OutcomeCancelled) {
 				t.Errorf("the item is %s and its attempt %q", w.Phase, it.Outcome)
 			}
 			if !tc.want && (w.Phase != orchestrator.PhaseRunning || it.Outcome != "") {
@@ -1015,13 +1016,13 @@ func TestPatchCancelsALostRunPastItsLimit(t *testing.T) {
 func TestFenceRefusesALaunchThatLeftItsRecord(t *testing.T) {
 	f := newLauncherFixture(t)
 	s := f.runStore(t, "20261225-000000-abcd")
-	if err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err != nil {
+	if fenced, err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err != nil || !fenced {
 		t.Fatalf("a run nobody launched: %v", err)
 	}
 	if err := s.WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: "20261225-000000-abcd", LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err == nil {
+	if fenced, err := fenceUnstarted(context.Background(), s, "20261225-000000-abcd"); err == nil || fenced {
 		t.Error("a launched run was taken for one that never started")
 	}
 }
@@ -1034,7 +1035,112 @@ func TestPatchCancelSaysWhatItStoppedWhenTheSaveFails(t *testing.T) {
 		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
 	f.db.Deny(f.statePath(t))
 	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
-	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again now") {
+	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again\n") {
 		t.Errorf("the lost save answered %v and said %q", err, errOut)
+	}
+}
+
+// TestAnEditedItemsLiveRunKeepsItsAttempt: a launch cut before its record leaves
+// a run only the platform knows of, and the edit may even have moved the item to
+// another repository. Closing the attempt would let a cancel miss that run.
+func TestAnEditedItemsLiveRunKeepsItsAttempt(t *testing.T) {
+	f, d, cs, cancel := neverStarted(t, true)
+	dropLaunch(t, f, d, cs)
+	w := f.item(t, cs.item.ID)
+	w.Repo = "acme/other"
+	f.putItem(t, w)
+	f.recover(t, d, cs)
+	if it := f.intent(t, orchestrator.IntentID(cs.item.ID, 1)); it.Outcome != "" {
+		t.Fatalf("the attempt of a live run was closed as %q", it.Outcome)
+	}
+	if err := cancel(); err == nil {
+		t.Error("the cancel was taken while the run goes")
+	}
+	f.run.SetState(f.run.Executions()[0], backend.StateFailed)
+	f.recover(t, d, cs)
+	if it := f.intent(t, orchestrator.IntentID(cs.item.ID, 1)); it.Outcome != orchestrator.OutcomeAbandoned {
+		t.Errorf("once the run ended its attempt is %q", it.Outcome)
+	}
+}
+
+// loseExecution points a run's launch record at an execution the platform does
+// not have.
+func loseExecution(t *testing.T, f *daemonFixture, d *orchestratorDaemon, cs crashState, at time.Time) {
+	t.Helper()
+	s := f.runStore(t, cs.runID)
+	l, err := s.ReadLaunch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropLaunch(t, f, d, cs)
+	l.Execution += "gone"
+	l.LaunchedAt = at
+	if err := s.WriteLaunch(context.Background(), l); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestALostRunPastItsLimitIsNotAdopted: adopting it would bring back, on every
+// restart, an item a person had cancelled and archived.
+func TestALostRunPastItsLimitIsNotAdopted(t *testing.T) {
+	f, d, cs := crashDaemon(t, true, true)
+	loseExecution(t, f, d, cs, f.now)
+	for after, want := range map[time.Duration]bool{unrecordedRunLimit - time.Minute: true, unrecordedRunLimit + time.Minute: false} {
+		l := &orchestratorRunLister{lc: d.env.lc, env: d.env, now: func() time.Time { return f.now.Add(after) }}
+		if _, got := l.runInFlight(context.Background(), "acme/app", appSlug, cs.runID); got != want {
+			t.Errorf("%s after its launch the run is in flight: %v, want %v", after, got, want)
+		}
+	}
+}
+
+// lateRecord writes the run's last record once its execution has been asked for,
+// as a local run that ends between the two reads does.
+type lateRecord struct {
+	backend.Backend
+	write func()
+}
+
+func (b lateRecord) Execution(ctx context.Context, name string) (backend.Execution, error) {
+	b.write()
+	return b.Backend.Execution(ctx, name)
+}
+
+// TestRunViewReadsTheRecordAgainWhenTheExecutionIsDeleted: a run that finished
+// or paused in that moment is not a lost one.
+func TestRunViewReadsTheRecordAgainWhenTheExecutionIsDeleted(t *testing.T) {
+	for status, finished := range map[runstore.Status]bool{runstore.StatusSucceeded: true, runstore.StatusPaused: false} {
+		t.Run(string(status), func(t *testing.T) {
+			f, d, cs := crashDaemon(t, true, true)
+			loseExecution(t, f, d, cs, f.now)
+			d.env.be = lateRecord{d.env.be, func() {
+				if err := f.runStore(t, cs.runID).WriteRecord(context.Background(), &runstore.Record{Status: status}); err != nil {
+					t.Error(err)
+				}
+			}}
+			view := &orchestratorRunView{bucket: d.env.bucket.Bucket, env: d.env, warn: io.Discard}
+			got, err := view.Runs(context.Background(), []string{cs.runID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got[0].Finished != finished || errors.Is(got[0].ExecutionErr, errExecutionDeleted) {
+				t.Errorf("the run reads as %+v", got[0])
+			}
+		})
+	}
+}
+
+// TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead: the marker is
+// written by then, so the run is stopped whatever the read says.
+func TestPatchCancelSaysWhatItStoppedWhenTheClaimCannotBeRead(t *testing.T) {
+	f, d, cs, _ := neverStarted(t, false)
+	// Over the size a reader takes, which is a read that fails.
+	if err := d.env.bucket.WriteAll(context.Background(), f.runStore(t, cs.runID).ClaimKey(), make([]byte, runstore.MaxRecordBytes+1), nil); err != nil {
+		t.Fatal(err)
+	}
+	path := patchFile(t, patchDoc(t, f.state(t).Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
+		Cancel: &orchestrator.CancelOp{ID: cs.item.ID, Reason: "merged by another route"}}))
+	_, errOut, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path)
+	if err == nil || !strings.Contains(errOut, "1 run is stopped but not cancelled here: send the patch again\n") {
+		t.Errorf("the unreadable claim answered %v and said %q", err, errOut)
 	}
 }

@@ -1990,6 +1990,20 @@ func (v *orchestratorRunView) Runs(ctx context.Context, runIDs []string) ([]orch
 			if rep.Started || rec != nil {
 				rep.ExecutionErr = err
 			}
+			if rep.Started && errors.Is(err, errExecutionDeleted) {
+				// A local container is deleted as it ends, so its last record may
+				// have landed after the read above.
+				fresh, err := s.ReadRecord(ctx)
+				if err != nil && !errors.Is(err, runstore.ErrNotFound) {
+					return nil, err
+				}
+				if done, o := orchestratorOutcome(fresh); done {
+					rep.Finished, rep.Outcome, rep.Ready = true, o, fresh.Outcome == runstore.OutcomeReady
+					rep.ExecutionErr = nil
+				} else if fresh != nil && fresh.Status == runstore.StatusPaused {
+					rep.ExecutionErr = errors.New("it paused as this was read")
+				}
+			}
 			if rep.Started && over {
 				// The record said the run was still going when it was read, and
 				// the platform says the execution is over. The runner may have
@@ -2214,17 +2228,22 @@ func (v *orchestratorRunView) executionOver(ctx context.Context, slug, runID str
 		return "", false, err
 	}
 	if x == nil {
-		if m, ok := localMachine(v.env, l.Execution); ok && m != localMachineName() {
-			// The same answer, and not the same fact: it may be running there.
-			return "", false, errors.New("the platform no longer has its execution")
-		}
-		return "", false, errExecutionDeleted
+		return "", false, executionMissing(v.env, l.Execution)
 	}
 	return x.State, x.State.Terminal(), nil
 }
 
 // errExecutionDeleted is a run whose own platform has deleted its execution.
 var errExecutionDeleted = errors.New("the platform no longer has its execution")
+
+// executionMissing is why a platform holds no such execution.
+func executionMissing(env *cloudEnv, execution string) error {
+	if m, ok := localMachine(env, execution); ok && m != localMachineName() {
+		// The same answer, and not the same fact: it may be running there.
+		return errors.New("the platform no longer has its execution")
+	}
+	return errExecutionDeleted
+}
 
 // orchestratorOutcome is what one run means to the state, and whether the run
 // is over at all.

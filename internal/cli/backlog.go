@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"unicode/utf8"
@@ -188,7 +189,8 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 		return failStep(rep, step, userErr("the database answered without its own clock, and the day an item is filed is read from it (D1230)"))
 	}
 	id := backlogItemID(s, now.UTC().Format("20060102"))
-	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief}}); err != nil {
+	if _, err := backlogUpsert(ctx, node, db, s, etag, []backlogItem{{ID: id, Title: title, Repo: repo, Brief: brief}},
+		orchestrator.Op{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: orchestrator.BacklogLastIDFact, Value: id}}); err != nil {
 		return failStep(rep, step, backlogWriteErr(lc, s, err))
 	}
 	step.Done(id)
@@ -229,17 +231,21 @@ func backlogBrief(o *backlogAddOptions, title string) (string, error) {
 }
 
 // backlogItemID mints the next id for a filing day (D26): the day as YYYYMMDD
-// and a two-digit sequence, the first number that day no item of the node
-// carries, archived ones included: backlogUpsert writes no id it knows. The ids are read off the node the item is written to and not off the
-// retired folder, because the node is what a reader lists.
+// and a two-digit sequence, one past the last number given out that day. That is
+// read off the node: its items, its archive, and the last id it recorded, which
+// outlives an archive a compaction dropped.
 func backlogItemID(s orchestrator.State, day string) string {
+	last := 0
 	used := backlogKnown(s)
-	for n := 1; ; n++ {
-		id := fmt.Sprintf("%s-%02d", day, n)
-		if !used[id] {
-			return id
+	used[s.Facts[orchestrator.BacklogLastIDFact].Value] = true
+	for id := range used {
+		if seq, ok := strings.CutPrefix(id, day+"-"); ok {
+			if n, err := strconv.Atoi(seq); err == nil {
+				last = max(last, n)
+			}
 		}
 	}
+	return fmt.Sprintf("%s-%02d", day, last+1)
 }
 
 // backlogItem is one item a writer files into the project's backlog node: the
@@ -281,8 +287,8 @@ type backlogItem struct {
 // Every stamp in the document comes from the server's clock (D1230), the whole
 // list goes in one patch because that is what the node's conditional write
 // takes, and a node that moved under the caller is returned as
-// orchestrator.ErrStateMoved rather than as a lost item.
-func backlogUpsert(ctx context.Context, node *orchestrator.Node, db *rtdb.Client, s orchestrator.State, etag orchestrator.ETag, items []backlogItem) ([]string, error) {
+// orchestrator.ErrStateMoved rather than as a lost item. also lands with the items.
+func backlogUpsert(ctx context.Context, node *orchestrator.Node, db *rtdb.Client, s orchestrator.State, etag orchestrator.ETag, items []backlogItem, also ...orchestrator.Op) ([]string, error) {
 	have := backlogKnown(s)
 	var ops []orchestrator.Op
 	var wrote []string
@@ -308,7 +314,7 @@ func backlogUpsert(ctx context.Context, node *orchestrator.Node, db *rtdb.Client
 	if !ok {
 		return nil, userErr("the database answered without its own clock, and the stamp an item carries is read from it (D1230)")
 	}
-	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: ops}, orchestrator.Actor{Class: orchestrator.Session, Now: now})
+	next, err := orchestrator.Apply(s, orchestrator.Patch{BaseRev: s.Rev, Ops: append(ops, also...)}, orchestrator.Actor{Class: orchestrator.Session, Now: now})
 	if err != nil {
 		return nil, userErr("%v: nothing was written", err)
 	}
