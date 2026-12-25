@@ -42,11 +42,12 @@ var (
 )
 
 const (
-	enginesMoveNone  = "the repos file holds no engines"
-	enginesMoveAgent = "the repos file's engines were not moved: the owner's own fugaro update moves them"
-	enginesMoveStale = "the repos file's engines were not moved: the published repo settings changed them too; the next fugaro update moves them"
-	enginesMoveOwner = "the repos file holds engines: the owner's own fugaro update moves them"
-	enginesNotMoved  = "the repos file's engines were not moved: "
+	enginesMoveNone   = "the repos file holds no engines"
+	enginesMoveAgent  = "the repos file's engines were not moved: the owner's own fugaro update moves them"
+	enginesMoveStale  = "the repos file's engines were not moved: the published repo settings changed them too; the next fugaro update moves them"
+	enginesMoveNoBase = "the repos file's engines were not moved: the repo settings this file was written from did not read"
+	enginesMoveOwner  = "the repos file holds engines: the owner's own fugaro update moves them"
+	enginesNotMoved   = "the repos file's engines were not moved: "
 
 	enginesFromLocal     = "this machine's config"
 	enginesFromPublished = "the published project config"
@@ -61,6 +62,9 @@ type reposEngines struct {
 	found, hasEngines, hasPick bool
 	// bad is why a block that is there, or the document, does not read.
 	bad string
+	// nodes are the two blocks as written, which is what the layer's merge
+	// compares.
+	nodes [2]*yaml.Node
 }
 
 func readReposEngines(data []byte) reposEngines {
@@ -74,7 +78,7 @@ func readReposEngines(data []byte) reposEngines {
 		return out
 	}
 	defaults := mappingChildNode(doc.Content[0], "defaults")
-	for _, b := range []struct {
+	for i, b := range []struct {
 		key  string
 		into any
 		has  *bool
@@ -83,7 +87,7 @@ func readReposEngines(data []byte) reposEngines {
 		if block == nil {
 			continue
 		}
-		out.found, *b.has = true, true
+		out.found, *b.has, out.nodes[i] = true, true, block
 		if err := yamledit.SafeDecode(func() error { return block.Decode(b.into) }); err != nil {
 			out.bad = "defaults." + b.key + ": " + err.Error()
 		}
@@ -107,10 +111,11 @@ type enginesMovePlan struct {
 	// It is saved only after the file it describes is written.
 	record string
 	found  reposEngines
-	// stale: the published layer changed its engines since the generation
-	// this file was written from, and so did the file, so cutting them here
-	// would conflict in the layer stage's merge.
-	stale bool
+	// stale is the line for a file whose engines cannot be cut here: the
+	// published layer changed them since the generation this file was written
+	// from, and so did the file, so the cut would conflict in the layer
+	// stage's merge; or that generation does not read.
+	stale string
 	// backup is the copy of the file made before this run first wrote it.
 	backup string
 }
@@ -165,11 +170,11 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 		}
 		p.src, p.was, p.seeded, p.record = pub, local, true, strconv.FormatInt(gen, 10)
 		p.found = readReposEngines(pub)
-		return p
+		return s.vetted(p)
 	}
 	p.src, p.was, p.found = local, local, readReposEngines(local)
 	if !p.found.found || !pubExists {
-		return p
+		return s.vetted(p)
 	}
 	switch theirs := readReposEngines(pub); {
 	case bytes.Equal(local, pub):
@@ -178,7 +183,7 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 	case hasRecord && recorded != gen && gen != 0 && theirs.found:
 		switch base := s.layerAt(ctx, recorded); {
 		case base == nil:
-			p.stale = true
+			p.stale = enginesMoveNoBase
 		case bytes.Equal(base, local):
 			// A file still at the layer it was written from has nothing of
 			// its own: the layer stage takes the published one whole, so its
@@ -187,9 +192,27 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 			p.src, p.seeded, p.record, p.found = pub, true, strconv.FormatInt(gen, 10), theirs
 		default:
 			// The layer stage's merge conflicts only where the published
-			// side changed the engines since the base.
+			// side changed the engines since the base, as that merge reads a
+			// change: a reordered block is one.
 			was := readReposEngines(base)
-			p.stale = !reflect.DeepEqual(theirs.engines, was.engines) || !reflect.DeepEqual(theirs.pick, was.pick)
+			if !configmerge.NodeEqual(theirs.nodes[0], was.nodes[0]) || !configmerge.NodeEqual(theirs.nodes[1], was.nodes[1]) {
+				p.stale = enginesMoveStale
+			}
+		}
+	}
+	return s.vetted(p)
+}
+
+// vetted marks a plan whose document the layer refuses: the stage edits only
+// what the layer stage would publish, and that stage's own refusal follows as
+// it always did. The retired keys are update's own to take out.
+func (s *enginesMoveStage) vetted(p *enginesMovePlan) *enginesMovePlan {
+	if !p.found.found || p.found.bad != "" {
+		return p
+	}
+	if _, ps := projectLayerProblems(p.src, s.e.lc); len(ps) > 0 {
+		if _, retired := onlyRetiredPaths(ps); !retired {
+			p.found.bad = layerProblemsText(ps)
 		}
 	}
 	return p
@@ -211,11 +234,18 @@ func (s *enginesMoveStage) layerAt(ctx context.Context, gen int64) []byte {
 	return data
 }
 
-// todo is what the stage says it will do, which in a coding agent's session
-// is nothing (D5100).
-func (s *enginesMoveStage) todo(detail string) string {
-	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+// todo is what the stage says it will do: nothing in a coding agent's session
+// (D5100), and nothing for a file it will leave.
+func (s *enginesMoveStage) todo(p *enginesMovePlan, detail string) string {
+	switch {
+	case agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "":
 		return enginesMoveOwner
+	case p.found.bad != "":
+		// Short: the step list adds its own words after a detail.
+		r := []rune(pluginwire.Printable("the repos file's engines stay there: " + oneLineCLI(p.found.bad)))
+		return string(r[:min(len(r), 90)])
+	case p.stale != "":
+		return "the repos file's engines are not moved in this run"
 	}
 	return detail
 }
@@ -225,17 +255,19 @@ func (p *enginesMovePlan) idle() bool {
 }
 
 func (s *enginesMoveStage) Check(ctx context.Context) (initflow.Status, error) {
-	if s.plan(ctx).idle() {
+	p := s.plan(ctx)
+	if p.idle() {
 		return initflow.Status{State: initflow.Done, Detail: enginesMoveNone}, nil
 	}
-	return initflow.Status{State: initflow.Todo, Detail: s.todo("the repos file holds engines: this run moves them into the local config")}, nil
+	return initflow.Status{State: initflow.Todo, Detail: s.todo(p, "the repos file holds engines: this run moves them into the local config")}, nil
 }
 
 func (s *enginesMoveStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
-	if s.plan(ctx).idle() {
+	p := s.plan(ctx)
+	if p.idle() {
 		return initflow.Plan{NothingToDo: true, Detail: enginesMoveNone}, nil
 	}
-	return initflow.Plan{Detail: s.todo("move defaults.engines and defaults.engine from the repos file into the local config")}, nil
+	return initflow.Plan{Detail: s.todo(p, "move defaults.engines and defaults.engine from the repos file into the local config")}, nil
 }
 
 func (enginesMoveStage) Verify(context.Context) error { return nil }
@@ -259,8 +291,8 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		return initflow.Outcome{Detail: enginesMoveAgent}, nil
 	case p.found.bad != "":
 		return left(enginesNotMoved + oneLineCLI(p.found.bad))
-	case p.stale:
-		return left(enginesMoveStale)
+	case p.stale != "":
+		return left(p.stale)
 	}
 	old, err := localcfg.ReadConfigFile(s.e.path)
 	if err != nil {
@@ -299,7 +331,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		}
 		return initflow.Outcome{Warned: true, Detail: "left the engines in the repos file"}, nil
 	}
-	cut, rendered, cutErr := reposWithout(p.src, mv.cut)
+	cut, rendered, cutErr := config.CutLayerKeys(p.src, mv.cut...)
 	if p.seeded {
 		// The file first, whole: a run that stops after this holds the
 		// published layer under an older record, which the next one reads as
@@ -335,7 +367,7 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 	switch {
 	case p.backup == "":
 	case rendered && cutErr == nil:
-		r.warn(enginesLine("the repos file was written again without its comments", "; they are in "+filepath.Base(p.backup)))
+		r.warn(enginesLine("the repos file was written again from its parsed form", "; the file as it was is in "+filepath.Base(p.backup)))
 	default:
 		r.noteShown(enginesLine("the repos file as it was is in " + filepath.Base(p.backup)))
 	}
@@ -378,52 +410,6 @@ func enginesLine(head string, fix ...string) string {
 		h = append(h[:room-3], []rune("...")...)
 	}
 	return string(h) + string(f)
-}
-
-// reposWithout is the repos document without keys, and whether it had to be
-// rendered. The text cut keeps the file as written, but answers for the cut
-// path alone: a comment or the tail of a wrapped scalar it leaves behind joins
-// the key above. So the result must read as the tree does without the keys,
-// else the tree is rendered, which costs the comments, and an error is a
-// document neither way can write.
-func reposWithout(src []byte, keys [][]string) (out []byte, rendered bool, err error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(src, &doc); err != nil {
-		return nil, false, err
-	}
-	if len(doc.Content) != 1 {
-		return nil, false, errors.New("it is not one YAML document")
-	}
-	out, cutErr := src, error(nil)
-	for _, key := range keys {
-		m := doc.Content[0]
-		for _, k := range key[:len(key)-1] {
-			m = mappingChildNode(m, k)
-		}
-		if m == nil {
-			continue
-		}
-		for i := 0; i+1 < len(m.Content); i += 2 {
-			if m.Content[i].Value == key[len(key)-1] {
-				m.Content = slices.Delete(m.Content, i, i+2)
-				break
-			}
-		}
-		if cutErr == nil {
-			out, cutErr = yamledit.RemoveKey(out, key)
-		}
-	}
-	// What a cut leaves behind can be YAML the decoder panics on.
-	var got, want any
-	if cutErr == nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) }) == nil &&
-		yamledit.SafeDecode(func() error { return doc.Decode(&want) }) == nil && reflect.DeepEqual(got, want) {
-		return out, false, nil
-	}
-	err = yamledit.SafeDecode(func() (err error) {
-		out, err = configmerge.Marshal(&doc)
-		return err
-	})
-	return out, true, err
 }
 
 // writeReposFile writes next as the repos file and returns the line to say

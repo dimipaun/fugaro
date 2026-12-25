@@ -102,6 +102,10 @@ func mergeValue(path []string, b, o, t *yaml.Node, res *Resolution) (*yaml.Node,
 
 func isMapping(n *yaml.Node) bool { return n != nil && n.Kind == yaml.MappingNode }
 
+// NodeEqual is the merge's own answer to whether two values are the same, for
+// a caller that must agree with it before it edits one side.
+func NodeEqual(a, b *yaml.Node) bool { return nodeEqual(a, b) }
+
 // nodeEqual compares two values by what they hold, ignoring comments: a
 // change that only moves a comment is not a change of value. A nil node is a
 // key the document does not hold.

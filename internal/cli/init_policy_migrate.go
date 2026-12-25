@@ -2185,7 +2185,28 @@ func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) 
 		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
 	}
 	s.docChecked = false
+	s.takeMergedEngines(res.Merged)
 	return res.Written, nil
+}
+
+// takeMergedEngines brings the run's config to the engines the project file
+// holds after its merge, which can be a teammate's: the plan lays this config's
+// engines over the node's (D5103), and the ones loaded before the merge would
+// put this machine's old value back over theirs.
+func (s *policyMigrateStage) takeMergedEngines(merged []byte) {
+	if merged == nil {
+		return
+	}
+	lc := s.e.lc
+	doc, err := parseProjectDoc(merged, SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: "fugaro-runs-" + lc.GCPProject, ImageSource: lc.ImageSource})
+	if err != nil {
+		return
+	}
+	if jsonText(doc.Engines) == jsonText(lc.Engines) && jsonText(doc.Engine) == jsonText(lc.Engine) {
+		return
+	}
+	lc.Engines, lc.Engine = doc.Engines, doc.Engine
+	s.forget()
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget

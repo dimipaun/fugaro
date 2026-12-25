@@ -596,10 +596,12 @@ func TestUpdateEngineMoveWhenTheLayerMovedForAnotherKey(t *testing.T) {
 
 // C1: the policy node does not read, so no model can be asked against its
 // table: nothing moves, and the line says why.
-func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
-	dir := t.TempDir()
-	isolateProjects(t, dir)
-	text := "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file://" + t.TempDir() + "\n" +
+// enginesMoveBareInstallation is the stage over an installation of two files
+// and no cloud: the local config and layer as the repos file.
+func enginesMoveBareInstallation(t *testing.T, layer string) (s *enginesMoveStage, run *initRun, text, path, reposPath string) {
+	t.Helper()
+	isolateProjects(t, t.TempDir())
+	text = "version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nbucket_url: file://" + t.TempDir() + "\n" +
 		"budget: { mode: enforce, per_run_usd: 5, rtdb_url: https://proj-1234-default-rtdb.firebaseio.com, firebase_project: proj-1234 }\n"
 	path, err := localcfg.ProjectPath(os.Getenv, "aurora")
 	if err != nil {
@@ -611,8 +613,7 @@ func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	layer := "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n" + enginesMoveBlock
-	reposPath, _ := localcfg.ReposFile(os.Getenv, "aurora")
+	reposPath, _ = localcfg.ReposFile(os.Getenv, "aurora")
 	if err := os.WriteFile(reposPath, []byte(layer), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -620,8 +621,125 @@ func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, run := enginesMoveBareStage()
+	s, run = enginesMoveBareStage()
 	s.e.lc, s.e.path = lc, path
+	return s, run, text, path, reposPath
+}
+
+const enginesMoveBareLayer = "version: 1\nproject: aurora\ngcp_project: proj-1234\ndefaults:\n" + enginesMoveBlock
+
+// A repos file the layer refuses is not this stage's to edit: a second YAML
+// document would be dropped by the write. Nothing moves, and neither the check
+// nor the plan says this run moves the engines.
+func TestUpdateEngineMoveLeavesAFileTheLayerRefuses(t *testing.T) {
+	layer := enginesMoveBareLayer + "---\nsecond: document\n"
+	s, run, text, path, reposPath := enginesMoveBareInstallation(t, layer)
+	ctx := context.Background()
+
+	st, _ := s.Check(ctx)
+	pl, _ := s.Plan(ctx, initflow.Env{})
+	for _, said := range []string{st.Detail, pl.Detail} {
+		if !strings.Contains(said, "more than one YAML document") {
+			t.Errorf("before the apply the stage says %q, want the file's problem", said)
+		}
+	}
+	got, err := s.Apply(ctx, initflow.Env{})
+	if err != nil || got.Changed {
+		t.Fatalf("the stage = %+v, %v; want nothing changed and no error", got, err)
+	}
+	if string(readFile(t, path)) != text || string(readFile(t, reposPath)) != layer {
+		t.Errorf("a file changed though the layer refuses the repos file:\n%s", readFile(t, reposPath))
+	}
+	if len(run.res.Warnings) != 1 || !strings.Contains(run.res.Warnings[0], "more than one YAML document") || len([]rune(run.res.Warnings[0])) > enginesLineMax {
+		t.Errorf("the warnings = %q, want the one line naming the second document", run.res.Warnings)
+	}
+}
+
+// The cut refuses bytes that hold a second document, which it would drop.
+func TestUpdateEngineMoveCutRefusesTwoDocuments(t *testing.T) {
+	text := "defaults:\n" + enginesMoveBlock + "---\nsecond: document\n"
+	if out, _, err := config.CutLayerKeys([]byte(text), reposEnginesKey); err == nil {
+		t.Errorf("the cut wrote a two-document file as:\n%s", out)
+	}
+}
+
+// The project file's merge brought a teammate's engines into this machine's
+// file: the policy plan is built from them, not from the config as loaded, so
+// a machine behind the node does not patch its old engine back over theirs.
+func TestPolicyStageTakesTheMergedEngines(t *testing.T) {
+	model := func(m string) config.Engines {
+		return config.Engines{"deep": {Crafts: map[string]config.Craft{"coder": {Model: m}}}}
+	}
+	lc := parseLocalConfigBytes(t, []byte("version: 1\nname: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\n"))
+	lc.Engines, lc.Engine = model("claude-opus-5"), config.LayerEngine{Default: "deep"}
+	theirs := *lc
+	theirs.Engines, theirs.Engine = model("claude-sonnet-5-5"), config.LayerEngine{Default: "deep"}
+	if theirs.RegistryHost == "" {
+		var err error
+		if theirs.RegistryHost, err = infra.RegistryHost(&theirs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &policyMigrateStage{e: &initEngine{lc: lc}, planned: true, m: &policyMigration{}}
+
+	s.takeMergedEngines(projectDocOf(t, &theirs))
+	if got := lc.Engines["deep"].Crafts["coder"].Model; got != "claude-sonnet-5-5" || s.planned {
+		t.Fatalf("the run's config runs deep's coder on %q (plan kept: %v), want the merged file's model and a new plan", got, s.planned)
+	}
+	node := &projectpolicy.Policy{Engines: model("claude-sonnet-5-5"), Engine: &config.LayerEngine{Default: "deep"}}
+	if cat, pick := publishedEngines(lc, node); jsonText(cat) != jsonText(node.Engines) || jsonText(pick) != jsonText(node.Engine) {
+		t.Errorf("the engines to publish differ from the teammate's node: %s %s", jsonText(cat), jsonText(pick))
+	}
+	s.planned = true
+	s.takeMergedEngines(projectDocOf(t, &theirs))
+	if !s.planned {
+		t.Error("a merge that changed no engine dropped the plan")
+	}
+}
+
+// A teammate only reordered the engines, and this machine holds another
+// unpublished edit: the layer's merge reads the reordered block as changed, so
+// the cut would conflict there. The guard agrees with the merge.
+func TestUpdateEngineMoveWhenTheLayerReorderedTheEngines(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.reposFile(t, enginesMoveBlock)
+	deep, wide := "    deep:\n      description: thorough\n      crafts:\n        coder: {model: claude-opus-5}\n", "    wide:\n      extends: deep\n      crafts:\n        review: {model: claude-sonnet-5-5}\n"
+	reordered := strings.Replace(enginesMoveBlock, deep+wide, wide+deep, 1)
+	if reordered == enginesMoveBlock {
+		t.Fatal("the fixture's engines were not reordered")
+	}
+	r.replaceLayer(t, layerAfterUpdate(t, layerWithDefaults(reordered)))
+	path := localLayerPath(t)
+	mine := strings.Replace(string(readFile(t, path)), "  engine:\n", "  rigor:\n    default: pro\n  engine:\n", 1)
+	if err := os.WriteFile(path, []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wantLines(t, r.update(t), enginesMoveStale)
+	all := r.update(t)
+	if got := r.local(t).Engines["deep"].Crafts["coder"].Model; got != "claude-opus-5" {
+		t.Errorf("the second update left the local deep on %q, want claude-opus-5:\n%s", got, all)
+	}
+}
+
+// The generation this file records does not read: the line says that, not
+// that the published settings changed.
+func TestUpdateEngineMoveSaysWhenTheBaseDoesNotRead(t *testing.T) {
+	r := newEnginesMoveRig(t, "")
+	r.unrecordedReposFile(t, enginesMoveBlock)
+	r.appendLocal(t, "layer_generation: \"12345\"\n")
+	r.replaceLayer(t, layerAfterUpdate(t, layerWithDefaults(strings.Replace(enginesMoveBlock, "thorough", "slow", 1))))
+
+	out, errOut, _ := executeStdin(t, "aurora\n", "update")
+	wantLines(t, out+errOut, enginesMoveNoBase)
+	if strings.Contains(out+errOut, "changed them too") {
+		t.Errorf("the update blames the published settings:\n%s", out+errOut)
+	}
+}
+
+func TestUpdateEngineMoveMovesNothingWhenTheNodeDoesNotRead(t *testing.T) {
+	s, run, text, path, reposPath := enginesMoveBareInstallation(t, enginesMoveBareLayer)
+	layer := enginesMoveBareLayer
 	s.e.policy = &policyMigrateStage{e: s.e, planned: true, err: errors.New("the database timed out")}
 
 	got, err := s.Apply(context.Background(), initflow.Env{})
@@ -714,7 +832,7 @@ func TestUpdateEngineMoveLeavesAFileEditedUnderIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := enginesMoveBareStage()
-	next, _, err := reposWithout([]byte(read), [][]string{reposEnginesKey, reposEngineKey})
+	next, _, err := config.CutLayerKeys([]byte(read), reposEnginesKey, reposEngineKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -751,6 +869,12 @@ func TestUpdateEngineMoveCutLeavesTheRestOfTheFile(t *testing.T) {
   engines: {fast: {extends: base, description: "cheap
                     pair"}}
 `,
+		"a tail that is a merge key the stated key overrides": `defaults:
+  engines: {fast: {description: "cheap
+  <<: {rigor: {default: pro}}
+  # "}}
+  rigor: {default: startup}
+`,
 		"a wrapped scalar whose tail is a merge the decoder panics on": `defaults:
   engines: {fast: {description: "cheap
       1: x
@@ -764,12 +888,12 @@ func TestUpdateEngineMoveCutLeavesTheRestOfTheFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			delete(want["defaults"].(map[string]any), "engines")
-			next, rendered, err := reposWithout([]byte(text), [][]string{reposEnginesKey})
+			next, rendered, err := config.CutLayerKeys([]byte(text), reposEnginesKey)
 			if err != nil {
 				t.Fatalf("the cut refused the file: %v", err)
 			}
-			if !rendered {
-				t.Error("the cut does not say the file was rendered again")
+			if !rendered || strings.Contains(string(next), "<<") {
+				t.Errorf("the cut kept its splice, which the layer refuses or misreads:\n%s", next)
 			}
 			var got map[string]any
 			if err := yaml.Unmarshal(next, &got); err != nil || !reflect.DeepEqual(got, want) {
