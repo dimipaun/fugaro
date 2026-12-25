@@ -483,4 +483,9 @@ func TestReportReasonIsInert(t *testing.T) {
 			t.Errorf("outcome %q: the reason is not one inert, whole line:\n%s", tc.outcome, got)
 		}
 	}
+	got := FollowUpReport(&runstore.Record{RunID: "20261027-120000-abcd", Outcome: runstore.OutcomeDraft, Reason: "@octocat needs Docker"},
+		"runs/a/b/", nil, &FollowUpSection{PreviousRun: "20261027-110000-dcba", MovedToDraft: true})
+	if !strings.Contains(got, "moved back to draft because @\u200boctocat needs Docker") || strings.Contains(got, "@octocat") {
+		t.Errorf("the follow-up's draft line is not inert:\n%s", got)
+	}
 }

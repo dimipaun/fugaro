@@ -1472,7 +1472,7 @@ func (r *run) pushedPart(records []verify.Record) string {
 // run that held more than one review level lists each level's verdict and the
 // head it approved (levelsPart, D727).
 func (r *run) finalSection(ready bool, reason string, records []verify.Record) string {
-	head, why := "**Draft**", inlineText(reason)
+	head, why := "**Draft**", inlineText(r.redact(reason)) // redacted first: an escaped secret no longer matches
 	switch {
 	case ready:
 		head, why = "**Ready for review**", ""

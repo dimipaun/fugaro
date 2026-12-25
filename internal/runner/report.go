@@ -1160,7 +1160,7 @@ func followUpSection(fu *FollowUpSection, reason string) string {
 		b.WriteString("- **Commits:** no new commits; the branch is where this run started\n")
 	}
 	if fu.MovedToDraft {
-		fmt.Fprintf(&b, "- **Draft:** was ready; moved back to draft because %s\n", reason)
+		fmt.Fprintf(&b, "- **Draft:** was ready; moved back to draft because %s\n", reasonText(reason))
 	}
 	b.WriteString("\n")
 	if hb := strings.TrimSpace(fu.HandBack); hb != "" {
