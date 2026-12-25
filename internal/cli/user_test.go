@@ -249,7 +249,7 @@ func TestUserAddNamesTheGrantWhereARosterDecides(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`"
+			grant := "`" + selfCommand() + " user grant --config " + shellword.Quote(r.cfg) + " user:new@example.com --role operator --scope project`, which replaces their role there"
 			if !strings.Contains(out, grant) || strings.Contains(out, "takes effect") || strings.Contains(out, "is now") {
 				t.Errorf("want %s named, and no role claimed:\n%s", grant, out)
 			}
@@ -1027,7 +1027,7 @@ func TestUserAddWritesWithAHeldDefaultProfile(t *testing.T) {
 	if !slices.Contains(lc.Terraform.Operators, "user:ops2@example.com") {
 		t.Errorf("the file's operators are %v, want the member this command was asked to add:\n%s", lc.Terraform.Operators, all)
 	}
-	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "config's operators alone") {
+	if !strings.Contains(all, "user:ops2@example.com") || !strings.Contains(all, "is in this config") {
 		t.Errorf("the command does not say what it did:\n%s", all)
 	}
 }
