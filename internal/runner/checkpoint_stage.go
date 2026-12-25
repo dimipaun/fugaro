@@ -159,7 +159,7 @@ func (r *run) checkpointStage(ctx context.Context) {
 		log.Warn("the gateway refused the checkpoint call; the run's checkpoint report keeps the runner's own fields", "violation", violations[0])
 		return
 	}
-	done, next, hard := checkpointAnswer(res.Text)
+	done, next, hard := checkpointAnswer(r.redact(res.Text))
 	if done == "" && next == "" && hard == "" {
 		log.Warn("the checkpoint call answered nothing the report could read; the run's checkpoint report keeps the runner's own fields")
 		return
