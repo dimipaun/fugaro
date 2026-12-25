@@ -872,16 +872,6 @@ func publishedPolicyOf(raw []byte, exists bool) (*projectpolicy.Policy, error) {
 		return nil, userErr("the published policy at %s cannot be read, so it cannot be replaced: %v; fix it by hand, or remove it with 'fugaro project policy publish --delete'", projectpolicy.PathShared(), err)
 	case !found:
 		return nil, nil
-	case len(p.UnknownKeys) > 0:
-		// The count is named and the values never are: what a key nobody
-		// models holds is the node's, and the publisher prints it in no
-		// message (the keys themselves are printed escaped, which only
-		// says which names were not understood). The remedy is the one
-		// that works, and for the owner's rule of 2026-10-30 it is two
-		// commands: a newer Fugaro knows the keys, and `fugaro update` is
-		// what carries the node over without a deletion.
-		return nil, userErr("%s lists %d key(s) this Fugaro does not know (%s): publishing would drop them; upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run 'fugaro update' to migrate the node in place, or fix the node by hand",
-			projectpolicy.PathShared(), len(p.UnknownKeys), unknownKeysText(p.UnknownKeys))
 	}
 	return p, nil
 }
@@ -2790,8 +2780,8 @@ func checkPolicyBytes(raw []byte) error {
 // knows, so a key a newer release added to a block this Fugaro decodes but does
 // not write — routing's — is dropped, and a dropped tightening key is a quiet
 // loosening, in the one command whose help says only allow_repos changes. The
-// top-level ones are refused before this is called (Decode can list those), and
-// an unknown key inside a providers entry is refused by Decode too
+// top-level ones a full publish carries over (policyNodeForPublish: Decode
+// lists those), and an unknown key inside a providers entry is refused by Decode too
 // (projectpolicy.decodeProviders: ignoring one there means a misspelt
 // allow_data_to is published as "every repository"); a key inside `routing` is
 // the one Decode cannot list, which is exactly why the node is edited as the
@@ -4108,8 +4098,8 @@ func runProjectShow(cmd *cobra.Command, o *projectShowOptions, policyOnly bool) 
 	if err != nil {
 		return policyReadErr(err)
 	}
-	if err := refuseUnknownPolicyKeys(p); err != nil {
-		return err
+	if line := unknownPolicyKeysLine(p); line != "" {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+line)
 	}
 	var cfg dbConfig
 	if _, err := db.Get(ctx, "config", &cfg); err != nil {
@@ -4623,20 +4613,14 @@ func unknownKeysText(keys []string) string {
 	return strings.Join(out, ", ")
 }
 
-// refuseUnknownPolicyKeys is what every CLI reader of the published node does
-// with a key this Fugaro does not know: it refuses the node rather than acting
-// on a half-read policy, because a key nobody reads is a policy that never
-// takes effect (projectpolicy's Decode tolerates them for the *runner*, which
-// enforces every value it understands and warns about the rest, P8). One
-// function for the readers, so `policy show`, `project show` and `repos ls`
-// cannot disagree on the posture; the writers word their own refusal, because
-// theirs is about dropping the keys (publishedPolicyOf).
-func refuseUnknownPolicyKeys(p *projectpolicy.Policy) error {
+// unknownPolicyKeysLine names the node's keys this Fugaro does not know, "" with
+// none. They stop no reader and no write: a key a reader must obey moves the
+// policy's version, which refuses the whole node (projectpolicy/version.go).
+func unknownPolicyKeysLine(p *projectpolicy.Policy) string {
 	if p == nil || len(p.UnknownKeys) == 0 {
-		return nil
+		return ""
 	}
-	return userErr("%s lists %s, which this Fugaro does not know: a key nobody reads is a policy that never takes effect; fix the policy, or upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run 'fugaro update'",
-		projectpolicy.PathShared(), unknownKeysText(p.UnknownKeys))
+	return fmt.Sprintf("policy: ignored %s, unknown to this Fugaro; a newer one may know it: brew upgrade dimipaun/tap/fugaro", unknownKeysText(p.UnknownKeys))
 }
 
 // notAdmittedNote marks a repository that has run here and that the published

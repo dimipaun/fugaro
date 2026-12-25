@@ -273,10 +273,9 @@ type reposViewAllow struct {
 	// machine's file, and no local file states which repositories a project
 	// admits.
 	//
-	// A node that ANSWERED and that this build refuses — an unknown top-level
-	// key, a version this binary does not read — is deliberately not a state:
-	// every CLI reader of the node refuses it (refuseUnknownPolicyKeys,
-	// publishedPolicyOf), and a listing that carried the refusal as a sentence
+	// A node that ANSWERED and that this build refuses — a version this binary
+	// does not read — is deliberately not a state: every CLI reader of the node
+	// refuses it (publishedPolicyOf), and a listing that carried the refusal as a sentence
 	// would be the one reader that acted on a half-read policy. The view
 	// returns that refusal rather than stating it.
 	State string `json:"state"`
@@ -390,7 +389,7 @@ type reposViewCredential struct {
 // the sources that carry the project's identity belong to it, and what a listing
 // would draw from another project's is another installation's data
 // (refusedBySeen); and a published node that ANSWERED and that this build
-// refuses — an unknown key, a version it does not read — is a refusal every
+// refuses — a version it does not read — is a refusal every
 // reader of that node makes, which a state sentence would turn into a listing
 // drawn from the half of the policy that decoded (reposViewAllowOf).
 func newReposView(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, canonical string) (*reposView, error) {
@@ -527,10 +526,8 @@ func reposViewCanonicalOf(canonical string) (string, error) {
 // one member of the answer rather than the whole of it — with the sentence
 // saying so, which is the half an empty list loses. **A node that answered and
 // that this build refuses is the other half, and it is returned rather than
-// stated**: an unknown top-level key and a version no reader here reads are
-// refusals every reader of the node makes (refuseUnknownPolicyKeys' own posture,
-// P8: the runner is the tolerant side), and the one reader that turned them into
-// a member would act on the half of the policy it could decode.
+// stated**: a version no reader here reads is a refusal every reader of the node
+// makes (P8), and the one reader that turned it into a member would act on the half of the policy it could decode.
 func reposViewAllowOf(ctx context.Context, lc *localcfg.Config, db *rtdb.Client) (reposViewAllow, *config.Catalog, imageMapping, string, error) {
 	fileOnly := func(state string) (reposViewAllow, *config.Catalog, imageMapping, string, error) {
 		return reposViewAllow{Entries: []string{}, State: state}, lc.ImageCatalogEffective(nil), configImageMap(lc, nil), lc.BaseBranch, nil

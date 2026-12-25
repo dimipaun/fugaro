@@ -112,7 +112,6 @@ init_stages.go	run fugaro update
 issue_mine.go	run fugaro update
 launch_budget.go	run cannot use. Nothing is launched: run fugaro update
 launch_budget.go	run fugaro update
-launch_budget.go	then run fugaro update
 launch_identity.go	run fugaro update
 operator_write.go	with fugaro update
 orchestrator_identity.go	run fugaro update
@@ -130,7 +129,6 @@ project_cmd.go	fugaro update with a Fugaro that deploys them
 project_cmd.go	now is one the runs it bounds cannot read; run fugaro update
 project_cmd.go	re-run fugaro update
 project_cmd.go	run fugaro update
-project_cmd.go	then run fugaro update
 project_enroll_bulk.go	run fugaro project policy publish
 project_enroll_bulk.go	run fugaro update
 project_job.go	run fugaro update

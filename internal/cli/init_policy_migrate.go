@@ -343,11 +343,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// checkPolicyBytes make): the publish builds model_routing from the typed
 	// members rather than patching it, so a member inside the key that this
 	// release does not model — growth the contract allows without a version bump
-	// (R21, R25) — would be dropped from the node silently. A node carrying
-	// top-level keys this Fugaro does not model is still read here and refused at
-	// the write, by the sentence both halves share
-	// (refuseMigrationUnknownKeys), rather than by one the migration half would
-	// then never reach.
+	// (R21, R25) — would be dropped from the node silently. A top-level
+	// key this Fugaro does not model is carried over (policyNodeForPublish).
 	old, _, derr := projectpolicy.DecodeStrict(base)
 	if derr != nil {
 		return nil, true, policyMigrationRefusal(derr)
@@ -464,9 +461,6 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	if writes {
 		if err := requirePolicyRules(ctx, db, lc); err != nil {
-			return nil, true, err
-		}
-		if err := refuseMigrationUnknownKeys(base); err != nil {
 			return nil, true, err
 		}
 	}
@@ -1855,24 +1849,6 @@ func nodeAllowRepos(raw []byte) []string {
 		return nil
 	}
 	return list
-}
-
-// refuseMigrationUnknownKeys is P8 at this stage's write: a node carrying
-// top-level keys this Fugaro does not model is refused, and the node is left
-// exactly as it was.
-//
-// The count is the whole of what the refusal says about the keys — not their
-// values, which a node may hold anything under — and the remedy is the one that
-// works: a newer Fugaro knows what they mean, so it, and then `fugaro update`,
-// is the move. It is deliberately not 'fix the node by hand': the operator of a
-// node written by a release above this binary has nothing to fix.
-func refuseMigrationUnknownKeys(moved []byte) error {
-	p, found, err := projectpolicy.Decode(moved)
-	if err != nil || !found || len(p.UnknownKeys) == 0 {
-		return nil
-	}
-	return userErr("%s carries %d key(s) this Fugaro does not know (%s), and migrating it would write a document whose meaning this binary cannot read: nothing was written; upgrade Fugaro (brew upgrade dimipaun/tap/fugaro), then run %s again",
-		projectpolicy.PathShared(), len(p.UnknownKeys), unknownKeysText(p.UnknownKeys), selfCommand()+" update")
 }
 
 // What `fugaro update` says when it leaves the policy step to the owner's own

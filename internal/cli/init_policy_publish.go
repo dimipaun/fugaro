@@ -1077,6 +1077,18 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	// A key only a newer Fugaro knows is not this publish's to drop.
+	if old != nil {
+		for _, key := range old.UnknownKeys {
+			member, _, err := jsonMember(base, key)
+			if err == nil {
+				body, err = patchPolicyJSON(body, key, member)
+			}
+			if err != nil {
+				return nil, nil, nil, nil, userErr("keeping %s of %s: %v; nothing was written", pluginwire.Printable(key), projectpolicy.PathShared(), err)
+			}
+		}
+	}
 	// Release 2's own edit is run over the node this publish is about to write,
 	// and not over the node it replaces: the retired members are emptied and the
 	// release marker is written in the one call, over the same bytes, so a node

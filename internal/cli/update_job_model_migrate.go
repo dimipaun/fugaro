@@ -115,6 +115,7 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		return
 	}
 	if p, _, err := r.policyMemo().read(ctx, e.lc); err == nil && p != nil {
+		r.policyMemo().warnUnknown(r.warn)
 		defer e.settleWorkflowImages(ctx, p)()
 		e.dropUnenrolledMappings(p)
 	}

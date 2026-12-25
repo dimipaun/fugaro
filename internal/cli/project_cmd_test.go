@@ -119,8 +119,7 @@ const catalogConfigYAML = `image_catalog:
 // writes an empty one, which is the same project — publishes no image_catalog
 // member at all, so the node of such a project is what it was before the key
 // existed and no teammate of it meets the key's skew. The key's cost is the
-// whole reason: an older CLI refuses a node that carries it
-// (refuseUnknownPolicyKeys, TestOlderCLIRefusesANodeCarryingImageCatalog).
+// whole reason: a CLI of v0.48.0 or earlier refuses a node that carries it.
 func TestPolicyNodeOmitsAnEmptyCatalog(t *testing.T) {
 	f := newProjectFixture(t, "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -179,69 +178,6 @@ func TestPolicyNodeCarriesTheCatalogWhenSet(t *testing.T) {
 	}
 	if raw := nodeJSON(t, f, projectpolicy.PathShared()); !strings.Contains(raw, `"image_catalog"`) {
 		t.Errorf("the node does not carry the catalog:\n%s", raw)
-	}
-}
-
-// TestOlderCLIRefusesANodeCarryingImageCatalog is the skew D1156 states, as the
-// CLI's half of it: a launcher older than the key models every top-level key
-// but image_catalog, so a node that carries one is a node it does not know, and
-// every CLI reader refuses such a node rather than acting on a half-read policy
-// (P8 leaves the tolerance to the runner, which enforces every value it
-// understands and logs the rest). The reader that predates the key is
-// projectpolicy's own test (TestImageCatalogIsUnknownToAReaderThatPredatesIt,
-// which decodes one node twice); what is pinned here is the refusal that reader
-// reaches, because a reader that stopped refusing unknown keys would make the
-// skew note false while the node still carried a key it does not read.
-func TestOlderCLIRefusesANodeCarryingImageCatalog(t *testing.T) {
-	older := &projectpolicy.Policy{Version: projectpolicy.Version, UnknownKeys: []string{"image_catalog"}}
-	err := refuseUnknownPolicyKeys(older)
-	if err == nil {
-		t.Fatal("a launcher of an older CLI accepted a node carrying image_catalog")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Errorf("exit %d, want %d: the operator can fix this, so it is not a crash", got, ExitUserError)
-	}
-	for _, want := range []string{"image_catalog", projectpolicy.PathShared(), "does not know", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	// The same reader on a node it does know refuses nothing: the refusal is
-	// about the key nobody reads and not about the catalog.
-	if err := refuseUnknownPolicyKeys(&projectpolicy.Policy{Version: projectpolicy.Version}); err != nil {
-		t.Errorf("a node carrying no unknown key was refused: %v", err)
-	}
-}
-
-// TestOlderCLIRefusesANodeCarryingTheTokensKey is the same skew for R5's key,
-// and it is the one acceptance T3 has on the CLI side: a launcher older than
-// the key models every top-level key but bitbucket_tokens, so a node a project
-// with typed Bitbucket tokens publishes is a node that release does not know,
-// and every CLI reader refuses it rather than launching against a policy it
-// half-reads — while the runner of that release tolerates the key and keeps
-// serving (projectpolicy's TestOldRunnerReaderToleratesTheTokensKey, which
-// decodes one node twice). What the refusal costs is one line in the release
-// notes and one upgrade, which is why the key is at the top level: an unknown
-// member inside the bitbucket_token block would be refused by every reader,
-// runner included, and no run in flight would survive it.
-func TestOlderCLIRefusesANodeCarryingTheTokensKey(t *testing.T) {
-	older := &projectpolicy.Policy{Version: projectpolicy.Version, UnknownKeys: []string{projectpolicy.BitbucketTokensKey}}
-	err := refuseUnknownPolicyKeys(older)
-	if err == nil {
-		t.Fatal("a launcher of an older CLI accepted a node carrying bitbucket_tokens")
-	}
-	if got := ExitCode(err); got != ExitUserError {
-		t.Errorf("exit %d, want %d: the operator can fix this, so it is not a crash", got, ExitUserError)
-	}
-	for _, want := range []string{projectpolicy.BitbucketTokensKey, projectpolicy.PathShared(), "does not know", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	// The refusal is about the key nobody reads and not about the tokens: a
-	// node whose policy carries the key this Fugaro knows refuses nothing.
-	if err := refuseUnknownPolicyKeys(&projectpolicy.Policy{Version: projectpolicy.Version, BitbucketTokens: &projectpolicy.BitbucketTokens{}}); err != nil {
-		t.Errorf("a node carrying a key this Fugaro reads was refused: %v", err)
 	}
 }
 

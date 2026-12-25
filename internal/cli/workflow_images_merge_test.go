@@ -793,3 +793,22 @@ func TestReposRmThenPublishDropsItsKeys(t *testing.T) {
 		})
 	}
 }
+
+// TestUpdateKeepsAnUnknownPolicyKey: a node a newer Fugaro added a key to still
+// takes this one's publish, and update names the key once.
+func TestUpdateKeepsAnUnknownPolicyKey(t *testing.T) {
+	w := newImagesWorld(t, nil)
+	node := maps.Clone(w.db.Value(projectpolicy.PathShared()).(map[string]any))
+	node["future_key"] = map[string]any{"a": "b"}
+	w.db.Set(projectpolicy.PathShared(), node)
+	w.record(t, nodeEtagOf(t, w.convergeRig))
+	own := map[string]string{ownImageKey: "base"}
+	w.own(t, own)
+	out := w.converge(t, own)
+	if screen, _, _ := strings.Cut(out, "Log: "); strings.Count(screen, "policy: ignored future_key") != 1 {
+		t.Errorf("update does not name the key once:\n%s", out)
+	}
+	if raw := nodeJSONOf(t, w.convergeRig); !strings.Contains(raw, `"future_key":{"a":"b"}`) {
+		t.Errorf("update dropped the key:\n%s", raw)
+	}
+}
