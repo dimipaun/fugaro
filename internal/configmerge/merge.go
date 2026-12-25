@@ -3,9 +3,12 @@ package configmerge
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // mergeRoot merges ours and theirs against the base document, keeping ours'
@@ -211,6 +214,21 @@ func childPath(path []string, key string) []string {
 	return out
 }
 
+// holdsCredential looks at the scalars, not the marshaled text, where quoting
+// could break a match.
+func holdsCredential(n *yaml.Node) bool {
+	return pluginwire.Redact(n.Value) != n.Value || slices.ContainsFunc(n.Content, holdsCredential)
+}
+
+// shownKey is keyString for a person: a part holding a credential is hidden.
+func shownKey(path []string) string {
+	shown := make([]string, len(path))
+	for i, k := range path {
+		shown[i] = pluginwire.Redact(k)
+	}
+	return keyString(shown)
+}
+
 // nodeText renders a value as one line, for a conflict or a change a person
 // reads. A side that does not hold the key is the empty string, so a value a
 // side does hold is never the empty string: an explicit null (`a:`) renders as
@@ -218,6 +236,9 @@ func childPath(path []string, key string) []string {
 func nodeText(n *yaml.Node) string {
 	if n == nil {
 		return ""
+	}
+	if holdsCredential(n) {
+		return "<credential>"
 	}
 	if n.Kind == yaml.ScalarNode {
 		if n.Value != "" {

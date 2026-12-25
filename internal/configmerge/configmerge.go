@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // Side names one of the two documents a conflict can be resolved to.
@@ -58,6 +60,9 @@ type Conflict struct {
 // Key is the conflict's path in the spelling a --ours=KEY flag uses.
 func (c Conflict) Key() string { return keyString(c.Path) }
 
+// ShownKey is Key as it may be printed.
+func (c Conflict) ShownKey() string { return shownKey(c.Path) }
+
 // Result is a three-way merge's outcome: the merged document, and the
 // conflicts that keep it from being written as is.
 type Result struct {
@@ -90,6 +95,9 @@ type Change struct {
 
 // Key is the change's path, as Conflict.Key spells it.
 func (c Change) Key() string { return keyString(c.Path) }
+
+// ShownKey is Key as it may be printed.
+func (c Change) ShownKey() string { return shownKey(c.Path) }
 
 // Merge3 merges ours and theirs against base. All three documents are
 // required: a nil one is refused, never read as an absent side. A key changed
@@ -140,7 +148,7 @@ func Resolve(r Result, res Resolution) ([]byte, error) {
 	if len(unresolved) > 0 {
 		keys := make([]string, len(unresolved))
 		for i, c := range unresolved {
-			keys[i] = c.Key()
+			keys[i] = c.ShownKey()
 		}
 		return nil, fmt.Errorf("leaves %s unresolved", strings.Join(keys, ", "))
 	}
@@ -212,7 +220,7 @@ func checkNode(n *yaml.Node) error {
 		return fmt.Errorf("uses a YAML anchor or alias (line %d)", n.Line)
 	}
 	if n.Style&yaml.TaggedStyle != 0 {
-		return fmt.Errorf("uses an explicit YAML tag %q (line %d)", n.Tag, n.Line)
+		return fmt.Errorf("uses an explicit YAML tag %q (line %d)", pluginwire.Redact(n.Tag), n.Line)
 	}
 	if n.Kind == yaml.MappingNode {
 		seen := map[string]bool{}
@@ -224,7 +232,7 @@ func checkNode(n *yaml.Node) error {
 			case k.Value == "<<" || k.Tag == "!!merge":
 				return fmt.Errorf("uses a YAML merge key << (line %d)", k.Line)
 			case seen[k.Value]:
-				return fmt.Errorf("repeats the key %q (line %d)", k.Value, k.Line)
+				return fmt.Errorf("repeats the key %q (line %d)", pluginwire.Redact(k.Value), k.Line)
 			}
 			seen[k.Value] = true
 		}
