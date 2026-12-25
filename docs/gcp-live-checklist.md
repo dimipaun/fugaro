@@ -1268,7 +1268,7 @@ probe account carries predefined grants only).
 | 1470 | **`fugaro setup --create-project` reaches billing with no manual enable** ([`docs/followups-after-0-44-0/`](followups-after-0-44-0/implementation-plan.md), tasks **C1** and **C2**): on a fresh project ID with an ADC quota project that has the four APIs on, one run reaches the billing step; with one of the four off, it prints the one `gcloud services enable` line and creates nothing | See "Check 1470" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One throwaway project ID. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
 | 1540 | **A new project comes up with `fugaro setup --create-project`, also after a failed first apply** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **S1**, **S2**, **S3**, **B1**, **T1**, **A1**, **A2**, **I1**): a fresh bring-up passes with no `budget.mode` drift, an interrupted first apply resumes with no wizard question, and `secrets set` and `update` then work | See "Check 1540" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two throwaway projects. **OWNER-RUN, NOT RUN.** |
-| 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, NOT RUN.** |
+| 1520 | **A member's own pool serves their run by default** ([`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md), task **D2**): `fugaro accounts add claude-a1` on a fresh member account, then one run's stage source is `launcher-pool` | See "Check 1520" below; **you** run it, at your own terminal; **no agent runs any step of it** | One short run. **OWNER-RUN, RUN 2026-12-24: PASS.** |
 | 1541 | **A `--context <repo>@<ref>` on a private Bitbucket repository launches** ([`docs/fixes-after-0-45-1/`](fixes-after-0-45-1/implementation-plan.md), tasks **C1** and **C2**): a branch and a tag both launch and `runs show --json` names each one's 40-hex commit | See "Check 1541" below; **you** run it, at your own terminal; **no agent runs any step of it** | Two short runs. **OWNER-RUN, NOT RUN.** |
 | 1552 | **A run's branch may carry a subject slug, and its pull request and follow-up work** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **B5** and **B7**): the first run's branch is `fugaro/<run-id>--<slug>`, its pull request opens, a GitHub one takes its status labels (the project's orchestrator daemon must be running), and a follow-up pushes to the same branch | See "Check 1552" below; **you** run it, at your own terminal; **no agent runs any step of it** | Four short runs. **OWNER-RUN, NOT RUN.** |
 | 1551 | **`fugaro image build` reads a context fast and says so** ([`docs/more-fixes-after-0-45-1/`](more-fixes-after-0-45-1/implementation-plan.md), tasks **K1** and **K2**, issue #6126): the progress line moves, the build succeeds, the context read takes under a fifth of the old time, and the credentials service log shows no 429 | See "Check 1551" below; **you** run it, at your own terminal; **no agent runs any step of it** | One image build. **OWNER-RUN, NOT RUN.** |
@@ -29985,9 +29985,9 @@ echo "Check 1540 ready"
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1520: a member's own pool serves their run by default (a sandbox project, never `belong`; run by you; NOT RUN)
+## Check 1520: a member's own pool serves their run by default (a sandbox project, never `belong`; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md) task **D2**. **Owner-run**, on the release carrying it, after `fugaro update`, as a member account that holds no pool yet.
+**RUN 2026-12-24: PASS.** [`docs/personal-pools-default/`](personal-pools-default/implementation-plan.md) task **D2**. **Owner-run**, on the release carrying it, after `fugaro update`, as a member account that holds no pool yet.
 
 ```bash
 # === Check 1520: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30005,7 +30005,12 @@ echo "Check 1520 ready"
 
 **Restore.** Cancel the run; `fugaro accounts pool rm mine`.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, installation `fugaro`, not a sandbox project): PASS.** `pool ls` showed no pool of the
+owner's before `fugaro accounts add claude-a1 --claude` and `mine` alone after it. Run d933, launched with no `--pool`,
+drew its Claude stages from `launcher-pool` on `mine` and ended `ready`. The pool was kept, on the owner's plan to make
+it their only one.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1541: a `--context <repo>@<ref>` on a private Bitbucket repository launches (a sandbox project, never `belong`; run by you; NOT RUN)
 
@@ -30893,3 +30898,15 @@ updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsC
 
 **WAIVED.** The owner waived it on 2026-12-24: on an updated installation the one-time line it reads can no longer print. The cover is weak:
 `TestModelsProviderSetHasNoAllowDataTo` holds only that the setting is gone from `models provider set`. Nothing was run.
+
+## Check 1280: a Dockerfile entry's build names its source and commit (project `fugaro`; run by you; **RUN 2026-12-24: PASS**)
+
+**RUN 2026-12-24: PASS.** [`docs/image-build-source/`](image-build-source/implementation-plan.md), its **Check 1280**.
+**Owner-run**. `fugaro image build <entry>` prints the source line and names the commit in its end line, and
+`fugaro image ls` shows the same commit beside the digest.
+
+**RUN 2026-12-24 (owner, 0.48.0, `fugaro`, entry `sandbox-web-gh`): PASS.** The source line named
+`dimipaun/fugarosandbox@main at 6bd0ea7`, the end line `from 6bd0ea7`, and `image ls --json` gave `source_commit`
+`6bd0ea71b26c6e9bf0f21ce7e5159a82c720f831` beside the new digest.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**

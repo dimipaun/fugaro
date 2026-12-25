@@ -64,7 +64,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | hidden-prompt-echo | 3/3 | owner-run Check 1320 (a person reads the screen, no script); D4350–D4354 answered; docs/hidden-prompt-echo |
 | image-build-checkout-dockerfile | 1/1 | owner Check 1310; D4340 answered; docs/image-build-checkout-dockerfile |
 | image-build-grant-subset | 1/1 | owner U1: a live multi-repository Bitbucket catalog build (`docs/gcp-live-checklist.md`); docs/image-build-grant-subset |
-| image-build-source | 5/5 | owner Check 1280; D4310–D4313 answered; docs/image-build-source |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
@@ -91,7 +90,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | own-pool-grant | 1/1 | owner-run Check 1530, after the 0.46.0 release, on Check 1520's setup; D4780–D4782 answered; G1 is on `main`; docs/own-pool-grant |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | person-identity-header | 2/2 | owner-run Check 1500 on the real 0.45.0; released in 0.45.0; D4720–D4723 answered; docs/person-identity-header |
-| personal-pools-default | 15/15 | owner-run Check 1520; scheduled for 0.46.0 (must-have); D4760–D4770 answered; docs/personal-pools-default |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
 | pr-title-pattern | 4/4 | owner-run Check 1580, after 0.47.0 and `fugaro update`; docs/pr-title-pattern |
 | preflight | 5/5 | owner live run of a preflight in a real Cloud Run job, under the Linux fence and with the docs' `fugaro-services` example; docs/preflight |
@@ -204,6 +202,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | ground-rules | none (51/51; UO6 merged, #4929; always-shared AS4 shipped in 0.34.0) |
 | headroom-compression | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | how-to | not a spec |
+| image-build-source | none (5/5; Check 1280 passed 2026-12-24); docs/image-build-source |
 | image-map-by-provider | none (Check 940 passed 2026-11-29; all tasks approved 2026-11-25) |
 | image-refresh | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | in-job-review | historical; delivered through cloud-senior-review, review-levels and api-key-review |
@@ -228,6 +227,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
 | one-project-file | none (13/13; Checks 1380 and 1381 passed 2026-12-24); docs/one-project-file |
 | one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
+| personal-pools-default | none (15/15; Check 1520 passed 2026-12-24); docs/personal-pools-default |
 | plugin-user-scope | none (released in 0.23.0) |
 | post-review-triage | none (Checks 490 and 491 passed 2026-12-23; 492 waived) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
