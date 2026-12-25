@@ -1626,11 +1626,11 @@
         },
         "model_grades.strong.model": {
           "default": "unset = none: retired, give an engine a strength",
-          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in defaults.engines."
+          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in the local config's engines."
         },
         "model_grades.strongest.model": {
           "default": "unset = none: retired, give an engine a strength",
-          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in defaults.engines."
+          "description": "Retired with the grades: a repository's file no longer writes it, and release B refuses one that does; give an engine a strength in the local config's engines."
         },
         "model_prices.*.cache_read": {
           "default": "unset = the built-in price"

@@ -904,7 +904,7 @@ func launchEngineCrafts(cr *craftResolution, name string, lineup config.Crafts, 
 		e := cr.eff[cn]
 		e.Model, e.ModelFrom = m, craft.SourceProject
 		cr.eff[cn] = e
-		path := "defaults.engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
+		path := "engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
 		for i := range cr.crafts {
 			if cr.crafts[i].Craft == cn {
 				cr.crafts[i].Model, cr.crafts[i].Path = m, path

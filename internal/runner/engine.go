@@ -101,7 +101,7 @@ func (r *run) resolveEngine(ctx context.Context) (engine.Resolved, config.Crafts
 			// it does not carry. The class is config_invalid: what is refused is
 			// the run's resolved configuration, a known field with a bad value,
 			// before any stage could start.
-			c.err = fmt.Errorf("the engine %q is not one this project publishes: define it in the project layer's defaults.engines and run `fugaro update`, or launch with an engine the project publishes", r.spec.Engine)
+			c.err = fmt.Errorf("engine %q is not published: add it to `engines` in the local config (`fugaro engines set`), then `fugaro update`", r.spec.Engine)
 			return res, crafts, c.err
 		}
 	}
