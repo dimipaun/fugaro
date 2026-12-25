@@ -1,6 +1,6 @@
 # Removing one pool member (#6677)
 
-Status: plan only; nothing is implemented; T1 to T3 approved on 2026-12-25, none started.
+Status: implemented; T1 (#6803), T2 (#6808) and T3 (#6814) are merged on `integration/0.50.0`.
 
 Owner: Dimi Paun. Filed by paulkore. Reconciled and planned on 2026-12-25.
 

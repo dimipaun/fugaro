@@ -4,7 +4,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 ## Status
 
-Nothing is implemented. T1, T2 and T3 are approved (2026-12-25, Dimi); none is started. D5110 to D5112 shaped the plan.
+T1 (#6803), T2 (#6808) and T3 (#6814) are merged on `integration/0.50.0`. D5110 to D5112 shaped the plan.
 
 ## Conventions
 
