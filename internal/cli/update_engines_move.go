@@ -19,6 +19,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -42,7 +43,8 @@ var (
 const (
 	enginesMoveNone  = "the repos file holds no engines"
 	enginesMoveAgent = "the repos file's engines were not moved: the owner's own fugaro update moves them"
-	enginesMoveStale = "the repos file's engines were not moved: the published repo settings changed them since this machine read them"
+	enginesMoveStale = "the repos file's engines were not moved: the published repo settings changed them too; the next fugaro update moves them"
+	enginesMoveOwner = "the repos file holds engines: the owner's own fugaro update moves them"
 	enginesNotMoved  = "the repos file's engines were not moved: "
 
 	enginesFromLocal     = "this machine's config"
@@ -93,45 +95,20 @@ type enginesMovePlan struct {
 	path string
 	// src is the document that holds the keys: the local repos file, or the
 	// published layer when this machine has no file of its own (F22).
-	src    []byte
+	src []byte
+	// was is the local repos file as read, nil for none: the cut is written
+	// only over these bytes.
+	was    []byte
 	seeded bool
 	// record is the layer generation the local config takes with the move: the
 	// one src is written from, where the config records none. Without it the
 	// layer stage refuses a file that differs from the published one.
 	record string
 	found  reposEngines
-	// stale: the published layer states other engines than this file and has
-	// moved past the generation the file was written from, so cutting them
-	// here would conflict in the layer stage's merge.
+	// stale: the published layer states other engines than this file, and
+	// both changed since the generation the file was written from, so cutting
+	// them here would conflict in the layer stage's merge.
 	stale bool
-}
-
-// enginesMoved is the local config's engines as the move found them, which is
-// what tells the policy stage that a drift is this run's own (D5103).
-type enginesMoved struct {
-	engines config.Engines
-	pick    config.LayerEngine
-}
-
-type enginesMovedKey struct{}
-
-func withEnginesMoved(ctx context.Context, m *enginesMoved) context.Context {
-	if m == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, enginesMovedKey{}, m)
-}
-
-// enginesMoveIsTheDrift is whether lc differs from the node only by the engines
-// this run moved: with the engines as they were before the move, nothing drifts.
-func enginesMoveIsTheDrift(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, identities map[string]string) bool {
-	m, _ := ctx.Value(enginesMovedKey{}).(*enginesMoved)
-	if m == nil {
-		return false
-	}
-	before := *lc
-	before.Engines, before.Engine = m.engines, m.pick
-	return len(policyConfigDrift(&before, old, identities)) == 0
 }
 
 type enginesMoveStage struct{ e *initEngine }
@@ -182,21 +159,54 @@ func (s *enginesMoveStage) plan(ctx context.Context) *enginesMovePlan {
 		if !pubExists {
 			return nil
 		}
-		p.src, p.seeded, p.record = pub, true, strconv.FormatInt(gen, 10)
+		p.src, p.was, p.seeded, p.record = pub, local, true, strconv.FormatInt(gen, 10)
 		p.found = readReposEngines(pub)
 		return p
 	}
-	p.src, p.found = local, readReposEngines(local)
+	p.src, p.was, p.found = local, local, readReposEngines(local)
 	if !p.found.found || !pubExists {
 		return p
 	}
 	switch theirs := readReposEngines(pub); {
 	case !hasRecord && bytes.Equal(local, pub):
 		p.record = strconv.FormatInt(gen, 10)
-	case hasRecord && recorded != gen && gen != 0:
-		p.stale = !reflect.DeepEqual(theirs.engines, p.found.engines) || !reflect.DeepEqual(theirs.pick, p.found.pick)
+	case hasRecord && recorded != gen && gen != 0 && theirs.found &&
+		(!reflect.DeepEqual(theirs.engines, p.found.engines) || !reflect.DeepEqual(theirs.pick, p.found.pick)):
+		// A file still at the layer it was written from has nothing of its
+		// own: the layer stage takes the published one whole, so its engines
+		// are the ones to move, and the file is written from it (F22).
+		if base := s.layerAt(ctx, recorded); base != nil && bytes.Equal(base, local) {
+			p.src, p.seeded, p.record, p.found = pub, true, strconv.FormatInt(gen, 10), theirs
+		} else {
+			p.stale = true
+		}
 	}
 	return p
+}
+
+// layerAt is the published layer at generation gen, nil when it does not read.
+func (s *enginesMoveStage) layerAt(ctx context.Context, gen int64) []byte {
+	b, err := openRecordBucket(ctx, recordReadURL(s.e.lc))
+	if err != nil {
+		return nil
+	}
+	defer b.Close()
+	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
+	defer cancel()
+	data, err := readBaseGeneration(rctx, b, config.ReposKey, gen)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// todo is what the stage says it will do, which in a coding agent's session
+// is nothing (D5100).
+func (s *enginesMoveStage) todo(detail string) string {
+	if agentMarker(os.Getenv, s.e.r.stdinTerminal()) != "" {
+		return enginesMoveOwner
+	}
+	return detail
 }
 
 func (p *enginesMovePlan) idle() bool {
@@ -207,14 +217,14 @@ func (s *enginesMoveStage) Check(ctx context.Context) (initflow.Status, error) {
 	if s.plan(ctx).idle() {
 		return initflow.Status{State: initflow.Done, Detail: enginesMoveNone}, nil
 	}
-	return initflow.Status{State: initflow.Todo, Detail: "the repos file holds engines: this run moves them into the local config"}, nil
+	return initflow.Status{State: initflow.Todo, Detail: s.todo("the repos file holds engines: this run moves them into the local config")}, nil
 }
 
 func (s *enginesMoveStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	if s.plan(ctx).idle() {
 		return initflow.Plan{NothingToDo: true, Detail: enginesMoveNone}, nil
 	}
-	return initflow.Plan{Detail: "move defaults.engines and defaults.engine from the repos file into the local config"}, nil
+	return initflow.Plan{Detail: s.todo("move defaults.engines and defaults.engine from the repos file into the local config")}, nil
 }
 
 func (enginesMoveStage) Verify(context.Context) error { return nil }
@@ -272,18 +282,27 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		}
 		return initflow.Outcome{Warned: true, Detail: "left the engines in the repos file"}, nil
 	}
+	cut, cutErr := reposWithout(p.src, mv.cut)
+	if cutErr != nil {
+		// No file is written from the published layer, so its generation is
+		// not this machine's to record.
+		next.LayerGeneration, p.record = cur.LayerGeneration, ""
+	}
 	if !reflect.DeepEqual(cur.Engines, next.Engines) || !reflect.DeepEqual(cur.Engine, next.Engine) || cur.LayerGeneration != next.LayerGeneration {
 		if err := userSave(r.stageDetail(), s.e.path, old, &next); err != nil {
 			return left(enginesNotMoved + oneLineCLI(err.Error()))
 		}
 	}
-	s.e.enginesMoved = &enginesMoved{engines: cur.Engines, pick: cur.Engine}
 	s.e.lc.Engines, s.e.lc.Engine = next.Engines, next.Engine
 	if p.record != "" {
 		s.e.lc.LayerGeneration = p.record
 	}
 	s.e.reloadOld()
-	s.cutReposFile(p, mv.cut)
+	if cutErr != nil {
+		r.warn(enginesLine("the repos file was left as it is: "+oneLineCLI(cutErr.Error()), "; the next fugaro update cuts its engines"))
+	} else {
+		s.writeReposFile(p, cut)
+	}
 	// Both stages planned in the preview pass, from the files as they were.
 	s.e.policy.forget()
 	if s.e.layer != nil {
@@ -296,39 +315,97 @@ func (s *enginesMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.
 		r.warn(enginesLine(line))
 	}
 	if len(mv.picks) > 0 {
-		r.noteShown(enginesLine("update publishes " + strings.Join(mv.picks, ", ") + ": a repository's next run starts on its engine"))
+		r.noteShown(enginesLine(strings.Join(mv.picks, ", "), ": once on the policy node, a repository's next run starts on its engine"))
 	}
 	n := len(mv.moved)
 	return initflow.Outcome{Changed: true, Warned: len(mv.named) > 0, Detail: fmt.Sprintf("moved %d engine %s into the local config", n, plural(n, "entry", "entries")),
 		Summary: fmt.Sprintf("moved %d engine %s", n, plural(n, "entry", "entries"))}, nil
 }
 
-// enginesLine is a line of this stage as a person reads it: the names in it
-// come from a file, and no line passes 140 characters.
-func enginesLine(s string) string { return cappedLine(pluginwire.Printable(s)) }
+// enginesLineMax leaves a line room for the word it is printed behind, so the
+// whole of it stays within 140 characters.
+const enginesLineMax = 140 - len("fugaro update: ")
 
-// cutReposFile writes the repos file without the keys that moved. A cut that
-// fails loses nothing: the keys are in both files, and the next update, which
-// finds them equal, cuts them again.
-func (s *enginesMoveStage) cutReposFile(p *enginesMovePlan, keys [][]string) {
-	next := p.src
+// enginesLine is a line of this stage as a person reads it: the names in it
+// come from a file, and the cap cuts head, never the fix that ends the line.
+func enginesLine(head string, fix ...string) string {
+	h, f := []rune(pluginwire.Printable(head)), []rune(pluginwire.Printable(strings.Join(fix, "")))
+	if len(f) > enginesLineMax/2 {
+		h, f = append(h, f...), nil
+	}
+	if room := enginesLineMax - len(f); len(h) > room {
+		h = append(h[:room-3], []rune("...")...)
+	}
+	return string(h) + string(f)
+}
+
+// reposWithout is the repos document without keys. The text cut keeps the
+// file as written, but answers for the cut path alone: a comment or the tail
+// of a wrapped scalar it leaves behind joins the key above. So the result must
+// read as the tree does without the keys, else the tree is rendered, which
+// costs the comments, and an error is a document neither way can write.
+func reposWithout(src []byte, keys [][]string) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Content) != 1 {
+		return nil, errors.New("it is not one YAML document")
+	}
+	out, cutErr := src, error(nil)
 	for _, key := range keys {
-		cut, err := cutKey(next, key)
-		if err != nil {
-			s.e.r.warn(enginesLine(gradesByHand(p.path, key, err)))
+		m := doc.Content[0]
+		for _, k := range key[:len(key)-1] {
+			m = mappingChildNode(m, k)
+		}
+		if m == nil {
 			continue
 		}
-		next = cut
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if m.Content[i].Value == key[len(key)-1] {
+				m.Content = slices.Delete(m.Content, i, i+2)
+				break
+			}
+		}
+		if cutErr == nil {
+			out, cutErr = yamledit.RemoveKey(out, key)
+		}
 	}
+	// What a cut leaves behind can be YAML the decoder panics on.
+	var got, want any
+	if cutErr == nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) }) == nil &&
+		yamledit.SafeDecode(func() error { return doc.Decode(&want) }) == nil && reflect.DeepEqual(got, want) {
+		return out, nil
+	}
+	err := yamledit.SafeDecode(func() (err error) {
+		out, err = configmerge.Marshal(&doc)
+		return err
+	})
+	return out, err
+}
+
+// writeReposFile writes the cut repos file. A write that fails or is skipped
+// loses nothing: the keys are in both files, and the next update, which finds
+// them equal, cuts them again.
+func (s *enginesMoveStage) writeReposFile(p *enginesMovePlan, next []byte) {
 	if !p.seeded && !yamledit.Changed(p.src, next) {
 		return
 	}
-	err := os.MkdirAll(filepath.Dir(p.path), 0o700)
-	if err == nil {
+	const again = "; the next fugaro update cuts its engines"
+	// The file is not locked: an edit made since the stage read it is kept.
+	now, err := readReposFile(p.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		now, err = nil, nil
+	}
+	if err != nil || !bytes.Equal(now, p.was) {
+		s.e.r.warn(enginesLine("the repos file changed during the update and was left as it is", again))
+		return
+	}
+	if err = os.MkdirAll(filepath.Dir(p.path), 0o700); err == nil {
 		err = writeFileAtomic(p.path, next)
 	}
 	if err != nil {
-		s.e.r.warn(enginesLine(fmt.Sprintf("%s: delete defaults.engines and defaults.engine by hand: %s", p.path, oneLineCLI(err.Error()))))
+		s.e.r.warn(enginesLine("the repos file was not written: "+oneLineCLI(err.Error()), again))
 	}
 }
 
@@ -367,17 +444,26 @@ func (s *enginesMoveStage) publishedProject(ctx context.Context) (*localcfg.Conf
 	return pub, ""
 }
 
-// unrouted says whether the table the policy stage would publish matches no
-// entry for a model (D5102). With no table nothing is routed and every model
-// is served as it was, EngineRoutingProblems' own gate.
+// unrouted says whether the table the node will hold matches no entry for a
+// model (D5102): the one the policy stage publishes, or the node's own where
+// that stage publishes none or this machine's file is behind the node, whose
+// table then stands. With no table nothing is routed and every model is
+// served as it was, EngineRoutingProblems' own gate.
 func (s *enginesMoveStage) unrouted(ctx context.Context) func(model string) bool {
-	var node *projectpolicy.Policy
+	var table *projectpolicy.ModelRouting
 	if s.e.policy != nil {
-		if m, _, err := s.e.policy.plan(ctx); err == nil && m != nil {
-			node = m.node
+		switch m, _, err := s.e.policy.plan(ctx); {
+		case err != nil:
+		case m == nil || m.node == nil:
+			if node := s.publishedNode(ctx); node != nil {
+				table = node.ModelRouting
+			}
+		case m.recorded != "" && m.recorded != m.etag:
+			table = m.node.ModelRouting
+		default:
+			table = modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), m.node, nil, nil)
 		}
 	}
-	table := modelRoutingForPublish(s.e.r.routingForPublish(s.e.lc), node, nil, nil)
 	return func(model string) bool {
 		// One engine of one craft at a time: the check names a model once, at
 		// the first engine that runs it (F27).
@@ -386,6 +472,23 @@ func (s *enginesMoveStage) unrouted(ctx context.Context) func(model string) bool
 		}}
 		return len(one.EngineRoutingProblems()) > 0
 	}
+}
+
+// publishedNode is the policy node as published, nil when it does not read.
+func (s *enginesMoveStage) publishedNode(ctx context.Context) *projectpolicy.Policy {
+	lc, db, err := budgetDBFor(ctx, s.e.lc)
+	if err != nil {
+		return nil
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil || !found {
+		return nil
+	}
+	p, _, err := projectpolicy.Decode(raw)
+	if err != nil {
+		return nil
+	}
+	return p
 }
 
 // enginesMerge is the local config's engines after the move and what to say.
@@ -416,7 +519,7 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 	out.pick.Repos = maps.Clone(local.Engine.Repos)
 	lost := func(key, kept, from, dropped string) {
 		if dropped != "" && dropped != kept {
-			out.named = append(out.named, fmt.Sprintf("%s: kept %s from %s; the repos file's %s is dropped", key, kept, from, dropped))
+			out.named = append(out.named, fmt.Sprintf("%s: kept %s from %s, not the repos file's %s", key, kept, from, dropped))
 		}
 	}
 	// pick3 is D5098 for one string member.
@@ -447,7 +550,15 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			}
 			if unrouted(model) {
 				stay[name] = true
-				out.named = append(out.named, fmt.Sprintf("engine %s stays in the repos file: no routing entry matches %s; add one with fugaro routing", name, model))
+				out.named = append(out.named, enginesLine(fmt.Sprintf("engine %s stays in the repos file: no routing entry matches %s", name, model), "; add one with fugaro routing"))
+				break
+			}
+			// The project file's first merge on this machine has no base, so
+			// the published effort would come back beside a provider's model,
+			// a pair the publish refuses: the engine waits for that base.
+			if _, _, served := config.ProviderFor(local.Providers, model); served && local.ProjectConfigGeneration == "" && pub.Engines[name].Crafts[craft].Effort != "" {
+				stay[name] = true
+				out.named = append(out.named, enginesLine("engine "+name+" stays in the repos file", ": this machine has not read the published project config; the next fugaro update moves it"))
 				break
 			}
 		}
@@ -496,10 +607,13 @@ func mergeReposEngines(local, pub *localcfg.Config, repos reposEngines, unrouted
 			own := c.Model
 			c.Model = pick3(cat+".model", l.Crafts[cn].Model, p.Crafts[cn].Model, rc.Model)
 			if rc.Effort != "" {
-				out.named = append(out.named, fmt.Sprintf("%s.effort in the repos file is not moved: set it with fugaro engines set %s --effort %s=%s", cat, name, cn, rc.Effort))
+				out.named = append(out.named, enginesLine(cat+".effort in the repos file is not moved", fmt.Sprintf(": set it with fugaro engines set %s --effort %s=%s", name, cn, rc.Effort)))
 			}
 			if rc.Access != "" {
-				out.named = append(out.named, fmt.Sprintf("%s.access in the repos file is not moved: route its model with fugaro routing set", cat))
+				out.named = append(out.named, enginesLine(cat+".access in the repos file is not moved", ": route its model with fugaro routing set"))
+			}
+			if rc.MaxOutputTokens != 0 {
+				out.named = append(out.named, enginesLine(cat+".max_output_tokens in the repos file is not moved", ": set crafts."+cn+".max_output_tokens in the local config"))
 			}
 			// The loader refuses this pair (D5101), and a run drops the effort.
 			if provider, _, ok := config.ProviderFor(local.Providers, c.Model); ok && c.Effort != "" && own == "" {

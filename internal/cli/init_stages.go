@@ -50,10 +50,6 @@ type initEngine struct {
 	// it, which the rewrite then moved out of e.old.
 	budgetOffFound bool
 
-	// enginesMoved is set by the engines-move stage once it wrote the local
-	// config, for the policy stage's generation check (D5103).
-	enginesMoved *enginesMoved
-
 	// launcherPoolInserted: this run put launcher-pool first in a chain, which a
 	// run in flight meets at its next call (update_launcher_pool.go).
 	launcherPoolInserted bool

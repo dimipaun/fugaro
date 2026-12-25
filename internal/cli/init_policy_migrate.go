@@ -131,10 +131,6 @@ type policyMigration struct {
 	// generation refusal has to read (migratesTheNodesOwnMap) and what a re-seed
 	// has no value of the node's to write for (reseedDrift).
 	migratedMap bool
-	// movedEngines: the only drift is the engines this run moved out of the
-	// repos file (D5103). Every other member equals the node's, so the publish
-	// overwrites nothing newer and the generation refusal has nothing to guard.
-	movedEngines bool
 	// poolsGiven is the 0.42.2 pools of one this run gives the project
 	// principal (givePoolsOfOneTheProject): the publish carries them, and the
 	// file is written after the node's write (writeLocalPoolPrincipals).
@@ -380,6 +376,35 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
 				Changed: "workflow_images merged with this machine's entries"})
 		}
+		// The engines land the same way (D5103 as amended): the file's merged
+		// over the node's, and no other member of the node is touched. It asks
+		// the file and the node alone, so an update that stopped before this
+		// write is finished by the next one.
+		if cat, pick := publishedEngines(lc, old); jsonText(cat) != jsonText(old.Engines) || jsonText(pick) != jsonText(old.Engine) {
+			probe := *old
+			probe.Engines, probe.Engine = cat, pick
+			if problems := probe.EngineRoutingProblems(); len(problems) > 0 {
+				return nil, true, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
+			}
+			patched := base
+			for _, member := range []struct {
+				key  string
+				v    any
+				same bool
+			}{{"engines", cat, jsonText(cat) == jsonText(old.Engines)}, {"engine", pick, jsonText(pick) == jsonText(old.Engine)}} {
+				if member.same {
+					continue
+				}
+				var err error
+				if patched, err = patchPolicyJSON(patched, member.key, member.v); err != nil {
+					return nil, true, userErr("editing %s: %v; nothing was written", projectpolicy.PathShared(), err)
+				}
+			}
+			old.Engines, old.Engine = cat, pick
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: "engines merged with this machine's entries"})
+		}
 	}
 	// The map `update` still has to migrate (U1b, R14): the effective one is the
 	// legacy member, so this run publishes repo_images and rewrites this
@@ -413,7 +438,6 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
-	m.movedEngines = len(m.drift) > 0 && enginesMoveIsTheDrift(ctx, lc, old, identities)
 	if len(m.drift) > 0 {
 		// The file differs from the node, so it is the publish's to write (or
 		// D854's to refuse): the grades this file and the node hold go with it.
@@ -900,8 +924,6 @@ func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 // has nothing the refusal protects — the publish writes that same map back, with
 // the provider in every key (migratesTheNodesOwnMap) — and refusing it would
 // leave `fugaro update` stuck on the member L11 renames.
-// The engines this run moved out of the repos file are the same exception
-// (movedEngines, D5103): with them set aside the file and the node agree.
 //
 // It is a question and not a wall — the stage prints the three-way state and
 // asks for the re-seed, which writes the file and never the node — and it is
@@ -915,7 +937,7 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	if m.path == "" {
 		return nil
 	}
-	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() && !m.movedEngines {
+	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() {
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
@@ -2215,7 +2237,7 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		// the run's own config is left as it is.
 		lc := s.e.r.routingForPublish(s.e.lc)
 		lc.SetEffortHold(effortHeldInUpdate)
-		m, published, err := policyMigrationForIn(withEnginesMoved(ctx, s.e.enginesMoved), lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
+		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos, s.e.r.bbProjects(lc))
 		s.m, s.published, s.err = m, published, err
 		if m != nil {
 			s.e.r.gradeMig = m.grades
