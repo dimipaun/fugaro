@@ -9506,7 +9506,7 @@ It takes no --pr, --run-id or --retry.
 --title TEXT names the run: one line, at most 100 characters. It is what
 fugaro watch and runs ls list the run by, and the title of the pull request the
 run opens: the agent's own title replaces it when the run ends, unless the
-agent wrote no pr.md or a person renamed the pull request. Without --title the
+agent gave none or a person renamed the pull request. Without --title the
 run is named by the task's first line, so briefs that start with the same
 preamble all read alike. A follow-up (--pr) keeps its run's
 title (the first line of its brief when it had none) unless --title is given; one

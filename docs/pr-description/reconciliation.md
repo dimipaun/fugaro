@@ -62,7 +62,7 @@ Checked against `main` at 386e7cc5b3 and again at 409837e53c, 2026-12-24. Findin
 | D5074 | The other calls in the spec: the pending line in place of a partial `pr.md`; follow-ups otherwise leave the description alone; 40 lines in `diagnose` | **Owner, 2026-12-24:** approved with the spec. |
 | D5075 | What does the description say about the brief? | **Owner, 2026-12-24 (amends the spec's part 2):** a compact summary with a link to the comment, then the account. While the run works the summary is the run's title; at finalize it is the agent's two sentences, or the title when it wrote none. |
 | D5076 | Does an `@name` in the brief comment notify? | **Owner, 2026-12-24:** no. Each `@` is followed by a zero-width space, as in `inlineText`. |
-| D5077 | A person opens a pull request by hand on the branch a first run is about to use, and the run adopts it. Whose description stands when the run ends? | **Owner, 2026-12-24:** the person's. Fugaro replaces only a description it wrote; the title stays too. The account is then in the bucket and `fugaro diagnose` only. |
+| D5077 | A person opens a pull request by hand on the branch a first run is about to use, and the run adopts it. Whose description stands when the run ends? | **Owner, 2026-12-24:** the person's. Fugaro replaces only a description it wrote. The question named the description only; that the title stays too is the implementer's extension of it, not the owner's answer. The account is then in the bucket and `fugaro diagnose` only. |
 
 ## Open tensions and items
 

@@ -211,7 +211,7 @@ Caveats:
 
 - **Rollout.** CLIs, CI pins and job images older than 0.5.1 reject `git.pr.checkpoints` as an unknown key: set it only once everyone is on 0.5.1. A job image built from a base older than 0.5.1 has no checkpoints at all (the default does nothing there): refresh it with `fugaro image refresh`.
 - **Hosts without draft PRs.** See "Early draft PRs" above: the `[DRAFT]`-titled normal PR appears at the first checkpoint, on unverified work, and may request CODEOWNERS reviewers; set `git.pr.early_draft: false` there.
-- **Title and body while the run works.** The draft carries the run's own title, a link to the task brief and a placeholder for the agent's account. `pr.md` is read only when the run ends, so a half-written one is never shown.
+- **Title and body while the run works.** The draft carries the run's own title, a link to the task brief and a placeholder for the agent's account. The account is published only when the run ends; until then only its open questions show, in the status section.
 - **Finalize's own push.** If finalize's push fails, the draft keeps saying `work in progress` with a stale time; `fugaro diagnose <run>` says what happened.
 - **The workflow guard** reads from the fetched base commit. A rebase onto a newer base that brought someone else's `.github/workflows/` change makes the guard refuse, and checkpoints stop for that run (it fails closed); finalize decides as before.
 - **Not shipped (future work).** Snapshots of uncommitted work, and disabling Claude Code's background tasks (the setting `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` is unverified). Uncommitted work is lost with the container.

@@ -564,7 +564,7 @@ func newRunCmd() *cobra.Command {
 			"--title TEXT names the run: one line, at most 100 characters. It is what\n" +
 			"fugaro watch and runs ls list the run by, and the title of the pull request the\n" +
 			"run opens: the agent's own title replaces it when the run ends, unless the\n" +
-			"agent wrote no pr.md or a person renamed the pull request. Without --title the\n" +
+			"agent gave none or a person renamed the pull request. Without --title the\n" +
 			"run is named by the task's first line, so briefs that start with the same\n" +
 			"preamble all read alike. A follow-up (--pr) keeps its run's\n" +
 			"title (the first line of its brief when it had none) unless --title is given; one\n" +
