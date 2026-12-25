@@ -411,7 +411,7 @@ func TestAStaleListIsSettledWithoutDroppingAnyone(t *testing.T) {
 		t.Errorf("the command leaves the operators to this config: %v", err)
 	}
 	roster = true
-	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run fugaro update first") {
+	if err := userFresh(lc, outs, " --project aurora", reads); err == nil || strings.Contains(err.Error(), "--operator") || !strings.Contains(err.Error(), "run `"+selfCommand()+" update --project aurora` first") {
 		t.Errorf("with a grants node the update alone settles it: %v", err)
 	}
 }
@@ -426,6 +426,7 @@ func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
 	}{
 		"its own database": {func(*gcpfake.RTDB) {}, true},
 		"an outage":        {func(db *gcpfake.RTDB) { db.Close() }, true},
+		"one that refuses": {func(db *gcpfake.RTDB) { db.DenyRead(budget.PathMark) }, true},
 		"another installation's": {func(db *gcpfake.RTDB) {
 			db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "other", "gcp_project": initProject, "version": 1})
 		}, false},
@@ -434,16 +435,46 @@ func TestAStaleListNamesTheUpdateThatIsSafe(t *testing.T) {
 			noAgentSession(t)
 			r, db := accessRig(t, []string{root}, []string{root}, []string{root, other}, []string{root})
 			tc.set(db)
-			path := r.cfg
-			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator", "--config", path)
+			// $FUGARO_CONFIG selects the rig's config, which is not the project's
+			// default file: --project would settle another.
+			_, _, err := userCommand(t, "add", "user:new@example.com", "--role", "operator")
 			if err == nil {
 				t.Fatal("a stale list was edited")
 			}
-			if got := strings.Contains(err.Error(), "run fugaro update first"); got != tc.first {
+			update := "`" + selfCommand() + " update --config " + shellword.Quote(r.cfg)
+			if got := strings.Contains(err.Error(), "run "+update+"` first"); got != tc.first {
 				t.Errorf("the update alone is named: %v, want %v: %v", got, tc.first, err)
 			}
-			if !tc.first && !strings.Contains(err.Error(), " update --config "+shellword.Quote(path)+" --operator ") {
+			if !tc.first && !strings.Contains(err.Error(), "Run "+update+" --operator ") {
 				t.Errorf("the command does not name this config: %v", err)
+			}
+		})
+	}
+}
+
+// TestUpdateReadsRosterAsksTheOwnershipQuestion: a config that names no Firebase
+// project, or another one's unmarked database, has an update that applies this
+// machine's lists.
+func TestUpdateReadsRosterAsksTheOwnershipQuestion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		firebase string
+		marked   bool
+		want     bool
+	}{
+		"its own project":            {initProject, true, true},
+		"no firebase_project":        {"", true, false},
+		"a separate one, marked":     {"proj-other", true, true},
+		"a separate one, not marked": {"proj-other", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := gcpfake.NewRTDB(t)
+			if tc.marked {
+				db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
+			}
+			lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Budget: &localcfg.Budget{RTDBURL: db.URL, FirebaseProject: tc.firebase}}
+			lc.Endpoints.NoAuth = true
+			if got := updateReadsRoster(t.Context(), lc); got != tc.want {
+				t.Errorf("updateReadsRoster = %v, want %v", got, tc.want)
 			}
 		})
 	}
