@@ -213,6 +213,7 @@
             "crash",
             "config_invalid",
             "preflight_failed",
+            "environment",
             "git_provider_error",
             "branch_moved",
             "infra_error",

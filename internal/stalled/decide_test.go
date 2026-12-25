@@ -46,6 +46,11 @@ func TestDecideTable(t *testing.T) {
 			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.PreflightFailed},
 		},
 		{
+			name: "a job without what the tests need stops on the first run",
+			runs: []Run{{Class: failure.Environment, Outcome: draft}},
+			want: Decision{Kind: Stop, Reason: ReasonNeedsAPerson, Class: failure.Environment},
+		},
+		{
 			name: "a verified final commit with a shipped review lands",
 			runs: []Run{{Outcome: draft, Verified: true, Verdict: runstore.VerdictShip}},
 			want: Decision{Kind: Land, Reason: ReasonVerifiedAndShipped},
