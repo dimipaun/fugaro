@@ -938,35 +938,6 @@ var layerRows = []Row{
 	// is yamlMeta's, which names `config` as the owner because a repository's
 	// own file may not set the key at all.
 	layerRow("defaults.rigor.repos", "none", "settings set", docRigor),
-	// The project's engines (D4120–D4139): the catalog of named craft-model
-	// blocks, and the project's own pick of one per repository or area. Owner
-	// `config` for the five security rows' reason (D1515): the layer file is
-	// the keys' one editor and `fugaro config publish` carries it, and the
-	// family that will write them (`fugaro engines`) is not in the tree yet, so
-	// a token naming it would be a word no command runs. A craft's access is
-	// refused in an engine (D4131) — the catalog names models, and the routing
-	// table is what serves a model with the project's own access — which is why
-	// its row states the refusal rather than a default; that refusal is T1's, so
-	// this table's rows say what a file may state, not what a catalog must.
-	//
-	// The pick's two concrete rows name the generic writer instead: both are
-	// keys the `layer.defaults.` prefix carries, so `settings set` writes them
-	// and D1178 forbids a writable row naming a command that is not its writer.
-	// The catalog's rows above and the area rules below are wildcard spellings
-	// or a block, which the same path refuses, so they keep the layer file's own
-	// token.
-	layerRow("defaults.engines.*.description", "none", "config", docEngines),
-	layerRow("defaults.engines.*.extends", "none: the engine sets every craft it runs", "config", docEngines),
-	layerRow("defaults.engines.*.strength", "none: never escalated to", "config", docEngines),
-	layerRow("defaults.engines.*.crafts.*.model", "the engine it extends, or none", "config", docEngines),
-	layerRow("defaults.engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "config", docEngines),
-	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "settings set", docEngines),
-	layerRow("defaults.engine.repos", "none: every repository starts from the project's own default", "settings set", docEngines),
-	layerRow("defaults.engine.areas.*.name", "none", "config", docEngines),
-	layerRow("defaults.engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "config", docEngines),
-	layerRow("defaults.engine.areas.*.members.*.repo", "none", "config", docEngines),
-	layerRow("defaults.engine.areas.*.members.*.paths", "none: the whole repository", "config", docEngines),
-	layerRow("defaults.engine.areas.*.engine", "none", "config", docEngines),
 	// The planning pass's switch, read the way defaults.git.pr.early_draft
 	// above is: a layer that states nothing leaves it as the fugaro.yaml row
 	// says (docs/contract-first-decoupling, D1813).
@@ -1394,27 +1365,26 @@ var localRows = []Row{
 	locLocal("crafts.test-selector.access", "the coder's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.test-selector.effort", "the coder's effort", "models", docCrafts),
 	locLocal("crafts.test-selector.max_output_tokens", "the coder's, else the role's", "settings set", docCrafts),
-	// The same catalog and pick, stated in this file (D4120, D4124): the local
-	// config carries the block the publish copies onto the policy node, which
-	// is the only document a run reads a model choice from (D4130). It is
-	// local-only rather than shared for the reason ParseShared refuses a key it
-	// does not know (F17): a shared file carrying engines would stop every
-	// teammate whose CLI is older than this release. Owner `project`: the
-	// node-only key's own family, which is what carries it onto the node, and
-	// not `config`, whose rows are the layer file's alone.
-	locLocal("engines.*.description", "none", "project", docEngines),
-	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "project", docEngines),
-	locLocal("engines.*.strength", "none: never escalated to", "project", docEngines),
-	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
-	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
+	// The engines catalog and the project's pick of one (D4120, D4124), whose
+	// one home is this file (D5090): the local config carries the block the
+	// publish copies onto the policy node, which is the only document a run
+	// reads a model choice from (D4130). It is local-only rather than shared
+	// for the reason ParseShared refuses a key it does not know (F17): a shared
+	// file carrying engines would stop every teammate whose CLI is older than
+	// this release. Owner `engines`: `fugaro engines set|rm|use` writes them.
+	locLocal("engines.*.description", "none", "engines", docEngines),
+	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "engines", docEngines),
+	locLocal("engines.*.strength", "none: never escalated to", "engines", docEngines),
+	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "engines", docEngines),
+	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "engines", docEngines),
 	locLocal("engines.*.crafts.*.effort", "the engine it extends, else the craft's", "models", docEngines),
-	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),
-	locLocal("engine.repos", "none: every repository starts from the project's own default", "project", docEngines),
-	locLocal("engine.areas.*.name", "none", "project", docEngines),
-	locLocal("engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "project", docEngines),
-	locLocal("engine.areas.*.members.*.repo", "none", "project", docEngines),
-	locLocal("engine.areas.*.members.*.paths", "none: the whole repository", "project", docEngines),
-	locLocal("engine.areas.*.engine", "none", "project", docEngines),
+	locLocal("engine.default", "none: the run's own choice and the node's decide", "engines", docEngines),
+	locLocal("engine.repos", "none: every repository starts from the project's own default", "engines", docEngines),
+	locLocal("engine.areas.*.name", "none", "engines", docEngines),
+	locLocal("engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "engines", docEngines),
+	locLocal("engine.areas.*.members.*.repo", "none", "engines", docEngines),
+	locLocal("engine.areas.*.members.*.paths", "none: the whole repository", "engines", docEngines),
+	locLocal("engine.areas.*.engine", "none", "engines", docEngines),
 	// The project's routing table (docs/model-credentials-routing/spec.md,
 	// D3182, RT2): the ordered entries that say which credential reaches which
 	// model, and `admit` per source — the repositories a source of the three

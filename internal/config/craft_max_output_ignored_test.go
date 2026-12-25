@@ -34,20 +34,6 @@ func TestLayerCraftMaxOutputIsIgnored(t *testing.T) {
 	wantMaxOutputNotes(t, res, "defaults.agent.crafts.review.max_output_tokens")
 }
 
-func TestLayerEngineCraftMaxOutputIsIgnored(t *testing.T) {
-	layer := mustLayer(t, liftLayerHead+"defaults: {engines: {e: {crafts: {coder: {model: claude-opus-5-5, max_output_tokens: 1}, review: {max_output_tokens: 2}, merge-judge: {effort: low, max_output_tokens: 3}}}}}\n")
-	crafts := layer.Defaults.Engines["e"].Crafts
-	if len(crafts) != 1 || crafts["coder"].MaxOutputTokens != 0 {
-		t.Errorf("the parsed layer keeps %+v", crafts)
-	}
-	_, res, ps := Resolve([]byte(liftFileHead+liftFileWorkflows), layer)
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	wantMaxOutputNotes(t, res, "defaults.engines.e.crafts.coder.max_output_tokens",
-		"defaults.engines.e.crafts.merge-judge.max_output_tokens", "defaults.engines.e.crafts.review.max_output_tokens")
-}
-
 func wantMaxOutputNotes(t *testing.T, res *Resolution, want ...string) {
 	t.Helper()
 	var got []string

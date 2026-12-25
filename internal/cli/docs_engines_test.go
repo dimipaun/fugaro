@@ -30,10 +30,8 @@ func TestDocsEnginesNamesTheCommands(t *testing.T) {
 		}
 	}
 	layer := readDoc(t, "docs/repo-settings.md")
-	for _, want := range []string{"`defaults.engines`", "`defaults.engine`"} {
-		if !strings.Contains(layer, want) {
-			t.Errorf("docs/repo-settings.md lacks %q", want)
-		}
+	if want := "`defaults.engines` and `defaults.engine` are retired"; !strings.Contains(layer, want) {
+		t.Errorf("docs/repo-settings.md lacks %q", want)
 	}
 }
 

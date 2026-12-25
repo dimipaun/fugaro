@@ -92,8 +92,8 @@ func TestEnginesEndToEnd(t *testing.T) {
 		t.Error("a refused engines set changed the file")
 	}
 	_, ps := config.ParseProjectRepos([]byte(rigorAnchors+"defaults:\n  engines:\n    x:\n      crafts:\n        coder: {model: vendor/model-a, access: pool}\n"), rigorAnchor)
-	if len(ps) == 0 {
-		t.Error("a layer whose engine carries an access was read")
+	if len(ps) > 0 {
+		t.Errorf("a layer is refused for its retired engines block (D5097): %v", ps)
 	}
 
 	f := newCloudFixture(t)
