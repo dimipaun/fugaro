@@ -1297,6 +1297,7 @@ probe account carries predefined grants only).
 | 1625 | **An agent hands work to the daemon and asks its health; only you can give the word that lands it** ([`docs/orchestrator-reliability/`](orchestrator-reliability/implementation-plan.md), its **CK1**): after the release carrying slices 4 to 6 and `fugaro update` | See "Check 1625" below; **you** run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | One small run. **OWNER-RUN, NOT RUN.** |
 | 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
+| 1703 | **`fugaro update` reads many Bitbucket repositories faster, with a line on screen at once** ([`docs/update-progress/`](update-progress/implementation-plan.md), its **Check 1703**, U1 and U2): after the release carrying it, the step list comes sooner and no read is throttled | See "Check 1703" below; **you** run it, at your own terminal, on an installation with many Bitbucket repositories; **no script**, and **no agent runs any step of it** | No run. Two `fugaro update`. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -30826,6 +30827,22 @@ bash scripts/live-checks/check1701.sh --checkout /Users/dimi/git.lattica/fugaros
 **Restore.** Close the run's pull request and delete its branch.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1701_test.sh`, run by `go test ./scripts`.
+
+## Check 1703: `fugaro update` on many Bitbucket repositories (an installation that has them; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/update-progress/`](update-progress/implementation-plan.md) task **T8**, U1 and U2. **Owner-run**. It starts no run. At least one enrolled repository keeps a `docs/backlog/` folder.
+
+**Steps.** In a checkout of the project, once before `brew upgrade` and once after it:
+
+```bash
+time fugaro update
+```
+
+Note both times from the `project:` line to the step list, and after the upgrade how long the first line takes to appear.
+
+**Passes when** a line is on screen at once, the step list comes sooner than before, the repositories are counted as they are read, and no repository is reported unread or rate limited.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
 ## Check 1710: a teammate stores and lists their own token with no local config (project `sandbox`, never `belong`; run by you or a teammate; NOT RUN)
 
