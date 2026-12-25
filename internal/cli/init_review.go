@@ -69,8 +69,7 @@ type runReview struct {
 	// access prints who else gets access beside the person, and the warning a
 	// member that is a whole domain or the internet earns, on the screen. The
 	// review screen keeps them where it keeps the review (reviewScreen); a
-	// project this run does not own shows no review at all and owes them
-	// anyway, which is what runCovers calls this for (accessOnScreen).
+	// step the review does not speak for owes them anyway (sayAccess).
 	access func(ctx context.Context)
 	state  reviewState
 }
@@ -136,9 +135,7 @@ func (r *initRun) runCovers() (bool, error) {
 		// A setup over a project this run did not create and nothing marks yet —
 		// the rerun that resumes a pause at billing — shows no review at all,
 		// and the person is still owed who else gets access beside them.
-		if rv.access != nil {
-			rv.access(ctx)
-		}
+		r.sayAccess()
 		return false, nil
 	}
 	rv.screen(ctx, why)
@@ -152,6 +149,15 @@ func (r *initRun) runCovers() (bool, error) {
 	}
 	rv.state = reviewTaken
 	return true, nil
+}
+
+// sayAccess prints who else gets access before a step the review does not
+// speak for: a project this run does not own, or a plan the review does not
+// cover, which may be the run's first and hold the very grant to warn of.
+func (r *initRun) sayAccess() {
+	if rv := r.review; rv != nil && rv.access != nil && initflow.CanConfirmRun(r.conditions()) {
+		rv.access(r.ctx())
+	}
 }
 
 // declinedRun is the needs-you of a run whose one confirmation was not given:
@@ -257,6 +263,9 @@ func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
 			return true, nil
 		}
 	}
+	if notCovered != "" {
+		r.sayAccess()
+	}
 	if notCovered != "" && r.review != nil && r.review.state == reviewTaken {
 		tail := ", and where nobody is at the terminal the run leaves it to you"
 		if r.updateNobodyAt() {
@@ -300,6 +309,7 @@ func (r *initRun) confirmPlanned(what, undone string, p *tf.Plan, notCovered str
 		}
 	}
 	if grants := r.grantsNotAnnounced(p); len(grants) > 0 {
+		r.sayAccess()
 		ok, err := r.askPlanned(what, grants)
 		if err != nil {
 			return err
@@ -481,18 +491,26 @@ func (e *initEngine) screenAccess() bool {
 // each member that is a whole domain or the internet earns, on the screen: the
 // review is the log's, and these lines are not.
 //
-// reviewScreen prints them where it prints its review, and the not-owned path
-// of runCovers prints them where there is no review to print them with — a
-// setup resumed over a project this run did not create and nothing marks yet.
-// Nothing is printed where the person reads the whole review on the screen
+// reviewScreen prints them where it prints its review, and sayAccess where
+// there is no review to print them with, so a run may ask more than once: each
+// line is printed the first time only. Nothing is printed where the person reads the whole review on the screen
 // anyway (screenAccess).
 func (e *initEngine) accessOnScreen(ctx context.Context) {
 	if !e.screenAccess() {
 		return
 	}
-	w := e.r.screen()
-	e.accessLines(ctx, w)
-	e.accessWarnings(ctx, w)
+	var b strings.Builder
+	e.accessLines(ctx, &b)
+	e.accessWarnings(ctx, &b)
+	for line := range strings.Lines(b.String()) {
+		if !e.accessSaid[line] {
+			if e.accessSaid == nil {
+				e.accessSaid = map[string]bool{}
+			}
+			e.accessSaid[line] = true
+			fmt.Fprint(e.r.screen(), line)
+		}
+	}
 }
 
 // accessLines prints who else gets access beside the person: the members of the
@@ -692,14 +710,13 @@ func (e *initEngine) previewDetail(name string) string {
 // step this project's owner asked not to be prompted for.
 func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 	r, o := e.r, e.r.o
-	w, warnTo := r.w, r.w
+	w := r.w
 	todo := e.todo()
 	managed := r.gateStandsIn()
 	quiet := e.screenAccess()
 	if quiet {
 		// The review is the log's; who gets access beside the person is not.
-		warnTo = r.screen()
-		e.accessLines(ctx, r.screen())
+		e.accessOnScreen(ctx)
 	}
 	if (managed && !o.planOnly) || quiet {
 		// Under the gate nobody is asked anything, so this screen is the run's
@@ -710,7 +727,6 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 		w = r.stageDetail()
 	}
 	if managed {
-		warnTo = w
 		fmt.Fprintf(w, "\nReview: project %s (GCP %s) is a managed project, so its steps take no confirmation: the deterministic gate judges each document before it writes.\n",
 			pluginwire.Printable(r.projectName), pluginwire.Printable(r.gcpProject))
 	} else {
@@ -780,7 +796,9 @@ func (e *initEngine) reviewScreen(ctx context.Context, why string) {
 		}
 		fmt.Fprintln(w, line)
 	}
-	e.accessWarnings(ctx, warnTo)
+	if !quiet {
+		e.accessWarnings(ctx, w)
+	}
 	alert, asrc := e.alertEmail()
 	fmt.Fprintf(w, "  %-15s %s (%s)\n", "alert email:", pluginwire.Printable(alert), asrc)
 	if b, src := e.billingAccount(); b != "" {
