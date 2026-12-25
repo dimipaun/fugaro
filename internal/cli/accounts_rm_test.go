@@ -25,7 +25,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -175,46 +174,6 @@ func TestAccountsRmRemovesTheDefinitionAndItsAllowListEntry(t *testing.T) {
 	}
 }
 
-// accountsRmTypedLocal is the account's typed entry already named by the rest
-// of the config: a craft served by it and a pool whose members list it beside a
-// second credential. The pool is the state a removal of the entry must refuse
-// under — a member no block defines is the file this config's own loader
-// rejects, and the pool keeps team-b, so the entry cannot be taken out from
-// under it; the craft's access is not refused, because no command of this
-// release writes a crafts key, so the entry's own crafts are cleared with it
-// (craftsNaming, and the test below). A pool the entry was the whole of is not
-// this fixture: that one goes with the account
-// (TestAccountsRmTakesThePoolTheEntryWasTheWholeOf).
-//
-// The declaration is the file's, so the removal is run on its own rather than
-// after an `accounts add`: that command's own publish would write this file's
-// craft key onto a node that does not hold it, which is the craft grant the
-// gate wants a person's typed name for in a project with no gate of its own
-// (init_policy_publish.go's policyCraftWidening) — and a file that declares the
-// account is the world a removal reaches its declaration in
-// (accountsRmDeclaredLocal's own comment says the same thing), while the
-// removal itself publishes the key's REMOVAL and asks nothing.
-const accountsRmTypedLocal = addRigLocal + `
-claude_accounts:
-  team-a:
-    allow_data_to:
-      - owner/repo-a
-credentials:
-  - name: team-a
-    type: claude-oauth
-  - name: team-b
-    type: claude-oauth
-crafts:
-  coder:
-    model: deepseek-v4-1
-    access: team-a
-pools:
-  - name: paid
-    members:
-      - team-a
-      - team-b
-`
-
 // accountsRmTypedCraftLocal is the same entry named by a craft alone.
 const accountsRmTypedCraftLocal = addRigLocal + `
 claude_accounts:
@@ -232,7 +191,7 @@ crafts:
 
 // accountsRmTypedPoolOfOneLocal is the same entry as the whole of a pool's
 // membership: the pool has no member left when the entry goes, so it goes with
-// it rather than being refused over (accountsRmPoolMember).
+// it (accountsRmPoolMember).
 const accountsRmTypedPoolOfOneLocal = accountsRmTypedCraftLocal + `
 pools:
   - name: paid
@@ -275,59 +234,71 @@ func TestAccountsRmTakesTheTypedEntryWithTheAccount(t *testing.T) {
 	}
 }
 
-// TestAccountsRmRefusesWhileAPoolStillListsTheCredential is the same guard at
-// the other end for the half that has a remedy: while a pool lists the entry,
-// the removal is refused rather than leaving the pool with a member no block
-// defines, and the refusal names the pool and the command that drops one.
-// Nothing is written.
-func TestAccountsRmRefusesWhileAPoolStillListsTheCredential(t *testing.T) {
-	r := newAddRigWith(t, accountsRmTypedLocal)
-	before, err := os.ReadFile(r.cfg)
+// TestAccountsRmDropsTheMemberFromAPoolThatKeepsOthers: every pool that keeps
+// another member loses the account and nothing else (D5093), in the file and on
+// the node, and only a pool the account empties is recorded as removed.
+func TestAccountsRmDropsTheMemberFromAPoolThatKeepsOthers(t *testing.T) {
+	typed(t) // the publish loosens, so it needs a terminal (D4845)
+	r := newAddRigWith(t, poolCheckLocal+`  - name: spare
+    owner: test@example.com
+    members: # the order is walked
+      - team-c
+      - team-a
+      - team-b
+crafts:
+  coder:
+    access: paid
+`)
+	r.add(t, "team-a")
+	id := accountsRmSeedBundle(t, r, config.ClaudeAccountSecret("team-a"), config.ClaudeAccountSecret("team-b"))
+	secret := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
+
+	_, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	_, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a")
-
-	after, err := os.ReadFile(r.cfg)
+	lc, err := localcfg.Parse(next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(before, after) {
-		t.Errorf("the command wrote %s while a pool still listed the credential:\n%s", r.cfg, after)
+	if lc.NodeRemovals == nil || len(lc.NodeRemovals.Pools) != 0 {
+		t.Errorf("node_removals = %+v, want the credential recorded and no pool that stays", lc.NodeRemovals)
 	}
-	if rmErr == nil {
-		t.Fatalf("the account was removed while its typed entry was still a member of pools.paid.members")
-	}
-	for _, want := range []string{"credentials.team-a", "pools.paid.members", "accounts pool rm", "nothing was written"} {
-		if !strings.Contains(rmErr.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, rmErr)
+
+	out := r.rm(t, "team-a")
+
+	want := map[string][]string{"paid": {"team-b"}, "spare": {"team-c", "team-b"}}
+	lc = r.addLocal(t)
+	node := &localcfg.Config{Pools: r.policy(t).CraftPools}
+	for name, members := range want {
+		for where, held := range map[string]*localcfg.Config{"file": lc, "node": node} {
+			if p, _ := accountsPoolOf(held, name); !slices.Equal(p.Members, members) {
+				t.Errorf("%s: pools.%s.members = %v, want %v", where, name, p.Members, members)
+			}
+		}
+		if s := fmt.Sprintf("remove team-a from pools.%s.members (keeps %s)", name, strings.Join(members, ", ")); !strings.Contains(out, s) {
+			t.Errorf("the sentence does not say %q:\n%s", s, out)
 		}
 	}
-	if strings.Contains(rmErr.Error(), "crafts.coder.access") {
-		t.Errorf("the refusal names a craft key the pool already lists, so the remedy it asks for does not touch it: %v", rmErr)
+	if got := lc.Crafts.Of(config.CraftCoder).Access; got != "paid" {
+		t.Errorf("crafts.coder.access = %q, want the pool that stays", got)
 	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the command deleted %v while it was refusing", got)
+	if _, ok := lc.ClaudeAccounts["team-a"]; ok {
+		t.Error("claude_accounts.team-a is still declared")
 	}
-	if _, err := localcfg.Load(r.cfg); err != nil {
-		t.Fatalf("the config that command left is one its own next load refuses: %v", err)
+	if got := r.sm.Deleted(); !slices.Equal(got, []string{secret}) {
+		t.Errorf("the secret deletes were %v, want %s", got, secret)
 	}
-	for _, want := range []string{"accounts pool add", "accounts pool rm"} {
-		if !strings.Contains(rmErr.Error(), want) {
-			t.Errorf("the refusal names no runnable remedy %q: %v", want, rmErr)
-		}
+	if got := accountsRmBundleNames(t, r, id); slices.Contains(got, config.ClaudeAccountSecret("team-a")) {
+		t.Errorf("the bundle still holds the account: %v", got)
 	}
 }
 
-// TestAccountsRmTakesThePoolTheEntryWasTheWholeOf is the other end of that
-// guard: a pool whose only member the entry was has nothing left when the entry
-// goes, so the pool goes with it — the file this config's own loader refuses is
-// a pool listing a member no block defines, and no command takes one member
-// away from a pool, so a refusal here would send the owner to a hand edit of a
-// pool this command has already emptied. The pool is recorded in
-// node_removals.pools, which is what says it was taken away rather than never
-// declared (F22, D2607), and the sentence names both.
+// TestAccountsRmTakesThePoolTheEntryWasTheWholeOf: a pool whose only member the
+// entry was has nothing left when the entry goes, so the pool goes with it: a
+// pool listing a member no block defines is the file this config's own loader
+// refuses. The pool is recorded in node_removals.pools, which is what says it was
+// taken away rather than never declared (F22, D2607), and the sentence names both.
 func TestAccountsRmTakesThePoolTheEntryWasTheWholeOf(t *testing.T) {
 	typed(t) // the publish loosens, so it needs a terminal (D4845)
 	r := newAddRigWith(t, accountsRmTypedPoolOfOneLocal)
@@ -1529,8 +1500,7 @@ func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 // because the change is grant-only and a grant-only publish asks nothing (N4,
 // D1542/D1552, F24).
 
-// accountsRmKeyPoolLocal is a key credential a pool lists: the state an entry's
-// own removal may not proceed from, by this config's own rule (ValidatePools).
+// accountsRmKeyPoolLocal is a key credential in a pool beside a second one.
 //
 // The provider block is KS2's: a provider credential's entry carries the
 // provider's OWN address and auth (F45, D1418), and `accounts add --type
@@ -1566,8 +1536,8 @@ pools:
       - team-b
 `
 
-// accountsRmKeyCraftLocal is the same entry a craft's access names and no pool
-// does: the half that is cleared with the entry instead of refusing it.
+// accountsRmKeyCraftLocal is a key credential a craft's access names and no pool
+// does.
 const accountsRmKeyCraftLocal = addRigLocal + `credentials:
   - { name: team-a, type: anthropic }
 claude_accounts:
@@ -1580,47 +1550,42 @@ crafts:
     access: team-a
 `
 
-// TestAccountsRmRefusesAPoolMember is the guard on the typed half, for a key
-// credential: the entry goes with the account (accountsRmTyped), and a pool
-// left listing a member no block defines is the file this config's own loader
-// rejects — the state `accounts add --type`'s guard exists to keep out of the
-// file and `accounts pool rm` is the one command that ends. Nothing is written
-// and nothing is deleted: the value of a refused removal stays where it is,
-// which is the half of the refusal a session could otherwise take for a
-// removal.
-func TestAccountsRmRefusesAPoolMember(t *testing.T) {
-	r := providerKeyRig(t, accountsRmKeyPoolLocal)
-	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+// TestAccountsRmDropsAKeyMember is the same drop for a key credential, whose
+// value is in its own container.
+func TestAccountsRmDropsAKeyMember(t *testing.T) {
+	r := providerKeyRig(t, addRigLocal+`credentials:
+  - { name: team-a, type: anthropic }
+  - { name: team-b, type: anthropic }
+claude_accounts:
+  team-a: { allow_data_to: [owner/repo-a] }
+pools:
+  - name: paid
+    members:
+      - team-a
+      - team-b
+`)
+	bundleFixtureFor(t, r.sm, "aurora", nil)
 	r.add(t, "team-a")
-	if _, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a"); !ok || key != projectProviderEntry(t, "team-a") {
-		t.Fatalf("the fixture's bundle holds no project entry for team-a, so the refused delete would prove nothing")
-	}
-	before := readFileString(t, r.cfg)
 
-	_, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if err == nil {
-		t.Fatal("the key credential was removed while its entry was still a member of pools.paid.members")
+	out := r.rm(t, "team-a")
+
+	lc := r.addLocal(t)
+	if p, _ := accountsPoolOf(lc, "paid"); !slices.Equal(p.Members, []string{"team-b"}) {
+		t.Errorf("pools.paid.members = %v, want [team-b]", p.Members)
 	}
-	for _, want := range []string{"credentials.team-a", "pools.paid.members", "accounts pool rm", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if _, ok := config.CredentialNamed(lc.Credentials, "team-a"); ok {
+		t.Error("credentials.team-a is still declared")
 	}
-	if got := readFileString(t, r.cfg); got != before {
-		t.Errorf("the refused removal changed %s:\n%s", r.cfg, got)
+	if got, want := r.sm.Deleted(), []string{credentialSecretID("team-a")}; !slices.Equal(got, want) {
+		t.Errorf("the secret deletes were %v, want %v", got, want)
 	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the refusal deleted %v, want nothing: a removal that never happened may not take the value", got)
-	}
-	if _, err := localcfg.Load(r.cfg); err != nil {
-		t.Fatalf("the config the refusal left is one its own next load refuses: %v", err)
+	if !strings.Contains(out, "remove team-a from pools.paid.members (keeps team-b)") {
+		t.Errorf("the sentence does not name the pool and the member kept:\n%s", out)
 	}
 }
 
 // TestAccountsRmClearsACraftAccess is the same entry named by a craft: the
-// access is the one key that names a credential and that no command of this
-// release writes (accountsRmPoolMember's own note), so refusing would leave the
-// owner a hand edit as the only way through. It goes with the entry it named,
+// access goes with the entry it named,
 // the sentence names the key it cleared, and the rest of the craft — its model
 // — is left where it was.
 func TestAccountsRmClearsACraftAccess(t *testing.T) {

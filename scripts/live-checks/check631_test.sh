@@ -365,16 +365,18 @@ accounts)
     ;;
   rm)
     case "$mode" in
-    rm-accepts) printf 'fugaro: removed %s\n' "$3"; remove_cred "$3" ;;
-    rm-unnamed)
-      printf 'fugaro: credentials.%s is still a member of %s: nothing was written\n' "$3" "$pool" >&2
-      exit 1
+    rm-leaves-pool) printf 'fugaro: removed %s\n' "$3"; remove_cred "$3" ;;
+    rm-refused)
+      if [ -f "$state/pool" ] && [ "$(cut -f2 "$state/pool")" = "$3" ]; then
+        printf 'fugaro: nothing was written: the published policy is newer than this config\n' >&2
+        exit 1
+      fi
+      printf 'fugaro: removed %s\n' "$3"
+      remove_cred "$3"
       ;;
     *)
       if [ -f "$state/pool" ] && [ "$(cut -f2 "$state/pool")" = "$3" ]; then
-        declaring_pool=$(cut -f1 "$state/pool")
-        printf 'fugaro: credentials.%s is still a member of %s, so removing the account would leave the pool with a member no block defines: run `fugaro accounts pool rm` for that pool first, then run this again; nothing was written\n' "$3" "$declaring_pool" >&2
-        exit 1
+        rm -f "$state/pool"
       fi
       printf 'fugaro: removed %s\n' "$3"
       remove_cred "$3"
@@ -901,7 +903,7 @@ test_the_happy_path_at_a_terminal() {
   run_check_with_terminal "$dir"
   expect_status "$status" 0 "the happy path"
   local key
-  for key in fugaro-version xtrace agent-session belong installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-refusal rm-clears restore scratch-removed; do
+  for key in fugaro-version xtrace agent-session belong installation declaration agent-refusal add-anthropic add-openrouter prompt-hidden nothing-echoed no-file no-history serving-path wiring publish run-launched terminal record served-by unwiring rm-pool rm-clears restore scratch-removed; do
     expect_contains "$out" "FACT $key: PASS" "the happy path: the $key row"
   done
   expect_absent "$out" ": FAIL" "the happy path: no row failed"
@@ -1382,24 +1384,26 @@ test_an_audit_line_that_names_no_credential_is_a_finding() {
   expect_contains "$out" "FACT served-by: FAIL" "an audit line that names no credential: the row"
 }
 
-test_a_removal_accepted_while_a_pool_lists_it_is_a_finding() {
-  local dir=$work/rm-accepts
+test_a_removal_that_leaves_the_pool_is_a_finding() {
+  local dir=$work/rm-leaves-pool
   prepare "$dir"
   need_pty || return 0
-  run_check_with_terminal "$dir" FAKE_MODE=rm-accepts
-  expect_status "$status" 1 "a removal that is accepted"
-  expect_contains "$out" "FACT rm-refusal: FAIL" "a removal that is accepted: the row"
-  expect_contains "$out" "exited 0 while the pool $pool listed it" "a removal that is accepted: the row says so"
+  run_check_with_terminal "$dir" FAKE_MODE=rm-leaves-pool
+  expect_status "$status" 1 "a removal that leaves the pool"
+  expect_contains "$out" "FACT rm-pool: FAIL" "a removal that leaves the pool: the row"
+  expect_contains "$out" "is still declared: a pool goes with its last member" "a removal that leaves the pool: the row says so"
+  [ ! -f "$dir/state/pool" ] || fail "a removal that leaves the pool: the check left its own pool behind"
 }
 
-test_a_removal_refused_without_a_next_step_is_a_finding() {
-  local dir=$work/rm-unnamed
+test_a_removal_the_pool_stops_is_a_finding() {
+  local dir=$work/rm-refused
   prepare "$dir"
   need_pty || return 0
-  run_check_with_terminal "$dir" FAKE_MODE=rm-unnamed
-  expect_status "$status" 1 "a removal refused without a next step"
-  expect_contains "$out" "FACT rm-refusal: FAIL" "a removal refused without a next step: the row"
-  expect_contains "$out" "names no step that clears it" "a removal refused without a next step: the row says what is missing"
+  run_check_with_terminal "$dir" FAKE_MODE=rm-refused
+  expect_status "$status" 1 "a removal the pool stops"
+  expect_contains "$out" "FACT rm-pool: FAIL" "a removal the pool stops: the row"
+  expect_contains "$out" "the published policy is newer than this config" "a removal the pool stops: the row carries the command's own words"
+  expect_contains "$out" "FACT rm-clears: PASS" "a removal the pool stops: the check still unwinds what it wrote"
 }
 
 test_a_credential_still_declared_after_the_removals_is_a_finding() {
@@ -1606,8 +1610,8 @@ t test_a_record_that_cannot_be_read_is_a_finding
 t test_an_audit_line_naming_another_credential_is_a_finding
 t test_an_audit_read_that_does_not_answer_falls_back_to_the_record
 t test_an_audit_line_that_names_no_credential_is_a_finding
-t test_a_removal_accepted_while_a_pool_lists_it_is_a_finding
-t test_a_removal_refused_without_a_next_step_is_a_finding
+t test_a_removal_that_leaves_the_pool_is_a_finding
+t test_a_removal_the_pool_stops_is_a_finding
 t test_a_credential_still_declared_after_the_removals_is_a_finding
 t test_the_session_guard_stops_the_check
 t test_a_doctor_read_that_names_belong_stops_the_check

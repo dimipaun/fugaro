@@ -1,0 +1,130 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
+)
+
+// publishRefusal asks the policy stage's own plan about doc, the config a
+// command is about to write at path, and only reads (D5092). err is why that
+// publish would be refused; nil too where nothing would be published. newer
+// says the published node has moved past the file, which a publish asks about
+// rather than refuses.
+//
+// The run is not given its project through setProject: in an agent's session
+// that puts the published project keys over doc's, and the check would pass an
+// edit the owner's own publish refuses.
+func publishRefusal(ctx context.Context, cmd *cobra.Command, path string, doc []byte) (newer bool, err error) {
+	lc, err := localcfg.ParseAt(os.Getenv, path, doc)
+	if err != nil {
+		return false, userErr("nothing was written: %w", err)
+	}
+	if policyNodeUnreachable(lc) {
+		return false, nil
+	}
+	r := newInitRun(cmd, &initOptions{asJSON: true})
+	m, _, err := newPolicyMigrateStage(&initEngine{r: r, lc: lc, path: path}).plan(ctx)
+	var notOurs *policyMigrationNotOurs
+	switch {
+	case errors.As(err, &notOurs):
+		if notOurs.unread != nil {
+			return false, unwrittenErr(notOurs.unread)
+		}
+		return false, nil
+	case err != nil:
+		return false, unwrittenErr(err)
+	}
+	return m != nil && m.generations != nil, nil
+}
+
+// budgetDBUnread is budgetDBUnadoptedErr's error where the database could not be
+// read, nil where it was read and is not this project's. infra calls a denied
+// read the user's error too, so the type alone does not tell them apart.
+func budgetDBUnread(err error) error {
+	if err == nil {
+		return nil
+	}
+	var refused *infra.UserError
+	if errors.As(err, &refused) && !errors.Is(err, rtdb.ErrPermission) {
+		return nil
+	}
+	return &ExitError{Code: ExitCode(initErr(err)), Err: fmt.Errorf("budget database unreadable: %s", safetext.Clip(oneLine(err.Error()), 88))}
+}
+
+// unwrittenErr is a publish's reason as a command that has written nothing says
+// it: once, and without checkPolicyBytes' advice on a file nobody wrote.
+func unwrittenErr(err error) error {
+	if head, _, cut := strings.Cut(err.Error(), ": check the values it is built from"); cut {
+		return userErr("%s", head)
+	}
+	if strings.Contains(err.Error(), "nothing was written") || strings.Contains(err.Error(), "nothing written") {
+		return err
+	}
+	return fmt.Errorf("nothing was written: %w", err)
+}
+
+// nodeOnlyPoolRefusal is the way out for a pool only the published node holds
+// that lists name: a publish keeps such a pool, so it would list a credential
+// that is gone. It is "" where there is none, or nothing would be published;
+// err is a read that failed, so neither is known.
+func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) (why string, err error) {
+	if policyNodeUnreachable(lc) {
+		return "", nil
+	}
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	if notOurs, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", ""); notOurs != "" {
+		return "", budgetDBUnread(err)
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return "", err
+	}
+	// The publish migrates an older node and keeps its pools, so it is read as
+	// the publish would write it.
+	if found {
+		if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+			return "", err
+		}
+	}
+	node, err := publishedPolicyOf(raw, found)
+	if err != nil {
+		return "", err
+	}
+	removed := removedNames(lc).Pools
+	for _, p := range craftPoolsOf(node) {
+		if _, stated := accountsPoolOf(lc, p.Name); stated || slices.Contains(removed, p.Name) || !slices.Contains(p.Members, name) {
+			continue
+		}
+		words := []string{quoteWord(p.Name)}
+		for _, m := range p.Members {
+			if _, ok := config.CredentialNamed(lc.Credentials, m); !ok {
+				return fmt.Sprintf("pools.%s also lists %s, which this config does not define: run this from the config that does",
+					pluginwire.Printable(p.Name), pluginwire.Printable(m)), nil
+			}
+			words = append(words, quoteWord(m))
+		}
+		if p.Strategy != "" {
+			words = append(words, "--strategy", quoteWord(p.Strategy))
+		}
+		return fmt.Sprintf("pools.%s is published but not in this config: run `fugaro accounts pool add --shared %s` first",
+			pluginwire.Printable(p.Name), strings.Join(words, " ")), nil
+	}
+	return "", nil
+}
