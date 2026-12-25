@@ -128,6 +128,9 @@ func TestUserRmRefusesWhereARosterDecides(t *testing.T) {
 			if !strings.Contains(err.Error(), revoke) {
 				t.Errorf("want %s named: %v", revoke, err)
 			}
+			if got := strings.Contains(err.Error(), "'s IAM by hand"); got != (name != "a roster") {
+				t.Errorf("the way out without a roster is named: %v: %v", got, err)
+			}
 			if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 1 {
 				t.Errorf("a refused rm changed the project's policy: %v", members)
 			}
@@ -137,8 +140,7 @@ func TestUserRmRefusesWhereARosterDecides(t *testing.T) {
 }
 
 // TestRoleChangeRevokesAtOnce: a revoke that leaves a member holding no grant
-// of the roster at all takes their IAM away at once and records the removal,
-// exactly as `user rm` does.
+// of the roster at all takes their IAM away at once and records the removal.
 func TestRoleChangeRevokesAtOnce(t *testing.T) {
 	r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, accesslib.RoleOperator, "project"))
 	userPairAs(t, revokeAdmin)
@@ -181,32 +183,64 @@ func TestOffboardRevokesAtOnce(t *testing.T) {
 	}
 }
 
-// TestPartialRevokeReRunConverges: a first run whose IAM half landed and whose
-// record write could not (the database is unreachable) leaves the grant gone;
-// the same call again finishes the record.
+// TestPartialRevokeReRunConverges: a revoke whose IAM half landed and whose
+// record write was refused leaves the IAM gone and the grant in the node; the
+// same command again finishes both.
 func TestPartialRevokeReRunConverges(t *testing.T) {
-	r := userRigFor(t, []string{revokeMember}, nil)
-	db := gcpfake.NewRTDB(t)
+	r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, accesslib.RoleOperator, "project"))
+	userPairAs(t, revokeAdmin)
 	r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, url := range []string{closedLoopbackURL(t), db.URL} {
-		client, err := newBudgetClient(t.Context(), url, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = memberRevokeAtOnce(t.Context(), lc, client, revokeMember)
-		if (err == nil) != (url == db.URL) {
-			t.Fatalf("the revoke against %s: %v", url, err)
+	for _, denied := range []string{PathRemoved, ""} {
+		db.Deny(denied)
+		out, err := userPairRun(t, "revoke", revokeMember, "operator", "project")
+		if (err != nil) != (denied != "") {
+			t.Fatalf("with writes to %q denied: %v\n%s", denied, err, out)
 		}
 		if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != 0 {
 			t.Errorf("the grant is still bound: %v", members)
 		}
+		if held := len(accessNode(t, db).Grants); held != 0 && denied == "" || held != 1 && denied != "" {
+			t.Errorf("with writes to %q denied the node holds %d grants", denied, held)
+		}
 	}
 	if removed := removedRecord(t, db); len(removed) != 1 || removed[0] != revokeMember {
 		t.Errorf("the re-run did not finish the record: %v", removed)
+	}
+}
+
+// TestAProjectRevokeTakesIAMWhateverElseIsHeld: IAM follows the project role, so
+// revoking it takes the bindings at once although a repository role stays, and
+// revoking a repository role leaves the project role's bindings alone.
+func TestAProjectRevokeTakesIAMWhateverElseIsHeld(t *testing.T) {
+	const repo = "github/acme/api"
+	for _, tc := range []struct {
+		role  accesslib.Role
+		scope string
+		bound int
+	}{
+		{accesslib.RoleOperator, "project", 0},
+		{accesslib.RoleAdmin, "project", 0},
+		{accesslib.RoleViewer, "project", 1},
+		{accesslib.RoleOperator, repo, 1},
+	} {
+		t.Run(string(tc.role)+" at "+tc.scope, func(t *testing.T) {
+			other := repo
+			if tc.scope == repo {
+				other = "project"
+			}
+			r, db := userPairRig(t, userPairLists{}, userStored(t, revokeMember, tc.role, tc.scope), userStored(t, revokeMember, accesslib.RoleOperator, other), userStored(t, revokeAdmin, accesslib.RoleAdmin, "project"))
+			userPairAs(t, revokeAdmin)
+			r.crm.SetPolicy(initProject, gcpfake.Binding{Role: "roles/editor", Members: []string{revokeMember}})
+			if out, err := userPairRun(t, "revoke", revokeMember, string(tc.role), tc.scope); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if members := crmPolicyMembers(t, r.crm.URL, initProject); len(members) != tc.bound {
+				t.Errorf("bound members %v, want %d", members, tc.bound)
+			}
+			if removed := removedRecord(t, db); len(removed) != 1-tc.bound {
+				t.Errorf("recorded removals %v, want %d", removed, 1-tc.bound)
+			}
+		})
 	}
 }
 
