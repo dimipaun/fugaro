@@ -286,10 +286,11 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	// nothing here waits for an answer to either (D1540).
 	accountsRmWarn(cmd, plan, read)
 
-	if err := accountsRmInFlight(cmd.Context(), lc, plan.name); err != nil {
+	if err := accountsRmPublishable(cmd.Context(), cmd, lc, sel.Path, next, plan.name); err != nil {
 		return err
 	}
-	if err := accountsRmPublishable(cmd.Context(), cmd, lc, sel.Path, next, plan); err != nil {
+	// Asked last, since a run that starts after this read is not seen.
+	if err := accountsRmInFlight(cmd.Context(), lc, plan.name); err != nil {
 		return err
 	}
 	// The bundle entry goes first: while the config still lists the account a
@@ -540,20 +541,24 @@ func accountsRmPoolMember(lc *localcfg.Config, name string) (gone []string, kept
 // cannot be undone, so what the publish would say after it is asked first
 // (D5092). A node newer than the file is refused too, since that publish
 // re-seeds the file instead of publishing the removal.
-func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, next []byte, plan accountsRmPlan) error {
+//
+// The pools only the node holds are asked about even where the publish passes:
+// an account with no credentials entry keeps its entry on the node, so the
+// publish would leave such a pool listing it.
+func accountsRmPublishable(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, path string, next []byte, name string) error {
 	newer, err := publishRefusal(ctx, cmd, path, next)
-	if err == nil && !newer {
-		return nil
-	}
-	if plan.typed {
-		if nerr := nodeOnlyPoolRefusal(ctx, lc, plan.name); nerr != nil {
-			return nerr
-		}
-	}
-	if err != nil {
+	why, unread := nodeOnlyPoolRefusal(ctx, lc, name)
+	switch {
+	case why != "":
+		return userErr("nothing was written: %s", why)
+	case err != nil:
 		return err
+	case unread != nil:
+		return unwrittenErr(unread)
+	case newer:
+		return userErr("nothing was written: the published policy is newer than this config: run `fugaro update` first")
 	}
-	return userErr("nothing was written: the published policy is newer than this config: run `fugaro update` first")
+	return nil
 }
 
 // craftsNaming is the crafts whose access names this credential or pool, in

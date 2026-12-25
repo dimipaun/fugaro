@@ -11,8 +11,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // publishRefusal asks the policy stage's own plan about doc, the config a
@@ -37,11 +41,28 @@ func publishRefusal(ctx context.Context, cmd *cobra.Command, path string, doc []
 	var notOurs *policyMigrationNotOurs
 	switch {
 	case errors.As(err, &notOurs):
+		if notOurs.unread != nil {
+			return false, unwrittenErr(notOurs.unread)
+		}
 		return false, nil
 	case err != nil:
 		return false, unwrittenErr(err)
 	}
 	return m != nil && m.generations != nil, nil
+}
+
+// budgetDBUnread is budgetDBUnadoptedErr's error where the database could not be
+// read, nil where it was read and is not this project's. infra calls a denied
+// read the user's error too, so the type alone does not tell them apart.
+func budgetDBUnread(err error) error {
+	if err == nil {
+		return nil
+	}
+	var refused *infra.UserError
+	if errors.As(err, &refused) && !errors.Is(err, rtdb.ErrPermission) {
+		return nil
+	}
+	return &ExitError{Code: ExitCode(initErr(err)), Err: fmt.Errorf("budget database unreadable: %s", safetext.Clip(oneLine(err.Error()), 88))}
 }
 
 // unwrittenErr is a publish's reason as a command that has written nothing says
@@ -58,19 +79,33 @@ func unwrittenErr(err error) error {
 
 // nodeOnlyPoolRefusal is the way out for a pool only the published node holds
 // that lists name: a publish keeps such a pool, so it would list a credential
-// that is gone. nil where there is none, or the node was not read.
-func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) error {
+// that is gone. It is "" where there is none, or nothing would be published;
+// err is a read that failed, so neither is known.
+func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) (why string, err error) {
+	if policyNodeUnreachable(lc) {
+		return "", nil
+	}
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
-		return nil
+		return "", err
+	}
+	if notOurs, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "", ""); notOurs != "" {
+		return "", budgetDBUnread(err)
 	}
 	_, found, raw, err := readPolicyNode(ctx, db, lc)
 	if err != nil {
-		return nil
+		return "", err
+	}
+	// The publish migrates an older node and keeps its pools, so it is read as
+	// the publish would write it.
+	if found {
+		if raw, _, err = projectpolicy.Migrate(raw); err != nil {
+			return "", err
+		}
 	}
 	node, err := publishedPolicyOf(raw, found)
 	if err != nil {
-		return nil
+		return "", err
 	}
 	removed := removedNames(lc).Pools
 	for _, p := range craftPoolsOf(node) {
@@ -80,16 +115,16 @@ func nodeOnlyPoolRefusal(ctx context.Context, lc *localcfg.Config, name string) 
 		words := []string{quoteWord(p.Name)}
 		for _, m := range p.Members {
 			if _, ok := config.CredentialNamed(lc.Credentials, m); !ok {
-				return userErr("nothing was written: pools.%s also lists %s, which this config does not define: run this from the config that does",
-					pluginwire.Printable(p.Name), pluginwire.Printable(m))
+				return fmt.Sprintf("pools.%s also lists %s, which this config does not define: run this from the config that does",
+					pluginwire.Printable(p.Name), pluginwire.Printable(m)), nil
 			}
 			words = append(words, quoteWord(m))
 		}
 		if p.Strategy != "" {
 			words = append(words, "--strategy", quoteWord(p.Strategy))
 		}
-		return userErr("nothing was written: pools.%s is published but not in this config: run `fugaro accounts pool add --shared %s` first",
-			pluginwire.Printable(p.Name), strings.Join(words, " "))
+		return fmt.Sprintf("pools.%s is published but not in this config: run `fugaro accounts pool add --shared %s` first",
+			pluginwire.Printable(p.Name), strings.Join(words, " ")), nil
 	}
-	return nil
+	return "", nil
 }

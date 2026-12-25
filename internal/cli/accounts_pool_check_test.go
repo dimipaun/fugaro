@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -135,6 +136,18 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 				}))
 			},
 			want: []string{"the published policy is newer than this config: run `fugaro update` first"}},
+		{name: "the database's mark cannot be read", local: poolCheckRouted,
+			world: func(t *testing.T, r *addRig) { r.db.DenyRead(budget.PathMark) },
+			want:  []string{"budget database unreadable: "}},
+		{name: "a refused publish is said before a live run", local: poolCheckRouted,
+			world: func(t *testing.T, r *addRig) { accountsRmSeedRun(t, r, "run-1", "team-a") },
+			want:  []string{`the source names the pool "paid"`}},
+		{name: "an account with no credentials entry, in a pool only the node holds", local: poolCheckLocal,
+			world: func(t *testing.T, r *addRig) {
+				poolCheckUntype(t, r)
+				poolCheckNodePool(t, r, nil, "team-a", "team-b")
+			},
+			want: []string{"pools.theirs also lists team-a, which this config does not define: run this from the config that does"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			typed(t)
@@ -190,6 +203,30 @@ func TestAccountsRmDeletesNothingThePublishWouldRefuse(t *testing.T) {
 	}
 }
 
+// TestAccountsRmPassesAForeignDatabase: nothing is published into a database
+// that is not this project's, so what its node holds refuses no removal.
+func TestAccountsRmPassesAForeignDatabase(t *testing.T) {
+	for name, world := range map[string]func(*testing.T, *addRig){"typed": nil, "no credentials entry": poolCheckUntype} {
+		t.Run(name, func(t *testing.T) {
+			typed(t)
+			r := newAddRigWith(t, poolCheckLocal)
+			r.add(t, "team-a")
+			if world != nil {
+				world(t, r)
+			}
+			poolCheckNodePool(t, r, nil, "team-a", "team-b")
+			r.db.Set(budget.PathMark, birchMark())
+
+			if out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--no-apply"); err != nil {
+				t.Fatalf("the removal was refused: %v\n%s%s", err, out, errOut)
+			}
+			if got := r.sm.Deleted(); len(got) != 1 {
+				t.Errorf("the secret deletes were %v, want the account's own", got)
+			}
+		})
+	}
+}
+
 // TestAccountsRmPrintsACommandThatWorks: the way out the refusal names for a
 // pool only the node holds is run as printed, and the removal then goes.
 func TestAccountsRmPrintsACommandThatWorks(t *testing.T) {
@@ -237,6 +274,20 @@ func TestAccountsRmFinishesASavedDrop(t *testing.T) {
 func poolCheckDrop(t *testing.T, r *addRig, pool string, members ...string) {
 	t.Helper()
 	next, err := yamledit.UpsertSeqItemListByKey([]byte(readFileString(t, r.cfg)), []string{"pools"}, "name", pool, "members", members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(r.cfg, next); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// poolCheckUntype saves team-a declared with no credentials entry, which no
+// pool of this config can then list.
+func poolCheckUntype(t *testing.T, r *addRig) {
+	t.Helper()
+	poolCheckDrop(t, r, "paid", "team-b")
+	next, err := yamledit.RemoveSeqItemByKeyWithOptions([]byte(readFileString(t, r.cfg)), []string{"credentials"}, "name", "team-a", yamledit.RemoveOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -207,12 +207,18 @@ func policyNodeUnreachable(lc *localcfg.Config) bool {
 // nothing to do with that database, exactly as the rules stage's skip is not a
 // refusal.
 //
-// It is a type and not a plain error so a caller cannot mistake it for a read
-// that failed (the two are the only two things this function returns): a failed
-// read is the run's error, and this is a state the operator resolves with the
-// sentence the refusal carries — Check's own words, or the command the config's
-// half names.
-type policyMigrationNotOurs struct{ reason string }
+// It is a type and not a plain error so a caller cannot mistake it for a failed
+// read of the node, which is the run's error: this is a state the operator
+// resolves with the sentence the refusal carries — Check's own words, or the
+// command the config's half names.
+//
+// unread is set where the predicate had no answer because the database could not
+// be read. The stage skips on that too, since the run has other work; a caller
+// about to delete something may not take it for "not ours".
+type policyMigrationNotOurs struct {
+	reason string
+	unread error
+}
 
 func (e *policyMigrationNotOurs) Error() string { return e.reason }
 
@@ -259,8 +265,8 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	if err != nil {
 		return nil, false, err
 	}
-	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this stage migrates no policy there", selfCommand()+" update"); why != "" {
-		return nil, false, &policyMigrationNotOurs{reason: why}
+	if why, err := budgetDBUnadoptedErr(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), "this stage migrates no policy there", selfCommand()+" update"); why != "" {
+		return nil, false, &policyMigrationNotOurs{reason: why, unread: budgetDBUnread(err)}
 	}
 	etag, found, raw, err := readPolicyNode(ctx, db, lc)
 	if err != nil {
