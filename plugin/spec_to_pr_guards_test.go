@@ -25,6 +25,8 @@ func TestSpecToPRKeepsItsGuards(t *testing.T) {
 		{reviewPath, "A round of fixes adds no scope: a finding that needs a new behaviour or a product decision is reported to the user, not fixed."},
 		{reviewPath, "Stop when a round returns no Wrong, Missing or Unordered finding, or after round three."},
 		{reviewPath, "Do not start a fourth round."},
+		{specToPRPlanPath, "a line that decides nothing and names no open decision"},
+		{specToPRPlanPath, "so is a name neither the repository nor a task defines"},
 	} {
 		if !strings.Contains(readRepoFile(t, g.path), g.text) {
 			t.Errorf("%s no longer says %q", g.path, g.text)
