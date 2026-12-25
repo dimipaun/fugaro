@@ -79,10 +79,10 @@ import (
 // and a run I1 drives cannot disagree about which repository or which account
 // they are.
 const (
-	// pauseRunID is the run the chain starts at, and pauseResumeID the run the
-	// orchestrator starts to continue it.
-	pauseRunID    = "20261130-120000-9a11"
-	pauseResumeID = "20261130-130000-9a22"
+	// pauseRecordedRunID and pauseRecordedResumeID are what the recorded
+	// documents call this test's two runs.
+	pauseRecordedRunID    = "20261130-120000-9a11"
+	pauseRecordedResumeID = "20261130-130000-9a22"
 	// pauseOrchestrator is the installation's resident orchestrator: the service
 	// account class whose grant is the only one a `resumes` may travel on
 	// (D3186, D3189). Its presence in the roster is what makes the service
@@ -114,6 +114,14 @@ const (
 	// LM18. It is well under the service's ceiling (identityMaxRuntime) and past
 	// every instant this fixture's clock advances to while a run is live.
 	pauseTicketRuntime = 6 * time.Hour
+)
+
+// pauseRunID is the run the chain starts at, and pauseResumeID the run the
+// orchestrator starts to continue it. Minted now: the service refuses a run ID
+// past credsvc's maxRunDays.
+var (
+	pauseRunID    = computeRunID(time.Now().Add(-time.Hour), "9a11")
+	pauseResumeID = computeRunID(time.Now(), "9a22")
 )
 
 // pauseWorld is I1's migrated installation with the two things a hermetic run
@@ -1124,6 +1132,8 @@ var pauseFixtureInstant = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 // flag a difference is a failure naming the flag.
 func pauseFixture(t *testing.T, name string, got []byte) {
 	t.Helper()
+	got = bytes.ReplaceAll(got, []byte(pauseRunID), []byte(pauseRecordedRunID))
+	got = bytes.ReplaceAll(got, []byte(pauseResumeID), []byte(pauseRecordedResumeID))
 	path := filepath.Join(pauseFixtureDir, name)
 	if *updatePauseFixtures {
 		if err := os.MkdirAll(pauseFixtureDir, 0o755); err != nil {
