@@ -119,23 +119,27 @@ func workflowImagesForPublish(lc *localcfg.Config, published projectpolicy.Workf
 // (behind). An entry that config never held is another machine's own and stays.
 // A read that fails changes nothing.
 //
-// A written empty map takes every entry away, unless the node has moved since
-// the file was written from it (behind); the line returned says what it left.
+// A written empty map takes every entry away but one another machine added to
+// the project config since; from a file older than the node (behind), only the
+// entries the file was written with. The line returned says what was left.
 func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Config, node projectpolicy.WorkflowImages, behind bool) (left string) {
 	own := lc.WorkflowImages
 	if own != nil && len(own) == 0 {
 		lc.WorkflowImages = nil
-		if !behind {
-			for key, entry := range node {
-				lc.DropWorkflowImage(key, entry)
-			}
-			return ""
-		}
 		defer func() {
 			if n := len(lc.WorkflowImagesEffective(node)); n > 0 {
 				left = fmt.Sprintf("workflow_images: {} left %d entries: another machine published since; to clear them, add it back and run %s update", n, selfCommand())
 			}
 		}()
+		if !behind {
+			_, base, now, _ := workflowImageDocuments(ctx, path)
+			for key, entry := range node {
+				if now[key] == "" || now[key] == base[key] {
+					lc.DropWorkflowImage(key, entry)
+				}
+			}
+			return ""
+		}
 	}
 	if len(own) == 0 && len(node) == 0 {
 		return ""
@@ -144,9 +148,14 @@ func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Co
 	if !ok {
 		return ""
 	}
+	unnamed := 0
 	for key, entry := range node {
-		if own[key] == "" && file[key] == "" && base[key] == entry {
+		switch {
+		case own[key] != "" || file[key] != "":
+		case base[key] == entry:
 			lc.DropWorkflowImage(key, entry)
+		case now[key] == "":
+			unnamed++
 		}
 	}
 	for key, entry := range own {
@@ -163,7 +172,20 @@ func dropRemovedWorkflowImages(ctx context.Context, path string, lc *localcfg.Co
 			lc.TakeWorkflowImage(key, theirs)
 		}
 	}
+	if unnamed > 0 {
+		return keptWorkflowImagesLine(unnamed, "the project config")
+	}
 	return ""
+}
+
+// keptWorkflowImagesLine says how many published entries where does not name, and
+// how to remove one: only a person's update can, so an agent's session is told no way.
+func keptWorkflowImagesLine(n int, where string) string {
+	line := fmt.Sprintf("workflow_images: kept %d not in %s", n, where)
+	if agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
+		return line
+	}
+	return line + fmt.Sprintf("; to remove one, add it, run %s update, delete it, run it again", selfCommand())
 }
 
 // workflowImageDocuments is workflow_images in the file at path, in the project
@@ -197,7 +219,10 @@ func workflowImageDocuments(ctx context.Context, path string) (own, base, now ma
 	}
 	base, okBase := images(data)
 	now, okNow := images(s.project.theirs)
-	return file.WorkflowImages, base, now, okBase && okNow
+	if !okBase || !okNow {
+		return nil, nil, nil, false
+	}
+	return file.WorkflowImages, base, now, true
 }
 
 // workflowImagesBehind is the map a file behind the node may publish: the node
@@ -218,7 +243,7 @@ func workflowImagesBehind(lc *localcfg.Config, node projectpolicy.WorkflowImages
 // person wrote it, and the node differ.
 func workflowImagesLines(own map[string]string, old, pol *projectpolicy.Policy) (lines []string) {
 	if own != nil && len(own) == 0 {
-		return []string{"workflow_images: {} clears the published map at every publish while it is in this config; run " + selfCommand() + " update to drop it"}
+		return []string{"workflow_images: {} clears published entries at every publish while it is in this config; run " + selfCommand() + " update to drop it"}
 	}
 	for _, key := range slices.Sorted(maps.Keys(own)) {
 		var was string
@@ -239,7 +264,7 @@ func workflowImagesLines(own map[string]string, old, pol *projectpolicy.Policy) 
 		}
 	}
 	if len(own) > 0 && kept > 0 {
-		lines = append(lines, fmt.Sprintf("workflow_images: kept entries this config does not name (%[1]d); to remove one, add its line, run %[2]s update, delete it, run %[2]s update", kept, selfCommand()))
+		lines = append(lines, keptWorkflowImagesLine(kept, "this config"))
 	}
 	return lines
 }

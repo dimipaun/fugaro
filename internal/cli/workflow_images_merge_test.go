@@ -5,11 +5,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -241,7 +243,7 @@ func TestPublishKeepsAnotherMachinesKeys(t *testing.T) {
 			w.own(t, map[string]string{ownImageKey: "base"})
 			out := w.run(t, strings.Fields(door)...)
 			w.wantNode(t, map[string]string{mateImageKey: "base", ownImageKey: "base"})
-			const kept = "workflow_images: kept entries this config does not name (1); to remove one, add its line, run fugaro update, delete it, run fugaro update"
+			const kept = "workflow_images: kept 1 not in this config; to remove one, add it, run fugaro update, delete it, run it again"
 			if door != "update" && !strings.Contains(out, kept+"\n") {
 				t.Errorf("the publish does not say what it kept:\n%s", out)
 			}
@@ -467,20 +469,115 @@ func TestPublishRetryJudgesTheEntryAgain(t *testing.T) {
 	w.wantNode(t, changed)
 }
 
-// TestEmptyMapBehindClearsNothing: another machine published since this config
-// was written, so update leaves its entries and says how to clear them.
-func TestEmptyMapBehindClearsNothing(t *testing.T) {
-	published := map[string]string{ownImageKey: "base", mateImageKey: "base"}
-	w := newImagesWorld(t, published)
-	w.own(t, map[string]string{})
-	w.record(t, generationOld)
-	out := w.converge(t, published)
-	const left = "workflow_images: {} left 2 entries: another machine published since; to clear them, add it back and run fugaro update"
-	if !strings.Contains(out+updateLogs(t), left) {
-		t.Errorf("update does not say what it left:\n%s", out)
+// TestEmptyMapBehindKeepsWhatWasPublishedSince: update takes away what this
+// config was written with, leaves what another machine published since, and says
+// how to clear that. With no project config nothing tells the two apart.
+func TestEmptyMapBehindKeepsWhatWasPublishedSince(t *testing.T) {
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	for name, tc := range map[string]struct {
+		share bool
+		want  map[string]string
+	}{
+		"with a project config": {true, map[string]string{mateImageKey: "base"}},
+		"without one":           {false, both},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newImagesWorld(t, both)
+			w.own(t, map[string]string{ownImageKey: "base"})
+			if tc.share {
+				w.shareDocument(t)
+			}
+			w.own(t, map[string]string{})
+			w.record(t, generationOld)
+			out := w.converge(t, tc.want)
+			left := fmt.Sprintf("workflow_images: {} left %d entries: another machine published since; to clear them, add it back and run fugaro update", len(tc.want))
+			if !strings.Contains(out, left) {
+				t.Errorf("update does not say what it left:\n%s", out)
+			}
+			w.own(t, map[string]string{})
+			w.converge(t, nil)
+		})
 	}
-	w.own(t, map[string]string{})
-	w.converge(t, nil)
+}
+
+// TestUpdateMergesAMapThisConfigEmptied: this config's map ends empty while
+// another machine changed the project config's; the entries merge one by one.
+func TestUpdateMergesAMapThisConfigEmptied(t *testing.T) {
+	own, mate := map[string]string{ownImageKey: "base"}, map[string]string{mateImageKey: "base"}
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	for name, tc := range map[string]struct {
+		file, published map[string]string
+	}{
+		"its one entry was replaced elsewhere": {own, mate},
+		"{} here, an entry added elsewhere":    {map[string]string{}, both},
+		"its line deleted, an entry added":     {nil, both},
+	} {
+		for _, gen := range []string{"recorded", "behind", "absent"} {
+			t.Run(name+" "+gen, func(t *testing.T) {
+				w := newImagesWorld(t, own)
+				w.own(t, own)
+				b := w.shareDocument(t)
+				moveDocument(t, b, func(data []byte) ([]byte, error) {
+					data, err := yamledit.RemoveKey(data, []string{"workflow_images"})
+					if err != nil {
+						return nil, err
+					}
+					data = append(data, "workflow_images:\n"...)
+					for _, k := range slices.Sorted(maps.Keys(tc.published)) {
+						data = append(data, "  "+k+": "+tc.published[k]+"\n"...)
+					}
+					return data, nil
+				})
+				w.publish(t, tc.published)
+				w.own(t, tc.file)
+				w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig), "behind": generationOld}[gen])
+				w.converge(t, mate)
+				if data, _, err := b.Read(context.Background(), infra.ProjectConfigObject); err != nil || !strings.Contains(string(data), mateImageKey) || strings.Contains(string(data), ownImageKey) {
+					t.Errorf("the project config does not hold the other machine's entry alone (%v):\n%s", err, data)
+				}
+			})
+		}
+	}
+}
+
+// TestUpdateAddsToAMapAnotherMachineEmptied is the same merge the other way.
+func TestUpdateAddsToAMapAnotherMachineEmptied(t *testing.T) {
+	mate := map[string]string{mateImageKey: "base"}
+	w := newImagesWorld(t, mate)
+	w.own(t, mate)
+	b := w.shareDocument(t)
+	moveDocument(t, b, func(data []byte) ([]byte, error) { return yamledit.RemoveKey(data, []string{"workflow_images"}) })
+	w.publish(t, nil)
+	w.own(t, map[string]string{mateImageKey: "base", ownImageKey: "base"})
+	w.converge(t, map[string]string{ownImageKey: "base"})
+}
+
+// TestAgentPublishKeepsAnEntryTheFileNames: the project config a coding agent's
+// session publishes from lost an entry this machine's file still names.
+func TestAgentPublishKeepsAnEntryTheFileNames(t *testing.T) {
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	w := newImagesWorld(t, both)
+	w.own(t, both)
+	b := w.shareDocument(t)
+	moveDocument(t, b, func(data []byte) ([]byte, error) {
+		return yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	})
+	t.Setenv("CLAUDECODE", "1")
+	w.run(t, "project", "policy", "publish")
+	w.wantNode(t, both)
+}
+
+// TestUpdateChecksTheImagesOtherMachinesMapped: the job switch counts the merged
+// map and names an unbuilt image whichever machine mapped it.
+func TestUpdateChecksTheImagesOtherMachinesMapped(t *testing.T) {
+	w := newImagesWorld(t, map[string]string{ownImageKey: "base", mateImageKey: "unbuilt"})
+	w.own(t, map[string]string{ownImageKey: "base"})
+	out := w.run(t, "update") + updateLogs(t)
+	for _, want := range []string{"(2 mapped entries)", "the image of unbuilt is not built yet"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("update does not say %q:\n%s", want, out)
+		}
+	}
 }
 
 // TestSeedReposKeepsTheKeysItEnrols: the old allow-list does not judge the keys
@@ -512,7 +609,7 @@ func TestPublishedEmptyMapIsFinishedByUpdate(t *testing.T) {
 	b := w.shareDocument(t)
 	w.own(t, map[string]string{})
 	out := w.run(t, "project", "policy", "publish")
-	const line = "workflow_images: {} clears the published map at every publish while it is in this config; run fugaro update to drop it"
+	const line = "workflow_images: {} clears published entries at every publish while it is in this config; run fugaro update to drop it"
 	if !strings.Contains(out, line+"\n") {
 		t.Errorf("the publish does not say the {} stays:\n%s", out)
 	}
@@ -588,6 +685,76 @@ func TestKeptEntryRemovalAsTheLineSays(t *testing.T) {
 			w.run(t, "update")
 			w.own(t, own)
 			w.converge(t, own)
+		})
+	}
+}
+
+// lostWorld is both machines' map published by one update, then a project config
+// that lost mate: another machine's interrupted update, or its rollback. This
+// config neither names mate nor was written from a project config that did.
+func lostWorld(t *testing.T) *imagesWorld {
+	t.Helper()
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	own := map[string]string{ownImageKey: "base"}
+	w := newImagesWorld(t, both)
+	w.own(t, both)
+	b := w.shareDocument(t)
+	w.run(t, "update")
+	lost := moveDocument(t, b, func(data []byte) ([]byte, error) {
+		return yamledit.RemoveKey(data, []string{"workflow_images", mateImageKey})
+	})
+	w.own(t, own)
+	w.edit(t, func(data []byte) ([]byte, error) {
+		return yamledit.SetScalar(data, []string{"project_config_generation"}, strconv.FormatInt(lost, 10))
+	})
+	return w
+}
+
+// TestUpdateNamesAnEntryTheProjectConfigLost: an interrupted removal keeps the
+// entry on the node, and the way update names takes it out.
+func TestUpdateNamesAnEntryTheProjectConfigLost(t *testing.T) {
+	const line = "workflow_images: kept 1 not in the project config"
+	const how = "; to remove one, add it, run fugaro update, delete it, run it again"
+	both := map[string]string{ownImageKey: "base", mateImageKey: "base"}
+	own := map[string]string{ownImageKey: "base"}
+	for _, gen := range []string{"recorded", "behind", "absent"} {
+		t.Run(gen, func(t *testing.T) {
+			w := lostWorld(t)
+			w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig), "behind": generationOld}[gen])
+			out := w.converge(t, both)
+			if !strings.Contains(out, line+how) {
+				t.Errorf("update does not say what it kept:\n%s", out)
+			}
+			t.Setenv("CLAUDECODE", "1")
+			if out := w.run(t, "update"); !strings.Contains(out, line) || strings.Contains(out, how) {
+				t.Errorf("an agent's update names a way it cannot take:\n%s", out)
+			}
+			t.Setenv("CLAUDECODE", "")
+			w.own(t, both)
+			w.converge(t, both)
+			w.own(t, own)
+			if out := w.converge(t, own); strings.Contains(out, "workflow_images: kept") {
+				t.Errorf("update says it kept what it removed:\n%s", out)
+			}
+		})
+	}
+}
+
+// TestUpdateNamesAPublishedValueItReplaces: the change reached the node alone and
+// this file is not behind it, so this file wins and update says over what.
+func TestUpdateNamesAPublishedValueItReplaces(t *testing.T) {
+	for _, gen := range []string{"recorded", "absent"} {
+		t.Run(gen, func(t *testing.T) {
+			base := map[string]string{mateImageKey: "base"}
+			w := newImagesWorld(t, base)
+			w.own(t, base)
+			w.shareDocument(t)
+			w.publish(t, map[string]string{mateImageKey: "team"})
+			w.record(t, map[string]string{"recorded": nodeEtagOf(t, w.convergeRig)}[gen])
+			out := w.converge(t, base)
+			if want := "workflow_images[" + mateImageKey + "]: this config's base replaces the published team\n"; !strings.Contains(out, want) {
+				t.Errorf("update does not name the value it replaces:\n%s", out)
+			}
 		})
 	}
 }

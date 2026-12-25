@@ -198,15 +198,19 @@ file is older than the node. An entry leaves the node when its line is deleted f
 file (judged against the project config the file was last written from, so an entry
 another machine changed since stays), when its repository is no longer enrolled, or
 all at once with `workflow_images: {}`. `fugaro update` carries the `{}` out and
-drops it from the file; from a file older than the node it takes nothing away and
-says so. After `fugaro project policy publish` the `{}` stays in the file and
-clears the map at every publish until `fugaro update` drops it.
+drops it from the file, but keeps what another machine added to the project config
+since. From a file older than the node, it removes only the entries the file was
+written with, or nothing where there is no project config to compare with. It says
+how many entries it left. After `fugaro project policy publish` the `{}` stays in
+the file and clears entries at every publish until `fugaro update` drops it.
 
 Remove an entry with `fugaro update`, not `fugaro project policy publish` alone:
 only `update` also takes it out of the project config, from which another machine
-could publish it again. An entry the node holds and this file does not name is
-removed by adding its line, running `fugaro update`, deleting the line and running
-`fugaro update` again.
+could publish it again. An update that was interrupted, or `fugaro config rollback`
+past the generation that added an entry, takes it out of the project config alone:
+the node keeps it and `fugaro update` says so. An entry the node holds and this file
+does not name is removed by adding its line, running `fugaro update`, deleting the
+line and running `fugaro update` again, outside a coding agent's session.
 
 A member a single file edit cannot re-seed is refused **by name** rather than
 skipped: a value the node leaves out, which the file would have to drop, a

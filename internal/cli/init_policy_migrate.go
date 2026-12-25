@@ -354,7 +354,9 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	m.node = old
 	behind := configPath != "" && lc.PolicyGeneration != "" && lc.PolicyGeneration != etag
-	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind); line != "" {
+	// The kept-entries line is settleWorkflowImages' to say; only {} is said here.
+	cleared := lc.WorkflowImages != nil && len(lc.WorkflowImages) == 0
+	if line := dropRemovedWorkflowImages(ctx, configPath, lc, old.WorkflowImages, behind); cleared && line != "" {
 		m.dropped = append(m.dropped, line)
 	}
 	if behind {
