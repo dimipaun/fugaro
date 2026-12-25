@@ -1298,7 +1298,7 @@ probe account carries predefined grants only).
 | 1700 | **A run reads the repository's full CI with a token that holds only `actions: read`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1700**, U1): after the release carrying test selection and `fugaro update`, with the App's Actions permission accepted and one full CI run uploaded, a run counts that CI run into the test registry | See "Check 1700" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1701 | **A run's storage token folds and deletes test history under `cache2/<repo>/_tests/`** ([`docs/test-selector/`](test-selector/implementation-plan.md), its **Check 1701**, U2): after Check 1700, a second run folds what the first left pending and deletes it | See "Check 1701" below; **you** run it, at your own terminal, on a sandbox installation, **never `belong`, `edge-devel-dimi` or `edgeappinc`**; **no agent runs any step of it** | One paid run. **OWNER-RUN, NOT RUN.** |
 | 1710 | **A teammate with no local config stores and lists their own token** ([`docs/issue-6668/`](issue-6668/implementation-plan.md), its **Check 1710**, U1): after the release carrying it, `accounts add` and `accounts pool ls` work from a checkout alone | See "Check 1710" below; **you** or a teammate run it, at your own terminal, on project `sandbox`, **never `belong`**; **no script**, and **no agent runs any step of it** | No run. One Claude token. **OWNER-RUN, NOT RUN.** |
-| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
+| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN. WAIVED 2026-12-24.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
@@ -24252,7 +24252,7 @@ bash scripts/live-checks/check-760-runs-ls-speed.sh --installation <installation
 
 ## Check 790: the upgrade that gives an installation its budget database, watched across a run already in flight (an installation at the previous release, never `belong`; run by you; NOT RUN)
 
-**RUN 2026-11-29: PASSED**, exit 0, every row (premise, unpriced, mode-off, restore). Written by task **AB14** of
+**NOT RUN.** Written by task **AB14** of
 [always-a-budget/implementation-plan.md](always-a-budget/implementation-plan.md), its "### AB14: the live
 checks, as scripts" and its "Checks 790 and 791"; the two questions it answers are **U1** and
 **U2** of [always-a-budget/reconciliation.md](always-a-budget/reconciliation.md) §7, and the behaviour it reads
@@ -29422,7 +29422,9 @@ It refuses a repository that is not version 2, names it does not find in `fugaro
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check-1300-build-shards_test.sh`, run by `go test ./scripts`.
 
-## Check 1200: the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you; NOT RUN)
+## Check 1200: WAIVED by the owner (2026-12-24) — the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you)
+
+**WAIVED.** The owner waived it on 2026-12-24, with the image rehearsal its spec also listed: the 0.41.x upgrade it reads is long past. `TestUpdateOriginCheckUsesTheRepoBaseBranch` covers the base-branch read. Nothing was run.
 
 **Check 1200** is [`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md) (tasks **T1** to **T5**; #5495, #5496, #5497, #5499). It is **owner-run**, after 0.41.2, `brew upgrade` and one `fugaro update`, and **NOT RUN**.
 
@@ -29456,7 +29458,7 @@ echo "Check 1200 ready"
 
 **Restore.** `rm -f /tmp/check1200.txt`. Nothing else was written.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1210: a service in a fenced verify starts as the run user (a repository whose catalog entry lists `postgres` in `services`, never `belong`; run by you; NOT RUN)
 
@@ -30244,9 +30246,9 @@ gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
-## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; NOT RUN)
+## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
 
-**NOT RUN.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
 
 ```bash
 # === Check 1380: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
@@ -30265,7 +30267,21 @@ echo "Check 1380 ready"
 
 **Restore.** Nothing to undo: the update is the change this check makes.
 
-**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** `update` changed nothing (43 steps unchanged) and `cmp` printed
+nothing. `sandbox.local.yaml` holds the generation records and no `user`; `sandbox.yaml` has no `user` either. No `user` is set on this installation, so step 3's `user` does not apply, and the failure it guards against (`user` left in `sandbox.yaml`) does not occur. 10
+backups.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
+
+## Check 1381: the repo settings live under their own names (the `sandbox` installation; run by you; **RUN 2026-12-24: PASS**)
+
+**RUN 2026-12-24: PASS.** [`docs/one-project-file/`](one-project-file/implementation-plan.md), its **Check 1381**.
+**Owner-run**. After `fugaro update`, `~/.config/fugaro/projects/sandbox.repos.yaml` exists and `sandbox.layer.yaml`
+does not; `gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` is listed and `project-layer.yaml` matches no object.
+
+**RUN 2026-12-24 (owner, 0.48.0, `sandbox`): PASS.** All four read as written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT.**
 
 ## Check 1460: an engine's coder effort reaches the implement stage and the record (the sandbox installation, never `belong`; run by you; NOT RUN)
 
@@ -30866,3 +30882,14 @@ rm -r "$HOME/check1710"
 ```
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1190: WAIVED by the owner (2026-12-24) — an account token outside the bundle is copied by `update` (`docs/account-token-bundle`)
+
+**WAIVED.** The owner waived it on 2026-12-24: it needs a token still missing from the bundle, which installations
+updated since are unlikely to have (not checked). `TestCopyAccountTokenAbsentIsCopied` and
+`TestDoctorAccountInBundleAbsentFails` cover it. Nothing was run.
+
+## Check 1230: WAIVED by the owner (2026-12-24) — `update` strips `allow_data_to` once (`docs/retire-allow-data-to`)
+
+**WAIVED.** The owner waived it on 2026-12-24: on an updated installation the one-time line it reads can no longer print. The cover is weak:
+`TestModelsProviderSetHasNoAllowDataTo` holds only that the setting is gone from `models provider set`. Nothing was run.
