@@ -27,7 +27,7 @@ It reports ranked findings, each with its location in the documents and its evid
 | Missing | A spec requirement with no plan part, a decision with no consequence in the plan, or a file a task's change forces an edit in that its Files leaves out |
 | Unordered | A task needs something a later task builds, or a level holds two writers of one file, or a contract waits on one of the sides it separates |
 | Untestable | A task with no acceptance line or no runnable verification |
-| Ambiguous | A task a run would have to guess at: a line that decides nothing, a name neither the repository nor a task defines, or one two tasks spell differently |
+| Ambiguous | A task a run would have to guess at: a line that decides nothing and names no open decision, a name neither the repository nor a task defines, or one two tasks spell differently |
 | Unasked | A task, flag, configuration key or abstraction that traces to none of the sources above |
 | Convention | The plan violates a rules file or a ruling of the user |
 
@@ -44,4 +44,4 @@ Verify each reported finding yourself before acting: a reviewer is wrong sometim
 
 ## Exit
 
-Stop when a round returns no Wrong, Missing or Unordered finding, or after round three. The exit rule decides only whether another round runs: a confirmed finding in any bucket is fixed in the round that reports it. Whatever is still open goes in the pull request description under **Open items**. Do not start a fourth round.
+Stop when a round returns no Wrong, Missing or Unordered finding, or after round three. The exit rule decides only whether another round runs: a confirmed finding in any bucket is handled as "Then fix" says in the round that reports it. Whatever is still open goes in the pull request description under **Open items**. Do not start a fourth round.
