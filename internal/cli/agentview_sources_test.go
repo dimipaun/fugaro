@@ -173,6 +173,7 @@ var loaderReadAllow = map[string]string{
 	"init_policy_migrate.go:defaultCatalogEntryAfterMove": "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_policy_migrate.go:writeLocalImageMap":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_policy_publish.go:policyConfigPath":             "finds the file's path by name only",
+	"init_policy_publish.go:workflowImageDocuments":       "the file as a person left it: its recorded generation, and the entries it still names, which only hold a removal back; no value of it is published",
 	"init_repo_stage.go:noteLocalWrite":                   "compares the file before and after a write just made, for the stage's summary line; steers nothing",
 	"init_stages.go:writeRecordedLocations":               "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"models_add.go:runModelsAdd":                          "validates bytes it is about to write, or just wrote; steers nothing",
@@ -233,7 +234,8 @@ func TestConfigReadsGoThroughTheSeam(t *testing.T) {
 	found := funcCalls(t, func(c *ast.CallExpr) string {
 		p, n := selectorName(c)
 		raw := p == "os" && (n == "ReadFile" || n == "WriteFile" || n == "Remove") ||
-			p == "" && (n == "writeFileAtomic" || n == "writeFileAtomicGuarded")
+			p == "" && (n == "writeFileAtomic" || n == "writeFileAtomicGuarded" ||
+				n == "writeStrippedLayer") // writeFileAtomic behind a test's seam
 		if !raw || len(c.Args) == 0 {
 			return ""
 		}

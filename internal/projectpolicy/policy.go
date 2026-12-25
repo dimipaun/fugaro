@@ -1002,8 +1002,8 @@ type Policy struct {
 	// the same in a decoded policy — a misspelt per_run_usdc leaves the cap
 	// unset and the run then reports no ceiling where the owner set one. The
 	// runner logs them (it must keep going: they may be a newer Fugaro's, and
-	// it enforces every value it does understand); the CLI refuses them,
-	// because the operator is the one who can fix them.
+	// it enforces every value it does understand); the CLI names them and goes
+	// on, and a publish keeps them.
 	UnknownKeys []string `json:"-"`
 }
 
