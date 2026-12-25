@@ -48,6 +48,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
+| engines-one-home | 8/8 | owner Check 1730 after the 0.50.0 release (docs/engines-one-home); on `integration/0.50.0`, not yet on `main`; decisions D5090–D5103 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
@@ -143,7 +144,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | State |
 | --- | --- |
-| engines-one-home | 7/8 merged on `integration/0.50.0` (T1 #6805, T2 #6802, T3 #6812, T4 #6813, T5 #6801, T6 #6806, CK1 #6804); E1 in progress; owner-run Check 1730 after the release; docs/engines-one-home |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
