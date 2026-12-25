@@ -143,7 +143,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | State |
 | --- | --- |
-| engines-one-home | 6/8 merged on `integration/0.50.0` (T1 #6805, T2 #6802, T4 #6813, T5 #6801, T6 #6806, CK1 #6804); T3 (#6812) in review, E1 after it; do not cut 0.50.0 without T3; owner-run Check 1730 after the release; docs/engines-one-home |
+| engines-one-home | 7/8 merged on `integration/0.50.0` (T1 #6805, T2 #6802, T3 #6812, T4 #6813, T5 #6801, T6 #6806, CK1 #6804); E1 in progress; owner-run Check 1730 after the release; docs/engines-one-home |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | update-progress | 0/9 merged; plan written 2026-12-24 (#6661), no task approved, not launched; docs/update-progress |
