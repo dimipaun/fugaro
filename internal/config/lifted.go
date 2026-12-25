@@ -59,7 +59,8 @@ type LiftedKey struct {
 	// Home is where the project states the key now: a project layer path under
 	// the layer file's own defaults: block ("defaults.agent.models.coder"), or,
 	// for the two keys a repository may not state at all, the block of the
-	// layer's own ("ab.repos.<owner/name>"). <owner/name> stands for the
+	// layer's own ("ab.repos.<owner/name>"), or, for the two retired grades,
+	// the local config's own key ("engines"). <owner/name> stands for the
 	// repository the value is about, which this list, read for a document and
 	// not for a repository, cannot name.
 	Home string
@@ -93,13 +94,13 @@ var LiftedKeys = []LiftedKey{
 	liftedModel("agent.models.vision"),
 	{
 		Key:  "model_grades.strong.model",
-		Home: "defaults.engines",
-		Why:  "model_grades.strong.model is retired: remove it from fugaro.yaml; give an engine a strength in defaults.engines with `fugaro engines set --strength`.",
+		Home: "engines",
+		Why:  "model_grades.strong.model is retired: remove it from fugaro.yaml; give an engine a strength with `fugaro engines set --strength`.",
 	},
 	{
 		Key:  "model_grades.strongest.model",
-		Home: "defaults.engines",
-		Why:  "model_grades.strongest.model is retired: remove it from fugaro.yaml; give an engine a strength in defaults.engines with `fugaro engines set --strength`.",
+		Home: "engines",
+		Why:  "model_grades.strongest.model is retired: remove it from fugaro.yaml; give an engine a strength with `fugaro engines set --strength`.",
 	},
 	{
 		Key:  "rigor.areas",

@@ -108,6 +108,9 @@ func TestRunEngineUnknownIsRefusedNamingTheList(t *testing.T) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
 	}
+	if e := unknownEngineErr("nope", nil, true).Error(); !strings.Contains(e, "fugaro engines set") || strings.Contains(e, "project layer") {
+		t.Errorf("with no engine published, the refusal does not name the command that defines one: %s", e)
+	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Errorf("%d executions were created for a refused launch", n)
 	}
@@ -144,10 +147,13 @@ func TestEngineModelPassesTheLaunchChecks(t *testing.T) {
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("the launch: err = %v (exit %d), want the project's engine judged", err, ExitCode(err))
 		}
-		for _, want := range []string{"defaults.engines.bad.crafts.coder.model", "has no price"} {
+		for _, want := range []string{"engines.bad.crafts.coder.model", "has no price"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not say %q: %v", want, err)
 			}
+		}
+		if strings.Contains(err.Error(), "defaults.engines") {
+			t.Errorf("the refusal names the repos file's key, and the model is read from the local config: %v", err)
 		}
 		if storedTask(t, f) {
 			t.Error("the refused launch stored its task")
@@ -229,10 +235,13 @@ workflows:
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("the launch: err = %v (exit %d), want the engine's level craft refused", err, ExitCode(err))
 	}
-	for _, want := range []string{"defaults.engines.fast.crafts.review.model", "claude-fable-5-1", "is not an allowed model"} {
+	for _, want := range []string{"engines.fast.crafts.review.model", "claude-fable-5-1", "is not an allowed model"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
+	}
+	if strings.Contains(err.Error(), "defaults.engines") {
+		t.Errorf("the refusal names the repos file's key, and the model is read from the local config: %v", err)
 	}
 	if storedTask(t, f) {
 		t.Error("the refused launch stored its task")
@@ -303,6 +312,9 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "drop --engine") {
 		t.Errorf("the refusal tells the reader to drop a flag this launch never passed: %v", err)
+	}
+	if e := unknownEngineErr("gone", nil, false).Error(); !strings.Contains(e, "fugaro engines set") || strings.Contains(e, "project layer") {
+		t.Errorf("with no engine published, the refusal does not name the command that defines one: %s", e)
 	}
 	if storedTask(t, f) {
 		t.Error("the refused follow-up stored its task")
