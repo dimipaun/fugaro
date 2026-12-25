@@ -151,3 +151,24 @@ func TestStatusBuildPartRace(t *testing.T) {
 	}
 	<-done
 }
+
+// The section names flaky tests while the run goes on, and escapes the names:
+// a secret in one is redacted first, or no later redaction matches it.
+func TestRunningSectionRedactsAFlakyTestsName(t *testing.T) {
+	const secret = "flaky_secret_value_1234"
+	state := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(state, "verify"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := `{"n":1,"kind":"test","passed":true,"clean_tree":true,"head_sha":"abcdef1","flaky":["test_login[` + secret + `]"]}`
+	if err := os.WriteFile(filepath.Join(state, "verify", "1.json"), []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := buildStatusRun("")
+	r.d.StateDir, r.d.Now, r.cfg, r.spec = state, time.Now, &config.Config{}, &task.Spec{Repo: "acme/app"}
+	r.addSecret(secret)
+	got := r.runningSection("implement", false)
+	if strings.Contains(strings.ReplaceAll(got, "\\", ""), secret) || !strings.Contains(got, "test\\_loginREDACTED") {
+		t.Errorf("want the flaky test named with its secret redacted:\n%s", got)
+	}
+}

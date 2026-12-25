@@ -1423,6 +1423,7 @@ func (r *run) updated(label string) string {
 // than "Running" (governanceHalt writes the section before the stage ends).
 func (r *run) runningSection(stage string, during bool) string {
 	records, _ := verify.Records(r.d.StateDir)
+	records = r.redactRecords(records) // before a test's name is escaped: an escaped secret no longer matches
 	head := "**Running**"
 	switch {
 	case r.haltValue() != nil:
