@@ -15,11 +15,11 @@ models are the project layer's and reach a run only through the published policy
   pattern; a value outside it is refused where the task is written and again where it is read
   (`task.Spec.Validate`). The pattern is a shape rule and no more: a credential reference has the same
   shape — a Claude account name such as `acme-review` passes it — so what keeps a credential out is not
-  this rule but the catalog lookup: a name the published node's `defaults.engines` does not hold is
-  refused at launch (D4130).
-- **No models travel here.** The catalog is the project layer's (`defaults.engines`), published on the
-  policy node. The runner reads the models from that node and never from the layer the task carries, so
-  an edited local file cannot put models into a run (D4130).
+  this rule but the catalog lookup: a name the published node's `engines` does not hold is refused at
+  launch (D4130).
+- **No models travel here.** The catalog is the local config's (`engines`), published on the policy
+  node. The runner reads the models from that node and never from the layer the task carries, so an
+  edited local file cannot put models into a run (D4130).
 - **Absent means none.** `omitempty`: a launch that names no engine writes no key, and the run resolves
   the project's own choice exactly as it did before the field existed. Such a spec is byte-identical to
   what the previous release wrote.

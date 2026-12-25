@@ -381,9 +381,9 @@ of them decides:
 
 An engine is a named lineup of crafts, each set to one model ID, defined once for the project. The owner defines them; a repository's `fugaro.yaml` cannot.
 
-- **Define.** `fugaro engines set NAME --craft coder=MODEL --craft senior-review=MODEL` writes `defaults.engines.NAME` in the repo settings; `--extends ENGINE` inherits the crafts you leave out, one level only. `fugaro engines rm NAME` refuses while anything points at it.
+- **Define.** `fugaro engines set NAME --craft coder=MODEL --craft senior-review=MODEL` writes `engines.NAME` in the local project config (`~/.config/fugaro/projects/<project>.yaml`); `--extends ENGINE` inherits the crafts you leave out, one level only. `fugaro engines rm NAME` refuses while anything points at it. In a coding agent's session `engines set`, `rm` and `use` are refused and write nothing.
 - **Choose.** `fugaro engines use NAME` makes it the project default; `--repo owner/name` picks one repository's, and `--area GLOB --name RULE` one path rule's. Order, lowest to highest: the project default, a path rule, the repository's own entry, a rule that names the repository, then `--engine`. A path rule is read once, before the coder starts, never from the diff.
-- **Publish.** Each write ends with `next: fugaro update`, which publishes it; a run reads engines only from the published policy node.
+- **Publish.** Each write ends with `next: fugaro update`, which publishes it; a run reads engines only from the published policy node. `fugaro update` moves engines an earlier release wrote to the repos file into the local config.
 - **Run.** `fugaro run --engine NAME` starts one run on an engine; a `--pr` follow-up keeps its PR's engine unless you give another. A name the published catalog lacks is refused before anything is written. `fugaro engines list` shows the catalog, the picks and the engine this checkout starts from.
 - **Read the cost.** The run record, `runs ls` and the pull request name the engine; `fugaro report --by engine` groups spend by it (`none` for a run with no engine).
 
