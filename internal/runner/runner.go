@@ -260,6 +260,9 @@ type run struct {
 	// committed on top of the autofix (handback_part.go, LV5.1).
 	gateHandBack    string
 	gateHandBackSHA string
+	// stateCleared is set once clearStateDir has run, and answerStored once
+	// followup.md is in the run's prefix (storeAccount).
+	stateCleared, answerStored bool
 	// digest is whether the resolved recipe's first step is the digest step
 	// (recipe.UsesDigest, T3.1): a report run, whose first step the runner
 	// executes itself -- the reports it writes are its own work, with no
@@ -1362,6 +1365,9 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			err = r.redactErr(err)
 			return
 		}
+		// Here and not with the report: a failed push, a pull request that
+		// could not be opened and a panic store no report.
+		r.storeAccount(ctx)
 		wctx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), recordWriteTimeout)
 		defer cancelWrite()
 		final := r.recordSnapshot()
@@ -4732,6 +4738,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := clearStateDir(r.d.StateDir); err != nil {
 		return fmt.Errorf("clearing state dir %s: %w", r.d.StateDir, err)
 	}
+	r.stateCleared = true
 	// The commit the shard selection measures from, resolved here and never
 	// later: the agent controls the checkout from the first stage on, and a ref
 	// it can move is not a base (R3, F25). The same settings are kept in memory,
@@ -8581,6 +8588,8 @@ func (r *run) storeReport(ctx context.Context, report string, fu *FollowUpSectio
 	if fu != nil && fu.Answer != "" {
 		if err := r.d.Store.PutFile(ctx, followupFile, []byte(fu.Answer), "text/markdown"); err != nil {
 			r.d.Log.Warn("storing followup.md failed", "err", err)
+		} else {
+			r.answerStored = true
 		}
 	}
 }
@@ -8655,8 +8664,8 @@ func (r *run) uploadVerifyRecords(ctx context.Context, records []verify.Record) 
 // only in its title; a run without one keeps the body it always had, byte
 // for byte.
 func (r *run) rawPRText() (string, string) {
-	if data, err := os.ReadFile(filepath.Join(r.d.StateDir, prFile)); err == nil {
-		title, body, _ := strings.Cut(strings.TrimSpace(agent.Redact(string(data), r.secretList())), "\n")
+	if text, ok := r.agentPRFile(); ok {
+		title, body, _ := strings.Cut(strings.TrimSpace(text), "\n")
 		title = strings.TrimSpace(strings.TrimLeft(title, "# "))
 		if title != "" {
 			return title, strings.TrimSpace(body)

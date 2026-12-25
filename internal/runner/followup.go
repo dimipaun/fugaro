@@ -60,6 +60,9 @@ type followState struct {
 	prevRulings []runstore.OwnerRuling
 	// prevAnswer is the previous follow-up's followup.md, as stored.
 	prevAnswer string
+	// prevAccount is the account the previous run stored, and prevAccountFile
+	// which file it was: its followup.md, else its pr.md.
+	prevAccount, prevAccountFile string
 	// rootTask and diffStat are a fresh session's context.
 	rootTask, diffStat string
 	// resumedStage is the stage a resumed run enters, as the pause it picked
@@ -365,12 +368,9 @@ func (r *run) prepareFollowUp(ctx context.Context) error {
 	} else if err := r.d.Store.PutFile(ctx, "comments.json", data, "application/json"); err != nil {
 		r.d.Log.Warn("storing comments.json failed", "err", r.redact(err.Error()))
 	}
-	switch data, err := prev.ReadFile(ctx, followupFile); {
-	case errors.Is(err, runstore.ErrNotFound):
-	case err != nil:
-		r.d.Log.Warn("reading the previous run's followup.md failed", "err", r.redact(err.Error()))
-	default:
-		r.follow.prevAnswer = string(data)
+	r.readPrevAccount(ctx, prev)
+	if r.follow.prevAccountFile == followupFile {
+		r.follow.prevAnswer = r.follow.prevAccount
 	}
 	fu := r.rec.FollowUp
 	fu.Comments, fu.Authors, fu.UntrustedAuthors, fu.Omitted = len(sel.Comments), sel.Authors, sel.UntrustedAuthors, sel.Omitted
