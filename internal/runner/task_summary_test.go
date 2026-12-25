@@ -30,6 +30,7 @@ func TestSplitTaskSummary(t *testing.T) {
 		{"ordered item with a parenthesis", "## Task\nRename it.\n1) did A", "Rename it.", "1) did A"},
 		{"quote", "## Task\nRename it.\n> did A", "Rename it.", "> did A"},
 		{"table", "## Task\nRename it.\n| a | b |\n| - | - |", "Rename it.", "| a | b |\n| - | - |"},
+		{"HTML block", "## Task\nRename it.\n<details>\ndid A\n</details>", "Rename it.", "<details>\ndid A\n</details>"},
 		{"tilde fence", "## Task\nRename it.\n~~~\ncode\n~~~", "Rename it.", "~~~\ncode\n~~~"},
 		{"dash rule", "## Task\nRename it.\n---\nDid it.", "Rename it.", "---\nDid it."},
 		{"star rule, CRLF", "## Task\r\nRename it.\r\n***\r\nDid it.", "Rename it.", "***\r\nDid it."},

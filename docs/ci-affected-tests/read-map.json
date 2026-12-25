@@ -25912,6 +25912,7 @@
         "plugin/skills/setup/reference/validation.md",
         "plugin/skills/spec-to-pr/SKILL.md",
         "plugin/skills/spec-to-pr/reference/plan.md",
+        "plugin/skills/spec-to-pr/reference/review.md",
         "plugin/skills/update/SKILL.md",
         "plugin/skills/update/reference/states.md",
         "plugin/skills/working/**",

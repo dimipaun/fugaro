@@ -14,9 +14,8 @@ import (
 )
 
 // The run-level half of LV5.1's hand-back rule: the two facts a unit test of
-// Decide cannot reach — which file a follow-up owes, and that the runner's
-// fallback body is built from the task text rather than from any file of the
-// agent's.
+// Decide cannot reach — which file a follow-up owes, and that the
+// task's text is not a file of the agent's.
 
 // TestDecideHandBackFollowUpIsReady: a Pro follow-up whose own file carries the
 // sections and whose review is clean is ready, and the file it owes is
@@ -52,12 +51,11 @@ func TestDecideHandBackFollowUpIsReady(t *testing.T) {
 	}
 }
 
-// TestDecideHandBackIgnoresTheTaskText: the runner's fallback body embeds the
-// task (rawPRText), so a brief that happens to carry a level's headings
-// satisfies nothing — the account has to be the agent's own file
+// TestDecideHandBackIgnoresTheTaskText: a brief that happens to carry a
+// level's headings satisfies nothing — the account has to be the agent's own file
 // (reconciliation §3b item 13). The run below is a Hotfix run whose task spells
-// both of Hotfix's sections and whose agent left no pr.md, so the body the run
-// publishes carries the headings and the run is still a draft.
+// both of Hotfix's sections and whose agent left no pr.md, so the brief the run
+// posts carries the headings and the run is still a draft.
 func TestDecideHandBackIgnoresTheTaskText(t *testing.T) {
 	const brief = "# Task: fix the nightly import\n\n" +
 		"## Revert plan\n- revert the commit\n\n" +
@@ -72,8 +70,8 @@ func TestDecideHandBackIgnoresTheTaskText(t *testing.T) {
 	if rec.Rigor == nil || rec.Rigor.LevelOf() != rigor.Hotfix {
 		t.Fatalf("the run resolved %+v, want the Hotfix the task asked for", rec.Rigor)
 	}
-	if !strings.Contains(onlyPR(t, h.provider).Body, "## Revert plan") {
-		t.Fatalf("the pull request does not carry the task's own headings, so this case proves nothing:\n%s", onlyPR(t, h.provider).Body)
+	if posted := onlyPR(t, h.provider).Comments[0]; !strings.Contains(posted, "## Revert plan") {
+		t.Fatalf("the brief does not carry the task's own headings, so this case proves nothing:\n%s", posted)
 	}
 	if rec.Outcome != runstore.OutcomeDraft || rec.Reason != runner.ReasonNoHandBack {
 		t.Fatalf("outcome = %s (reason %q), want a draft for %q", rec.Outcome, rec.Reason, runner.ReasonNoHandBack)

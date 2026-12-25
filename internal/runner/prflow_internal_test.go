@@ -42,12 +42,12 @@ func TestScrubDescriptionRemovesForgedMarkers(t *testing.T) {
 	}
 }
 
-func TestDescDigestIgnoresWhitespaceAndDraftPrefix(t *testing.T) {
-	a := descDigest("Title", "body text")
-	if a != descDigest("[DRAFT] Title", "body text\r\n") || a != descDigest("Title", "\nbody text  ") {
+func TestTitleDigestIgnoresWhitespaceAndDraftPrefix(t *testing.T) {
+	a := titleDigest("Title")
+	if a != titleDigest("[DRAFT] Title") || a != titleDigest(" Title \r\n") {
 		t.Fatal("digest depends on whitespace or the draft prefix")
 	}
-	if a == descDigest("Title", "other") || a == descDigest("Other", "body text") {
+	if a == titleDigest("Other") {
 		t.Fatal("digest ignores a change")
 	}
 }
