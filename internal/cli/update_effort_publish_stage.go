@@ -207,7 +207,8 @@ func sameEncoding(a, b any) bool {
 // crafts' output limits, taken from the published merge (want): a model or an
 // access in want that the node does not carry yet is the policy stage's to
 // publish, so none of it is copied. The test-selector craft is the exception:
-// the policy stage holds its whole block, so it is taken whole.
+// the policy stage holds its whole block, so it is taken whole. So is an engine
+// of efforts alone the node lacks: the policy stage left it out under the hold.
 func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines config.Engines) (*config.Crafts, config.Engines) {
 	var crafts *config.Crafts
 	if want != nil {
@@ -253,6 +254,15 @@ func effortsOnto(node *projectpolicy.Policy, want *config.Crafts, wantEngines co
 			}
 			engines[name] = ne
 		}
+	}
+	for name, we := range wantEngines {
+		if _, onNode := node.Engines[name]; onNode || !effortOnlyEngine(we) {
+			continue
+		}
+		if engines == nil {
+			engines = config.Engines{}
+		}
+		engines[name] = we
 	}
 	return crafts, engines
 }

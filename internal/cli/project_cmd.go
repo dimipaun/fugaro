@@ -2180,11 +2180,16 @@ func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.E
 		for name, e := range lc.Engines {
 			e = withoutEngineMaxOutput(e)
 			if held {
+				if _, onNode := cat[name]; !onNode && effortOnlyEngine(e) {
+					continue
+				}
 				e = withoutEngineEffort(e, cat[name])
 			}
 			out[name] = e
 		}
-		cat = out
+		if len(out) > 0 {
+			cat = out
+		}
 	}
 	if enginePickStated(lc.Engine) {
 		out := config.LayerEngine{}
@@ -2239,6 +2244,13 @@ func withoutEngineEffort(e, node config.Engine) config.Engine {
 		e.Crafts = crafts
 	}
 	return e
+}
+
+// effortOnlyEngine is whether the hold would empty e: the node does not carry an
+// engine with no member back, so the policy stage leaves such an engine to the
+// effort stage rather than publish a node that never matches the config.
+func effortOnlyEngine(e config.Engine) bool {
+	return len(e.Crafts) > 0 && sameEncoding(withoutEngineEffort(e, config.Engine{}), config.Engine{})
 }
 
 // engineMaxOutputWarns names each engine craft output limit a publish leaves out.

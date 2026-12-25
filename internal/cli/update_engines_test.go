@@ -257,3 +257,28 @@ func nodeJSONOf(t *testing.T, r *convergeRig) string {
 	}
 	return string(b)
 }
+
+// TestUpdateHeldEffortOnlyEngineIsNoDrift: an engine that states only efforts is
+// nothing the policy stage may publish under the hold, so it is not drift there,
+// and the effort stage of the same update puts it on the node (#6790).
+func TestUpdateHeldEffortOnlyEngineIsNoDrift(t *testing.T) {
+	r := newConvergeRig(t, v3Node(nil))
+	r.appendConfig(t, "\nengines:\n  deep:\n    crafts:\n      coder: {effort: high}\n")
+	registerInstallation(t, r.initRig)
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if got := convergeNode(t, r).Engines["deep"].Crafts["coder"].Effort; got != "high" {
+		t.Fatalf("engines.deep.crafts.coder.effort = %q after one update, want high:\n%s", got, nodeJSONOf(t, r))
+	}
+
+	lc := r.localConfig(t)
+	node := convergeNode(t, r)
+	if cat, _ := publishedEngines(lc, node); !sameEncoding(cat, node.Engines) {
+		t.Errorf("under the hold a second update would publish the engines again: %+v", cat)
+	}
+	lc.SetEffortHold("")
+	if _, engines := effortsOnto(node, publishedCrafts(lc, node), publishedEnginesCatalog(lc, node)); !sameEncoding(engines, node.Engines) {
+		t.Errorf("a second update's effort stage would write the engines again: %+v", engines)
+	}
+}
