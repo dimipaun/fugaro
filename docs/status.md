@@ -154,6 +154,7 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 
 | Spec | State |
 | --- | --- |
+| fatal-environment | 0 of 5 merged; spec, reconciliation and plan written 2026-12-24 (#6700, ask 1), all 5 tasks approved 2026-12-24; docs/fatal-environment |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | issue-6668 | 0 merged of 2: T1 (the personal writes) and T2 (`accounts pool ls`), neither approved nor started; docs/issue-6668 |
 | pr-description | 0 of 7 merged; spec approved 2026-12-24 (#6690), all 7 tasks approved 2026-12-24, none started; docs/pr-description |
