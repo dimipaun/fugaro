@@ -1,8 +1,8 @@
 # Implementation plan: an engine has one home
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented. No task is approved**: each needs the owner's explicit go.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented. All 8 tasks were approved by the owner on 2026-12-25**, to be built by local agents on `integration/0.50.0`.
 
-Answers that shaped it (owner, 2026-12-25): the home is `<project>.yaml` (D5090, asked twice); an agent's session is refused up front (D5091); `update` moves the repos file's keys whenever it finds them, with no marker (D5092, the second answer).
+Answers that shaped it (owner, 2026-12-25): the home is `<project>.yaml` (D5090, asked twice); an agent's session is refused up front (D5091); `update` moves the repos file's keys whenever it finds them, with no marker (D5092, the second answer); D5103 confirmed.
 
 ## Conventions
 
@@ -63,7 +63,7 @@ Answers that shaped it (owner, 2026-12-25): the home is `<project>.yaml` (D5090,
 - Red step: `TestUpdateMovesReposFileEngines` fails on `main`: the node carries no model.
 - Depends on: none.
 - Commit: `feat(update): move the repos file's engines into the local config (D5092)`
-- Reviewer tier: opus, independent review (what reaches the policy node, and D854's refusal). Not approvable before the owner confirms D5103 (O2).
+- Reviewer tier: opus, independent review (what reaches the policy node, and D854's refusal).
 
 ### T4: the repos file's engine keys are retired
 - Acceptance: `ParseProjectRepos` cuts `defaults.engines` and `defaults.engine` from the tree before the decode and returns one `IgnoredKeyNote` per block naming `engines` or `engine` in the local config; a broken leftover block refuses nothing. `LayerDefaults.Engines` and `.Engine`, the layer's `ValidateEngines` call, the `layer.defaults.engine*` registry rows with their metadata, scope rows, labels and schema entries are gone, and `settingsLayerDefaultsBlocks` lists neither. The local `engines.*` and `engine.*` rows name `fugaro engines` as their writer. `docs/repo-settings.md` says the two layer keys are retired and where engines live.

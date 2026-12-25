@@ -72,13 +72,12 @@ One capability, so no capability map.
 | D5100 | `update` in an agent's session (F18) | Resolution: the move does nothing there and prints one line saying the owner's `update` moves them. |
 | D5101 | A local effort on a craft whose moved model a provider serves (F20) | Resolution: the move drops that effort from `<project>.yaml` and names it. A run would drop it anyway (D4636), and leaving the engine unmoved would keep #6790's state for good. |
 | D5102 | A moved engine with a model no routing entry matches (F21) | Resolution: that engine stays in the repos file, with every engine that extends it and every pick that names it, and `update` prints one line naming the model and `fugaro routing`. The rest moves. The table is the publish's own (`modelRoutingForPublish` after `routingForPublish`), and `EngineRoutingProblems` is asked again until it reports nothing, since it names a model once (F27). |
-| D5103 | The moved engines and the generation refusal (F26) | Resolution, **for the owner's confirmation** (it touches D854): `publishPlanFor` does not take the generation branch when the only drift is what this run moved, `migratesTheNodesOwnMap`'s shape. Every other member then equals the node's, so nothing newer is overwritten. |
+| D5103 | The moved engines and the generation refusal (F26) | Resolution, **confirmed by the owner 2026-12-25** (it touches D854): `publishPlanFor` does not take the generation branch when the only drift is what this run moved, `migratesTheNodesOwnMap`'s shape. Every other member then equals the node's, so nothing newer is overwritten. |
 
 D5104–D5109 are reserved and unused.
 
 ## Open items
 
-- **O2.** D5103 narrows D854's refusal for one case. It is a resolution written in review round 3, not an answer: the owner confirms it before T3 is approved.
 - **O1.** `engines rm` does not take an engine off the node (F14). Out of this spec; it wants its own issue.
 
 ## Open tensions
