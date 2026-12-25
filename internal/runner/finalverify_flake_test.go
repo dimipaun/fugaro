@@ -1,6 +1,8 @@
 package runner_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -246,6 +248,56 @@ func TestVerifyRerunKeepsATestThatFailsTwiceFailed(t *testing.T) {
 	final := records[len(records)-1]
 	if !final.Rerun || final.Passed || len(final.Flaky) != 0 || len(final.Failed) != 1 || final.Failed[0] != "pkg.Suite.beta" {
 		t.Fatalf("the rerun record = %+v, want beta still failed and nothing flaky", final)
+	}
+}
+
+// TestAHaltDuringTheLastVerifyStartsNoRerun: a halt that lands while the last
+// verify is running ends the run there, though the verify failed on a test a
+// rerun could clear.
+func TestAHaltDuringTheLastVerifyStartsNoRerun(t *testing.T) {
+	b := newHandleBox(t)
+	dir := t.TempDir()
+	started, halted := filepath.Join(dir, "started"), filepath.Join(dir, "halted")
+	script := strings.Replace(flakeScript("run"), "#!/bin/sh\n", `#!/bin/sh
+if [ "$FUGARO_VERIFY_SCOPE" = run ]; then
+  : > '`+started+`'
+  n=0
+  while [ ! -e '`+halted+`' ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done
+fi
+`, 1)
+	h := flakeHarness(t, flakeCfg(t, "", true), script)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, err := os.Stat(started); err == nil {
+				if !b.h.HaltNow(runCapHalt) {
+					t.Error("HaltNow was refused")
+				}
+				if err := os.WriteFile(halted, nil, 0o600); err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			select {
+			case <-stop:
+				t.Error("the last verify never started")
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
+	close(stop)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusHalted || rec.FailureClass != failure.HaltedBudget {
+		t.Fatalf("status %s, class %s; want a run halted on its budget", rec.Status, rec.FailureClass)
+	}
+	if got := runnerVerifies(t, h); len(got) != 1 || got[0].Rerun {
+		t.Errorf("the runner's verifies = %+v, want the one the halt landed in", got)
 	}
 }
 

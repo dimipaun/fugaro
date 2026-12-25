@@ -588,7 +588,7 @@ func (r *run) finalVerify(ctx context.Context) {
 	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Tests: tests}, what)
-	if !ok || rec.Passed || r.stoppedForDocker() {
+	if !ok || rec.Passed || r.stoppedForDocker() || r.haltValue() != nil {
 		return
 	}
 	switch {

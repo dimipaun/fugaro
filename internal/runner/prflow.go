@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -623,6 +624,13 @@ func (r *run) waitsOnFooter() string {
 // reads as structure or HTML are dropped. It is clipped at maxStatusText.
 func inlineText(s string) string {
 	return clippedInlineText(s, maxStatusText)
+}
+
+// reasonText is a run's reason for its report: inlineText, since a reason can
+// carry a test's name or an agent's words, but whole, since the report is where
+// a long one is read.
+func reasonText(s string) string {
+	return clippedInlineText(s, math.MaxInt)
 }
 
 // clippedInlineText is inlineText clipped at limit runes.
