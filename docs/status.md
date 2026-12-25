@@ -132,7 +132,6 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | workspace-pattern-enrolment | 12/12 | owner Checks 1110 and 1111; D3930, D3931, D3932, D3934, D3935 and D3937 answered by the owner 2026-12-10 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
 | workspace-service | 25/25 | owner-run Checks 770–773, once the installation has fugaro 0.27.0 and `fugaro update` |
-| write-output | 11/11 | owner-run Check 1440, runnable on 0.44.0 (released 2026-12-20); D4560–D4569, D4590 answered; docs/write-output |
 
 ## Nearly There (NT)
 
@@ -273,3 +272,4 @@ As of 2026-12-24 (US Eastern): orchestrator-reliability, release-safety-audit an
 | website-changelog | none (WC4 marked done by the owner 2026-11-10) |
 | windows-cli | superseded by console-windows |
 | workspaces | none |
+| write-output | none (11/11; Check 1440 passed 2026-12-24); docs/write-output |
